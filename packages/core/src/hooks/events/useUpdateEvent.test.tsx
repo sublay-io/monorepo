@@ -198,7 +198,7 @@ describe("useUpdateEvent input shape", () => {
     await expect(
       result.current({ eventId: "event-1", update: { title: "New" } } as any),
     ).rejects.toThrow(
-      "[Sublay] useUpdateEvent: pass the changes next to eventId; the `update` wrapper was removed.",
+      "[Sublay] useUpdateEvent: pass the changes next to eventId, not inside an `update` object.",
     );
     expect(axiosPrivate.calls("patch")).toHaveLength(0);
   });

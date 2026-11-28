@@ -156,7 +156,7 @@ describe("useUser updateUser input shape", () => {
     await expect(
       result.current.updateUser({ update: { name: "New" } } as any),
     ).rejects.toThrow(
-      "[Sublay] useUser().updateUser: pass the changes as the argument itself; the `update` wrapper was removed.",
+      "[Sublay] useUser().updateUser: pass the changes as the argument itself, not inside an `update` object.",
     );
     expect(fetchHandle.calls()).toHaveLength(0);
   });

@@ -1070,7 +1070,7 @@ describe("useEntityData updateEntity input shape", () => {
     await expect(
       result.current.updateEntity({ update: { title: "New" } } as any),
     ).rejects.toThrow(
-      "[Sublay] useEntity().updateEntity: pass the changes as the argument itself; the `update` wrapper was removed.",
+      "[Sublay] useEntity().updateEntity: pass the changes as the argument itself, not inside an `update` object.",
     );
     expect(axiosPrivate.calls("patch")).toHaveLength(0);
   });

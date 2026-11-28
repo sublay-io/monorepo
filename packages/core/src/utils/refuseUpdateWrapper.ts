@@ -20,7 +20,7 @@ export function refuseUpdateWrapper(
     Object.prototype.hasOwnProperty.call(input, "update")
   ) {
     throw new SublayError(
-      `[Sublay] ${fn}: pass the changes ${placement}; the \`update\` wrapper was removed.`,
+      `[Sublay] ${fn}: pass the changes ${placement}, not inside an \`update\` object.`,
     );
   }
 }

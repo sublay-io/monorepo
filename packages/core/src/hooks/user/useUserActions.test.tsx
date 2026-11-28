@@ -259,7 +259,7 @@ describe("useUserActions updateUser input shape", () => {
     await expect(
       result.current.updateUser({ userId: "user-1", update: { name: "New" } } as any),
     ).rejects.toThrow(
-      "[Sublay] useUserActions().updateUser: pass the changes next to userId; the `update` wrapper was removed.",
+      "[Sublay] useUserActions().updateUser: pass the changes next to userId, not inside an `update` object.",
     );
     expect(fetchHandle.calls()).toHaveLength(0);
   });

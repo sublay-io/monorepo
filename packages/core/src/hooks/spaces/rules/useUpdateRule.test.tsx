@@ -73,7 +73,7 @@ describe("useUpdateRule input shape", () => {
     await expect(
       result.current({ spaceId: "space-1", ruleId: "rule-1", update: { title: "T" } } as any),
     ).rejects.toThrow(
-      "[Sublay] useUpdateRule: pass the changes next to spaceId and ruleId; the `update` wrapper was removed.",
+      "[Sublay] useUpdateRule: pass the changes next to spaceId and ruleId, not inside an `update` object.",
     );
     expect(axiosPrivate.calls("patch")).toHaveLength(0);
   });

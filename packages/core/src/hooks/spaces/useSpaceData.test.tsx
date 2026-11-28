@@ -584,7 +584,7 @@ describe("useSpaceData updateSpace input shape", () => {
     await expect(
       result.current.updateSpace({ update: { name: "New" } } as any),
     ).rejects.toThrow(
-      "[Sublay] useSpace().updateSpace: pass the changes as the argument itself; the `update` wrapper was removed.",
+      "[Sublay] useSpace().updateSpace: pass the changes as the argument itself, not inside an `update` object.",
     );
     expect(axiosPrivate.calls("patch")).toHaveLength(0);
   });

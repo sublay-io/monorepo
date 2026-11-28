@@ -575,7 +575,7 @@ describe("useCollectionsActions updateCollection input shape", () => {
     await expect(
       result.current.updateCollection({ collectionId: "root", update: { name: "X" } } as any),
     ).rejects.toThrow(
-      "[Sublay] useCollectionsActions().updateCollection: pass the changes next to collectionId; the `update` wrapper was removed.",
+      "[Sublay] useCollectionsActions().updateCollection: pass the changes next to collectionId, not inside an `update` object.",
     );
     expect(fetchHandle.calls()).toHaveLength(0);
   });

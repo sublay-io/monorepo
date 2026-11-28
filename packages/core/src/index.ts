@@ -245,6 +245,7 @@ export {
   type UseUserProps,
   type UseUserValues,
   type UpdateUserParams,
+  type UpdateUserActionProps,
 } from "./hooks/user";
 
 // -- app notifications
@@ -319,6 +320,7 @@ export {
   type FetchOrCreateEntityByForeignIdResult,
   type FetchEntityByShortIdProps,
   type PublishDraftProps,
+  type UpdateEntityProps,
   type UseFetchManyEntitiesWrapperProps,
   type UseFetchManyEntitiesWrapperValues,
   type UseEntityDataProps,

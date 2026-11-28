@@ -7,7 +7,7 @@ import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx"
 
 The `spaces` module includes a full set of membership management functions. Use these to build admin tools, automate onboarding flows, or enforce membership policies server-side.
 
-Members are addressed by their **user id**. The acting user's own membership is checked with [checkMyMembership](#checkmymembership) and left with [leaveSpace](#leavespace) (`GET` / `DELETE /spaces/:spaceId/members/me`); the functions that take a `userId` (`updateMemberRole`, `approveMembership`, `declineMembership`, `banMember`, `unbanMember`) act on **another** member, and a `userId` equal to `actingUserId` is refused with `400 space/own-member-id`. The space creator stays an admin for good: they can't step down, leave the space, or be banned.
+Members are addressed by their **user id**. The acting user's own membership is checked with [checkMyMembership](#checkmymembership) and left with [leaveSpace](#leavespace) (`GET` / `DELETE /spaces/:spaceId/members/me`); the functions that take a `userId` (`updateMemberRole`, `approveMembership`, `declineMembership`, `banMember`, `unbanMember`) act on **another** member, and a `userId` equal to `actingUserId` is refused with `400 space/own-member-id`. The space creator (the space's owner, its `userId`: for a sub-space, the root space's creator, not whoever created the sub-space) stays an admin for good: they can't step down, leave the space, or be banned.
 
 ---
 
@@ -111,7 +111,7 @@ Open to anyone who can read the space. A members-only space, or a space under on
 </ParamField>
 
 <ParamField body="status" type="string">
-  Filter by membership status: `"pending"`, `"active"`, `"banned"`, or `"rejected"`.
+  Filter by membership status: `"pending"`, `"active"`, `"banned"`, or `"rejected"` (declined join requests). Honoured only when the user named by `actingUserId` is an admin or moderator of the space; without it they get members of every status. Anyone else always gets active members only, whatever `status` they send.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">

@@ -8,7 +8,7 @@ Each space has its own membership list. Members can be regular users, moderators
 <Note>
   **Your own membership and other members' are separate routes.** Your own membership is `/spaces/:spaceId/members/me`: `GET` to check it ([`useCheckMyMembership`](/v8/hooks/spaces/use-check-my-membership)), `DELETE` to leave ([`useLeaveSpace`](/v8/hooks/spaces/use-leave-space)). `/spaces/:spaceId/members/:userId/…` (approve, decline, role, ban, unban) is for acting on **another** member, addressed by their **user id** (`user.id` on a member list entry), and refuses your own id with `400 space/own-member-id`.
 
-  **The space creator stays an admin.** They can't step down, leave the space, or be banned — not by another admin, and not by a report on their own content.
+  **The space creator stays an admin.** The space creator is the space's owner, its `userId`: for a sub-space, the root space's creator, not whoever created the sub-space. They can't step down, leave the space, or be banned — not by another admin, and not by a report on their own content.
 </Note>
 
 ## Joining and Leaving
@@ -49,7 +49,7 @@ const team = await fetchTeam({ spaceId });
 // team: SpaceMemberWithUser[]
 ```
 
-Both lists are open to anyone who can read the space (its `memberPermissions.canRead`). A members-only space, or a space under one, answers `403 space/membership-required` to a user who isn't an active member of that members-only space or of a space between it and this one.
+Both lists are open to anyone who can read the space (its `memberPermissions.canRead`). The member list shows active members only, except to the space's admins and moderators, who see every status (`pending`, `active`, `banned`, `rejected`) and can filter by one with `status`. A members-only space, or a space under one, answers `403 space/membership-required` to a user who isn't an active member of that members-only space or of a space between it and this one.
 
 ## Checking Membership Status
 

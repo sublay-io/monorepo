@@ -4,7 +4,7 @@ api: "DELETE /v8/:projectId/spaces/:spaceId"
 description: "Delete a space and all its associated data"
 ---
 
-Permanently deletes a space. All entities, members, child spaces, rules, and reports belonging to the space are also deleted. Only the space's **creator** (the original owner) can perform this action, and not while they are banned from the space or from a space above it. A service key must name the user it acts as in `actingUserId`; the request then behaves exactly as that user's own token.
+Permanently deletes a space. All entities, members, child spaces, rules, and reports belonging to the space are also deleted. Only the space's **owner** (its `userId`) can perform this action: for a top-level space, the user who created it; for a sub-space, the root space's creator. Whoever created a sub-space is its admin, not its owner, so they can't delete it unless they also own the root space. The owner can't delete it while they are banned from the space or from a space above it. A service key must name the user it acts as in `actingUserId`; the request then behaves exactly as that user's own token.
 
 <Warning>This operation is irreversible. All associated data including child spaces will be permanently deleted.</Warning>
 
@@ -17,7 +17,7 @@ Permanently deletes a space. All entities, members, child spaces, rules, and rep
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Required with a service key: the user this request acts as. The request behaves exactly as that user's own token, so it is refused unless they created the space and are not banned from it or from a space above it. Sent in the query; a request with a body is refused (`400 space/body-not-allowed`). A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Required with a service key: the user this request acts as. The request behaves exactly as that user's own token, so it is refused unless they own the space and are not banned from it or from a space above it. Sent in the query; a request with a body is refused (`400 space/body-not-allowed`). A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -69,19 +69,19 @@ Permanently deletes a space. All entities, members, child spaces, rules, and rep
     ```
   </Accordion>
   <Accordion title="Not Found — 404">
-    The space doesn't exist, or the caller didn't create it and can't see it (see [Space visibility](/v8/data-models/space#visibility)).
+    The space doesn't exist, or the caller doesn't own it and can't see it (see [Space visibility](/v8/data-models/space#visibility)).
     ```json
     { "error": "Space not found.", "code": "space/not-found" }
     ```
   </Accordion>
   <Accordion title="Creator Required — 403">
-    The caller (or the user named by `actingUserId`) did not create the space.
+    The caller (or the user named by `actingUserId`) isn't the space's owner: its creator for a top-level space, the root space's creator for a sub-space.
     ```json
     { "error": "Only the space creator can delete the space.", "code": "space/creator-required" }
     ```
   </Accordion>
   <Accordion title="Banned — 403">
-    The creator (or the user named by `actingUserId`) is banned from the space, or from a space above it.
+    The owner (or the user named by `actingUserId`) is banned from the space, or from a space above it.
     ```json
     { "error": "You are banned from this space.", "code": "space/banned" }
     ```

@@ -20,7 +20,7 @@ describe("useUpdateEntity", () => {
     await act(async () => {
       returned = await result.current({
         entityId: "entity-1",
-        update: { title: "New title" },
+        title: "New title",
       });
     });
 
@@ -42,14 +42,12 @@ describe("useUpdateEntity", () => {
     await act(async () => {
       await result.current({
         entityId: "entity-1",
-        update: {
-          title: "New title",
-          keywords: ["a"],
-          nsfw: false,
-          removeFileIds: ["file-1"],
-          images: { files: [photo], options },
-          files: { files: [doc], options: { pathParts: ["docs"] } },
-        },
+        title: "New title",
+        keywords: ["a"],
+        nsfw: false,
+        removeFileIds: ["file-1"],
+        images: { files: [photo], options },
+        files: { files: [doc], options: { pathParts: ["docs"] } },
       });
     });
 
@@ -79,7 +77,7 @@ describe("useUpdateEntity", () => {
     await act(async () => {
       await result.current({
         entityId: "entity-1",
-        update: { removeFileIds: ["file-1", "file-2"], images: { files: [], options: { mode: "original-aspect", sizes: { full: 1080 } } } },
+        removeFileIds: ["file-1", "file-2"], images: { files: [], options: { mode: "original-aspect", sizes: { full: 1080 } } },
       });
     });
 
@@ -95,10 +93,10 @@ describe("useUpdateEntity", () => {
     axiosPrivate.mockResponse("patch", makeEntity());
 
     await act(async () => {
-      await result.current({ entityId: "entity-1", update: { title: "T" } });
+      await result.current({ entityId: "entity-1", title: "T" });
     });
     await act(async () => {
-      await result.current({ entityId: "entity-1", update: { title: "T", include: ["files"] } });
+      await result.current({ entityId: "entity-1", title: "T", include: ["files"] });
     });
 
     const [plain, asked] = axiosPrivate.calls("patch");
@@ -112,7 +110,7 @@ describe("useUpdateEntity", () => {
     axiosPrivate.mockError("patch", 500, { message: "Internal error" });
 
     await expect(
-      result.current({ entityId: "entity-1", update: { title: "New title" } }),
+      result.current({ entityId: "entity-1", title: "New title" }),
     ).rejects.toMatchObject({ status: 500 });
   });
 
@@ -122,7 +120,7 @@ describe("useUpdateEntity", () => {
     });
 
     await expect(
-      result.current({ entityId: "entity-1", update: { title: "New title" } }),
+      result.current({ entityId: "entity-1", title: "New title" }),
     ).rejects.toThrow("No projectId available.");
     expect(axiosPrivate.calls("patch")).toHaveLength(0);
   });
@@ -158,7 +156,7 @@ describe("useUpdateEntity", () => {
       );
 
       await act(async () => {
-        await result.current({ entityId: "entity-1", update: { title: "New title" } });
+        await result.current({ entityId: "entity-1", title: "New title" });
       });
 
       const lists = store.getState().sublay.entityLists.lists;
@@ -186,7 +184,7 @@ describe("useUpdateEntity", () => {
       axiosPrivate.mockResponse("patch", withoutFiles);
 
       await act(async () => {
-        await result.current({ entityId: "entity-1", update: { title: "New title" } });
+        await result.current({ entityId: "entity-1", title: "New title" });
       });
       let [entity] = store.getState().sublay.entityLists.lists.feed.entities;
       expect(entity.title).toBe("New title");
@@ -195,7 +193,7 @@ describe("useUpdateEntity", () => {
       const newFiles = [{ id: "file-2" }] as any;
       axiosPrivate.mockResponse("patch", makeEntity({ files: newFiles }));
       await act(async () => {
-        await result.current({ entityId: "entity-1", update: { removeFileIds: ["file-1"] } });
+        await result.current({ entityId: "entity-1", removeFileIds: ["file-1"] });
       });
       [entity] = store.getState().sublay.entityLists.lists.feed.entities;
       expect(entity.files).toEqual(newFiles);
@@ -208,7 +206,7 @@ describe("useUpdateEntity", () => {
 
       axiosPrivate.mockError("patch", 500, { message: "Internal error" });
       await expect(
-        result.current({ entityId: "entity-1", update: { title: "New title" } }),
+        result.current({ entityId: "entity-1", title: "New title" }),
       ).rejects.toMatchObject({ status: 500 });
       expect(store.getState().sublay.entityLists).toBe(before);
     });
@@ -240,5 +238,44 @@ describe("applyEntityUpdate", () => {
   it("keeps a provider with no entity yet empty", () => {
     expect(applyEntityUpdate(null, edit)).toBeNull();
     expect(applyEntityUpdate(undefined, edit)).toBeUndefined();
+  });
+});
+
+describe("useUpdateEntity input shape", () => {
+  it("throws on an `update` wrapper, before any request", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateEntity());
+
+    await expect(
+      result.current({ entityId: "entity-1", update: { title: "New" } } as any),
+    ).rejects.toThrow(
+      "[Sublay] useUpdateEntity: pass the changes next to entityId; the `update` wrapper was removed.",
+    );
+    expect(axiosPrivate.calls("patch")).toHaveLength(0);
+  });
+
+  it("keeps entityId out of a JSON body", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateEntity());
+    axiosPrivate.mockResponse("patch", makeEntity());
+
+    await act(async () => {
+      await result.current({ entityId: "entity-1", title: "New" });
+    });
+
+    const [call] = axiosPrivate.calls("patch");
+    expect(call.body).not.toHaveProperty("entityId");
+  });
+
+  it("keeps entityId out of a multipart body", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateEntity());
+    axiosPrivate.mockResponse("patch", makeEntity());
+    const file = new File(["pdf"], "doc.pdf", { type: "application/pdf" });
+
+    await act(async () => {
+      await result.current({ entityId: "entity-1", title: "New", files: { files: [file] } });
+    });
+
+    const formData = axiosPrivate.calls("patch")[0].body as FormData;
+    expect(formData.get("title")).toBe("New");
+    expect(formData.has("entityId")).toBe(false);
   });
 });

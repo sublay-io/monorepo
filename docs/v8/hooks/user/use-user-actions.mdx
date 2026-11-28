@@ -46,21 +46,18 @@ function CustomAuth() {
   Clears the current user from Redux state and resets any error.
 </ResponseField>
 
-<ResponseField name="updateUser" type="(params: { projectId: string; userId: string; update: UpdateUserParams; currentUser?: AuthUser | null }) => Promise<AuthUser>">
-  Calls the update user API and manages loading and error state. An update with `avatarFile` or `bannerFile` is sent as `multipart/form-data`, any other as JSON. Applies optimistic updates for non-file fields (location and birthdate excepted). A `null` field next to a file throws before anything is sent or changed. Reverts to `currentUser` if the request fails.
+<ResponseField name="updateUser" type="(params: { userId: string; currentUser?: AuthUser | null } & UpdateUserParams) => Promise<AuthUser>">
+  Calls the update user API for the project of the nearest `SublayProvider` and manages loading and error state. The changes go next to `userId`, e.g. `updateUser({ userId, name, currentUser })`; passing them inside an `update` object throws a `SublayError` before anything is sent. An update with `avatarFile` or `bannerFile` is sent as `multipart/form-data`, any other as JSON. Applies optimistic updates for non-file fields (location and birthdate excepted). A `null` field next to a file throws before anything is sent or changed. Reverts to `currentUser` if the request fails.
 
   <Expandable title="params">
-    <ResponseField name="projectId" type="string" required>
-      The project ID.
-    </ResponseField>
     <ResponseField name="userId" type="string" required>
       The authenticated user's ID.
     </ResponseField>
-    <ResponseField name="update" type="UpdateUserParams" required>
-      Fields to update, including `avatarFile`, `bannerFile` and `removeFileIds`. See [`useUser`](/v8/hooks/user/use-user) for the full `UpdateUserParams` reference.
-    </ResponseField>
     <ResponseField name="currentUser" type="AuthUser | null">
-      The current user snapshot used to revert state on failure.
+      The current user snapshot used to revert state on failure. Not sent to the server.
+    </ResponseField>
+    <ResponseField name="...UpdateUserParams">
+      The fields to change, including `avatarFile`, `bannerFile` and `removeFileIds`. See [`useUser`](/v8/hooks/user/use-user) for the full `UpdateUserParams` reference.
     </ResponseField>
   </Expandable>
 </ResponseField>

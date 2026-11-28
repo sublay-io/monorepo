@@ -27,7 +27,7 @@ describe("useUpdateSpace", () => {
     await act(async () => {
       returned = await result.current({
         spaceId: "space-1",
-        update: { name: "New name" },
+        name: "New name",
       });
     });
 
@@ -74,7 +74,7 @@ describe("useUpdateSpace", () => {
     axiosPrivate.mockResponse("patch", { ...base, name: "New", memberPermissions });
 
     await act(async () => {
-      await result.current.updateSpace({ spaceId: "space-1", update: { name: "New" } });
+      await result.current.updateSpace({ spaceId: "space-1", name: "New" });
     });
 
     expect(result.current.context.space?.name).toBe("New");
@@ -107,7 +107,7 @@ describe("useUpdateSpace", () => {
     await act(async () => {
       await result.current.updateSpace({
         spaceId: "space-1",
-        update: { avatarFile: { file, options: { mode: "original-aspect", sizes: { small: 64 } } } },
+        avatarFile: { file, options: { mode: "original-aspect", sizes: { small: 64 } } },
       });
     });
 
@@ -124,11 +124,9 @@ describe("useUpdateSpace", () => {
     await act(async () => {
       await result.current({
         spaceId: "space-1",
-        update: {
-          name: "New name",
-          bannerFile: { file, options: { mode: "original-aspect", sizes: { full: 1200 } } },
-          removeFileIds: ["11111111-1111-4111-8111-111111111111"],
-        },
+        name: "New name",
+        bannerFile: { file, options: { mode: "original-aspect", sizes: { full: 1200 } } },
+        removeFileIds: ["11111111-1111-4111-8111-111111111111"],
       });
     });
 
@@ -156,7 +154,7 @@ describe("useUpdateSpace", () => {
     const file = new File(["binary"], "avatar.png", { type: "image/png" });
     const options = { mode: "original-aspect" as const, sizes: { small: 64 } };
     await act(async () => {
-      await result.current({ spaceId: "space-1", update: { avatarFile: { file, options } } });
+      await result.current({ spaceId: "space-1", avatarFile: { file, options } });
     });
 
     const formData = axiosPrivate.calls("patch")[0].body as FormData;
@@ -174,10 +172,8 @@ describe("useUpdateSpace", () => {
       await expect(
         result.current({
           spaceId: "space-1",
-          update: {
-            [field]: null,
-            avatarFile: { file, options: { mode: "original-aspect", sizes: { small: 64 } } },
-          },
+          [field]: null,
+          avatarFile: { file, options: { mode: "original-aspect", sizes: { small: 64 } } },
         }),
       ).rejects.toThrow(
         `[Sublay] updateSpace: \`${field}: null\` can't be sent with a file. Clear it in a separate call without a file.`,
@@ -193,7 +189,7 @@ describe("useUpdateSpace", () => {
     await act(async () => {
       await result.current({
         spaceId: "space-1",
-        update: { slug: null, description: null },
+        slug: null, description: null,
       });
     });
 
@@ -207,7 +203,7 @@ describe("useUpdateSpace", () => {
 
     const id = "11111111-1111-4111-8111-111111111111";
     await act(async () => {
-      await result.current({ spaceId: "space-1", update: { removeFileIds: [id] } });
+      await result.current({ spaceId: "space-1", removeFileIds: [id] });
     });
 
     const [call] = axiosPrivate.calls("patch");
@@ -220,7 +216,7 @@ describe("useUpdateSpace", () => {
     axiosPrivate.mockError("patch", 500, { message: "Internal error" });
 
     await expect(
-      result.current({ spaceId: "space-1", update: { name: "New name" } }),
+      result.current({ spaceId: "space-1", name: "New name" }),
     ).rejects.toMatchObject({ status: 500 });
   });
 
@@ -228,8 +224,50 @@ describe("useUpdateSpace", () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateSpace());
 
     await expect(
-      result.current({ spaceId: "", update: { name: "New name" } }),
+      result.current({ spaceId: "", name: "New name" }),
     ).rejects.toThrow("Please pass a spaceId");
     expect(axiosPrivate.calls("patch")).toHaveLength(0);
+  });
+});
+
+describe("useUpdateSpace input shape", () => {
+  it("throws on an `update` wrapper, before any request", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateSpace());
+
+    await expect(
+      result.current({ spaceId: "space-1", update: { name: "New" } } as any),
+    ).rejects.toThrow(
+      "[Sublay] useUpdateSpace: pass the changes next to spaceId; the `update` wrapper was removed.",
+    );
+    expect(axiosPrivate.calls("patch")).toHaveLength(0);
+  });
+
+  it("sends the changes alone as a JSON body", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateSpace());
+    axiosPrivate.mockResponse("patch", makeSpaceDetailed());
+
+    await act(async () => {
+      await result.current({ spaceId: "space-1", name: "New name" });
+    });
+
+    expect(axiosPrivate.calls("patch")[0].body).toEqual({ name: "New name" });
+  });
+
+  it("keeps spaceId out of a multipart body", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateSpace());
+    axiosPrivate.mockResponse("patch", makeSpaceDetailed());
+    const file = new File(["binary"], "avatar.png", { type: "image/png" });
+
+    await act(async () => {
+      await result.current({
+        spaceId: "space-1",
+        name: "New name",
+        avatarFile: { file, options: { mode: "original-aspect", sizes: { small: 64 } } },
+      });
+    });
+
+    const formData = axiosPrivate.calls("patch")[0].body as FormData;
+    expect(formData.get("name")).toBe("New name");
+    expect(formData.has("spaceId")).toBe(false);
   });
 });

@@ -7,6 +7,7 @@ import useFetchSpaceBySlug from "./useFetchSpaceBySlug";
 import useFetchSpaceBreadcrumb from "./useFetchSpaceBreadcrumb";
 import type { SpaceBreadcrumbEntry } from "../../interfaces/SpaceBreadcrumb";
 import useUpdateSpace, { UpdateSpaceProps } from "./useUpdateSpace";
+import { refuseUpdateWrapper } from "../../utils/refuseUpdateWrapper";
 import useDeleteSpace from "./useDeleteSpace";
 import useJoinSpace from "./useJoinSpace";
 import useLeaveSpace from "./useLeaveSpace";
@@ -53,8 +54,9 @@ export interface UseSpaceDataValues {
   childSpaces: ChildSpacePreview[];
 
   // Operations
+  /** The changes alone: the space is the one this provider holds. */
   updateSpace(
-    props: Pick<UpdateSpaceProps, "update">
+    changes: Omit<UpdateSpaceProps, "spaceId">
   ): Promise<SpaceWithPermissions | undefined>;
   deleteSpace: () => Promise<void>;
   joinSpace: () => Promise<void>;
@@ -126,12 +128,13 @@ function useSpaceData({
 
   // Handle space update
   const handleUpdateSpace = useCallback(
-    async ({ update }: Pick<UpdateSpaceProps, "update">) => {
+    async (changes: Omit<UpdateSpaceProps, "spaceId">) => {
+      refuseUpdateWrapper("useSpace().updateSpace", changes, "as the argument itself");
       if (!space) return;
       try {
         const newSpace = await updateSpaceHook({
+          ...changes,
           spaceId: space.id,
-          update,
         });
         // The response is the space with the caller's server permissions, but
         // without `parentSpace` / `childSpaces`: keep those from the current

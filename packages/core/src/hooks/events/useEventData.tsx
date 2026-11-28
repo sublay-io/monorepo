@@ -3,6 +3,7 @@ import { useStableObject } from "../useStableObject";
 
 import useFetchEvent from "./useFetchEvent";
 import useUpdateEvent, { UpdateEventProps } from "./useUpdateEvent";
+import { refuseUpdateWrapper } from "../../utils/refuseUpdateWrapper";
 import useDeleteEvent from "./useDeleteEvent";
 import useCancelEvent from "./useCancelEvent";
 import useSetRsvp from "./useSetRsvp";
@@ -61,8 +62,9 @@ export type UseEventDataProps =
 export interface UseEventDataValues {
   event: Event | null | undefined;
   setEvent: React.Dispatch<React.SetStateAction<Event | null | undefined>>;
+  /** The changes alone: the event is the one this provider holds. */
   updateEvent(
-    props: Pick<UpdateEventProps, "update">
+    changes: Omit<UpdateEventProps, "eventId">
   ): Promise<Event | undefined>;
   deleteEvent: () => Promise<void>;
   cancelEvent: () => Promise<CancelEventResponse | undefined>;
@@ -113,10 +115,11 @@ function useEventData(props: UseEventDataProps): UseEventDataValues {
   }, []);
 
   const handleUpdateEvent = useCallback(
-    async ({ update }: Pick<UpdateEventProps, "update">) => {
+    async (changes: Omit<UpdateEventProps, "eventId">) => {
+      refuseUpdateWrapper("useEvent().updateEvent", changes, "as the argument itself");
       if (!event) return;
       try {
-        const newEvent = await updateEvent({ eventId: event.id, update });
+        const newEvent = await updateEvent({ ...changes, eventId: event.id });
         if (newEvent) applyEvent(newEvent);
         return newEvent;
       } catch (err) {

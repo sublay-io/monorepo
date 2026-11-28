@@ -19,6 +19,18 @@ import { baseApi } from "../../store/api/baseApi";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import { toSublayErrorRecord, rethrowAsSublayError, toSublayError } from "../../errors/SublayError";
 import { SublayError } from "../../errors/SublayError";
+import { refuseUpdateWrapper } from "../../utils/refuseUpdateWrapper";
+import useProject from "../projects/useProject";
+
+/**
+ * The user's id and, next to it, the changes. The project is the one
+ * `SublayProvider` names.
+ */
+export type UpdateUserActionProps = UpdateUserParams & {
+  userId: string;
+  /** The user as shown now, restored if the update fails. */
+  currentUser?: AuthUser | null;
+};
 
 /**
  * Redux-powered hook that provides current user management actions
@@ -26,6 +38,7 @@ import { SublayError } from "../../errors/SublayError";
  */
 export function useUserActions() {
   const dispatch = useSublayDispatch();
+  const { projectId } = useProject();
   
   // RTK Query mutations for current user
   const [updateUserMutation] = useUpdateUserMutation();
@@ -52,7 +65,14 @@ export function useUserActions() {
 
   // Update user with optimistic updates for instant UI feedback
   const updateUser = useCallback(
-    async ({ projectId, userId, update, currentUser }: { projectId: string; userId: string; update: UpdateUserParams; currentUser?: AuthUser | null }) => {
+    async (props: UpdateUserActionProps) => {
+      refuseUpdateWrapper("useUserActions().updateUser", props, "next to userId");
+      // The id goes in the path and `currentUser` stays here; the body is the
+      // changes alone.
+      const { userId, currentUser, ...rest } = props;
+      const { projectId: _projectId, ...update } = rest as UpdateUserParams & {
+        projectId?: unknown;
+      };
       if (!projectId || !userId) {
         throw new SublayError("Project ID and User ID are required");
       }
@@ -116,7 +136,7 @@ export function useUserActions() {
         dispatch(setUpdating(false));
       }
     },
-    [updateUserMutation, axios, dispatch]
+    [updateUserMutation, axios, dispatch, projectId]
   );
 
   // Removed other-user methods - use existing legacy hooks instead:

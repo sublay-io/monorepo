@@ -65,7 +65,7 @@ describe("useEventData", () => {
 
     let returned;
     await act(async () => {
-      returned = await result.current.updateEvent({ update: { title: "New" } });
+      returned = await result.current.updateEvent({ title: "New" });
     });
 
     expect(returned).toEqual(updated);
@@ -82,7 +82,7 @@ describe("useEventData", () => {
     axiosPrivate.mockResponse("patch", withoutFiles);
 
     await act(async () => {
-      await result.current.updateEvent({ update: { title: "New" } });
+      await result.current.updateEvent({ title: "New" });
     });
 
     expect(result.current.event?.title).toBe("New");
@@ -94,7 +94,7 @@ describe("useEventData", () => {
 
     let returned;
     await act(async () => {
-      returned = await result.current.updateEvent({ update: { title: "New" } });
+      returned = await result.current.updateEvent({ title: "New" });
     });
 
     expect(returned).toBeUndefined();
@@ -290,7 +290,7 @@ describe("useEventData", () => {
 
     axiosPrivate.mockResponse("patch", { ...eventOne, title: "New" });
     await act(async () => {
-      await result.current.updateEvent({ update: { title: "New" } });
+      await result.current.updateEvent({ title: "New" });
     });
     expect(result.current.event?.title).toBe("New");
 
@@ -313,7 +313,7 @@ describe("useEventData", () => {
 
     await expect(
       act(async () => {
-        await result.current.updateEvent({ update: { title: "New" } });
+        await result.current.updateEvent({ title: "New" });
       }),
     ).resolves.not.toThrow();
   });
@@ -408,5 +408,34 @@ describe("useEventData", () => {
 
     rerender({ value: "second" });
     await waitFor(() => expect(result.current.event?.title).toBe("second"));
+  });
+});
+
+describe("useEventData updateEvent input shape", () => {
+  it("throws on an `update` wrapper, before any request", async () => {
+    const event = makeEvent({ id: "event-1" });
+    const { result, axiosPrivate } = renderHookWithAxios(() => useEventData({ event }));
+
+    await expect(
+      result.current.updateEvent({ update: { title: "New" } } as any),
+    ).rejects.toThrow(
+      "[Sublay] useEvent().updateEvent: pass the changes as the argument itself; the `update` wrapper was removed.",
+    );
+    expect(axiosPrivate.calls("patch")).toHaveLength(0);
+  });
+
+  it("sends the provider's event id in the path, not the body", async () => {
+    const event = makeEvent({ id: "event-1" });
+    const { result, axiosPrivate } = renderHookWithAxios(() => useEventData({ event }));
+    axiosPrivate.mockResponse("patch", { ...event, title: "New" });
+
+    await act(async () => {
+      await result.current.updateEvent({ title: "New" });
+    });
+
+    const [call] = axiosPrivate.calls("patch");
+    expect(call.url).toBe("/test-project/events/event-1");
+    expect(call.body).toMatchObject({ title: "New" });
+    expect(call.body).not.toHaveProperty("eventId");
   });
 });

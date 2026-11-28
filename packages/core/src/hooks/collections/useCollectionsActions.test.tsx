@@ -69,7 +69,7 @@ describe("useCollectionsActions", () => {
     const { result, store } = renderHookWithStore(() => useCollectionsActions());
 
     await act(async () => {
-      await result.current.fetchRootCollection({ projectId: "test-project" });
+      await result.current.fetchRootCollection();
     });
 
     expect(selectCurrentCollection(store.getState())).toEqual(ROOT);
@@ -81,7 +81,7 @@ describe("useCollectionsActions", () => {
     const { result, store } = renderHookWithStore(() => useCollectionsActions());
 
     await act(async () => {
-      await result.current.fetchRootCollection({ projectId: "test-project" });
+      await result.current.fetchRootCollection();
     });
 
     expect(selectCurrentCollection(store.getState())).toBeNull();
@@ -95,7 +95,7 @@ describe("useCollectionsActions", () => {
     const { result, store } = renderHookWithStore(() => useCollectionsActions());
 
     await act(async () => {
-      await result.current.fetchSubCollections({ projectId: "test-project", collectionId: "root" });
+      await result.current.fetchSubCollections({ collectionId: "root" });
     });
 
     expect(store.getState().sublay.collections.subcollectionsMap.root).toEqual(["child"]);
@@ -110,7 +110,6 @@ describe("useCollectionsActions", () => {
 
     await act(async () => {
       await result.current.createCollection({
-        projectId: "test-project",
         parentCollectionId: "root",
         name: "My List",
       });
@@ -119,12 +118,11 @@ describe("useCollectionsActions", () => {
     expect(selectCurrentCollection(store.getState())?.id).toBe("child");
   });
 
-  it("createCollection is a no-op when required params are missing", async () => {
-    const { result } = renderHookWithStore(() => useCollectionsActions());
+  it("createCollection is a no-op without a project", async () => {
+    const { result } = renderHookWithStore(() => useCollectionsActions(), { projectId: "" });
 
     await act(async () => {
       await result.current.createCollection({
-        projectId: "",
         parentCollectionId: "root",
         name: "My List",
       });
@@ -140,9 +138,8 @@ describe("useCollectionsActions", () => {
 
     await act(async () => {
       await result.current.updateCollection({
-        projectId: "test-project",
         collectionId: "root",
-        update: { name: "Renamed" },
+        name: "Renamed",
       });
     });
 
@@ -155,7 +152,7 @@ describe("useCollectionsActions", () => {
     act(() => result.current.openCollection(ROOT));
 
     await act(async () => {
-      await result.current.deleteCollection({ projectId: "test-project", collection: ROOT });
+      await result.current.deleteCollection({ collection: ROOT });
     });
 
     expect(selectCurrentCollection(store.getState())).toBeNull();
@@ -170,7 +167,6 @@ describe("useCollectionsActions", () => {
 
     await act(async () => {
       await result.current.addToCollection({
-        projectId: "test-project",
         collectionId: "root",
         entity,
       });
@@ -187,7 +183,6 @@ describe("useCollectionsActions", () => {
     await act(async () => {
       await expect(
         result.current.addToCollection({
-          projectId: "test-project",
           collectionId: "root",
           entity,
         }),
@@ -209,7 +204,6 @@ describe("useCollectionsActions", () => {
 
     await act(async () => {
       await result.current.addToCollection({
-        projectId: "test-project",
         collectionId: "root",
         entity,
       });
@@ -229,7 +223,6 @@ describe("useCollectionsActions", () => {
     await act(async () => {
       await expect(
         result.current.addToCollection({
-          projectId: "test-project",
           collectionId: "root",
           entity,
         }),
@@ -251,7 +244,6 @@ describe("useCollectionsActions", () => {
 
     await act(async () => {
       await result.current.removeFromCollection({
-        projectId: "test-project",
         collectionId: "root",
         entityId: entity.id,
       });
@@ -274,7 +266,6 @@ describe("useCollectionsActions", () => {
     await act(async () => {
       await expect(
         result.current.removeFromCollection({
-          projectId: "test-project",
           collectionId: "root",
           entityId: "a",
         }),
@@ -311,9 +302,8 @@ describe("useCollectionsActions", () => {
 
       await act(async () => {
         await result.current.updateCollection({
-          projectId: "test-project",
           collectionId: "later",
-          update: { name: "Someday" },
+          name: "Someday",
         });
       });
 
@@ -332,9 +322,8 @@ describe("useCollectionsActions", () => {
 
       await act(async () => {
         await result.current.updateCollection({
-          projectId: "test-project",
           collectionId: "later",
-          update: { name: "Someday" },
+          name: "Someday",
         });
       });
 
@@ -350,7 +339,6 @@ describe("useCollectionsActions", () => {
 
       await act(async () => {
         await result.current.addToCollection({
-          projectId: "test-project",
           collectionId: "later",
           entity: makeEntity(),
         });
@@ -372,7 +360,6 @@ describe("useCollectionsActions", () => {
 
       await act(async () => {
         await result.current.addToCollection({
-          projectId: "test-project",
           collectionId: "later",
           entity: makeEntity(),
         });
@@ -391,7 +378,6 @@ describe("useCollectionsActions", () => {
 
       await act(async () => {
         await result.current.addToCollection({
-          projectId: "test-project",
           collectionId: "unknown",
           entity: makeEntity(),
         });
@@ -410,7 +396,6 @@ describe("useCollectionsActions", () => {
       await act(async () => {
         await expect(
           result.current.addToCollection({
-            projectId: "test-project",
             collectionId: "later",
             entity: makeEntity(),
           }),
@@ -429,7 +414,6 @@ describe("useCollectionsActions", () => {
 
       await act(async () => {
         await result.current.removeFromCollection({
-          projectId: "test-project",
           collectionId: "root",
           entityId: "entity-1",
         });
@@ -441,7 +425,6 @@ describe("useCollectionsActions", () => {
       );
       await act(async () => {
         await result.current.removeFromCollection({
-          projectId: "test-project",
           collectionId: "later",
           entityId: "entity-1",
         });
@@ -476,7 +459,6 @@ describe("useCollectionsActions", () => {
       let returned: unknown;
       await act(async () => {
         returned = await result.current.deleteCollection({
-          projectId: "test-project",
           collection: LATER,
         });
       });
@@ -496,7 +478,6 @@ describe("useCollectionsActions", () => {
       let returned: unknown;
       await act(async () => {
         returned = await result.current.deleteCollection({
-          projectId: "test-project",
           collection: LATER,
         });
       });
@@ -516,7 +497,6 @@ describe("useCollectionsActions", () => {
       let savePromise!: Promise<void>;
       act(() => {
         savePromise = result.current.addToCollection({
-          projectId: "test-project",
           collectionId: "later-child",
           entity: makeEntity(),
         });
@@ -527,7 +507,7 @@ describe("useCollectionsActions", () => {
         jsonResponse({ deletedCollectionIds: ["later", "later-child"] }),
       );
       await act(async () => {
-        await result.current.deleteCollection({ projectId: "test-project", collection: LATER });
+        await result.current.deleteCollection({ collection: LATER });
       });
 
       await act(async () => {
@@ -552,7 +532,6 @@ describe("useCollectionsActions", () => {
       let returned: unknown = "unset";
       await act(async () => {
         returned = await result.current.deleteCollection({
-          projectId: "test-project",
           collection: LATER,
         });
       });
@@ -571,7 +550,6 @@ describe("useCollectionsActions", () => {
       await act(async () => {
         await expect(
           result.current.removeFromCollection({
-            projectId: "test-project",
             collectionId: "root",
             entityId: "entity-1",
           }),
@@ -587,5 +565,32 @@ describe("useCollectionsActions", () => {
     act(() => result.current.openCollection(ROOT));
     act(() => result.current.resetCollections());
     expect(selectCurrentCollection(store.getState())).toBeNull();
+  });
+});
+
+describe("useCollectionsActions updateCollection input shape", () => {
+  it("throws on an `update` wrapper, before any request", async () => {
+    const { result } = renderHookWithStore(() => useCollectionsActions());
+
+    await expect(
+      result.current.updateCollection({ collectionId: "root", update: { name: "X" } } as any),
+    ).rejects.toThrow(
+      "[Sublay] useCollectionsActions().updateCollection: pass the changes next to collectionId; the `update` wrapper was removed.",
+    );
+    expect(fetchHandle.calls()).toHaveLength(0);
+  });
+
+  it("sends the changes alone, with the provider's project and the id in the path", async () => {
+    fetchHandle.fetchMock.mockResolvedValueOnce(jsonResponse({ ...ROOT, name: "Renamed" }));
+    const { result } = renderHookWithStore(() => useCollectionsActions());
+
+    await act(async () => {
+      await result.current.updateCollection({ collectionId: "root", name: "Renamed" });
+    });
+
+    const [call] = fetchHandle.calls();
+    expect(call.method).toBe("PATCH");
+    expect(call.url).toContain("/test-project/collections/root");
+    expect(JSON.parse(call.body as string)).toEqual({ name: "Renamed" });
   });
 });

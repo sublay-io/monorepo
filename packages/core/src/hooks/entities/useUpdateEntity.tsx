@@ -16,41 +16,44 @@ import {
   type ImageListUpload,
 } from "../../utils/uploads";
 import { SublayError } from "../../errors/SublayError";
+import { refuseUpdateWrapper } from "../../utils/refuseUpdateWrapper";
 
+/**
+ * The entity's id and, next to it, the changes. Fields left out are kept as
+ * they are.
+ */
 export interface UpdateEntityProps {
   entityId: string;
-  update: {
-    title?: string;
-    content?: string;
-    attachments?: Record<string, any>[];
-    keywords?: string[];
-    location?: {
-      latitude: number;
-      longitude: number;
-    };
-    metadata?: Record<string, any>;
-    mentions?: Mention[];
-    nsfw?: boolean;
-    /**
-     * Ids of the entity's files to remove (ids in its `files`). Each must be
-     * one of this entity's files, or the whole update is refused. Works alone
-     * or with `images` / `files`.
-     */
-    removeFileIds?: string[];
-    /**
-     * Images APPENDED to the entity's files, processed into sizes per
-     * `options` (`mode` is required). Sends multipart.
-     */
-    images?: ImageListUpload;
-    /** Files APPENDED to the entity's files, stored as uploaded. Sends multipart. */
-    files?: FileListUpload;
-    /**
-     * What the response adds: `"files"`, the entity's files as they now are.
-     * Defaults to `"files"` when the update uploads or removes files, so the
-     * copies the hook updates get the new list; otherwise none.
-     */
-    include?: EntityUpdateIncludeParam;
+  title?: string;
+  content?: string;
+  attachments?: Record<string, any>[];
+  keywords?: string[];
+  location?: {
+    latitude: number;
+    longitude: number;
   };
+  metadata?: Record<string, any>;
+  mentions?: Mention[];
+  nsfw?: boolean;
+  /**
+   * Ids of the entity's files to remove (ids in its `files`). Each must be
+   * one of this entity's files, or the whole update is refused. Works alone
+   * or with `images` / `files`.
+   */
+  removeFileIds?: string[];
+  /**
+   * Images APPENDED to the entity's files, processed into sizes per
+   * `options` (`mode` is required). Sends multipart.
+   */
+  images?: ImageListUpload;
+  /** Files APPENDED to the entity's files, stored as uploaded. Sends multipart. */
+  files?: FileListUpload;
+  /**
+   * What the response adds: `"files"`, the entity's files as they now are.
+   * Defaults to `"files"` when the update uploads or removes files, so the
+   * copies the hook updates get the new list; otherwise none.
+   */
+  include?: EntityUpdateIncludeParam;
 }
 
 /**
@@ -90,9 +93,10 @@ function useUpdateEntity(): (props: UpdateEntityProps) => Promise<Entity> {
 
   const updateEntity = useCallback(
     async (props: UpdateEntityProps) => {
-      const { entityId, update } = props;
-      // The files go as multipart parts; everything else in `update` is a field.
-      const { images, files, include: includeProp, ...fields } = update;
+      refuseUpdateWrapper("useUpdateEntity", props, "next to entityId");
+      // The id goes in the path and the files as multipart parts; everything
+      // else is a field.
+      const { entityId, images, files, include: includeProp, ...fields } = props;
 
       if (!projectId) {
         throw new SublayError("No projectId available.");

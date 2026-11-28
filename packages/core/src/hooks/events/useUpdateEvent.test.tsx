@@ -19,7 +19,7 @@ describe("useUpdateEvent", () => {
     await act(async () => {
       returned = await result.current({
         eventId: "event-1",
-        update: { title: "New title" },
+        title: "New title",
       });
     });
 
@@ -42,12 +42,10 @@ describe("useUpdateEvent", () => {
     await act(async () => {
       await result.current({
         eventId: "event-1",
-        update: {
-          title: "With images",
-          removeFileIds: ["file-1"],
-          images: { files: [file], options: { mode: "original-aspect", sizes: { full: 1200 } } },
-          files: { files: [new File(["pdf"], "doc.pdf", { type: "application/pdf" })] },
-        },
+        title: "With images",
+        removeFileIds: ["file-1"],
+        images: { files: [file], options: { mode: "original-aspect", sizes: { full: 1200 } } },
+        files: { files: [new File(["pdf"], "doc.pdf", { type: "application/pdf" })] },
       });
     });
 
@@ -80,7 +78,7 @@ describe("useUpdateEvent", () => {
     await act(async () => {
       await result.current({
         eventId: "event-1",
-        update: { removeFileIds: ["old-cover"], coverFile: { file, options } },
+        removeFileIds: ["old-cover"], coverFile: { file, options },
       });
     });
 
@@ -102,11 +100,9 @@ describe("useUpdateEvent", () => {
     await act(async () => {
       await result.current({
         eventId: "event-1",
-        update: {
-          title: "T",
-          images: { files: [], options: { mode: "original-aspect", sizes: { full: 1200 } } },
-          files: { files: [] },
-        },
+        title: "T",
+        images: { files: [], options: { mode: "original-aspect", sizes: { full: 1200 } } },
+        files: { files: [] },
       });
     });
 
@@ -122,7 +118,7 @@ describe("useUpdateEvent", () => {
     await act(async () => {
       await result.current({
         eventId: "event-1",
-        update: { removeFileIds: ["file-1", "file-2"] },
+        removeFileIds: ["file-1", "file-2"],
       });
     });
 
@@ -142,14 +138,14 @@ describe("useUpdateEvent", () => {
     await act(async () => {
       await result.current({
         eventId: "event-1",
-        update: { images: { files: [file], options: { mode: "original-aspect", sizes: { full: 1200 } } } },
+        images: { files: [file], options: { mode: "original-aspect", sizes: { full: 1200 } } },
       });
     });
     await act(async () => {
-      await result.current({ eventId: "event-1", update: { title: "T" } });
+      await result.current({ eventId: "event-1", title: "T" });
     });
     await act(async () => {
-      await result.current({ eventId: "event-1", update: { title: "T", include: ["files"] } });
+      await result.current({ eventId: "event-1", title: "T", include: ["files"] });
     });
 
     const [upload, plain, asked] = axiosPrivate.calls("patch");
@@ -165,7 +161,7 @@ describe("useUpdateEvent", () => {
     await act(async () => {
       await result.current({
         eventId: "event-1",
-        update: { startTime: new Date("2024-06-01T10:00:00.000Z") },
+        startTime: new Date("2024-06-01T10:00:00.000Z"),
       });
     });
 
@@ -179,7 +175,7 @@ describe("useUpdateEvent", () => {
     axiosPrivate.mockError("patch", 500, { message: "Internal error" });
 
     await expect(
-      result.current({ eventId: "event-1", update: { title: "New title" } }),
+      result.current({ eventId: "event-1", title: "New title" }),
     ).rejects.toMatchObject({ status: 500 });
   });
 
@@ -189,8 +185,48 @@ describe("useUpdateEvent", () => {
     });
 
     await expect(
-      result.current({ eventId: "event-1", update: { title: "New title" } }),
+      result.current({ eventId: "event-1", title: "New title" }),
     ).rejects.toThrow("No projectId available.");
     expect(axiosPrivate.calls("patch")).toHaveLength(0);
+  });
+});
+
+describe("useUpdateEvent input shape", () => {
+  it("throws on an `update` wrapper, before any request", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateEvent());
+
+    await expect(
+      result.current({ eventId: "event-1", update: { title: "New" } } as any),
+    ).rejects.toThrow(
+      "[Sublay] useUpdateEvent: pass the changes next to eventId; the `update` wrapper was removed.",
+    );
+    expect(axiosPrivate.calls("patch")).toHaveLength(0);
+  });
+
+  it("keeps eventId out of a JSON body", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateEvent());
+    axiosPrivate.mockResponse("patch", makeEvent());
+
+    await act(async () => {
+      await result.current({ eventId: "event-1", title: "New" });
+    });
+
+    const [call] = axiosPrivate.calls("patch");
+    expect(call.body).toMatchObject({ title: "New" });
+    expect(call.body).not.toHaveProperty("eventId");
+  });
+
+  it("keeps eventId out of a multipart body", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateEvent());
+    axiosPrivate.mockResponse("patch", makeEvent());
+    const file = new File(["pdf"], "doc.pdf", { type: "application/pdf" });
+
+    await act(async () => {
+      await result.current({ eventId: "event-1", title: "New", files: { files: [file] } });
+    });
+
+    const formData = axiosPrivate.calls("patch")[0].body as FormData;
+    expect(formData.get("title")).toBe("New");
+    expect(formData.has("eventId")).toBe(false);
   });
 });

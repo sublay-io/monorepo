@@ -451,7 +451,7 @@ describe("useSpaceData", () => {
 
     let returned;
     await act(async () => {
-      returned = await result.current.updateSpace({ update: { name: "New" } });
+      returned = await result.current.updateSpace({ name: "New" });
     });
 
     expect(returned).toEqual(updated);
@@ -569,5 +569,41 @@ describe("useSpaceData", () => {
 
     rerender({ value: "second" });
     await waitFor(() => expect(result.current.space?.name).toBe("second"));
+  });
+});
+
+describe("useSpaceData updateSpace input shape", () => {
+  it("throws on an `update` wrapper, before any request", async () => {
+    const space = makeSpaceDetailed({ id: "space-1" });
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () => useSpaceData({ space }),
+      { beforeRender: ({ axiosPrivate }) => mockBreadcrumb(axiosPrivate) },
+    );
+    await waitFor(() => expect(axiosPrivate.calls("get")).toHaveLength(1));
+
+    await expect(
+      result.current.updateSpace({ update: { name: "New" } } as any),
+    ).rejects.toThrow(
+      "[Sublay] useSpace().updateSpace: pass the changes as the argument itself; the `update` wrapper was removed.",
+    );
+    expect(axiosPrivate.calls("patch")).toHaveLength(0);
+  });
+
+  it("sends the changes alone, with the provider's space id in the path", async () => {
+    const space = makeSpaceDetailed({ id: "space-1" });
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () => useSpaceData({ space }),
+      { beforeRender: ({ axiosPrivate }) => mockBreadcrumb(axiosPrivate) },
+    );
+    await waitFor(() => expect(axiosPrivate.calls("get")).toHaveLength(1));
+    axiosPrivate.mockResponse("patch", { ...space, name: "New" });
+
+    await act(async () => {
+      await result.current.updateSpace({ name: "New" });
+    });
+
+    const [call] = axiosPrivate.calls("patch");
+    expect(call.url).toBe("/test-project/spaces/space-1");
+    expect(call.body).toEqual({ name: "New" });
   });
 });

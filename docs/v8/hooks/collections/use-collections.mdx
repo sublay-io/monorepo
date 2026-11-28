@@ -84,16 +84,16 @@ This hook accepts no required parameters. Pass an empty object or nothing.
   Create a new sub-collection inside the current collection. `name` is trimmed and must be 1 to 255 characters after trimming.
 </ResponseField>
 
-<ResponseField name="updateCollection" type="({ collectionId, update }: UpdateCollectionProps) => Promise<void>">
-  Rename a collection. `update` accepts `{ name: string }`. The root collection cannot be renamed. Loaded entity lists that list the collection in `saved` show the new name.
+<ResponseField name="updateCollection" type="({ collectionId, name }: UpdateCollectionProps) => Promise<void>">
+  Rename a collection: the new `name` goes next to `collectionId`. The root collection cannot be renamed. Loaded entity lists that list the collection in `saved` show the new name.
 </ResponseField>
 
 <ResponseField name="deleteCollection" type="({ collection }: DeleteCollectionProps) => Promise<{ deletedCollectionIds: string[] } | undefined>">
   Delete a collection and every collection under it. The root collection cannot be deleted. Once it succeeds, it resolves to `{ deletedCollectionIds }` (the deleted collection and every collection under it). If the current collection is one of them, navigation moves back to the most recent collection in the history that wasn't deleted; otherwise it stays where it is. Entity lists loaded with `useEntityList` that carry `saved` drop the deleted collections from each entity's `saved.collections`; `isSaved` stays `true` only while another collection holds it. Resolves to `undefined` when the delete fails.
 </ResponseField>
 
-<ResponseField name="addToCollection" type="({ entityId }: AddToCollectionProps) => Promise<void>">
-  Save an entity into the current collection. Loaded entity lists that carry `saved` (fetched with `include=saved`) show the save once it succeeds: the collection is added to the entity's `saved.collections` and `isSaved` becomes `true`.
+<ResponseField name="addToCollection" type="({ entity }: AddToCollectionProps) => Promise<void>">
+  Save an entity (the whole `Entity` object) into the current collection. Loaded entity lists that carry `saved` (fetched with `include=saved`) show the save once it succeeds: the collection is added to the entity's `saved.collections` and `isSaved` becomes `true`.
 </ResponseField>
 
 <ResponseField name="removeFromCollection" type="({ entityId }: RemoveFromCollectionProps) => Promise<void>">

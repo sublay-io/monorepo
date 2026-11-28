@@ -6,7 +6,7 @@ icon: "cube"
 
 ## Overview
 
-`useCollectionsActions` exposes every collection action as a standalone callable function. It is used internally by `useCollections` but can also be used directly when you need fine-grained control over collection operations without the navigation state.
+`useCollectionsActions` exposes every collection action as a standalone callable function. It is used internally by `useCollections` but can also be used directly when you need fine-grained control over collection operations without the navigation state. Every action works in the project of the nearest `SublayProvider`.
 
 <Note>For most use cases, prefer `useCollections` — it combines these actions with navigation state. Use `useCollectionsActions` only when you need to perform actions independently of a navigation context.</Note>
 
@@ -15,11 +15,11 @@ icon: "cube"
 ```tsx
 import { useCollectionsActions } from "@sublay/react-js";
 
-function QuickSaveButton({ entityId, collectionId, projectId }) {
+function QuickSaveButton({ entity, collectionId }) {
   const { addToCollection } = useCollectionsActions();
 
   return (
-    <button onClick={() => addToCollection({ projectId, collectionId, entityId })}>
+    <button onClick={() => addToCollection({ collectionId, entity })}>
       Save
     </button>
   );
@@ -44,33 +44,33 @@ function QuickSaveButton({ entityId, collectionId, projectId }) {
 
 ### Data Fetching
 
-<ResponseField name="fetchRootCollection" type="({ projectId }: { projectId: string }) => Promise<void>">
+<ResponseField name="fetchRootCollection" type="() => Promise<void>">
   Fetch and set the user's root collection in Redux state.
 </ResponseField>
 
-<ResponseField name="fetchSubCollections" type="({ projectId, collectionId }: { projectId: string; collectionId: string }) => Promise<void>">
+<ResponseField name="fetchSubCollections" type="({ collectionId }: { collectionId: string }) => Promise<void>">
   Fetch sub-collections for a given collection and update Redux state.
 </ResponseField>
 
 ### CRUD Operations
 
-<ResponseField name="createCollection" type="({ projectId, parentCollectionId, name }: ...) => Promise<void>">
+<ResponseField name="createCollection" type="({ parentCollectionId, name }: { parentCollectionId: string; name: string }) => Promise<void>">
   Create a new sub-collection under the specified parent collection. Navigates into the new collection after creation.
 </ResponseField>
 
-<ResponseField name="updateCollection" type="({ projectId, collectionId, update }: ...) => Promise<void>">
-  Update a collection's `name`. Loaded entity lists that list the collection in `saved` show the new name.
+<ResponseField name="updateCollection" type="({ collectionId, name }: { collectionId: string; name: string }) => Promise<void>">
+  Update a collection's `name`, passed next to `collectionId`. Loaded entity lists that list the collection in `saved` show the new name.
 </ResponseField>
 
-<ResponseField name="deleteCollection" type="({ projectId, collection }: ...) => Promise<{ deletedCollectionIds: string[] } | undefined>">
+<ResponseField name="deleteCollection" type="({ collection }: { collection: Collection }) => Promise<{ deletedCollectionIds: string[] } | undefined>">
   Delete a collection and every collection under it. Once it succeeds, it resolves to `{ deletedCollectionIds }` (the deleted collection and every collection under it), and the deleted collections leave Redux state. If the current collection is one of them, navigation moves back to the most recent collection in the history that wasn't deleted; otherwise it stays where it is. Entity lists loaded with `useEntityList` that carry `saved` drop the deleted collections from each entity's `saved.collections`, with `isSaved` staying `true` only while another collection is listed. Resolves to `undefined` when the delete fails.
 </ResponseField>
 
-<ResponseField name="addToCollection" type="({ projectId, collectionId, entityId }: ...) => Promise<void>">
+<ResponseField name="addToCollection" type="({ collectionId, entity }: { collectionId: string; entity: Entity }) => Promise<void>">
   Add an entity to a collection by creating a junction table entry. Once it succeeds, loaded entity lists that carry `saved` (fetched with `include=saved`) add the collection, with the name the response gives, to the entity's `saved.collections` and set `isSaved` to `true`.
 </ResponseField>
 
-<ResponseField name="removeFromCollection" type="({ projectId, collectionId, entityId }: ...) => Promise<void>">
+<ResponseField name="removeFromCollection" type="({ collectionId, entityId }: { collectionId: string; entityId: string }) => Promise<void>">
   Remove an entity from a collection. Once it succeeds, loaded entity lists that carry `saved` drop the collection from the entity's `saved.collections`; `isSaved` stays `true` only while another collection is listed.
 </ResponseField>
 

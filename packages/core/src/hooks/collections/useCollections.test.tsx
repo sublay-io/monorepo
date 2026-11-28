@@ -226,3 +226,15 @@ describe("useCollections", () => {
     });
   });
 });
+
+describe("useCollections updateCollection input shape", () => {
+  it("throws on an `update` wrapper, before any request", async () => {
+    const { result } = renderHookWithStore(() => useCollections());
+
+    await expect(
+      result.current.updateCollection({ collectionId: "root", update: { name: "X" } } as any),
+    ).rejects.toThrow(
+      "[Sublay] useCollections().updateCollection: pass the changes next to collectionId, not inside an `update` object.",
+    );
+  });
+});

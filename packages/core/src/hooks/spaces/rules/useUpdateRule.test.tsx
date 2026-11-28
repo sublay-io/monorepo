@@ -35,7 +35,7 @@ describe("useUpdateRule", () => {
       returned = await result.current({
         spaceId: "space-1",
         ruleId: "rule-1",
-        update: { title: "Be kind" },
+        title: "Be kind",
       });
     });
 
@@ -52,7 +52,7 @@ describe("useUpdateRule", () => {
     axiosPrivate.mockError("patch", 403, { message: "Forbidden" });
 
     await expect(
-      result.current({ spaceId: "space-1", ruleId: "rule-1", update: { title: "Be kind" } }),
+      result.current({ spaceId: "space-1", ruleId: "rule-1", title: "Be kind" }),
     ).rejects.toMatchObject({ status: 403 });
   });
 
@@ -60,8 +60,34 @@ describe("useUpdateRule", () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateRule());
 
     await expect(
-      result.current({ spaceId: "space-1", ruleId: "", update: { title: "Be kind" } }),
+      result.current({ spaceId: "space-1", ruleId: "", title: "Be kind" }),
     ).rejects.toThrow("Please pass a ruleId");
     expect(axiosPrivate.calls("patch")).toHaveLength(0);
+  });
+});
+
+describe("useUpdateRule input shape", () => {
+  it("throws on an `update` wrapper, before any request", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateRule());
+
+    await expect(
+      result.current({ spaceId: "space-1", ruleId: "rule-1", update: { title: "T" } } as any),
+    ).rejects.toThrow(
+      "[Sublay] useUpdateRule: pass the changes next to spaceId and ruleId, not inside an `update` object.",
+    );
+    expect(axiosPrivate.calls("patch")).toHaveLength(0);
+  });
+
+  it("sends the changes alone, without the ids", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateRule());
+    axiosPrivate.mockResponse("patch", makeRule());
+
+    await act(async () => {
+      await result.current({ spaceId: "space-1", ruleId: "rule-1", title: "T", description: null });
+    });
+
+    const [call] = axiosPrivate.calls("patch");
+    expect(call.url).toBe("/test-project/spaces/space-1/rules/rule-1");
+    expect(call.body).toEqual({ title: "T", description: null });
   });
 });

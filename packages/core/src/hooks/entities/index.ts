@@ -24,6 +24,7 @@ export type {
   UseFetchManyEntitiesWrapperValues,
 } from "./useFetchManyEntitiesWrapper";
 export { default as useUpdateEntity } from "./useUpdateEntity";
+export type { UpdateEntityProps } from "./useUpdateEntity";
 export { default as useFetchDrafts } from "./useFetchDrafts";
 export { default as usePublishDraft } from "./usePublishDraft";
 export type { PublishDraftProps } from "./usePublishDraft";

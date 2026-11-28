@@ -14,31 +14,34 @@ import {
   type ImageSlotUpload,
 } from "../../utils/uploads";
 import { SublayError } from "../../errors/SublayError";
+import { refuseUpdateWrapper } from "../../utils/refuseUpdateWrapper";
 
+/**
+ * The space's id and, next to it, the changes. Fields left out are kept as
+ * they are.
+ */
 export interface UpdateSpaceProps {
   spaceId: string;
-  update: Partial<{
-    /** 3–100 characters after trimming. A name can't be cleared. */
-    name: string;
-    // `null` clears it, on an update without a file.
-    slug: string | null;
-    description: string | null;
-    /** A new avatar image, replacing the current one. */
-    avatarFile: ImageSlotUpload;
-    /** A new banner image, replacing the current one. */
-    bannerFile: ImageSlotUpload;
-    /**
-     * Files to remove: the space's `avatarFileId` and/or `bannerFileId`.
-     * Removing one clears that image.
-     */
-    removeFileIds: string[];
-    readingPermission: ReadingPermission;
-    postingPermission: PostingPermission;
-    visibility: SpaceVisibility;
-    requireJoinApproval: boolean;
-    metadata: Record<string, any>;
-    nsfw: boolean;
-  }>;
+  /** 3–100 characters after trimming. A name can't be cleared. */
+  name?: string;
+  // `null` clears it, on an update without a file.
+  slug?: string | null;
+  description?: string | null;
+  /** A new avatar image, replacing the current one. */
+  avatarFile?: ImageSlotUpload;
+  /** A new banner image, replacing the current one. */
+  bannerFile?: ImageSlotUpload;
+  /**
+   * Files to remove: the space's `avatarFileId` and/or `bannerFileId`.
+   * Removing one clears that image.
+   */
+  removeFileIds?: string[];
+  readingPermission?: ReadingPermission;
+  postingPermission?: PostingPermission;
+  visibility?: SpaceVisibility;
+  requireJoinApproval?: boolean;
+  metadata?: Record<string, any>;
+  nsfw?: boolean;
 }
 
 function useUpdateSpace(): (
@@ -49,7 +52,10 @@ function useUpdateSpace(): (
   const { setSpace } = useSpace();
 
   const updateSpace = useCallback(
-    async ({ spaceId, update }: UpdateSpaceProps) => {
+    async (props: UpdateSpaceProps) => {
+      refuseUpdateWrapper("useUpdateSpace", props, "next to spaceId");
+      // The id goes in the path; everything else is a change.
+      const { spaceId, avatarFile, bannerFile, ...fields } = props;
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
@@ -58,7 +64,6 @@ function useUpdateSpace(): (
         throw new SublayError("Please pass a spaceId");
       }
 
-      const { avatarFile, bannerFile, ...fields } = update;
       const path = `/${projectId}/spaces/${spaceId}`;
       let updatedSpace: SpaceWithPermissions;
 

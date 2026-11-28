@@ -15,6 +15,7 @@ import { selectUser as selectAuthUser } from "../../store/slices/authSlice";
 import type { AuthUser, UserSuspension } from "../../interfaces/models/User";
 import type { UpdateUserParams } from "../../store/api/userApi";
 import { SublayError, fromSublayErrorRecord } from "../../errors/SublayError";
+import { refuseUpdateWrapper } from "../../utils/refuseUpdateWrapper";
 
 export interface UseUserProps {}
 
@@ -123,6 +124,7 @@ function useUser(_: UseUserProps = {}): UseUserValues {
   // Current user operations with projectId included automatically
   const handleUpdateUser = useCallback(
     async (update: UpdateUserParams): Promise<AuthUser> => {
+      refuseUpdateWrapper("useUser().updateUser", update, "as the argument itself");
       if (!user) {
         throw new SublayError("No user available to update");
       }
@@ -133,9 +135,8 @@ function useUser(_: UseUserProps = {}): UseUserValues {
 
       // Pass current user for optimistic update reversion if needed
       return await updateUserAction({
-        projectId,
+        ...update,
         userId: user.id,
-        update,
         currentUser: user,
       });
     },

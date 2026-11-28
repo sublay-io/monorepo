@@ -82,7 +82,7 @@ describe("EntityProvider", () => {
     axiosPrivate.mockResponse("patch", updated);
 
     await act(async () => {
-      await result.current.updateEntity!({ update: { title: "New title" } });
+      await result.current.updateEntity!({ title: "New title" });
     });
 
     expect(result.current.entity).toEqual(updated);

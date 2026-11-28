@@ -65,11 +65,19 @@ describe("useUserActions", () => {
   });
 
   describe("updateUser", () => {
-    it("throws without a projectId or userId", async () => {
+    it("throws without a project", async () => {
+      const { result } = renderHookWithStore(() => useUserActions(), { projectId: "" });
+
+      await expect(
+        result.current.updateUser({ userId: "user-1" }),
+      ).rejects.toThrow("Project ID and User ID are required");
+    });
+
+    it("throws without a userId", async () => {
       const { result } = renderHookWithStore(() => useUserActions());
 
       await expect(
-        result.current.updateUser({ projectId: "", userId: "user-1", update: {} }),
+        result.current.updateUser({ userId: "" }),
       ).rejects.toThrow("Project ID and User ID are required");
     });
 
@@ -83,9 +91,8 @@ describe("useUserActions", () => {
       let returned: AuthUser | undefined;
       await act(async () => {
         returned = await result.current.updateUser({
-          projectId: "test-project",
           userId: "user-1",
-          update: { name: "New Name" },
+          name: "New Name",
           currentUser,
         });
       });
@@ -108,13 +115,10 @@ describe("useUserActions", () => {
 
       await act(async () => {
         await result.current.updateUser({
-          projectId: "test-project",
           userId: "user-1",
-          update: {
-            name: "New",
-            avatarFile: { file: new File(["x"], "a.png", { type: "image/png" }), options },
-            removeFileIds: ["11111111-1111-4111-8111-111111111111"],
-          },
+          name: "New",
+          avatarFile: { file: new File(["x"], "a.png", { type: "image/png" }), options },
+          removeFileIds: ["11111111-1111-4111-8111-111111111111"],
           currentUser,
         });
       });
@@ -149,12 +153,9 @@ describe("useUserActions", () => {
 
       await expect(
         result.current.updateUser({
-          projectId: "test-project",
           userId: "user-1",
-          update: {
-            avatar: null,
-            avatarFile: { file: new File(["x"], "a.png"), options: { mode: "original-aspect", sizes: { small: 64 } } },
-          },
+          avatar: null,
+          avatarFile: { file: new File(["x"], "a.png"), options: { mode: "original-aspect", sizes: { small: 64 } } },
           currentUser: makeUser({ avatar: "https://cdn.example/old.png" }),
         }),
       ).rejects.toThrow("`avatar: null` can't be sent with a file");
@@ -171,9 +172,8 @@ describe("useUserActions", () => {
 
       act(() => {
         void result.current.updateUser({
-          projectId: "test-project",
           userId: "user-1",
-          update: { avatar: null },
+          avatar: null,
           currentUser: makeUser({ avatar: "https://cdn.example/old.png" }),
         });
       });
@@ -190,12 +190,9 @@ describe("useUserActions", () => {
       await act(async () => {
         await expect(
           result.current.updateUser({
-            projectId: "test-project",
             userId: "user-1",
-            update: {
-              name: "New Name",
-              bannerFile: { file: new File(["x"], "b.png"), options: { mode: "original-aspect", sizes: { full: 1200 } } },
-            },
+            name: "New Name",
+            bannerFile: { file: new File(["x"], "b.png"), options: { mode: "original-aspect", sizes: { full: 1200 } } },
             currentUser,
           }),
         ).rejects.toBeTruthy();
@@ -211,9 +208,8 @@ describe("useUserActions", () => {
 
       await act(async () => {
         await result.current.updateUser({
-          projectId: "test-project",
           userId: "user-1",
-          update: { removeFileIds: ["11111111-1111-4111-8111-111111111111"] },
+          removeFileIds: ["11111111-1111-4111-8111-111111111111"],
           currentUser: makeUser(),
         });
       });
@@ -233,9 +229,8 @@ describe("useUserActions", () => {
       await act(async () => {
         await expect(
           result.current.updateUser({
-            projectId: "test-project",
             userId: "user-1",
-            update: { name: "New Name" },
+            name: "New Name",
             currentUser,
           }),
         ).rejects.toBeTruthy();
@@ -254,5 +249,36 @@ describe("useUserActions", () => {
 
     act(() => result.current.clearError());
     expect(selectUserError(store.getState())).toBeNull();
+  });
+});
+
+describe("useUserActions updateUser input shape", () => {
+  it("throws on an `update` wrapper, before any request", async () => {
+    const { result } = renderHookWithStore(() => useUserActions());
+
+    await expect(
+      result.current.updateUser({ userId: "user-1", update: { name: "New" } } as any),
+    ).rejects.toThrow(
+      "[Sublay] useUserActions().updateUser: pass the changes next to userId, not inside an `update` object.",
+    );
+    expect(fetchHandle.calls()).toHaveLength(0);
+  });
+
+  it("sends the changes alone: no userId, currentUser or projectId in the body", async () => {
+    fetchHandle.fetchMock.mockResolvedValueOnce(jsonResponse({ id: "user-1", name: "New" }));
+    const { result } = renderHookWithStore(() => useUserActions());
+
+    await act(async () => {
+      await result.current.updateUser({
+        userId: "user-1",
+        name: "New",
+        currentUser: makeUser(),
+        projectId: "other-project",
+      } as any);
+    });
+
+    const [call] = fetchHandle.calls();
+    expect(call.url).toContain("/test-project/users/user-1");
+    expect(JSON.parse(call.body as string)).toEqual({ name: "New" });
   });
 });

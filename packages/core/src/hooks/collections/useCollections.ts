@@ -12,6 +12,7 @@ import {
 } from "../../store/slices/collectionsSlice";
 import { useCollectionsActions } from "./useCollectionsActions";
 import useProject from "../projects/useProject";
+import { refuseUpdateWrapper } from "../../utils/refuseUpdateWrapper";
 import { useUser } from "../user";
 import type {
   Collection,
@@ -24,9 +25,10 @@ export interface CreateCollectionProps {
   name: string;
 }
 
+/** The collection's id and, next to it, the changes. */
 export interface UpdateCollectionProps {
   collectionId: string;
-  update: { name: string };
+  name: string;
 }
 
 export interface DeleteCollectionProps {
@@ -114,7 +116,7 @@ function useCollections(_: UseCollectionsProps = {}): UseCollectionsValues {
     if (!user || !projectId) return;
     if (currentCollection && currentProjectId === projectId) return;
 
-    fetchRootCollection({ projectId });
+    fetchRootCollection();
   }, [fetchRootCollection, user, projectId, currentCollection, currentProjectId]);
 
   // Fetch sub-collections when current collection changes
@@ -126,7 +128,7 @@ function useCollections(_: UseCollectionsProps = {}): UseCollectionsValues {
       return; // No need to fetch, we already have the mapping (even if empty)
     }
 
-    fetchSubCollections({ projectId, collectionId: currentCollection.id });
+    fetchSubCollections({ collectionId: currentCollection.id });
   }, [
     fetchSubCollections,
     user,
@@ -154,7 +156,6 @@ function useCollections(_: UseCollectionsProps = {}): UseCollectionsValues {
       }
 
       await createCollectionAction({
-        projectId,
         parentCollectionId: currentCollection.id,
         name,
       });
@@ -163,13 +164,14 @@ function useCollections(_: UseCollectionsProps = {}): UseCollectionsValues {
   );
 
   const handleUpdateCollection = useCallback(
-    async ({ collectionId, update }: UpdateCollectionProps) => {
+    async (props: UpdateCollectionProps) => {
+      refuseUpdateWrapper("useCollections().updateCollection", props, "next to collectionId");
       if (!projectId) {
         console.error("No projectId available.");
         return;
       }
 
-      await updateCollectionAction({ projectId, collectionId, update });
+      await updateCollectionAction(props);
     },
     [updateCollectionAction, projectId],
   );
@@ -181,7 +183,7 @@ function useCollections(_: UseCollectionsProps = {}): UseCollectionsValues {
         return;
       }
 
-      return deleteCollectionAction({ projectId, collection });
+      return deleteCollectionAction({ collection });
     },
     [deleteCollectionAction, projectId],
   );
@@ -204,7 +206,6 @@ function useCollections(_: UseCollectionsProps = {}): UseCollectionsValues {
       }
 
       await addToCollectionAction({
-        projectId,
         collectionId: currentCollection.id,
         entity,
       });
@@ -225,7 +226,6 @@ function useCollections(_: UseCollectionsProps = {}): UseCollectionsValues {
       }
 
       await removeFromCollectionAction({
-        projectId,
         collectionId: currentCollection.id,
         entityId,
       });

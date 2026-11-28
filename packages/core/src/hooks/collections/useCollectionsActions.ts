@@ -39,32 +39,37 @@ import type {
 } from "../../interfaces/models/Collection";
 import type { Entity } from "../../interfaces/models/Entity";
 import { rethrowAsSublayError, toSublayError } from "../../errors/SublayError";
+import { refuseUpdateWrapper } from "../../utils/refuseUpdateWrapper";
+import useProject from "../projects/useProject";
 
 export interface UseCollectionsActionsValues {
   openCollection: (collection: Collection) => void;
   goBack: () => void;
   goToRoot: () => void;
-  fetchRootCollection: ({ projectId }: { projectId: string }) => Promise<void>;
-  fetchSubCollections: ({ projectId, collectionId }: { projectId: string; collectionId: string }) => Promise<void>;
-  createCollection: ({ projectId, parentCollectionId, name }: { projectId: string; parentCollectionId: string; name: string }) => Promise<void>;
-  updateCollection: ({ projectId, collectionId, update }: { projectId: string; collectionId: string; update: { name: string } }) => Promise<void>;
+  fetchRootCollection: () => Promise<void>;
+  fetchSubCollections: ({ collectionId }: { collectionId: string }) => Promise<void>;
+  createCollection: ({ parentCollectionId, name }: { parentCollectionId: string; name: string }) => Promise<void>;
+  /** The collection's id and, next to it, the changes. */
+  updateCollection: ({ collectionId, name }: { collectionId: string; name: string }) => Promise<void>;
   /**
    * Resolves to `{ deletedCollectionIds }` (the collection and every
    * collection under it) once the delete succeeds, or `undefined` when it
    * didn't happen (missing parameters or a failed request).
    */
-  deleteCollection: ({ projectId, collection }: { projectId: string; collection: Collection }) => Promise<DeleteCollectionResponse | undefined>;
-  addToCollection: ({ projectId, collectionId, entity }: { projectId: string; collectionId: string; entity: Entity }) => Promise<void>;
-  removeFromCollection: ({ projectId, collectionId, entityId }: { projectId: string; collectionId: string; entityId: string }) => Promise<void>;
+  deleteCollection: ({ collection }: { collection: Collection }) => Promise<DeleteCollectionResponse | undefined>;
+  addToCollection: ({ collectionId, entity }: { collectionId: string; entity: Entity }) => Promise<void>;
+  removeFromCollection: ({ collectionId, entityId }: { collectionId: string; entityId: string }) => Promise<void>;
   resetCollections: () => void;
 }
 
 /**
  * Redux-powered hook that provides all collection actions
- * This replaces the individual hooks and provides a centralized way to manage collections
+ * This replaces the individual hooks and provides a centralized way to manage collections.
+ * The project is the one `SublayProvider` names.
  */
 export function useCollectionsActions(): UseCollectionsActionsValues {
   const dispatch = useSublayDispatch();
+  const { projectId } = useProject();
   // Read at the moment a request finishes (a ref would lag until the next
   // render), to see whether its collection was deleted meanwhile.
   const store = useStore<{ sublay: SublayState }>();
@@ -106,7 +111,7 @@ export function useCollectionsActions(): UseCollectionsActionsValues {
   }, [dispatch]);
 
   // Fetch root collection
-  const fetchRootCollection = useCallback(async ({ projectId }: { projectId: string }) => {
+  const fetchRootCollection = useCallback(async () => {
     if (!projectId) {
       console.warn("Can't fetch root collection without projectId.");
       return;
@@ -127,10 +132,10 @@ export function useCollectionsActions(): UseCollectionsActionsValues {
     } finally {
       dispatch(setLoading(false));
     }
-  }, [dispatch, fetchRootCollectionQuery]);
+  }, [dispatch, fetchRootCollectionQuery, projectId]);
 
   // Fetch sub-collections
-  const fetchSubCollections = useCallback(async ({ projectId, collectionId }: { projectId: string; collectionId: string }) => {
+  const fetchSubCollections = useCallback(async ({ collectionId }: { collectionId: string }) => {
     if (!projectId || !collectionId) {
       console.warn("Can't fetch sub-collections without projectId and collectionId.");
       return;
@@ -149,15 +154,13 @@ export function useCollectionsActions(): UseCollectionsActionsValues {
     } finally {
       dispatch(setLoading(false));
     }
-  }, [dispatch, fetchSubCollectionsQuery]);
+  }, [dispatch, fetchSubCollectionsQuery, projectId]);
 
   // Create collection
   const createCollection = useCallback(async ({
-    projectId,
     parentCollectionId,
     name,
   }: {
-    projectId: string;
     parentCollectionId: string;
     name: string;
   }): Promise<void> => {
@@ -179,18 +182,16 @@ export function useCollectionsActions(): UseCollectionsActionsValues {
     } catch (err) {
       handleErrorUtil(err, "Failed to create collection");
     }
-  }, [createCollectionMutation, dispatch]);
+  }, [createCollectionMutation, dispatch, projectId]);
 
   // Update collection
-  const updateCollection = useCallback(async ({
-    projectId,
-    collectionId,
-    update,
-  }: {
-    projectId: string;
+  const updateCollection = useCallback(async (props: {
     collectionId: string;
-    update: { name: string };
+    name: string;
   }): Promise<void> => {
+    refuseUpdateWrapper("useCollectionsActions().updateCollection", props, "next to collectionId");
+    // The id goes in the path; the body is the changes alone.
+    const { collectionId, name } = props;
     if (!projectId || !collectionId) {
       console.error("Missing required parameters for updating collection.");
       return;
@@ -200,7 +201,7 @@ export function useCollectionsActions(): UseCollectionsActionsValues {
       const result = await updateCollectionMutation({
         projectId,
         collectionId,
-        update,
+        update: { name },
       }).unwrap().catch(rethrowAsSublayError);
 
       if (result) {
@@ -216,14 +217,12 @@ export function useCollectionsActions(): UseCollectionsActionsValues {
     } catch (err) {
       handleErrorUtil(err, "Failed to update collection");
     }
-  }, [updateCollectionMutation, dispatch]);
+  }, [updateCollectionMutation, dispatch, projectId]);
 
   // Delete collection
   const deleteCollection = useCallback(async ({
-    projectId,
     collection,
   }: {
-    projectId: string;
     collection: Collection;
   }): Promise<DeleteCollectionResponse | undefined> => {
     if (!projectId || !collection) {
@@ -258,15 +257,13 @@ export function useCollectionsActions(): UseCollectionsActionsValues {
     dispatch(removeSavedCollectionsFromLists({ collectionIds: deletedCollectionIds }));
 
     return { deletedCollectionIds };
-  }, [deleteCollectionMutation, dispatch]);
+  }, [deleteCollectionMutation, dispatch, projectId]);
 
   // Add entity to collection — optimistically prepends to Redux state, reverts on error
   const addToCollection = useCallback(async ({
-    projectId,
     collectionId,
     entity,
   }: {
-    projectId: string;
     collectionId: string;
     entity: Entity;
   }): Promise<void> => {
@@ -318,15 +315,13 @@ export function useCollectionsActions(): UseCollectionsActionsValues {
         })
       );
     }
-  }, [addToCollectionMutation, dispatch, store]);
+  }, [addToCollectionMutation, dispatch, store, projectId]);
 
   // Remove entity from collection — optimistically removes from Redux state, reverts on error
   const removeFromCollection = useCallback(async ({
-    projectId,
     collectionId,
     entityId,
   }: {
-    projectId: string;
     collectionId: string;
     entityId: string;
   }): Promise<void> => {
@@ -356,7 +351,7 @@ export function useCollectionsActions(): UseCollectionsActionsValues {
 
     // Loaded entity lists fetched with `include=saved` show the removal too.
     dispatch(updateEntityInLists({ entityId, saved: { remove: collectionId } }));
-  }, [removeFromCollectionMutation, dispatch]);
+  }, [removeFromCollectionMutation, dispatch, projectId]);
 
   // Reset collections
   const resetCollectionsAction = useCallback(() => {

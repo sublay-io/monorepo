@@ -145,3 +145,19 @@ describe("useUser", () => {
     expect(result.current.error).toBeNull();
   });
 });
+
+describe("useUser updateUser input shape", () => {
+  it("throws on an `update` wrapper, before any request", async () => {
+    const { result, store } = renderHookWithStore(() => useUser(), { projectId: "test-project" });
+    act(() => {
+      store.dispatch(setAuthUser(makeAuthUser({ id: "user-1" })));
+    });
+
+    await expect(
+      result.current.updateUser({ update: { name: "New" } } as any),
+    ).rejects.toThrow(
+      "[Sublay] useUser().updateUser: pass the changes as the argument itself, not inside an `update` object.",
+    );
+    expect(fetchHandle.calls()).toHaveLength(0);
+  });
+});

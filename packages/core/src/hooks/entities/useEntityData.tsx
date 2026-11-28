@@ -9,6 +9,7 @@ import useUpdateEntity, {
   UpdateEntityProps,
   applyEntityUpdate,
 } from "./useUpdateEntity";
+import { refuseUpdateWrapper } from "../../utils/refuseUpdateWrapper";
 import useDeleteEntity from "./useDeleteEntity";
 
 import {
@@ -101,8 +102,9 @@ const NOT_LOADED = Symbol("not loaded");
 export interface UseEntityDataValues {
   entity: Entity | null | undefined;
   setEntity: React.Dispatch<React.SetStateAction<Entity | null | undefined>>;
+  /** The changes alone: the entity is the one this provider holds. */
   updateEntity(
-    props: Pick<UpdateEntityProps, "update">,
+    changes: Omit<UpdateEntityProps, "entityId">,
   ): Promise<Entity | undefined>;
   deleteEntity: () => Promise<void>;
 }
@@ -174,12 +176,13 @@ function useEntityData({
   const deleteEntity = useDeleteEntity();
 
   const handleUpdateEntity = useCallback(
-    async ({ update }: Pick<UpdateEntityProps, "update">) => {
+    async (changes: Omit<UpdateEntityProps, "entityId">) => {
+      refuseUpdateWrapper("useEntity().updateEntity", changes, "as the argument itself");
       if (!entity) return;
       try {
         const newEntity = await updateEntity({
+          ...changes,
           entityId: entity.id,
-          update,
         });
         if (newEntity) setEntity((current) => applyEntityUpdate(current, newEntity));
         return newEntity;

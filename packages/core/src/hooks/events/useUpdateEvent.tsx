@@ -20,51 +20,54 @@ import {
   type ImageSlotUpload,
 } from "../../utils/uploads";
 import { SublayError } from "../../errors/SublayError";
+import { refuseUpdateWrapper } from "../../utils/refuseUpdateWrapper";
 
+/**
+ * The event's id and, next to it, the changes. Fields left out are kept as
+ * they are.
+ */
 export interface UpdateEventProps {
   eventId: string;
-  update: {
-    title?: string;
-    description?: string;
-    startTime?: string | Date; // ISO datetime string, or a Date
-    endTime?: string | Date; // ISO datetime string, or a Date
-    timezone?: string;
-    type?: EventType;
-    url?: string;
-    venueName?: string;
-    address?: string;
-    location?: {
-      latitude: number;
-      longitude: number;
-    };
-    visibility?: EventVisibility;
-    capacity?: number;
-    allowMaybe?: boolean;
-    guestListVisible?: boolean;
-    metadata?: Record<string, any>;
-    /**
-     * Ids of the event's files to remove: list files and/or the current
-     * cover (`coverImageId`; removing it clears the cover). Each must be one
-     * of this event's files, or the whole update is refused. Works alone or
-     * with `images` / `files` (append) and `coverFile` (replace).
-     */
-    removeFileIds?: string[];
-    /** New cover image (one image) — REPLACES the existing cover. Sends multipart. */
-    coverFile?: ImageSlotUpload;
-    /**
-     * Images APPENDED to the event's files, processed into sizes per
-     * `options` (`mode` is required). Sends multipart.
-     */
-    images?: ImageListUpload;
-    /** Files APPENDED to the event's files, stored as uploaded. Sends multipart. */
-    files?: FileListUpload;
-    /**
-     * What the response adds: `"files"`, the event's files as they now are
-     * (cover first) and the host's avatar and banner files. Defaults to
-     * `"files"` when the update uploads or removes files; otherwise none.
-     */
-    include?: EventUpdateIncludeParam;
+  title?: string;
+  description?: string;
+  startTime?: string | Date; // ISO datetime string, or a Date
+  endTime?: string | Date; // ISO datetime string, or a Date
+  timezone?: string;
+  type?: EventType;
+  url?: string;
+  venueName?: string;
+  address?: string;
+  location?: {
+    latitude: number;
+    longitude: number;
   };
+  visibility?: EventVisibility;
+  capacity?: number;
+  allowMaybe?: boolean;
+  guestListVisible?: boolean;
+  metadata?: Record<string, any>;
+  /**
+   * Ids of the event's files to remove: list files and/or the current
+   * cover (`coverImageId`; removing it clears the cover). Each must be one
+   * of this event's files, or the whole update is refused. Works alone or
+   * with `images` / `files` (append) and `coverFile` (replace).
+   */
+  removeFileIds?: string[];
+  /** New cover image (one image) — REPLACES the existing cover. Sends multipart. */
+  coverFile?: ImageSlotUpload;
+  /**
+   * Images APPENDED to the event's files, processed into sizes per
+   * `options` (`mode` is required). Sends multipart.
+   */
+  images?: ImageListUpload;
+  /** Files APPENDED to the event's files, stored as uploaded. Sends multipart. */
+  files?: FileListUpload;
+  /**
+   * What the response adds: `"files"`, the event's files as they now are
+   * (cover first) and the host's avatar and banner files. Defaults to
+   * `"files"` when the update uploads or removes files; otherwise none.
+   */
+  include?: EventUpdateIncludeParam;
 }
 
 /**
@@ -78,13 +81,15 @@ function useUpdateEvent(): (props: UpdateEventProps) => Promise<Event> {
   const { projectId } = useProject();
 
   const updateEvent = useCallback(
-    async ({ eventId, update }: UpdateEventProps) => {
+    async (props: UpdateEventProps) => {
+      refuseUpdateWrapper("useUpdateEvent", props, "next to eventId");
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
 
-      // The files go as multipart parts; everything else in `update` is a field.
-      const { coverFile, images, files, include: includeProp, ...fields } = update;
+      // The id goes in the path and the files as multipart parts; everything
+      // else is a field.
+      const { eventId, coverFile, images, files, include: includeProp, ...fields } = props;
 
       const hasCover = !!coverFile && !!coverFile.file;
       const hasImages = hasListFiles(images);

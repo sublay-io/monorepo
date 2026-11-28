@@ -124,7 +124,7 @@ describe("useEntityData", () => {
 
     let returned;
     await act(async () => {
-      returned = await result.current.updateEntity({ update: { title: "New" } });
+      returned = await result.current.updateEntity({ title: "New" });
     });
 
     expect(returned).toEqual(updated);
@@ -142,7 +142,7 @@ describe("useEntityData", () => {
 
     let returned;
     await act(async () => {
-      returned = await result.current.updateEntity({ update: { title: "New" } });
+      returned = await result.current.updateEntity({ title: "New" });
     });
 
     expect(returned).toBeUndefined();
@@ -325,7 +325,7 @@ describe("useEntityData — entity prop", () => {
       axiosPrivate.mockResponse("patch", response());
 
       await act(async () => {
-        await result.current.updateEntity({ update: { title: "New" } });
+        await result.current.updateEntity({ title: "New" });
       });
 
       expect(result.current.entity).toEqual(expected());
@@ -353,7 +353,7 @@ describe("useEntityData — entity prop", () => {
       );
 
       await act(async () => {
-        await result.current.updateEntity({ entityId: "entity-1", update: { title: "New" } });
+        await result.current.updateEntity({ entityId: "entity-1", title: "New" });
       });
 
       expect(result.current.provided).toEqual(expected());
@@ -392,7 +392,7 @@ describe("useUpdateEntity / updateEntity with more than one EntityProvider", () 
     expect(seen.outer).toBe("A");
 
     await act(async () => {
-      await updateEntity({ entityId: "B", update: { title: "B2" } });
+      await updateEntity({ entityId: "B", title: "B2" });
     });
     expect(seen.outer).toBe("A");
   });
@@ -420,7 +420,7 @@ describe("useUpdateEntity / updateEntity with more than one EntityProvider", () 
     );
 
     await act(async () => {
-      await inner.updateEntity!({ update: { title: "B2" } });
+      await inner.updateEntity!({ title: "B2" });
     });
     expect(seen.inner).toBe("B2");
     expect(seen.outer).toBe("A");
@@ -799,7 +799,7 @@ describe("useEntityData — requests superseded or undone", () => {
 
     axiosPrivate.mockResponse("patch", { ...a, title: "edited" });
     await act(async () => {
-      await result.current.updateEntity({ update: { title: "edited" } });
+      await result.current.updateEntity({ title: "edited" });
     });
 
     axiosPrivate.mockResponse("get", { ...a, title: "edited", user: makeUser() });
@@ -1059,5 +1059,33 @@ describe("EntityProvider — include", () => {
     expect(axiosPrivate.calls("get")[0].config?.params).toMatchObject({
       include: "user,space",
     });
+  });
+});
+
+describe("useEntityData updateEntity input shape", () => {
+  it("throws on an `update` wrapper, before any request", async () => {
+    const entity = makeEntity({ id: "entity-1" });
+    const { result, axiosPrivate } = renderHookWithAxios(() => useEntityData({ entity }));
+
+    await expect(
+      result.current.updateEntity({ update: { title: "New" } } as any),
+    ).rejects.toThrow(
+      "[Sublay] useEntity().updateEntity: pass the changes as the argument itself, not inside an `update` object.",
+    );
+    expect(axiosPrivate.calls("patch")).toHaveLength(0);
+  });
+
+  it("sends the provider's entity id in the path, not the body", async () => {
+    const entity = makeEntity({ id: "entity-1" });
+    const { result, axiosPrivate } = renderHookWithAxios(() => useEntityData({ entity }));
+    axiosPrivate.mockResponse("patch", { ...entity, title: "New" });
+
+    await act(async () => {
+      await result.current.updateEntity({ title: "New" });
+    });
+
+    const [call] = axiosPrivate.calls("patch");
+    expect(call.url).toBe("/test-project/entities/entity-1");
+    expect(call.body).not.toHaveProperty("entityId");
   });
 });

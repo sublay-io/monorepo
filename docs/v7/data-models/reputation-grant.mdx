@@ -57,7 +57,7 @@ A grant may point at one entity, comment, or chat message, so your app can rende
 - The target does **not** have to be authored by the recipient.
 - The target never determines which bucket is used. An app can reward a message living in one space using reputation from a different bucket.
 - A target kind is only usable when the project has that capability. A `chat-message` target needs the `chat` bundle; `entity` and `comment` targets need their tables. Grants with no target are always available.
-- Deleting the target does **not** reverse the grant. The points stay with the recipient; the attachment simply stops rendering.
+- Deleting the target does **not** reverse the grant. The points stay with the recipient; the attachment simply stops rendering. The exception is deleting the space the grant was made in: then the space's buckets, and the points the grant moved into them, are removed.
 
 ## GrantSummary
 
@@ -109,6 +109,7 @@ Grant creation is **not idempotent**. A retried request creates a second grant a
 - **Sender deleted** — the grant record survives with `senderId` set to `null`, so a target's displayed total does not silently shrink. Its `note` and `metadata` are cleared (`null`): they're what the sender wrote.
 - **Recipient deleted** — their grants are removed along with their reputation buckets, consistent with how reputation already behaves on user deletion.
 - **Target deleted** — the grant stands; only the attachment stops rendering.
+- **Space deleted** — the grant record stays, left out of listings; the reputation it moved is removed with the space's buckets.
 - **`reputation` bundle uninstalled** — grant history is destroyed along with the buckets.
 
 ## See Also

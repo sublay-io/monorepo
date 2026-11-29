@@ -8,7 +8,7 @@ Each space has its own membership list. Members can be regular users, moderators
 <Note>
   **Your own membership and other members' are separate routes.** Your own membership is `/spaces/:spaceId/members/me`: `GET` to check it ([`useCheckMyMembership`](/v8/hooks/spaces/use-check-my-membership)), `DELETE` to leave ([`useLeaveSpace`](/v8/hooks/spaces/use-leave-space)). `/spaces/:spaceId/members/:userId/…` (approve, decline, role, ban, unban) is for acting on **another** member, addressed by their **user id** (`user.id` on a member list entry), and refuses your own id with `400 space/own-member-id`.
 
-  **The space creator stays an admin.** The space creator is the space's owner, its `userId`, which for a sub-space is the root space's creator. They can't step down, leave the space, or be banned — not by another admin, and not by a report on their own content.
+  **The space's owner stays an admin.** The space's owner is its `userId`: the creator of a top-level space, the root space's creator for a sub-space. They can't step down, leave the space, or be banned — not by another admin, and not by a report on their own content.
 </Note>
 
 ## Joining and Leaving
@@ -113,7 +113,7 @@ await updateRole({ spaceId, userId, role: "moderator" });
 // Valid roles: "admin" | "moderator" | "member"
 ```
 
-Only the space creator can promote or demote admins, so the creator's own admin role can't be lowered.
+Only the space's owner can promote or demote admins, so the owner's own admin role can't be lowered.
 
 ## Banning and Unbanning
 
@@ -129,7 +129,7 @@ await banMember({ spaceId, userId });
 await unban({ spaceId, userId });
 ```
 
-<Warning>Banning a member sets their status to `"banned"`. Moderators can only ban regular members. Admins can ban moderators and regular members. Only the space creator can ban admins, and the creator themselves can't be banned.</Warning>
+<Warning>Banning a member sets their status to `"banned"`. Moderators can only ban regular members. Admins can ban moderators and regular members. Only the space's owner can ban admins, and the owner themselves can't be banned.</Warning>
 
 ## Sub-space Cascade
 

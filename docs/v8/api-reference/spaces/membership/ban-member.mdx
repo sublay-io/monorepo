@@ -4,7 +4,7 @@ api: "POST /v8/:projectId/spaces/:spaceId/members/:userId/ban"
 description: "Ban a member from a space"
 ---
 
-Sets a member's status to `"banned"`, in this space and the child spaces where they are an active member (a pending or rejected request in a child space is left as it is), and ends their membership of those spaces' chats, so they can no longer post to them, receive them or read their history (see [space conversations](/v8/data-models/conversation-member#space-conversations)). A request to join that is still pending can be banned too. Requires the caller to be a moderator or admin. Moderators can only ban regular members. Only the **space creator** (the space's owner, its `userId`, which for a sub-space is the root space's creator) can ban admins, and the last admin cannot be banned. The space creator can't be banned: they are an admin only they could ban, and this route refuses their own id.
+Sets a member's status to `"banned"`, in this space and the child spaces where they are an active member (a pending or rejected request in a child space is left as it is), and ends their membership of those spaces' chats, so they can no longer post to them, receive them or read their history (see [space conversations](/v8/data-models/conversation-member#space-conversations)). A request to join that is still pending can be banned too. Requires the caller to be a moderator or admin. Moderators can only ban regular members. Only the **space's owner** (its `userId`: the creator of a top-level space, the root space's creator for a sub-space) can ban admins, and the last admin cannot be banned. The space's owner can't be banned: they are an admin only they could ban, and this route refuses their own id.
 
 ## Path Parameters
 
@@ -107,10 +107,10 @@ The banned membership record, as a [SpaceMember](/v8/data-models/space-member) o
     { "error": "Moderators can only ban regular members.", "code": "space/forbidden", "spaceId": "…" }
     ```
   </Accordion>
-  <Accordion title="Creator Required — 403">
-    Someone other than the space creator banning a member who is an admin in this space or in a child space the ban reaches. `spaceId` names that space.
+  <Accordion title="Owner Required — 403">
+    Someone other than the space's owner banning a member who is an admin in this space or in a child space the ban reaches. `spaceId` names that space.
     ```json
-    { "error": "Only the space creator can ban admins.", "code": "space/creator-required", "spaceId": "…" }
+    { "error": "Only the space's owner can ban admins.", "code": "space/owner-required", "spaceId": "…" }
     ```
   </Accordion>
   <Accordion title="Last Admin — 409">

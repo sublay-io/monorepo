@@ -7,7 +7,7 @@ import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx"
 
 The `spaces` module includes a full set of membership management functions. Use these to build admin tools, automate onboarding flows, or enforce membership policies server-side.
 
-Members are addressed by their **user id**. The acting user's own membership is checked with [checkMyMembership](#checkmymembership) and left with [leaveSpace](#leavespace) (`GET` / `DELETE /spaces/:spaceId/members/me`); the functions that take a `userId` (`updateMemberRole`, `approveMembership`, `declineMembership`, `banMember`, `unbanMember`) act on **another** member, and a `userId` equal to `actingUserId` is refused with `400 space/own-member-id`. The space creator (the space's owner, its `userId`, which for a sub-space is the root space's creator) stays an admin for good: they can't step down, leave the space, or be banned.
+Members are addressed by their **user id**. The acting user's own membership is checked with [checkMyMembership](#checkmymembership) and left with [leaveSpace](#leavespace) (`GET` / `DELETE /spaces/:spaceId/members/me`); the functions that take a `userId` (`updateMemberRole`, `approveMembership`, `declineMembership`, `banMember`, `unbanMember`) act on **another** member, and a `userId` equal to `actingUserId` is refused with `400 space/own-member-id`. The space's owner (its `userId`: the creator of a top-level space, the root space's creator for a sub-space) stays an admin for good: they can't step down, leave the space, or be banned.
 
 ---
 
@@ -36,7 +36,7 @@ const membership = await sublay.spaces.joinSpace({
 
 ### leaveSpace
 
-Removes a member from a space, acting as that member (`DELETE /spaces/:spaceId/members/me`). The space creator can't leave (`409 space/creator-cannot-leave`).
+Removes a member from a space, acting as that member (`DELETE /spaces/:spaceId/members/me`). The space's owner can't leave (`409 space/owner-cannot-leave`).
 
 ```typescript
 await sublay.spaces.leaveSpace({
@@ -150,7 +150,7 @@ Open to anyone who can read the space. A members-only space, or a space under on
 
 ### updateMemberRole
 
-Updates another member's role within a space. Only the space creator can promote or demote admins, and nobody can demote the creator.
+Updates another member's role within a space. Only the space's owner can promote or demote admins, and nobody can demote the owner.
 
 ```typescript
 const result = await sublay.spaces.updateMemberRole({
@@ -269,7 +269,7 @@ const result = await sublay.spaces.declineMembership({
 
 ### banMember
 
-Bans another member from a space, preventing them from rejoining. A moderator can ban only regular members; only the space creator can ban an admin, and the creator can't be banned.
+Bans another member from a space, preventing them from rejoining. A moderator can ban only regular members; only the space's owner can ban an admin, and the owner can't be banned.
 
 ```typescript
 const result = await sublay.spaces.banMember({

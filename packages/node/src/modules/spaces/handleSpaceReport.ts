@@ -19,7 +19,7 @@ export interface HandleSpaceReportProps {
   reportId: string;
   actions: SpaceReportAction[];
   /** What the moderator did, stored on the report. Required for every report
-   * type; up to 1000 characters. */
+   * type; up to 255 characters. */
   summary: string;
   /** Why the user is banned (up to 1000 characters), required when actions
    * include `ban-user`. The banned user is always the author of the reported

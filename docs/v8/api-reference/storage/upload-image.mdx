@@ -81,7 +81,7 @@ This endpoint accepts `multipart/form-data`. Requires an authenticated user.
     </ParamField>
 
     <ParamField body="pathParts" type="string[]">
-      Folder segments for the stored image. The new file's id is always added after them, so the image and its sizes are stored under `<pathParts>/<fileId>/`. Example: `["avatars", "user-123"]` → `avatars/user-123/<fileId>/<filename>`, the file name taking the stored format's extension (`photo.png` stored as WebP is `photo.webp`). Without it, or with an empty array, the image is stored under `images`. A part that is, or contains, a `.` or `..` folder (also written `%2e%2e`), or that contains `?`, `#` or an encoded slash (`%2f`, `%5c`), is refused with `400 storage/invalid-body` and `param` `file.options.pathParts`, and so are parts that together, joined by `/`, take more than 600 bytes (UTF-8). Nested folders are fine. A file name longer than 255 bytes is stored shortened to 255 bytes, keeping its start and its extension (an extension longer than 32 bytes isn't kept); the upload isn't refused for it.
+      Folder segments for the stored image. The new file's id is always added after them, so the image and its sizes are stored under `<pathParts>/<fileId>/`. Example: `["avatars", "user-123"]` → `avatars/user-123/<fileId>/<filename>`, the file name taking the stored format's extension (`photo.png` stored as WebP is `photo.webp`). Without it, or with an empty array, the image is stored under `images`. A part that is, or contains, a `.` or `..` folder (also written `%2e%2e`), or that contains `?`, `#` or an encoded slash (`%2f`, `%5c`), is refused with `400 storage/invalid-body` and `param` `file.options.pathParts`, and so are parts that together, joined by `/`, take more than 500 bytes (UTF-8). Nested folders are fine. A file name longer than 255 bytes is stored shortened to 255 bytes, keeping its start and its extension (an extension longer than 32 bytes isn't kept); the upload isn't refused for it.
     </ParamField>
   </Expandable>
 </ParamField>
@@ -225,10 +225,10 @@ This endpoint accepts `multipart/form-data`. Requires an authenticated user.
     { "error": "file.options.pathParts: pathParts can't contain '.' or '..' segments, '?', '#' or encoded slashes", "code": "storage/invalid-body", "param": "file.options.pathParts" }
     ```
 
-    `pathParts` take more than 600 bytes together, joined by `/`:
+    `pathParts` take more than 500 bytes together, joined by `/`:
 
     ```json
-    { "error": "file.options.pathParts: pathParts can take at most 600 bytes together, joined by '/'", "code": "storage/invalid-body", "param": "file.options.pathParts" }
+    { "error": "file.options.pathParts: pathParts can take at most 500 bytes together, joined by '/'", "code": "storage/invalid-body", "param": "file.options.pathParts" }
     ```
 
     In an aspect-ratio mode, a variant's computed side would be outside 1–10000 px. Checked once the image is read, before anything is processed or stored. `param` names the option:

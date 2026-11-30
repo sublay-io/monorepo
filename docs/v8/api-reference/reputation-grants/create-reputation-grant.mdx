@@ -50,12 +50,13 @@ Requires the `reputation` bundle (both `ReputationBuckets` and `ReputationGrants
 
 Returns `201` with the created [ReputationGrant](/v8/data-models/reputation-grant), written with `sourceType: "user"`.
 
-Both balances move: the sender's bucket and profile total drop by `amount`, the recipient's rise by the same. The recipient is notified (a `reputation-grant` [app notification](/v8/data-models/app-notification)) when they can [read the content](/v8/data-models/space#who-can-read-content) of the grant's space and, for an `entity` or `comment` target, of the space that target is in (a comment goes by its entity's space). A grant or target in no space passes that check. For a `message` target in a space chat, the recipient must also be an active member of the chat's space who can see it. A grant targeting a `message` is broadcast to the conversation as [`message:grant`](/v8/sdk/chat/real-time).
+Both balances move: the sender's bucket and profile total drop by `amount`, the recipient's rise by the same. The recipient is notified (a `reputation-grant` [app notification](/v8/data-models/app-notification)) unless the sender has blocked them (see [Gating and blocks](#gating-and-blocks)), and only when they can [read the content](/v8/data-models/space#who-can-read-content) of the grant's space and, for an `entity` or `comment` target, of the space that target is in (a comment goes by its entity's space). A grant or target in no space passes that check. For a `message` target in a space chat, the recipient must also be an active member of the chat's space who can see it. A grant targeting a `message` is broadcast to the conversation as [`message:grant`](/v8/sdk/chat/real-time).
 
 ## Gating and blocks
 
 - **Project setting.** The switch is `settings.reputationGrants.allowUserInitiated`, flipped from **Settings → SDK** in the dashboard. Only an explicit `false` closes the endpoint to user tokens — an absent key means grants are allowed — and the stored value survives unrelated settings updates, so it changes only when that key is explicitly sent. When the switch is off a user token is rejected with `403 reputation-grant/user-grants-disabled`; service keys still work, so peer transfers remain available when routed through your backend.
-- **Blocks.** If either party has blocked the other, the grant is rejected in both directions — with the same non-disclosing answer as a missing user. This applies to mediated transfers too: a service key acting as the sender is refused exactly as the sender's own grant would be.
+- **Blocks** (with the `moderation` bundle). If the recipient has blocked the sender (or both blocked each other), the grant is rejected with the same non-disclosing answer as a missing user, and nothing moves. If only the sender has blocked the recipient, the grant goes through — the block is the sender's own choice — and the recipient gets no notification for it (no in-app notification, push or webhook); it still appears in grant lists, which are never filtered by blocks. Both rules apply to mediated transfers too: a service key acting as the sender is held to the sender's blocks exactly as the sender's own grant would be.
+- **A frozen direct conversation.** A `message` target in a direct (1:1) conversation between two people where one has blocked the other is rejected with `403 chat/conversation-read-only`, like sending or reacting there. Nothing moves.
 - **Suspension.** A suspended user cannot send a grant, including on the mediated path — a service key naming a suspended `actingUserId` is rejected too. A suspended user can always receive a grant.
 
 ## Error Responses
@@ -106,6 +107,12 @@ Both balances move: the sender's bucket and profile total drop by `amount`, the 
     ```
     `reason` is `null` when none was given; `endDate` is `null` for a suspension with no end date.
   </Accordion>
+  <Accordion title="Conversation Read-Only — 403">
+    ```json
+    { "error": "Reputation can't be granted on messages in this conversation.", "code": "chat/conversation-read-only" }
+    ```
+    The `message` target is in a direct conversation where one of the two people has blocked the other: it takes no new grants, as it takes no new messages or reactions. Checked after the membership check, so only a member of the conversation gets this answer. Nothing moves.
+  </Accordion>
   <Accordion title="Tables Not Available — 403">
     ```json
     {
@@ -128,7 +135,7 @@ Both balances move: the sender's bucket and profile total drop by `amount`, the 
     ```json
     { "error": "One or both users involved in this grant do not exist.", "code": "reputation-grant/user-not-found" }
     ```
-    One answer for both parties, deliberately non-disclosing — and the same answer returned when a block edge exists in either direction, for a user token and a service key alike.
+    One answer for both parties, deliberately non-disclosing — and the same answer returned when the recipient has blocked the sender, for a user token and a service key alike.
 
     A service key that names an `actingUserId` that isn't a user in this project gets the same code with its own text:
 

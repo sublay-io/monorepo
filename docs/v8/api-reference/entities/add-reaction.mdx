@@ -30,6 +30,15 @@ Reacting to an entity in a space takes part in it (see [Who can post and take pa
   Service key only, and required with one: the user this request acts as, who the reaction is attributed to. Useful for backfilling reactions from an external system. A user token always acts as its own user and must not send it (`400 entity/acting-user-not-allowed`).
 </ParamField>
 
+## Blocks
+
+When the `moderation` bundle is installed:
+
+- **If the user blocked the entity's author**, the reaction is allowed — the block is their own choice. The author gets no reaction notification for it; if the reaction completes a milestone, the milestone notification is still sent, with the user left out of its `lastThreeUsers`.
+- **If the entity's author blocked the user** (or both blocked each other), the request returns `404 entity/not-found`, exactly like a missing entity, and nothing is written.
+
+Milestone notifications never list someone who has a block with the author, in either direction, including a user who reacted before the block.
+
 ## Response
 
 Returns the updated [Entity](/v8/data-models/entity) object with the new `reactionCounts` map.
@@ -83,7 +92,7 @@ Returns the updated [Entity](/v8/data-models/entity) object with the new `reacti
     ```
   </Accordion>
   <Accordion title="Not Found — 404">
-    Returned when the entity doesn't exist or a moderator removed it, its author and the user have blocked each other (either direction), or it is in a space the user can't read (see [who can read content](/v8/data-models/space#who-can-read-content)). Nothing is written.
+    Returned when the entity doesn't exist or a moderator removed it, its author has blocked the user (see [Blocks](#blocks)), or it is in a space the user can't read (see [who can read content](/v8/data-models/space#who-can-read-content)). Nothing is written.
 
     ```json
     { "error": "Entity not found.", "code": "entity/not-found" }

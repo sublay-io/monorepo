@@ -24,7 +24,7 @@ The `userJwt` must contain:
 
 | Claim | Required | Description |
 |-------|----------|-------------|
-| `sub` | Yes | External user ID. Stored as `foreignId` on the Sublay user. |
+| `sub` | Yes | External user ID, up to 255 characters. Stored as `foreignId` on the Sublay user. |
 | `iss` | Yes | Your Sublay project ID. Must match the request project. |
 | `userData` | No | Object with optional profile fields (see below). |
 
@@ -32,11 +32,11 @@ The `userJwt` must contain:
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `email` | `string` | Email address |
-| `name` | `string` | Display name |
-| `username` | `string` | Username |
+| `email` | `string` | Email address, up to 255 characters |
+| `name` | `string` | Display name, up to 255 characters |
+| `username` | `string` | Username, up to 255 characters |
 | `avatar` | `string` | Avatar URL |
-| `bio` | `string` | Bio text |
+| `bio` | `string` | Bio text, up to 300 characters |
 | `location` | object | `{ latitude, longitude }` |
 | `birthdate` | `string` | ISO 8601 date |
 | `metadata` | object | Public custom data |
@@ -141,6 +141,15 @@ The `userJwt` must contain:
     }
     ```
     A missing or malformed `userJwt`.
+
+    A token whose `sub` or `userData` field is too long for it (see the limits above) gets the same code, with `param` naming the field:
+    ```json
+    {
+      "error": "userData.name can be at most 255 characters.",
+      "code": "auth/invalid-body",
+      "param": "userData.name"
+    }
+    ```
   </Accordion>
   <Accordion title="Rejected by Validation Webhook — 400">
     ```json

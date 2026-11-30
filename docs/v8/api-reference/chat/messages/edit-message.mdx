@@ -6,7 +6,7 @@ description: "Edit the content of a message"
 
 Updates the content, GIF, mentions, or metadata of an existing message. Only the message author can edit their own messages. Deleted or moderator-removed messages cannot be edited.
 
-If no fields actually changed, the endpoint returns the current message without updating `editedAt`.
+If no fields actually changed — including resending the metadata or mentions the message already has — the endpoint returns the current message without updating `editedAt`, and no `message:updated` event is sent.
 
 In a space chat, the caller must also be an active member of the chat's space and able to see it ([visibility](/v8/data-models/space#visibility)). Anyone else, including a pending, rejected or banned member and someone who left or was removed from the space, gets `403 chat/not-a-member`, as a non-member does, even while they still hold a conversation membership. Deleting their own messages, leaving the conversation and muting it stay allowed: they need the conversation membership and sight of the space, not an active space membership.
 
@@ -41,7 +41,7 @@ All fields are optional. Only provided fields are updated.
 </ParamField>
 
 <ParamField body="metadata" type="object">
-  Updated metadata.
+  Replaces the message's metadata. Send `{}` to clear it; `null` isn't accepted (`400 chat/invalid-body`).
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
@@ -50,7 +50,7 @@ All fields are optional. Only provided fields are updated.
 
 ## Response
 
-Returns the updated [ChatMessage](/v8/data-models/chat-message), with `editedAt` set to the current time.
+Returns the updated [ChatMessage](/v8/data-models/chat-message), with `editedAt` set to the current time when something changed.
 
 ## Error Responses
 

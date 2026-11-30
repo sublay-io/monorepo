@@ -10,7 +10,7 @@ export interface EditMessageProps {
   /** A GIF attachment, or null to clear it. */
   gif?: GifData | null;
   mentions?: Mention[];
-  metadata?: Record<string, any> | null;
+  metadata?: Record<string, any>;
 }
 
 export async function editMessage(

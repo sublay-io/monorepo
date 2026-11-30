@@ -37,9 +37,10 @@ export type CreateGrantProps = CreateGrantBaseProps &
  *
  * A service key is the "mediated" caller here: the project setting that can
  * disable user-initiated grants only closes the route to user tokens, so it is
- * skipped. Everything else is the sender's own: a block between the two users
- * (either way) answers 404 `reputation-grant/user-not-found`, exactly as for
- * the sender's own grant, and a suspended sender is refused. To pay a user
+ * skipped. Everything else is the sender's own: a recipient who blocked the
+ * sender answers 404 `reputation-grant/user-not-found`, exactly as for the
+ * sender's own grant (a sender who blocked the recipient may still grant, and
+ * the recipient isn't notified), and a suspended sender is refused. To pay a user
  * regardless, use {@link mintGrant}.
  */
 export async function createGrant(

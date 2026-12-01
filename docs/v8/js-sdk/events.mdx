@@ -47,7 +47,7 @@ const event = await sublay.events.createEvent({
 <ParamField body="capacity" type="number">Max `going` RSVPs. Omit for unlimited.</ParamField>
 <ParamField body="allowMaybe" type="boolean">Allow `"maybe"` RSVPs. Defaults to `true`.</ParamField>
 <ParamField body="guestListVisible" type="boolean">Expose the named guest list. Defaults to `true`.</ParamField>
-<ParamField body="hostIds" type="string[]">Additional host user IDs (the logged-in user is auto-added). For an event in a space, each must be an active member of it.</ParamField>
+<ParamField body="hostIds" type="string[]">Additional host user IDs (the logged-in user is auto-added). For an event in a space, each must be an active member of it. At most 20 at creation; more hosts can be added afterwards, one at a time.</ParamField>
 <ParamField body="metadata" type="object">Arbitrary key-value data. Up to 1 MB.</ParamField>
 <ParamField body="coverFile" type="{ file: Blob | File; options: ImageOptions }">
   The cover image plus its processing options (`mode` is required). It is returned in the event's `files`, and `coverImageId` points at it. Requires the `files-images` bundle.
@@ -111,8 +111,8 @@ const { data, pagination } = await sublay.events.fetchManyEvents({
 <ParamField body="status" type='"active" | "cancelled"'>Defaults to `"active"`.</ParamField>
 <ParamField body="myRsvp" type='RsvpStatus | RsvpStatus[]'>Statuses the logged-in user RSVP'd with: `"going"`, `"maybe"` or `"not-going"`, e.g. `["going", "maybe"]`. Sent as one comma-separated value; values match exactly.</ParamField>
 <ParamField body="locationFilters" type="{ latitude: string; longitude: string; radius: string }">Proximity filter (radius in meters).</ParamField>
-<ParamField body="titleFilters" type="{ hasTitle?; includes?; doesNotInclude? }">Free-text filter on `title`.</ParamField>
-<ParamField body="descriptionFilters" type="{ hasDescription?; includes?; doesNotInclude? }">Free-text filter on `description`.</ParamField>
+<ParamField body="titleFilters" type="{ hasTitle?; includes?; doesNotInclude? }">Free-text filter on `title`. An `includes` or `doesNotInclude` array holds at most 100 values.</ParamField>
+<ParamField body="descriptionFilters" type="{ hasDescription?; includes?; doesNotInclude? }">Free-text filter on `description`. An `includes` or `doesNotInclude` array holds at most 100 values.</ParamField>
 <ParamField body="include" type="EventIncludeParam">Associations to expand, as a single value or an array: `"user"`, `"space"`, `"files"`, `"userRsvp"`.</ParamField>
 
 **Returns** — `Promise<PaginatedResponse<Event>>`
@@ -160,6 +160,8 @@ const event = await sublay.events.updateEvent({
 </ParamField>
 <ParamField body="removeFileIds" type="string[]">
   Ids of the event's files to remove: list files and/or the cover (`coverImageId`; removing it clears the cover). Works alone or with uploads. Any other id throws a `400` (`event/invalid-remove-file-ids`, with `invalidIds`).
+
+  At most 100.
 </ParamField>
 <ParamField body="include" type='"files" | "files"[]'>
   What the response adds: `"files"`, the event's files as they now are (cover first) and the host's avatar and banner files. Without it the response has no `files`, even after an upload or removal.

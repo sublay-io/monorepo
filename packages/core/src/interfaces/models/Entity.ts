@@ -58,7 +58,7 @@ export interface Entity {
     type: "Point";
     coordinates: [number, number]; // [longitude, latitude]
   } | null; // Optional location stored as GeoJSON. For example, if the entity is used to represent hotel listings
-  metadata: Record<string, any> | null; // JSON object that could contain any other data about the entity which is relevant to the project. Limited to 10KB size. `null` on the placeholder.
+  metadata: Record<string, any> | null; // JSON object that could contain any other data about the entity which is relevant to the project. Up to 1 MB as JSON. `null` on the placeholder.
   nsfw: boolean; // The entity's own NSFW flag
   nsfwEffective: boolean; // Computed live: entity.nsfw OR the entity's space's effective NSFW
   // Populated when include contains "topComments": the entity's best top-level

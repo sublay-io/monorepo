@@ -38,10 +38,18 @@ export interface UseConversationMembersValues {
   /** The members loaded so far, oldest first: the first page, plus each page `loadMore()` added. */
   members: ConversationMember[];
   loading: boolean;
-  /** Whether the conversation has members not loaded yet: call `loadMore()`. */
+  /** The last load failure. Cleared when the next load starts; `loadMore()` retries it. */
+  error: SublayError | null;
+  /** Whether `loadMore()` has anything to fetch: more members, or a load that failed. */
   hasMore: boolean;
-  /** Loads the next page of members and appends it. Does nothing while a load is running or when `hasMore` is `false`. */
+  /**
+   * Loads the next page of members and appends it, or retries the load that
+   * failed (a failed first page as the first page). Does nothing while a load
+   * is running or when there is nothing more. Never rejects.
+   */
   loadMore: () => Promise<void>;
+  /** Reloads from the first page; what is loaded stays until it arrives. Never rejects. */
+  refetch: () => Promise<void>;
   /** Adds the user and resolves to their member row, with its `user`. */
   addMember: ({ userId }: { userId: string }) => Promise<ConversationMember>;
   removeMember: ({ userId }: { userId: string }) => Promise<void>;
@@ -76,6 +84,7 @@ function useConversationMembers({
   const [members, setMembers] = useState<ConversationMember[]>([]);
   const [loading, setLoading] = useState(false);
   const [hasMore, setHasMore] = useState(false);
+  const [error, setError] = useState<SublayError | null>(null);
 
   // The last page loaded, and the load in flight. `generation` changes with
   // the conversation (or the reputation params), so a page that arrives for
@@ -88,6 +97,7 @@ function useConversationMembers({
     async (page: number, gen: number) => {
       loadingRef.current = true;
       setLoading(true);
+      setError(null);
       try {
         const params: Record<string, any> = {
           page,
@@ -112,6 +122,8 @@ function useConversationMembers({
       } catch (err) {
         if (gen === generation.current) {
           handleError(err, "Failed to load conversation members");
+          // `loadMore()` retries this page: the page counter didn't move.
+          setError(toSublayError(err));
         }
       } finally {
         if (gen === generation.current) {
@@ -129,6 +141,7 @@ function useConversationMembers({
     loadingRef.current = false;
     setMembers([]);
     setHasMore(false);
+    setError(null);
     if (!projectId || !conversationId) {
       setLoading(false);
       return;
@@ -138,9 +151,17 @@ function useConversationMembers({
 
   const loadMore = useCallback(async () => {
     if (!projectId || !conversationId) return;
-    if (loadingRef.current || !hasMore) return;
+    if (loadingRef.current || !(hasMore || error !== null)) return;
     await fetchPage(pageRef.current + 1, generation.current);
-  }, [projectId, conversationId, hasMore, fetchPage]);
+  }, [projectId, conversationId, hasMore, error, fetchPage]);
+
+  const refetch = useCallback(async () => {
+    if (!projectId || !conversationId) return;
+    // A new generation: a page still in flight is dropped, and page 1
+    // replaces the list when it arrives.
+    generation.current += 1;
+    await fetchPage(1, generation.current);
+  }, [projectId, conversationId, fetchPage]);
 
   const addMember = useCallback(
     async ({ userId }: { userId: string }): Promise<ConversationMember> => {
@@ -232,8 +253,11 @@ function useConversationMembers({
   return {
     members,
     loading,
-    hasMore,
+    error,
+    // A failed load is still to do: `loadMore()` retries it.
+    hasMore: hasMore || error !== null,
     loadMore,
+    refetch,
     addMember,
     removeMember,
     leave,

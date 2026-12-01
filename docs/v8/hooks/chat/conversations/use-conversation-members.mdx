@@ -66,12 +66,20 @@ function MemberList({ conversationId }: { conversationId: string }) {
   `true` while a page of members is loading (the first one, or one `loadMore` asked for).
 </ResponseField>
 
+<ResponseField name="error" type="SublayError | null">
+  The last failure loading members, as a [`SublayError`](/v8/hooks/overview#sublayerror). Cleared when the next load starts.
+</ResponseField>
+
 <ResponseField name="hasMore" type="boolean">
-  `true` when the conversation has members not loaded yet.
+  `true` when there is something for `loadMore` to fetch: members not loaded yet, or a load that failed.
 </ResponseField>
 
 <ResponseField name="loadMore" type="() => Promise<void>">
-  Loads the next 100 members and appends them to `members`. Does nothing while a page is loading or when `hasMore` is `false`. To load the whole group, call it until `hasMore` is `false`.
+  Loads the next 100 members and appends them to `members`, or retries the load that failed (a failed first page as the first page). Does nothing while a page is loading or when there is nothing more. Never rejects. To load the whole group, call it until `hasMore` is `false`.
+</ResponseField>
+
+<ResponseField name="refetch" type="() => Promise<void>">
+  Reloads the members from the first page. What is loaded stays until the first page replaces it. Never rejects.
 </ResponseField>
 
 <ResponseField name="addMember" type="({ userId: string }) => Promise<ConversationMember>">

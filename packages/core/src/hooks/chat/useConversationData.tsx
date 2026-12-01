@@ -38,6 +38,14 @@ export interface UseConversationDataValues {
   // Members
   members: UseConversationMembersValues["members"];
   membersLoading: UseConversationMembersValues["loading"];
+  /** The last failure loading members, or `null`. `loadMoreMembers()` retries it. */
+  membersError: UseConversationMembersValues["error"];
+  /** Whether `loadMoreMembers()` has anything to fetch: more members, or a load that failed. */
+  membersHasMore: UseConversationMembersValues["hasMore"];
+  /** Loads the next page of members (100 at a time) and appends it, or retries a failed load. */
+  loadMoreMembers: UseConversationMembersValues["loadMore"];
+  /** Reloads the members from the first page. */
+  refetchMembers: UseConversationMembersValues["refetch"];
   addMember: UseConversationMembersValues["addMember"];
   removeMember: UseConversationMembersValues["removeMember"];
   leave: UseConversationMembersValues["leave"];
@@ -77,6 +85,10 @@ function useConversationData({
   const {
     members,
     loading: membersLoading,
+    error: membersError,
+    hasMore: membersHasMore,
+    loadMore: loadMoreMembers,
+    refetch: refetchMembers,
     addMember,
     removeMember,
     leave,
@@ -101,6 +113,10 @@ function useConversationData({
     send,
     members,
     membersLoading,
+    membersError,
+    membersHasMore,
+    loadMoreMembers,
+    refetchMembers,
     addMember,
     removeMember,
     leave,

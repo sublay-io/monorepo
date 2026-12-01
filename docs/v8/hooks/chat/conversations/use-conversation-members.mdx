@@ -59,15 +59,31 @@ function MemberList({ conversationId }: { conversationId: string }) {
 ## Returns
 
 <ResponseField name="members" type="ConversationMember[]">
-  The current member list. When `spaceReputation` is requested, each embedded user carries an added `spaceReputation` number. See [ConversationMember](/v8/data-models/conversation-member) and [Reputation](/v8/data-models/reputation).
+  The members loaded so far: the pages loaded, oldest first, with members added live (`addMember`, `upsertMember`) at the end. When `spaceReputation` is requested, each embedded user carries an added `spaceReputation` number. See [ConversationMember](/v8/data-models/conversation-member) and [Reputation](/v8/data-models/reputation).
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` while the initial fetch is in progress.
+  `true` while a page of members is loading (the first one, or one `loadMore` asked for).
+</ResponseField>
+
+<ResponseField name="error" type="SublayError | null">
+  The last failure loading members, as a [`SublayError`](/v8/hooks/overview#sublayerror). Cleared when the next load starts.
+</ResponseField>
+
+<ResponseField name="hasMore" type="boolean">
+  `true` when there is something for `loadMore` to fetch: members not loaded yet, or a load that failed.
+</ResponseField>
+
+<ResponseField name="loadMore" type="() => Promise<void>">
+  Loads the next 100 members and appends them to `members`, or retries the load that failed (a failed first page as the first page). Does nothing while a page is loading or when there is nothing more. Never rejects. To load the whole group, call it until `hasMore` is `false`.
+</ResponseField>
+
+<ResponseField name="refetch" type="() => Promise<void>">
+  Reloads the members from the first page. What is loaded stays until the first page replaces it. Never rejects.
 </ResponseField>
 
 <ResponseField name="addMember" type="({ userId: string }) => Promise<ConversationMember>">
-  Adds a user to the conversation and resolves to their member row, which has no `user`. Updates the local member list on success; a member already listed keeps the `user` the list loaded.
+  Adds a user to the conversation and resolves to their member row, with its `user`. Updates the local member list on success.
 </ResponseField>
 
 <ResponseField name="removeMember" type="({ userId: string }) => Promise<void>">
@@ -79,7 +95,7 @@ function MemberList({ conversationId }: { conversationId: string }) {
 </ResponseField>
 
 <ResponseField name="changeRole" type="({ userId: string; role: 'admin' | 'member' }) => Promise<ConversationMember>">
-  Updates another member's role and resolves to their member row, which has no `user`. Updates the local member list on success, keeping the member's loaded `user`.
+  Updates another member's role and resolves to their member row, with its `user`. Updates the local member list on success.
 </ResponseField>
 
 <ResponseField name="upsertMember" type="(member: ConversationMember | SocketConversationMember) => void">
@@ -92,5 +108,5 @@ function MemberList({ conversationId }: { conversationId: string }) {
 
 ## Notes
 
-- The member list is fetched with a limit of 100. For very large conversations, consider lazy-loading or paginating members separately.
+- Members load 100 at a time, oldest first. A member removed while you page can shift the next page by one, so a later page may skip a member; the list is merged by `userId`, so none appears twice.
 - For integration guidance, see [Chat: Conversations](/v8/sdk/chat/conversations).

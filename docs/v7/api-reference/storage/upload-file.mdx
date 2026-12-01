@@ -17,7 +17,7 @@ This endpoint accepts `multipart/form-data`. Requires an authenticated user.
 </ParamField>
 
 <ParamField body="pathParts" type="array" required>
-  JSON-encoded array of path segments. The file is stored under the joined path with a UUID sub-folder appended. Example: `["documents", "user-123"]` → `documents/user-123/<uuid>/<filename>`. A part that is, or contains, a `.` or `..` folder is refused with `400 storage/invalid-body`.
+  JSON-encoded array of path segments. The file is stored under the joined path with a UUID sub-folder appended. Example: `["documents", "user-123"]` → `documents/user-123/<uuid>/<filename>`. A part that is, or contains, a `.` or `..` folder is refused with `400 storage/invalid-body`. Each part is slugified. The stored file name is the uploaded one with its name part slugified (`My Report.pdf` → `my-report.pdf`, `דוח.pdf` → `dvkh.pdf`; a name part left with nothing, as in `😀.pdf`, becomes `file`). Its extension keeps its case, with letters outside ASCII transliterated (`file.пдф` → `file.pdf`), characters with no transliteration (emoji) dropped, and other characters storage can't hold replaced with `_`. A name without an extension is stored without one, spaces at the end of a name are dropped, and `metadata.originalName` keeps the name as uploaded.
 </ParamField>
 
 <ParamField body="entityId" type="string">

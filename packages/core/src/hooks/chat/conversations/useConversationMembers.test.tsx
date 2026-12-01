@@ -154,6 +154,44 @@ describe("useConversationMembers", () => {
     expect(axiosPrivate.calls("get")[1]?.config?.params).toMatchObject({ page: 1 });
   });
 
+  it("after a failed refetch, loadMore retries page 1", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () => useConversationMembers({ conversationId: "conversation-1" }),
+      {
+        beforeRender: ({ axiosPrivate }) =>
+          axiosPrivate.mockResponse("get", {
+            data: [makeConversationMember({ userId: "user-1" })],
+            pagination: { hasMore: true },
+          }),
+      },
+    );
+    await waitFor(() => expect(result.current.members).toHaveLength(1));
+    axiosPrivate.mockResponse("get", {
+      data: [makeConversationMember({ userId: "user-2" })],
+      pagination: { hasMore: false },
+    });
+    await act(async () => {
+      await result.current.loadMore();
+    });
+
+    axiosPrivate.mockError("get", 500, { error: "boom" });
+    await act(async () => {
+      await result.current.refetch();
+    });
+    expect(result.current.error).not.toBeNull();
+    expect(result.current.hasMore).toBe(true);
+
+    const fresh = makeConversationMember({ userId: "user-7" });
+    axiosPrivate.mockResponse("get", { data: [fresh], pagination: { hasMore: false } });
+    await act(async () => {
+      await result.current.loadMore();
+    });
+    const pages = axiosPrivate.calls("get").map((c) => c.config?.params?.page);
+    expect(pages).toEqual([1, 2, 1, 1]);
+    expect(result.current.members).toEqual([fresh]);
+    expect(result.current.error).toBeNull();
+  });
+
   it("a loadMore kept from before a conversation change does nothing", async () => {
     const { result, rerender, axiosPrivate } = renderHookWithAxios(
       ({ id }: { id: string }) => useConversationMembers({ conversationId: id }),

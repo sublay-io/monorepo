@@ -124,9 +124,7 @@ function useConversationMembers({
         // A later page can repeat a member an earlier one (or a live update)
         // already added: merge by userId instead of appending twice.
         setMembers((prev) =>
-          page === 1
-            ? pageMembers
-            : pageMembers.reduce((list, m) => mergeMember(list, m), prev)
+          pageMembers.reduce((list, m) => mergeMember(list, m), page === 1 ? [] : prev)
         );
       } catch (err) {
         if (gen === generation.current) {
@@ -169,8 +167,10 @@ function useConversationMembers({
     if (!projectId || !conversationId) return;
     if (queryKey !== currentQueryKey.current) return;
     // A new generation: a page still in flight is dropped, and page 1
-    // replaces the list when it arrives.
+    // replaces the list when it arrives. The page counter restarts, so if
+    // page 1 fails, `loadMore()` retries page 1.
     generation.current += 1;
+    pageRef.current = 0;
     await fetchPage(1, generation.current);
   }, [projectId, conversationId, queryKey, fetchPage]);
 

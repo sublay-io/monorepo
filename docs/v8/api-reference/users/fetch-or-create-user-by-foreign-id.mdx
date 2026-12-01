@@ -21,11 +21,11 @@ Everything goes in the JSON request body, so the profile, `secureMetadata` inclu
 ## Body Parameters
 
 <ParamField body="foreignId" type="string" required>
-  The external identifier from your system. It is stored and matched exactly as sent. A blank or whitespace-only value (`""`, `"   "`) returns `400 user/invalid-body` (`foreignId: Foreign ID is required`).
+  The external identifier from your system, up to 255 characters. It is stored and matched exactly as sent. A blank or whitespace-only value (`""`, `"   "`) returns `400 user/invalid-body` (`foreignId: Foreign ID is required`).
 </ParamField>
 
 <ParamField body="name" type="string">
-  Display name. Used only when the user is created.
+  Display name. Trimmed; up to 255 characters. Used only when the user is created.
 </ParamField>
 
 <ParamField body="username" type="string">
@@ -37,7 +37,7 @@ Everything goes in the JSON request body, so the profile, `secureMetadata` inclu
 </ParamField>
 
 <ParamField body="bio" type="string">
-  Bio text. Used only when the user is created.
+  Bio text. Trimmed; up to 300 characters. Used only when the user is created.
 </ParamField>
 
 <ParamField body="metadata" type="object">
@@ -141,9 +141,10 @@ Returns HTTP `200` (an existing user) or `201` (a user this request created), wi
     ```
   </Accordion>
   <Accordion title="Invalid Body — 400">
-    Returned for an invalid body: a missing or blank `foreignId`, a `username` that breaks the rules above, a `metadata` or `secureMetadata` that isn't an object, or an unknown `include` value. The `error` names the field, for example:
+    Returned for an invalid body: a missing or blank `foreignId`, a `foreignId`, `name` or `bio` over its length limit, a `username` that breaks the rules above, a `metadata` or `secureMetadata` that isn't an object, or an unknown `include` value. The `error` names the field, for example:
 
     - `foreignId: Foreign ID is required`
+    - `name: Too big: expected string to have <=255 characters`
     - `username: Username must be at least 3 characters`
     - `username: Username cannot exceed 30 characters`
     - `username: Username can only contain letters, numbers, underscores, and hyphens`

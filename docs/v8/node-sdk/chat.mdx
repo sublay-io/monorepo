@@ -112,7 +112,7 @@ const conversation = await sublay.chat.createGroupConversation({
 </ParamField>
 <ParamField body="name" type="string">Group name. Trimmed; 1 to 100 characters.</ParamField>
 <ParamField body="description" type="string">Group description. Trimmed; up to 500 characters.</ParamField>
-<ParamField body="memberIds" type="string[]">Initial members to add.</ParamField>
+<ParamField body="memberIds" type="string[]">Initial members to add. At most 100 per request; more members can be added afterwards, one at a time.</ParamField>
 <ParamField body="metadata" type="object">Custom key-value data.</ParamField>
 <ParamField body="avatarFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string; options: ImageOptions }">
   The group's avatar image, up to 50 MB. Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png` or `image/webp`; without it the file goes as `application/octet-stream` and is refused with `400 chat/unsupported-file-type`); a `Blob` keeps its own type. `options` says how to process the image and must include `mode` (see [Upload Image](/v8/api-reference/storage/upload-image)). With an image, the request is sent as `multipart/form-data`. Requires the `files-images` bundle.
@@ -177,6 +177,8 @@ const conversation = await sublay.chat.updateConversation({
 </ParamField>
 <ParamField body="removeFileIds" type="string[]">
   Files to remove: the conversation's `avatarFileId`, nothing else. Removing it clears the avatar. Works alone or with a new `avatarFile`. Any other id throws a `400` (`chat/invalid-remove-file-ids`, with `invalidIds`).
+
+  At most 100.
 </ParamField>
 <ParamField body="postingPermission" type='"members" | "team"'>Space conversations only: who may post — any active member (`"members"`) or only the space's active admins and moderators (`"team"`).</ParamField>
 
@@ -424,7 +426,7 @@ await sublay.chat.sendMessage({
 <ParamField body="actingUserId" type="string" required>The message author (must be a member).</ParamField>
 <ParamField body="content" type="string">Up to 4000 characters.</ParamField>
 <ParamField body="gif" type="GifData | null">An attached GIF object.</ParamField>
-<ParamField body="mentions" type="Mention[]">User/space mentions.</ParamField>
+<ParamField body="mentions" type="Mention[]">User/space mentions. At most 50.</ParamField>
 <ParamField body="parentMessageId" type="string">Reply within a thread.</ParamField>
 <ParamField body="quotedMessageId" type="string">Quote another message.</ParamField>
 <ParamField body="metadata" type="object">Custom key-value data.</ParamField>
@@ -479,7 +481,7 @@ const message = await sublay.chat.editMessage({
 <ParamField body="actingUserId" type="string" required>The acting user (must be the message author).</ParamField>
 <ParamField body="content" type="string" />
 <ParamField body="gif" type="GifData | null">A [GifData](/v8/data-models/chat-message#gifdata) attachment, or `null` to clear it.</ParamField>
-<ParamField body="mentions" type="Mention[]" />
+<ParamField body="mentions" type="Mention[]">At most 50.</ParamField>
 <ParamField body="metadata" type="object">
   Replaces the message's metadata. Send `{}` to clear it; `null` isn't accepted (`400 chat/invalid-body`).
 </ParamField>

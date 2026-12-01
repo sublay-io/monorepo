@@ -19,7 +19,7 @@ export type UserFull = {
     type: "Point";
     coordinates: [number, number]; // [longitude, latitude]
   } | null; // Optional location stored as GeoJSON
-  metadata: Record<string, any>; // JSON object that could contain any other data about the user which is relevant to the project. Limited to 10KB size.
+  metadata: Record<string, any>; // JSON object that could contain any other data about the user which is relevant to the project. Up to 512 KB as JSON.
   secureMetadata: Record<string, any>; // Same as metadata only it is excluded when user is added to entity and comment data
   reputation: number; // Automatically managed by sublay based on usr activity
   spaceReputation?: number; // Per-space reputation, present only when a request opts in via `spaceReputation`

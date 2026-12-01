@@ -19,10 +19,10 @@ export interface FetchOrCreateUserByForeignIdProps
   avatar?: string | null;
   /** Used only when the user is created. `null` (or an empty string) for none. */
   bio?: string | null;
-  /** Used only when the user is created. A JSON object, up to 1 MB. */
+  /** Used only when the user is created. A JSON object, up to 512 KB as JSON. */
   metadata?: Record<string, any>;
   /**
-   * Used only when the user is created. A JSON object, up to 1 MB. Never
+   * Used only when the user is created. A JSON object, up to 512 KB as JSON. Never
    * returned by the API.
    */
   secureMetadata?: Record<string, any>;

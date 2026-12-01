@@ -24,9 +24,9 @@ export interface Conversation {
   updatedAt: string;
 
   // Populated fields
-  memberCount?: number; // Active members. On getConversation and getSpaceConversation
-  // The requesting user's own member row, on getConversation and
-  // getSpaceConversation; null when they have none
+  memberCount?: number; // Active members. On getConversation, getSpaceConversation and updateConversation
+  // The requesting user's own member row, on getConversation,
+  // getSpaceConversation and updateConversation; null when they have none
   currentMember?: ConversationMember | null;
   avatarFile?: File | null; // On group create and updateConversation, when the files-images bundle is installed
 }

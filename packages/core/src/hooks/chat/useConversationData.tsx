@@ -38,6 +38,10 @@ export interface UseConversationDataValues {
   // Members
   members: UseConversationMembersValues["members"];
   membersLoading: UseConversationMembersValues["loading"];
+  /** Whether the conversation has members not loaded yet: call `loadMoreMembers()`. */
+  membersHasMore: UseConversationMembersValues["hasMore"];
+  /** Loads the next page of members (100 at a time) and appends it. */
+  loadMoreMembers: UseConversationMembersValues["loadMore"];
   addMember: UseConversationMembersValues["addMember"];
   removeMember: UseConversationMembersValues["removeMember"];
   leave: UseConversationMembersValues["leave"];
@@ -77,6 +81,8 @@ function useConversationData({
   const {
     members,
     loading: membersLoading,
+    hasMore: membersHasMore,
+    loadMore: loadMoreMembers,
     addMember,
     removeMember,
     leave,
@@ -101,6 +107,8 @@ function useConversationData({
     send,
     members,
     membersLoading,
+    membersHasMore,
+    loadMoreMembers,
     addMember,
     removeMember,
     leave,

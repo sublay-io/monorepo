@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ConversationMember,
   ConversationMemberRole,
@@ -15,10 +15,13 @@ export interface UseConversationMembersProps extends SpaceReputationContextParam
   conversationId: string;
 }
 
+/** Members per page: the first load and each `loadMore()`. */
+const MEMBERS_PAGE_SIZE = 100;
+
 /**
  * `incoming` merged into the listed copy of the same member, or appended.
- * The add, role-change and `member:joined` rows carry no `user`, so a merge
- * keeps the one the list loaded.
+ * A `member:joined` row carries no `user`, so a merge keeps the one the list
+ * loaded.
  */
 function mergeMember(
   prev: ConversationMember[],
@@ -32,13 +35,18 @@ function mergeMember(
 }
 
 export interface UseConversationMembersValues {
+  /** The members loaded so far, oldest first: the first page, plus each page `loadMore()` added. */
   members: ConversationMember[];
   loading: boolean;
-  /** Adds the user and resolves to their member row (without `user`). */
+  /** Whether the conversation has members not loaded yet: call `loadMore()`. */
+  hasMore: boolean;
+  /** Loads the next page of members and appends it. Does nothing while a load is running or when `hasMore` is `false`. */
+  loadMore: () => Promise<void>;
+  /** Adds the user and resolves to their member row, with its `user`. */
   addMember: ({ userId }: { userId: string }) => Promise<ConversationMember>;
   removeMember: ({ userId }: { userId: string }) => Promise<void>;
   leave: () => Promise<void>;
-  /** Changes the member's role and resolves to their member row (without `user`). */
+  /** Changes the member's role and resolves to their member row, with its `user`. */
   changeRole: ({
     userId,
     role,
@@ -67,28 +75,72 @@ function useConversationMembers({
 
   const [members, setMembers] = useState<ConversationMember[]>([]);
   const [loading, setLoading] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
 
-  useEffect(() => {
-    if (!projectId || !conversationId) return;
+  // The last page loaded, and the load in flight. `generation` changes with
+  // the conversation (or the reputation params), so a page that arrives for
+  // the previous one is dropped.
+  const pageRef = useRef(0);
+  const loadingRef = useRef(false);
+  const generation = useRef(0);
 
-    const fetch = async () => {
+  const fetchPage = useCallback(
+    async (page: number, gen: number) => {
+      loadingRef.current = true;
       setLoading(true);
       try {
-        const params: Record<string, any> = { limit: 100, ...reputationParams };
+        const params: Record<string, any> = {
+          page,
+          limit: MEMBERS_PAGE_SIZE,
+          ...reputationParams,
+        };
         const response = await axios.get(
           `/${projectId}/chat/conversations/${conversationId}/members`,
           { params }
         );
-        setMembers(response.data.data as ConversationMember[]);
+        if (gen !== generation.current) return;
+        const pageMembers = response.data.data as ConversationMember[];
+        pageRef.current = page;
+        setHasMore(Boolean(response.data.pagination?.hasMore));
+        // A later page can repeat a member an earlier one (or a live update)
+        // already added: merge by userId instead of appending twice.
+        setMembers((prev) =>
+          page === 1
+            ? pageMembers
+            : pageMembers.reduce((list, m) => mergeMember(list, m), prev)
+        );
       } catch (err) {
-        handleError(err, "Failed to load conversation members");
+        if (gen === generation.current) {
+          handleError(err, "Failed to load conversation members");
+        }
       } finally {
-        setLoading(false);
+        if (gen === generation.current) {
+          loadingRef.current = false;
+          setLoading(false);
+        }
       }
-    };
+    },
+    [projectId, conversationId, reputationKey, axios] // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
-    fetch();
+  useEffect(() => {
+    generation.current += 1;
+    pageRef.current = 0;
+    loadingRef.current = false;
+    setMembers([]);
+    setHasMore(false);
+    if (!projectId || !conversationId) {
+      setLoading(false);
+      return;
+    }
+    fetchPage(1, generation.current);
   }, [projectId, conversationId, reputationKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const loadMore = useCallback(async () => {
+    if (!projectId || !conversationId) return;
+    if (loadingRef.current || !hasMore) return;
+    await fetchPage(pageRef.current + 1, generation.current);
+  }, [projectId, conversationId, hasMore, fetchPage]);
 
   const addMember = useCallback(
     async ({ userId }: { userId: string }): Promise<ConversationMember> => {
@@ -177,7 +229,18 @@ function useConversationMembers({
     [projectId, conversationId, axios]
   );
 
-  return { members, loading, addMember, removeMember, leave, changeRole, upsertMember, removeMemberLocally };
+  return {
+    members,
+    loading,
+    hasMore,
+    loadMore,
+    addMember,
+    removeMember,
+    leave,
+    changeRole,
+    upsertMember,
+    removeMemberLocally,
+  };
 }
 
 export default useConversationMembers;

@@ -154,6 +154,34 @@ describe("useConversationMembers", () => {
     expect(axiosPrivate.calls("get")[1]?.config?.params).toMatchObject({ page: 1 });
   });
 
+  it("a loadMore kept from before a conversation change does nothing", async () => {
+    const { result, rerender, axiosPrivate } = renderHookWithAxios(
+      ({ id }: { id: string }) => useConversationMembers({ conversationId: id }),
+      {
+        initialProps: { id: "conversation-1" },
+        beforeRender: ({ axiosPrivate }: any) =>
+          axiosPrivate.mockResponse("get", {
+            data: [makeConversationMember({ userId: "user-1" })],
+            pagination: { hasMore: true },
+          }),
+      } as any,
+    );
+    await waitFor(() => expect(result.current.members).toHaveLength(1));
+    const staleLoadMore = result.current.loadMore;
+
+    const other = makeConversationMember({ userId: "user-9", conversationId: "conversation-2" });
+    axiosPrivate.mockResponse("get", { data: [other], pagination: { hasMore: false } });
+    rerender({ id: "conversation-2" });
+    await waitFor(() => expect(result.current.members).toEqual([other]));
+
+    await act(async () => {
+      await staleLoadMore();
+    });
+    expect(axiosPrivate.calls("get")).toHaveLength(2);
+    expect(result.current.members).toEqual([other]);
+    expect(result.current.hasMore).toBe(false);
+  });
+
   it("drops a page that arrives after the conversation changed", async () => {
     let resolveFirst: (v: unknown) => void = () => {};
     const { result, rerender, axiosPrivate } = renderHookWithAxios(

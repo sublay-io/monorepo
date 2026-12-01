@@ -35,7 +35,10 @@ function mergeMember(
 }
 
 export interface UseConversationMembersValues {
-  /** The members loaded so far, oldest first: the first page, plus each page `loadMore()` added. */
+  /**
+   * The members loaded so far: the pages loaded, oldest first, with members
+   * added live (`addMember`, `upsertMember`) at the end.
+   */
   members: ConversationMember[];
   loading: boolean;
   /** The last load failure. Cleared when the next load starts; `loadMore()` retries it. */
@@ -92,6 +95,12 @@ function useConversationMembers({
   const pageRef = useRef(0);
   const loadingRef = useRef(false);
   const generation = useRef(0);
+  // What the list currently shows. A `loadMore` / `refetch` kept from an
+  // earlier render names its own conversation; it does nothing once the
+  // hook shows another one.
+  const queryKey = `${projectId}|${conversationId}|${reputationKey}`;
+  const currentQueryKey = useRef(queryKey);
+  currentQueryKey.current = queryKey;
 
   const fetchPage = useCallback(
     async (page: number, gen: number) => {
@@ -151,17 +160,19 @@ function useConversationMembers({
 
   const loadMore = useCallback(async () => {
     if (!projectId || !conversationId) return;
+    if (queryKey !== currentQueryKey.current) return;
     if (loadingRef.current || !(hasMore || error !== null)) return;
     await fetchPage(pageRef.current + 1, generation.current);
-  }, [projectId, conversationId, hasMore, error, fetchPage]);
+  }, [projectId, conversationId, queryKey, hasMore, error, fetchPage]);
 
   const refetch = useCallback(async () => {
     if (!projectId || !conversationId) return;
+    if (queryKey !== currentQueryKey.current) return;
     // A new generation: a page still in flight is dropped, and page 1
     // replaces the list when it arrives.
     generation.current += 1;
     await fetchPage(1, generation.current);
-  }, [projectId, conversationId, fetchPage]);
+  }, [projectId, conversationId, queryKey, fetchPage]);
 
   const addMember = useCallback(
     async ({ userId }: { userId: string }): Promise<ConversationMember> => {

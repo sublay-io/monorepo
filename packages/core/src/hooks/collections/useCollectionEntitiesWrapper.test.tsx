@@ -168,6 +168,17 @@ describe("useCollectionEntitiesWrapper", () => {
     expect(params.get("sortBy")).toBe("controversial");
     expect(params.has("sortDir")).toBe(false);
     expect(params.has("sortType")).toBe(false);
+
+    // Settings the current sort doesn't send don't reload the list.
+    const before = fetchHandle.calls().length;
+    act(() => {
+      result.current.setSortDir("asc");
+      result.current.setSortType("text");
+      result.current.setSortByReaction("love");
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fetchHandle.calls().length).toBe(before);
+    expect(result.current.entities.map((e) => e.id)).toEqual(["c-1"]);
   });
 
   it("surfaces a failed fetch by leaving entities empty and loading false", async () => {

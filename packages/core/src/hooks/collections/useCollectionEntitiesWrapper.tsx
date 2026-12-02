@@ -12,6 +12,7 @@ import {
 } from "../../interfaces/EntityListSortByOptions";
 import { useLazyFetchCollectionEntitiesQuery } from "../../store/api/collectionsApi";
 import { useListLoader } from "../list/useListLoader";
+import { sendableSortDir } from "../../helpers/oneWaySorts";
 import { pageNumberPaging } from "../list/paging";
 import useProject from "../projects/useProject";
 import useCollections from "./useCollections";
@@ -103,9 +104,10 @@ function useCollectionEntitiesWrapper(
     page,
     limit,
     sortBy,
-    sortByReaction,
-    sortDir,
-    // Left out for other sorts, so changing it doesn't reload their list.
+    // Each only as it is sent (see collectionsApi), so changing one the
+    // current sort ignores doesn't reload the list.
+    sortByReaction: sortBy === "top" ? sortByReaction : undefined,
+    sortDir: sendableSortDir(sortBy, sortDir),
     sortType: sortBy.startsWith("metadata.") ? sortType : undefined,
     include,
     topCommentsLimit,

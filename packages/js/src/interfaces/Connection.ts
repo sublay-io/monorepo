@@ -25,7 +25,9 @@ export interface AcceptedConnectionRow {
  * `received` when the other user did, and `message` is the request's note (or
  * `null`). Returned by the pending lists, request / accept / decline and the
  * connection status.
- * `respondedAt` is `null` while the request is pending.
+ * `respondedAt` is `null` while the request is pending. A decline shows only
+ * to the receiver: to the requester a declined request reads as `pending`,
+ * with `respondedAt` `null`.
  */
 export interface ConnectionRow {
   id: string;

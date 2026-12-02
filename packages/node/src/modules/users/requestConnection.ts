@@ -14,10 +14,10 @@ export interface RequestConnectionProps {
  * Answers 201 with the new pending connection row (`user` = `:userId`, `type`
  * `"sent"`). Repeating a request that is still pending, or requesting a user
  * you're already connected with, answers 200 with the existing row (the stored
- * message is kept). A request `:userId` already sent you is a 409
+ * message is kept, and `:userId` isn't notified again). A request `:userId`
+ * already sent you, pending or declined by you, is a 409
  * `connection/request-received` whose body carries that row as `connection`,
- * so it can be accepted instead; after `:userId` declined your request it is a
- * 409 `connection/request-declined`.
+ * so it can be accepted instead.
  */
 export async function requestConnection(
   client: SublayHttpClient,

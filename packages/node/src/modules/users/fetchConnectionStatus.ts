@@ -11,7 +11,8 @@ export interface FetchConnectionStatusProps {
 /**
  * GET /users/:userId/connection — `{ isConnected }` (true once accepted), plus
  * the connection row whenever one exists between the two users, pending and
- * declined included.
+ * declined included. A decline shows only to the receiver: the requester sees
+ * a declined request as pending.
  */
 export async function fetchConnectionStatus(
   client: SublayHttpClient,

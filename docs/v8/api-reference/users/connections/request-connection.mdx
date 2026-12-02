@@ -8,9 +8,8 @@ Sends a connection request from the authenticated user to the specified user. An
 
 When a connection between the two users already exists:
 
-- **Your own request is still pending**, or **you are already connected**: `200` with the existing connection row. The stored message is kept (a new `message` is ignored) and no second notification is sent.
-- **The other user already sent you a request**: `409 connection/request-received`, with their request in the body as `connection`, so your app can offer to [accept it](/v8/api-reference/connections/accept-connection).
-- **A declined request exists between you** (either of you declined the other): `409 connection/request-declined`. A new request is refused while it exists.
+- **You already sent a request**, or **you are already connected**: `200` with the existing connection row. The stored message is kept (a new `message` is ignored) and no second notification is sent. This includes a request the other user declined: a decline is silent, so the requester always sees their request as pending (`status: "pending"`, `respondedAt: null`).
+- **The other user already sent you a request**, pending or declined by you: `409 connection/request-received`, with their request in the body as `connection`, so your app can offer to [accept it](/v8/api-reference/connections/accept-connection).
 
 When the two users send each other a request through this endpoint at the same time, one request is created: one call gets `201`, the other `409 connection/request-received`.
 
@@ -55,7 +54,7 @@ Returns HTTP `201` with the created [connection row](/v8/data-models/connection#
 </ResponseField>
 
 <ResponseField name="status" type="string">
-  `"pending"` for a request not yet answered (always, on a `201`), `"accepted"` for an existing connection.
+  `"pending"` for a request not yet accepted (always, on a `201`), `"accepted"` for an existing connection. A request the other user declined also reads `"pending"`.
 </ResponseField>
 
 <ResponseField name="createdAt" type="string">
@@ -112,7 +111,7 @@ Returns HTTP `201` with the created [connection row](/v8/data-models/connection#
     ```
   </Accordion>
   <Accordion title="Request Received — 409">
-    The other user already sent you a connection request. `connection` is that request, as a [connection row](/v8/data-models/connection#connectionrow) seen from your side (`type: "received"`); accept it with [Accept Connection](/v8/api-reference/connections/accept-connection).
+    The other user already sent you a connection request, still pending or one you declined. `connection` is that request, as a [connection row](/v8/data-models/connection#connectionrow) seen from your side (`type: "received"`, `status` `"pending"` or `"declined"`); accept it with [Accept Connection](/v8/api-reference/connections/accept-connection).
     ```json
     {
       "error": "This user has already sent you a connection request.",
@@ -126,14 +125,6 @@ Returns HTTP `201` with the created [connection row](/v8/data-models/connection#
         "createdAt": "2026-11-18T10:00:00.000Z",
         "respondedAt": null
       }
-    }
-    ```
-  </Accordion>
-  <Accordion title="Request Previously Declined — 409">
-    ```json
-    {
-      "error": "Connection request was declined. Only the receiver can initiate a new request.",
-      "code": "connection/request-declined"
     }
     ```
   </Accordion>

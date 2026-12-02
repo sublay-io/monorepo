@@ -37,7 +37,7 @@ function ConnectionControls({ userId }: { userId: string }) {
 ## Returns
 
 <ResponseField name="connectionStatus" type="ConnectionState">
-  One of: `"none"` | `"pending-sent"` | `"pending-received"` | `"accepted"` | `"declined-sent"` | `"declined-received"`. It is the connection's `status`, joined with its `type` while pending or declined (`"pending-sent"`: the current user sent the request), or `"none"` when no connection exists.
+  One of: `"none"` | `"pending-sent"` | `"pending-received"` | `"accepted"` | `"declined-received"`. It is the connection's `status`, joined with its `type` while pending or declined (`"pending-sent"`: the current user sent the request), or `"none"` when no connection exists. A decline is silent, so a requester whose request was declined still sees `"pending-sent"`; only the receiver sees `"declined-received"`, and can still accept the request.
 </ResponseField>
 
 <ResponseField name="connectionId" type="string | null">
@@ -53,11 +53,11 @@ function ConnectionControls({ userId }: { userId: string }) {
 </ResponseField>
 
 <ResponseField name="sendConnectionRequest" type="(props?: { message?: string }) => Promise<void>">
-  Sends a connection request. Only active when status is `"none"` or `"declined-received"`; the server rejects a new request while a declined one exists between the two users (`409 connection/request-declined`), so in `"declined-received"` the call fails. When the server answers with an existing row (your request was already pending, or you were connected meanwhile), the state takes that row. When the other user sent you a request meanwhile (`409 connection/request-received`), the call fails and the state takes their request from the error body, so `connectionStatus` becomes `"pending-received"` and `acceptConnectionRequest` works.
+  Sends a connection request. Only active when status is `"none"`. When the server answers with an existing row (you had already sent a request, or you were connected meanwhile), the state takes that row. When the other user sent you a request meanwhile (`409 connection/request-received`), the call fails and the state takes their request from the error body, so `connectionStatus` becomes `"pending-received"` (or `"declined-received"` for a request you declined) and `acceptConnectionRequest` works.
 </ResponseField>
 
 <ResponseField name="acceptConnectionRequest" type="() => Promise<void>">
-  Accepts an incoming request. Only active when status is `"pending-received"`.
+  Accepts an incoming request. Only active when status is `"pending-received"` or `"declined-received"`.
 </ResponseField>
 
 <ResponseField name="declineConnectionRequest" type="() => Promise<void>">
@@ -73,7 +73,7 @@ function ConnectionControls({ userId }: { userId: string }) {
 </ResponseField>
 
 <ResponseField name="removeConnectionSmart" type="() => Promise<void>">
-  Acts on the connection by user ID, whatever its state: withdraws a sent request, declines a received one, or disconnects an accepted connection. Does nothing when status is `"none"`, `"declined-sent"` or `"declined-received"`. After declining a received request it re-reads the status, so `connection` holds the declined record.
+  Removes the connection by user ID: disconnects when status is `"accepted"`, and withdraws the request when status is `"pending-sent"`. Does nothing when status is `"none"`, `"pending-received"` or `"declined-received"`: only the requester can withdraw a request, so to decline a received request call `declineConnectionRequest`.
 </ResponseField>
 
 <ResponseField name="refreshConnectionStatus" type="() => Promise<void>">

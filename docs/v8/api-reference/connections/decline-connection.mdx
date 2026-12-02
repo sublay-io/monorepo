@@ -6,6 +6,8 @@ description: "Decline a pending connection request"
 
 Declines a pending connection request. Only the receiver of the original request can decline it. The connection record status is updated to `"declined"` rather than being deleted.
 
+A decline is silent: the requester is never told. Everywhere the requester can see it, the request reads as `status: "pending"` with `respondedAt: null`, and repeating the request returns it unchanged without notifying the receiver again. Only the receiver sees `status: "declined"`: in this response, in the [connection status check](/v8/api-reference/users/connections/get-connection-status), and in the `409 connection/request-received` body if they later send the requester a request. The receiver can still accept the request later with [Accept Connection](/v8/api-reference/connections/accept-connection). To stop hearing from the requester, the receiver blocks them: blocking deletes requests in both directions.
+
 ## Path Parameters
 
 <ParamField path="connectionId" type="string" required>

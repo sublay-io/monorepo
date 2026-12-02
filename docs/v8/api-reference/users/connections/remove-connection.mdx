@@ -1,14 +1,14 @@
 ---
 title: "Remove Connection"
 api: "DELETE /v8/:projectId/users/:userId/connection"
-description: "Remove, withdraw, or decline a connection by user ID"
+description: "Withdraw a connection request or disconnect a connection by user ID"
 ---
 
 Removes the connection relationship between the authenticated user and the specified user. The behavior depends on the current connection state:
 
-- **Pending (sent by current user)** — withdraws the request (record is deleted).
-- **Pending (sent by other user)** — declines the request (status updated to `"declined"`).
-- **Accepted** — disconnects both users (record is deleted).
+- **Accepted** — either user can disconnect (record is deleted).
+- **A request the authenticated user sent** (pending, or declined by the receiver) — withdraws it (record is deleted). A new request after that notifies the receiver again.
+- **A request the authenticated user received** (pending or declined) — refused with `403 connection/forbidden`. To decline a pending request, use [Decline Connection](/v8/api-reference/connections/decline-connection). To stop hearing from the requester, block them: blocking deletes requests in both directions.
 
 <Note>
   **Requires the `connections` bundle.** A project without the connections bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
@@ -28,7 +28,7 @@ Removes the connection relationship between the authenticated user and the speci
 
 ## Response
 
-On success, returns HTTP `204 No Content` with no body, whichever of the three actions ran.
+On success, returns HTTP `204 No Content` with no body, for a withdrawal and a disconnect alike.
 
 ## Error Responses
 
@@ -70,6 +70,24 @@ On success, returns HTTP `204 No Content` with no body, whichever of the three a
     {
       "error": "No connection found between these users that can be removed.",
       "code": "connection/not-found"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Forbidden — 403">
+    The connection is a request (pending or declined) and the acting user is its receiver: only the requester can withdraw it. The receiver declines a pending request with [Decline Connection](/v8/api-reference/connections/decline-connection).
+    ```json
+    {
+      "error": "Only the requester can withdraw a connection request.",
+      "code": "connection/forbidden"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Not Pending — 409">
+    The request was accepted while this request was in flight.
+    ```json
+    {
+      "error": "This connection request is no longer pending (it is accepted).",
+      "code": "connection/not-pending"
     }
     ```
   </Accordion>

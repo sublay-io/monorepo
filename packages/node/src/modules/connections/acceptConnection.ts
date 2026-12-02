@@ -8,7 +8,7 @@ export interface AcceptConnectionProps {
 
 /**
  * POST /connections/:connectionId/accept — accept a request the caller
- * received. Answers with the connection row (`user` = the requester, `type`
+ * received, pending or one they declined. Answers with the connection row (`user` = the requester, `type`
  * `"received"`).
  */
 export async function acceptConnection(

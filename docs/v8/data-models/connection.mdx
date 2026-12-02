@@ -3,7 +3,7 @@ title: "Connection"
 description: "The connection row and connection status shapes for bidirectional user relationships"
 ---
 
-A connection is a bidirectional relationship between two users that requires mutual acceptance. The connection lifecycle goes through request → accept/decline. Every connection the API returns uses one row shape, seen from one user's side; lists of accepted connections use a shorter version of it.
+A connection is a bidirectional relationship between two users that requires mutual acceptance. The connection lifecycle goes through request → accept/decline. A decline is silent: only the receiver sees a request as `"declined"`, and the requester keeps seeing it as `"pending"`. The receiver can still accept a request they declined. Every connection the API returns uses one row shape, seen from one user's side; lists of accepted connections use a shorter version of it.
 
 ## ConnectionRow
 
@@ -15,9 +15,9 @@ Returned wherever a connection is read as a request by one of its two users: [Re
 | `user` | `User` | The other user in the connection (the counterpart of the caller). Public profile fields only. |
 | `type` | `"sent" \| "received"` | Whether the caller sent or received the request. |
 | `message` | `string \| null` | The note sent with the request, or `null`. |
-| `status` | `ConnectionRowStatus` | The connection's state: `"pending"`, `"accepted"` or `"declined"`. |
+| `status` | `ConnectionRowStatus` | The connection's state: `"pending"`, `"accepted"` or `"declined"`. Only the receiver sees `"declined"`; for the requester a declined request reads `"pending"`. |
 | `createdAt` | `string` | ISO timestamp of when the request was sent. |
-| `respondedAt` | `string \| null` | ISO timestamp of when the receiver accepted or declined; `null` while pending. |
+| `respondedAt` | `string \| null` | ISO timestamp of when the receiver accepted or declined; `null` while pending, and for the requester of a declined request. |
 
 ## AcceptedConnectionRow
 

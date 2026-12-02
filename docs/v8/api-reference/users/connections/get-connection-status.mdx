@@ -6,6 +6,8 @@ description: "Check the connection status between the authenticated user and ano
 
 Returns the connection status between the authenticated user and the specified user. `isConnected` is `true` only for an accepted connection. Whenever a connection record exists between the two users, pending and declined included, the response also carries it under `connection`; whether a relationship exists at all is shown by the presence of `connection`, not by `isConnected`.
 
+A decline is silent. Only the receiver sees a declined request as `status: "declined"`; the requester sees it as `status: "pending"` with `respondedAt: null`.
+
 <Note>
   **Requires the `connections` bundle.** A project without the connections bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
 </Note>
@@ -46,13 +48,13 @@ On success, returns HTTP `200`:
       The note sent with the request, or `null`.
     </ResponseField>
     <ResponseField name="status" type="string">
-      `"pending"`, `"accepted"` or `"declined"`.
+      `"pending"`, `"accepted"` or `"declined"`. Only the receiver sees `"declined"`; a requester sees a declined request as `"pending"`.
     </ResponseField>
     <ResponseField name="createdAt" type="string">
       ISO timestamp of when the request was sent.
     </ResponseField>
     <ResponseField name="respondedAt" type="string | null">
-      ISO timestamp of when the request was accepted or declined; `null` while pending.
+      ISO timestamp of when the request was accepted or declined; `null` while pending, and for the requester of a declined request.
     </ResponseField>
   </Expandable>
 </ResponseField>
@@ -62,7 +64,8 @@ On success, returns HTTP `200`:
 | No connection record | `false` | absent |
 | Pending request (either direction) | `false` | present, `status: "pending"`, `type` gives the direction |
 | Accepted | `true` | present, `status: "accepted"` |
-| Declined | `false` | present, `status: "declined"` |
+| Declined, seen by the receiver | `false` | present, `status: "declined"`, `type: "received"` |
+| Declined, seen by the requester | `false` | present, `status: "pending"`, `type: "sent"`, `respondedAt: null` |
 
 ```json A pending request the authenticated user sent
 {

@@ -7,10 +7,10 @@ import { SublayError } from "../../../errors/SublayError";
 /**
  * Request a connection with `userId`. Answers 201 with the new pending row,
  * or 200 with the existing row when the signed-in user's request is still
- * pending or the two are already connected (the stored message is kept). A
- * request `userId` already sent the signed-in user is a 409
- * `connection/request-received` whose body carries that row as `connection`;
- * after `userId` declined the request it is a 409 `connection/request-declined`.
+ * pending or the two are already connected (the stored message is kept, and
+ * `userId` isn't notified again). A request `userId` already sent the
+ * signed-in user, pending or declined by them, is a 409
+ * `connection/request-received` whose body carries that row as `connection`.
  */
 function useRequestConnection(): (props: ConnectionRequestParams) => Promise<ConnectionRow> {
   const axios = useAxiosPrivate();

@@ -6,9 +6,8 @@ description: "Withdraw a pending request or disconnect an accepted connection by
 
 Removes a connection record by its ID. The behavior depends on the connection's current status:
 
-- **Pending** — only the requester can withdraw the request (record is deleted).
 - **Accepted** — either connected user can disconnect (record is deleted).
-- **Declined** — neither user can remove it: `409 connection/not-pending`.
+- **A request** (pending, or declined by the receiver) — only the requester can withdraw it (record is deleted). A new request after that notifies the receiver again. The receiver gets `403 connection/forbidden`; to decline a pending request, use [Decline Connection](/v8/api-reference/connections/decline-connection). To stop hearing from the requester, the receiver blocks them: blocking deletes requests in both directions.
 
 A connection the acting user isn't part of answers exactly like one that doesn't exist (`404 connection/not-found`), whatever its status.
 
@@ -23,7 +22,7 @@ Use [Remove Connection (by user ID)](/v8/api-reference/users/connections/remove-
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Must be the requester of a pending request, or either user of an accepted connection. A user token always acts as its own user and must not send it (`400 connection/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. Must be the requester of a request (pending or declined), or either user of an accepted connection. A user token always acts as its own user and must not send it (`400 connection/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -43,19 +42,19 @@ On success, returns HTTP `204 No Content` with no body.
     ```
   </Accordion>
   <Accordion title="Not Pending — 409">
-    The request was declined, so there's nothing to withdraw or disconnect. Also returned when a pending request is accepted or declined while this request is in flight.
+    The request was accepted while this request was in flight.
     ```json
     {
-      "error": "This connection request is no longer pending (it is declined).",
+      "error": "This connection request is no longer pending (it is accepted).",
       "code": "connection/not-pending"
     }
     ```
   </Accordion>
   <Accordion title="Forbidden — 403">
-    The request is pending and the acting user is its receiver: only the requester can withdraw it (the receiver declines it with [Decline Connection](/v8/api-reference/connections/decline-connection)).
+    The connection is a request (pending or declined) and the acting user is its receiver: only the requester can withdraw it. The receiver declines a pending request with [Decline Connection](/v8/api-reference/connections/decline-connection).
     ```json
     {
-      "error": "Only the requester can withdraw a pending connection request.",
+      "error": "Only the requester can withdraw a connection request.",
       "code": "connection/forbidden"
     }
     ```

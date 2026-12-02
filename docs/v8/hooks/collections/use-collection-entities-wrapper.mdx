@@ -63,7 +63,7 @@ function SavedFeed({ collectionId }) {
   Number of entities per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 collection/invalid-query`, never lowered to `100`.
 </ParamField>
 
-<ParamField body="defaultSortBy" type='"createdAt" | "addedAt" | "top" | "hot"' optional>
+<ParamField body="defaultSortBy" type="CollectionEntitiesSortByOptions" optional>
   Initial sort mode. Default: `"addedAt"` (sorted by when the entity was saved).
 </ParamField>
 
@@ -72,7 +72,11 @@ function SavedFeed({ collectionId }) {
 </ParamField>
 
 <ParamField body="defaultSortDir" type='"asc" | "desc"' optional>
-  Initial sort direction. Default: `"desc"`; ignored (not sent) for `"hot"`, which ranks one way only.
+  Initial sort direction. Default: `"desc"`; ignored (not sent) for `"hot"` and `"controversial"`, which rank one way only.
+</ParamField>
+
+<ParamField body="defaultSortType" type="SortType" optional>
+  Initial type a `metadata.<property>` sort compares values as: `"auto"`, `"numeric"`, `"text"`, `"boolean"` or `"timestamp"`. Only sent while `sortBy` is a metadata sort. Default: `"auto"`.
 </ParamField>
 
 <ParamField body="include" type="CollectionEntityIncludeParam" optional>
@@ -105,7 +109,7 @@ function SavedFeed({ collectionId }) {
   `true` while `loadMore()` has something to fetch: a next page, or a load that failed.
 </ResponseField>
 
-<ResponseField name="sortBy" type='"createdAt" | "addedAt" | "top" | "hot"'>
+<ResponseField name="sortBy" type="CollectionEntitiesSortByOptions">
   Current sort mode.
 </ResponseField>
 
@@ -117,7 +121,11 @@ function SavedFeed({ collectionId }) {
   Current sort direction.
 </ResponseField>
 
-<ResponseField name="setSortBy" type="(sortBy: 'createdAt' | 'addedAt' | 'top' | 'hot') => void">
+<ResponseField name="sortType" type="SortType">
+  Current type a metadata sort compares values as.
+</ResponseField>
+
+<ResponseField name="setSortBy" type="(sortBy: CollectionEntitiesSortByOptions) => void">
   Change the sort mode. Resets the entity list and re-fetches from page 1.
 </ResponseField>
 
@@ -127,6 +135,10 @@ function SavedFeed({ collectionId }) {
 
 <ResponseField name="setSortDir" type="(sortDir: 'asc' | 'desc') => void">
   Change the sort direction. Resets the entity list and re-fetches from page 1.
+</ResponseField>
+
+<ResponseField name="setSortType" type="(sortType: SortType) => void">
+  Change the type a metadata sort compares values as. Re-fetches from page 1 while `sortBy` is a metadata sort.
 </ResponseField>
 
 <ResponseField name="loadMore" type="() => Promise<void>">
@@ -147,5 +159,9 @@ function SavedFeed({ collectionId }) {
 | `createdAt` | Sorted by entity creation date |
 | `top` | Sorted by reaction count — upvotes by default, or the reaction set with `sortByReaction` |
 | `hot` | Sorted by hot score (engagement-based) |
+| `controversial` | High total votes with a close up/down split first |
+| `metadata.<property>` | Sorted by a metadata field, compared as `sortType` |
+
+`CollectionEntitiesSortByOptions` is `EntityListSortByOptions | "addedAt"`, exported from the SDK.
 
 The whole collection is sorted before it is paginated, so `loadMore` continues the same order.

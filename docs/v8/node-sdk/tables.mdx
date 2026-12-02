@@ -54,11 +54,13 @@ const { data, pagination } = await sublay.table<EventRow>("Events").find({
 
 <ParamField body="sortBy" type="string">
   Column to sort by. Validated against the table's real columns. Defaults to
-  `createdAt` (descending) on a table with timestamps, otherwise `id`.
+  `createdAt` on a table with timestamps, otherwise `id`. Rows with the same value are ordered by `id`, so pages
+  neither repeat nor skip a row.
 </ParamField>
 
 <ParamField body="sortDir" type='"asc" | "desc"'>
-  Sort direction.
+  Sort direction, with or without `sortBy`. Defaults to `"desc"`, except
+  `"asc"` when neither is set on a table without timestamps.
 </ParamField>
 
 <ParamField body="filters" type="DbFilter[]">

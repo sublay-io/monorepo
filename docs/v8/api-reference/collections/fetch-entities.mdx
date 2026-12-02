@@ -22,14 +22,20 @@ Returns a paginated list of entities saved in the specified collection. The coll
   Entities per page: a whole number from `1` to `100`. Defaults to `20`. A larger value returns `400 collection/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
-<ParamField query="sortBy" type='"createdAt" | "addedAt" | "top" | "hot"' optional>
-  Sort mode. Default: `"createdAt"`.
+<ParamField query="sortBy" type="string" optional>
+  Sort mode. Default: `"createdAt"`. The same sorts as [Fetch Many Entities](/v8/api-reference/entities/fetch-many-entities), plus `addedAt`:
   - `createdAt` — by when the entity was created
   - `addedAt` — by when the entity was saved to this collection
   - `top` — by reaction count (use `sortByReaction` to choose which reaction)
   - `hot` — by computed engagement score (decays over time)
+  - `controversial` — high total votes with a close up/down split (entities with no votes sort last)
+  - `metadata.<property>` — by a metadata field (e.g. `metadata.price`); the property name takes letters, digits and `_`.
 
-  The whole collection is sorted before it is paginated. Ties in `top` and `hot` are broken by newest entity first.
+  The whole collection is sorted before it is paginated. Ties in `top`, `hot`, `controversial` and `metadata.<property>` are broken by newest entity first, then by id; ties in `createdAt` and `addedAt` by id. Any other value returns `400 collection/invalid-query`.
+</ParamField>
+
+<ParamField query="sortType" type="string" default="auto">
+  With `sortBy=metadata.<property>`, the type of the metadata field: `auto`, `numeric`, `text`, `boolean` or `timestamp`. `auto` infers the type at query time. Any other value returns `400 collection/invalid-query`.
 </ParamField>
 
 <ParamField query="sortByReaction" type="string" default="upvote">
@@ -37,7 +43,7 @@ Returns a paginated list of entities saved in the specified collection. The coll
 </ParamField>
 
 <ParamField query="sortDir" type='"asc" | "desc"' optional>
-  Sort direction, `"asc"` or `"desc"` (either case). Default: `"desc"`. Not accepted with `"hot"`, which ranks one way only (hottest first): sending it returns `400 collection/invalid-query`.
+  Sort direction, `"asc"` or `"desc"` (either case). Default: `"desc"`. Not accepted with `"hot"` or `"controversial"`, which rank one way only (most first): sending it returns `400 collection/invalid-query`.
 </ParamField>
 
 <ParamField query="include" type="string" optional>

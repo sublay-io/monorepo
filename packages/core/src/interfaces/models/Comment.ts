@@ -61,7 +61,7 @@ export interface Comment {
   userReaction: ReactionType | null; // The viewer's reaction, or null
   repliesCount: number; // Count of replies
   grants?: GrantSummary; // Optional - reputation-grant summary, populated when include contains "grants". Zero-filled (never omitted) on projects without the grants table.
-  metadata: Record<string, any> | null; // JSON object that could contain any other data about the comment which is relevant. Limited to 10KB size. `null` on placeholders.
+  metadata: Record<string, any> | null; // JSON object that could contain any other data about the comment which is relevant. Up to 64 KB as JSON. `null` on placeholders.
   createdAt: string; // Timestamp for creation
   updatedAt: string; // Timestamp for updating
   deletedAt: string | null; // Timestamp for updating

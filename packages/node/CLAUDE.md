@@ -266,7 +266,7 @@ omitted. Capped at 100 `userIds` per call.
 All major resources support foreign IDs, allowing you to map your existing system's IDs to Sublay IDs. This enables seamless integration on top of existing platforms.
 
 ### 2. Metadata Flexibility
-Most resources support custom metadata (10KB limit) for storing project-specific data without modifying the core schema.
+Most resources support custom metadata (64 KB limit) for storing project-specific data without modifying the core schema.
 
 ### 3. Geo-Location Support
 Entities and users support geo-location data in GeoJSON Point format for location-based features and filtering.

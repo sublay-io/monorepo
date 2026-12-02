@@ -42,9 +42,8 @@ The hook returns a function. That function accepts:
 A `Promise<ConnectionRow>` that resolves to the connection, seen from the signed-in user's side. See [ConnectionRow](/v8/data-models/connection#connectionrow).
 
 - A new request resolves to the new pending row.
-- When the signed-in user's own request is still pending, or the two are already connected, it resolves to that existing row, so a repeat is safe. The stored message is kept and no second notification is sent.
-- When the other user already sent the signed-in user a request, it rejects with `409 connection/request-received`. The error body carries their request as `connection`, so you can offer [to accept it](/v8/hooks/connections/use-accept-connection).
-- After the other user declined the signed-in user's request, it rejects with `409 connection/request-declined`.
+- When the signed-in user already sent a request, or the two are already connected, it resolves to that existing row, so a repeat is safe. The stored message is kept and no second notification is sent. A decline is silent: a request the other user declined resolves as pending too.
+- When the other user already sent the signed-in user a request (pending, or declined by the signed-in user), it rejects with `409 connection/request-received`. The error body carries their request as `connection`, so you can offer [to accept it](/v8/hooks/connections/use-accept-connection).
 
 <ResponseField name="id" type="string">
   The connection's ID. Accept, decline and remove take it.
@@ -63,7 +62,7 @@ A `Promise<ConnectionRow>` that resolves to the connection, seen from the signed
 </ResponseField>
 
 <ResponseField name="status" type='"pending" | "accepted" | "declined"'>
-  `"pending"` until the receiver responds.
+  `"pending"` until the receiver accepts, or `"accepted"` for an existing connection. A request the receiver declined still reads `"pending"`.
 </ResponseField>
 
 <ResponseField name="createdAt" type="string">

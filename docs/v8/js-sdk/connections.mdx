@@ -62,7 +62,7 @@ const { count } = await sublay.connections.fetchConnectionsCount();
 
 ### fetchSentPendingConnections
 
-Returns a paginated list of your outgoing connection requests that are still pending.
+Returns a paginated list of your outgoing connection requests that are still pending. A decline is silent, so a request the receiver declined is listed too, as pending.
 
 ```typescript
 const { data, pagination } =
@@ -86,7 +86,7 @@ const { data, pagination } =
 
 ### fetchReceivedPendingConnections
 
-Returns a paginated list of incoming connection requests you have received.
+Returns a paginated list of incoming connection requests you have received that are still pending. Requests you declined are not listed.
 
 ```typescript
 const { data, pagination } =
@@ -110,7 +110,7 @@ const { data, pagination } =
 
 ### acceptConnection
 
-Accepts a pending incoming connection request.
+Accepts an incoming connection request that is pending or that you declined earlier.
 
 ```typescript
 const result = await sublay.connections.acceptConnection({
@@ -119,7 +119,7 @@ const result = await sublay.connections.acceptConnection({
 ```
 
 <ParamField body="connectionId" type="string" required>
-  The ID of the pending connection request to accept.
+  The ID of the pending or declined connection request to accept.
 </ParamField>
 
 **Returns** — `Promise<ConnectionRow>`: the accepted connection from your side (`user` is the requester, `type` is `"received"`, `status` is `"accepted"`). See [ConnectionRow](/v8/data-models/connection#connectionrow).
@@ -128,7 +128,7 @@ const result = await sublay.connections.acceptConnection({
 
 ### declineConnection
 
-Declines a pending incoming connection request.
+Declines a pending incoming connection request. A decline is silent: the requester keeps seeing the request as pending and is not notified.
 
 ```typescript
 const result = await sublay.connections.declineConnection({
@@ -146,7 +146,7 @@ const result = await sublay.connections.declineConnection({
 
 ### removeConnection
 
-Removes a connection by its connection ID: withdraws a pending request you sent, or disconnects an accepted connection (either user can).
+Removes a connection by its connection ID: withdraws a request you sent (pending, or declined by the receiver), or disconnects an accepted connection (either user can). A request you received can't be removed: it rejects with `403 connection/forbidden`; decline it with `declineConnection` instead.
 
 ```typescript
 await sublay.connections.removeConnection({ connectionId: "con_xyz789" });

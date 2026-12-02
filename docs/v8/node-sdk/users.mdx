@@ -675,7 +675,7 @@ const connection = await sublay.users.requestConnection({
 
 **Returns** — `Promise<ConnectionRow>` — the pending request, with `type: "sent"` and `user` = the target. See [ConnectionRow](/v8/data-models/connection#connectionrow).
 
-When a connection already exists, a request the acting user sent that is still pending, or an accepted connection, resolves to that row, so a repeat is safe (the stored message is kept). A request the target already sent the acting user rejects with `409 connection/request-received`; the error body carries that request as `connection`, so you can accept it instead. After the target declined the acting user's request it rejects with `409 connection/request-declined`.
+When a connection already exists, a request the acting user sent, or an accepted connection, resolves to that row, so a repeat is safe (the stored message is kept, and the target is not notified again). A decline is silent: a request the target declined resolves as pending, like any other sent request. A request the target already sent the acting user, pending or declined by the acting user, rejects with `409 connection/request-received`; the error body carries that request as `connection`, so you can accept it instead.
 
 ---
 
@@ -713,13 +713,13 @@ type ConnectionStatus =
   | { isConnected: true; connection: ConnectionRow & { status: "accepted" } };
 ```
 
-`isConnected` is `true` only once the connection is accepted. `connection` is present whenever a connection exists between the two users, pending and declined included; read its `status` and `type` to tell a request the acting user sent from one they received. See [ConnectionStatus](/v8/data-models/connection#connectionstatus).
+`isConnected` is `true` only once the connection is accepted. `connection` is present whenever a connection exists between the two users, pending and declined included; read its `status` and `type` to tell a request the acting user sent from one they received. Only the receiver sees `status: "declined"`; a request the acting user sent that the target declined reads as `"pending"`. See [ConnectionStatus](/v8/data-models/connection#connectionstatus).
 
 ---
 
 ### removeConnectionByUserId
 
-Removes the connection between the acting user and the target user — withdrawing a sent request, declining a received one, or disconnecting an accepted connection, depending on the current state. Withdrawing and disconnecting delete the connection; a received request is declined and kept as declined.
+Removes the connection between the acting user and the target user: disconnects an accepted connection, or withdraws a request the acting user sent (pending, or declined by the target). Both delete the connection. A request the acting user received can't be removed this way: it rejects with `403 connection/forbidden`. To decline it, use [`connections.declineConnection`](/v8/node-sdk/connections#declineconnection).
 
 ```typescript
 await sublay.users.removeConnectionByUserId({
@@ -733,10 +733,10 @@ await sublay.users.removeConnectionByUserId({
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user withdrawing, declining, or disconnecting.
+  The user withdrawing or disconnecting.
 </ParamField>
 
-**Returns** — `Promise<void>`. It resolves with no value in every case.
+**Returns** — `Promise<void>`. It resolves with no value on success.
 
 ## Acting on a user's blocks
 

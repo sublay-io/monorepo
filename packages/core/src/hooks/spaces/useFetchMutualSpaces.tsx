@@ -4,6 +4,7 @@ import useAxiosPrivate from "../../config/useAxiosPrivate";
 import { Space, SpaceIncludeParam } from "../../interfaces/models/Space";
 import { PaginatedResponse } from "../../interfaces/PaginatedResponse";
 import { SublayError } from "../../errors/SublayError";
+import { MySpacesSortByOptions } from "../../interfaces/SpaceListSortByOptions";
 
 export interface FetchMutualSpacesProps {
   /** The OTHER user — spaces shared with this user are returned. */
@@ -11,6 +12,13 @@ export interface FetchMutualSpacesProps {
   page?: number;
   limit?: number;
   include?: SpaceIncludeParam;
+  /**
+   * Left out: `"joinedAt"` (when you joined each space, most recent first).
+   * `createdAt`, `alphabetical` and `members` sort by the space.
+   */
+  sortBy?: MySpacesSortByOptions;
+  /** Left out: A→Z for `alphabetical`, otherwise newest / most first. */
+  sortDir?: "asc" | "desc";
 }
 
 function useFetchMutualSpaces(): (

@@ -5,9 +5,14 @@ import {
   Entity,
   TopCommentsParams,
 } from "../../interfaces/models/Entity";
-import { SortByReaction } from "../../interfaces/EntityListSortByOptions";
+import {
+  CollectionEntitiesSortByOptions,
+  SortByReaction,
+  SortType,
+} from "../../interfaces/EntityListSortByOptions";
 import { useLazyFetchCollectionEntitiesQuery } from "../../store/api/collectionsApi";
 import { useListLoader } from "../list/useListLoader";
+import { sendableSortDir } from "../../helpers/oneWaySorts";
 import { pageNumberPaging } from "../list/paging";
 import useProject from "../projects/useProject";
 import useCollections from "./useCollections";
@@ -24,9 +29,11 @@ export interface UseCollectionEntitiesWrapperProps extends TopCommentsParams {
   limit?: number;
   /** No `"saved"`: every entity in a collection is saved. */
   include?: CollectionEntityIncludeParam;
-  defaultSortBy?: "createdAt" | "addedAt" | "top" | "hot";
+  defaultSortBy?: CollectionEntitiesSortByOptions;
   defaultSortByReaction?: SortByReaction;
   defaultSortDir?: "asc" | "desc";
+  /** How a `metadata.<prop>` sort compares values. Default `"auto"`. */
+  defaultSortType?: SortType;
 }
 
 export interface UseCollectionEntitiesWrapperValues {
@@ -36,12 +43,14 @@ export interface UseCollectionEntitiesWrapperValues {
   error: SublayError | null;
   /** Whether `loadMore()` has anything to fetch: a next page, or a load that failed. */
   hasMore: boolean;
-  sortBy: "createdAt" | "addedAt" | "top" | "hot";
+  sortBy: CollectionEntitiesSortByOptions;
   sortByReaction: SortByReaction;
   sortDir: "asc" | "desc";
-  setSortBy: (newSortBy: "createdAt" | "addedAt" | "top" | "hot") => void;
+  sortType: SortType;
+  setSortBy: (newSortBy: CollectionEntitiesSortByOptions) => void;
   setSortByReaction: (newSortByReaction: SortByReaction) => void;
   setSortDir: (newSortDir: "asc" | "desc") => void;
+  setSortType: (newSortType: SortType) => void;
   /**
    * Load the next page, or retry the load that failed (a failed first page
    * included). Does nothing while loading or when there is nothing more.
@@ -61,6 +70,7 @@ function useCollectionEntitiesWrapper(
     defaultSortBy = "addedAt",
     defaultSortByReaction = "upvote",
     defaultSortDir = "desc",
+    defaultSortType = "auto",
     include,
     topCommentsLimit,
     topCommentsSortByReaction,
@@ -80,10 +90,12 @@ function useCollectionEntitiesWrapper(
   // Read entities from shared Redux state — written here and by useCollectionsActions for optimistic updates
   const entities = useSublaySelector(selectCollectionEntities(effectiveCollectionId));
 
-  const [sortBy, setSortBy] = useState<"createdAt" | "addedAt" | "top" | "hot">(defaultSortBy);
+  const [sortBy, setSortBy] = useState<CollectionEntitiesSortByOptions>(defaultSortBy);
   // Only sent when sortBy is "top" (see collectionsApi).
   const [sortByReaction, setSortByReaction] = useState<SortByReaction>(defaultSortByReaction);
   const [sortDir, setSortDir] = useState<"asc" | "desc">(defaultSortDir);
+  // Only sent with a `metadata.<prop>` sort (see collectionsApi).
+  const [sortType, setSortType] = useState<SortType>(defaultSortType);
 
   // The one request builder for every page.
   const buildParams = (page: number) => ({
@@ -92,8 +104,11 @@ function useCollectionEntitiesWrapper(
     page,
     limit,
     sortBy,
-    sortByReaction,
-    sortDir,
+    // Each only as it is sent (see collectionsApi), so changing one the
+    // current sort ignores doesn't reload the list.
+    sortByReaction: sortBy === "top" ? sortByReaction : undefined,
+    sortDir: sendableSortDir(sortBy, sortDir),
+    sortType: sortBy.startsWith("metadata.") ? sortType : undefined,
     include,
     topCommentsLimit,
     topCommentsSortByReaction,
@@ -129,9 +144,11 @@ function useCollectionEntitiesWrapper(
     sortBy,
     sortByReaction,
     sortDir,
+    sortType,
     setSortBy,
     setSortByReaction,
     setSortDir,
+    setSortType,
     loadMore: list.loadMore,
     refetch: list.refetch,
   };

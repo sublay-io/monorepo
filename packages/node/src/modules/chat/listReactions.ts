@@ -13,6 +13,8 @@ export interface ListReactionsProps extends SpaceReputationContextParams {
   actingUserId: string;
   page?: number;
   limit?: number;
+  /** By when each reaction was added. Left out: `"desc"` (newest first). */
+  sortDir?: "asc" | "desc";
 }
 
 export interface MessageReaction {

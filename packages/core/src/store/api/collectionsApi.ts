@@ -10,7 +10,11 @@ import type {
   Entity,
 } from "../../interfaces/models/Entity";
 import type { ReactionType } from "../../interfaces/models/Reaction";
-import type { SortByReaction } from "../../interfaces/EntityListSortByOptions";
+import type {
+  CollectionEntitiesSortByOptions,
+  SortByReaction,
+  SortType,
+} from "../../interfaces/EntityListSortByOptions";
 
 // API parameters types
 interface FetchRootCollectionParams {
@@ -27,9 +31,11 @@ interface FetchCollectionEntitiesParams {
   collectionId: string;
   page?: number;
   limit?: number;
-  sortBy?: "createdAt" | "addedAt" | "top" | "hot";
+  sortBy?: CollectionEntitiesSortByOptions;
   sortByReaction?: SortByReaction;
   sortDir?: "asc" | "desc";
+  /** How a `metadata.<prop>` sort compares values. */
+  sortType?: SortType;
   include?: CollectionEntityIncludeParam;
   topCommentsLimit?: number;
   topCommentsSortByReaction?: ReactionType;
@@ -121,7 +127,7 @@ export const collectionsApi = baseApi.injectEndpoints({
 
     // Fetch paginated entities in a collection
     fetchCollectionEntities: builder.query<FetchCollectionEntitiesResponse, FetchCollectionEntitiesParams>({
-      query: ({ projectId, collectionId, page, limit, sortBy, sortByReaction, sortDir, include, topCommentsLimit, topCommentsSortByReaction }) => ({
+      query: ({ projectId, collectionId, page, limit, sortBy, sortByReaction, sortDir, sortType, include, topCommentsLimit, topCommentsSortByReaction }) => ({
         url: `/${projectId}/collections/${collectionId}/entities`,
         method: "GET",
         params: {
@@ -130,8 +136,10 @@ export const collectionsApi = baseApi.injectEndpoints({
           sortBy,
           // The server only accepts sortByReaction with sortBy=top (400 otherwise).
           sortByReaction: sortBy === "top" ? sortByReaction : undefined,
-          // The server refuses sortDir with hot.
+          // The server refuses sortDir with hot and controversial.
           sortDir: sendableSortDir(sortBy, sortDir),
+          // Only a metadata sort reads it.
+          sortType: sortBy?.startsWith("metadata.") ? sortType : undefined,
           include: Array.isArray(include) ? include.join(',') : include,
           // Only with include=topComments (the server 400s them otherwise).
           ...sendableTopCommentsParams(include, topCommentsLimit, topCommentsSortByReaction),

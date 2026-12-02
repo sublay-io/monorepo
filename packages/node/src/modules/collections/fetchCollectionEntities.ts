@@ -12,7 +12,20 @@ export interface FetchCollectionEntitiesBaseProps extends TopCommentsParams {
   actingUserId: string;
   page?: number;
   limit?: number;
-  sortBy?: "createdAt" | "addedAt" | "top" | "hot";
+  /**
+   * The entity-list sorts (`metadata.<prop>` sorts by a metadata field), plus
+   * `addedAt`: when each entity was added to the collection. Left out:
+   * `"createdAt"`.
+   */
+  sortBy?:
+    | "createdAt"
+    | "addedAt"
+    | "top"
+    | "hot"
+    | "controversial"
+    | `metadata.${string}`;
+  /** How a `metadata.<prop>` sort compares values (server default: "auto"). */
+  sortType?: "auto" | "numeric" | "text" | "boolean" | "timestamp";
   /** Which reaction `top` ranks by (server default: "upvote"). Only valid with `sortBy: "top"` — the server rejects it otherwise. */
   sortByReaction?:
     | "upvote"
@@ -28,7 +41,7 @@ export interface FetchCollectionEntitiesBaseProps extends TopCommentsParams {
   include?: CollectionEntityIncludeParam;
 }
 
-/** `sortDir` is not accepted with `sortBy: "hot"`. */
+/** `sortDir` is not accepted with `sortBy: "hot"` or `"controversial"`. */
 export type FetchCollectionEntitiesProps = WithOneWaySortDir<FetchCollectionEntitiesBaseProps>;
 
 export async function fetchCollectionEntities(

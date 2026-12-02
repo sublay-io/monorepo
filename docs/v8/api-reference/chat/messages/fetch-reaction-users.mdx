@@ -34,6 +34,10 @@ In a space chat, the caller must also be an active member of the chat's space an
   Reactions per page: a whole number from `1` to `100`. Defaults to `50`. A larger value returns `400 chat/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
+<ParamField query="sortDir" type="string">
+  By when each reaction was added: `desc` (newest first, the default) or `asc` (oldest first), in either case. Any other value returns `400 chat/invalid-query`. Reactions added at the same moment are ordered by their id, so pages neither repeat nor skip one.
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as. Must be a member of the conversation. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
@@ -47,7 +51,7 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
 ## Response
 
 <ResponseField name="data" type="array">
-  Array of reaction entries, ordered by `createdAt` ascending.
+  Array of reaction entries, ordered by `createdAt` in `sortDir` (newest first by default).
 
   <Expandable title="properties">
     <ResponseField name="user" type="object">

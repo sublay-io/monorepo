@@ -13,6 +13,8 @@ export interface ListReactionsProps extends SpaceReputationContextParams {
   page?: number;
   /** Page size (default 50, max 100). */
   limit?: number;
+  /** By when each reaction was added. Left out: `"desc"` (newest first). */
+  sortDir?: "asc" | "desc";
 }
 
 export interface MessageReaction {

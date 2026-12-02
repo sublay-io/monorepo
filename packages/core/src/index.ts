@@ -988,6 +988,7 @@ export type {
 } from "./interfaces/CommentsSortByOptions";
 export type {
   EntityListSortByOptions,
+  CollectionEntitiesSortByOptions,
   SortByReaction,
   SortDirection,
   SortType,

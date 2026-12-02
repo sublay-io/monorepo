@@ -9,6 +9,13 @@ export interface FetchMutualSpacesProps {
   page?: number;
   limit?: number;
   include?: SpaceIncludeParam;
+  /**
+   * Left out: `"joinedAt"` (when the acting user joined each space, most
+   * recent first). `createdAt`, `alphabetical` and `members` sort by the space.
+   */
+  sortBy?: "joinedAt" | "createdAt" | "alphabetical" | "members";
+  /** Left out: A→Z for `alphabetical`, otherwise newest / most first. */
+  sortDir?: "asc" | "desc";
 }
 
 export async function fetchMutualSpaces(

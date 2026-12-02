@@ -13,6 +13,12 @@ export type EntityListSortByOptions =
   | `metadata.${string}`;
 
 /**
+ * A collection's entities: every entity-list sort, plus `addedAt` (when each
+ * entity was added to the collection).
+ */
+export type CollectionEntitiesSortByOptions = EntityListSortByOptions | "addedAt";
+
+/**
  * Validates a metadata property name for sorting.
  * Metadata property names must contain only alphanumeric characters and underscores.
  *

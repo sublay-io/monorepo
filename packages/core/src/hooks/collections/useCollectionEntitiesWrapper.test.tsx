@@ -142,6 +142,34 @@ describe("useCollectionEntitiesWrapper", () => {
     expect(new URL(calls[calls.length - 1]!.url).searchParams.get("sortByReaction")).toBe("love");
   });
 
+  it("sends sortType only with a metadata sort, and no sortDir with controversial", async () => {
+    fetchHandle.fetchMock.mockResolvedValueOnce(paginated([makeEntity("e1")], false));
+    const { result } = renderHookWithStore(() =>
+      useCollectionEntitiesWrapper({ collectionId: "col-1", defaultSortType: "numeric" }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.sortType).toBe("numeric");
+    expect(new URL(fetchHandle.calls()[0].url).searchParams.has("sortType")).toBe(false);
+
+    fetchHandle.fetchMock.mockResolvedValueOnce(paginated([makeEntity("price-1")], false));
+    act(() => result.current.setSortBy("metadata.price"));
+    await waitFor(() => expect(result.current.entities.map((e) => e.id)).toEqual(["price-1"]));
+    let calls = fetchHandle.calls();
+    let params = new URL(calls[calls.length - 1]!.url).searchParams;
+    expect(params.get("sortBy")).toBe("metadata.price");
+    expect(params.get("sortType")).toBe("numeric");
+    expect(params.get("sortDir")).toBe("desc");
+
+    fetchHandle.fetchMock.mockResolvedValueOnce(paginated([makeEntity("c-1")], false));
+    act(() => result.current.setSortBy("controversial"));
+    await waitFor(() => expect(result.current.entities.map((e) => e.id)).toEqual(["c-1"]));
+    calls = fetchHandle.calls();
+    params = new URL(calls[calls.length - 1]!.url).searchParams;
+    expect(params.get("sortBy")).toBe("controversial");
+    expect(params.has("sortDir")).toBe(false);
+    expect(params.has("sortType")).toBe(false);
+  });
+
   it("surfaces a failed fetch by leaving entities empty and loading false", async () => {
     fetchHandle.fetchMock.mockResolvedValueOnce(jsonResponse({ message: "boom" }, 500));
     const { result } = renderHookWithStore(() =>

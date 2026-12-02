@@ -39,8 +39,8 @@ The `userJwt` must contain:
 | `bio` | `string` | Bio text |
 | `location` | object | `{ latitude, longitude }` |
 | `birthdate` | `string` | ISO 8601 date |
-| `metadata` | object | Public custom data |
-| `secureMetadata` | object | Private custom data |
+| `metadata` | object | Public custom data, up to 64 KB as JSON |
+| `secureMetadata` | object | Private custom data, up to 64 KB as JSON |
 
 ## Response
 
@@ -83,6 +83,15 @@ The `userJwt` must contain:
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Metadata Too Large — 400">
+    ```json
+    {
+      "error": "userData.metadata can be at most 64 KB.",
+      "code": "auth/invalid-body"
+    }
+    ```
+    `userData.metadata` or `userData.secureMetadata` is over 64 KB as JSON. The error names the field. No user is created or updated.
+  </Accordion>
   <Accordion title="Missing JWT Keys — 403">
     ```json
     {

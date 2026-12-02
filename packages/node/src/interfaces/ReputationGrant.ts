@@ -73,7 +73,7 @@ export interface GrantWriteCommonProps {
    */
   note?: string | null;
   /**
-   * Arbitrary JSON, capped at 1 MB server-side.
+   * Arbitrary JSON, capped at 64 KB server-side.
    *
    * NOT nullable — deliberately asymmetric with `note` directly above, not a
    * typo. The server's shared `metadataSchema` is `z.record(...).optional()`

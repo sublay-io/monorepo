@@ -14,6 +14,8 @@ export type ConnectionRowStatus = "pending" | "accepted" | "declined";
  *   the request's note, or null.
  * - `respondedAt` is when the receiver accepted or declined (null while
  *   pending).
+ * - A decline shows only to the receiver: to the requester a declined request
+ *   reads as `status: "pending"`, `respondedAt: null`.
  */
 export interface ConnectionRow {
   id: string;

@@ -15,16 +15,17 @@ export interface UseConnectionManagerProps {
 
 /**
  * The signed-in user's connection with `userId`, as one value: the
- * connection's `status`, joined with its `type` while it is pending or
- * declined (`"pending-sent"`: the signed-in user sent the request), or
- * `"none"` when no connection exists.
+ * connection's `status`, joined with its `type` while it is a request
+ * (`"pending-sent"`: the signed-in user sent the request), or `"none"` when no
+ * connection exists. A decline is private to the receiver: the requester sees
+ * a declined request as `"pending-sent"`, and only the receiver sees
+ * `"declined-received"` (they can still accept it).
  */
 export type ConnectionState =
   | "none"
   | "pending-sent"
   | "pending-received"
   | "accepted"
-  | "declined-sent"
   | "declined-received";
 
 export interface UseConnectionManagerValues {
@@ -45,7 +46,8 @@ export interface UseConnectionManagerValues {
 function stateOf(connection: ConnectionRow | null): ConnectionState {
   if (!connection) return "none";
   if (connection.status === "accepted") return "accepted";
-  return `${connection.status}-${connection.type}`;
+  if (connection.status === "declined") return "declined-received";
+  return `pending-${connection.type}`;
 }
 
 function useConnectionManager({ userId }: UseConnectionManagerProps): UseConnectionManagerValues {
@@ -89,11 +91,7 @@ function useConnectionManager({ userId }: UseConnectionManagerProps): UseConnect
 
   const sendConnectionRequest = useCallback(
     async ({ message }: { message?: string } = {}) => {
-      if (
-        (connectionStatus !== "none" && connectionStatus !== "declined-received") ||
-        loading ||
-        user?.id === userId
-      )
+      if (connectionStatus !== "none" || loading || user?.id === userId)
         return;
 
       try {
@@ -116,8 +114,14 @@ function useConnectionManager({ userId }: UseConnectionManagerProps): UseConnect
     [connectionStatus, loading, userId, user?.id, requestConnection]
   );
 
+  // A request the signed-in user declined can still be accepted.
   const acceptConnectionRequest = useCallback(async () => {
-    if (connectionStatus !== "pending-received" || !connectionId || loading)
+    if (
+      (connectionStatus !== "pending-received" &&
+        connectionStatus !== "declined-received") ||
+      !connectionId ||
+      loading
+    )
       return;
 
     try {
@@ -167,12 +171,13 @@ function useConnectionManager({ userId }: UseConnectionManagerProps): UseConnect
     }
   }, [connectionStatus, connectionId, loading, removeConnection]);
 
+  // Removes what the signed-in user can remove: an accepted connection, or a
+  // request they sent (withdrawn). A request they received is only the
+  // requester's to withdraw, so this does nothing then; decline it with
+  // `declineConnectionRequest`.
   const removeConnectionSmart = useCallback(async () => {
     if (
-      connectionStatus === "none" ||
-      connectionStatus === "declined-sent" ||
-      // Already declined: the server has nothing left to remove (404).
-      connectionStatus === "declined-received" ||
+      (connectionStatus !== "accepted" && connectionStatus !== "pending-sent") ||
       loading ||
       user?.id === userId
     )
@@ -180,25 +185,12 @@ function useConnectionManager({ userId }: UseConnectionManagerProps): UseConnect
 
     try {
       await removeConnectionByUserId({ userId });
-      if (connectionStatus === "pending-received") {
-        // The server declines a request it received rather than deleting it,
-        // and answers 204 with no body: read the declined row back.
-        await loadConnectionStatus();
-      } else {
-        setConnection(null);
-      }
+      setConnection(null);
     } catch (error) {
       console.error("Failed to remove connection:", error);
       throw toSublayError(error);
     }
-  }, [
-    connectionStatus,
-    loading,
-    userId,
-    user?.id,
-    removeConnectionByUserId,
-    loadConnectionStatus,
-  ]);
+  }, [connectionStatus, loading, userId, user?.id, removeConnectionByUserId]);
 
   return {
     connectionStatus,

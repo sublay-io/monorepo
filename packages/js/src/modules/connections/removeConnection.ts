@@ -5,8 +5,9 @@ export interface RemoveConnectionProps {
 }
 
 /**
- * DELETE /connections/:connectionId — withdraw a pending request or remove an
- * accepted connection. Answers 204 with no body.
+ * DELETE /connections/:connectionId — withdraw a request the caller sent, or
+ * remove an accepted connection. Answers 204 with no body. Only the requester
+ * withdraws a request: the receiver gets 403 `connection/forbidden`.
  */
 export async function removeConnection(
   client: SublayHttpClient,

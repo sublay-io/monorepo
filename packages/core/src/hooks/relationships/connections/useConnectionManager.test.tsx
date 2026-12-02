@@ -105,13 +105,49 @@ describe("useConnectionManager", () => {
     expect(result.current.connection).toEqual(accepted);
   });
 
-  it("reads a declined request by its direction", async () => {
+  it("reads a request the signed-in user declined as 'declined-received'", async () => {
     const { result } = renderWithStatus({
       isConnected: false,
-      connection: makeRow({ status: "declined", respondedAt: "2024-01-02T00:00:00.000Z" }),
+      connection: makeRow({ type: "received", status: "declined", respondedAt: "2024-01-02T00:00:00.000Z" }),
     });
 
-    await waitFor(() => expect(result.current.connectionStatus).toBe("declined-sent"));
+    await waitFor(() => expect(result.current.connectionStatus).toBe("declined-received"));
+  });
+
+  it("accepts a request the signed-in user declined", async () => {
+    const { result, axiosPrivate } = renderWithStatus({
+      isConnected: false,
+      connection: makeRow({ type: "received", status: "declined", respondedAt: "2024-01-02T00:00:00.000Z" }),
+    });
+
+    await waitFor(() => expect(result.current.connectionStatus).toBe("declined-received"));
+
+    axiosPrivate.mockResponse(
+      "post",
+      makeRow({ type: "received", status: "accepted", respondedAt: "2024-01-03T00:00:00.000Z" }),
+    );
+
+    await act(async () => {
+      await result.current.acceptConnectionRequest();
+    });
+
+    expect(result.current.connectionStatus).toBe("accepted");
+    expect(axiosPrivate.calls("post")[0].url).toBe("/test-project/connections/connection-1/accept");
+  });
+
+  it("sends no request while a declined request exists", async () => {
+    const { result, axiosPrivate } = renderWithStatus({
+      isConnected: false,
+      connection: makeRow({ type: "received", status: "declined", respondedAt: "2024-01-02T00:00:00.000Z" }),
+    });
+
+    await waitFor(() => expect(result.current.connectionStatus).toBe("declined-received"));
+
+    await act(async () => {
+      await result.current.sendConnectionRequest();
+    });
+
+    expect(axiosPrivate.calls("post")).toHaveLength(0);
   });
 
   it("accepts a received pending request and keeps the returned row", async () => {
@@ -197,42 +233,25 @@ describe("useConnectionManager", () => {
     expect(axiosPrivate.calls("delete")[0].url).toBe("/test-project/connections/connection-1");
   });
 
-  it("removeConnectionSmart reads the declined row back after declining a received request", async () => {
-    const { result, axiosPrivate } = renderWithStatus({
-      isConnected: false,
-      connection: makeRow({ type: "received" }),
-    });
-
-    await waitFor(() => expect(result.current.connectionStatus).toBe("pending-received"));
-
-    axiosPrivate.mockResponse("delete", "", 204);
-    axiosPrivate.mockResponse("get", {
-      isConnected: false,
-      connection: makeRow({ type: "received", status: "declined", respondedAt: "2024-01-02T00:00:00.000Z" }),
-    });
-
-    await act(async () => {
-      await result.current.removeConnectionSmart();
-    });
-
-    expect(axiosPrivate.calls("delete")[0].url).toBe("/test-project/users/user-2/connection");
-    await waitFor(() => expect(result.current.connectionStatus).toBe("declined-received"));
-  });
-
-  it("removeConnectionSmart does nothing for a request already declined", async () => {
-    for (const type of ["sent", "received"] as const) {
+  it("removeConnectionSmart does nothing for a request the signed-in user received", async () => {
+    for (const status of ["pending", "declined"] as const) {
       const { result, axiosPrivate } = renderWithStatus({
         isConnected: false,
-        connection: makeRow({ type, status: "declined", respondedAt: "2024-01-02T00:00:00.000Z" }),
+        connection: makeRow({
+          type: "received",
+          status,
+          respondedAt: status === "declined" ? "2024-01-02T00:00:00.000Z" : null,
+        }),
       });
 
-      await waitFor(() => expect(result.current.connectionStatus).toBe(`declined-${type}`));
+      await waitFor(() => expect(result.current.connectionStatus).toBe(`${status}-received`));
 
       await act(async () => {
         await result.current.removeConnectionSmart();
       });
 
       expect(axiosPrivate.calls("delete")).toHaveLength(0);
+      expect(result.current.connectionStatus).toBe(`${status}-received`);
       resetAxiosMocks();
     }
   });

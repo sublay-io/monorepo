@@ -32,10 +32,9 @@ function useRemoveConnectionByUserId(): (props: RemoveConnectionByUserIdProps) =
         throw new SublayError("Cannot disconnect from yourself");
       }
 
-      // One call for every case, answered 204 with no body: a request
-      // `userId` sent the caller is declined (the row stays, `declined`); the
-      // caller's own pending request is withdrawn and an accepted connection
-      // removed (the row is deleted).
+      // Withdraws the caller's own request or removes an accepted connection
+      // (the row is deleted), answered 204 with no body. A request `userId`
+      // sent the caller is only theirs to withdraw: 403 connection/forbidden.
       await axios.delete(`/${projectId}/users/${userId}/connection`);
     },
     [axios, projectId, user]

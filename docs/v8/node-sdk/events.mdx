@@ -5,7 +5,7 @@ description: "Create and manage events, RSVPs, hosts, and invites from the serve
 
 The `events` module covers the full events surface: creating and editing events, the RSVP lifecycle, host and invite management, and the guest list. It maps directly to the [Events API](/v8/api-reference/events/create-event).
 
-Because the Node SDK authenticates with a **service key** (it acts as the whole project, not a single end user), functions that act as a user take that user in [`actingUserId`](/v8/node-sdk/overview#acting-on-behalf-of-a-user). On the event-management functions (`updateEvent`, `cancelEvent`, `deleteEvent`, the host and invite functions, `fetchInvitees`), `actingUserId` is the user the call acts as (a host, the owner, or an admin or moderator of the event's space, depending on the function), with exactly that user's powers. On the host and invite functions, `userId` is the **target** user (the host or invitee).
+Because the Node SDK authenticates with a **service key** (it acts as the whole project, not a single end user), functions that act as a user take that user in [`actingUserId`](/v8/node-sdk/overview#acting-on-behalf-of-a-user). On the event-management functions (`updateEvent`, `cancelEvent`, `deleteEvent`, the host and invite functions, `fetchInvitees`), `actingUserId` is the user the call acts as (a host, the owner, or an admin or moderator of the event's space or of a space above it, depending on the function), with exactly that user's powers. On the host and invite functions, `userId` is the **target** user (the host or invitee).
 
 Requires the `events` bundle. Space-scoping needs the `spaces` bundle; the cover, images and files need `files-images`; notifications need `notifications`.
 
@@ -194,7 +194,7 @@ const event = await sublay.events.cancelEvent({
 ```
 
 <ParamField body="eventId" type="string" required>The event ID.</ParamField>
-<ParamField body="actingUserId" type="string" required>The user the call acts as: the event's owner, an admin or moderator of its space, or, on an event whose owner's account was deleted, one of its hosts. It has exactly their powers on the event, and the action is recorded as theirs.</ParamField>
+<ParamField body="actingUserId" type="string" required>The user the call acts as: the event's owner, an admin or moderator of its space or of a space above it, or, on an event whose owner's account was deleted, one of its hosts. It has exactly their powers on the event, and the action is recorded as theirs.</ParamField>
 
 **Returns** — `Promise<Event | { id: string; status: "cancelled" }>`: the cancelled event, or only `{ id, status }` when `actingUserId` can't see the event (for example its owner who is no longer an active member of its space).
 
@@ -202,7 +202,7 @@ const event = await sublay.events.cancelEvent({
 
 ### deleteEvent
 
-Permanently (or soft-, per the project's `eventDeletion` settings) deletes an event and cleans up its RSVPs and invites. `actingUserId` must be one of the users who may [cancel](#cancelevent) it: the event's owner, an active admin or moderator of its space, or, when the owner's account was deleted, one of its hosts.
+Permanently (or soft-, per the project's `eventDeletion` settings) deletes an event and cleans up its RSVPs and invites. `actingUserId` must be one of the users who may [cancel](#cancelevent) it: the event's owner, an active admin or moderator of its space or of a space above it, or, when the owner's account was deleted, one of its hosts.
 
 ```typescript
 await sublay.events.deleteEvent({
@@ -212,7 +212,7 @@ await sublay.events.deleteEvent({
 ```
 
 <ParamField body="eventId" type="string" required>The event ID.</ParamField>
-<ParamField body="actingUserId" type="string" required>The user the call acts as: the event's owner, an admin or moderator of its space, or, on an event whose owner's account was deleted, one of its hosts. It has exactly their powers on the event, and the action is recorded as theirs.</ParamField>
+<ParamField body="actingUserId" type="string" required>The user the call acts as: the event's owner, an admin or moderator of its space or of a space above it, or, on an event whose owner's account was deleted, one of its hosts. It has exactly their powers on the event, and the action is recorded as theirs.</ParamField>
 
 **Returns** — `Promise<void>`
 
@@ -298,7 +298,7 @@ const event = await sublay.events.removeHost({
 
 ### addInvite
 
-Invites a user to the event. Host-only: `actingUserId` must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member`); the space's admins and moderators can't (`403 event/forbidden`). The `userId` is the **target** invitee. Re-inviting someone already invited who can still be invited is a no-op; one who no longer qualifies gets the same `409` and keeps their invite. For an event in a space the invitee must be able to read it and not be banned in it or a space above it, and, when the space is private or members-only (or sits under such a space) or the event is `members`-only, be an active member of the event's space itself; one `409 event/invitee-not-invitable` covers every case.
+Invites a user to the event. Host-only: `actingUserId` must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member`); the admins and moderators of the space, or of a space above it, can't (`403 event/forbidden`). The `userId` is the **target** invitee. Re-inviting someone already invited who can still be invited is a no-op; one who no longer qualifies gets the same `409` and keeps their invite. For an event in a space the invitee must be able to read it and not be banned in it or a space above it, and, when the space is private or members-only (or sits under such a space) or the event is `members`-only, be an active member of the event's space itself; one `409 event/invitee-not-invitable` covers every case.
 
 ```typescript
 const event = await sublay.events.addInvite({
@@ -318,7 +318,7 @@ const event = await sublay.events.addInvite({
 
 ### removeInvite
 
-Removes a user's invite, revoking their access to an `invite` event. Their RSVP is dropped only when an invite was actually removed and the user can no longer RSVP to the event: on an `invite` event, a host who is an active member of the event's space keeps it, and anyone else (a space admin or moderator who isn't a host included) loses it; on `public` and `members` events the RSVP is never touched. It sends `DELETE /events/:eventId/invites/:userId`: the invitee in the path, `actingUserId` in the query, no body.
+Removes a user's invite, revoking their access to an `invite` event. Their RSVP is dropped only when an invite was actually removed and the user can no longer RSVP to the event: on an `invite` event, a host with standing (an active member of the event's space, or an admin or moderator of a space above it, not banned there or above) keeps it, and anyone else (a space admin or moderator who isn't a host included) loses it; on `public` and `members` events the RSVP is never touched. It sends `DELETE /events/:eventId/invites/:userId`: the invitee in the path, `actingUserId` in the query, no body.
 
 ```typescript
 const event = await sublay.events.removeInvite({
@@ -350,7 +350,7 @@ const { data, pagination } = await sublay.events.fetchInvitees({
 ```
 
 <ParamField body="eventId" type="string" required>The event ID.</ParamField>
-<ParamField body="actingUserId" type="string" required>The user the call acts as: one of the event's hosts, or an admin or moderator of its space. It has exactly their powers on the event, and the action is recorded as theirs.</ParamField>
+<ParamField body="actingUserId" type="string" required>The user the call acts as: one of the event's hosts, or an admin or moderator of its space or of a space above it. It has exactly their powers on the event, and the action is recorded as theirs.</ParamField>
 <ParamField body="page" type="number">Page number (1-indexed).</ParamField>
 <ParamField body="limit" type="number">
   Results per page: a whole number from `1` to `100`. Defaults to `10`. A larger value is rejected with `400 event/invalid-query`, never lowered to `100`.

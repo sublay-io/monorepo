@@ -173,7 +173,7 @@ const event = await sublay.events.updateEvent({
 
 ### cancelEvent
 
-Cancels an event (sets `status: "cancelled"`). The event stays fetchable but rejects new RSVPs. Allowed for the event's [owner](/v8/data-models/event#owner-and-hosts) (also when they are no longer an active member of its space) and for the active admins and moderators of its space; other hosts of an event that has an owner get `403 event/forbidden`. When the owner's account was deleted (`userId` is `null`), any of its hosts may cancel it — for an event in a space, only while an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member` otherwise).
+Cancels an event (sets `status: "cancelled"`). The event stays fetchable but rejects new RSVPs. Allowed for the event's [owner](/v8/data-models/event#owner-and-hosts) (also when they are no longer an active member of its space) and for the active admins and moderators of its space and of the spaces above it; other hosts of an event that has an owner get `403 event/forbidden`. When the owner's account was deleted (`userId` is `null`), any of its hosts may cancel it — for an event in a space, only while an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member` otherwise).
 
 ```typescript
 const event = await sublay.events.cancelEvent({ eventId: "evt_abc123" });
@@ -187,7 +187,7 @@ const event = await sublay.events.cancelEvent({ eventId: "evt_abc123" });
 
 ### deleteEvent
 
-Deletes an event (soft or hard per the project's `eventDeletion` settings). Allowed for the same users as [cancelEvent](#cancelevent): the event's owner and the active admins and moderators of its space, and, when the owner's account was deleted, its hosts.
+Deletes an event (soft or hard per the project's `eventDeletion` settings). Allowed for the same users as [cancelEvent](#cancelevent): the event's owner and the active admins and moderators of its space and of the spaces above it, and, when the owner's account was deleted, its hosts.
 
 ```typescript
 await sublay.events.deleteEvent({ eventId: "evt_abc123" });
@@ -269,7 +269,7 @@ const event = await sublay.events.removeHost({
 
 ### addInvite
 
-Invites a user to the event. Host-only: the owner or a user in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member`); the space's admins and moderators can't (`403 event/forbidden`). The `userId` is the **target** invitee. Re-inviting someone already invited who can still be invited is a no-op; one who no longer qualifies gets the same `409` and keeps their invite. For an event in a space the invitee must be able to read it and not be banned in it or a space above it, and, when the space is private or members-only (or sits under such a space) or the event is `members`-only, be an active member of the event's space itself; one `409 event/invitee-not-invitable` covers every case.
+Invites a user to the event. Host-only: the owner or a user in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member`); the admins and moderators of the space, or of a space above it, can't (`403 event/forbidden`). The `userId` is the **target** invitee. Re-inviting someone already invited who can still be invited is a no-op; one who no longer qualifies gets the same `409` and keeps their invite. For an event in a space the invitee must be able to read it and not be banned in it or a space above it, and, when the space is private or members-only (or sits under such a space) or the event is `members`-only, be an active member of the event's space itself; one `409 event/invitee-not-invitable` covers every case.
 
 ```typescript
 const event = await sublay.events.addInvite({
@@ -287,7 +287,7 @@ const event = await sublay.events.addInvite({
 
 ### removeInvite
 
-Removes a user's invite, revoking their access to an `invite` event. Their RSVP is dropped only when an invite was actually removed and the user can no longer RSVP to the event: on an `invite` event, a host who is an active member of the event's space keeps it, and anyone else (a space admin or moderator who isn't a host included) loses it; on `public` and `members` events the RSVP is never touched. Host-only. It sends `DELETE /events/:eventId/invites/:userId`, with the invitee in the path and no body.
+Removes a user's invite, revoking their access to an `invite` event. Their RSVP is dropped only when an invite was actually removed and the user can no longer RSVP to the event: on an `invite` event, a host with standing (an active member of the event's space, or an admin or moderator of a space above it, not banned there or above) keeps it, and anyone else (a space admin or moderator who isn't a host included) loses it; on `public` and `members` events the RSVP is never touched. Host-only. It sends `DELETE /events/:eventId/invites/:userId`, with the invitee in the path and no body.
 
 ```typescript
 const event = await sublay.events.removeInvite({

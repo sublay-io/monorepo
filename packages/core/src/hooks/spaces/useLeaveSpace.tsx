@@ -5,6 +5,11 @@ import { SublayError } from "../../errors/SublayError";
 
 export interface LeaveSpaceProps {
   spaceId: string;
+  /**
+   * Also leave every space below this one. Default `false`: only this
+   * space's membership is removed.
+   */
+  includeChildSpaces?: boolean;
 }
 
 function useLeaveSpace(): (props: LeaveSpaceProps) => Promise<void> {
@@ -12,7 +17,7 @@ function useLeaveSpace(): (props: LeaveSpaceProps) => Promise<void> {
   const axios = useAxiosPrivate();
 
   const leaveSpace = useCallback(
-    async ({ spaceId }: LeaveSpaceProps) => {
+    async ({ spaceId, includeChildSpaces }: LeaveSpaceProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
@@ -21,9 +26,12 @@ function useLeaveSpace(): (props: LeaveSpaceProps) => Promise<void> {
         throw new SublayError("Please pass a spaceId");
       }
 
-      await axios.delete(
-        `/${projectId}/spaces/${spaceId}/members/me`
-      );
+      const url = `/${projectId}/spaces/${spaceId}/members/me`;
+      if (includeChildSpaces === undefined) {
+        await axios.delete(url);
+      } else {
+        await axios.delete(url, { params: { includeChildSpaces } });
+      }
     },
     [projectId]
   );

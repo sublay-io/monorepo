@@ -41,6 +41,18 @@ describe("js-sdk spaces (membership) — request shaping", () => {
     expect(projectInstance.delete.mock.calls[0]).toHaveLength(1);
   });
 
+  it("leaveSpace sends includeChildSpaces as a param only when it's given", async () => {
+    const { client, projectInstance } = makeClient();
+    await leaveSpace(client, { spaceId: "s1", includeChildSpaces: true });
+    await leaveSpace(client, { spaceId: "s1", includeChildSpaces: false });
+    expect(projectInstance.delete).toHaveBeenNthCalledWith(1, "/spaces/s1/members/me", {
+      params: { includeChildSpaces: true },
+    });
+    expect(projectInstance.delete).toHaveBeenNthCalledWith(2, "/spaces/s1/members/me", {
+      params: { includeChildSpaces: false },
+    });
+  });
+
   it("checkMyMembership gets /spaces/:spaceId/members/me with no params (no userId — actor derived from token)", async () => {
     const { client, projectInstance } = makeClient();
     await checkMyMembership(client, { spaceId: "s1" });

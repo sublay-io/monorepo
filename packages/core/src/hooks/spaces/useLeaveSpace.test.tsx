@@ -23,6 +23,24 @@ describe("useLeaveSpace", () => {
 
     const [call] = axiosPrivate.calls("delete");
     expect(call.url).toBe("/test-project/spaces/space-1/members/me");
+    expect(call.config).toBeUndefined();
+  });
+
+  it("sends includeChildSpaces as a query param when it's given", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useLeaveSpace());
+
+    axiosPrivate.mockResponse("delete", "", 204);
+    axiosPrivate.mockResponse("delete", "", 204);
+
+    await act(async () => {
+      await result.current({ spaceId: "space-1", includeChildSpaces: true });
+      await result.current({ spaceId: "space-1", includeChildSpaces: false });
+    });
+
+    const [on, off] = axiosPrivate.calls("delete");
+    expect(on.url).toBe("/test-project/spaces/space-1/members/me");
+    expect(on.config).toEqual({ params: { includeChildSpaces: true } });
+    expect(off.config).toEqual({ params: { includeChildSpaces: false } });
   });
 
   it("rejects when the server returns an error response", async () => {

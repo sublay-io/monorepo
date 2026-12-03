@@ -8,9 +8,9 @@ Toggles an emoji reaction on a message. If the current user has not yet reacted 
 
 A [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages) message takes no new reaction, from anyone: adding one answers `404 chat/message-not-found`, as editing it does. Taking back your own reaction still works. Its existing reactions stay, in its `reactionCounts` and in [Fetch Reaction Users](/v8/api-reference/chat/messages/fetch-reaction-users).
 
-In a space chat, the caller must also be an active member of the chat's space and able to see it ([visibility](/v8/data-models/space#visibility)). Anyone else, including a pending, rejected or banned member and someone who left or was removed from the space, gets `403 chat/not-a-member`, as a non-member does, even while they still hold a conversation membership. Deleting their own messages, leaving the conversation and muting it stay allowed: they need the conversation membership and sight of the space, not an active space membership.
+A conversation the caller can't see answers `404 chat/not-found`, exactly like one that doesn't exist: a direct or group conversation they were never in, or a space chat whose space they aren't an active member of or can't see ([visibility](/v8/data-models/space#visibility)), including a pending, rejected or banned member and someone who left or was removed from the space, even while they still hold a conversation membership. See [who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation).
 
-Reacting is refused while the caller is banned. Banned in the space itself: `403 chat/not-a-member` (a ban ends the space membership and the chat membership). An active member of the space who is banned in a space above it: `403 chat/banned`.
+Reacting is refused while the caller is banned. Banned in the space itself: `404 chat/not-found` (a ban ends the space membership and the chat membership). An active member of the space who is banned in a space above it: `403 chat/banned`.
 
 In a direct conversation where one of the two users has blocked the other, reacting answers `403 chat/conversation-read-only`. The conversation stays readable.
 
@@ -99,8 +99,14 @@ The `emoji` must be exactly one grapheme cluster (a single visible character, in
     { "error": "Emoji must be exactly one grapheme cluster.", "code": "chat/invalid-emoji", "param": "emoji" }
     ```
   </Accordion>
+  <Accordion title="Conversation Not Found — 404">
+    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
+    ```json
+    { "error": "Conversation not found.", "code": "chat/not-found" }
+    ```
+  </Accordion>
   <Accordion title="Forbidden — 403">
-    Also returned in a space chat to anyone who isn't an active member of its space or can't see it, including someone banned in the space itself.
+    The acting user can see the conversation but has no active membership row in it: a former member of the group (who left or was removed), or an active member of the space who hasn't opened its chat yet or left it while staying in the space ([Get Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it again).
     ```json
     { "error": "You are not a member of this conversation.", "code": "chat/not-a-member" }
     ```
@@ -112,7 +118,7 @@ The `emoji` must be exactly one grapheme cluster (a single visible character, in
     ```
   </Accordion>
   <Accordion title="Banned — 403">
-    The caller is an active member of the chat's space but is banned in a space above it. Banned in the space itself answers `403 chat/not-a-member` instead.
+    The caller is an active member of the chat's space but is banned in a space above it. Banned in the space itself answers `404 chat/not-found` instead.
     ```json
     { "error": "You are banned from this space or a space above it.", "code": "chat/banned" }
     ```

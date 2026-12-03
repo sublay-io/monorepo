@@ -4,7 +4,7 @@ api: "POST /v8/:projectId/chat/conversations/:conversationId/members"
 description: "Add a user to a group conversation"
 ---
 
-Adds a user to a group conversation. Only group conversations support explicit member management — this endpoint returns a 400 for direct and space conversations.
+Adds a user to a group conversation. Only group conversations support explicit member management — this endpoint returns a 400 for direct and space conversations. A conversation the acting user can't see answers `404 chat/not-found`, exactly like one that doesn't exist, ahead of that and every other check ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
 
 The caller must be an active `admin` of the conversation. The target user must belong to the same project.
 
@@ -52,6 +52,7 @@ Returns the [ConversationMember](/v8/data-models/conversation-member) record for
     ```
   </Accordion>
   <Accordion title="Not Found — 404">
+    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
     ```json
     { "error": "Conversation not found.", "code": "chat/not-found" }
     ```
@@ -62,7 +63,7 @@ Returns the [ConversationMember](/v8/data-models/conversation-member) record for
     ```
   </Accordion>
   <Accordion title="Not a Member — 403">
-    The acting user isn't an active member of the conversation.
+    The acting user is a former member of the group (they left or were removed).
     ```json
     { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
     ```

@@ -6,7 +6,7 @@ description: "Get the acting user's own membership in a conversation"
 
 Returns the acting user's membership in a conversation: the token's user, or the user a service key names in `actingUserId`. `me` in the path always means that user.
 
-Who may ask is exactly who may [read the conversation](/v8/api-reference/chat/conversations/fetch-conversation): anyone else gets the same `404` or `403` that read gives them.
+Who may ask is exactly who may [read the conversation](/v8/api-reference/chat/conversations/fetch-conversation): anyone who can see it. Anyone else gets the same `404 chat/not-found` that read gives them, exactly like a conversation that doesn't exist ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
 
 <Note>
   **Your own membership is `/chat/conversations/:conversationId/members/me`**: `GET` to check it, [`DELETE`](/v8/api-reference/chat/members/leave-conversation) to leave. The `/chat/conversations/:conversationId/members/:userId` routes ([remove](/v8/api-reference/chat/members/remove-member), [change role](/v8/api-reference/chat/members/update-member-role)) act on other members and refuse your own id with `400 chat/own-member-id`.
@@ -124,14 +124,9 @@ A flat object. `isMember` is always present; a field that describes a membership
     ```
   </Accordion>
   <Accordion title="Not Found — 404">
+    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
     ```json
     { "error": "Conversation not found.", "code": "chat/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Not a Member — 403">
-    The user can't read the conversation: a direct or group conversation they were never in, or a space conversation whose space they can't take part in (see [List Members](/v8/api-reference/chat/members/list-members)).
-    ```json
-    { "error": "You are not a member of this conversation.", "code": "chat/not-a-member" }
     ```
   </Accordion>
 </AccordionGroup>

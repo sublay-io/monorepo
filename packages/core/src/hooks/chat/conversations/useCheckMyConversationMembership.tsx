@@ -13,8 +13,8 @@ export interface CheckMyConversationMembershipProps {
  * get `{ isMember: true, role, lastReadAt, mutedForever, mutedUntil }`, a user
  * who left or was removed `{ isMember: false, leftAt }`, and a user with no
  * membership yet (a space chat they haven't opened) `{ isMember: false }`.
- * A caller who can't read the conversation gets the same 404 / 403 as reading
- * it.
+ * A caller who can't see the conversation gets the same 404 `chat/not-found`
+ * as reading it, exactly like a conversation that doesn't exist.
  */
 function useCheckMyConversationMembership(): (
   props: CheckMyConversationMembershipProps

@@ -4,7 +4,7 @@ api: "DELETE /v8/:projectId/chat/conversations/:conversationId/members/:userId"
 description: "Remove a user from a group conversation"
 ---
 
-Removes an active member from a group conversation. The caller must be an active `admin`. Only group conversations support member removal.
+Removes an active member from a group conversation. The caller must be an active `admin`. Only group conversations support member removal (`400 chat/invalid-type` otherwise). A conversation the acting user can't see answers `404 chat/not-found`, exactly like one that doesn't exist, ahead of that and every other check ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
 
 The removed user's membership row is soft-deactivated (`isActive: false`, `leftAt` set to now). They are evicted from the real-time room immediately.
 
@@ -56,6 +56,7 @@ The removed user's membership row is soft-deactivated (`isActive: false`, `leftA
     ```
   </Accordion>
   <Accordion title="Not Found — 404">
+    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
     ```json
     { "error": "Conversation not found.", "code": "chat/not-found" }
     ```
@@ -66,7 +67,7 @@ The removed user's membership row is soft-deactivated (`isActive: false`, `leftA
     ```
   </Accordion>
   <Accordion title="Not a Member — 403">
-    The acting user isn't an active member of the conversation.
+    The acting user is a former member of the group (they left or were removed).
     ```json
     { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
     ```

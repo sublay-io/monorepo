@@ -11,9 +11,11 @@ Deletes a message. The behavior differs based on who is deleting:
 
 See [Deleted and removed messages](/v8/data-models/chat-message#deleted-and-removed-messages) for exactly what a placeholder carries.
 
-A message that's already deleted can't be deleted or removed again, and a removed one can't be removed again: both answer `404 chat/message-not-found`, as for a missing message. A removed message's author can still delete it, which clears its content as above.
+A message that's already deleted can't be deleted or removed again, and a removed one can't be removed again: both answer `404 chat/message-not-found`, as for a missing message. A removed message's author can still delete it, which clears its content as above. A former member (who left or was removed) reads the conversation only up to when they left, so a message sent after that answers `404 chat/message-not-found` too.
 
 The caller must be either the message author or an active group `admin`. An admin who left or was removed can still delete their own messages, but not other members'.
+
+A conversation the caller can't see answers `404 chat/not-found`, exactly like one that doesn't exist ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)). In a space conversation, someone with a membership row in it can still delete their own messages after their space membership ends, as long as they can still see the space.
 
 In a direct conversation where one of the two users has blocked the other, deleting answers `403 chat/conversation-read-only`. The conversation stays readable.
 
@@ -83,7 +85,14 @@ An author self-delete also [closes](/v8/api-reference/reports/create-report) the
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
+  <Accordion title="Conversation Not Found — 404">
+    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)). Here a space conversation is also visible to someone with a membership row in it, active or former, whose space they can still see, so someone who left the space can still delete their own messages there.
+    ```json
+    { "error": "Conversation not found.", "code": "chat/not-found" }
+    ```
+  </Accordion>
   <Accordion title="Forbidden — 403 (not a member)">
+    The acting user can see the conversation but has no membership row in it: an active member of the space who hasn't opened its chat yet ([Get Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it).
     ```json
     { "error": "You are not a member of this conversation.", "code": "chat/not-a-member" }
     ```
@@ -95,7 +104,7 @@ An author self-delete also [closes](/v8/api-reference/reports/create-report) the
     ```
   </Accordion>
   <Accordion title="Not Found — 404">
-    No message has this ID in the conversation, or it was already deleted, or it was already removed and the caller isn't its author.
+    No message has this ID in the conversation, or it was already deleted, or it was already removed and the caller isn't its author, or the caller is a former member and it was sent after they left.
     ```json
     { "error": "Message not found.", "code": "chat/message-not-found" }
     ```

@@ -6,7 +6,7 @@ description: "Get a paginated list of members in a space"
 
 import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
 
-Returns a paginated list of space members with embedded user details.
+Returns a paginated list of space members with embedded user details. Each member's `role` is their stored role in this space: power they have from a space above isn't shown, and admins and moderators of a space above who aren't members here aren't listed. To learn what a user can do here, use [Check My Membership](/v8/api-reference/spaces/membership/check-my-membership) or `memberPermissions` (see [Stored role and effective role](/v8/data-models/space-member#stored-role-and-effective-role)).
 
 ## Path Parameters
 
@@ -29,11 +29,11 @@ Returns a paginated list of space members with embedded user details.
 </ParamField>
 
 <ParamField query="status" type="string">
-  Filter by membership status: `"pending"`, `"active"`, `"banned"`, or `"rejected"` (declined join requests). Honoured only when the caller (or the user named by `actingUserId`) is an admin or moderator of the space. Admins and moderators who leave `status` out get members of every status. Anyone else always gets active members only, whatever `status` they send.
+  Filter by membership status: `"pending"`, `"active"`, `"banned"`, or `"rejected"` (declined join requests). Honoured only when the caller (or the user named by `actingUserId`) is an admin or moderator of the space or of a space above it. Admins and moderators who leave `status` out get members of every status. Anyone else always gets active members only, whatever `status` they send.
 </ParamField>
 
 <ParamField query="role" type="string">
-  Filter by role: `"admin"`, `"moderator"`, or `"member"`.
+  Filter by stored role: `"admin"`, `"moderator"`, or `"member"`.
 </ParamField>
 
 ### Space-scoped reputation
@@ -82,7 +82,7 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
     ```
   </Accordion>
   <Accordion title="Space Not Found — 404">
-    The space doesn't exist, or the viewer can't see it (a private space they aren't an active member of, or a space under one). Both answer the same way, before any permission check. See [Space visibility](/v8/data-models/space#visibility).
+    The space doesn't exist, or the viewer can't see it (a private space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it). Both answer the same way, before any permission check. See [Space visibility](/v8/data-models/space#visibility).
     ```json
     { "error": "Space not found.", "code": "space/not-found" }
     ```

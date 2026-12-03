@@ -4,7 +4,7 @@ api: "POST /v8/:projectId/spaces"
 description: "Create a new community space"
 ---
 
-Creates a new space. Its creator — the signed-in user, or the user a service key names in `actingUserId` — is automatically added as an admin. A space always has a creator, so a service key must name one. A top-level space's owner (its `userId`) is its creator. A sub-space's owner is the root space's creator, so one user owns the whole tree: whoever creates a sub-space becomes its admin, not its owner, and can't [delete](/v8/api-reference/spaces/delete-space) it unless they also own the root space. The parent space's active admins and moderators are added to a new sub-space with the same roles. See the [Space](/v8/data-models/space) data model. Send `multipart/form-data` to upload an avatar or banner with it (other fields as form fields, objects as JSON strings); without files, use `application/json`. To change or remove the images later, use [Update Space](/v8/api-reference/spaces/update-space).
+Creates a new space. Its creator — the signed-in user, or the user a service key names in `actingUserId` — is automatically added as an admin. A space always has a creator, so a service key must name one. A top-level space's owner (its `userId`) is its creator. A sub-space's owner is the root space's creator, so one user owns the whole tree: whoever creates a sub-space becomes its admin, not its owner, and can't [delete](/v8/api-reference/spaces/delete-space) it unless they also own the root space. A new sub-space has one member, its creator: the parent space's admins and moderators aren't added to it, and have their power there from above (see [Power from above](/v8/data-models/space-member#power-from-above)). See the [Space](/v8/data-models/space) data model. Send `multipart/form-data` to upload an avatar or banner with it (other fields as form fields, objects as JSON strings); without files, use `application/json`. To change or remove the images later, use [Update Space](/v8/api-reference/spaces/update-space).
 
 **Authentication required.** A request with no credentials returns `401`.
 
@@ -27,11 +27,11 @@ Creates a new space. Its creator — the signed-in user, or the user a service k
 </ParamField>
 
 <ParamField body="postingPermission" type="string">
-  Who can post entities: `"anyone"`, `"members"` (active members), or `"team"` (the space's active admins and moderators). Defaults to `"members"`. Any other value, `"admins"` included, is refused with `400 space/invalid-body`.
+  Who can post entities: `"anyone"`, `"members"` (active members), or `"team"` (the space's admins and moderators, including those of the spaces above it). Defaults to `"members"`. Any other value, `"admins"` included, is refused with `400 space/invalid-body`.
 </ParamField>
 
 <ParamField body="visibility" type="string">
-  Who can find and see the space: `"public"`, `"unlisted"`, or `"private"`. Defaults to `"public"`. Independent of `readingPermission`, which governs content. `"unlisted"` keeps the space out of the directory and search, and out of sub-space lists for non-members, but reachable by id, short id or slug; `"private"` makes it seen only by its active members (everyone else gets `404`), and it can't be joined: members are [added](/v8/api-reference/spaces/membership/add-member) by its moderators and admins. See [Space visibility](/v8/data-models/space#visibility).
+  Who can find and see the space: `"public"`, `"unlisted"`, or `"private"`. Defaults to `"public"`. Independent of `readingPermission`, which governs content. `"unlisted"` keeps the space out of the directory and search, and out of sub-space lists for anyone who isn't a member of it or an admin or moderator of a space above it, but reachable by id, short id or slug; `"private"` makes it seen only by its active members and the admins and moderators of the spaces above it (everyone else gets `404`), and it can't be joined by anyone who can't see it (an admin or moderator of a space above can see it, and join it): members are [added](/v8/api-reference/spaces/membership/add-member) by its moderators and admins. See [Space visibility](/v8/data-models/space#visibility).
 </ParamField>
 
 <ParamField body="requireJoinApproval" type="boolean">
@@ -43,7 +43,7 @@ Creates a new space. Its creator — the signed-in user, or the user a service k
 </ParamField>
 
 <ParamField body="parentSpaceId" type="string | null">
-  Optional UUID of a parent space. The caller must be an admin of the parent space; when a service key creates the space for a user (`actingUserId`), that user must be. For a top-level space, send `null` or leave it out; the string `"none"` is refused with `400 space/unsupported-param` (see [Saying "no value"](/v8/authentication#saying-no-value)).
+  Optional UUID of a parent space. The caller must be an admin of the parent space, or of a space above it, without needing to be a member of the parent; when a service key creates the space for a user (`actingUserId`), that user must be. For a top-level space, send `null` or leave it out; the string `"none"` is refused with `400 space/unsupported-param` (see [Saying "no value"](/v8/authentication#saying-no-value)).
 </ParamField>
 
 <ParamField body="avatarFile" type="file">
@@ -144,8 +144,9 @@ Returns the created [Space](/v8/data-models/space) object with `membersCount`, `
     ```
   </Accordion>
   <Accordion title="Parent Admin Required — 403">
+    The caller isn't an admin of the parent space or of a space above it.
     ```json
-    { "error": "Only admins of the parent space can create child spaces.", "code": "space/parent-admin-required" }
+    { "error": "Only admins of the parent space, or of a space above it, can create child spaces.", "code": "space/parent-admin-required" }
     ```
   </Accordion>
   <Accordion title="Banned — 403">

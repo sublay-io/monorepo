@@ -147,7 +147,7 @@ These flags come from the space's [`memberPermissions`](/v8/data-models/space#sp
 ### Hierarchy
 
 <ResponseField name="breadcrumb" type="SpaceBreadcrumbEntry[]">
-  The path from the top-level space down to this space, root first. A space above that the user can't see (a private space they aren't an active member of, or a space under one) is exactly `{ hidden: true }`; every other entry has the space's `id`, `name`, `slug` and so on, with `hidden: false`. Skip hidden entries, show "…", or start after the last hidden one.
+  The path from the top-level space down to this space, root first. A space above that the user can't see (a private space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it) is exactly `{ hidden: true }`; every other entry has the space's `id`, `name`, `slug` and so on, with `hidden: false`. Skip hidden entries, show "…", or start after the last hidden one.
 </ResponseField>
 
 <ResponseField name="parentSpace" type="SpacePreview | null">
@@ -155,7 +155,7 @@ These flags come from the space's [`memberPermissions`](/v8/data-models/space#sp
 </ResponseField>
 
 <ResponseField name="childSpaces" type="SpacePreview[]">
-  Previews of direct child spaces (up to 10 returned by the API): the direct sub-spaces the viewer can see that are `public` or that the viewer is an active member of.
+  Previews of direct child spaces (up to 10 returned by the API): the direct sub-spaces the viewer can see that are `public`, that the viewer is an active member of, or that the viewer is an admin or moderator of a space above.
 </ResponseField>
 
 ### Operations
@@ -165,7 +165,7 @@ These flags come from the space's [`memberPermissions`](/v8/data-models/space#sp
 </ResponseField>
 
 <ResponseField name="leaveSpace" type="() => Promise<void>">
-  Leave the current space. The space is then fetched again, so `memberPermissions` become the server's answer for the user as a non-member. A space the user can no longer see once they have left (a private space) becomes `null`.
+  Leave the current space only: memberships in the spaces below it stay (to leave those too, call [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space) with `includeChildSpaces: true`). The space is then fetched again, so `memberPermissions` become the server's answer for the user as a non-member. A space the user can no longer see once they have left (a private space) becomes `null`.
 </ResponseField>
 
 <ResponseField name="updateSpace" type='(changes: Omit<UpdateSpaceProps, "spaceId">) => Promise<SpaceWithPermissions | undefined>'>

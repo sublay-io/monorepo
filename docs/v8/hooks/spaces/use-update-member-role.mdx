@@ -6,7 +6,9 @@ icon: "plug"
 
 ## Overview
 
-`useUpdateMemberRole` returns a callable function for changing a space member's role. Only admins can update roles.
+`useUpdateMemberRole` returns a callable function for changing a space member's role. Only admins can update roles: an admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)).
+
+The role changes in this space only. An admin or moderator of a space has that power in every space below it, so raising someone here gives them power in the child spaces without a membership there, and approves their pending join requests in the child spaces (as plain members). Lowering it removes the power that came from this space; a role given directly in a child space stays. Raising someone who is banned in this space or a child space is refused (`409 space/member-banned`, with `bannedSpaceIds`); so is raising someone whose pending request below can't be approved because they're banned above it (`409 space/banned-in-parent`). See [Update Member Role](/v8/api-reference/spaces/membership/update-member-role) for every error.
 
 The space's owner (its `userId`: the creator of a top-level space, the root space's creator for a sub-space) always stays an admin: only the space's owner can promote or demote admins, and the owner can't change their own role.
 

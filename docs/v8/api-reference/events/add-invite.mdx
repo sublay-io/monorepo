@@ -4,7 +4,7 @@ api: "POST /v8/:projectId/events/:eventId/invites"
 description: "Invite a user to an event (host-only)"
 ---
 
-Creates an [EventInvite](/v8/data-models/event-invite) for a user. **Host-only**: the caller must be the owner or in `hostIds`, and, for an event in a space, an active member of that space who isn't banned in it or a space above it. A service key acts as the host it names in `actingUserId`. The invite is keyed on a Sublay `userId` (never a foreign ID) and is idempotent against the unique `(eventId, userId)` constraint — re-inviting an already-invited user who can still be invited is a no-op success.
+Creates an [EventInvite](/v8/data-models/event-invite) for a user. **Host-only**: the caller must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it. A service key acts as the host it names in `actingUserId`. The invite is keyed on a Sublay `userId` (never a foreign ID) and is idempotent against the unique `(eventId, userId)` constraint — re-inviting an already-invited user who can still be invited is a no-op success.
 
 For an `invite`-visibility event, the invited user can now see and RSVP to the event. When the `notifications` bundle is present, the invitee receives an `event-invite` notification (best-effort).
 
@@ -81,15 +81,15 @@ Returns the updated [Event](/v8/data-models/event).
     ```
   </Accordion>
   <Accordion title="Forbidden (not a host) — 403">
-    The caller isn't a host. The space's admins and moderators can see the invite list but can't change it.
+    The caller isn't a host. The admins and moderators of the space, and of the spaces above it, can see the invite list but can't change it.
     ```json
     { "error": "Only a host of this event may manage its invites.", "code": "event/forbidden" }
     ```
   </Accordion>
   <Accordion title="Host Not an Active Member — 403">
-    The caller is a host, but the event is in a space they aren't an active member of, or they are banned in it or a space above it. One body for every case.
+    The caller is a host, but the event is in a space they aren't an active member of (nor an admin or moderator of a space above it), or they are banned in it or a space above it. One body for every case.
     ```json
-    { "error": "Hosts must be active members of this event's space, and not banned from it or a space above it, to do this.", "code": "event/not-space-member" }
+    { "error": "Hosts must be active members of this event's space, or admins or moderators of a space above it, and not banned from it or a space above it, to do this.", "code": "event/not-space-member" }
     ```
   </Accordion>
   <Accordion title="Invitee Not Invitable — 409">

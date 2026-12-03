@@ -4,7 +4,7 @@ api: "PATCH /v8/:projectId/events/:eventId"
 description: "Edit an event's mutable fields and curate its files (host-only)"
 ---
 
-Updates an event. **Host-only**: the caller must be the owner or in `hostIds`, and, for an event in a space, an active member of that space who isn't banned in it or a space above it. The space's admins and moderators can't edit events they don't host. A service key acts as the host it names in `actingUserId`. Every provided field is updated; omitted fields are left untouched. Type-conditional location validation is re-applied when `type` is present.
+Updates an event. **Host-only**: the caller must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it. The space's admins and moderators can't edit events they don't host. A service key acts as the host it names in `actingUserId`. Every provided field is updated; omitted fields are left untouched. Type-conditional location validation is re-applied when `type` is present.
 
 `hostIds`, `status`, and `spaceId` are **not** editable here — manage hosts via the [host endpoints](/v8/api-reference/events/add-host), cancel via [Cancel Event](/v8/api-reference/events/cancel-event); the space is immutable.
 
@@ -33,7 +33,7 @@ When a time field (`startTime`/`endTime`/`timezone`) or a location field (`locat
 <ParamField body="visibility" type="string">`"public"`, `"members"`, or `"invite"`.</ParamField>
 <ParamField body="capacity" type="number">New capacity (positive integer).</ParamField>
 <ParamField body="allowMaybe" type="boolean">Whether `"maybe"` RSVPs are allowed.</ParamField>
-<ParamField body="guestListVisible" type="boolean">Whether everyone who can see the event can view the guest list. When `false`, only hosts who are active members of the event's space and not banned in it or a space above it and the space's admins and moderators can.</ParamField>
+<ParamField body="guestListVisible" type="boolean">Whether everyone who can see the event can view the guest list. When `false`, only hosts who are active members of the event's space (or admins or moderators of a space above it) and not banned in it or a space above it and the space's admins and moderators can.</ParamField>
 <ParamField body="metadata" type="object">Arbitrary key-value data. Up to 64 KB.</ParamField>
 
 <ParamField body="removeFileIds" type="string[]">
@@ -71,7 +71,7 @@ New files come after the event's existing ones, images first and then files, eac
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Required with a service key: the user this request acts as. It has exactly that user's powers, so it is refused unless they are a host of the event with active membership of its space, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 event/acting-user-not-allowed`).
+  Required with a service key: the user this request acts as. It has exactly that user's powers, so it is refused unless they are a host of the event with standing in its space (active membership, or admin or moderator power from a space above it), and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 event/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -169,9 +169,9 @@ Returns the updated [Event](/v8/data-models/event) object. With `include: "files
     ```
   </Accordion>
   <Accordion title="Host Not an Active Member — 403">
-    The caller is a host, but the event is in a space they aren't an active member of, or they are banned in it or a space above it. One body for every case.
+    The caller is a host, but the event is in a space they aren't an active member of (nor an admin or moderator of a space above it), or they are banned in it or a space above it. One body for every case.
     ```json
-    { "error": "Hosts must be active members of this event's space, and not banned from it or a space above it, to do this.", "code": "event/not-space-member" }
+    { "error": "Hosts must be active members of this event's space, or admins or moderators of a space above it, and not banned from it or a space above it, to do this.", "code": "event/not-space-member" }
     ```
   </Accordion>
   <Accordion title="Bundle Not Installed — 403">

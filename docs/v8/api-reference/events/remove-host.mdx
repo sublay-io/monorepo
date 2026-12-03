@@ -6,7 +6,7 @@ description: "Revoke a user's host privileges on an event (owner-only), or step 
 
 Removes a user from the event's `hostIds`. A service key acts as the user it names in `actingUserId`. The mutation runs under a row-level lock.
 
-- **Removing another host** is **owner-only**: the caller must be the event's [owner](/v8/data-models/event#owner-and-hosts), and, for an event in a space, an active member of that space who isn't banned in it or a space above it.
+- **Removing another host** is **owner-only**: the caller must be the event's [owner](/v8/data-models/event#owner-and-hosts), and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it.
 - **Stepping down** (the path's `userId` is the caller): any host other than the owner may step down, active member of the event's space or not. The owner is always one of the event's hosts and can't step down or be removed (`409 event/owner-is-host`).
 - On an event whose owner's account was deleted, nobody can remove another host, and its last remaining host can't step down (`409 event/last-host`); they can [cancel](/v8/api-reference/events/cancel-event) the event instead.
 
@@ -92,9 +92,9 @@ Returns the updated [Event](/v8/data-models/event) with the new `hostIds`. A hos
     ```
   </Accordion>
   <Accordion title="Host Not an Active Member — 403">
-    The caller is the owner, removing another host, but the event is in a space they aren't an active member of, or they are banned in it or a space above it. One body for every case.
+    The caller is the owner, removing another host, but the event is in a space they aren't an active member of (nor an admin or moderator of a space above it), or they are banned in it or a space above it. One body for every case.
     ```json
-    { "error": "Hosts must be active members of this event's space, and not banned from it or a space above it, to do this.", "code": "event/not-space-member" }
+    { "error": "Hosts must be active members of this event's space, or admins or moderators of a space above it, and not banned from it or a space above it, to do this.", "code": "event/not-space-member" }
     ```
   </Accordion>
   <Accordion title="Owner Is Host — 409">

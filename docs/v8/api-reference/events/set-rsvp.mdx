@@ -15,7 +15,7 @@ Transitions into `going` are capacity-checked under a row-level lock, so an even
 - `"maybe"` is rejected when the event's `allowMaybe` is `false`.
 - `"going"` (new or switched into) is rejected when `rsvpCounts.going` has reached `capacity`.
 - On an event in a space, a caller banned in the space or any space above it can't RSVP, even to an event they can still see (`403 space/posting-not-allowed`).
-- On an `invite` event, only invited users and hosts can RSVP. The space's admins and moderators can see every `invite` event in their space, but can't RSVP to one unless invited (`403 event/not-invited`).
+- On an `invite` event, only invited users and hosts can RSVP. The admins and moderators of the space, and of the spaces above it, can see every `invite` event in it, but can't RSVP to one unless invited (`403 event/not-invited`).
 
 ## Path Parameters
 
@@ -103,7 +103,7 @@ Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the c
     ```
   </Accordion>
   <Accordion title="Not Invited — 403">
-    An `invite` event the caller can see only as an admin or moderator of its space, without an invite.
+    An `invite` event the caller can see only as an admin or moderator of its space or of a space above it, without an invite.
     ```json
     { "error": "Only invited users can RSVP to this event.", "code": "event/not-invited" }
     ```

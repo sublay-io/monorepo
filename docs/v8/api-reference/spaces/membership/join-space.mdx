@@ -4,11 +4,13 @@ api: "POST /v8/:projectId/spaces/:spaceId/join"
 description: "Join a space or submit a membership request"
 ---
 
-Joins a space. If the space has `requireJoinApproval: true`, the membership is created with `status: "pending"` until approved. Otherwise it is immediately `active`.
+Joins a space. If the space has `requireJoinApproval: true`, the membership is created with `status: "pending"` until approved. Otherwise it is immediately `active`. Joining always gives the `"member"` role.
 
-Joining again is not an error. A user who is already an active member, or already has a request awaiting approval, gets `200` with that membership, unchanged. A user whose earlier request was declined joins again as if for the first time: a new request, or an active membership when the space needs no approval.
+An active admin or moderator of a space above this one ([power from above](/v8/data-models/space-member#power-from-above)) gets in directly, as an active member, even when the space needs approval: a fresh join, a request of theirs that is still pending, and a join after a declined request all answer with an `active` membership. A ban in this space or between it and the space their role is in cancels this, as it cancels their other power here.
 
-A private space can't be joined and takes no join requests: joining a space the user can't see answers `404 space/not-found`, like a space that doesn't exist. A private space's moderators and admins [add](/v8/api-reference/spaces/membership/add-member) its members instead. See [Space visibility](/v8/data-models/space#visibility).
+Joining again is not an error. A user who is already an active member, or already has a request awaiting approval, gets `200` with that membership, unchanged (unless the request becomes active as described above). A user whose earlier request was declined joins again as if for the first time: a new request, or an active membership when the space needs no approval.
+
+A private space can't be joined by anyone who can't see it, and takes no join requests from them: joining a space the user can't see answers `404 space/not-found`, like a space that doesn't exist. A private space's moderators and admins [add](/v8/api-reference/spaces/membership/add-member) its members instead. The admins and moderators of the spaces above a private space can see it, so they can join it. See [Space visibility](/v8/data-models/space#visibility).
 
 ## Path Parameters
 
@@ -28,7 +30,8 @@ The user's membership record, as a [SpaceMember](/v8/data-models/space-member) o
 
 | The user's membership before | Result | Status |
 |---|---|---|
-| None, or a declined request (`rejected`) | A new membership: `active`, or `pending` when the space requires approval | `201` |
+| None, or a declined request (`rejected`) | A new membership: `active`, or `pending` when the space requires approval (`active` for an admin or moderator of a space above) | `201` |
+| `pending`, for an admin or moderator of a space above | Becomes `active` | `200` |
 | `active` or `pending` | Nothing changes; the existing membership is returned | `200` |
 | `banned` (here or in a parent space) | Refused | `403 space/banned` |
 
@@ -99,7 +102,7 @@ To read what the user may do in the space now, fetch the space again ([Fetch Spa
     ```
   </Accordion>
   <Accordion title="Space Not Found — 404">
-    The space doesn't exist, or the viewer can't see it (a private space they aren't an active member of, or a space under one). Both answer the same way, before any permission check. See [Space visibility](/v8/data-models/space#visibility).
+    The space doesn't exist, or the viewer can't see it (a private space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it). Both answer the same way, before any permission check. See [Space visibility](/v8/data-models/space#visibility).
     ```json
     { "error": "Space not found.", "code": "space/not-found" }
     ```

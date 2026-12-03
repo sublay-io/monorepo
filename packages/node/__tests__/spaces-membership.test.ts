@@ -43,6 +43,18 @@ describe("node-sdk spaces (membership) — request shaping", () => {
     });
   });
 
+  it("leaveSpace sends includeChildSpaces with actingUserId only when it's given", async () => {
+    const { client, projectInstance } = makeClient();
+    await leaveSpace(client, { spaceId: "s1", actingUserId: "u1", includeChildSpaces: true });
+    await leaveSpace(client, { spaceId: "s1", actingUserId: "u1", includeChildSpaces: false });
+    expect(projectInstance.delete).toHaveBeenNthCalledWith(1, "/spaces/s1/members/me", {
+      params: { actingUserId: "u1", includeChildSpaces: true },
+    });
+    expect(projectInstance.delete).toHaveBeenNthCalledWith(2, "/spaces/s1/members/me", {
+      params: { actingUserId: "u1", includeChildSpaces: false },
+    });
+  });
+
   it("checkMyMembership sends actingUserId as a param to /spaces/:id/members/me", async () => {
     const { client, projectInstance } = makeClient();
     await checkMyMembership(client, { spaceId: "s1", actingUserId: "u1" });

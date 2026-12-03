@@ -65,21 +65,23 @@ function SpaceContent() {
 Each space has two independent permission settings:
 
 - **`readingPermission`** — `"anyone"` or `"members"`. Controls who can see content.
-- **`postingPermission`** — `"anyone"`, `"members"`, or `"team"` (the space's active admins and moderators). Controls who can post.
+- **`postingPermission`** — `"anyone"`, `"members"`, or `"team"` (the space's admins and moderators, including those of the spaces above it). Controls who can post.
 
 `useSpace` exposes the current user's resolved permissions (`canPost`, `canRead`, `canModerate`, `isAdmin`, `isModerator`) from the space's `memberPermissions`, which the server always returns, for members, non-members and signed-out users alike. The server works them out from these settings, the spaces above, bans and the user's membership (see [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated)); the SDK never guesses them.
 
 Separately, each space has a **`visibility`** setting — `"public"` (default), `"unlisted"`, or `"private"` — that controls who can find and see the space, independent of the permission model above:
 
-- `"unlisted"` keeps a space out of the directory and search, and out of sub-space lists for non-members, but anyone who can see the space above it reaches it by id, short id or slug.
-- `"private"` makes a space seen only by its active members. Everyone else — including users with a pending, banned or rejected membership, and a service key without `actingUserId` — gets `404`, as if it didn't exist, and so do the spaces under it (unless they are a member of one of those). A private space can't be joined: its moderators and admins add its members with [`useAddMember`](/v8/hooks/spaces/use-add-member).
+- `"unlisted"` keeps a space out of the directory and search, and out of sub-space lists for anyone who isn't a member of it or an admin or moderator of a space above it, but anyone who can see the space above it reaches it by id, short id or slug.
+- `"private"` makes a space seen only by its active members and the admins and moderators of the spaces above it. Everyone else — including users with a pending, banned or rejected membership, and a service key without `actingUserId` — gets `404`, as if it didn't exist, and so do the spaces under it (unless they are a member of one of those, or an admin or moderator of a space above it). A private space can't be joined by anyone who can't see it (an admin or moderator of a space above can see it, and join it): its moderators and admins add its members with [`useAddMember`](/v8/hooks/spaces/use-add-member).
 - Listings show a space only if it and every space above it are `"public"`. Where a space the viewer can't see would be embedded (`parentSpace`, an entity's `space`), it is `null`.
 
 See the [Space data model](/v8/data-models/space#visibility) for the full rule.
 
 ## Hierarchy
 
-Spaces can be nested up to 10 levels deep. A child space is created by passing a `parentSpaceId` to `useCreateSpace`. Only admins of the parent space can create child spaces. Parent admins and moderators are automatically cascaded into new child spaces with their existing roles.
+Spaces can be nested up to 10 levels deep. A child space is created by passing a `parentSpaceId` to `useCreateSpace`. Only admins of the parent space can create child spaces, including admins of a space above it. The new child space has one member, its creator, as admin.
+
+An active admin or moderator of a space has that power in every space below it, without being a member there: they see and read those spaces (private ones included), moderate them, manage their members and bans, and post wherever members may. Roles are changed one space at a time, and a ban in a space is copied to the spaces below it. To decide whether to show admin or moderation tools in a space, read `canModerate`, `isAdmin` and `isModerator` from `useSpace` or [`useCheckMyMembership`](/v8/hooks/spaces/use-check-my-membership), not a member's stored `role`. See [Power from above](/v8/data-models/space-member#power-from-above).
 
 The space directory lists top-level spaces by default. Pass a space id as `parentSpaceId` to list that space's direct sub-spaces, or `"any"` to list spaces at every level. See [Space Lists](/v8/sdk/spaces/space-lists).
 

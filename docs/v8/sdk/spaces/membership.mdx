@@ -3,7 +3,7 @@ title: "Membership"
 description: "Join and leave spaces, manage members, handle approval workflows, and assign roles"
 ---
 
-Each space has its own membership list. Members can be regular users, moderators, or admins. Spaces can require join approval, and moderators/admins can approve, decline, ban, or unban members.
+Each space has its own membership list. Members can be regular users, moderators, or admins. Spaces can require join approval, and moderators/admins can approve, decline, ban, or unban members. An admin or moderator of a space has that power in every space below it too, without being a member there ([power from above](/v8/data-models/space-member#power-from-above)).
 
 <Note>
   **Your own membership and other members' are separate routes.** Your own membership is `/spaces/:spaceId/members/me`: `GET` to check it ([`useCheckMyMembership`](/v8/hooks/spaces/use-check-my-membership)), `DELETE` to leave ([`useLeaveSpace`](/v8/hooks/spaces/use-leave-space)). `/spaces/:spaceId/members/:userId/…` (approve, decline, role, ban, unban) is for acting on **another** member, addressed by their **user id** (`user.id` on a member list entry), and refuses your own id with `400 space/own-member-id`.
@@ -29,7 +29,16 @@ function MembershipButton() {
 
 When a space has `requireJoinApproval: true`, `joinSpace()` creates a `pending` membership that must be approved by a moderator or admin before the user becomes `active`.
 
-A private space can't be joined, and has no join requests: joining a space the user can't see answers `404 space/not-found`, as if it didn't exist. Its moderators and admins add its members instead (see [Adding Members Directly](#adding-members-directly)).
+A private space can't be joined by anyone who can't see it, and takes no join requests from them: joining a space the user can't see answers `404 space/not-found`, as if it didn't exist. Its moderators and admins add its members instead (see [Adding Members Directly](#adding-members-directly)).
+
+An admin or moderator of a space above gets in directly, as an active member, even where joining needs approval.
+
+`leaveSpace` leaves this space only: memberships in the spaces below it stay. To leave every space below too, call [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space) with `includeChildSpaces: true`:
+
+```tsx
+const leaveSpace = useLeaveSpace();
+await leaveSpace({ spaceId, includeChildSpaces: true });
+```
 
 ## Fetching Members
 
@@ -49,7 +58,7 @@ const team = await fetchTeam({ spaceId });
 // team: SpaceMemberWithUser[]
 ```
 
-Both lists are open to anyone who can read the space (its `memberPermissions.canRead`). The member list shows active members only, except to the space's admins and moderators, who see every status (`pending`, `active`, `banned`, `rejected`) and can filter by one with `status`. A members-only space, or a space under one, answers `403 space/membership-required` to a user who isn't an active member of that members-only space or of a space between it and this one.
+Both lists are open to anyone who can read the space (its `memberPermissions.canRead`). The member list shows active members only, except to the space's admins and moderators, who see every status (`pending`, `active`, `banned`, `rejected`) and can filter by one with `status`. A members-only space, or a space under one, answers `403 space/membership-required` to a user who isn't an active member of that members-only space or of a space between it and this one, unless they're an admin or moderator of a space above. Both lists show each member's stored role in this space: admins and moderators of a space above aren't listed unless they hold a role here themselves.
 
 ## Checking Membership Status
 
@@ -65,7 +74,7 @@ const result = await checkMembership({ spaceId });
 
 `role` and `joinedAt` are present only for an active member, and `status` only when the user has a membership record; a field that doesn't apply is left out rather than sent as `null`.
 
-A user with a membership in the space gets it back whatever its status (`pending`, `banned`, `rejected`), so a banned user learns they are banned. A user with no membership in a space they can't see gets `404 space/not-found`. `permissions` is the same calculation as a fetched space's [`memberPermissions`](/v8/data-models/space#spacememberpermissions).
+A user with a membership in the space gets it back whatever its status (`pending`, `banned`, `rejected`), so a banned user learns they are banned. A user with no membership in a space they can't see gets `404 space/not-found`. `permissions` is the same calculation as a fetched space's [`memberPermissions`](/v8/data-models/space#spacememberpermissions), and `role` is the effective role. An admin or moderator of a space above who isn't a member here gets `isMember: false` with `permissions.canModerate` true: check `permissions`, not a stored role, to decide whether to show moderation tools.
 
 `useJoinSpace` resolves with the user's membership record and `useLeaveSpace` with nothing; neither carries permissions. `joinSpace` / `leaveSpace` from `useSpace` fetch the space again after the change, so its `memberPermissions`, `canPost` and `canRead` stay the server's answer: a pending request isn't membership, so in a `"members"` space it can't post yet, and a user who leaves keeps reading only what non-members may read.
 
@@ -85,11 +94,11 @@ await decline({ spaceId, userId });
 
 `userId` is the requesting user's id (`user.id` on an entry from `useFetchSpaceMembers`).
 
-<Note>Both `useApproveMember` and `useDeclineMember` require the caller to be a moderator or admin of the space.</Note>
+<Note>Both `useApproveMember` and `useDeclineMember` require the caller to be a moderator or admin of the space or of a space above it. An approved member gets the `"member"` role.</Note>
 
 ## Adding Members Directly
 
-A moderator or admin can add a user to a space directly with `useAddMember`. The user becomes an active member at once, with no request or approval step, and gets a `space-member-added` notification. This is how users get into a private space, which can't be joined.
+A moderator or admin of the space, or of a space above it, can add a user to a space directly with `useAddMember`. The user becomes an active member at once, with no request or approval step, and gets a `space-member-added` notification. This is how users get into a private space, which can't be joined by anyone who can't see it (an admin or moderator of a space above can see it, and join it).
 
 ```tsx
 import { useAddMember } from "@sublay/react-js";
@@ -115,6 +124,8 @@ await updateRole({ spaceId, userId, role: "moderator" });
 
 Only the space's owner can promote or demote admins, so the owner's own admin role can't be lowered.
 
+A role changes in one space only. Raising someone to admin or moderator gives them that power in every space below, and approves their pending join requests there as plain members; lowering it removes the power that came from this space, while a role given directly in a sub-space stays. Power a member has from a space above can only be removed there: lowering their role here doesn't change it.
+
 ## Banning and Unbanning
 
 Moderators can ban and unban members:
@@ -129,11 +140,13 @@ await banMember({ spaceId, userId });
 await unban({ spaceId, userId });
 ```
 
-<Warning>Banning a member sets their status to `"banned"`. Moderators can only ban regular members. Admins can ban moderators and regular members. Only the space's owner can ban admins, and the owner themselves can't be banned.</Warning>
+<Warning>Banning a member sets their status to `"banned"`, here and in the spaces below where they're an active member. Moderators can only ban regular members. Admins can ban moderators and regular members. Only the space's owner can ban admins, and the owner themselves can't be banned. An admin or moderator of a space above can't be banned in a space below it (`403 space/target-has-power-above`): lower their role, or ban them, in that space.</Warning>
 
-## Sub-space Cascade
+Unbanning lifts this space's ban and the copies it made in the spaces below. A space below that banned the member itself keeps its ban.
 
-When a child space is created, all admins and moderators of the parent space are automatically added to the child space with their same roles. This ensures governance cascades to child spaces without manual setup.
+## Sub-spaces
+
+A new sub-space has one member: its creator, as admin. The parent's admins and moderators aren't copied in; they have their power there from above, and can create sub-spaces under it, moderate it and manage its members without being members of it. A ban in a sub-space, or in a space between it and theirs, cancels that power there. See [power from above](/v8/data-models/space-member#power-from-above).
 
 ## Hook Reference
 
@@ -149,4 +162,4 @@ When a child space is created, all admins and moderators of the parent space are
 | [`useBanMember`](/v8/hooks/spaces/use-ban-member) | Ban a member from the space |
 | [`useUnbanMember`](/v8/hooks/spaces/use-unban-member) | Unban a banned member |
 | [`useJoinSpace`](/v8/hooks/spaces/use-join-space) | Join a space |
-| [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space) | Leave a space |
+| [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space) | Leave a space, and optionally the spaces below it |

@@ -29,7 +29,7 @@ await sublay.spaces.handleSpaceReport({
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user the request acts as: they must be a moderator or admin of the space, and the action is recorded as theirs.
+  The user the request acts as: they must be a moderator or admin of the space or of a space above it, and the action is recorded as theirs.
 </ParamField>
 
 <ParamField body="reportId" type="string" required>
@@ -43,7 +43,7 @@ await sublay.spaces.handleSpaceReport({
   - a comment report: `"remove-comment"`, `"ban-user"`, `"dismiss"`
   - a chat message report: `"remove-message"`, `"ban-user"`, `"dismiss"`
 
-  An action the report's type doesn't take is refused with `400 report/invalid-actions`, and `"dismiss"` can't be combined with other actions. `"ban-user"` bans the author of the reported content from the space and requires `reason`; it is refused with `400 report/cannot-ban-self` when that author is the acting user.
+  An action the report's type doesn't take is refused with `400 report/invalid-actions`, and `"dismiss"` can't be combined with other actions. `"ban-user"` bans the author of the reported content from the space and requires `reason`; it is refused with `400 report/cannot-ban-self` when that author is the acting user. An admin or moderator of a space above this one can't be banned here (`403 space/target-has-power-above`): lower their role, or ban them, in that space.
 </ParamField>
 
 <ParamField body="summary" type="string" required>
@@ -86,7 +86,7 @@ const result = await sublay.spaces.moderateSpaceEntity({
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user the request acts as: they must be a moderator or admin of the space, and the action is recorded as theirs.
+  The user the request acts as: they must be a moderator or admin of the space or of a space above it, and the action is recorded as theirs.
 </ParamField>
 
 <ParamField body="entityId" type="string" required>
@@ -107,7 +107,7 @@ const result = await sublay.spaces.moderateSpaceEntity({
 
 ### setSpaceEntityNsfw
 
-Sets the NSFW own-flag on an entity within a space — including other users' entities. This is a separate axis from `moderateSpaceEntity`: it **labels** the entity (`nsfw`), it does not approve/remove it. Requires the acting user to be an admin or moderator of the space. A draft can't be flagged: it answers `404 moderation/entity-not-found`, like a missing entity.
+Sets the NSFW own-flag on an entity within a space — including other users' entities. This is a separate axis from `moderateSpaceEntity`: it **labels** the entity (`nsfw`), it does not approve/remove it. Requires the acting user to be an admin or moderator of the space or of a space above it. A draft can't be flagged: it answers `404 moderation/entity-not-found`, like a missing entity.
 
 ```typescript
 const result = await sublay.spaces.setSpaceEntityNsfw({
@@ -123,7 +123,7 @@ const result = await sublay.spaces.setSpaceEntityNsfw({
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user the request acts as: they must be a moderator or admin of the space, and the action is recorded as theirs.
+  The user the request acts as: they must be a moderator or admin of the space or of a space above it, and the action is recorded as theirs.
 </ParamField>
 
 <ParamField body="entityId" type="string" required>
@@ -156,7 +156,7 @@ const result = await sublay.spaces.moderateSpaceComment({
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user the request acts as: they must be a moderator or admin of the space, and the action is recorded as theirs.
+  The user the request acts as: they must be a moderator or admin of the space or of a space above it, and the action is recorded as theirs.
 </ParamField>
 
 <ParamField body="commentId" type="string" required>
@@ -244,7 +244,7 @@ const rule = await sublay.spaces.createRule({
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user the request acts as: they must be an admin of the space, and the action is recorded as theirs.
+  The user the request acts as: they must be an admin of the space or of a space above it, and the action is recorded as theirs.
 </ParamField>
 
 <ParamField body="title" type="string" required>
@@ -278,7 +278,7 @@ const rule = await sublay.spaces.updateRule({
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user the request acts as: they must be an admin of the space, and the action is recorded as theirs.
+  The user the request acts as: they must be an admin of the space or of a space above it, and the action is recorded as theirs.
 </ParamField>
 
 <ParamField body="ruleId" type="string" required>
@@ -314,7 +314,7 @@ await sublay.spaces.deleteRule({
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user the request acts as: they must be an admin of the space, and the action is recorded as theirs.
+  The user the request acts as: they must be an admin of the space or of a space above it, and the action is recorded as theirs.
 </ParamField>
 
 <ParamField body="ruleId" type="string" required>
@@ -342,7 +342,7 @@ const rules = await sublay.spaces.reorderRules({
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user the request acts as: they must be an admin of the space, and the action is recorded as theirs.
+  The user the request acts as: they must be an admin of the space or of a space above it, and the action is recorded as theirs.
 </ParamField>
 
 <ParamField body="ruleIds" type="string[]" required>

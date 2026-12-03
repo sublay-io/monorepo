@@ -4,7 +4,7 @@ api: "POST /v8/:projectId/spaces/:spaceId/members/:userId/unban"
 description: "Unban a previously banned member"
 ---
 
-Sets a banned member's status back to `"active"`, in this space and in the child spaces where they are banned (a ban covers child spaces, and so does lifting it). A request that was pending or rejected in a child space before the ban stays as it was. Unbanning makes the person an active member of this space even if they were never approved, for example when their request was still pending at the time of the ban. The member gets each space's chat back the next time they open it. Requires the caller to be a moderator or admin. Moderators can only unban regular members, not other moderators or admins. Only the **space's owner** (its `userId`: the creator of a top-level space, the root space's creator for a sub-space) can unban an admin, as only they can ban one.
+Lifts this space's ban on a member: their status here goes back to `"active"`, and so does their status in the child spaces where this ban was copied down. A child space that banned the member itself keeps its ban, and so does every space under it: an unban lifts only what this space's ban caused. For example, with Design ⊃ Notes ⊃ Sub, if Notes banned Ben and then Design banned Ben too, lifting Design's ban leaves Ben banned in Notes and Sub; lifting Notes' ban is a separate unban in Notes. A ban a child space gave and later lifted doesn't count. A request that was pending or rejected in a child space before the ban stays as it was. Unbanning makes the person an active member of this space even if they were never approved, for example when their request was still pending at the time of the ban. The member gets each space's chat back the next time they open it. Requires the caller to be a moderator or admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban in this space or above cancels a caller's own power from above, so nobody lifts their own ban. Moderators can only unban regular members, not other moderators or admins. Only the **space's owner** (its `userId`: the creator of a top-level space, the root space's creator for a sub-space) can unban an admin, as only they can ban one. These role rules count the member's role in this space, in the child spaces this unban lifts, and in the spaces above this one.
 
 ## Path Parameters
 
@@ -19,7 +19,7 @@ Sets a banned member's status back to `"active"`, in this space and in the child
 ## Body Parameters
 
 <ParamField body="actingUserId" type="string">
-  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are a moderator or admin of the space, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are a moderator or admin of the space or of a space above it, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -80,7 +80,7 @@ The unbanned membership record, as a [SpaceMember](/v8/data-models/space-member)
     ```
   </Accordion>
   <Accordion title="Not a Moderator — 403">
-    The caller (or the user named by `actingUserId`) is not a moderator or admin of the space.
+    The caller (or the user named by `actingUserId`) is not a moderator or admin of the space or of a space above it.
     ```json
     { "error": "Moderator access required", "code": "space/moderator-required" }
     ```
@@ -98,13 +98,13 @@ The unbanned membership record, as a [SpaceMember](/v8/data-models/space-member)
     ```
   </Accordion>
   <Accordion title="Forbidden — 403">
-    A moderator unbanning someone who is a moderator or admin in this space or in one of the child spaces the unban covers.
+    A moderator unbanning someone who is a moderator or admin in this space, in one of the child spaces this unban lifts, or in a space above this one.
     ```json
     { "error": "Moderators can only unban regular members.", "code": "space/forbidden" }
     ```
   </Accordion>
   <Accordion title="Owner Required — 403">
-    Unbanning someone who is an admin in this space or in one of the child spaces the unban covers, by anyone but the space's owner.
+    Unbanning someone who is an admin in this space, in one of the child spaces this unban lifts, or in a space above this one, by anyone but the space's owner.
     ```json
     { "error": "Only the space's owner can unban admins.", "code": "space/owner-required" }
     ```

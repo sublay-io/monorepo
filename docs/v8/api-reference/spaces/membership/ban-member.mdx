@@ -4,7 +4,11 @@ api: "POST /v8/:projectId/spaces/:spaceId/members/:userId/ban"
 description: "Ban a member from a space"
 ---
 
-Sets a member's status to `"banned"`, in this space and the child spaces where they are an active member (a pending or rejected request in a child space is left as it is), and ends their membership of those spaces' chats, so they can no longer post to them, receive them or read their history (see [space conversations](/v8/data-models/conversation-member#space-conversations)). A request to join that is still pending can be banned too. Requires the caller to be a moderator or admin. Moderators can only ban regular members. Only the **space's owner** (its `userId`: the creator of a top-level space, the root space's creator for a sub-space) can ban admins, and the last admin cannot be banned. The space's owner can't be banned: they are an admin only they could ban, and this route refuses their own id.
+Sets a member's status to `"banned"`, in this space and the child spaces where they are an active member (a pending or rejected request in a child space is left as it is), and ends their membership of those spaces' chats, so they can no longer post to them, receive them or read their history (see [space conversations](/v8/data-models/conversation-member#space-conversations)). A request to join that is still pending can be banned too. Requires the caller to be a moderator or admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)). Moderators can only ban regular members. Only the **space's owner** (its `userId`: the creator of a top-level space, the root space's creator for a sub-space) can ban admins, and the last active admin of this space cannot be banned here. The child spaces don't need an admin of their own (this space's admins have power there), so banning the only admin of a child space from this space is allowed.
+
+Someone who is an active admin or moderator of a space above this one can't be banned here (`403 space/target-has-power-above`): lower their role in that space, or ban them there. A ban given in a space above is copied down here as usual.
+
+The ban is recorded as this space's own. When the member is banned here only because a ban in a space above was copied down, banning them here still records this space's ban and answers like a first ban, so lifting the ban above later leaves them banned here (see [Unban Member](/v8/api-reference/spaces/membership/unban-member)). The space's owner can't be banned: they are an admin only they could ban, and this route refuses their own id.
 
 ## Path Parameters
 
@@ -23,7 +27,7 @@ Sets a member's status to `"banned"`, in this space and the child spaces where t
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are a moderator or admin of the space, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are a moderator or admin of the space or of a space above it, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -84,7 +88,7 @@ The banned membership record, as a [SpaceMember](/v8/data-models/space-member) o
     ```
   </Accordion>
   <Accordion title="Not a Moderator — 403">
-    The caller (or the user named by `actingUserId`) is not a moderator or admin of the space.
+    The caller (or the user named by `actingUserId`) is not a moderator or admin of the space or of a space above it.
     ```json
     { "error": "Moderator access required", "code": "space/moderator-required" }
     ```
@@ -96,13 +100,19 @@ The banned membership record, as a [SpaceMember](/v8/data-models/space-member) o
     ```
   </Accordion>
   <Accordion title="Already Banned — 409">
-    The member is already banned here. The ban is still re-applied to their active memberships in child spaces, under the same rules as a first ban, so a repeated ban can instead return one of the errors below.
+    The member is already banned here by a ban of this space's own. The ban is still re-applied to their active memberships in child spaces, under the same rules as a first ban, so a repeated ban can instead return one of the errors below.
     ```json
     { "error": "This member is already banned.", "code": "space/already-banned" }
     ```
   </Accordion>
+  <Accordion title="Target Has Power Above — 403">
+    The member is an active admin or moderator of a space above this one. Lower their role there, or ban them there. The response doesn't name that space.
+    ```json
+    { "error": "This person is an admin or moderator of a space above this one. Lower their role or ban them there.", "code": "space/target-has-power-above" }
+    ```
+  </Accordion>
   <Accordion title="Forbidden — 403">
-    A moderator banning someone who is a moderator or admin in this space or in a child space the ban reaches. `spaceId` names that space.
+    A moderator (whose role here, from this space or a space above, is moderator) banning someone who is a moderator or admin in this space or in a child space the ban reaches. `spaceId` names that space.
     ```json
     { "error": "Moderators can only ban regular members.", "code": "space/forbidden", "spaceId": "…" }
     ```
@@ -114,7 +124,7 @@ The banned membership record, as a [SpaceMember](/v8/data-models/space-member) o
     ```
   </Accordion>
   <Accordion title="Last Admin — 409">
-    The member is the last admin of this space or of a child space the ban reaches. `spaceId` names that space.
+    The member is the last active admin of this space. `spaceId` names it. Being the last admin of a child space doesn't block a ban here.
     ```json
     { "error": "Cannot ban the last admin. Promote another member to admin first.", "code": "space/last-admin", "spaceId": "…" }
     ```

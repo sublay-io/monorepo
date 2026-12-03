@@ -38,7 +38,7 @@ function MembershipBadge({ spaceId }: { spaceId: string }) {
 </ResponseField>
 
 <ResponseField name="role" type='"admin" | "moderator" | "member" | undefined'>
-  The user's role. Present only when `isMember` is `true`.
+  The user's effective role: the highest of their role here and any admin or moderator role they hold in a space above ([power from above](/v8/data-models/space-member#power-from-above)). Present only when `isMember` is `true`.
 </ResponseField>
 
 <ResponseField name="status" type='"pending" | "active" | "banned" | "rejected" | undefined'>
@@ -50,5 +50,5 @@ function MembershipBadge({ spaceId }: { spaceId: string }) {
 </ResponseField>
 
 <ResponseField name="permissions" type="object">
-  Resolved permissions: `canPost`, `canModerate`, `canRead`, `isAdmin`, `isModerator`, from the same calculation as a fetched space's `memberPermissions` (see [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated)). Present for a user with no membership too.
+  Resolved permissions: `canPost`, `canModerate`, `canRead`, `isAdmin`, `isModerator`, from the same calculation as a fetched space's `memberPermissions` (see [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated)). Present for a user with no membership too: an admin or moderator of a space above who isn't a member here gets `isMember: false` with `isAdmin` or `isModerator`, and `canModerate`, `true`. Use these, not a stored `role`, to decide whether to show admin or moderation tools.
 </ResponseField>

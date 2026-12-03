@@ -8,9 +8,9 @@ Updates the content, GIF, mentions, or metadata of an existing message. Only the
 
 If no fields actually changed — including resending the metadata or mentions the message already has — the endpoint returns the current message without updating `editedAt`, and no `message:updated` event is sent.
 
-In a space chat, the caller must also be an active member of the chat's space and able to see it ([visibility](/v8/data-models/space#visibility)). Anyone else, including a pending, rejected or banned member and someone who left or was removed from the space, gets `403 chat/not-a-member`, as a non-member does, even while they still hold a conversation membership. Deleting their own messages, leaving the conversation and muting it stay allowed: they need the conversation membership and sight of the space, not an active space membership.
+A conversation the caller can't see answers `404 chat/not-found`, exactly like one that doesn't exist: a direct or group conversation they were never in, or a space chat whose space they aren't an active member of or can't see ([visibility](/v8/data-models/space#visibility)), including a pending, rejected or banned member and someone who left or was removed from the space, even while they still hold a conversation membership. See [who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation).
 
-Editing is refused while the caller is banned. Banned in the space itself: `403 chat/not-a-member` (a ban ends the space membership and the chat membership). An active member of the space who is banned in a space above it: `403 chat/banned`.
+Editing is refused while the caller is banned. Banned in the space itself: `404 chat/not-found` (a ban ends the space membership and the chat membership). An active member of the space who is banned in a space above it: `403 chat/banned`.
 
 In a direct conversation where one of the two users has blocked the other, editing answers `403 chat/conversation-read-only`. The conversation stays readable.
 
@@ -96,8 +96,14 @@ Returns the updated [ChatMessage](/v8/data-models/chat-message), with `editedAt`
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
+  <Accordion title="Conversation Not Found — 404">
+    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
+    ```json
+    { "error": "Conversation not found.", "code": "chat/not-found" }
+    ```
+  </Accordion>
   <Accordion title="Forbidden — 403 (not a member)">
-    Also returned to someone who left, was removed or was banned: editing needs an active membership, like sending. In a space chat, also returned to anyone who isn't an active member of its space or can't see it.
+    The acting user can see the conversation but has no active membership row in it: a former member of the group (who left or was removed), or an active member of the space who hasn't opened its chat yet. Editing needs an active membership, like sending.
     ```json
     { "error": "You are not a member of this conversation.", "code": "chat/not-a-member" }
     ```
@@ -109,7 +115,7 @@ Returns the updated [ChatMessage](/v8/data-models/chat-message), with `editedAt`
     ```
   </Accordion>
   <Accordion title="Banned — 403">
-    The caller is an active member of the chat's space but is banned in a space above it. Banned in the space itself answers `403 chat/not-a-member` instead.
+    The caller is an active member of the chat's space but is banned in a space above it. Banned in the space itself answers `404 chat/not-found` instead.
     ```json
     { "error": "You are banned from this space or a space above it.", "code": "chat/banned" }
     ```

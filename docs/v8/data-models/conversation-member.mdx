@@ -36,11 +36,20 @@ Roles only apply to `group` conversations.
   For space conversations, posting permissions are controlled by the conversation's `postingPermission` field and the user's `SpaceMember` role — not by `ConversationMember.role`.
 </Note>
 
+## Who can see a conversation
+
+Every chat route that takes a conversation id (or a message or reaction in one) first checks that the acting user can see the conversation. One they can't see answers `404 chat/not-found`, exactly like one that doesn't exist, ahead of every other answer about it, including the `400`s about its type (`chat/cannot-leave-dm`, `chat/cannot-delete-dm`, `chat/cannot-update-dm`, `chat/invalid-type`).
+
+- A `direct` or `group` conversation is visible to anyone with a membership row in it, active or former. Someone who was never in it gets the `404`.
+- A `space` conversation is visible to an active member of a space they can see ([visibility](/v8/data-models/space#visibility)), whether or not they have opened it yet. See [space conversations](#space-conversations) for everyone else.
+
+Seeing a conversation isn't the same as using it. `403 chat/not-a-member` means the user can see the conversation but this route needs a membership they don't have: a former member of a group (who reads the history up to `leftAt`) sending, reacting, editing, marking as read, listing members, muting, leaving or managing the group; or an active member of the space who hasn't opened its chat yet ([Get Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it) reading or writing its messages. Each route's page lists exactly when it answers it.
+
 ## Space conversations
 
-In a `space` conversation, a membership row gives access only while the user is an active member of the space and can see it ([visibility](/v8/data-models/space#visibility)). Everything that returns or writes the chat's content (reading messages, members and reactions, sending, editing, reacting, marking as read, the conversation list, previews and unread counts) answers anyone else as it answers a non-member, even if their row is still `isActive`: a pending, rejected or banned member of the space, and someone who left or was removed from it. A former space member keeps no access to the history from before they left. Deleting their own messages, leaving the conversation and muting it stay allowed: they need the conversation membership and sight of the space, not an active space membership.
+In a `space` conversation, a membership row gives access only while the user is an active member of the space and can see it ([visibility](/v8/data-models/space#visibility)). Anyone else gets `404 chat/not-found` from every route that takes the conversation's id, as for a conversation that doesn't exist, even if their row is still `isActive`: a pending, rejected or banned member of the space, someone who left or was removed from it, and someone who can't see the space. It's also left out of their conversation list, previews and unread counts. A former space member keeps no access to the history from before they left. Deleting their own messages, leaving the conversation and muting it are the exception: those three routes also show the conversation to someone with a membership row in it whose space they can still see. Deleting their own messages needs only the row; leaving and muting need it still `isActive`, and answer `403 chat/not-a-member` otherwise.
 
-Sending, editing and reacting are also refused while the user is banned: banned in the space itself, `403 chat/not-a-member` (the ban ends the space membership and the chat membership); an active member of the space who is banned in a space above it, `403 chat/banned`.
+Sending, editing and reacting are also refused while the user is banned: banned in the space itself, `404 chat/not-found` (the ban ends the space membership and the chat membership); an active member of the space who is banned in a space above it, `403 chat/banned`.
 
 ## Related
 

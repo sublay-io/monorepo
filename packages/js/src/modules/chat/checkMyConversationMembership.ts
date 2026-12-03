@@ -7,8 +7,8 @@ export interface CheckMyConversationMembershipProps {
 
 /**
  * GET /chat/conversations/:conversationId/members/me — the signed-in user's
- * own membership. Anyone who may not read the conversation gets the same
- * 404 / 403 as reading it.
+ * own membership. Anyone who can't see the conversation gets the same
+ * 404 `chat/not-found` as reading it, exactly like a missing conversation.
  */
 export async function checkMyConversationMembership(
   client: SublayHttpClient,

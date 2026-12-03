@@ -6,7 +6,7 @@ description: "Delete a group or space conversation and all its messages"
 
 Permanently deletes a conversation and all associated messages, members, reactions, and file attachments. This action is irreversible.
 
-Direct conversations (`type: "direct"`) cannot be deleted.
+Direct conversations (`type: "direct"`) cannot be deleted. A conversation the acting user can't see answers `404 chat/not-found`, exactly like one that doesn't exist, ahead of that and every other check ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
 
 **Authorization:**
 - `group` conversations: caller must be an active `admin` member.
@@ -73,6 +73,7 @@ Direct conversations (`type: "direct"`) cannot be deleted.
     ```
   </Accordion>
   <Accordion title="Not Found — 404">
+    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
     ```json
     { "error": "Conversation not found.", "code": "chat/not-found" }
     ```
@@ -83,7 +84,7 @@ Direct conversations (`type: "direct"`) cannot be deleted.
     ```
   </Accordion>
   <Accordion title="Not a Member — 403">
-    The acting user isn't an active member of the conversation. In a space conversation: anyone who isn't an active member of its space or can't see it, including a pending or banned member.
+    The acting user is a former member of the group (they left or were removed). Someone who isn't an active member of a space conversation's space, or can't see it, gets `404 chat/not-found` instead.
     ```json
     { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
     ```

@@ -81,7 +81,7 @@ A grant row carries its `targetType`, `targetId` and the granter's free-text `no
 - **The user-keyed shapes carry the same test into the query.** Listing by `recipientId` or `senderId` returns a grant on a chat message to a caller who can see the underlying message and withholds it from one who cannot. So a user's own "reputation I received" feed does include the grants made on messages in their own conversations, and reconciles with the reputation on their profile; a caller outside the conversation loses those rows from the page **and** from `totalItems` together, leaving nothing to infer arithmetically. A service key is filtered as the user it names in `actingUserId`; naming nobody, it gets no grants on chat messages at all, like a signed-in user in no conversation.
 - **A removed message takes its grants with it.** Once moderation removes a message, chat shows it as a [placeholder](/v8/data-models/chat-message#deleted-and-removed-messages) to everyone but its author, and its grants are invisible on both of these shapes too — to a member of the conversation as much as to a stranger, to the grant's own sender and recipient, and to a service key.
 
-The inline summary on the chat reads follows the same rules: those endpoints refuse a non-member with `403 chat/not-a-member` before they read a message, and a removed message's `grants` summary is zero for everyone, its author included.
+The inline summary on the chat reads follows the same rules: those endpoints refuse anyone who can't see the conversation (`404 chat/not-found`) or holds no membership row in it (`403 chat/not-a-member`) before they read a message, and a removed message's `grants` summary is zero for everyone, its author included.
 
 ## A removed entity takes its grants with it
 

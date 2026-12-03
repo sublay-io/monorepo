@@ -6,6 +6,8 @@ description: "Set or clear the authenticated user's mute on a conversation"
 
 Sets or clears the acting user's mute on a conversation. Muting suppresses the `message` push for this conversation only — the message is still delivered, socket-emitted, and readable. Timed mutes expire lazily (push resumes once the window passes).
 
+Muting needs an active membership row in the conversation. A conversation the acting user can't see answers `404 chat/not-found`, exactly like one that doesn't exist ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)). In a space conversation, muting also works for someone who holds an active membership row in it and can see the space, even when they aren't an active member of the space.
+
 Requires authentication. **Acting-user-scoped:** an end-user token (`Authorization: Bearer <accessToken>`) mutes its own membership. A service key acts on behalf of a named user via the body `actingUserId`, which it must send; an end-user token must not send it (both consistent with every other per-user write). Requires the `chat` bundle.
 
 ## Path Parameters
@@ -99,11 +101,13 @@ Returns `200` with the acting user's own (self-serialized) member row under `cur
     Returned when a service key omits the required `actingUserId` (it has no implicit session user).
   </Accordion>
   <Accordion title="Not Found — 404">
+    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)). Here a space conversation is also visible to someone with a membership row in it whose space they can still see.
     ```json
     { "error": "Conversation not found.", "code": "chat/not-found" }
     ```
   </Accordion>
   <Accordion title="Not a Member — 403">
+    The acting user can see the conversation but has no active membership row in it: a former member, or an active member of the space who hasn't opened its chat yet.
     ```json
     { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
     ```

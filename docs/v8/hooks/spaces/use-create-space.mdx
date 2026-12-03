@@ -6,7 +6,7 @@ icon: "plug"
 
 ## Overview
 
-`useCreateSpace` returns a callable function for creating a new space. The request can include an avatar and a banner image (`avatarFile`, `bannerFile`). The creator is automatically added as an admin. A sub-space's owner (its `userId`) is the root space's creator, not whoever created the sub-space: they are its admin, not its owner.
+`useCreateSpace` returns a callable function for creating a new space. The request can include an avatar and a banner image (`avatarFile`, `bannerFile`). The creator is automatically added as an admin. A sub-space's owner (its `userId`) is the root space's creator, not whoever created the sub-space: they are its admin, not its owner. A new sub-space has one member, its creator; the parent space's admins and moderators have their power there from above (see [Power from above](/v8/data-models/space-member#power-from-above)).
 
 ## Usage Example
 
@@ -73,7 +73,7 @@ const space = await createSpace({
 </ParamField>
 
 <ParamField path="visibility" type='"public" | "unlisted" | "private"'>
-  Who can find and see the space. Defaults to `"public"`. Independent of `readingPermission` (which governs content). `"unlisted"` keeps the space out of the directory and search, and out of sub-space lists for non-members, but reachable by id, short id or slug; `"private"` makes it seen only by its active members (everyone else gets `404`), and it can't be joined: members are [added](/v8/api-reference/spaces/membership/add-member) by its moderators and admins. See [Space visibility](/v8/data-models/space#visibility).
+  Who can find and see the space. Defaults to `"public"`. Independent of `readingPermission` (which governs content). `"unlisted"` keeps the space out of the directory and search, and out of sub-space lists for anyone who isn't a member of it or an admin or moderator of a space above it, but reachable by id, short id or slug; `"private"` makes it seen only by its active members and the admins and moderators of the spaces above it (everyone else gets `404`), and it can't be joined by anyone who can't see it (an admin or moderator of a space above can see it, and join it): members are [added](/v8/api-reference/spaces/membership/add-member) by its moderators and admins. See [Space visibility](/v8/data-models/space#visibility).
 </ParamField>
 
 <ParamField path="nsfw" type="boolean">
@@ -89,7 +89,7 @@ const space = await createSpace({
 </ParamField>
 
 <ParamField path="parentSpaceId" type="string | null">
-  Optional UUID of a parent space. The creator must be an admin of the parent space. `null` or left out: a top-level space.
+  Optional UUID of a parent space. The creator must be an admin of the parent space, or of a space above it. `null` or left out: a top-level space.
 </ParamField>
 
 With `avatarFile` or `bannerFile`, the request is `multipart/form-data`, which can't carry `null`, so `null` fields are left out of it (the same result as on a JSON request).
@@ -98,4 +98,3 @@ With `avatarFile` or `bannerFile`, the request is `multipart/form-data`, which c
 
 Returns the created [Space](/v8/data-models/space) object plus `memberPermissions`: what the creator may do in the new space (see [SpaceMemberPermissions](/v8/data-models/space#spacememberpermissions)).
 
-<Note>When creating a child space, all admins and moderators of the parent space are automatically added to the new child space with their same roles.</Note>

@@ -4,7 +4,11 @@ api: "PATCH /v8/:projectId/spaces/:spaceId/members/:userId/role"
 description: "Update a member's role within a space"
 ---
 
-Changes a member's role. Only space admins can perform this action. The role also applies in the space's child spaces. Raising someone's role gives it to them there too, but never lowers a role they already hold there: someone who is a regular member here and an admin of a child space stays an admin there when made a moderator here. Lowering someone's role lowers it there too: an admin made a moderator becomes a moderator in the child spaces, and a regular member loses `"admin"` and `"moderator"` there. Giving someone the role they already have changes nothing, here or in the child spaces.
+Changes a member's role in this space. Only space admins can perform this action: an active admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)).
+
+The role is written on the member's row in this space only. Their rows in the child spaces aren't created, raised, lowered or reactivated. An admin or moderator of a space has that power in every space below it, so raising someone's role here also gives them that power in the child spaces, without giving them a membership there. Lowering it removes the power that came from this space; a role they were given directly in a child space stays. Giving someone the role they already have changes nothing.
+
+Raising a member to `"moderator"` or `"admin"` approves their pending join requests in the child spaces: each becomes an active `"member"` membership, with the same effects as [Approve Member](/v8/api-reference/spaces/membership/approve-member). Rejected requests stay rejected.
 
 The space's owner (its `userId`: the creator of a top-level space, the root space's creator for a sub-space) always stays an admin of their space. Only the space's owner can promote or demote admins, so no one else can lower the owner's role, and the owner can't step down either: this route refuses their own id.
 
@@ -25,7 +29,7 @@ The space's owner (its `userId`: the creator of a top-level space, the root spac
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are an admin of the space, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are an admin of the space or of a space above it, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -86,7 +90,7 @@ The updated membership record, as a [SpaceMember](/v8/data-models/space-member) 
     ```
   </Accordion>
   <Accordion title="Not an Admin — 403">
-    The caller (or the user named by `actingUserId`) is not an admin of the space.
+    The caller (or the user named by `actingUserId`) is not an admin of the space or of a space above it.
     ```json
     { "error": "Admin access required", "code": "space/admin-required" }
     ```
@@ -107,13 +111,10 @@ The updated membership record, as a [SpaceMember](/v8/data-models/space-member) 
     ```json
     { "error": "Cannot demote the last admin. Promote another member to admin first.", "code": "space/last-admin" }
     ```
-    Lowering a role also lowers it in the child spaces, so it is refused too when the member is the last admin of one of them, named by `spaceId`:
-    ```json
-    { "error": "This member is the last admin of a child space. Promote another member to admin there first.", "code": "space/last-admin", "spaceId": "…" }
-    ```
+    Lowering the last active admin of this space. The child spaces don't need an admin of their own: this space's admins have power there.
   </Accordion>
   <Accordion title="Member Banned — 409">
-    Raising a member to `"moderator"` or `"admin"` while they are banned in this space or in one of its child spaces (the role also applies in the child spaces). Lowering a banned member's role is allowed. `bannedSpaceIds` lists where the bans are, so they can be lifted first with [Unban Member](/v8/api-reference/spaces/membership/unban-member).
+    Raising a member to `"moderator"` or `"admin"` while they are banned in this space or in one of its child spaces (the role gives them power in the child spaces). Lowering a banned member's role is allowed. `bannedSpaceIds` lists where the bans are, so they can be lifted first with [Unban Member](/v8/api-reference/spaces/membership/unban-member).
     ```json
     { "error": "This member is banned in this space or one of its child spaces. Lift those bans before giving them a role.", "code": "space/member-banned", "bannedSpaceIds": ["…"] }
     ```
@@ -122,6 +123,12 @@ The updated membership record, as a [SpaceMember](/v8/data-models/space-member) 
     Raising a member to `"moderator"` or `"admin"` while their request is pending or was rejected.
     ```json
     { "error": "Only an active member can be given a role.", "code": "space/member-not-active" }
+    ```
+  </Accordion>
+  <Accordion title="Banned in Parent — 409">
+    Raising a member to `"moderator"` or `"admin"` approves their pending requests in the child spaces, and one of those approvals was refused because the member is banned in a space above it. `bannedSpaceIds` lists the spaces above where they're banned. Nothing changes: the role stays as it was, and no request is approved.
+    ```json
+    { "error": "This member is banned in a parent of this space.", "code": "space/banned-in-parent", "bannedSpaceIds": ["…"] }
     ```
   </Accordion>
 </AccordionGroup>

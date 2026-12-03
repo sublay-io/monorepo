@@ -6,7 +6,7 @@ icon: "plug"
 
 ## Overview
 
-`useLeaveSpace` returns a callable function for leaving a space (`DELETE /spaces/:spaceId/members/me`). The user's membership record is removed. The space's owner (its `userId`: the creator of a top-level space, the root space's creator for a sub-space) can't leave (`409 space/owner-cannot-leave`).
+`useLeaveSpace` returns a callable function for leaving a space (`DELETE /spaces/:spaceId/members/me`). The user's membership record is removed. By default only this space is left; pass `includeChildSpaces: true` to leave every space below it too. A ban in a child space stays either way. The space's owner (its `userId`: the creator of a top-level space, the root space's creator for a sub-space) can't leave (`409 space/owner-cannot-leave`).
 
 <Note>When using `SpaceProvider`, call `leaveSpace` from `useSpace` — it then fetches the space again, so the space's `memberPermissions` and member count reflect the change.</Note>
 
@@ -30,6 +30,10 @@ function LeaveButton({ spaceId }: { spaceId: string }) {
 
 <ParamField path="spaceId" type="string" required>
   UUID of the space to leave.
+</ParamField>
+
+<ParamField query="includeChildSpaces" type="boolean" default="false">
+  Also leave every space below this one, at every level: the user's active, pending and rejected memberships there are removed, with their membership of those spaces' chats. Left out, only this space is left. `leaveSpace` from `useSpace` doesn't take it: call this hook to send it.
 </ParamField>
 
 ## Returns

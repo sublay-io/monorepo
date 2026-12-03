@@ -6,6 +6,8 @@ description: "Get the current user's membership status and permissions in a spac
 
 Returns the acting user's membership status and resolved permissions in a space: the token's user, or the user a service key names in `actingUserId`. `me` in the path always means that user. A user with a membership gets it whatever its status (`pending`, `banned` or `rejected` included), so a banned user learns they're banned, even in a space they can no longer see. A user with no membership in a space they can't see (a private space, or one under it) gets `404 space/not-found`, like a space that doesn't exist; in a space they can see, the response has no `status`.
 
+`role` and `permissions` describe the user's **effective** role: the highest of their role in this space and any admin or moderator role they hold in a space above it, unless a ban cancels it ([power from above](/v8/data-models/space-member#power-from-above)). This is the call to use when deciding whether to show admin or moderation tools in a space. Someone who is an admin or moderator of a space above, and isn't a member here, gets `isMember: false` with `isAdmin` or `isModerator`, and `canModerate`, `true`.
+
 <Note>
   **Your own membership is `/spaces/:spaceId/members/me`**: `GET` to check it, [`DELETE`](/v8/api-reference/spaces/membership/leave-space) to leave. The `/spaces/:spaceId/members/:userId/…` routes ([role](/v8/api-reference/spaces/membership/update-member-role), [approve](/v8/api-reference/spaces/membership/approve-member), [decline](/v8/api-reference/spaces/membership/decline-member), [ban](/v8/api-reference/spaces/membership/ban-member), [unban](/v8/api-reference/spaces/membership/unban-member)) act on other members, addressed by user id, and refuse your own id with `400 space/own-member-id`. The space's owner (its `userId`: the creator of a top-level space, the root space's creator for a sub-space) always stays an admin: they can't step down, leave the space, or be banned.
 </Note>
@@ -31,7 +33,7 @@ A flat object. `isMember` and `permissions` are always present; a field that des
 </ResponseField>
 
 <ResponseField name="role" type="string">
-  `"admin"`, `"moderator"` or `"member"`. Present only when `isMember` is `true`.
+  `"admin"`, `"moderator"` or `"member"`: the effective role, so a member whose stored role here is `"member"` reads `"admin"` while they're an admin of a space above. Present only when `isMember` is `true`.
 </ResponseField>
 
 <ResponseField name="status" type="string">
@@ -46,10 +48,10 @@ A flat object. `isMember` and `permissions` are always present; a field that des
   The same calculation as `memberPermissions` on a fetched space; see [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
   <Expandable title="properties">
     <ResponseField name="canPost" type="boolean">Whether the user can post entities: they can read the space, aren't banned in it or in any space above it, and its `postingPermission` lets them post.</ResponseField>
-    <ResponseField name="canModerate" type="boolean">Whether the user can moderate (an active admin or moderator of this space).</ResponseField>
+    <ResponseField name="canModerate" type="boolean">Whether the user can moderate: `isAdmin` or `isModerator`.</ResponseField>
     <ResponseField name="canRead" type="boolean">Whether the user can read content in the space, following the reading rules of the spaces above it.</ResponseField>
-    <ResponseField name="isAdmin" type="boolean">Whether the user is an active admin of this space.</ResponseField>
-    <ResponseField name="isModerator" type="boolean">Whether the user is an active moderator of this space.</ResponseField>
+    <ResponseField name="isAdmin" type="boolean">Whether the user's effective role here is admin: an active admin of this space or of a space above it.</ResponseField>
+    <ResponseField name="isModerator" type="boolean">Whether the user's effective role here is moderator, and not admin: an active moderator of this space or of a space above it. Never `true` together with `isAdmin`.</ResponseField>
   </Expandable>
 </ResponseField>
 
@@ -58,6 +60,13 @@ A flat object. `isMember` and `permissions` are always present; a field that des
   "isMember": false,
   "status": "pending",
   "permissions": { "canPost": false, "canModerate": false, "canRead": true, "isAdmin": false, "isModerator": false }
+}
+```
+
+```json An admin of a space above who isn't a member here
+{
+  "isMember": false,
+  "permissions": { "canPost": true, "canModerate": true, "canRead": true, "isAdmin": true, "isModerator": false }
 }
 ```
 

@@ -6,9 +6,9 @@ icon: "plug"
 
 ## Overview
 
-`useBanMember` returns a callable function for banning a member from a space by setting their status to `"banned"`. Requires the caller to be a moderator or admin. Moderators can only ban regular members — banning an admin requires being the space's owner (its `userId`: the creator of a top-level space, the root space's creator for a sub-space), and the last remaining admin cannot be banned. The space's owner can't be banned at all.
+`useBanMember` returns a callable function for banning a member from a space by setting their status to `"banned"`. Requires the caller to be a moderator or admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)). Moderators can only ban regular members — banning an admin requires being the space's owner (its `userId`: the creator of a top-level space, the root space's creator for a sub-space), and the last active admin of this space cannot be banned here. The space's owner can't be banned at all. An admin or moderator of a space above can't be banned here either (`403 space/target-has-power-above`): lower their role there, or ban them there.
 
-A ban is a standing bar: the member stays out until someone calls [`useUnbanMember`](/v8/hooks/spaces/use-unban-member). It also cascades to the space's child spaces and removes the member from the space chat.
+A ban is a standing bar: the member stays out until someone calls [`useUnbanMember`](/v8/hooks/spaces/use-unban-member). It is also copied to the child spaces where they're an active member, and removes the member from those spaces' chats. It's recorded as this space's own ban, even when they were already banned here by a ban copied from above, so lifting a ban in a space above doesn't lift it.
 
 ## Usage Example
 

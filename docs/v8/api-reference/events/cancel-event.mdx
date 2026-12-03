@@ -4,7 +4,7 @@ api: "POST /v8/:projectId/events/:eventId/cancel"
 description: "Cancel an event without deleting it (the owner or the space's admins and moderators)"
 ---
 
-Cancels an event by setting its `status` to `"cancelled"`. The event remains fetchable, but new and changed RSVPs are rejected. Allowed for the event's **owner** (also when they are no longer an active member of its space) and for an active admin or moderator of the event's space. Other hosts can't cancel an event that has an owner. When the owner's account was deleted, any of its hosts may cancel it — for an event in a space, only while an active member of that space (an event kept after the `spaces` bundle was uninstalled counts as having no space here). A service key acts as the user it names in `actingUserId`, with that user's powers.
+Cancels an event by setting its `status` to `"cancelled"`. The event remains fetchable, but new and changed RSVPs are rejected. Allowed for the event's **owner** (also when they are no longer an active member of its space) and for an active admin or moderator of the event's space or of a space above it. Other hosts can't cancel an event that has an owner. When the owner's account was deleted, any of its hosts may cancel it — for an event in a space, only while an active member of that space (an event kept after the `spaces` bundle was uninstalled counts as having no space here). A service key acts as the user it names in `actingUserId`, with that user's powers.
 
 On cancel, an `event-cancelled` notification is fanned out to the `going`/`maybe` RSVP holders who can still see the event (best-effort, requires the `notifications` bundle).
 
@@ -80,9 +80,9 @@ Returns the updated [Event](/v8/data-models/event) object with `status: "cancell
     ```
   </Accordion>
   <Accordion title="Host Not an Active Member — 403">
-    On an event with no owner, the caller is a host, but the event is in a space they aren't an active member of, or they are banned in it or a space above it. One body for every case.
+    On an event with no owner, the caller is a host, but the event is in a space they aren't an active member of (nor an admin or moderator of a space above it), or they are banned in it or a space above it. One body for every case.
     ```json
-    { "error": "Hosts must be active members of this event's space, and not banned from it or a space above it, to do this.", "code": "event/not-space-member" }
+    { "error": "Hosts must be active members of this event's space, or admins or moderators of a space above it, and not banned from it or a space above it, to do this.", "code": "event/not-space-member" }
     ```
   </Accordion>
 </AccordionGroup>

@@ -13,7 +13,7 @@ Requires the `events` bundle. Space-scoping needs the `spaces` bundle; images ne
 
 ### createEvent
 
-Creates an event. The logged-in user becomes the event's [owner](/v8/data-models/event#owner-and-hosts) and first host. For an event in a space it's refused when the creator isn't an active member of the space, banned in it included (`403 event/not-space-member`), when they're banned in a space above it or the space's `postingPermission` is `"team"` and they aren't one of its admins or moderators (`403 space/posting-not-allowed`), or when a user in `hostIds` isn't an active member of the space (`409 event/host-not-member`). Pass `coverFile`, `images` and/or `files` to upload them inline (the request is sent as `multipart/form-data`).
+Creates an event. The logged-in user becomes the event's [owner](/v8/data-models/event#owner-and-hosts) and first host. For an event in a space it's refused when the creator isn't an active member of the space or an admin or moderator of a space above it, or is banned in it (`403 event/not-space-member`), when they're banned in a space above it or the space's `postingPermission` is `"team"` and they aren't one of its admins or moderators (`403 space/posting-not-allowed`), or when a user in `hostIds` isn't an active member of the space or an admin or moderator of a space above it (`409 event/host-not-member`). Pass `coverFile`, `images` and/or `files` to upload them inline (the request is sent as `multipart/form-data`).
 
 ```typescript
 const event = await sublay.events.createEvent({
@@ -47,7 +47,7 @@ const event = await sublay.events.createEvent({
 <ParamField body="capacity" type="number">Max `going` RSVPs. Omit for unlimited.</ParamField>
 <ParamField body="allowMaybe" type="boolean">Allow `"maybe"` RSVPs. Defaults to `true`.</ParamField>
 <ParamField body="guestListVisible" type="boolean">Expose the named guest list. Defaults to `true`.</ParamField>
-<ParamField body="hostIds" type="string[]">Additional host user IDs (the logged-in user is auto-added). For an event in a space, each must be an active member of it. At most 20 at creation; more hosts can be added afterwards, one at a time.</ParamField>
+<ParamField body="hostIds" type="string[]">Additional host user IDs (the logged-in user is auto-added). For an event in a space, each must be an active member of it or an admin or moderator of a space above it. At most 20 at creation; more hosts can be added afterwards, one at a time.</ParamField>
 <ParamField body="metadata" type="object">Arbitrary key-value data. Up to 64 KB.</ParamField>
 <ParamField body="coverFile" type="{ file: Blob | File; options: ImageOptions }">
   The cover image plus its processing options (`mode` is required). It is returned in the event's `files`, and `coverImageId` points at it. Requires the `files-images` bundle.
@@ -65,7 +65,7 @@ const event = await sublay.events.createEvent({
 
 ### fetchEvent
 
-Fetches a single event by ID. Visibility and `userRsvp` are resolved from the logged-in user's token. The space's active admins and moderators see every event in their space, `invite` events included; a host who isn't an active member of the event's space sees only what a regular viewer would; events in a space the viewer can't read are hidden. See [Event visibility](/v8/data-models/event#visibility).
+Fetches a single event by ID. Visibility and `userRsvp` are resolved from the logged-in user's token. The space's active admins and moderators, and those of the spaces above it, see every event in their space, `invite` events included; a host who isn't an active member of the event's space sees only what a regular viewer would; events in a space the viewer can't read are hidden. See [Event visibility](/v8/data-models/event#visibility).
 
 ```typescript
 const event = await sublay.events.fetchEvent({
@@ -83,7 +83,7 @@ const event = await sublay.events.fetchEvent({
 
 ### fetchManyEvents
 
-Lists events with visibility enforced (rows and totals alike), plus filtering, sorting, geo, and free-text search. The space's active admins and moderators see every event in their space, `invite` events included; a host who isn't an active member of the event's space sees only what a regular viewer would; events in a space the viewer can't read are hidden. See [Event visibility](/v8/data-models/event#visibility). The `myRsvp` filter and `userRsvp` enrichment use the logged-in user.
+Lists events with visibility enforced (rows and totals alike), plus filtering, sorting, geo, and free-text search. The space's active admins and moderators, and those of the spaces above it, see every event in their space, `invite` events included; a host who isn't an active member of the event's space sees only what a regular viewer would; events in a space the viewer can't read are hidden. See [Event visibility](/v8/data-models/event#visibility). The `myRsvp` filter and `userRsvp` enrichment use the logged-in user.
 
 ```typescript
 const { data, pagination } = await sublay.events.fetchManyEvents({
@@ -121,7 +121,7 @@ const { data, pagination } = await sublay.events.fetchManyEvents({
 
 ### updateEvent
 
-Edits an event's mutable fields. Host-only (`403 event/forbidden`): the logged-in user must be the owner or in `hostIds`, and, for an event in a space, an active member of that space who isn't banned in it or a space above it (`403 event/not-space-member`). The space's admins and moderators can't edit events they don't host. `hostIds`, `status`, and `spaceId` are not editable here.
+Edits an event's mutable fields. Host-only (`403 event/forbidden`): the logged-in user must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member`). The space's admins and moderators can't edit events they don't host. `hostIds`, `status`, and `spaceId` are not editable here.
 
 Pass `coverFile` to **replace** the cover, `images` and `files` to **append** to the event's files, and `removeFileIds` to remove the event's files. Uploads send `multipart/form-data`; any file operation requires the `files-images` bundle.
 
@@ -173,7 +173,7 @@ const event = await sublay.events.updateEvent({
 
 ### cancelEvent
 
-Cancels an event (sets `status: "cancelled"`). The event stays fetchable but rejects new RSVPs. Allowed for the event's [owner](/v8/data-models/event#owner-and-hosts) (also when they are no longer an active member of its space) and for the active admins and moderators of its space; other hosts of an event that has an owner get `403 event/forbidden`. When the owner's account was deleted (`userId` is `null`), any of its hosts may cancel it — for an event in a space, only while an active member of that space who isn't banned in it or a space above it (`403 event/not-space-member` otherwise).
+Cancels an event (sets `status: "cancelled"`). The event stays fetchable but rejects new RSVPs. Allowed for the event's [owner](/v8/data-models/event#owner-and-hosts) (also when they are no longer an active member of its space) and for the active admins and moderators of its space; other hosts of an event that has an owner get `403 event/forbidden`. When the owner's account was deleted (`userId` is `null`), any of its hosts may cancel it — for an event in a space, only while an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member` otherwise).
 
 ```typescript
 const event = await sublay.events.cancelEvent({ eventId: "evt_abc123" });
@@ -233,7 +233,7 @@ const event = await sublay.events.withdrawRsvp({ eventId: "evt_abc123" });
 
 ### addHost
 
-Makes a user a host. **Owner-only**: the logged-in user must be the event's [owner](/v8/data-models/event#owner-and-hosts), and, for an event in a space, an active member of that space who isn't banned in it or a space above it (`403 event/not-space-member` otherwise); other hosts get `403 event/forbidden`. The `userId` is the **target** host, and for an event in a space must be an active member of it (`409 event/host-not-member`).
+Makes a user a host. **Owner-only**: the logged-in user must be the event's [owner](/v8/data-models/event#owner-and-hosts), and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member` otherwise); other hosts get `403 event/forbidden`. The `userId` is the **target** host, and for an event in a space must be an active member of it (`409 event/host-not-member`).
 
 ```typescript
 const event = await sublay.events.addHost({
@@ -251,7 +251,7 @@ const event = await sublay.events.addHost({
 
 ### removeHost
 
-Removes a host. Removing another host is **owner-only** (the owner, for an event in a space, while an active member of that space who isn't banned in it or a space above it; `403 event/not-space-member` otherwise); other hosts get `403 event/forbidden`. Any host other than the owner may step down by passing their own `userId`, active member or not. The owner can't step down or be removed (`409 event/owner-is-host`). On an event whose owner's account was deleted, nobody can remove another host and its last host can't step down (`409 event/last-host`). It sends `DELETE /events/:eventId/hosts/:userId`, with the host in the path and no body.
+Removes a host. Removing another host is **owner-only** (the owner, for an event in a space, while an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it; `403 event/not-space-member` otherwise); other hosts get `403 event/forbidden`. Any host other than the owner may step down by passing their own `userId`, active member or not. The owner can't step down or be removed (`409 event/owner-is-host`). On an event whose owner's account was deleted, nobody can remove another host and its last host can't step down (`409 event/last-host`). It sends `DELETE /events/:eventId/hosts/:userId`, with the host in the path and no body.
 
 ```typescript
 const event = await sublay.events.removeHost({
@@ -269,7 +269,7 @@ const event = await sublay.events.removeHost({
 
 ### addInvite
 
-Invites a user to the event. Host-only: the owner or a user in `hostIds`, and, for an event in a space, an active member of that space who isn't banned in it or a space above it (`403 event/not-space-member`); the space's admins and moderators can't (`403 event/forbidden`). The `userId` is the **target** invitee. Re-inviting someone already invited who can still be invited is a no-op; one who no longer qualifies gets the same `409` and keeps their invite. For an event in a space the invitee must be able to read it and not be banned in it or a space above it, and, when the space is private or members-only (or sits under such a space) or the event is `members`-only, be an active member of the event's space itself; one `409 event/invitee-not-invitable` covers every case.
+Invites a user to the event. Host-only: the owner or a user in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member`); the space's admins and moderators can't (`403 event/forbidden`). The `userId` is the **target** invitee. Re-inviting someone already invited who can still be invited is a no-op; one who no longer qualifies gets the same `409` and keeps their invite. For an event in a space the invitee must be able to read it and not be banned in it or a space above it, and, when the space is private or members-only (or sits under such a space) or the event is `members`-only, be an active member of the event's space itself; one `409 event/invitee-not-invitable` covers every case.
 
 ```typescript
 const event = await sublay.events.addInvite({
@@ -305,7 +305,7 @@ const event = await sublay.events.removeInvite({
 
 ### fetchInvitees
 
-Invitee (guest) list, open to the event's hosts — for an event in a space, while they are active members of it and not banned in it or a space above it (otherwise `403 event/not-space-member`) — and to the space's active admins and moderators; anyone else who can see the event gets `403 event/forbidden`. Returns paginated [EventInvite](/v8/data-models/event-invite) records with the invited user populated.
+Invitee (guest) list, open to the event's hosts — for an event in a space, while they are active members of it (or admins or moderators of a space above it) and not banned in it or a space above it (otherwise `403 event/not-space-member`) — and to the space's active admins and moderators; anyone else who can see the event gets `403 event/forbidden`. Returns paginated [EventInvite](/v8/data-models/event-invite) records with the invited user populated.
 
 ```typescript
 const { data, pagination } = await sublay.events.fetchInvitees({
@@ -327,7 +327,7 @@ const { data, pagination } = await sublay.events.fetchInvitees({
 
 ### fetchEventRsvps
 
-Named RSVP (guest) list. Returns paginated [EventRsvp](/v8/data-models/event-rsvp) records with the user populated. Visible to anyone who can see the event when `guestListVisible` is `true`; when it's `false`, only to hosts who are active members of the event's space and not banned in it or a space above it (any host, for an event with no space) and the space's active admins and moderators. RSVP counts themselves are public via the event's `rsvpCounts`.
+Named RSVP (guest) list. Returns paginated [EventRsvp](/v8/data-models/event-rsvp) records with the user populated. Visible to anyone who can see the event when `guestListVisible` is `true`; when it's `false`, only to hosts who are active members of the event's space (or admins or moderators of a space above it) and not banned in it or a space above it (any host, for an event with no space) and the space's active admins and moderators. RSVP counts themselves are public via the event's `rsvpCounts`.
 
 ```typescript
 const { data, pagination } = await sublay.events.fetchEventRsvps({

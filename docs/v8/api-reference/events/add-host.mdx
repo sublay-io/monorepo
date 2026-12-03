@@ -4,9 +4,9 @@ api: "POST /v8/:projectId/events/:eventId/hosts"
 description: "Grant a user host privileges on an event (owner-only)"
 ---
 
-Adds a user to the event's `hostIds`. **Owner-only**: the caller must be the event's [owner](/v8/data-models/event#owner-and-hosts) (`userId`), and, for an event in a space, an active member of that space who isn't banned in it or a space above it. A service key acts as the user it names in `actingUserId`. The operation is idempotent (adding an existing host is a no-op) and takes a row-level lock to serialize concurrent host changes.
+Adds a user to the event's `hostIds`. **Owner-only**: the caller must be the event's [owner](/v8/data-models/event#owner-and-hosts) (`userId`), and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it. A service key acts as the user it names in `actingUserId`. The operation is idempotent (adding an existing host is a no-op) and takes a row-level lock to serialize concurrent host changes.
 
-For an event in a space, the target must be an active member of that space (`409 event/host-not-member`). For an event with no space, any user can be made a host. The owner is always kept in the stored `hostIds`.
+For an event in a space, the target must be an active member of that space or an admin or moderator of a space above it, and not banned in it or above (`409 event/host-not-member`). For an event with no space, any user can be made a host. The owner is always kept in the stored `hostIds`.
 
 ## Path Parameters
 
@@ -78,15 +78,15 @@ Returns the updated [Event](/v8/data-models/event) with the new `hostIds`.
     ```
   </Accordion>
   <Accordion title="Host Not an Active Member — 403">
-    The caller is the owner, but the event is in a space they aren't an active member of, or they are banned in it or a space above it. One body for every case.
+    The caller is the owner, but the event is in a space they aren't an active member of (nor an admin or moderator of a space above it), or they are banned in it or a space above it. One body for every case.
     ```json
-    { "error": "Hosts must be active members of this event's space, and not banned from it or a space above it, to do this.", "code": "event/not-space-member" }
+    { "error": "Hosts must be active members of this event's space, or admins or moderators of a space above it, and not banned from it or a space above it, to do this.", "code": "event/not-space-member" }
     ```
   </Accordion>
   <Accordion title="Host Not a Member — 409">
-    The target isn't an active member of the event's space (not a member, pending or banned — the same body for each).
+    The target isn't an active member of the event's space or an admin or moderator of a space above it (not a member, pending or banned — the same body for each).
     ```json
-    { "error": "This user isn't an active member of this space.", "code": "event/host-not-member" }
+    { "error": "This user isn't an active member of this space, or an admin or moderator of a space above it.", "code": "event/host-not-member" }
     ```
   </Accordion>
 </AccordionGroup>

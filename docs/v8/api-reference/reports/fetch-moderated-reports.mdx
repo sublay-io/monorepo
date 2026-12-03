@@ -6,14 +6,14 @@ description: "Get content reports for spaces the authenticated user can moderate
 
 import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
 
-Returns a paginated list of reports for spaces where the authenticated user has the `admin` or `moderator` role. If `spaceId` is omitted, reports from all spaces the user moderates are returned.
+Returns a paginated list of reports for the spaces the authenticated user moderates: every space where they have the `admin` or `moderator` role, and every space below those, at every level ([power from above](/v8/data-models/space-member#power-from-above)), whether or not they're a member there. A ban in a space, or in a space between it and the one their role is in, takes that space and the spaces below it out of their queue. If `spaceId` is omitted, reports from all spaces the user moderates are returned.
 
 **Authentication required.** Must be a space admin or moderator.
 
 ## Query Parameters
 
 <ParamField query="spaceId" type="string">
-  Filter to a specific space. The user must be an admin or moderator of that space. When omitted, reports from all moderated spaces are returned.
+  Filter to a specific space. The user must be an admin or moderator of that space or of a space above it. When omitted, reports from all moderated spaces are returned.
 </ParamField>
 
 <ParamField query="targetType" type="string">
@@ -94,7 +94,7 @@ A user who moderates no space gets an empty `data` array, with `pagination` buil
     ```json
     { "error": "Moderator access required for this space", "code": "report/forbidden" }
     ```
-    Returned when `spaceId` is provided but the user is not a moderator of that space.
+    Returned when `spaceId` is provided but the user doesn't moderate that space: they aren't an admin or moderator of it or of a space above it, or a ban cancels that.
   </Accordion>
   <Accordion title="Unsupported sort — 400">
     `sortBy=new` and `sortBy=old` are rejected with a pointer to their replacements: `sortBy=createdAt` (newest first by default) and `sortBy=createdAt&sortDir=asc`.

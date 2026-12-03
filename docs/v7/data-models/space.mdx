@@ -28,7 +28,7 @@ The API returns three space shapes depending on context:
 | `bannerFile` | `File \| undefined` | Populated banner file object. Only present when `include: "files"` is requested. |
 | `readingPermission` | `"anyone" \| "members"` | Who may read content in the space, for your app to enforce. The v7 API stores and returns it and reports it in `memberPermissions.canRead`, but doesn't hide the entities, comments or other content inside the space; it applies it only to the [members](/v7/api-reference/spaces/membership/list-members) and [team](/v7/api-reference/spaces/membership/list-team) lists. See [Content inside a space](#content-inside-a-space). |
 | `postingPermission` | `"anyone" \| "members" \| "admins"` | Who may post entities in the space, for your app to enforce: anyone, its active members (`"members"`), or its active admins (`"admins"`). The v7 API stores and returns it and reports it in `memberPermissions.canPost`, but doesn't refuse an entity or comment that doesn't match it. See [Content inside a space](#content-inside-a-space). |
-| `visibility` | `"public" \| "unlisted" \| "private"` | Who can find and see the space — independent of `readingPermission`, which says who may read the content. `public` (the default) is listed; `unlisted` isn't listed for non-members but is reachable by direct link/slug; `private` hides the space from everyone except its active members (the space's own routes answer `404`, it's never listed, it can't be joined), and hides the spaces under it too. The content inside stays readable in v7. See [Visibility](#visibility) below. |
+| `visibility` | `"public" \| "unlisted" \| "private"` | Who can find and see the space — independent of `readingPermission`, which says who may read the content. `public` (the default) is listed; `unlisted` isn't listed for anyone but its active members and the admins and moderators of the spaces above it, but is reachable by direct link/slug; `private` hides the space from everyone except its active members and the active admins and moderators of the spaces above it (to anyone else the space's own routes answer `404`, it's never listed, it can't be joined), and hides the spaces under it too. The content inside stays readable in v7. See [Visibility](#visibility) below. |
 | `nsfw` | `boolean` | The space's **own** NSFW flag. `false` by default. Set by space admins on [create](/v7/hooks/spaces/use-create-space)/[update](/v7/hooks/spaces/use-update-space) or by a project admin from the dashboard. See [NSFW flagging](#nsfw-flagging). |
 | `nsfwEffective` | `boolean` | **Denormalized, read-only.** `true` when this space's own `nsfw` is `true` **or** any ancestor space is NSFW. Maintained top-down on write and cascaded to descendants. This is the value the space `nsfwFilter` keys off, and it feeds each entity's live `nsfwEffective`. See [NSFW flagging](#nsfw-flagging). |
 | `requireJoinApproval` | `boolean` | Whether joining requires moderator/admin approval. When `true`, new joins enter `pending` status. |
@@ -37,7 +37,7 @@ The API returns three space shapes depending on context:
 | `metadata` | `Record<string, any>` | Arbitrary key-value data attached to the space. Up to 64 KB. |
 | `isMember` | `boolean \| undefined` | Whether the authenticated user is a member of this space. Only present when the user is signed in. |
 | `membersCount` | `number` | Computed count of active members. |
-| `childSpacesCount` | `number` | Computed count of the direct child spaces the caller can list under this space: ones they can see that are `public` or that they're an active member of. Matches `childSpaces` and [Fetch Space Children](/v7/api-reference/spaces/fetch-children). |
+| `childSpacesCount` | `number` | Computed count of the direct child spaces the caller can list under this space: ones they can see that are `public`, that they're an active member of, or that they're an active admin or moderator of a space above. Matches `childSpaces` and [Fetch Space Children](/v7/api-reference/spaces/fetch-children). |
 | `createdAt` | `Date` | Timestamp when the space was created. |
 | `updatedAt` | `Date` | Timestamp when the space was last updated. |
 
@@ -49,7 +49,7 @@ Returned when fetching a single space by ID, shortId, or slug. Includes all `Spa
 |----------|------|-------------|
 | `memberPermissions` | `SpaceMemberPermissions \| null` | The authenticated user's resolved permissions in this space. `null` if the user is not a member. |
 | `parentSpace` | `SpacePreview \| null` | Preview of the parent space. `null` for root-level spaces, and when the caller can't see the parent (`parentSpaceId` still holds its id). |
-| `childSpaces` | `SpacePreview[]` | Preview of up to 10 immediate child spaces: the ones the caller can see that are `public` or that they're an active member of. |
+| `childSpaces` | `SpacePreview[]` | Preview of up to 10 immediate child spaces: the ones the caller can see that are `public`, that they're an active member of, or that they're an active admin or moderator of a space above. |
 
 ## SpacePreview
 
@@ -88,8 +88,8 @@ Included in `SpaceDetailed.memberPermissions` for authenticated users who are me
 | Value | Behavior |
 |-------|----------|
 | `public` | **Default.** Listed in discovery and search (when every space above it is `public` too), and listed under its parent. |
-| `unlisted` | Not listed in discovery or search, and listed under its parent only for its active members. Still reachable by direct link/slug/short ID by anyone who can see its parent, and joinable under the usual join/approval rules. |
-| `private` | Hidden from everyone except its **active** members. To anyone else — including pending, banned and rejected members — it's never listed, it can't be joined, and reads, join and space-scoped routes answer `404` exactly as if the space didn't exist. The exceptions are [check my membership](/v7/api-reference/spaces/membership/check-my-membership), which still returns the caller's own membership row, and space chat, which answers `403` (see [Where it applies](#where-it-applies)). The content inside it stays readable (see [Content inside a space](#content-inside-a-space)). |
+| `unlisted` | Not listed in discovery or search, and listed under its parent only for its active members and the active admins and moderators of the spaces above it. Still reachable by direct link/slug/short ID by anyone who can see its parent, and joinable under the usual join/approval rules. |
+| `private` | Hidden from everyone except its **active** members and the active admins and moderators of the spaces above it. To anyone else — including pending, banned and rejected members — it's never listed, it can't be joined, and reads, join and space-scoped routes answer `404` exactly as if the space didn't exist. The exceptions are [check my membership](/v7/api-reference/spaces/membership/check-my-membership), which still returns the caller's own membership row, and space chat, which answers `403` (see [Where it applies](#where-it-applies)). The content inside it stays readable (see [Content inside a space](#content-inside-a-space)). |
 
 <Note>
   `unlisted` is **not access control.** It only affects discoverability — it does not restrict who can read the content inside the space. In v7, `private` and `readingPermission` don't restrict it either; see [Content inside a space](#content-inside-a-space).
@@ -97,16 +97,19 @@ Included in `SpaceDetailed.memberPermissions` for authenticated users who are me
 
 ### Who can see a space
 
-A caller sees a space when they're an **active member** of it, or when it isn't `private` and they can see its parent. So the spaces under a `private` space are hidden too, except from the active members of that `private` space — and from the active members of a space further down, who see that space and what's under it.
+A caller sees a space when they're an **active member** of it, **or** an active admin or moderator of a space above it (unless they're banned in the space or in a space between), **or** when it isn't `private` and they can see its parent. So the spaces under a `private` space are hidden too, except from the active members of that `private` space and the admins and moderators above it — and from the active members of a space further down, who see that space and what's under it.
+
+Seeing a space as an admin or moderator of a space above it gives no other power in v7: v7's admin and moderator routes check the caller's own role in that space. (In v8, that role also carries [power in the spaces below](/v8/data-models/space-member#power-from-above).)
 
 The caller is the signed-in user. A service key that acts as a user (the `userId` or `actingUserId` the route takes, e.g. join, membership checks, user spaces, mutual spaces, event creation, reputation grants) sees what that user sees. A service key that doesn't act as a user sees every space.
 
-Joining a `private` space answers `404`, and there's no endpoint that adds someone to it directly. People become active members of one in these ways:
+Joining a `private` space answers `404` to anyone who can't see it, and there's no endpoint that adds someone to it directly. People become active members of one in these ways:
 
 - Creating it: the creator is its admin. The active admins and moderators of the space it's created under get the same role in it.
 - A moderator [approving](/v7/api-reference/spaces/membership/approve-member) a join request that is still pending from when the user could see the space.
 - A moderator [unbanning](/v7/api-reference/spaces/membership/unban-member) a banned member, which makes them active again.
 - Being [given the admin or moderator role](/v7/api-reference/spaces/membership/update-member-role) in a space above it, which makes them an active member of every space under it, except where they're banned.
+- Joining it as an active admin or moderator of a space above it, who can see it.
 
 ### Where it applies
 
@@ -114,7 +117,7 @@ Joining a `private` space answers `404`, and there's no endpoint that adds someo
 - **[Check my membership](/v7/api-reference/spaces/membership/check-my-membership)** returns the caller's membership row in any status (so a banned user learns they're banned); with no row, a space they can't see answers `404`.
 - **Rules**: a space the caller can't see has no rules — [list rules](/v7/api-reference/spaces/rules/list-rules) returns an empty list and [fetch rule](/v7/api-reference/spaces/rules/fetch-rule) answers `404`, as for a nonexistent space.
 - **Lists across levels** ([Fetch Spaces](/v7/api-reference/spaces/fetch-spaces) without a specific parent, [space search](/v7/api-reference/search/search-spaces)): only spaces that are `public` and have only `public` spaces above them, for every caller.
-- **Lists under one parent** ([Fetch Spaces](/v7/api-reference/spaces/fetch-spaces) with `parentSpaceId=<id>`, [Fetch Space Children](/v7/api-reference/spaces/fetch-children), the `childSpaces` preview and `childSpacesCount`): the sub-spaces the caller can see that are `public` or that they're an active member of. A service key that doesn't act as a user gets the `public` ones.
+- **Lists under one parent** ([Fetch Spaces](/v7/api-reference/spaces/fetch-spaces) with `parentSpaceId=<id>`, [Fetch Space Children](/v7/api-reference/spaces/fetch-children), the `childSpaces` preview and `childSpacesCount`): the sub-spaces the caller can see that are `public`, that they're an active member of, or that they're an active admin or moderator of a space above. A service key that doesn't act as a user gets the `public` ones.
 - **[User spaces](/v7/api-reference/spaces/fetch-user-spaces)** and **[mutual spaces](/v7/api-reference/spaces/fetch-mutual-spaces)** list only spaces that user can see; an active membership always counts. `memberOf=true` on Fetch Spaces returns the caller's own spaces regardless of visibility.
 - **Embeds**: `parentSpace` on a space, and `space` on entities, comments and events (`include=space`), are `null` when the caller can't see that space; `parentSpaceId` / `spaceId` keep the id.
 - **[Breadcrumb](/v7/api-reference/spaces/fetch-breadcrumb)**: the path starts just below the lowest space above that the caller can't see.

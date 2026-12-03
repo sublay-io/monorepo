@@ -4,7 +4,9 @@ api: "DELETE /v8/:projectId/spaces/:spaceId/members/me"
 description: "Leave a space"
 ---
 
-Removes the acting user's membership (the token's user, or the user a service key names in `actingUserId`) from a space and from its child spaces, and ends their membership of those spaces' chats. A ban in a child space is kept: leaving does not clear it. The space's owner (its `userId`: the creator of a top-level space, the root space's creator for a sub-space) can't leave: they stay an admin of the space for as long as it exists.
+Removes the acting user's membership (the token's user, or the user a service key names in `actingUserId`) from a space, and ends their membership of its chat. By default only this space is left: memberships in its child spaces, and the roles that come with them, stay. With `includeChildSpaces=true` the user also leaves every space below it, at every level: their active, pending and rejected memberships there are removed, along with their membership of those spaces' chats. A ban in a child space is kept either way: leaving does not clear it.
+
+Leaving a space doesn't take away power the user has there from a space above ([power from above](/v8/data-models/space-member#power-from-above)): only lowering their role in that space does. Leaving a space they're an admin or moderator of removes that power from the spaces below, together with the membership. The space's owner (its `userId`: the creator of a top-level space, the root space's creator for a sub-space) can't leave: they stay an admin of the space for as long as it exists.
 
 ## Path Parameters
 
@@ -16,6 +18,10 @@ Removes the acting user's membership (the token's user, or the user a service ke
 
 <ParamField query="actingUserId" type="string">
   Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are an active member of the space, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+</ParamField>
+
+<ParamField query="includeChildSpaces" type="boolean" default="false">
+  Also leave every space below this one. `true` or `false`; any other value returns `400 space/invalid-query` with `param: "includeChildSpaces"`.
 </ParamField>
 
 ## Response
@@ -73,13 +79,9 @@ Removes the acting user's membership (the token's user, or the user a service ke
     ```
   </Accordion>
   <Accordion title="Last Admin — 409">
-    The user is the last admin of this space:
+    The user is the last active admin of this space. Being the last admin of a child space doesn't block leaving, with or without `includeChildSpaces`: the child spaces are run by this space's admins.
     ```json
     { "error": "You are the last admin of this space. Promote another member to admin before leaving, or delete the space.", "code": "space/last-admin" }
-    ```
-    or of one of its child spaces, named by `spaceId`:
-    ```json
-    { "error": "You are the last admin of a child space. Promote another member to admin there before leaving.", "code": "space/last-admin", "spaceId": "…" }
     ```
   </Accordion>
 </AccordionGroup>

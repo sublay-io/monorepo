@@ -48,7 +48,7 @@ const space = await sublay.spaces.createSpace({
 </ParamField>
 
 <ParamField body="visibility" type="string">
-  Who can find and see the space: `"public"` (default), `"unlisted"`, or `"private"`. Independent of `readingPermission` (which governs content). `"unlisted"` keeps the space out of the directory and search, and out of sub-space lists for non-members, but reachable by id, short id or slug; `"private"` makes it seen only by its active members (everyone else gets `404`), and it can't be joined: members are [added](/v8/api-reference/spaces/membership/add-member) by its moderators and admins. See [Space visibility](/v8/data-models/space#visibility).
+  Who can find and see the space: `"public"` (default), `"unlisted"`, or `"private"`. Independent of `readingPermission` (which governs content). `"unlisted"` keeps the space out of the directory and search, and out of sub-space lists for anyone who isn't a member of it or an admin or moderator of a space above it, but reachable by id, short id or slug; `"private"` makes it seen only by its active members and the admins and moderators of the spaces above it (everyone else gets `404`), and it can't be joined by anyone who can't see it (an admin or moderator of a space above can see it, and join it): members are [added](/v8/api-reference/spaces/membership/add-member) by its moderators and admins. See [Space visibility](/v8/data-models/space#visibility).
 </ParamField>
 
 <ParamField body="requireJoinApproval" type="boolean">
@@ -60,7 +60,7 @@ const space = await sublay.spaces.createSpace({
 </ParamField>
 
 <ParamField body="parentSpaceId" type="string | null">
-  Makes this space a child of the specified parent space. The user the space is created for (`actingUserId`) must be an active admin of the parent space, or the request is refused with `403 space/parent-admin-required`. Left out or `null`, the space is top-level.
+  Makes this space a child of the specified parent space. The user the space is created for (`actingUserId`) must be an active admin of the parent space or of a space above it, or the request is refused with `403 space/parent-admin-required`. Left out or `null`, the space is top-level.
 </ParamField>
 
 <ParamField body="metadata" type="object">
@@ -157,7 +157,7 @@ const { data, pagination } = await sublay.spaces.fetchManySpaces({
 </ParamField>
 
 <ParamField body="parentSpaceId" type='string | "none" | "any"'>
-  Which level of the space tree to return. Left out or `"none"`: top-level spaces only (the default). A space id returns that space's direct sub-spaces the viewer can see that are `public` or that the viewer is an active member of — the same ones its `childSpaces` preview shows and its `childSpacesCount` counts; this is how to page through a space's sub-spaces (add `sortBy: "alphabetical"` to order them A–Z by name). An id that matches no space returns an empty page, not a 404. `"any"` returns spaces at every level.
+  Which level of the space tree to return. Left out or `"none"`: top-level spaces only (the default). A space id returns that space's direct sub-spaces the viewer can see that are `public`, that the viewer is an active member of, or that the viewer is an admin or moderator of a space above — the same ones its `childSpaces` preview shows and its `childSpacesCount` counts; this is how to page through a space's sub-spaces (add `sortBy: "alphabetical"` to order them A–Z by name). An id that matches no space returns an empty page, not a 404. `"any"` returns spaces at every level.
 </ParamField>
 
 <ParamField body="nsfwFilter" type='"include-all" | "exclude" | "only"'>
@@ -267,7 +267,7 @@ const result = await sublay.spaces.fetchMySpaces({
 </ParamField>
 
 <ParamField body="role" type="string">
-  Filter by the user's role in the space. A single role or comma-separated list, e.g. `"admin,moderator"`.
+  Filter by the user's role in the space. A single role or comma-separated list, e.g. `"admin,moderator"`. This is the stored role on each membership: power from a space above isn't counted (see [Stored role and effective role](/v8/data-models/space-member#stored-role-and-effective-role)).
 </ParamField>
 
 <ParamField body="status" type="string">
@@ -368,7 +368,7 @@ const space = await sublay.spaces.updateSpace({
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user the request acts as: they must be an admin of the space, and the action is recorded as theirs.
+  The user the request acts as: they must be an admin of the space or of a space above it, and the action is recorded as theirs.
 </ParamField>
 
 <ParamField body="name" type="string">
@@ -468,7 +468,7 @@ const { available } = await sublay.spaces.checkSlugAvailability({
 
 ### fetchSpaceBreadcrumb
 
-Returns the path from the top-level space down to and including the specified space, root first, as the viewer may see it. Useful for rendering breadcrumb navigation. A space the viewer can't see is answered `404 space/not-found`. Each entry carries `hidden`: a space above that the viewer can't see (a private space they aren't an active member of, or a space under one) is exactly `{ hidden: true }`, with no other field. Apps can skip those entries, show "…", or start after the last hidden one. See [Fetch Space Breadcrumb](/v8/api-reference/spaces/fetch-breadcrumb).
+Returns the path from the top-level space down to and including the specified space, root first, as the viewer may see it. Useful for rendering breadcrumb navigation. A space the viewer can't see is answered `404 space/not-found`. Each entry carries `hidden`: a space above that the viewer can't see (a private space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it) is exactly `{ hidden: true }`, with no other field. Apps can skip those entries, show "…", or start after the last hidden one. See [Fetch Space Breadcrumb](/v8/api-reference/spaces/fetch-breadcrumb).
 
 ```typescript
 const { breadcrumb, depth } = await sublay.spaces.fetchSpaceBreadcrumb({

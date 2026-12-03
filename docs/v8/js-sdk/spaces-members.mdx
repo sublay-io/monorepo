@@ -5,7 +5,7 @@ description: "Join and leave spaces, and manage roles, approvals, and bans"
 
 import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
 
-The space membership functions let the logged-in user join and leave spaces, and let admins and moderators manage a space's membership — roles, pending approvals, and bans.
+The space membership functions let the logged-in user join and leave spaces, and let admins and moderators manage a space's membership — roles, pending approvals, and bans. An admin or moderator of a space has that power in every space below it too, without being a member there (see [Power from above](/v8/data-models/space-member#power-from-above)).
 
 Members are addressed by their **user id**. Your own membership is checked with [checkMyMembership](#checkmymembership) and left with [leaveSpace](#leavespace) (`GET` / `DELETE /spaces/:spaceId/members/me`); the functions that take a `userId` (`updateMemberRole`, `approveMembership`, `declineMembership`, `banMember`, `unbanMember`) act on **another** member, and passing your own id is refused with `400 space/own-member-id`. The space's owner (its `userId`: the creator of a top-level space, the root space's creator for a sub-space) stays an admin for good: they can't step down, leave the space, or be banned.
 
@@ -13,7 +13,7 @@ Members are addressed by their **user id**. Your own membership is checked with 
 
 ### joinSpace
 
-Joins a space as the logged-in user, or requests to join if the space requires approval. A private space can't be joined: joining a space the user can't see answers `404 space/not-found`. Its moderators and admins add members with [addMember](#addmember).
+Joins a space as the logged-in user, or requests to join if the space requires approval. An admin or moderator of a space above gets in directly, as an active member, even where the space requires approval ([power from above](/v8/data-models/space-member#power-from-above)). A private space can't be joined by anyone who can't see it: joining a space the user can't see answers `404 space/not-found`. Its moderators and admins add members with [addMember](#addmember).
 
 ```typescript
 const membership = await sublay.spaces.joinSpace({ spaceId: "spc_abc123" });
@@ -29,7 +29,7 @@ const membership = await sublay.spaces.joinSpace({ spaceId: "spc_abc123" });
 
 ### leaveSpace
 
-Leaves a space as the logged-in user (`DELETE /spaces/:spaceId/members/me`). The space's owner can't leave (`409 space/owner-cannot-leave`).
+Leaves a space as the logged-in user (`DELETE /spaces/:spaceId/members/me`). Only this space is left unless `includeChildSpaces` is `true`. The space's owner can't leave (`409 space/owner-cannot-leave`).
 
 ```typescript
 await sublay.spaces.leaveSpace({ spaceId: "spc_abc123" });
@@ -37,6 +37,10 @@ await sublay.spaces.leaveSpace({ spaceId: "spc_abc123" });
 
 <ParamField body="spaceId" type="string" required>
   The Sublay space ID.
+</ParamField>
+
+<ParamField body="includeChildSpaces" type="boolean">
+  Also leave every space below this one, at every level: the user's active, pending and rejected memberships there are removed, with their membership of those spaces' chats. Left out or `false`, only this space is left. A ban in a child space stays either way. Sent as a query parameter.
 </ParamField>
 
 **Returns** — `Promise<void>`. It resolves with no value once the user has left. Fetch the space again to read its [`memberPermissions`](/v8/data-models/space#spacememberpermissions), what the user may still do in it as a non-member.
@@ -57,7 +61,7 @@ const membership = await sublay.spaces.checkMyMembership({
   The Sublay space ID.
 </ParamField>
 
-**Returns** — `Promise<CheckMyMembershipResponse>`: `{ isMember, role?, status?, joinedAt?, permissions }`. `role` and `joinedAt` are present only when `isMember` is `true`, and `status` only when a membership record exists; a field that doesn't apply is left out, never `null`. Its `permissions` come from the same calculation as a fetched space's [`memberPermissions`](/v8/data-models/space#spacememberpermissions).
+**Returns** — `Promise<CheckMyMembershipResponse>`: `{ isMember, role?, status?, joinedAt?, permissions }`. `role` and `joinedAt` are present only when `isMember` is `true`, and `status` only when a membership record exists; a field that doesn't apply is left out, never `null`. Its `permissions` come from the same calculation as a fetched space's [`memberPermissions`](/v8/data-models/space#spacememberpermissions), and `role` is the effective role, counting [power from above](/v8/data-models/space-member#power-from-above): an admin or moderator of a space above who isn't a member here gets `isMember: false` with `permissions.canModerate` true.
 
 ---
 
@@ -88,7 +92,7 @@ Open to anyone who can read the space. A members-only space, or a space under on
 </ParamField>
 
 <ParamField body="role" type="string">
-  Filter by role: `"admin"`, `"moderator"`, or `"member"`.
+  Filter by stored role in this space: `"admin"`, `"moderator"`, or `"member"`. Power from a space above isn't counted.
 </ParamField>
 
 <ParamField body="status" type="string">
@@ -123,7 +127,7 @@ Open to anyone who can read the space. A members-only space, or a space under on
 
 ### updateMemberRole
 
-Updates another member's role within a space. Only the space's owner can promote or demote admins, and nobody can demote the owner.
+Updates another member's role within a space, in that space only. The caller must be an admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)). Raising someone to admin or moderator gives them that power in every space below and approves their pending join requests there as plain members; lowering it leaves roles given directly in the spaces below. Raising someone banned in the space or a space below is refused (`409 space/member-banned`, with `bannedSpaceIds`). Only the space's owner can promote or demote admins, and nobody can demote the owner.
 
 ```typescript
 const result = await sublay.spaces.updateMemberRole({
@@ -151,7 +155,7 @@ const result = await sublay.spaces.updateMemberRole({
 
 ### addMember
 
-Adds a user to a space directly: they become an active member at once, with no request or approval step. The logged-in user must be an active moderator or admin of the space. This is how users get into a private space, which can't be joined.
+Adds a user to a space directly: they become an active member at once, with no request or approval step. The logged-in user must be an active moderator or admin of the space or of a space above it. This is how users get into a private space, which can't be joined by anyone who can't see it (an admin or moderator of a space above can see it, and join it).
 
 A user with a `pending` or `rejected` membership becomes active; one who is already an active member is left as they are. A banned user can't be added until unbanned (`409 space/member-banned`), nor can a user banned in a parent space (`409 space/banned-in-parent`). A user can't be added when there is a block between them and the adder, in either direction (`404 space/user-not-found`, the same answer as for a user who doesn't exist), or when they are suspended (`403 space/user-cannot-be-added`). The added user gets a `space-member-added` notification. See [Add Member](/v8/api-reference/spaces/membership/add-member) for every case and error.
 
@@ -222,7 +226,7 @@ const result = await sublay.spaces.declineMembership({
 
 ### banMember
 
-Bans another member from a space. A moderator can ban only regular members; only the space's owner can ban an admin, and the owner can't be banned.
+Bans another member from a space, and in the spaces below where they're an active member. A moderator can ban only regular members; only the space's owner can ban an admin, and the owner can't be banned. An admin or moderator of a space above can't be banned here (`403 space/target-has-power-above`).
 
 ```typescript
 const result = await sublay.spaces.banMember({
@@ -249,7 +253,7 @@ const result = await sublay.spaces.banMember({
 
 ### unbanMember
 
-Unbans a previously banned member.
+Unbans a previously banned member: lifts this space's ban and the copies it made in the spaces below. A space below that banned the member itself keeps its ban.
 
 ```typescript
 const result = await sublay.spaces.unbanMember({

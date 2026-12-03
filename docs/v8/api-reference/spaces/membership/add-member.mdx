@@ -4,9 +4,9 @@ api: "POST /v8/:projectId/spaces/:spaceId/members"
 description: "Add a user to a space directly"
 ---
 
-Makes a user an active member of the space at once. There is no request and no approval step: the user is a member as soon as this returns. The caller must be an active moderator or admin of the space.
+Makes a user an active member of the space at once. There is no request and no approval step: the user is a member as soon as this returns. The caller must be an active moderator or admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)). The user always gets the `"member"` role; an admin or moderator of a space above who is added keeps their power from there.
 
-This is how users get into a [private space](/v8/data-models/space#visibility): a private space can't be joined, so its moderators and admins add its members.
+This is how users get into a [private space](/v8/data-models/space#visibility): a private space can't be joined by anyone who can't see it, so its moderators and admins, or those of a space above it, add its members.
 
 | The user's membership before | Result | Status |
 |---|---|---|
@@ -36,7 +36,7 @@ When the membership is created or becomes active, the added user gets a [`space-
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are an active moderator or admin of the space, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are an active moderator or admin of the space or of a space above it, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 The body takes no other fields: any other field is refused with `400 space/invalid-body`.
@@ -93,13 +93,13 @@ The user's membership record, as a [SpaceMember](/v8/data-models/space-member) o
     ```
   </Accordion>
   <Accordion title="Space Not Found — 404">
-    The space doesn't exist, or the caller can't see it (a private space they aren't an active member of, or a space under one). Both answer the same way, before any permission check.
+    The space doesn't exist, or the caller can't see it (a private space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it). Both answer the same way, before any permission check.
     ```json
     { "error": "Space not found", "code": "space/not-found" }
     ```
   </Accordion>
   <Accordion title="Not a Moderator — 403">
-    The caller (or the user named by `actingUserId`) is not an active moderator or admin of the space.
+    The caller (or the user named by `actingUserId`) is not an active moderator or admin of the space or of a space above it.
     ```json
     { "error": "Moderator access required", "code": "space/moderator-required" }
     ```

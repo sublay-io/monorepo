@@ -65,3 +65,22 @@ describe("useRequestConnection", () => {
     expect(axiosPrivate.calls("post")).toHaveLength(0);
   });
 });
+
+describe("useRequestConnection `null` fields", () => {
+  it("leaves a `null` message out, and sends a blank one as given", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useRequestConnection());
+    axiosPrivate.mockResponse("post", { id: "connection-1" });
+    axiosPrivate.mockResponse("post", { id: "connection-1" });
+
+    await act(async () => {
+      await result.current({ userId: "user-2", message: null } as any);
+    });
+    await act(async () => {
+      await result.current({ userId: "user-2", message: "" });
+    });
+
+    const [none, blank] = axiosPrivate.calls("post");
+    expect(none.body).not.toHaveProperty("message");
+    expect(blank.body).toEqual({ message: "" });
+  });
+});

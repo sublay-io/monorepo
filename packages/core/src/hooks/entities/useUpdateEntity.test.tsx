@@ -279,3 +279,29 @@ describe("useUpdateEntity input shape", () => {
     expect(formData.has("entityId")).toBe(false);
   });
 });
+
+describe("useUpdateEntity with a file and `null` fields", () => {
+  it("sends each `null` field as an empty form part, with no throw and no \"null\" text", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateEntity());
+    axiosPrivate.mockResponse("patch", makeEntity());
+
+    const file = new File(["binary"], "photo.png", { type: "image/png" });
+    await act(async () => {
+      await result.current({
+        entityId: "entity-1",
+        title: null,
+        content: null,
+        location: null,
+        nsfw: true,
+        images: { files: [file], options: { mode: "original-aspect", sizes: { full: 1080 } } },
+      } as any);
+    });
+
+    const formData = axiosPrivate.calls("patch")[0].body as FormData;
+    expect(formData.get("title")).toBe("");
+    expect(formData.get("content")).toBe("");
+    expect(formData.get("location")).toBe("");
+    expect(formData.get("nsfw")).toBe("true");
+    expect([...formData.values()]).not.toContain("null");
+  });
+});

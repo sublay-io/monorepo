@@ -4,9 +4,11 @@ import { Entity } from "../../interfaces/models/Entity";
 import useProject from "../projects/useProject";
 import { Mention } from "../../interfaces/models/Mention";
 import {
+  appendFields,
   appendFileList,
   appendImageList,
   hasListFiles,
+  withoutNulls,
   type FileListUpload,
   type ImageListUpload,
 } from "../../utils/uploads";
@@ -75,24 +77,28 @@ function useCreateEntity(): (props: CreateEntityProps) => Promise<Entity> {
       const hasImages = hasListFiles(images);
       const hasFiles = hasListFiles(files);
 
+      // On a create a `null` field means the same as leaving it out.
+      const fields = withoutNulls({
+        foreignId,
+        sourceId,
+        spaceId,
+        title,
+        content,
+        attachments,
+        keywords,
+        mentions,
+        location,
+        metadata,
+        nsfw,
+        isDraft,
+      });
+
       if (hasImages || hasFiles) {
         // Multipart: the files go as `images` / `files` with their options as
-        // `images.options` / `files.options`; object fields as JSON strings.
+        // `images.options` / `files.options`; every other field as text
+        // (objects and arrays as JSON).
         const formData = new FormData();
-
-        if (foreignId !== undefined) formData.append("foreignId", foreignId);
-        // Multipart has no null: "no source" is the field left out.
-        if (sourceId != null) formData.append("sourceId", sourceId);
-        if (spaceId !== undefined) formData.append("spaceId", spaceId);
-        if (title !== undefined) formData.append("title", title);
-        if (content !== undefined) formData.append("content", content);
-        if (attachments !== undefined) formData.append("attachments", JSON.stringify(attachments));
-        if (keywords !== undefined) formData.append("keywords", JSON.stringify(keywords));
-        if (mentions !== undefined) formData.append("mentions", JSON.stringify(mentions));
-        if (location !== undefined) formData.append("location", JSON.stringify(location));
-        if (metadata !== undefined) formData.append("metadata", JSON.stringify(metadata));
-        if (nsfw !== undefined) formData.append("nsfw", nsfw.toString());
-        if (isDraft !== undefined) formData.append("isDraft", isDraft.toString());
+        appendFields(formData, fields);
 
         if (hasImages) appendImageList(formData, images!);
         if (hasFiles) appendFileList(formData, files!);
@@ -106,27 +112,10 @@ function useCreateEntity(): (props: CreateEntityProps) => Promise<Entity> {
         );
 
         return response.data as Entity;
-      } else {
-        const response = await axios.post<Entity>(
-          `/${projectId}/entities`,
-          {
-            foreignId,
-            sourceId,
-            spaceId,
-            title,
-            content,
-            attachments,
-            keywords,
-            mentions,
-            location,
-            metadata,
-            nsfw,
-            isDraft,
-          },
-        );
-
-        return response.data as Entity;
       }
+
+      const response = await axios.post<Entity>(`/${projectId}/entities`, fields);
+      return response.data as Entity;
     },
     [projectId, axios]
   );

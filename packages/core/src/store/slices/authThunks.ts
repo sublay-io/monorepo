@@ -33,7 +33,12 @@ import {
 import { baseApi } from "../api/baseApi";
 import { resetAccountScopedState } from "../actions";
 import { readJwtSub } from "../../utils/jwt";
-import { appendImageSlot, type ImageSlotUpload } from "../../utils/uploads";
+import {
+  appendFields,
+  appendImageSlot,
+  withoutNulls,
+  type ImageSlotUpload,
+} from "../../utils/uploads";
 import type { PushDeviceIdentifier } from "../../interfaces/PushTokenAdapter";
 import type {
   AuthRejection,
@@ -107,36 +112,31 @@ const authService = {
       emailVerification?: EmailVerificationOptions;
     }
   ) {
+    // Every field goes as given; on a sign-up a `null` field means the same
+    // as leaving it out.
+    const { avatarFile, bannerFile } = data;
+    const fields = withoutNulls({
+      email: data.email,
+      password: data.password,
+      name: data.name,
+      username: data.username,
+      avatar: data.avatar,
+      bio: data.bio,
+      location: data.location,
+      birthdate: data.birthdate,
+      metadata: data.metadata,
+      secureMetadata: data.secureMetadata,
+      emailVerification: data.emailVerification,
+    });
+
     // Check if we need to use FormData (when files are present)
-    if (data.avatarFile || data.bannerFile) {
+    if (avatarFile || bannerFile) {
+      // Every field as text (a date as its ISO string, objects as JSON).
       const formData = new FormData();
+      appendFields(formData, fields);
 
-      // Append regular fields
-      formData.append("email", data.email);
-      formData.append("password", data.password);
-      // A null field means the same as leaving it out on a sign-up, so the
-      // multipart body (which can't carry null) leaves it out.
-      if (data.name?.trim()) formData.append("name", data.name.trim());
-      if (data.username?.trim()) formData.append("username", data.username.trim());
-      if (data.avatar) formData.append("avatar", data.avatar);
-      if (data.bio?.trim()) formData.append("bio", data.bio.trim());
-      if (data.location) formData.append("location", JSON.stringify(data.location));
-      if (data.birthdate) {
-        formData.append(
-          "birthdate",
-          typeof data.birthdate === "string"
-            ? data.birthdate
-            : data.birthdate.toISOString()
-        );
-      }
-      if (data.metadata) formData.append("metadata", JSON.stringify(data.metadata));
-      if (data.secureMetadata) formData.append("secureMetadata", JSON.stringify(data.secureMetadata));
-      if (data.emailVerification) {
-        formData.append("emailVerification", JSON.stringify(data.emailVerification));
-      }
-
-      if (data.avatarFile) appendImageSlot(formData, "avatarFile", data.avatarFile);
-      if (data.bannerFile) appendImageSlot(formData, "bannerFile", data.bannerFile);
+      if (avatarFile) appendImageSlot(formData, "avatarFile", avatarFile);
+      if (bannerFile) appendImageSlot(formData, "bannerFile", bannerFile);
 
       const response = await axios.post(
         `/${projectId}/auth/sign-up`,
@@ -150,22 +150,7 @@ const authService = {
     }
 
     // No files: a JSON request
-    const response = await axios.post(
-      `/${projectId}/auth/sign-up`,
-      {
-        email: data.email,
-        password: data.password,
-        name: data.name?.trim(),
-        username: data.username?.trim(),
-        avatar: data.avatar,
-        bio: data.bio?.trim(),
-        location: data.location,
-        birthdate: data.birthdate,
-        metadata: data.metadata,
-        secureMetadata: data.secureMetadata,
-        emailVerification: data.emailVerification,
-      },
-    );
+    const response = await axios.post(`/${projectId}/auth/sign-up`, fields);
 
     return response.data;
   },

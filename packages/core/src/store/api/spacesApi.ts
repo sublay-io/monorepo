@@ -1,4 +1,5 @@
 import { baseApi } from "./baseApi";
+import { withoutNulls } from "../../utils/uploads";
 import { buildSearchParams } from "../../utils/searchParams";
 import type { SpaceSearchFields } from "../../interfaces/SpaceSearch";
 import type {
@@ -67,7 +68,8 @@ export const spacesApi = baseApi.injectEndpoints({
       query: ({ projectId, ...body }) => ({
         url: `/${projectId}/spaces`,
         method: "POST",
-        body,
+        // On a create a `null` field means the same as leaving it out.
+        body: withoutNulls(body),
       }),
       invalidatesTags: () => [{ type: "Space", id: "LIST" }],
     }),

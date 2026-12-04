@@ -155,3 +155,60 @@ describe("useCreateEvent", () => {
     expect(axiosPrivate.calls("post")).toHaveLength(0);
   });
 });
+
+describe("useCreateEvent `null` fields", () => {
+  const nulls = {
+    description: null,
+    url: null,
+    venueName: null,
+    address: null,
+    timezone: null,
+    capacity: null,
+    location: null,
+    spaceId: null,
+  };
+
+  it("leaves `null` fields out of a JSON create", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useCreateEvent());
+    axiosPrivate.mockResponse("post", makeEvent(), 201);
+
+    await act(async () => {
+      await result.current({
+        title: "Launch",
+        startTime: "2024-06-01T00:00:00.000Z",
+        type: "online",
+        ...nulls,
+      } as any);
+    });
+
+    const [call] = axiosPrivate.calls("post");
+    expect(call.body).toMatchObject({ title: "Launch", type: "online" });
+    for (const field of Object.keys(nulls)) {
+      expect(call.body).not.toHaveProperty(field);
+    }
+  });
+
+  it("leaves `null` fields out of a multipart create, with no throw", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useCreateEvent());
+    axiosPrivate.mockResponse("post", makeEvent(), 201);
+
+    const file = new File(["binary"], "cover.png", { type: "image/png" });
+    await act(async () => {
+      await result.current({
+        title: "Launch",
+        startTime: new Date("2024-06-01T00:00:00.000Z"),
+        type: "online",
+        ...nulls,
+        coverFile: { file, options: { mode: "original-aspect", sizes: { full: 1200 } } },
+      } as any);
+    });
+
+    const form = axiosPrivate.calls("post")[0].body as FormData;
+    expect(form.get("title")).toBe("Launch");
+    expect(form.get("startTime")).toBe("2024-06-01T00:00:00.000Z");
+    for (const field of Object.keys(nulls)) {
+      expect(form.has(field)).toBe(false);
+    }
+    expect([...form.values()]).not.toContain("null");
+  });
+});

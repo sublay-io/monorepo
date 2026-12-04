@@ -216,3 +216,55 @@ describe("useCreateComment", () => {
     expect(axiosPrivate.calls("post")).toHaveLength(0);
   });
 });
+
+describe("useCreateComment `null` fields", () => {
+  it("leaves `null` fields out of a JSON create", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useCreateComment(), {
+      projectId: "project-1",
+      user: makeAuthUser({ id: "user-1" }),
+    });
+    axiosPrivate.mockResponse("post", { id: "comment-1" }, 201);
+
+    await act(async () => {
+      await result.current({
+        entityId: "entity-1",
+        content: "hello",
+        foreignId: null,
+        parentCommentId: null,
+        referencedCommentId: null,
+        gif: null,
+      } as any);
+    });
+
+    const [call] = axiosPrivate.calls("post");
+    expect(call.body).toMatchObject({ entityId: "entity-1", content: "hello" });
+    for (const field of ["foreignId", "parentCommentId", "referencedCommentId", "gif"]) {
+      expect(call.body).not.toHaveProperty(field);
+    }
+  });
+
+  it("leaves `null` fields out of a multipart create", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useCreateComment(), {
+      projectId: "project-1",
+      user: makeAuthUser({ id: "user-1" }),
+    });
+    axiosPrivate.mockResponse("post", { id: "comment-1" }, 201);
+
+    const doc = new File(["pdf"], "doc.pdf", { type: "application/pdf" });
+    await act(async () => {
+      await result.current({
+        entityId: "entity-1",
+        content: "hello",
+        foreignId: null,
+        referencedCommentId: null,
+        files: { files: [doc] },
+      } as any);
+    });
+
+    const form = axiosPrivate.calls("post")[0].body as FormData;
+    expect(form.get("content")).toBe("hello");
+    expect(form.has("foreignId")).toBe(false);
+    expect(form.has("referencedCommentId")).toBe(false);
+    expect([...form.values()]).not.toContain("null");
+  });
+});

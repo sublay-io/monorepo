@@ -7,10 +7,12 @@ import useEntity from "./useEntity";
 import { useSublayDispatch } from "../../store/hooks";
 import { updateEntityInLists } from "../../store/slices/entityListsSlice";
 import {
+  appendFields,
   appendFileList,
   appendImageList,
   hasListFiles,
   includeField,
+  nullsAsBlank,
   updateIncludeFor,
   type FileListUpload,
   type ImageListUpload,
@@ -110,23 +112,37 @@ function useUpdateEntity(): (props: UpdateEntityProps) => Promise<Entity> {
       );
       const path = `/${projectId}/entities/${entityId}`;
 
+      // The fields an entity update sends (anything else passed is left out).
+      const {
+        title,
+        content,
+        attachments,
+        keywords,
+        location,
+        metadata,
+        mentions,
+        nsfw,
+        removeFileIds,
+      } = fields;
+      const changes = {
+        title,
+        content,
+        attachments,
+        keywords,
+        location,
+        metadata,
+        mentions,
+        nsfw,
+        removeFileIds,
+      };
+
       let response;
       if (hasImages || hasFiles) {
-        // Multipart: object fields as JSON strings (the server parses them
-        // back), `removeFileIds` included.
+        // Multipart: every field as text (objects and arrays as JSON, which
+        // the server parses back). A `null` field goes as `""`, which the
+        // server reads as "no value", the same as `null`.
         const formData = new FormData();
-        const u = fields;
-        if (u.title !== undefined) formData.append("title", u.title);
-        if (u.content !== undefined) formData.append("content", u.content);
-        if (u.attachments !== undefined)
-          formData.append("attachments", JSON.stringify(u.attachments));
-        if (u.keywords !== undefined) formData.append("keywords", JSON.stringify(u.keywords));
-        if (u.location !== undefined) formData.append("location", JSON.stringify(u.location));
-        if (u.metadata !== undefined) formData.append("metadata", JSON.stringify(u.metadata));
-        if (u.mentions !== undefined) formData.append("mentions", JSON.stringify(u.mentions));
-        if (u.nsfw !== undefined) formData.append("nsfw", u.nsfw.toString());
-        if (u.removeFileIds !== undefined)
-          formData.append("removeFileIds", JSON.stringify(u.removeFileIds));
+        appendFields(formData, nullsAsBlank(changes));
         if (include !== undefined) formData.append("include", includeField(include));
 
         if (hasImages) appendImageList(formData, images!);
@@ -136,29 +152,7 @@ function useUpdateEntity(): (props: UpdateEntityProps) => Promise<Entity> {
           headers: { "Content-Type": "multipart/form-data" },
         });
       } else {
-        const {
-          title,
-          content,
-          attachments,
-          keywords,
-          location,
-          metadata,
-          mentions,
-          nsfw,
-          removeFileIds,
-        } = fields;
-        response = await axios.patch(path, {
-          title,
-          content,
-          attachments,
-          keywords,
-          location,
-          metadata,
-          mentions,
-          nsfw,
-          removeFileIds,
-          include,
-        });
+        response = await axios.patch(path, { ...changes, include });
       }
 
       const updatedEntity = response.data as Entity;

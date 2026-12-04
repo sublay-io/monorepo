@@ -272,3 +272,60 @@ describe("useSendMessage", () => {
     expect(axiosPrivate.calls("post")).toHaveLength(0);
   });
 });
+
+describe("useSendMessage sends fields as given", () => {
+  it("sends content \"\", empty mentions and empty metadata as given on a multipart send", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() =>
+      useSendMessage({ conversationId: "conversation-1" }),
+    );
+    axiosPrivate.mockResponse("post", makeChatMessage());
+
+    await act(async () => {
+      await result.current({
+        content: "",
+        mentions: [],
+        metadata: {},
+        files: { files: [new Blob(["x"])] },
+      });
+    });
+
+    const form = axiosPrivate.calls("post")[0].body as FormData;
+    expect(form.get("content")).toBe("");
+    expect(form.get("mentions")).toBe("[]");
+    expect(form.get("metadata")).toBe("{}");
+  });
+
+  it("leaves `null` fields out, JSON and multipart", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() =>
+      useSendMessage({ conversationId: "conversation-1" }),
+    );
+    axiosPrivate.mockResponse("post", makeChatMessage());
+    axiosPrivate.mockResponse("post", makeChatMessage());
+
+    const nulls = {
+      content: null,
+      gif: null,
+      quotedMessageId: null,
+      parentMessageId: null,
+    };
+    await act(async () => {
+      await result.current({
+        ...nulls,
+        gif: { url: "https://example.com/a.gif", width: 10, height: 10 } as any,
+      } as any);
+    });
+    await act(async () => {
+      await result.current({ ...nulls, files: { files: [new Blob(["x"])] } } as any);
+    });
+
+    const [json, multipart] = axiosPrivate.calls("post");
+    const form = multipart.body as FormData;
+    for (const field of ["content", "quotedMessageId", "parentMessageId"]) {
+      expect(json.body).not.toHaveProperty(field);
+      expect(form.has(field)).toBe(false);
+    }
+    expect(json.body).toHaveProperty("gif");
+    expect(form.has("gif")).toBe(false);
+    expect([...form.values()]).not.toContain("null");
+  });
+});

@@ -3,6 +3,7 @@ import useAxiosPrivate from "../../../config/useAxiosPrivate";
 import useProject from "../../projects/useProject";
 import type { ConnectionRequestParams, ConnectionRow } from "../../../interfaces/models/Connection";
 import { SublayError } from "../../../errors/SublayError";
+import { withoutNulls } from "../../../utils/uploads";
 
 /**
  * Request a connection with `userId`. Answers 201 with the new pending row,
@@ -30,7 +31,8 @@ function useRequestConnection(): (props: ConnectionRequestParams) => Promise<Con
       // `user` on the returned row is the receiver; `type` is "sent".
       const response = await axios.post<ConnectionRow>(
         `/${projectId}/users/${userId}/connection`,
-        { message }
+        // On a create a `null` field means the same as leaving it out.
+        withoutNulls({ message })
       );
 
       return response.data;

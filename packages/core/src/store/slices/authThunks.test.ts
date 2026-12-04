@@ -252,6 +252,92 @@ describe("signUpWithEmailAndPasswordThunk — email verification required", () =
   });
 });
 
+describe("signUpWithEmailAndPasswordThunk — fields as given", () => {
+  const avatarFile = {
+    file: new Blob(["x"]),
+    options: { mode: "original-aspect" as const, sizes: { small: 64 } },
+  };
+
+  it("sends name, username and bio exactly as given in a JSON sign-up: no trimming, blanks kept", async () => {
+    const store = makeSublayStore();
+    const axios = mockAxiosPublic();
+    axios.mockResponse("post", { success: true, emailVerificationRequired: true }, 202);
+
+    await store.dispatch(
+      signUpWithEmailAndPasswordThunk({
+        projectId: "project-1",
+        email: "a@b.com",
+        password: "secret",
+        name: "  Ann  ",
+        username: " ann ",
+        bio: "",
+      }),
+    );
+
+    const body = axios.calls("post")[0].body;
+    expect(body).toEqual({
+      email: "a@b.com",
+      password: "secret",
+      name: "  Ann  ",
+      username: " ann ",
+      bio: "",
+    });
+    expect(body).not.toHaveProperty("projectId");
+  });
+
+  it("sends name, username and bio exactly as given in a multipart sign-up: no trimming, blanks kept", async () => {
+    const store = makeSublayStore();
+    const axios = mockAxiosPublic();
+    axios.mockResponse("post", { success: true, emailVerificationRequired: true }, 202);
+
+    await store.dispatch(
+      signUpWithEmailAndPasswordThunk({
+        projectId: "project-1",
+        email: "a@b.com",
+        password: "secret",
+        name: "  Ann  ",
+        username: " ann ",
+        bio: "",
+        avatar: "",
+        avatarFile,
+      }),
+    );
+
+    const body = axios.calls("post")[0].body as FormData;
+    expect(body.get("name")).toBe("  Ann  ");
+    expect(body.get("username")).toBe(" ann ");
+    expect(body.get("bio")).toBe("");
+    expect(body.get("avatar")).toBe("");
+    expect(body.has("projectId")).toBe(false);
+  });
+
+  it("leaves `null` fields out of a JSON sign-up", async () => {
+    const store = makeSublayStore();
+    const axios = mockAxiosPublic();
+    axios.mockResponse("post", { success: true, emailVerificationRequired: true }, 202);
+
+    await store.dispatch(
+      signUpWithEmailAndPasswordThunk({
+        projectId: "project-1",
+        email: "a@b.com",
+        password: "secret",
+        name: null,
+        username: null,
+        avatar: null,
+        bio: null,
+        birthdate: null,
+        location: null,
+      } as any),
+    );
+
+    const body = axios.calls("post")[0].body;
+    expect(body).toEqual({ email: "a@b.com", password: "secret" });
+    for (const field of ["name", "username", "avatar", "bio", "birthdate", "location"]) {
+      expect(body).not.toHaveProperty(field);
+    }
+  });
+});
+
 describe("signInWithEmailAndPasswordThunk", () => {
   it("stores tokens/user on success", async () => {
     const store = makeSublayStore();

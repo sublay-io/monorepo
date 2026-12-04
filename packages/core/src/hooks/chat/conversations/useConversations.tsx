@@ -28,7 +28,12 @@ import useAxiosPrivate from "../../../config/useAxiosPrivate";
 import useProject from "../../projects/useProject";
 import useFetchConversationPreview from "./useFetchConversationPreview";
 import { CursorPaginatedResponse } from "../../../interfaces/PaginatedResponse";
-import { appendImageSlot, type ImageSlotUpload } from "../../../utils/uploads";
+import {
+  appendFields,
+  appendImageSlot,
+  withoutNulls,
+  type ImageSlotUpload,
+} from "../../../utils/uploads";
 import { SublayError } from "../../../errors/SublayError";
 
 export interface UseConversationsProps {
@@ -193,21 +198,17 @@ function useConversations({
       if (!projectId) throw new SublayError("No project ID");
 
       const path = `/${projectId}/chat/conversations`;
-      const { avatarFile, ...fields } = params;
+      const { avatarFile, ...given } = params;
+      // On a create a `null` field means the same as leaving it out.
+      const fields = withoutNulls(given);
       let response: { data: Conversation };
 
       if (avatarFile) {
-        // The avatar goes as multipart form data; every other field as a
-        // string (objects and arrays as JSON).
+        // The avatar goes as multipart form data; every other field as text
+        // (objects and arrays as JSON).
         const formData = new FormData();
         formData.append("type", "group");
-        for (const [key, value] of Object.entries(fields)) {
-          if (value === undefined) continue;
-          formData.append(
-            key,
-            typeof value === "object" ? JSON.stringify(value) : String(value)
-          );
-        }
+        appendFields(formData, fields);
         appendImageSlot(formData, "avatarFile", avatarFile);
         response = await axios.post<Conversation>(path, formData, {
           headers: { "Content-Type": "multipart/form-data" },

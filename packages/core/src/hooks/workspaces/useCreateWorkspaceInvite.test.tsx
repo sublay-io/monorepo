@@ -108,3 +108,21 @@ describe("useCreateWorkspaceInvite", () => {
     expect(axiosPrivate.calls("post")).toHaveLength(0);
   });
 });
+
+describe("useCreateWorkspaceInvite `null` fields", () => {
+  it("leaves `null` fields out of the create", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () => useCreateWorkspaceInvite(),
+      { projectId: "project-1", user: makeAuthUser({ id: "user-1" }) }
+    );
+    axiosPrivate.mockResponse("post", { id: "i1" }, 201);
+
+    await act(async () => {
+      await result.current({ workspaceId: "w1", email: "a@b.co", title: null });
+    });
+
+    const [call] = axiosPrivate.calls("post");
+    expect(call.body).toEqual({ email: "a@b.co" });
+    expect(call.body).not.toHaveProperty("title");
+  });
+});

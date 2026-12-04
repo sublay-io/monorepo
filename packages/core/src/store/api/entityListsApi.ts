@@ -1,4 +1,5 @@
 import { baseApi } from "./baseApi";
+import { withoutNulls } from "../../utils/uploads";
 import { sendableSortDir } from "../../helpers/oneWaySorts";
 import { sendableTopCommentsParams } from "../../utils/topCommentsParams";
 import type { PaginatedResponse } from "../../interfaces/PaginatedResponse";
@@ -244,7 +245,8 @@ export const entityListsApi = baseApi.injectEndpoints({
       query: ({ projectId, ...body }) => ({
         url: `/${projectId}/entities`,
         method: "POST",
-        body,
+        // On a create a `null` field means the same as leaving it out.
+        body: withoutNulls(body),
       }),
       // The new entity belongs in every list whose source filter matches it
       // (its own source, or `none` when it has none, plus `any`) and whose

@@ -86,28 +86,44 @@ describe("useCreateEntity", () => {
     );
   });
 
-  it("sourceId null: JSON sends null (no source); multipart leaves the field out", async () => {
+  it("leaves `null` fields out, JSON and multipart", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useCreateEntity());
     axiosPrivate.mockResponse("post", makeEntity(), 201);
     axiosPrivate.mockResponse("post", makeEntity(), 201);
 
     await act(async () => {
-      await result.current({ title: "Plain", sourceId: null });
+      await result.current({
+        title: "Plain",
+        sourceId: null,
+        foreignId: null,
+        spaceId: null,
+        content: null,
+        location: null,
+      } as any);
     });
     await act(async () => {
       await result.current({
         title: "With image",
         sourceId: null,
+        foreignId: null,
+        spaceId: null,
+        content: null,
+        location: null,
         images: {
           files: [new File(["b"], "p.png", { type: "image/png" })],
           options: { mode: "original-aspect", sizes: { full: 1080 } },
         },
-      });
+      } as any);
     });
 
     const [json, multipart] = axiosPrivate.calls("post");
-    expect(json.body).toMatchObject({ sourceId: null });
-    expect((multipart.body as FormData).has("sourceId")).toBe(false);
+    for (const field of ["sourceId", "foreignId", "spaceId", "content", "location"]) {
+      expect(json.body).not.toHaveProperty(field);
+      expect((multipart.body as FormData).has(field)).toBe(false);
+    }
+    expect(json.body).toMatchObject({ title: "Plain" });
+    expect((multipart.body as FormData).get("title")).toBe("With image");
+    expect([...(multipart.body as FormData).values()]).not.toContain("null");
   });
 
   it("rejects when the server returns an error response", async () => {

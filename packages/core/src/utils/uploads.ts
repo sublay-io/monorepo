@@ -140,6 +140,29 @@ export function includeField(include: string | string[]): string {
 }
 
 /**
+ * Appends every field of a multipart body as text: a string as it is, a
+ * `Date` as its ISO string, an object or array as JSON, anything else through
+ * `String`. `undefined` is skipped. Pass the fields through `withoutNulls`
+ * (create) or `nullsAsBlank` (update) first, so no `null` reaches it.
+ */
+export function appendFields(
+  formData: FormData,
+  fields: Record<string, unknown>,
+): void {
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === undefined) continue;
+    formData.append(
+      key,
+      value instanceof Date
+        ? value.toISOString()
+        : typeof value === "object"
+          ? JSON.stringify(value)
+          : String(value),
+    );
+  }
+}
+
+/**
  * On a create, a `null` field means the same as leaving it out, so every
  * create, JSON or multipart, leaves its `null` fields out.
  */

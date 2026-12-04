@@ -3,6 +3,7 @@ import useProject from "../../projects/useProject";
 import { Rule } from "../../../interfaces/models/Rule";
 import useAxiosPrivate from "../../../config/useAxiosPrivate";
 import { SublayError } from "../../../errors/SublayError";
+import { withoutNulls } from "../../../utils/uploads";
 
 export interface CreateRuleProps {
   spaceId: string;
@@ -30,10 +31,9 @@ function useCreateRule(): (props: CreateRuleProps) => Promise<Rule> {
 
       const response = await axios.post(
         `/${projectId}/spaces/${spaceId}/rules`,
-        {
-          title,
-          description: description || null,
-        }
+        // Sent as given; on a create a `null` field means the same as
+        // leaving it out.
+        withoutNulls({ title, description })
       );
 
       return response.data as Rule;

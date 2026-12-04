@@ -6,6 +6,7 @@ import {
   WorkspaceCapability,
 } from "../../interfaces/models/Workspace";
 import { SublayError } from "../../errors/SublayError";
+import { withoutNulls } from "../../utils/uploads";
 
 export interface CreateWorkspaceInviteProps {
   workspaceId: string;
@@ -92,7 +93,8 @@ function useCreateWorkspaceInvite(): (
 
       const response = await axios.post<WorkspaceInvitation>(
         `/${projectId}/workspaces/${workspaceId}/invites`,
-        body
+        // On a create a `null` field means the same as leaving it out.
+        withoutNulls(body)
       );
 
       return response.data;

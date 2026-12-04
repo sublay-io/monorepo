@@ -229,3 +229,26 @@ describe("useCreateReputationGrant", () => {
     ).rejects.toMatchObject({ status: 409 });
   });
 });
+
+describe("useCreateReputationGrant `null` fields", () => {
+  it("leaves `null` fields out of the create", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() =>
+      useCreateReputationGrant()
+    );
+    axiosPrivate.mockResponse("post", makeReputationGrant(), 201);
+
+    await act(async () => {
+      await result.current({
+        recipientId: "user-2",
+        amount: 5,
+        spaceId: null,
+        note: null,
+      });
+    });
+
+    const [call] = axiosPrivate.calls("post");
+    expect(call.body).toEqual({ recipientId: "user-2", amount: 5 });
+    expect(call.body).not.toHaveProperty("spaceId");
+    expect(call.body).not.toHaveProperty("note");
+  });
+});

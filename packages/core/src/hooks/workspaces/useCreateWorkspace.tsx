@@ -3,6 +3,7 @@ import useProject from "../projects/useProject";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import { Workspace } from "../../interfaces/models/Workspace";
 import { SublayError } from "../../errors/SublayError";
+import { withoutNulls } from "../../utils/uploads";
 
 export interface CreateWorkspaceProps {
   name: string;
@@ -32,7 +33,8 @@ function useCreateWorkspace(): (
 
       const response = await axios.post<Workspace>(
         `/${projectId}/workspaces`,
-        props
+        // On a create a `null` field means the same as leaving it out.
+        withoutNulls(props)
       );
 
       return response.data;

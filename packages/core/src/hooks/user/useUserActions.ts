@@ -77,8 +77,8 @@ export function useUserActions() {
         throw new SublayError("Project ID and User ID are required");
       }
 
-      // Built before anything changes: a `null` field can't travel with a
-      // file, and this throws on one before the update starts.
+      // An update with files goes as multipart form data, built before
+      // anything changes; a `null` field in it goes as `""` (no value).
       const formData = userUpdateHasFiles(update)
         ? buildUserUpdateFormData(update)
         : null;

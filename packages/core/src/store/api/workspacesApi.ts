@@ -1,4 +1,5 @@
 import { baseApi } from "./baseApi";
+import { withoutNulls } from "../../utils/uploads";
 import type {
   Workspace,
   WorkspaceInclude,
@@ -66,7 +67,8 @@ export const workspacesApi = baseApi.injectEndpoints({
       query: ({ projectId, ...body }) => ({
         url: `/${projectId}/workspaces`,
         method: "POST",
-        body,
+        // On a create a `null` field means the same as leaving it out.
+        body: withoutNulls(body),
       }),
     }),
 

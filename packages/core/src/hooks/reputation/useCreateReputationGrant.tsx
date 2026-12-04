@@ -6,6 +6,7 @@ import {
   ReputationGrantTargetFilter,
 } from "../../interfaces/models/ReputationGrant";
 import { SublayError } from "../../errors/SublayError";
+import { withoutNulls } from "../../utils/uploads";
 
 interface CreateReputationGrantBaseProps {
   /** The user receiving the reputation. Cannot be the logged-in user. */
@@ -89,7 +90,8 @@ function useCreateReputationGrant(): (
 
       const response = await axios.post<ReputationGrant>(
         `/${projectId}/reputation-grants`,
-        {
+        // On a create a `null` field means the same as leaving it out.
+        withoutNulls({
           recipientId,
           amount,
           spaceId,
@@ -97,7 +99,7 @@ function useCreateReputationGrant(): (
           metadata,
           targetType,
           targetId,
-        }
+        })
       );
 
       return response.data;

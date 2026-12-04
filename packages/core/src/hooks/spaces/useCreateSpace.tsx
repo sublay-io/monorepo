@@ -85,8 +85,9 @@ function useCreateSpace(): (
 
         return response.data as SpaceWithPermissions;
       } else {
-        // No files: a JSON request
-        const response = await axios.post(`/${projectId}/spaces`, {
+        // No files: a JSON request. On a create a `null` field means the same
+        // as leaving it out.
+        const response = await axios.post(`/${projectId}/spaces`, withoutNulls({
           name: props.name,
           slug: props.slug,
           description: props.description,
@@ -97,7 +98,7 @@ function useCreateSpace(): (
           metadata: props.metadata,
           nsfw: props.nsfw,
           parentSpaceId: props.parentSpaceId,
-        });
+        }));
 
         return response.data as SpaceWithPermissions;
       }

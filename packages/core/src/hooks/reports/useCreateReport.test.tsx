@@ -132,3 +132,20 @@ describe("useCreateReport", () => {
     expect(axiosPrivate.calls("post")).toHaveLength(0);
   });
 });
+
+describe("useCreateReport `null` fields", () => {
+  it("leaves a `null` details out of the create", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () => useCreateReport({ targetType: "comment" }),
+      { user: makeAuthUser() },
+    );
+    axiosPrivate.mockResponse("post", { id: "user-report-1" }, 201);
+
+    await act(async () => {
+      await result.current({ targetId: "comment-1", reason: "spam", details: null });
+    });
+
+    const [call] = axiosPrivate.calls("post");
+    expect(call.body).not.toHaveProperty("details");
+  });
+});

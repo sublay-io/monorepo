@@ -230,3 +230,83 @@ describe("useUpdateEvent input shape", () => {
     expect(formData.has("eventId")).toBe(false);
   });
 });
+
+describe("useUpdateEvent with a file and `null` fields", () => {
+  it("sends each `null` field as an empty form part, with no throw and no \"null\" text", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateEvent());
+    axiosPrivate.mockResponse("patch", makeEvent());
+
+    const file = new File(["binary"], "cover.png", { type: "image/png" });
+    await act(async () => {
+      await result.current({
+        eventId: "event-1",
+        title: "Kept",
+        description: null,
+        url: null,
+        venueName: null,
+        address: null,
+        timezone: null,
+        capacity: null,
+        location: null,
+        coverFile: { file, options: { mode: "original-aspect", sizes: { full: 1200 } } },
+      } as any);
+    });
+
+    const formData = axiosPrivate.calls("patch")[0].body as FormData;
+    for (const field of [
+      "description",
+      "url",
+      "venueName",
+      "address",
+      "timezone",
+      "capacity",
+      "location",
+    ]) {
+      expect(formData.get(field)).toBe("");
+    }
+    expect(formData.get("title")).toBe("Kept");
+    expect([...formData.values()]).not.toContain("null");
+  });
+
+  it("doesn't throw on `capacity: null` with a file", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateEvent());
+    axiosPrivate.mockResponse("patch", makeEvent());
+
+    const file = new File(["binary"], "a.pdf", { type: "application/pdf" });
+    await act(async () => {
+      await result.current({
+        eventId: "event-1",
+        capacity: null,
+        files: { files: [file] },
+      } as any);
+    });
+
+    const formData = axiosPrivate.calls("patch")[0].body as FormData;
+    expect(formData.get("capacity")).toBe("");
+  });
+
+  it("still sends values as text: numbers, booleans, dates and objects", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateEvent());
+    axiosPrivate.mockResponse("patch", makeEvent());
+
+    const file = new File(["binary"], "a.pdf", { type: "application/pdf" });
+    await act(async () => {
+      await result.current({
+        eventId: "event-1",
+        capacity: 10,
+        allowMaybe: false,
+        startTime: new Date("2024-06-01T10:00:00.000Z"),
+        location: { latitude: 1, longitude: 2 },
+        metadata: { a: 1 },
+        files: { files: [file] },
+      });
+    });
+
+    const formData = axiosPrivate.calls("patch")[0].body as FormData;
+    expect(formData.get("capacity")).toBe("10");
+    expect(formData.get("allowMaybe")).toBe("false");
+    expect(formData.get("startTime")).toBe("2024-06-01T10:00:00.000Z");
+    expect(formData.get("location")).toBe(JSON.stringify({ latitude: 1, longitude: 2 }));
+    expect(formData.get("metadata")).toBe(JSON.stringify({ a: 1 }));
+  });
+});

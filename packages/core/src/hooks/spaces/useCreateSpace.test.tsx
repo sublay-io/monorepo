@@ -135,3 +135,25 @@ describe("useCreateSpace", () => {
     expect(axiosPrivate.calls("post")).toHaveLength(0);
   });
 });
+
+describe("useCreateSpace `null` fields", () => {
+  it("leaves `null` fields out of a JSON create", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useCreateSpace());
+    axiosPrivate.mockResponse("post", makeSpace(), 201);
+
+    await act(async () => {
+      await result.current({
+        name: "Space",
+        slug: null,
+        description: null,
+        parentSpaceId: null,
+      });
+    });
+
+    const [call] = axiosPrivate.calls("post");
+    expect(call.body).toMatchObject({ name: "Space" });
+    for (const field of ["slug", "description", "parentSpaceId"]) {
+      expect(call.body).not.toHaveProperty(field);
+    }
+  });
+});

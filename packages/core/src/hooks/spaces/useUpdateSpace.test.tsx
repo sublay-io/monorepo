@@ -163,22 +163,24 @@ describe("useUpdateSpace", () => {
     expect(formData.get("avatarFile.options")).toBe(JSON.stringify(options));
   });
 
-  it.each(["name", "slug", "description"] as const)(
-    "throws on `%s: null` with a file, before sending anything",
+  it.each(["slug", "description"] as const)(
+    "sends `%s: null` with a file as an empty form part",
     async (field) => {
       const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateSpace());
+      axiosPrivate.mockResponse("patch", makeSpaceDetailed());
 
       const file = new File(["binary"], "avatar.png", { type: "image/png" });
-      await expect(
-        result.current({
+      await act(async () => {
+        await result.current({
           spaceId: "space-1",
           [field]: null,
           avatarFile: { file, options: { mode: "original-aspect", sizes: { small: 64 } } },
-        }),
-      ).rejects.toThrow(
-        `[Sublay] updateSpace: \`${field}: null\` can't be sent with a file. Clear it in a separate call without a file.`,
-      );
-      expect(axiosPrivate.calls("patch")).toHaveLength(0);
+        });
+      });
+
+      const formData = axiosPrivate.calls("patch")[0].body as FormData;
+      expect(formData.get(field)).toBe("");
+      expect([...formData.values()]).not.toContain("null");
     },
   );
 

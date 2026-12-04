@@ -53,7 +53,7 @@ describe("node-sdk users — profile — request shaping", () => {
     });
   });
 
-  it("fetchOrCreateUserByForeignId POSTs everything in the body, metadata as objects", async () => {
+  it("fetchOrCreateUserByForeignId POSTs everything in the body but null fields, metadata as objects", async () => {
     const { client, projectInstance } = makeClient();
     await fetchOrCreateUserByForeignId(client, {
       foreignId: "f1",
@@ -73,7 +73,6 @@ describe("node-sdk users — profile — request shaping", () => {
       foreignId: "f1",
       name: "Alice",
       username: "alice",
-      avatar: null,
       metadata: { plan: "pro" },
       secureMetadata: { internalScore: 5 },
       include: ["files"],

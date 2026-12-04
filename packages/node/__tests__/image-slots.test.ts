@@ -163,17 +163,17 @@ describe("node-sdk image slots — signUp", () => {
   });
 });
 
-describe("node-sdk image slots — a null field can't travel with a file", () => {
+describe("node-sdk image slots — a null field with a file", () => {
   const avatarFile = { file: bytes(), mimeType: "image/png", options: avatarOptions };
 
   it.each([
     ["updateSpace", (c: any) => updateSpace(c, { spaceId: "s1", actingUserId: "u1", description: null, avatarFile }), "description"],
     ["updateUser", (c: any) => updateUser(c, { userId: "u1", actingUserId: "u1", bio: null, avatarFile }), "bio"],
-  ])("%s throws before sending anything", async (fn, call, field) => {
+  ])("%s sends it as an empty form part", async (_fn, call, field) => {
     const { client, projectInstance } = makeClient();
-    await expect(call(client)).rejects.toThrow(`${fn}: \`${field}: null\` can't be sent with a file`);
-    expect(projectInstance.post).not.toHaveBeenCalled();
-    expect(projectInstance.patch).not.toHaveBeenCalled();
+    await call(client);
+    const formData = projectInstance.patch.mock.calls[0][1] as FormData;
+    expect(formData.get(field)).toBe("");
   });
 
   it("leaves a null field out of a create's multipart body (null there means none)", async () => {

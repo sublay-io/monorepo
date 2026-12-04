@@ -13,7 +13,7 @@ import {
 import { makeClient } from "./helpers/client";
 
 describe("js-sdk comments — request shaping", () => {
-  it("createComment posts the full body to /comments", async () => {
+  it("createComment posts the body to /comments, leaving null fields out", async () => {
     const { client, projectInstance } = makeClient();
     const data = {
       entityId: "e1",
@@ -22,7 +22,11 @@ describe("js-sdk comments — request shaping", () => {
       mentions: [],
     };
     await createComment(client, data);
-    expect(projectInstance.post).toHaveBeenCalledWith("/comments", data);
+    expect(projectInstance.post).toHaveBeenCalledWith("/comments", {
+      entityId: "e1",
+      content: "hello",
+      mentions: [],
+    });
   });
 
   it("createComment sends images and files as multipart, leaving null fields out", async () => {
@@ -51,7 +55,7 @@ describe("js-sdk comments — request shaping", () => {
     expect(form.has("files.options")).toBe(false);
   });
 
-  it("createComment sends content: null as-is (a gif-only comment)", async () => {
+  it("createComment leaves content: null out (a gif-only comment)", async () => {
     const { client, projectInstance } = makeClient();
     const gif = {
       id: "g1",
@@ -64,7 +68,6 @@ describe("js-sdk comments — request shaping", () => {
     await createComment(client, { entityId: "e1", content: null, gif });
     expect(projectInstance.post).toHaveBeenCalledWith("/comments", {
       entityId: "e1",
-      content: null,
       gif,
     });
   });

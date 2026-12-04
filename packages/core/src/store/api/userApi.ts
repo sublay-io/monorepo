@@ -2,21 +2,21 @@ import { baseApi } from './baseApi';
 import type { AuthUser } from '../../interfaces/models/User';
 import {
   appendImageSlot,
-  refuseNullWithFile,
+  nullsAsBlank,
   type ImageSlotUpload,
 } from '../../utils/uploads';
 
 // Types for user API
 export interface UpdateUserParams {
-  /** `null` (or an empty string) clears it, on an update without files. */
+  /** `null` (or an empty string) clears it. */
   name?: string | null;
   username?: string;
   /**
    * The avatar as an image URL. To upload an image, use `avatarFile`. `null`
-   * clears it, on an update without files.
+   * clears it.
    */
   avatar?: string | null;
-  /** `null` (or an empty string) clears it, on an update without files. */
+  /** `null` (or an empty string) clears it. */
   bio?: string | null;
   /**
    * A `Date`, or a full UTC timestamp string such as
@@ -53,8 +53,8 @@ export function userUpdateHasFiles(update: UpdateUserParams): boolean {
 
 /**
  * The multipart body of a user update that carries files. Every non-file
- * field goes as a string (objects and arrays as JSON). A multipart field can't
- * carry `null`, so a field set to `null` throws before anything is sent.
+ * field goes as a string (objects and arrays as JSON). A field set to `null`
+ * goes as `""`, which the server reads as "no value", the same as `null`.
  *
  * Multipart requests go through `axiosPrivate` (see `useUserActions`), not the
  * RTK Query endpoint below: RTK's base query sets `Content-Type:
@@ -63,12 +63,10 @@ export function userUpdateHasFiles(update: UpdateUserParams): boolean {
  */
 export function buildUserUpdateFormData(update: UpdateUserParams): FormData {
   const { avatarFile, bannerFile, ...fields } = update;
-  refuseNullWithFile("updateUser", fields);
-
   const formData = new FormData();
 
-  for (const [key, value] of Object.entries(fields)) {
-    if (value === undefined || value === null) continue;
+  for (const [key, value] of Object.entries(nullsAsBlank(fields))) {
+    if (value === undefined) continue;
     if (value instanceof Date) {
       formData.append(key, value.toISOString());
     } else if (typeof value === "object") {

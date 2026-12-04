@@ -54,19 +54,19 @@ export async function sendMessage(
     ...body
   } = data;
   const path = `/chat/conversations/${conversationId}/messages`;
-  const fields = {
+  // On a create a `null` field means the same as leaving it out.
+  const fields = withoutNulls({
     ...body,
     ...buildSpaceReputationParams({ spaceReputation }),
-  };
+  });
 
   if (hasListUploads({ images, files })) {
     const formData = new FormData();
     appendListUploads(formData, { images, files });
     // Multer delivers non-file fields as strings; the server's
     // parseChatMessageFields middleware JSON-parses gif/mentions/metadata back,
-    // so object/array fields must be stringified here. A multipart field
-    // can't carry null: a null `gif` (no GIF) is left out.
-    appendFields(formData, withoutNulls(fields));
+    // so object/array fields must be stringified here.
+    appendFields(formData, fields);
     const response = await client.projectInstance.post<SendMessageResponse>(
       path,
       formData

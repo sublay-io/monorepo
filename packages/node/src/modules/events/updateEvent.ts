@@ -10,6 +10,7 @@ import {
   appendImageSlot,
   appendListUploads,
   hasListUploads,
+  nullsAsBlank,
   type FileListUpload,
   type ImageListUpload,
   type ImageSlotFile,
@@ -88,10 +89,11 @@ export async function updateEvent(
 
   if (coverFile || hasListUploads({ images, files })) {
     const formData = new FormData();
-    // `include` as one comma-separated field.
+    // `include` as one comma-separated field. A `null` field goes as `""`,
+    // which the server reads as "no value".
     const { include, ...fields } = body;
     appendFields(formData, {
-      ...fields,
+      ...nullsAsBlank(fields),
       include: Array.isArray(include) ? include.join(",") : include,
     });
     if (coverFile) appendImageSlot(formData, "coverFile", coverFile, "cover");

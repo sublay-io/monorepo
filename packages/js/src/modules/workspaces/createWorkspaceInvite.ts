@@ -1,4 +1,5 @@
 import { SublayHttpClient } from "../../core/client";
+import { withoutNulls } from "../../core/multipart";
 import {
   WorkspaceCapability,
   WorkspaceInvitation,
@@ -79,7 +80,8 @@ export async function createWorkspaceInvite(
   const { workspaceId, ...body } = data;
   const response = await client.projectInstance.post<WorkspaceInvitation>(
     `/workspaces/${workspaceId}/invites`,
-    body
+    // On a create a `null` field means the same as leaving it out.
+    withoutNulls(body)
   );
   return response.data;
 }

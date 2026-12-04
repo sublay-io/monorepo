@@ -3,6 +3,7 @@ import { Conversation } from "../../interfaces/Conversation";
 import {
   appendFields,
   appendImageSlot,
+  withoutNulls,
   type ImageSlotFile,
 } from "../../core/formData";
 
@@ -24,7 +25,9 @@ export async function createGroupConversation(
   client: SublayHttpClient,
   data: CreateGroupConversationProps
 ): Promise<Conversation> {
-  const { avatarFile, ...body } = data;
+  const { avatarFile, ...fields } = data;
+  // On a create a `null` field means the same as leaving it out.
+  const body = withoutNulls(fields);
 
   if (avatarFile) {
     const formData = new FormData();

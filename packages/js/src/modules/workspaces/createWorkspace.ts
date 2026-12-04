@@ -1,4 +1,5 @@
 import { SublayHttpClient } from "../../core/client";
+import { withoutNulls } from "../../core/multipart";
 import { Workspace } from "../../interfaces/Workspace";
 
 export interface CreateWorkspaceProps {
@@ -22,7 +23,8 @@ export async function createWorkspace(
   // the request rather than having the extras ignored.
   const response = await client.projectInstance.post<Workspace>(
     "/workspaces",
-    data
+    // On a create a `null` field means the same as leaving it out.
+    withoutNulls(data)
   );
   return response.data;
 }

@@ -63,11 +63,13 @@ export async function signUp(
   client: SublayHttpClient,
   data: SignUpProps
 ): Promise<SignUpResponse | EmailVerificationRequiredResponse> {
-  const { avatarFile, bannerFile, ...body } = data;
+  const { avatarFile, bannerFile, ...fields } = data;
+  // On a create a `null` field means the same as leaving it out.
+  const body = withoutNulls(fields);
   let payload: FormData | typeof body = body;
   if (avatarFile || bannerFile) {
     const formData = new FormData();
-    appendFields(formData, withoutNulls(body));
+    appendFields(formData, body);
     if (avatarFile) appendImageSlot(formData, "avatarFile", avatarFile, "avatar");
     if (bannerFile) appendImageSlot(formData, "bannerFile", bannerFile, "banner");
     payload = formData;

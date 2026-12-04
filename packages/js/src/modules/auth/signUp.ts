@@ -64,7 +64,9 @@ export async function signUp(
   client: SublayHttpClient,
   data: SignUpProps
 ): Promise<SignUpResponse | EmailVerificationRequiredResponse> {
-  const { avatarFile, bannerFile, ...fields } = data;
+  const { avatarFile, bannerFile, ...rest } = data;
+  // On a create a `null` field means the same as leaving it out.
+  const fields = withoutNulls(rest);
   let payload: FormData | typeof fields = fields;
   if (avatarFile || bannerFile) {
     const formData = new FormData();
@@ -77,7 +79,7 @@ export async function signUp(
       appendField(formData, "bannerFile.options", bannerFile.options);
     }
     // Object fields (location, metadata, emailVerification...) as JSON strings.
-    appendFields(formData, withoutNulls(fields));
+    appendFields(formData, fields);
     payload = formData;
   }
   const response = await client.projectInstance.post<

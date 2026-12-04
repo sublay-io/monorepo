@@ -3,7 +3,7 @@ import { AuthUser } from "../../interfaces/User";
 import {
   appendFields,
   appendImageSlot,
-  refuseNullWithFile,
+  nullsAsBlank,
   type ImageSlotFile,
 } from "../../core/formData";
 
@@ -15,13 +15,13 @@ export interface UpdateUserProps {
    * behaves exactly as that user's own access token would.
    */
   actingUserId: string;
-  /** `null` (or an empty string) clears it, on a call without a file. */
+  /** `null` (or an empty string) clears it. */
   name?: string | null;
   username?: string;
-  /** `null` (or an empty string) clears it, on a call without a file. */
+  /** `null` (or an empty string) clears it. */
   bio?: string | null;
   /**
-   * The avatar as an image URL; `null` clears it, on a call without a file.
+   * The avatar as an image URL; `null` clears it.
    * To upload an image, use `avatarFile`.
    */
   avatar?: string | null;
@@ -59,9 +59,9 @@ export async function updateUser(
   const path = `/users/${userId}`;
 
   if (avatarFile || bannerFile) {
-    refuseNullWithFile("updateUser", body);
     const formData = new FormData();
-    appendFields(formData, body);
+    // A `null` field goes as `""`, which the server reads as "no value".
+    appendFields(formData, nullsAsBlank(body));
     if (avatarFile) appendImageSlot(formData, "avatarFile", avatarFile, "avatar");
     if (bannerFile) appendImageSlot(formData, "bannerFile", bannerFile, "banner");
     const response = await client.projectInstance.patch<AuthUser>(path, formData);

@@ -1,4 +1,5 @@
 import { SublayHttpClient } from "../../core/client";
+import { withoutNulls } from "../../core/multipart";
 import { ConnectionRow } from "../../interfaces/Connection";
 
 export interface RequestConnectionProps {
@@ -28,7 +29,8 @@ export async function requestConnection(
   const response =
     await client.projectInstance.post<ConnectionRow>(
       `/users/${userId}/connection`,
-      body
+      // On a create a `null` field means the same as leaving it out.
+      withoutNulls(body)
     );
   return response.data;
 }

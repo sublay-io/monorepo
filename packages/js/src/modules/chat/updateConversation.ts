@@ -1,6 +1,6 @@
 import { SublayHttpClient } from "../../core/client";
 import { Conversation } from "../../interfaces/Conversation";
-import { appendField, appendFields, appendFile } from "../../core/multipart";
+import { appendField, appendFields, appendFile, nullsAsBlank } from "../../core/multipart";
 import type { SpaceImageUpload } from "../spaces/createSpace";
 
 export interface UpdateConversationProps {
@@ -33,7 +33,8 @@ export async function updateConversation(
     const formData = new FormData();
     appendFile(formData, "avatarFile", avatarFile.file, { fallback: "avatar" });
     appendField(formData, "avatarFile.options", avatarFile.options);
-    appendFields(formData, body);
+    // A `null` field goes as `""`, which the server reads as "no value".
+    appendFields(formData, nullsAsBlank(body));
 
     const response = await client.projectInstance.patch<Conversation>(path, formData);
     return response.data;

@@ -9,6 +9,7 @@ import {
   appendImageSlot,
   appendListUploads,
   hasListUploads,
+  withoutNulls,
   type FileListUpload,
   type ImageListUpload,
   type ImageSlotFile,
@@ -67,7 +68,9 @@ export async function createEvent(
   client: SublayHttpClient,
   data: CreateEventProps
 ): Promise<Event> {
-  const { coverFile, images, files, ...body } = data;
+  const { coverFile, images, files, ...fields } = data;
+  // On a create a `null` field means the same as leaving it out.
+  const body = withoutNulls(fields);
 
   if (coverFile || hasListUploads({ images, files })) {
     const formData = new FormData();

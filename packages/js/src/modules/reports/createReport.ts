@@ -1,4 +1,5 @@
 import { SublayHttpClient } from "../../core/client";
+import { withoutNulls } from "../../core/multipart";
 import {
   CreateReportResponse,
   ReportReason,
@@ -18,7 +19,8 @@ export async function createReport(
 ): Promise<CreateReportResponse> {
   const response = await client.projectInstance.post<CreateReportResponse>(
     "/reports",
-    data
+    // On a create a `null` field means the same as leaving it out.
+    withoutNulls(data)
   );
   return response.data;
 }

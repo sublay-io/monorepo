@@ -18,7 +18,7 @@ describe("js-sdk reports — request shaping", () => {
     });
   });
 
-  it("createReport sends details: null as-is", async () => {
+  it("createReport leaves details: null out (null on a create means none)", async () => {
     const { client, projectInstance } = makeClient();
     await createReport(client, {
       targetType: "comment",
@@ -30,7 +30,6 @@ describe("js-sdk reports — request shaping", () => {
       targetType: "comment",
       targetId: "c1",
       reason: "spam",
-      details: null,
     });
   });
 

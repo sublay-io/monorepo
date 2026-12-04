@@ -48,13 +48,14 @@ export async function createComment(
   data: CreateCommentProps
 ): Promise<Comment> {
   const path = `/comments`;
-  const { images, files, ...body } = data;
+  const { images, files, ...fields } = data;
+  // On a create a `null` field means the same as leaving it out.
+  const body = withoutNulls(fields);
 
   if (hasListUploads({ images, files })) {
     const formData = new FormData();
-    // Object fields go as JSON strings (the server parses them back). On a
-    // create a null field means the same as leaving it out.
-    appendFields(formData, withoutNulls(body));
+    // Object fields go as JSON strings (the server parses them back).
+    appendFields(formData, body);
     appendListUploads(formData, { images, files });
     const response = await client.projectInstance.post<Comment>(path, formData);
     return response.data;

@@ -11,6 +11,7 @@ import {
   appendFile,
   appendListUploads,
   hasListUploads,
+  nullsAsBlank,
   type FileListUpload,
   type ImageListUpload,
 } from "../../core/multipart";
@@ -92,10 +93,11 @@ export async function updateEvent(
     }
     appendListUploads(formData, { images, files });
 
-    // `include` as one comma-separated field.
+    // `include` as one comma-separated field. A `null` field goes as `""`,
+    // which the server reads as "no value".
     const { include, ...fields } = body;
     appendFields(formData, {
-      ...fields,
+      ...nullsAsBlank(fields),
       include: Array.isArray(include) ? include.join(",") : include,
     });
 

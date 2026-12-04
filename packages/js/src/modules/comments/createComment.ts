@@ -37,14 +37,15 @@ export async function createComment(
   client: SublayHttpClient,
   data: CreateCommentProps
 ): Promise<Comment> {
-  const { images, files, ...body } = data;
+  const { images, files, ...fields } = data;
+  // On a create a `null` field means the same as leaving it out.
+  const body = withoutNulls(fields);
 
   if (hasListUploads({ images, files })) {
     const formData = new FormData();
     appendListUploads(formData, { images, files });
-    // Object fields go as JSON strings (the server parses them back). On a
-    // create a null field means the same as leaving it out.
-    appendFields(formData, withoutNulls(body));
+    // Object fields go as JSON strings (the server parses them back).
+    appendFields(formData, body);
     const response = await client.projectInstance.post<Comment>(
       "/comments",
       formData

@@ -1,5 +1,4 @@
 import type { UploadImageOptions } from "../interfaces/models/Image";
-import { SublayError } from "../errors/SublayError";
 
 /** A file picked in React Native / Expo: a local `uri` plus its name and type. */
 export interface NativeUploadFile {
@@ -141,29 +140,25 @@ export function includeField(include: string | string[]): string {
 }
 
 /**
- * On a create, a `null` field means the same as leaving it out, so a
- * multipart body (which can't carry `null`) simply leaves it out.
+ * On a create, a `null` field means the same as leaving it out, so every
+ * create, JSON or multipart, leaves its `null` fields out.
  */
-export function withoutNulls<T extends Record<string, unknown>>(fields: T): T {
+export function withoutNulls<T extends object>(fields: T): T {
   return Object.fromEntries(
     Object.entries(fields).filter(([, value]) => value !== null),
   ) as T;
 }
 
 /**
- * A multipart field can't carry `null` (it would arrive as the text "null"),
- * so a field cleared with `null` can't travel with a file. Throws before
- * anything is sent; send the clear in a separate call without a file.
+ * On an update that carries a file, every field travels as text, so `null`
+ * can't be sent as such (it would arrive as the text "null"). The server reads
+ * a blank field as "no value", the same as `null`, so each `null` field is
+ * sent as `""`: `null` clears the field, with or without a file.
  */
-export function refuseNullWithFile(
-  fn: string,
+export function nullsAsBlank(
   fields: Record<string, unknown>,
-): void {
-  for (const [key, value] of Object.entries(fields)) {
-    if (value === null) {
-      throw new SublayError(
-        `[Sublay] ${fn}: \`${key}: null\` can't be sent with a file. Clear it in a separate call without a file.`,
-      );
-    }
-  }
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(fields).map(([key, value]) => [key, value === null ? "" : value]),
+  );
 }

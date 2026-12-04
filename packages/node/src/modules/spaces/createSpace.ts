@@ -44,11 +44,13 @@ export async function createSpace(
   client: SublayHttpClient,
   data: CreateSpaceProps
 ): Promise<SpaceWithPermissions> {
-  const { avatarFile, bannerFile, ...body } = data;
+  const { avatarFile, bannerFile, ...fields } = data;
+  // On a create a `null` field means the same as leaving it out.
+  const body = withoutNulls(fields);
 
   if (avatarFile || bannerFile) {
     const formData = new FormData();
-    appendFields(formData, withoutNulls(body));
+    appendFields(formData, body);
     if (avatarFile) appendImageSlot(formData, "avatarFile", avatarFile, "avatar");
     if (bannerFile) appendImageSlot(formData, "bannerFile", bannerFile, "banner");
     const response = await client.projectInstance.post<SpaceWithPermissions>(

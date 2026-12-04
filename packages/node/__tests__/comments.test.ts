@@ -23,7 +23,7 @@ describe("node-sdk comments — request shaping", () => {
     });
   });
 
-  it("createComment sends content: null as-is (a gif-only comment)", async () => {
+  it("createComment leaves content: null out (a gif-only comment)", async () => {
     const { client, projectInstance } = makeClient();
     const gif = {
       id: "g1",
@@ -37,7 +37,6 @@ describe("node-sdk comments — request shaping", () => {
     expect(projectInstance.post).toHaveBeenCalledWith("/comments", {
       actingUserId: "u1",
       entityId: "e1",
-      content: null,
       gif,
     });
   });

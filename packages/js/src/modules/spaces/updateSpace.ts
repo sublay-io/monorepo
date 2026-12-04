@@ -1,13 +1,13 @@
 import { SublayHttpClient } from "../../core/client";
 import { SpaceWithPermissions, ReadingPermission, PostingPermission, SpaceVisibility } from "../../interfaces/Space";
-import { appendField, appendFields, appendFile, refuseNullWithFile } from "../../core/multipart";
+import { appendField, appendFields, appendFile, nullsAsBlank } from "../../core/multipart";
 import type { SpaceImageUpload } from "./createSpace";
 
 export interface UpdateSpaceProps {
   spaceId: string;
   /** 3–100 characters after trimming; leave it out to keep the name. A name can't be cleared. */
   name?: string;
-  // `null` clears it, on a call without a file.
+  // `null` clears it.
   slug?: string | null;
   description?: string | null;
   readingPermission?: ReadingPermission;
@@ -39,7 +39,6 @@ export async function updateSpace(
   const path = `/spaces/${spaceId}`;
 
   if (avatarFile || bannerFile) {
-    refuseNullWithFile("updateSpace", body);
     const formData = new FormData();
 
     if (avatarFile) {
@@ -51,7 +50,8 @@ export async function updateSpace(
       appendField(formData, "bannerFile.options", bannerFile.options);
     }
 
-    appendFields(formData, body);
+    // A `null` field goes as `""`, which the server reads as "no value".
+    appendFields(formData, nullsAsBlank(body));
 
     const response = await client.projectInstance.patch<SpaceWithPermissions>(path, formData);
     return response.data;

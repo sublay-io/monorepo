@@ -7,6 +7,7 @@ import {
   appendFile,
   appendListUploads,
   hasListUploads,
+  withoutNulls,
   type FileListUpload,
   type ImageListUpload,
 } from "../../core/multipart";
@@ -63,7 +64,9 @@ export async function createEvent(
   client: SublayHttpClient,
   data: CreateEventProps
 ): Promise<Event> {
-  const { coverFile, images, files, ...body } = data;
+  const { coverFile, images, files, ...fields } = data;
+  // On a create a `null` field means the same as leaving it out.
+  const body = withoutNulls(fields);
 
   const hasCover = !!coverFile;
 

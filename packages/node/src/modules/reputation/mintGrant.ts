@@ -1,4 +1,5 @@
 import { SublayHttpClient } from "../../core/client";
+import { withoutNulls } from "../../core/formData";
 import {
   GrantWriteCommonProps,
   ReputationGrant,
@@ -39,7 +40,8 @@ export async function mintGrant(
 ): Promise<ReputationGrant> {
   const response = await client.projectInstance.post<ReputationGrant>(
     "/reputation-grants/mint",
-    data
+    // On a create a `null` field means the same as leaving it out.
+    withoutNulls(data)
   );
   return response.data;
 }

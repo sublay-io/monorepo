@@ -52,6 +52,11 @@ export interface CreateWorkspaceInviteProps {
    * promotions or demotions.
    */
   relativeRank?: number;
+  /**
+   * The invitee's title in the workspace. On a re-invite (a pending invitation
+   * already exists for this invitee), leaving it out keeps the stored title,
+   * and `null` or an empty string clears it.
+   */
   title?: string | null;
 }
 
@@ -83,7 +88,7 @@ function useCreateWorkspaceInvite(): (
   const axios = useAxiosPrivate();
 
   const createWorkspaceInvite = useCallback(
-    async ({ workspaceId, ...body }: CreateWorkspaceInviteProps) => {
+    async ({ workspaceId, title, ...rest }: CreateWorkspaceInviteProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
@@ -93,8 +98,9 @@ function useCreateWorkspaceInvite(): (
 
       const response = await axios.post<WorkspaceInvitation>(
         `/${projectId}/workspaces/${workspaceId}/invites`,
-        // On a create a `null` field means the same as leaving it out.
-        withoutNulls(body)
+        // On a create a `null` field means the same as leaving it out, except
+        // `title`: this route updates a pending invitation, where `null` clears it.
+        { ...withoutNulls(rest), title }
       );
 
       return response.data;

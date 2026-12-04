@@ -107,7 +107,6 @@ describe("node-sdk — a create leaves its null fields out", () => {
     ["createGrant", (c) => createGrant(c, { actingUserId: "u1", recipientId: "u2", spaceId: null, amount: 5, targetType: null, targetId: null }), ["spaceId", "targetType", "targetId"]],
     ["requestConnection", (c) => requestConnection(c, { actingUserId: "u1", userId: "u2", message: null }), ["message"]],
     ["createWorkspace", (c) => createWorkspace(c, { actingUserId: "u1", name: "W", parentWorkspaceId: null }), ["parentWorkspaceId"]],
-    ["createWorkspaceInvite", (c) => createWorkspaceInvite(c, { actingUserId: "u1", workspaceId: "w1", email: "a@b.co", title: null }), ["title"]],
     ["createRule", (c) => createRule(c, { actingUserId: "u1", spaceId: "s1", title: "R", description: null }), ["description"]],
     ["createReport", (c) => createReport(c, { actingUserId: "u1", targetId: "e1", targetType: "entity", reason: "spam", details: null }), ["details"]],
     ["createNewCollection", (c) => createNewCollection(c, { actingUserId: "u1", collectionId: "col1", name: "C", metadata: null } as any), ["metadata"]],
@@ -121,5 +120,24 @@ describe("node-sdk — a create leaves its null fields out", () => {
     for (const field of fields) {
       expect(body).not.toHaveProperty(field);
     }
+  });
+});
+
+describe("node-sdk — createWorkspaceInvite sends `title: null`", () => {
+  // The route updates a pending invitation on a re-invite: leaving `title` out
+  // keeps the stored title, `null` clears it. So `title: null` is sent.
+  it("sends title: null and still leaves other null fields out", async () => {
+    const { client, projectInstance } = makeClient();
+    await createWorkspaceInvite(client, { actingUserId: "u1", workspaceId: "w1", email: "a@b.co", username: null, title: null } as any);
+    const [path, body] = projectInstance.post.mock.calls[0];
+    expect(path).toBe("/workspaces/w1/invites");
+    expect(body).toEqual({ actingUserId: "u1", email: "a@b.co", title: null });
+  });
+
+  it("leaves title out when it is left out", async () => {
+    const { client, projectInstance } = makeClient();
+    await createWorkspaceInvite(client, { actingUserId: "u1", workspaceId: "w1", email: "a@b.co" });
+    const [, body] = projectInstance.post.mock.calls[0];
+    expect(JSON.parse(JSON.stringify(body))).toEqual({ actingUserId: "u1", email: "a@b.co" });
   });
 });

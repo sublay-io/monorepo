@@ -14,12 +14,12 @@ Creates a new space. Its creator — the signed-in user, or the user a service k
   Display name for the space: 3–100 characters after leading and trailing whitespace is trimmed. Every space has a name; leaving it out, or sending `null`, returns `400 space/invalid-body` with `param: "name"`.
 </ParamField>
 
-<ParamField body="slug" type="string">
-  Optional URL slug. Must be unique per project. Supports Unicode letters, numbers, hyphens, and underscores.
+<ParamField body="slug" type="string | null">
+  Optional URL slug. Must be unique per project. Supports Unicode letters, numbers, hyphens, and underscores. `null` or an empty string for none; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
-<ParamField body="description" type="string">
-  Optional description. Up to 1,000 characters.
+<ParamField body="description" type="string | null">
+  Optional description. Up to 1,000 characters. `null` or an empty string for none.
 </ParamField>
 
 <ParamField body="readingPermission" type="string">
@@ -43,7 +43,7 @@ Creates a new space. Its creator — the signed-in user, or the user a service k
 </ParamField>
 
 <ParamField body="parentSpaceId" type="string | null">
-  Optional UUID of a parent space. The caller must be an admin of the parent space, or of a space above it, without needing to be a member of the parent; when a service key creates the space for a user (`actingUserId`), that user must be. For a top-level space, send `null` or leave it out; the string `"none"` is refused with `400 space/unsupported-param` (see [Saying "no value"](/v8/authentication#saying-no-value)).
+  Optional UUID of a parent space. The caller must be an admin of the parent space, or of a space above it, without needing to be a member of the parent; when a service key creates the space for a user (`actingUserId`), that user must be. Set at creation only. Leave it out or send `null` for a top-level space; `""` is refused (`400 space/invalid-body`), and so is the string `"none"` (`400 space/unsupported-param`). See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
 </ParamField>
 
 <ParamField body="avatarFile" type="file">

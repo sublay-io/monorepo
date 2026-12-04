@@ -4,7 +4,9 @@ api: "PATCH /v8/:projectId/events/:eventId"
 description: "Edit an event's mutable fields and curate its files (host-only)"
 ---
 
-Updates an event. **Host-only**: the caller must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it. The space's admins and moderators can't edit events they don't host. A service key acts as the host it names in `actingUserId`. Every provided field is updated; omitted fields are left untouched. Type-conditional location validation is re-applied when `type` is present.
+Updates an event. **Host-only**: the caller must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it. The space's admins and moderators can't edit events they don't host. A service key acts as the host it names in `actingUserId`. Every provided field is updated; omitted fields are left untouched.
+
+Whenever the update sends `type`, `url`, `address` or `location`, the online/in-person rule is checked on the event as it will be saved: its stored values with the update applied. An `online` event needs a `url`, a `physical` one an `address` or `location`, and a `hybrid` one both. So clearing the `url` of an online event, or changing a physical event to `online` without a `url` stored or sent, is refused with `400 event/invalid-body` naming the missing field. An update that sends none of these four fields isn't checked.
 
 `hostIds`, `status`, and `spaceId` are **not** editable here — manage hosts via the [host endpoints](/v8/api-reference/events/add-host), cancel via [Cancel Event](/v8/api-reference/events/cancel-event); the space is immutable.
 
@@ -20,18 +22,20 @@ When a time field (`startTime`/`endTime`/`timezone`) or a location field (`locat
 
 ## Body Parameters
 
+On `description`, `timezone`, `url`, `venueName`, `address`, `location` and `capacity`, `null` or an empty string clears the field; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
+
 <ParamField body="title" type="string">Event title. 1–300 characters.</ParamField>
-<ParamField body="description" type="string">New description.</ParamField>
+<ParamField body="description" type="string | null">New description. `null` or an empty string clears it.</ParamField>
 <ParamField body="startTime" type="string">New ISO start datetime.</ParamField>
 <ParamField body="endTime" type="string">New ISO end datetime.</ParamField>
-<ParamField body="timezone" type="string">New IANA timezone. Up to 255 characters.</ParamField>
-<ParamField body="type" type="string">`"online"`, `"physical"`, or `"hybrid"`. Re-triggers location validation.</ParamField>
-<ParamField body="url" type="string">Join/stream URL.</ParamField>
-<ParamField body="venueName" type="string">Venue name.</ParamField>
-<ParamField body="address" type="string">Street address.</ParamField>
-<ParamField body="location" type="{ latitude: number; longitude: number }">New coordinates. On multipart requests, send as a JSON string.</ParamField>
+<ParamField body="timezone" type="string | null">New IANA timezone. Up to 255 characters. `null` or an empty string clears it.</ParamField>
+<ParamField body="type" type="string">`"online"`, `"physical"`, or `"hybrid"`. The event as it will be saved must match the new type's location rule (above).</ParamField>
+<ParamField body="url" type="string | null">Join/stream URL. `null` or an empty string clears it, unless the event as it will be saved is `online` or `hybrid`.</ParamField>
+<ParamField body="venueName" type="string | null">Venue name. `null` or an empty string clears it.</ParamField>
+<ParamField body="address" type="string | null">Street address. `null` or an empty string clears it, unless a `physical` or `hybrid` event would then have neither an `address` nor a `location`.</ParamField>
+<ParamField body="location" type="{ latitude: number; longitude: number } | null">New coordinates. On multipart requests, send as a JSON string. `null` or an empty string clears it (in a multipart request, so does the text `null`), unless a `physical` or `hybrid` event would then have neither an `address` nor a `location`.</ParamField>
 <ParamField body="visibility" type="string">`"public"`, `"members"`, or `"invite"`.</ParamField>
-<ParamField body="capacity" type="number">New capacity (positive integer).</ParamField>
+<ParamField body="capacity" type="number | null">New capacity (positive integer). `null` or an empty string clears it: no capacity means unlimited.</ParamField>
 <ParamField body="allowMaybe" type="boolean">Whether `"maybe"` RSVPs are allowed.</ParamField>
 <ParamField body="guestListVisible" type="boolean">Whether everyone who can see the event can view the guest list. When `false`, only hosts who are active members of the event's space (or admins or moderators of a space above it) and not banned in it or a space above it and the space's admins and moderators can.</ParamField>
 <ParamField body="metadata" type="object">Arbitrary key-value data. Up to 64 KB.</ParamField>
@@ -100,6 +104,12 @@ Returns the updated [Event](/v8/data-models/event) object. With `include: "files
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "event/acting-user-not-allowed" }
+    ```
+  </Accordion>
+  <Accordion title="Missing URL or Address — 400">
+    The event as it will be saved breaks the online/in-person rule. `param` names the missing field: `url`, or `address` when a `physical` or `hybrid` event would have neither an `address` nor a `location`.
+    ```json
+    { "error": "url: Online events require a `url`.", "code": "event/invalid-body", "param": "url" }
     ```
   </Accordion>
   <Accordion title="Wrong Location — 400">

@@ -23,23 +23,23 @@ Requires the `reputation` bundle.
 </ParamField>
 
 <ParamField body="spaceId" type="string | null">
-  UUID of the space whose bucket is credited. Omitted or `null` means the project-general bucket; the string `"none"` is refused with `400 reputation-grant/unsupported-param` (see [Saying "no value"](/v8/authentication#saying-no-value)). The space is validated before anything is written — a bucket for a space that does not exist would count toward its owner's profile total while being invisible in every space-scoped view. An ID that names no space is rejected with `404 reputation-grant/space-not-found`, and naming a space on a project without the `spaces` bundle is rejected with `403 database/tables-not-available`. [Transfers](/v8/api-reference/reputation-grants/create-reputation-grant) are validated the same way. With a target (`targetType` and `targetId`), `spaceId` must be the target's space or be omitted; any other space is rejected with `400 reputation-grant/space-mismatch`.
+  UUID of the space whose bucket is credited. Set at creation only. Leave it out or send `null` for the project-general bucket; `""` is refused (`400 reputation-grant/invalid-body`), and so is the string `"none"` (`400 reputation-grant/unsupported-param`). See [Placement and parent ids](/v8/authentication#placement-and-parent-ids). The space is validated before anything is written — a bucket for a space that does not exist would count toward its owner's profile total while being invisible in every space-scoped view. An ID that names no space is rejected with `404 reputation-grant/space-not-found`, and naming a space on a project without the `spaces` bundle is rejected with `403 database/tables-not-available`. [Transfers](/v8/api-reference/reputation-grants/create-reputation-grant) are validated the same way. With a target (`targetType` and `targetId`), `spaceId` must be the target's space or be omitted; any other space is rejected with `400 reputation-grant/space-mismatch`.
 </ParamField>
 
 <ParamField body="note" type="string | null">
-  Free-text note. Trimmed, up to 2000 characters.
+  Free-text note. Trimmed, up to 2000 characters. `null` or an empty string for none; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 <ParamField body="metadata" type="object">
   Arbitrary key-value data. Up to 64 KB. Omit the key when unused — `null` is not accepted.
 </ParamField>
 
-<ParamField body="targetType" type="string">
-  What the grant is for: `"entity"`, `"comment"`, or `"message"` (a chat message). Values match exactly. Must be supplied together with `targetId`. A grant with a `spaceId` must use the target's space — an entity's space, a comment's entity's space, or a message's space chat's space; a target in no space takes no `spaceId` — or it is rejected with `400 reputation-grant/space-mismatch` (see [The target is an annotation](/v8/data-models/reputation-grant#the-target-is-an-annotation)). Omit `spaceId` to credit the general bucket on any target.
+<ParamField body="targetType" type="string | null">
+  What the grant is for: `"entity"`, `"comment"`, or `"message"` (a chat message). Values match exactly. Must be supplied together with `targetId`. `null` or an empty string is the same as leaving it out, so `targetType: null` with a `targetId` is refused as one without the other. A grant with a `spaceId` must use the target's space — an entity's space, a comment's entity's space, or a message's space chat's space; a target in no space takes no `spaceId` — or it is rejected with `400 reputation-grant/space-mismatch` (see [The target is an annotation](/v8/data-models/reputation-grant#the-target-is-an-annotation)). Omit `spaceId` to credit the general bucket on any target.
 </ParamField>
 
-<ParamField body="targetId" type="string">
-  UUID of the rewarded record. Must be supplied together with `targetType`, and must exist at the time of granting.
+<ParamField body="targetId" type="string | null">
+  UUID of the rewarded record. Must be supplied together with `targetType`, and must exist at the time of granting. `null` or an empty string is the same as leaving it out.
 </ParamField>
 
 There is deliberately **no actor field**. The grant is written with a `null` `senderId` and `sourceType: "app"`.

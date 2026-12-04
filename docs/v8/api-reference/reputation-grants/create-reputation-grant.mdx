@@ -21,25 +21,25 @@ Requires the `reputation` bundle (both `ReputationBuckets` and `ReputationGrants
 </ParamField>
 
 <ParamField body="spaceId" type="string | null">
-  UUID of the space whose bucket pays. Omitted or `null` means the project-general bucket; the string `"none"` is refused with `400 reputation-grant/unsupported-param` (see [Saying "no value"](/v8/authentication#saying-no-value)). The reputation always lands in the recipient's bucket for the same space — reputation never crosses between the general bucket and a space bucket. With a target (`targetType` and `targetId`), `spaceId` must be the target's space or be omitted; any other space is rejected with `400 reputation-grant/space-mismatch`.
+  UUID of the space whose bucket pays. Set at creation only. Leave it out or send `null` for the project-general bucket; `""` is refused (`400 reputation-grant/invalid-body`), and so is the string `"none"` (`400 reputation-grant/unsupported-param`). See [Placement and parent ids](/v8/authentication#placement-and-parent-ids). The reputation always lands in the recipient's bucket for the same space — reputation never crosses between the general bucket and a space bucket. With a target (`targetType` and `targetId`), `spaceId` must be the target's space or be omitted; any other space is rejected with `400 reputation-grant/space-mismatch`.
 
   The space is validated before anything moves: an ID that names no space, or a space whose content the sender can't read (see [Who can read content](/v8/data-models/space#who-can-read-content): a private or members-only space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it), is rejected with `404 reputation-grant/space-not-found`, and naming a space on a project without the `spaces` bundle is rejected with `403 database/tables-not-available`.
 </ParamField>
 
 <ParamField body="note" type="string | null">
-  Free-text note. Trimmed, up to 2000 characters.
+  Free-text note. Trimmed, up to 2000 characters. `null` or an empty string for none; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 <ParamField body="metadata" type="object">
   Arbitrary key-value data. Up to 64 KB. Omit the key when unused — `null` is not accepted.
 </ParamField>
 
-<ParamField body="targetType" type="string">
-  What the grant is for: `"entity"`, `"comment"`, or `"message"` (a chat message). Values match exactly. Must be supplied together with `targetId`. The target does not have to be authored by the recipient. A grant with a `spaceId` must use the target's space — an entity's space, a comment's entity's space, or a message's space chat's space; a target in no space takes no `spaceId` — or it is rejected with `400 reputation-grant/space-mismatch` (see [The target is an annotation](/v8/data-models/reputation-grant#the-target-is-an-annotation)). Omit `spaceId` to reward any target from the general bucket. The sender must be able to read it: an entity or comment in a space whose content they can't read answers `404 reputation-grant/target-not-found`, like a missing target.
+<ParamField body="targetType" type="string | null">
+  What the grant is for: `"entity"`, `"comment"`, or `"message"` (a chat message). Values match exactly. Must be supplied together with `targetId`. `null` or an empty string is the same as leaving it out, so `targetType: null` with a `targetId` is refused as one without the other. The target does not have to be authored by the recipient. A grant with a `spaceId` must use the target's space — an entity's space, a comment's entity's space, or a message's space chat's space; a target in no space takes no `spaceId` — or it is rejected with `400 reputation-grant/space-mismatch` (see [The target is an annotation](/v8/data-models/reputation-grant#the-target-is-an-annotation)). Omit `spaceId` to reward any target from the general bucket. The sender must be able to read it: an entity or comment in a space whose content they can't read answers `404 reputation-grant/target-not-found`, like a missing target.
 </ParamField>
 
-<ParamField body="targetId" type="string">
-  UUID of the rewarded record. Must be supplied together with `targetType`, and must exist at the time of granting.
+<ParamField body="targetId" type="string | null">
+  UUID of the rewarded record. Must be supplied together with `targetType`, and must exist at the time of granting. `null` or an empty string is the same as leaving it out.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">

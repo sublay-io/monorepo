@@ -29,32 +29,36 @@ Requires a user access token whose user matches `:userId`, or a service key that
   Service key only, and required with one: the user this request acts as. It must be the user in the path (`:userId`). Not an update field. A user token always acts as its own user and must not send it (`400 user/acting-user-not-allowed`). With `multipart/form-data`, send it as a form field.
 </ParamField>
 
-All other fields are optional. Only the fields provided are updated.
+All other fields are optional. Only the fields provided are updated. On `name`, `username`, `avatar`, `bio`, `birthdate` and `location`, `null` or an empty string clears the field; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 
-<ParamField body="name" type="string">
-  Display name. Trimmed; up to 255 characters.
+<ParamField body="name" type="string | null">
+  Display name. Trimmed; up to 255 characters. `null` or an empty string clears it.
 </ParamField>
 
-<ParamField body="username" type="string">
+<ParamField body="username" type="string | null">
   New username. Automatically lowercased and sanitized. Returns
   `409 user/username-taken` (with `param: "username"`) if another user already
-  holds it.
+  holds it. `null` or an empty string clears it.
+
+  <Warning>
+    An empty value clears the username, and another user can then take it. Leave the field out if you don't mean to change it.
+  </Warning>
 </ParamField>
 
-<ParamField body="avatar" type="string">
-  URL of the user's avatar image, stored as given. Separate from `avatarFile`, which uploads an image file and sets `avatarFileId`.
+<ParamField body="avatar" type="string | null">
+  URL of the user's avatar image, stored as given. `null` or an empty string clears it. Separate from `avatarFile`, which uploads an image file and sets `avatarFileId`.
 </ParamField>
 
-<ParamField body="bio" type="string">
-  Short bio text. Trimmed; up to 300 characters.
+<ParamField body="bio" type="string | null">
+  Short bio text. Trimmed; up to 300 characters. `null` or an empty string clears it.
 </ParamField>
 
-<ParamField body="birthdate" type="string">
-  ISO 8601 datetime string for the user's date of birth (e.g. `"1990-06-15T00:00:00.000Z"`).
+<ParamField body="birthdate" type="string | null">
+  ISO 8601 datetime string for the user's date of birth (e.g. `"1990-06-15T00:00:00.000Z"`). `null` or an empty string clears it, leaving the user with no birthdate.
 </ParamField>
 
-<ParamField body="location" type="object">
-  Geographic location stored as a PostGIS point.
+<ParamField body="location" type="object | null">
+  Geographic location stored as a PostGIS point. `null` or an empty string clears it. With `multipart/form-data`, send it as JSON text; the text `null` clears it too.
   <Expandable title="properties">
     <ParamField body="latitude" type="number" required>
       Latitude between -90 and 90.

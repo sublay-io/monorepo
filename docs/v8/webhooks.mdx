@@ -47,7 +47,7 @@ Every file link in a payload (a File's `originalPath` and variant `publicPath`, 
 
 The space events' `data` carries the space's fields, `postingPermission` among them: `"anyone"`, `"members"`, or `"team"` (only the space's admins and moderators, including those of the spaces above it, may post).
 
-The comment events' `data` — here and in the `comment.created` / `comment.updated` validation events below — carries the comment's fields. A reply names its parent comment in `parentCommentId`. For a top-level comment it is `null`, except in the `comment.created` validation event, which leaves it out unless the request sent `null`.
+The comment events' `data` — here and in the `comment.created` / `comment.updated` validation events below — carries the comment's fields. A reply names its parent comment in `parentCommentId`. For a top-level comment it is `null`, except in the `comment.created` validation event, which leaves it out (see [Fields with no value](#fields-with-no-value)).
 
 ### Validation Events (Blocking)
 
@@ -96,6 +96,26 @@ All webhook deliveries use the same envelope:
 | `projectId` | Your Sublay project ID |
 | `stage` | Lifecycle stage of the event |
 | `data` | The event payload — the created/updated object or notification data |
+
+### Fields with no value
+
+Validation events carry the write as it will be saved. A field the write leaves with no value appears like this:
+
+- **Create events** (`user.created`, `entity.created`, `comment.created`, `message.created`, `space.created`) leave out every field of the new record that has no value, whether the request left it out, sent `null` or sent it blank. A top-level comment has no `parentCommentId`. In `message.created` the rule covers the `message` object, so a message that isn't a reply has no `parentMessageId`; the payload's `sender` (`name`, `username`, `avatar`) can still hold `null`s.
+- **`user.updated` and `entity.updated`** carry the fields the request changes. A field the request cleared is `null`; a field it didn't touch is absent.
+- **`space.updated` and `comment.updated`** carry the record as it will be saved, so a field with no value, such as a space's `slug` or `description`, is `null`.
+
+```json
+{
+  "type": "user.updated",
+  "projectId": "your-project-id",
+  "data": { "username": null, "birthdate": null }
+}
+```
+
+On `user.updated`, `name`, `username`, `avatar`, `bio`, `birthdate` and `location` can each arrive as `null`. On `entity.updated`, `title`, `content` and `location` can. Handle `null` in every one of them: validation events fail closed, so a handler that crashes on a `null`, and answers with an error or not at all, rejects the change, and the user can't clear that field.
+
+See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set) for how each kind of field treats `null` and blank values.
 
 ---
 

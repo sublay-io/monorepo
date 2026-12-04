@@ -21,13 +21,18 @@ export interface CreateSpaceProps {
   actingUserId: string;
   /** Required: 3–100 characters after trimming. Every space has a name. */
   name: string;
+  /** `null` (or an empty string) for none. */
   slug?: string | null;
   description?: string | null;
   readingPermission?: ReadingPermission;
   postingPermission?: PostingPermission;
   visibility?: SpaceVisibility;
   requireJoinApproval?: boolean;
-  parentSpaceId?: string | null; // `null` for a top-level space
+  /**
+   * Set at creation only. Leave it out or pass `null` for none (a top-level
+   * space); an empty string is refused.
+   */
+  parentSpaceId?: string | null;
   metadata?: Record<string, any>;
   nsfw?: boolean;
   /**

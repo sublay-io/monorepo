@@ -11,23 +11,41 @@ import {
 } from "../../core/formData";
 
 export interface CreateCommentProps {
-  foreignId?: string;
+  /** `null` (or an empty string) is the same as leaving it out. */
+  foreignId?: string | null;
   actingUserId: string;
   entityId: string;
+  /**
+   * `null` (or an empty string) for none. A comment needs text, a GIF,
+   * attachments or a file.
+   */
   content?: string | null;
+  /** `null` for none. */
   gif?: GifData | null;
   mentions?: Mention[];
+  /**
+   * The comment this one replies to. Set at creation only. Leave it out or
+   * pass `null` for none; an empty string is refused.
+   */
   parentCommentId?: string | null;
-  referencedCommentId?: string;
+  /**
+   * The comment this one quotes. Set at creation only. Leave it out or pass
+   * `null` for none; an empty string is refused.
+   */
+  referencedCommentId?: string | null;
   attachments?: Record<string, any>[];
   metadata?: Record<string, any>;
   /**
    * Backdate the comment: a `Date`, or a full UTC timestamp string such as
    * `"2024-03-01T12:00:00.000Z"` (`date.toISOString()`).
+   * `null` (or an empty string) is the same as leaving it out.
    */
-  createdAt?: string | Date;
-  /** Backdate the comment's last update; same format as `createdAt`. */
-  updatedAt?: string | Date;
+  createdAt?: string | Date | null;
+  /**
+   * Backdate the comment's last update; same format as `createdAt`.
+   * `null` (or an empty string) is the same as leaving it out.
+   */
+  updatedAt?: string | Date | null;
   /**
    * Images on the comment, processed into sizes per `options` (`mode` is required).
    * Each carries its bytes and, for raw bytes, a `filename` and `mimeType`.

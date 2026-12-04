@@ -30,7 +30,8 @@ import { makeClient } from "./helpers/mockClient";
  *   `null` means the same as leaving the field out).
  * Nothing throws, and the text "null" is never sent.
  *
- * Some fields here aren't typed `| null` yet, so the calls are cast.
+ * `createNewCollection` has no field that takes `null`; its call is cast to
+ * check that a stray `null` is still left out.
  */
 
 const options = { mode: "original-aspect" as const, sizes: { thumbnail: 200 } };
@@ -47,11 +48,11 @@ function formValues(formData: FormData): string[] {
 
 describe("node-sdk — an update with a file sends a null field as an empty form part", () => {
   it.each([
-    ["updateUser", (c: any) => updateUser(c, { actingUserId: "u1", userId: "u1", bio: null, avatar: null, avatarFile: image() } as any), ["bio", "avatar"]],
-    ["updateSpace", (c: any) => updateSpace(c, { actingUserId: "u1", spaceId: "s1", description: null, slug: null, bannerFile: image() } as any), ["description", "slug"]],
-    ["updateEntity", (c: any) => updateEntity(c, { actingUserId: "u1", entityId: "e1", title: null, content: null, location: null, images: imageList() } as any), ["title", "content", "location"]],
-    ["updateEvent", (c: any) => updateEvent(c, { actingUserId: "u1", eventId: "ev1", description: null, capacity: null, location: null, coverFile: image() } as any), ["description", "capacity", "location"]],
-    ["updateConversation", (c: any) => updateConversation(c, { actingUserId: "u1", conversationId: "c1", name: null, description: null, avatarFile: image() } as any), ["name", "description"]],
+    ["updateUser", (c: any) => updateUser(c, { actingUserId: "u1", userId: "u1", bio: null, avatar: null, avatarFile: image() }), ["bio", "avatar"]],
+    ["updateSpace", (c: any) => updateSpace(c, { actingUserId: "u1", spaceId: "s1", description: null, slug: null, bannerFile: image() }), ["description", "slug"]],
+    ["updateEntity", (c: any) => updateEntity(c, { actingUserId: "u1", entityId: "e1", title: null, content: null, location: null, images: imageList() }), ["title", "content", "location"]],
+    ["updateEvent", (c: any) => updateEvent(c, { actingUserId: "u1", eventId: "ev1", description: null, capacity: null, location: null, coverFile: image() }), ["description", "capacity", "location"]],
+    ["updateConversation", (c: any) => updateConversation(c, { actingUserId: "u1", conversationId: "c1", name: null, description: null, avatarFile: image() }), ["name", "description"]],
   ])("%s", async (_fn, call, fields) => {
     const { client, projectInstance } = makeClient();
     await call(client);
@@ -65,7 +66,7 @@ describe("node-sdk — an update with a file sends a null field as an empty form
 
   it("an update without a file still sends null as JSON null", async () => {
     const { client, projectInstance } = makeClient();
-    await updateEvent(client, { actingUserId: "u1", eventId: "ev1", description: null } as any);
+    await updateEvent(client, { actingUserId: "u1", eventId: "ev1", description: null });
     expect(projectInstance.patch).toHaveBeenCalledWith("/events/ev1", { actingUserId: "u1", description: null });
   });
 });
@@ -73,13 +74,13 @@ describe("node-sdk — an update with a file sends a null field as an empty form
 describe("node-sdk — a create leaves its null fields out", () => {
   // [name, call with files, call without files, the null fields]
   const uploads: [string, (c: any) => Promise<unknown>, string[]][] = [
-    ["createComment", (c) => createComment(c, { actingUserId: "u1", entityId: "e1", content: "hi", gif: null, parentCommentId: null, foreignId: null, images: imageList() } as any), ["gif", "parentCommentId", "foreignId"]],
-    ["createEntity", (c) => createEntity(c, { actingUserId: "u1", title: "t", sourceId: null, spaceId: null, location: null, images: imageList() } as any), ["sourceId", "spaceId", "location"]],
-    ["createEvent", (c) => createEvent(c, { actingUserId: "u1", title: "t", type: "in_person", startTime: "2030-01-01T00:00:00.000Z", description: null, capacity: null, spaceId: null, coverFile: image() } as any), ["description", "capacity", "spaceId"]],
-    ["createGroupConversation", (c) => createGroupConversation(c, { actingUserId: "u1", name: null, description: null, avatarFile: image() } as any), ["name", "description"]],
-    ["sendMessage", (c) => sendMessage(c, { actingUserId: "u1", conversationId: "c1", content: null, gif: null, parentMessageId: null, images: imageList() } as any), ["content", "gif", "parentMessageId"]],
-    ["signUp", (c) => signUp(c, { email: "a@b.co", password: "pw", name: null, username: null, avatarFile: image() } as any), ["name", "username"]],
-    ["createSpace", (c) => createSpace(c, { actingUserId: "u1", name: "S", slug: null, parentSpaceId: null, avatarFile: image() } as any), ["slug", "parentSpaceId"]],
+    ["createComment", (c) => createComment(c, { actingUserId: "u1", entityId: "e1", content: "hi", gif: null, parentCommentId: null, foreignId: null, images: imageList() }), ["gif", "parentCommentId", "foreignId"]],
+    ["createEntity", (c) => createEntity(c, { actingUserId: "u1", title: "t", sourceId: null, spaceId: null, location: null, images: imageList() }), ["sourceId", "spaceId", "location"]],
+    ["createEvent", (c) => createEvent(c, { actingUserId: "u1", title: "t", type: "physical", startTime: "2030-01-01T00:00:00.000Z", description: null, capacity: null, spaceId: null, coverFile: image() }), ["description", "capacity", "spaceId"]],
+    ["createGroupConversation", (c) => createGroupConversation(c, { actingUserId: "u1", name: null, description: null, avatarFile: image() }), ["name", "description"]],
+    ["sendMessage", (c) => sendMessage(c, { actingUserId: "u1", conversationId: "c1", content: null, gif: null, parentMessageId: null, images: imageList() }), ["content", "gif", "parentMessageId"]],
+    ["signUp", (c) => signUp(c, { email: "a@b.co", password: "pw", name: null, username: null, avatarFile: image() }), ["name", "username"]],
+    ["createSpace", (c) => createSpace(c, { actingUserId: "u1", name: "S", slug: null, parentSpaceId: null, avatarFile: image() }), ["slug", "parentSpaceId"]],
   ];
 
   it.each(uploads)("%s with a file", async (_fn, call, fields) => {
@@ -94,22 +95,22 @@ describe("node-sdk — a create leaves its null fields out", () => {
   });
 
   const json: [string, (c: any) => Promise<unknown>, string[]][] = [
-    ["createComment", (c) => createComment(c, { actingUserId: "u1", entityId: "e1", content: "hi", gif: null, parentCommentId: null, foreignId: null } as any), ["gif", "parentCommentId", "foreignId"]],
-    ["createEntity", (c) => createEntity(c, { actingUserId: "u1", title: "t", sourceId: null, spaceId: null, location: null } as any), ["sourceId", "spaceId", "location"]],
-    ["createEvent", (c) => createEvent(c, { actingUserId: "u1", title: "t", type: "in_person", startTime: "2030-01-01T00:00:00.000Z", description: null, capacity: null, spaceId: null } as any), ["description", "capacity", "spaceId"]],
-    ["createGroupConversation", (c) => createGroupConversation(c, { actingUserId: "u1", name: null, description: null } as any), ["name", "description"]],
-    ["sendMessage", (c) => sendMessage(c, { actingUserId: "u1", conversationId: "c1", content: "hi", gif: null, parentMessageId: null, localId: null } as any), ["gif", "parentMessageId", "localId"]],
-    ["signUp", (c) => signUp(c, { email: "a@b.co", password: "pw", name: null, username: null } as any), ["name", "username"]],
-    ["createSpace", (c) => createSpace(c, { actingUserId: "u1", name: "S", slug: null, parentSpaceId: null } as any), ["slug", "parentSpaceId"]],
-    ["mintGrant", (c) => mintGrant(c, { actingUserId: "u1", userId: "u2", spaceId: null, amount: 5, targetType: null, targetId: null } as any), ["spaceId", "targetType", "targetId"]],
-    ["fetchOrCreateUserByForeignId", (c) => fetchOrCreateUserByForeignId(c, { foreignId: "f1", username: null, avatar: null } as any), ["username", "avatar"]],
-    ["createGrant", (c) => createGrant(c, { actingUserId: "u1", userId: "u1", spaceId: null, amount: 5, targetType: null, targetId: null } as any), ["spaceId", "targetType", "targetId"]],
-    ["requestConnection", (c) => requestConnection(c, { actingUserId: "u1", userId: "u2", message: null } as any), ["message"]],
-    ["createWorkspace", (c) => createWorkspace(c, { actingUserId: "u1", name: "W", parentWorkspaceId: null, description: null } as any), ["parentWorkspaceId", "description"]],
-    ["createWorkspaceInvite", (c) => createWorkspaceInvite(c, { actingUserId: "u1", workspaceId: "w1", email: "a@b.co", title: null } as any), ["title"]],
-    ["createRule", (c) => createRule(c, { actingUserId: "u1", spaceId: "s1", title: "R", description: null } as any), ["description"]],
-    ["createReport", (c) => createReport(c, { actingUserId: "u1", targetId: "e1", targetType: "entity", reason: "spam", details: null } as any), ["details"]],
-    ["createNewCollection", (c) => createNewCollection(c, { actingUserId: "u1", collectionId: "col1", collectionName: "C", metadata: null } as any), ["metadata"]],
+    ["createComment", (c) => createComment(c, { actingUserId: "u1", entityId: "e1", content: "hi", gif: null, parentCommentId: null, foreignId: null }), ["gif", "parentCommentId", "foreignId"]],
+    ["createEntity", (c) => createEntity(c, { actingUserId: "u1", title: "t", sourceId: null, spaceId: null, location: null }), ["sourceId", "spaceId", "location"]],
+    ["createEvent", (c) => createEvent(c, { actingUserId: "u1", title: "t", type: "physical", startTime: "2030-01-01T00:00:00.000Z", description: null, capacity: null, spaceId: null }), ["description", "capacity", "spaceId"]],
+    ["createGroupConversation", (c) => createGroupConversation(c, { actingUserId: "u1", name: null, description: null }), ["name", "description"]],
+    ["sendMessage", (c) => sendMessage(c, { actingUserId: "u1", conversationId: "c1", content: "hi", gif: null, parentMessageId: null, localId: null }), ["gif", "parentMessageId", "localId"]],
+    ["signUp", (c) => signUp(c, { email: "a@b.co", password: "pw", name: null, username: null }), ["name", "username"]],
+    ["createSpace", (c) => createSpace(c, { actingUserId: "u1", name: "S", slug: null, parentSpaceId: null }), ["slug", "parentSpaceId"]],
+    ["mintGrant", (c) => mintGrant(c, { recipientId: "u2", spaceId: null, amount: 5, targetType: null, targetId: null }), ["spaceId", "targetType", "targetId"]],
+    ["fetchOrCreateUserByForeignId", (c) => fetchOrCreateUserByForeignId(c, { foreignId: "f1", username: null, avatar: null }), ["username", "avatar"]],
+    ["createGrant", (c) => createGrant(c, { actingUserId: "u1", recipientId: "u2", spaceId: null, amount: 5, targetType: null, targetId: null }), ["spaceId", "targetType", "targetId"]],
+    ["requestConnection", (c) => requestConnection(c, { actingUserId: "u1", userId: "u2", message: null }), ["message"]],
+    ["createWorkspace", (c) => createWorkspace(c, { actingUserId: "u1", name: "W", parentWorkspaceId: null }), ["parentWorkspaceId"]],
+    ["createWorkspaceInvite", (c) => createWorkspaceInvite(c, { actingUserId: "u1", workspaceId: "w1", email: "a@b.co", title: null }), ["title"]],
+    ["createRule", (c) => createRule(c, { actingUserId: "u1", spaceId: "s1", title: "R", description: null }), ["description"]],
+    ["createReport", (c) => createReport(c, { actingUserId: "u1", targetId: "e1", targetType: "entity", reason: "spam", details: null }), ["details"]],
+    ["createNewCollection", (c) => createNewCollection(c, { actingUserId: "u1", collectionId: "col1", name: "C", metadata: null } as any), ["metadata"]],
   ];
 
   it.each(json)("%s as JSON", async (_fn, call, fields) => {

@@ -15,23 +15,31 @@ import {
 import { SublayError } from "../../errors/SublayError";
 
 export interface CreateEntityProps {
-  foreignId?: string;
+  /** `null` (or an empty string) is the same as leaving it out. */
+  foreignId?: string | null;
   /**
    * Where the entity comes from (free text, e.g. `"blog"`). `"none"`,
    * `"null"` and `"undefined"` are reserved and refused. For no source, leave
    * it out or pass `null`.
    */
   sourceId?: string | null;
-  spaceId?: string;
-  title?: string;
-  content?: string;
+  /**
+   * Set at creation only. Leave it out or pass `null` for none; an empty
+   * string is refused.
+   */
+  spaceId?: string | null;
+  /** `null` (or an empty string) for none. */
+  title?: string | null;
+  /** `null` (or an empty string) for none. */
+  content?: string | null;
   attachments?: Record<string, any>[];
   keywords?: string[];
   mentions?: Mention[];
+  /** `null` for none. */
   location?: {
     latitude: number;
     longitude: number;
-  };
+  } | null;
   metadata?: Record<string, any>;
   nsfw?: boolean;
   isDraft?: boolean;

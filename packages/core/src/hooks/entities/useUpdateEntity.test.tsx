@@ -294,7 +294,7 @@ describe("useUpdateEntity with a file and `null` fields", () => {
         location: null,
         nsfw: true,
         images: { files: [file], options: { mode: "original-aspect", sizes: { full: 1080 } } },
-      } as any);
+      });
     });
 
     const formData = axiosPrivate.calls("patch")[0].body as FormData;

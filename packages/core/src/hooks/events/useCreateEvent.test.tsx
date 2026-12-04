@@ -178,7 +178,7 @@ describe("useCreateEvent `null` fields", () => {
         startTime: "2024-06-01T00:00:00.000Z",
         type: "online",
         ...nulls,
-      } as any);
+      });
     });
 
     const [call] = axiosPrivate.calls("post");
@@ -200,7 +200,7 @@ describe("useCreateEvent `null` fields", () => {
         type: "online",
         ...nulls,
         coverFile: { file, options: { mode: "original-aspect", sizes: { full: 1200 } } },
-      } as any);
+      });
     });
 
     const form = axiosPrivate.calls("post")[0].body as FormData;

@@ -113,7 +113,7 @@ describe("useUpdateConversation with a file and `null` fields", () => {
         name: null,
         description: null,
         avatarFile: { file, options: { mode: "original-aspect", sizes: { small: 64 } } },
-      } as any);
+      });
     });
 
     const formData = axiosPrivate.calls("patch")[0].body as FormData;

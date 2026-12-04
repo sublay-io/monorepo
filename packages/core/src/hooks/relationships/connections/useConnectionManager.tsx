@@ -34,7 +34,8 @@ export interface UseConnectionManagerValues {
   /** The connection row (`user` = `userId`), or null when there is none. */
   connection: ConnectionRow | null;
   loading: boolean;
-  sendConnectionRequest: (props?: { message?: string }) => Promise<void>;
+  /** `message`: `null` (or an empty string) for none. */
+  sendConnectionRequest: (props?: { message?: string | null }) => Promise<void>;
   acceptConnectionRequest: () => Promise<void>;
   declineConnectionRequest: () => Promise<void>;
   withdrawConnectionRequest: () => Promise<void>;
@@ -90,7 +91,7 @@ function useConnectionManager({ userId }: UseConnectionManagerProps): UseConnect
   }, [loadConnectionStatus]);
 
   const sendConnectionRequest = useCallback(
-    async ({ message }: { message?: string } = {}) => {
+    async ({ message }: { message?: string | null } = {}) => {
       if (connectionStatus !== "none" || loading || user?.id === userId)
         return;
 

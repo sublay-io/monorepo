@@ -73,7 +73,7 @@ describe("useRequestConnection `null` fields", () => {
     axiosPrivate.mockResponse("post", { id: "connection-1" });
 
     await act(async () => {
-      await result.current({ userId: "user-2", message: null } as any);
+      await result.current({ userId: "user-2", message: null });
     });
     await act(async () => {
       await result.current({ userId: "user-2", message: "" });

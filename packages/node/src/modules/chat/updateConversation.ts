@@ -11,8 +11,10 @@ export interface UpdateConversationProps {
   conversationId: string;
   /** The acting user (must be a group admin). Service key required to name a user. */
   actingUserId: string;
-  name?: string;
-  description?: string;
+  /** `null` (or an empty string) clears it. */
+  name?: string | null;
+  /** `null` (or an empty string) clears it. */
+  description?: string | null;
   /**
    * A new avatar image, replacing the current one. When present the request
    * is sent as `multipart/form-data`.

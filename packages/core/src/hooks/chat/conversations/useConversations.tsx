@@ -41,8 +41,10 @@ export interface UseConversationsProps {
 }
 
 export interface CreateGroupParams {
-  name?: string;
-  description?: string;
+  /** `null` (or an empty string) for none. */
+  name?: string | null;
+  /** `null` (or an empty string) for none. */
+  description?: string | null;
   metadata?: Record<string, unknown>;
   // Initial members to add at creation time (the server creates their member
   // rows in the same transaction). The creator is added as admin automatically

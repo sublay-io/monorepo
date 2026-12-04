@@ -426,14 +426,14 @@ describe("useConversations createGroup `null` fields", () => {
 
     const file = new File(["bytes"], "a.png", { type: "image/png" });
     await act(async () => {
-      await result.current.createGroup({ name: null, description: null } as any);
+      await result.current.createGroup({ name: null, description: null });
     });
     await act(async () => {
       await result.current.createGroup({
         name: null,
         description: null,
         avatarFile: { file, options: { mode: "original-aspect", sizes: { small: 64 } } },
-      } as any);
+      });
     });
 
     const [json, multipart] = axiosPrivate.calls("post");

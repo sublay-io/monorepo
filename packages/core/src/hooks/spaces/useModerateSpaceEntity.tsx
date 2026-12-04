@@ -7,7 +7,11 @@ export interface ModerateSpaceEntityProps {
   spaceId: string;
   entityId: string;
   action: "approve" | "remove";
-  reason?: string;
+  /**
+   * Why it was moderated. Up to 1000 characters. `null` (or an empty string)
+   * for no reason.
+   */
+  reason?: string | null;
 }
 
 interface ModerateResponse {

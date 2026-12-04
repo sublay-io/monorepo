@@ -31,12 +31,24 @@ import {
 import { SublayError, toSublayError } from "../../../errors/SublayError";
 
 export interface SendMessageParams extends SpaceReputationContextParams {
-  content?: string;
+  /**
+   * `null` (or an empty string) for no text. A message needs text, a GIF or
+   * a file.
+   */
+  content?: string | null;
   gif?: GifData | null;
   mentions?: Mention[];
   metadata?: Record<string, any>;
-  quotedMessageId?: string;
-  parentMessageId?: string;
+  /**
+   * The message this one quotes. Set at creation only. Leave it out or pass
+   * `null` for none; an empty string is refused.
+   */
+  quotedMessageId?: string | null;
+  /**
+   * The message this one replies to in a thread. Set at creation only. Leave
+   * it out or pass `null` for none; an empty string is refused.
+   */
+  parentMessageId?: string | null;
   /**
    * Images on the message, processed into sizes per `options` (`mode` is
    * required). Sends multipart. Requires the files-images bundle.

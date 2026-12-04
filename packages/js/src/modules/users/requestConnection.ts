@@ -8,7 +8,8 @@ export interface RequestConnectionProps {
    * the token holder.
    */
   userId: string;
-  message?: string;
+  /** `null` (or an empty string) for none. */
+  message?: string | null;
 }
 
 /**

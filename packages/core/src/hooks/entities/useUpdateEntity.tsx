@@ -26,14 +26,17 @@ import { refuseUpdateWrapper } from "../../utils/refuseUpdateWrapper";
  */
 export interface UpdateEntityProps {
   entityId: string;
-  title?: string;
-  content?: string;
+  /** `null` (or an empty string) clears it. */
+  title?: string | null;
+  /** `null` (or an empty string) clears it. */
+  content?: string | null;
   attachments?: Record<string, any>[];
   keywords?: string[];
+  /** `null` clears it. */
   location?: {
     latitude: number;
     longitude: number;
-  };
+  } | null;
   metadata?: Record<string, any>;
   mentions?: Mention[];
   nsfw?: boolean;

@@ -24,7 +24,10 @@ export interface UpdateSpaceProps {
   spaceId: string;
   /** 3–100 characters after trimming. A name can't be cleared. */
   name?: string;
-  // `null` clears it.
+  /**
+   * An empty value (`null` or an empty string) clears it, and another space
+   * can then take it; leave the field out if you don't mean to change it.
+   */
   slug?: string | null;
   description?: string | null;
   /** A new avatar image, replacing the current one. */

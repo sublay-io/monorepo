@@ -55,5 +55,6 @@ export type ConnectionStatus =
 
 export interface ConnectionRequestParams {
   userId: string;
-  message?: string;
+  /** `null` (or an empty string) for none. */
+  message?: string | null;
 }

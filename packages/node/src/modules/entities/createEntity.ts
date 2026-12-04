@@ -11,23 +11,31 @@ import {
 } from "../../core/formData";
 
 export interface CreateEntityProps {
-  foreignId?: string;
+  /** `null` (or an empty string) is the same as leaving it out. */
+  foreignId?: string | null;
   /**
    * Where the entity comes from (free text, e.g. `"blog"`). `"none"`,
    * `"null"` and `"undefined"` are reserved and refused. For no source, leave
    * it out or pass `null`.
    */
   sourceId?: string | null;
-  spaceId?: string;
-  title?: string;
-  content?: string;
+  /**
+   * Set at creation only. Leave it out or pass `null` for none; an empty
+   * string is refused.
+   */
+  spaceId?: string | null;
+  /** `null` (or an empty string) for none. */
+  title?: string | null;
+  /** `null` (or an empty string) for none. */
+  content?: string | null;
   attachments?: any[];
   keywords?: string[];
   mentions?: Mention[];
+  /** `null` for none. */
   location?: {
     latitude: number;
     longitude: number;
-  };
+  } | null;
   metadata?: Record<string, any>;
   nsfw?: boolean;
   /**
@@ -42,14 +50,16 @@ export interface CreateEntityProps {
    * `Date`, or a full UTC timestamp string such as
    * `"2024-03-01T12:00:00.000Z"` (`date.toISOString()`). More than five
    * minutes in the future: 400 `entity/invalid-body`.
+   * `null` (or an empty string) is the same as leaving it out.
    */
-  createdAt?: string | Date;
+  createdAt?: string | Date | null;
   /**
    * Backdate the entity's last update (service key only, also with
    * `actingUserId`); same format as `createdAt`. More than five minutes in
    * the future: 400 `entity/invalid-body`.
+   * `null` (or an empty string) is the same as leaving it out.
    */
-  updatedAt?: string | Date;
+  updatedAt?: string | Date | null;
   /**
    * Images on the entity, processed into sizes per `options` (`mode` is required).
    * Each carries its bytes and, for raw bytes, a `filename` and `mimeType`.

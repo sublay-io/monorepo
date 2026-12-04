@@ -2,7 +2,7 @@ import { SublayHttpClient } from "../../core/client";
 import { withoutNulls } from "../../core/multipart";
 import {
   ReputationGrant,
-  ReputationGrantTargetFilter,
+  NullableReputationGrantTargetFilter,
 } from "../../interfaces/ReputationGrant";
 
 interface CreateGrantBaseProps {
@@ -14,14 +14,15 @@ interface CreateGrantBaseProps {
    */
   amount: number;
   /**
-   * The bucket both legs move in. Omitted/null = the project-general bucket.
+   * The bucket both legs move in. Left out or `null` = the project-general
+   * bucket; an empty string is refused.
    * With a target, it must be the target's space (or omitted): any other
    * space answers `400 reputation-grant/space-mismatch`.
    */
   spaceId?: string | null;
   /**
    * Free-text reason. Trimmed and capped at 2000 characters server-side.
-   * Genuinely nullable — an explicit `null` is accepted and means "no note".
+   * `null` (or an empty string) for no note.
    */
   note?: string | null;
   /**
@@ -37,12 +38,12 @@ interface CreateGrantBaseProps {
 
 /**
  * `targetType` and `targetId` are supplied together or not at all — the
- * both-or-neither pair is carried by {@link ReputationGrantTargetFilter}, which
+ * both-or-neither pair is carried by {@link NullableReputationGrantTargetFilter}, which
  * makes the half-filled shape a compile error instead of a
  * `400 reputation-grant/invalid-body`.
  */
 export type CreateGrantProps = CreateGrantBaseProps &
-  ReputationGrantTargetFilter;
+  NullableReputationGrantTargetFilter;
 
 /**
  * Transfers reputation from the logged-in user to another user — a **debited

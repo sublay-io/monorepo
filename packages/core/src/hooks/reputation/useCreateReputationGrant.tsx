@@ -3,7 +3,7 @@ import useAxiosPrivate from "../../config/useAxiosPrivate";
 import useProject from "../projects/useProject";
 import {
   ReputationGrant,
-  ReputationGrantTargetFilter,
+  NullableReputationGrantTargetFilter,
 } from "../../interfaces/models/ReputationGrant";
 import { SublayError } from "../../errors/SublayError";
 import { withoutNulls } from "../../utils/uploads";
@@ -18,14 +18,15 @@ interface CreateReputationGrantBaseProps {
    */
   amount: number;
   /**
-   * The bucket both legs move in. Omitted/null = the project-general bucket.
+   * The bucket both legs move in. Left out or `null` = the project-general
+   * bucket; an empty string is refused.
    * With a target, it must be the target's space (or omitted): any other
    * space answers `400 reputation-grant/space-mismatch`.
    */
   spaceId?: string | null;
   /**
    * Free-text reason. Trimmed and capped at 2000 characters server-side.
-   * Genuinely nullable — an explicit `null` is accepted and means "no note".
+   * `null` (or an empty string) for no note.
    */
   note?: string | null;
   /**
@@ -41,12 +42,12 @@ interface CreateReputationGrantBaseProps {
 
 /**
  * `targetType` and `targetId` are supplied together or not at all — the
- * both-or-neither pair is carried by {@link ReputationGrantTargetFilter}, so a
+ * both-or-neither pair is carried by {@link NullableReputationGrantTargetFilter}, so a
  * half-filled target is a compile error. The runtime check inside the hook
  * stays as the defense for plain-JS callers, who get no type checking at all.
  */
 export type CreateReputationGrantProps = CreateReputationGrantBaseProps &
-  ReputationGrantTargetFilter;
+  NullableReputationGrantTargetFilter;
 
 /**
  * Transfers reputation from the logged-in user to another user.

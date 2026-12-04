@@ -99,12 +99,12 @@ const authService = {
       email: string;
       password: string;
       name?: string | null;
-      username?: string;
+      username?: string | null;
       avatar?: string | null;
       bio?: string | null;
-      location?: { latitude: number; longitude: number };
+      location?: { latitude: number; longitude: number } | null;
       /** A `Date`, or a full UTC timestamp string (`z.iso.datetime()`). */
-      birthdate?: string | Date;
+      birthdate?: string | Date | null;
       metadata?: Record<string, any>;
       secureMetadata?: Record<string, any>;
       avatarFile?: ImageSlotUpload;
@@ -458,12 +458,12 @@ export const signUpWithEmailAndPasswordThunk = createAsyncThunk(
       email: string;
       password: string;
       name?: string | null;
-      username?: string;
+      username?: string | null;
       avatar?: string | null;
       bio?: string | null;
-      location?: { latitude: number; longitude: number };
+      location?: { latitude: number; longitude: number } | null;
       /** A `Date`, or a full UTC timestamp string (`z.iso.datetime()`). */
-      birthdate?: string | Date;
+      birthdate?: string | Date | null;
       metadata?: Record<string, any>;
       secureMetadata?: Record<string, any>;
       avatarFile?: ImageSlotUpload;

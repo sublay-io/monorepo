@@ -115,32 +115,43 @@ interface FetchEntitiesParams {
 
 interface CreateEntityParams {
   projectId: string;
-  foreignId?: string;
-  title?: string;
-  content?: string;
+  /** `null` (or an empty string) is the same as leaving it out. */
+  foreignId?: string | null;
+  /** `null` (or an empty string) for none. */
+  title?: string | null;
+  /** `null` (or an empty string) for none. */
+  content?: string | null;
   attachments?: Record<string, any>[];
   keywords?: string[];
+  /** `null` for none. */
   location?: {
     latitude: number;
     longitude: number;
-  };
+  } | null;
   metadata?: Record<string, any>;
   sourceId?: string | null;
-  spaceId?: string;
+  /**
+   * Set at creation only. Leave it out or pass `null` for none; an empty
+   * string is refused.
+   */
+  spaceId?: string | null;
 }
 
 interface UpdateEntityParams {
   projectId: string;
   entityId: string;
   update: {
-    title?: string;
-    content?: string;
+    /** `null` (or an empty string) clears it. */
+    title?: string | null;
+    /** `null` (or an empty string) clears it. */
+    content?: string | null;
     attachments?: Record<string, any>[];
     keywords?: string[];
+    /** `null` clears it. */
     location?: {
       latitude: number;
       longitude: number;
-    };
+    } | null;
     metadata?: Record<string, any>;
   };
 }

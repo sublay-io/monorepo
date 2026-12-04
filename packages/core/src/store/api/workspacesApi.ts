@@ -22,6 +22,10 @@ interface CreateWorkspaceParams {
   projectId: string;
   name: string;
   metadata?: Record<string, any>;
+  /**
+   * Set at creation only. Leave it out or pass `null` for none (a top-level
+   * workspace); an empty string is refused.
+   */
   parentWorkspaceId?: string | null;
 }
 

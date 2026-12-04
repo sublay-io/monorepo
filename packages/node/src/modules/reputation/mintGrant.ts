@@ -3,7 +3,7 @@ import { withoutNulls } from "../../core/formData";
 import {
   GrantWriteCommonProps,
   ReputationGrant,
-  ReputationGrantTargetFilter,
+  NullableReputationGrantTargetFilter,
 } from "../../interfaces/ReputationGrant";
 
 interface MintGrantBaseProps extends GrantWriteCommonProps {
@@ -20,11 +20,11 @@ interface MintGrantBaseProps extends GrantWriteCommonProps {
 
 /**
  * `targetType` and `targetId` are supplied together or not at all — the
- * both-or-neither pair is carried by {@link ReputationGrantTargetFilter}, which
+ * both-or-neither pair is carried by {@link NullableReputationGrantTargetFilter}, which
  * makes the half-filled shape a compile error instead of a
  * `400 reputation-grant/invalid-body`.
  */
-export type MintGrantProps = MintGrantBaseProps & ReputationGrantTargetFilter;
+export type MintGrantProps = MintGrantBaseProps & NullableReputationGrantTargetFilter;
 
 /**
  * Mints reputation — creates it from nothing, with no sender.

@@ -327,7 +327,7 @@ describe("signUpWithEmailAndPasswordThunk — fields as given", () => {
         bio: null,
         birthdate: null,
         location: null,
-      } as any),
+      }),
     );
 
     const body = axios.calls("post")[0].body;

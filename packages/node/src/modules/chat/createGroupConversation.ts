@@ -10,8 +10,10 @@ import {
 export interface CreateGroupConversationProps {
   /** The acting user (becomes the group admin). Service key required to name a user. */
   actingUserId: string;
-  name?: string;
-  description?: string;
+  /** `null` (or an empty string) for none. */
+  name?: string | null;
+  /** `null` (or an empty string) for none. */
+  description?: string | null;
   memberIds?: string[];
   metadata?: Record<string, any>;
   /**

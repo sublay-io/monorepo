@@ -4,8 +4,10 @@ import { appendField, appendFields, appendFile, withoutNulls } from "../../core/
 import type { SpaceImageUpload } from "../spaces/createSpace";
 
 export interface CreateGroupConversationProps {
-  name?: string;
-  description?: string;
+  /** `null` (or an empty string) for none. */
+  name?: string | null;
+  /** `null` (or an empty string) for none. */
+  description?: string | null;
   /** Member user IDs to add to the group. Defaults to []. */
   memberIds?: string[];
   metadata?: Record<string, any>;

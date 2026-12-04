@@ -249,7 +249,7 @@ describe("useUpdateEvent with a file and `null` fields", () => {
         capacity: null,
         location: null,
         coverFile: { file, options: { mode: "original-aspect", sizes: { full: 1200 } } },
-      } as any);
+      });
     });
 
     const formData = axiosPrivate.calls("patch")[0].body as FormData;
@@ -278,7 +278,7 @@ describe("useUpdateEvent with a file and `null` fields", () => {
         eventId: "event-1",
         capacity: null,
         files: { files: [file] },
-      } as any);
+      });
     });
 
     const formData = axiosPrivate.calls("patch")[0].body as FormData;

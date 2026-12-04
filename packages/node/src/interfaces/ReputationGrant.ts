@@ -22,10 +22,9 @@ export type ReputationGrantSourceType = "user" | "app";
  * trip into a red squiggle. (`listGrants` takes exactly one filter; see
  * `ListGrantsFilter`.)
  *
- * The empty branch is `?: undefined`, NOT `?: null` — deliberately, and for the
- * same reason `metadata` is not nullable: `grantBodyFields.targetType` is
- * `.optional()` with no `.nullable()`, so an explicit `targetType: null` is
- * rejected. Omit both keys to mean "no target".
+ * The empty branch is `?: undefined`. The grant writes take
+ * {@link NullableReputationGrantTargetFilter}, which also accepts `null` for
+ * "no target".
  *
  * Building the pair conditionally needs one accommodation: an inline
  * conditional spread of just these two keys widens both to `T | undefined` and
@@ -49,6 +48,23 @@ export type ReputationGrantTargetFilter =
   | { targetType?: undefined; targetId?: undefined };
 
 /**
+ * {@link ReputationGrantTargetFilter} whose empty branch also accepts `null`:
+ * the target of a grant write. Leave both out, or pass `null` for both, for
+ * no target; either way nothing is sent.
+ *
+ * Still both-or-neither: `{ targetType: "entity", targetId: null }` does not
+ * compile, exactly as `{ targetType: "entity" }` does not.
+ */
+export type NullableReputationGrantTargetFilter =
+  | {
+      /** The kind of item rewarded. Requires `targetId` alongside it. */
+      targetType: ReputationGrantTargetType;
+      /** The rewarded item's id. Requires `targetType` alongside it. */
+      targetId: string;
+    }
+  | { targetType?: null; targetId?: null };
+
+/**
  * The fields both grant WRITE bodies carry — {@link CreateGrantProps} (a
  * debited transfer) and {@link MintGrantProps} (a mint). Shared rather than
  * repeated so the `note`/`metadata` nullability asymmetry below is stated once
@@ -62,14 +78,15 @@ export type ReputationGrantTargetFilter =
 export interface GrantWriteCommonProps {
   /**
    * The bucket the reputation moves in — both legs on a transfer, the credited
-   * (or debited) leg on a mint. Omitted/null = the project-general bucket.
+   * (or debited) leg on a mint. Left out or `null` = the project-general
+   * bucket; an empty string is refused.
    * With a target, it must be the target's space (or omitted): any other
    * space answers `400 reputation-grant/space-mismatch`.
    */
   spaceId?: string | null;
   /**
    * Free-text reason. Trimmed and capped at 2000 characters server-side.
-   * Genuinely nullable — an explicit `null` is accepted and means "no note".
+   * `null` (or an empty string) for no note.
    */
   note?: string | null;
   /**

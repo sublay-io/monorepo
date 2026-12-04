@@ -17,6 +17,7 @@ import { SublayError } from "../../errors/SublayError";
 export interface CreateSpaceProps {
   /** Required: 3–100 characters after trimming. Every space has a name. */
   name: string;
+  /** `null` (or an empty string) for none. */
   slug?: string | null;
   description?: string | null;
   /** The space's avatar image: the file plus its processing options. */
@@ -29,6 +30,10 @@ export interface CreateSpaceProps {
   requireJoinApproval?: boolean;
   metadata?: Record<string, any>;
   nsfw?: boolean;
+  /**
+   * Set at creation only. Leave it out or pass `null` for none (a top-level
+   * space); an empty string is refused.
+   */
   parentSpaceId?: string | null;
 }
 

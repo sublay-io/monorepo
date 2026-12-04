@@ -12,7 +12,11 @@ import { SublayError, toSublayError } from "../../../errors/SublayError";
 export interface EditMessageParams {
   conversationId: string;
   messageId: string;
-  content?: string;
+  /**
+   * `null` (or an empty string) removes the text. The message must still have
+   * text, a GIF or a file.
+   */
+  content?: string | null;
   gif?: GifData | null;
   mentions?: Mention[];
   metadata?: Record<string, any>;

@@ -17,7 +17,11 @@ export interface UpdateUserProps {
   actingUserId: string;
   /** `null` (or an empty string) clears it. */
   name?: string | null;
-  username?: string;
+  /**
+   * An empty value (`null` or an empty string) clears it, and another user can
+   * then take it; leave the field out if you don't mean to change it.
+   */
+  username?: string | null;
   /** `null` (or an empty string) clears it. */
   bio?: string | null;
   /**
@@ -30,12 +34,14 @@ export interface UpdateUserProps {
   /**
    * A `Date`, or a full UTC timestamp string such as
    * `"1990-05-17T00:00:00.000Z"` (a date alone, like `"1990-05-17"`, is refused).
+   * `null` (or an empty string) clears it.
    */
-  birthdate?: string | Date;
+  birthdate?: string | Date | null;
+  /** `null` clears it. */
   location?: {
     latitude: number;
     longitude: number;
-  };
+  } | null;
   /**
    * A new avatar image, replacing the current one. When present (or
    * `bannerFile` is), the request is sent as `multipart/form-data`.

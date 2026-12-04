@@ -12,8 +12,10 @@ import { SublayError } from "../../../errors/SublayError";
 
 export interface UpdateConversationParams {
   conversationId: string;
-  name?: string;
-  description?: string;
+  /** `null` (or an empty string) clears it. */
+  name?: string | null;
+  /** `null` (or an empty string) clears it. */
+  description?: string | null;
   /**
    * New avatar image. When present the request is sent as multipart form data
    * and the server processes the image per `options`, replacing the old avatar.

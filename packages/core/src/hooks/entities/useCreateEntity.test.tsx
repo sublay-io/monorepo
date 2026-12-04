@@ -99,7 +99,7 @@ describe("useCreateEntity", () => {
         spaceId: null,
         content: null,
         location: null,
-      } as any);
+      });
     });
     await act(async () => {
       await result.current({
@@ -113,7 +113,7 @@ describe("useCreateEntity", () => {
           files: [new File(["b"], "p.png", { type: "image/png" })],
           options: { mode: "original-aspect", sizes: { full: 1080 } },
         },
-      } as any);
+      });
     });
 
     const [json, multipart] = axiosPrivate.calls("post");

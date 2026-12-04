@@ -15,14 +15,29 @@ import { buildSpaceReputationParams } from "../../core/spaceReputationParams";
 
 export interface SendMessageProps extends SpaceReputationContextParams {
   conversationId: string;
-  content?: string;
+  /**
+   * `null` (or an empty string) for no text. A message needs text, a GIF or
+   * a file.
+   */
+  content?: string | null;
   gif?: GifData | null;
   mentions?: Mention[];
-  parentMessageId?: string;
-  quotedMessageId?: string;
+  /**
+   * The message this one replies to in a thread. Set at creation only. Leave
+   * it out or pass `null` for none; an empty string is refused.
+   */
+  parentMessageId?: string | null;
+  /**
+   * The message this one quotes. Set at creation only. Leave it out or pass
+   * `null` for none; an empty string is refused.
+   */
+  quotedMessageId?: string | null;
   metadata?: Record<string, any>;
-  /** Client-generated id echoed back on the created message (not stored). */
-  localId?: string;
+  /**
+   * Client-generated id echoed back on the created message (not stored).
+   * `null` (or an empty string) is the same as leaving it out.
+   */
+  localId?: string | null;
   /**
    * Images on the message, processed into sizes per `options` (`mode` is
    * required). When present the request is sent as `multipart/form-data`.

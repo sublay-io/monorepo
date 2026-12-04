@@ -8,7 +8,10 @@ export interface CreateWorkspaceProps {
   actingUserId: string;
   name: string;
   metadata?: Record<string, any>;
-  // Optional parent for child creation; absent → root workspace.
+  /**
+   * Set at creation only. Leave it out or pass `null` for none (a top-level
+   * workspace); an empty string is refused.
+   */
   parentWorkspaceId?: string | null;
 }
 

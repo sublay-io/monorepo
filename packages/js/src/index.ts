@@ -170,6 +170,7 @@ export type {
   ReputationGrantSourceType,
   ReputationGrantTargetType,
   ReputationGrantTargetFilter,
+  NullableReputationGrantTargetFilter,
   GrantSummary,
   ReputationGrantInclude,
   ReputationGrantIncludeArray,

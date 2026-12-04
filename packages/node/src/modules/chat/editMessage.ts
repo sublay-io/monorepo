@@ -8,7 +8,11 @@ export interface EditMessageProps {
   messageId: string;
   /** The acting user (must be the message author). Service key required to name a user. */
   actingUserId: string;
-  content?: string;
+  /**
+   * `null` (or an empty string) removes the text. The message must still have
+   * text, a GIF or a file.
+   */
+  content?: string | null;
   /** A GIF attachment, or null to clear it. */
   gif?: GifData | null;
   mentions?: Mention[];

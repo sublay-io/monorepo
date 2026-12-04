@@ -233,7 +233,7 @@ describe("useCreateComment `null` fields", () => {
         parentCommentId: null,
         referencedCommentId: null,
         gif: null,
-      } as any);
+      });
     });
 
     const [call] = axiosPrivate.calls("post");
@@ -258,7 +258,7 @@ describe("useCreateComment `null` fields", () => {
         foreignId: null,
         referencedCommentId: null,
         files: { files: [doc] },
-      } as any);
+      });
     });
 
     const form = axiosPrivate.calls("post")[0].body as FormData;

@@ -31,20 +31,33 @@ import { refuseUpdateWrapper } from "../../utils/refuseUpdateWrapper";
 export interface UpdateEventProps {
   eventId: string;
   title?: string;
-  description?: string;
+  /** `null` (or an empty string) clears it. */
+  description?: string | null;
   startTime?: string | Date; // ISO datetime string, or a Date
   endTime?: string | Date; // ISO datetime string, or a Date
-  timezone?: string;
+  /** `null` (or an empty string) clears it. */
+  timezone?: string | null;
   type?: EventType;
-  url?: string;
-  venueName?: string;
-  address?: string;
+  /**
+   * `null` (or an empty string) clears it. An online or hybrid event needs a
+   * `url`.
+   */
+  url?: string | null;
+  /** `null` (or an empty string) clears it. */
+  venueName?: string | null;
+  /**
+   * `null` (or an empty string) clears it. A physical or hybrid event needs an
+   * `address` or a `location`.
+   */
+  address?: string | null;
+  /** `null` clears it. */
   location?: {
     latitude: number;
     longitude: number;
-  };
+  } | null;
   visibility?: EventVisibility;
-  capacity?: number;
+  /** The most people who can RSVP `going`. `null` clears it (no limit). */
+  capacity?: number | null;
   allowMaybe?: boolean;
   guestListVisible?: boolean;
   metadata?: Record<string, any>;

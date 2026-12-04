@@ -61,6 +61,7 @@ export interface SpaceListFetchSpacesProps {
 export interface SpaceListCreateSpaceProps {
   /** Required: 3–100 characters after trimming. Every space has a name. */
   name: string;
+  /** `null` (or an empty string) for none. */
   slug?: string | null;
   description?: string | null;
   // Space images are multipart-only on the server; set them with
@@ -71,6 +72,10 @@ export interface SpaceListCreateSpaceProps {
   requireJoinApproval?: boolean;
   metadata?: Record<string, any>;
   nsfw?: boolean;
+  /**
+   * Set at creation only. Leave it out or pass `null` for none (a top-level
+   * space); an empty string is refused.
+   */
   parentSpaceId?: string | null;
   insertPosition?: "first" | "last";
 }

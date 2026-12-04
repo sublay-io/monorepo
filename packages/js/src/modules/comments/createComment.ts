@@ -12,12 +12,26 @@ import {
 
 export interface CreateCommentProps {
   entityId: string;
-  foreignId?: string;
+  /** `null` (or an empty string) is the same as leaving it out. */
+  foreignId?: string | null;
+  /**
+   * `null` (or an empty string) for none. A comment needs text, a GIF,
+   * attachments or a file.
+   */
   content?: string | null;
+  /** `null` for none. */
   gif?: GifData | null;
   mentions?: Mention[];
+  /**
+   * The comment this one replies to. Set at creation only. Leave it out or
+   * pass `null` for none; an empty string is refused.
+   */
   parentCommentId?: string | null;
-  referencedCommentId?: string;
+  /**
+   * The comment this one quotes. Set at creation only. Leave it out or pass
+   * `null` for none; an empty string is refused.
+   */
+  referencedCommentId?: string | null;
   attachments?: Record<string, any>[];
   metadata?: Record<string, any>;
   /**

@@ -13,9 +13,10 @@ export interface FetchOrCreateUserByForeignIdProps
   /**
    * Used only when the user is created. Must be unique in the project, 3 to 30
    * characters after trimming, and only letters, numbers, `_` and `-` (as on
-   * sign-up and updateUser); otherwise a 400.
+   * sign-up and updateUser); otherwise a 400. `null` (or an empty string) for
+   * none.
    */
-  username?: string;
+  username?: string | null;
   /** Used only when the user is created. A URL, or `null` for none. */
   avatar?: string | null;
   /** Used only when the user is created. `null` (or an empty string) for none. */

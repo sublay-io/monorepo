@@ -7,7 +7,8 @@ export interface RequestConnectionProps {
   userId: string;
   /** The user sending the request (the requester). */
   actingUserId: string;
-  message?: string;
+  /** `null` (or an empty string) for none. */
+  message?: string | null;
 }
 
 /**

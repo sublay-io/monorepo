@@ -312,10 +312,10 @@ describe("useSendMessage sends fields as given", () => {
       await result.current({
         ...nulls,
         gif: { url: "https://example.com/a.gif", width: 10, height: 10 } as any,
-      } as any);
+      });
     });
     await act(async () => {
-      await result.current({ ...nulls, files: { files: [new Blob(["x"])] } } as any);
+      await result.current({ ...nulls, files: { files: [new Blob(["x"])] } });
     });
 
     const [json, multipart] = axiosPrivate.calls("post");

@@ -101,23 +101,27 @@ if (user?.avatarFile) {
 <ResponseField name="updateUser" type="(update: UpdateUserParams) => Promise<AuthUser>">
   Updates the authenticated user's profile. Takes the changes alone, e.g. `updateUser({ name })`. Applies optimistic updates immediately and reverts on failure.
 
-  A `null` field can't travel with `avatarFile` or `bannerFile` (a multipart request): such an update throws before anything is sent, naming the field. Send the clear in a separate call without a file.
+  Pass `null` to clear an optional field, with or without a file. With `avatarFile` or `bannerFile`, the SDK sends a cleared field as an empty value; the result is the same. Leave a field out to keep it unchanged. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 
   <Expandable title="UpdateUserParams fields">
     <ResponseField name="name" type="string | null">
-      Display name. Limited to 255 characters. Pass `null` (or an empty string) to clear it, on an update without files.
+      Display name. Limited to 255 characters. `null` or an empty string clears it.
     </ResponseField>
-    <ResponseField name="username" type="string">
-      Unique username. Must be available.
+    <ResponseField name="username" type="string | null">
+      Unique username. Must be available. `null` or an empty string clears it.
+
+      <Warning>
+        An empty value clears the username, and another user can then take it. Leave the field out if you don't mean to change it.
+      </Warning>
     </ResponseField>
     <ResponseField name="bio" type="string | null">
-      Short biography. Limited to 300 characters. Pass `null` (or an empty string) to clear it, on an update without files.
+      Short biography. Limited to 300 characters. `null` or an empty string clears it.
     </ResponseField>
-    <ResponseField name="birthdate" type="string | Date">
-      Date of birth: a `Date`, or a full UTC timestamp string such as `"1990-05-17T00:00:00.000Z"` (a date alone, like `"1990-05-17"`, is refused). Not applied optimistically: it isn't part of `AuthUser`.
+    <ResponseField name="birthdate" type="string | Date | null">
+      Date of birth: a `Date`, or a full UTC timestamp string such as `"1990-05-17T00:00:00.000Z"` (a date alone, like `"1990-05-17"`, is refused). `null` or an empty string clears it. Not applied optimistically: it isn't part of `AuthUser`.
     </ResponseField>
     <ResponseField name="avatar" type="string | null">
-      Avatar image URL, stored as given. Pass `null` to clear it, on an update without files. Separate from `avatarFile`, which uploads an image.
+      Avatar image URL, stored as given. `null` or an empty string clears it. Separate from `avatarFile`, which uploads an image.
     </ResponseField>
     <ResponseField name="avatarFile" type="{ file: UploadFileInput; options: UploadImageOptions }">
       New avatar image to upload, replacing the current one (up to 50 MB). `file` is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`; `options` must include `mode` (see [Upload Image](/v8/api-reference/storage/upload-image)). With a file, the update is sent as `multipart/form-data`.
@@ -128,8 +132,8 @@ if (user?.avatarFile) {
     <ResponseField name="removeFileIds" type="string[]">
       Files to remove: the id of `user.avatarFile` and/or `user.bannerFile`. Removing one clears that image. Any other id refuses the whole update (`400 user/invalid-remove-file-ids`).
     </ResponseField>
-    <ResponseField name="location" type="{ latitude: number; longitude: number }">
-      User's geographic location.
+    <ResponseField name="location" type="{ latitude: number; longitude: number } | null">
+      User's geographic location. `null` clears it.
     </ResponseField>
     <ResponseField name="metadata" type="Record<string, any>">
       Arbitrary project-specific data. Up to 64 KB as JSON. Visible to other users (embedded in entity and comment data).

@@ -38,15 +38,15 @@ function EditEvent({ eventId }: { eventId: string }) {
 The changes go next to `eventId`, all optional, not inside an `update` object (an `update` key throws a `SublayError` before anything is sent).
 
 <ParamField path="title, description, timezone, type, url, venueName, address, visibility, capacity, allowMaybe, guestListVisible, metadata">
-  The event's mutable fields, as on [Update Event](/v8/api-reference/events/update-event).
+  The event's mutable fields, as on [Update Event](/v8/api-reference/events/update-event). `description`, `timezone`, `url`, `venueName` and `address` are typed `string | null`: `null` or an empty string clears them. `capacity` is typed `number | null`: `null` clears it, leaving no limit. An online or hybrid event needs a `url`; a physical or hybrid event needs an `address` or a `location`. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 <ParamField path="startTime, endTime" type="string | Date">
   An ISO 8601 datetime in UTC, or a `Date` (sent as its ISO string).
 </ParamField>
 
-<ParamField path="location" type="{ latitude: number; longitude: number }">
-  New coordinates.
+<ParamField path="location" type="{ latitude: number; longitude: number } | null">
+  New coordinates. `null` clears them.
 </ParamField>
 
 <ParamField path="coverFile" type="{ file: UploadFileInput; options: UploadImageOptions }">
@@ -60,6 +60,8 @@ The changes go next to `eventId`, all optional, not inside an `update` object (a
 <ParamField path="files" type="{ files: UploadFileInput[]; options?: { pathParts?: string[] } }">
   Files to append after the event's existing files, stored as uploaded. Sends multipart.
 </ParamField>
+
+Pass `null` to clear a field, with or without a file. With a file, the SDK sends a cleared field as an empty value; the result is the same.
 
 <ParamField path="include" type='"files" | "files"[]'>
   What the response adds: `"files"`, the event's files as they now are (cover first) and the host's avatar and banner files. Defaults to `"files"` when the update uploads or removes files; otherwise the response has no `files`, and the event's cached files (in [`useEvent`](/v8/hooks/events/use-event)) are kept.

@@ -91,12 +91,12 @@ const conversation = await sublay.chat.createGroupConversation({
 });
 ```
 
-<ParamField body="name" type="string">
-  Group name. Trimmed; 1 to 100 characters.
+<ParamField body="name" type="string | null">
+  Group name. Trimmed; 1 to 100 characters. `null` or an empty string for none. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
-<ParamField body="description" type="string">
-  Group description. Trimmed; up to 500 characters.
+<ParamField body="description" type="string | null">
+  Group description. Trimmed; up to 500 characters. `null` or an empty string for none.
 </ParamField>
 
 <ParamField body="memberIds" type="string[]">
@@ -153,12 +153,12 @@ const conversation = await sublay.chat.updateConversation({
   The conversation ID.
 </ParamField>
 
-<ParamField body="name" type="string">
-  New name. Trimmed; 1 to 100 characters.
+<ParamField body="name" type="string | null">
+  New name. Trimmed; 1 to 100 characters. `null` or an empty string clears it. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
-<ParamField body="description" type="string">
-  New description. Trimmed; up to 500 characters.
+<ParamField body="description" type="string | null">
+  New description. Trimmed; up to 500 characters. `null` or an empty string clears it.
 </ParamField>
 
 <ParamField body="avatarFile" type="{ file: Blob | File; options: ImageOptions }">
@@ -179,6 +179,8 @@ const conversation = await sublay.chat.updateConversation({
 <ParamField body="postingPermission" type='"members" | "team"'>
   Space conversations only: who may post — any active member (`"members"`) or only the space's admins and moderators, including those of the spaces above it (`"team"`).
 </ParamField>
+
+Pass `null` to clear a field, with or without a file. With a file, the SDK sends a cleared field as an empty value; the result is the same.
 
 **Returns** — `Promise<Conversation>`, with `memberCount` (active members) and `currentMember` (the signed-in user's own [member row](/v8/data-models/conversation-member), or `null` when they have none).
 
@@ -468,8 +470,8 @@ await sublay.chat.sendMessage({
   The conversation ID.
 </ParamField>
 
-<ParamField body="content" type="string">
-  Message text.
+<ParamField body="content" type="string | null">
+  Message text. `null` or an empty string for no text; a message needs text, a GIF or a file. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 <ParamField body="gif" type="GifData | null">
@@ -482,21 +484,21 @@ await sublay.chat.sendMessage({
   At most 50.
 </ParamField>
 
-<ParamField body="parentMessageId" type="string">
-  The message this is a threaded reply to.
+<ParamField body="parentMessageId" type="string | null">
+  The message this is a threaded reply to. Set at creation only: leave it out or pass `null` for none; an empty string is refused. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
 </ParamField>
 
-<ParamField body="quotedMessageId" type="string">
-  A message being quoted.
+<ParamField body="quotedMessageId" type="string | null">
+  A message being quoted. Set at creation only: leave it out or pass `null` for none; an empty string is refused.
 </ParamField>
 
 <ParamField body="metadata" type="object">
   Arbitrary key-value data attached to the message.
 </ParamField>
 
-<ParamField body="localId" type="string">
+<ParamField body="localId" type="string | null">
   A client-generated ID echoed back on the created message (for optimistic UI);
-  not stored.
+  not stored. `null` or an empty string is the same as leaving it out.
 </ParamField>
 
 <ParamField body="images" type="{ files: (Blob | File)[]; options: ImageOptions }">
@@ -567,8 +569,8 @@ const message = await sublay.chat.editMessage({
   The message ID.
 </ParamField>
 
-<ParamField body="content" type="string">
-  New message text.
+<ParamField body="content" type="string | null">
+  New message text. `null` or an empty string removes the text; the message must still have text, a GIF or a file.
 </ParamField>
 
 <ParamField body="gif" type="GifData | null">

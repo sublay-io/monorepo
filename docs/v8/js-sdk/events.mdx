@@ -35,16 +35,16 @@ const event = await sublay.events.createEvent({
 <ParamField body="type" type='"online" | "physical" | "hybrid"' required>
   `online` requires `url`; `physical` requires `address` or `location`; `hybrid` requires both.
 </ParamField>
-<ParamField body="description" type="string">Optional description.</ParamField>
+<ParamField body="description" type="string | null">Optional description. `null` or an empty string for none (see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
 <ParamField body="endTime" type="string | Date">When the event ends: an ISO 8601 datetime in UTC, or a `Date`.</ParamField>
-<ParamField body="timezone" type="string">Optional IANA timezone. Up to 255 characters.</ParamField>
-<ParamField body="url" type="string">Join/stream URL.</ParamField>
-<ParamField body="venueName" type="string">Venue name.</ParamField>
-<ParamField body="address" type="string">Street address.</ParamField>
-<ParamField body="location" type="{ latitude: number; longitude: number }">Coordinates for proximity search.</ParamField>
-<ParamField body="spaceId" type="string">Scope to a space. Required when `visibility` is `"members"`.</ParamField>
+<ParamField body="timezone" type="string | null">Optional IANA timezone. Up to 255 characters. `null` or an empty string for none.</ParamField>
+<ParamField body="url" type="string | null">Join/stream URL. `null` or an empty string for none.</ParamField>
+<ParamField body="venueName" type="string | null">Venue name. `null` or an empty string for none.</ParamField>
+<ParamField body="address" type="string | null">Street address. `null` or an empty string for none.</ParamField>
+<ParamField body="location" type="{ latitude: number; longitude: number } | null">Coordinates for proximity search. `null` for none.</ParamField>
+<ParamField body="spaceId" type="string | null">Scope to a space. Required when `visibility` is `"members"`. Set at creation only: leave it out or pass `null` for no space; an empty string is refused. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).</ParamField>
 <ParamField body="visibility" type='"public" | "members" | "invite"'>Defaults to `"public"`.</ParamField>
-<ParamField body="capacity" type="number">Max `going` RSVPs. Omit for unlimited.</ParamField>
+<ParamField body="capacity" type="number | null">Max `going` RSVPs. Leave it out or pass `null` for no limit.</ParamField>
 <ParamField body="allowMaybe" type="boolean">Allow `"maybe"` RSVPs. Defaults to `true`.</ParamField>
 <ParamField body="guestListVisible" type="boolean">Expose the named guest list. Defaults to `true`.</ParamField>
 <ParamField body="hostIds" type="string[]">Additional host user IDs (the logged-in user is auto-added). For an event in a space, each must be an active member of it or an admin or moderator of a space above it. At most 20 at creation; more hosts can be added afterwards, one at a time.</ParamField>
@@ -135,17 +135,17 @@ const event = await sublay.events.updateEvent({
 
 <ParamField body="eventId" type="string" required>The event ID.</ParamField>
 <ParamField body="title" type="string">New title. 1–300 characters.</ParamField>
-<ParamField body="description" type="string">New description.</ParamField>
+<ParamField body="description" type="string | null">New description. `null` or an empty string clears it (see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
 <ParamField body="startTime" type="string | Date">New start: an ISO 8601 datetime in UTC, or a `Date`.</ParamField>
 <ParamField body="endTime" type="string | Date">New end: an ISO 8601 datetime in UTC, or a `Date`.</ParamField>
-<ParamField body="timezone" type="string">New timezone. Up to 255 characters.</ParamField>
+<ParamField body="timezone" type="string | null">New timezone. Up to 255 characters. `null` or an empty string clears it.</ParamField>
 <ParamField body="type" type='"online" | "physical" | "hybrid"'>New type.</ParamField>
-<ParamField body="url" type="string">New URL.</ParamField>
-<ParamField body="venueName" type="string">New venue name.</ParamField>
-<ParamField body="address" type="string">New address.</ParamField>
-<ParamField body="location" type="{ latitude: number; longitude: number }">New coordinates.</ParamField>
+<ParamField body="url" type="string | null">New URL. `null` or an empty string clears it. An online or hybrid event needs a `url`.</ParamField>
+<ParamField body="venueName" type="string | null">New venue name. `null` or an empty string clears it.</ParamField>
+<ParamField body="address" type="string | null">New address. `null` or an empty string clears it. A physical or hybrid event needs an `address` or a `location`.</ParamField>
+<ParamField body="location" type="{ latitude: number; longitude: number } | null">New coordinates. `null` clears them.</ParamField>
 <ParamField body="visibility" type='"public" | "members" | "invite"'>New visibility.</ParamField>
-<ParamField body="capacity" type="number">New capacity.</ParamField>
+<ParamField body="capacity" type="number | null">New capacity. `null` clears it, leaving no limit.</ParamField>
 <ParamField body="allowMaybe" type="boolean">Allow `"maybe"` RSVPs.</ParamField>
 <ParamField body="guestListVisible" type="boolean">Expose the guest list.</ParamField>
 <ParamField body="metadata" type="object">New metadata.</ParamField>
@@ -166,6 +166,8 @@ const event = await sublay.events.updateEvent({
 <ParamField body="include" type='"files" | "files"[]'>
   What the response adds: `"files"`, the event's files as they now are (cover first) and the host's avatar and banner files. Without it the response has no `files`, even after an upload or removal.
 </ParamField>
+
+Pass `null` to clear a field, with or without a file. With a file, the SDK sends a cleared field as an empty value; the result is the same.
 
 **Returns** — `Promise<Event>`
 

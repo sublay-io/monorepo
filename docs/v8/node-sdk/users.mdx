@@ -84,8 +84,8 @@ const { user, created } = await sublay.users.fetchOrCreateUserByForeignId({
   Display name (trimmed; up to 255 characters), or `null` for none — used only when creating a new user.
 </ParamField>
 
-<ParamField body="username" type="string">
-  Username — used only when creating a new user. 3 to 30 characters after trimming, only letters, numbers, underscores (`_`) and hyphens (`-`); anything else throws a `400` (`user/invalid-body`). A username another user already holds throws a `409` (`user/username-taken`, with `param: "username"`).
+<ParamField body="username" type="string | null">
+  Username, or `null` (or an empty string) for none — used only when creating a new user. 3 to 30 characters after trimming, only letters, numbers, underscores (`_`) and hyphens (`-`); anything else throws a `400` (`user/invalid-body`). A username another user already holds throws a `409` (`user/username-taken`, with `param: "username"`).
 </ParamField>
 
 <ParamField body="avatar" type="string | null">
@@ -168,11 +168,15 @@ const updatedUser = await sublay.users.updateUser({
 </ParamField>
 
 <ParamField body="name" type="string | null">
-  New display name. Trimmed; up to 255 characters. `null` or an empty string clears it.
+  New display name. Trimmed; up to 255 characters. `null` or an empty string clears it. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
-<ParamField body="username" type="string">
-  New username. Must be available: a username another user already holds throws a `409` (`user/username-taken`, with `param: "username"`).
+<ParamField body="username" type="string | null">
+  New username. Must be available: a username another user already holds throws a `409` (`user/username-taken`, with `param: "username"`). `null` or an empty string clears it.
+
+  <Warning>
+    An empty value clears the username, and another user can then take it. Leave the field out if you don't mean to change it.
+  </Warning>
 </ParamField>
 
 <ParamField body="bio" type="string | null">
@@ -180,7 +184,7 @@ const updatedUser = await sublay.users.updateUser({
 </ParamField>
 
 <ParamField body="avatar" type="string | null">
-  New avatar URL, stored as given; `null` clears it. Separate from `avatarFile`, which uploads an image.
+  New avatar URL, stored as given; `null` or an empty string clears it. Separate from `avatarFile`, which uploads an image.
 </ParamField>
 
 <ParamField body="metadata" type="object">
@@ -191,16 +195,16 @@ const updatedUser = await sublay.users.updateUser({
   Updated secure metadata. No API response returns it to any user. Users can also write their own, so don't treat it as trusted. Replaces the stored object, like `metadata`.
 </ParamField>
 
-<ParamField body="birthdate" type="string | Date">
-  The user's birthdate: a `Date`, or a full UTC timestamp string such as `"1990-05-17T00:00:00.000Z"`. A date alone (`"1990-05-17"`) or a time with an offset is refused with `400 user/invalid-body` and `param: "birthdate"`.
+<ParamField body="birthdate" type="string | Date | null">
+  The user's birthdate: a `Date`, or a full UTC timestamp string such as `"1990-05-17T00:00:00.000Z"`. A date alone (`"1990-05-17"`) or a time with an offset is refused with `400 user/invalid-body` and `param: "birthdate"`. `null` or an empty string clears it.
 </ParamField>
 
-<ParamField body="location" type="object">
-  Geographic location `{ latitude: number; longitude: number }`.
+<ParamField body="location" type="object | null">
+  Geographic location `{ latitude: number; longitude: number }`. `null` clears it.
 </ParamField>
 
 <ParamField body="avatarFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string; options: ImageOptions }">
-  A new avatar image, replacing the current one (up to 50 MB). Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png` or `image/webp`; without it the file goes as `application/octet-stream` and is refused with `400 user/unsupported-file-type`); a `Blob` keeps its own type. `options` says how to process the image and must include `mode` (see [Upload Image](/v8/api-reference/storage/upload-image)). With an image, the request is sent as `multipart/form-data`. A field set to `null` can't travel with an image: the call throws before sending anything, so clear it in a separate call without one.
+  A new avatar image, replacing the current one (up to 50 MB). Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png` or `image/webp`; without it the file goes as `application/octet-stream` and is refused with `400 user/unsupported-file-type`); a `Blob` keeps its own type. `options` says how to process the image and must include `mode` (see [Upload Image](/v8/api-reference/storage/upload-image)). With an image, the request is sent as `multipart/form-data`. Pass `null` to clear a field, with or without an image: with one, the SDK sends a cleared field as an empty value, with the same result.
 </ParamField>
 
 <ParamField body="bannerFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string; options: ImageOptions }">
@@ -669,8 +673,8 @@ const connection = await sublay.users.requestConnection({
   The user sending the request (the requester).
 </ParamField>
 
-<ParamField body="message" type="string">
-  Optional message to include with the request.
+<ParamField body="message" type="string | null">
+  Optional message to include with the request. `null` or an empty string for none.
 </ParamField>
 
 **Returns** — `Promise<ConnectionRow>` — the pending request, with `type: "sent"` and `user` = the target. See [ConnectionRow](/v8/data-models/connection#connectionrow).

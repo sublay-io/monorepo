@@ -110,8 +110,8 @@ const conversation = await sublay.chat.createGroupConversation({
 <ParamField body="actingUserId" type="string" required>
   The acting user (becomes the group admin).
 </ParamField>
-<ParamField body="name" type="string">Group name. Trimmed; 1 to 100 characters.</ParamField>
-<ParamField body="description" type="string">Group description. Trimmed; up to 500 characters.</ParamField>
+<ParamField body="name" type="string | null">Group name. Trimmed; 1 to 100 characters. `null` or an empty string for none (see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
+<ParamField body="description" type="string | null">Group description. Trimmed; up to 500 characters. `null` or an empty string for none.</ParamField>
 <ParamField body="memberIds" type="string[]">Initial members to add. At most 100 per request; more members can be added afterwards, one at a time.</ParamField>
 <ParamField body="metadata" type="object">Custom key-value data.</ParamField>
 <ParamField body="avatarFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string; options: ImageOptions }">
@@ -170,8 +170,8 @@ const conversation = await sublay.chat.updateConversation({
 
 <ParamField body="conversationId" type="string" required />
 <ParamField body="actingUserId" type="string" required>The acting user (must be a group admin).</ParamField>
-<ParamField body="name" type="string">Trimmed; 1 to 100 characters.</ParamField>
-<ParamField body="description" type="string">Trimmed; up to 500 characters.</ParamField>
+<ParamField body="name" type="string | null">Trimmed; 1 to 100 characters. `null` or an empty string clears it (see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
+<ParamField body="description" type="string | null">Trimmed; up to 500 characters. `null` or an empty string clears it.</ParamField>
 <ParamField body="avatarFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string; options: ImageOptions }">
   A new avatar image, replacing the current one (up to 50 MB). Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png` or `image/webp`; without it the file goes as `application/octet-stream` and is refused with `400 chat/unsupported-file-type`); a `Blob` keeps its own type. `options` says how to process the image and must include `mode` (see [Upload Image](/v8/api-reference/storage/upload-image)). With an image, the request is sent as `multipart/form-data`.
 </ParamField>
@@ -181,6 +181,8 @@ const conversation = await sublay.chat.updateConversation({
   At most 100.
 </ParamField>
 <ParamField body="postingPermission" type='"members" | "team"'>Space conversations only: who may post — any active member (`"members"`) or only the space's admins and moderators, including those of the spaces above it (`"team"`).</ParamField>
+
+Pass `null` to clear a field, with or without a file. With a file, the SDK sends a cleared field as an empty value; the result is the same.
 
 **Returns** — `Promise<Conversation>`, with `memberCount` (active members) and `currentMember` (the acting user's own [member row](/v8/data-models/conversation-member), or `null` when they have none).
 
@@ -424,13 +426,13 @@ await sublay.chat.sendMessage({
 
 <ParamField body="conversationId" type="string" required />
 <ParamField body="actingUserId" type="string" required>The message author (must be a member).</ParamField>
-<ParamField body="content" type="string">Up to 4000 characters.</ParamField>
+<ParamField body="content" type="string | null">Up to 4000 characters. `null` or an empty string for no text; a message needs text, a GIF or a file (see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
 <ParamField body="gif" type="GifData | null">An attached GIF object.</ParamField>
 <ParamField body="mentions" type="Mention[]">User/space mentions. At most 50.</ParamField>
-<ParamField body="parentMessageId" type="string">Reply within a thread.</ParamField>
-<ParamField body="quotedMessageId" type="string">Quote another message.</ParamField>
+<ParamField body="parentMessageId" type="string | null">Reply within a thread. Set at creation only: leave it out or pass `null` for none; an empty string is refused (see [Placement and parent ids](/v8/authentication#placement-and-parent-ids)).</ParamField>
+<ParamField body="quotedMessageId" type="string | null">Quote another message. Set at creation only: leave it out or pass `null` for none; an empty string is refused.</ParamField>
 <ParamField body="metadata" type="object">Custom key-value data.</ParamField>
-<ParamField body="localId" type="string">Client-generated id echoed back on the created message (not stored).</ParamField>
+<ParamField body="localId" type="string | null">Client-generated id echoed back on the created message (not stored). `null` or an empty string is the same as leaving it out.</ParamField>
 <ParamField body="images" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[]; options: ImageOptions }">
   Images, 50 MB each, processed per `options` (`mode` is required); each comes back with `image` and its variants. Pass `mimeType` with a `Uint8Array`; a part without a `filename` is named `image`. A request takes at most 20 files in all. Requires the `files-images` bundle.
 </ParamField>
@@ -479,7 +481,7 @@ const message = await sublay.chat.editMessage({
 <ParamField body="conversationId" type="string" required />
 <ParamField body="messageId" type="string" required />
 <ParamField body="actingUserId" type="string" required>The acting user (must be the message author).</ParamField>
-<ParamField body="content" type="string" />
+<ParamField body="content" type="string | null">`null` or an empty string removes the text; the message must still have text, a GIF or a file.</ParamField>
 <ParamField body="gif" type="GifData | null">A [GifData](/v8/data-models/chat-message#gifdata) attachment, or `null` to clear it.</ParamField>
 <ParamField body="mentions" type="Mention[]">At most 50.</ParamField>
 <ParamField body="metadata" type="object">
@@ -699,7 +701,7 @@ await sublay.spaces.moderateSpaceChatMessage({
 <ParamField body="spaceId" type="string" required />
 <ParamField body="messageId" type="string" required />
 <ParamField body="action" type='"remove"' required>The moderation action. Chat messages are never held for approval, so `"remove"` is the only value.</ParamField>
-<ParamField body="reason" type="string">The reason for the removal. Trimmed; up to 1,000 characters.</ParamField>
+<ParamField body="reason" type="string | null">The reason for the removal. Trimmed; up to 1,000 characters. `null` or an empty string for no reason.</ParamField>
 <ParamField body="actingUserId" type="string" required>The moderator the request acts as: they must be a moderator or admin of the space or of a space above it, and the action is recorded as theirs.</ParamField>
 
 **Returns** — `Promise<{ moderationStatus: "removed" | null }>`: `null` for a message its author deleted (and nobody removed), which is left as it was.

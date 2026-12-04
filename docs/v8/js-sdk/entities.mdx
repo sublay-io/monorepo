@@ -26,24 +26,24 @@ const entity = await sublay.entities.createEntity({
 });
 ```
 
-<ParamField body="foreignId" type="string">
-  Your application's identifier for this entity. Used for idempotent lookups via `fetchEntityByForeignId`. Up to 255 characters.
+<ParamField body="foreignId" type="string | null">
+  Your application's identifier for this entity. Used for idempotent lookups via `fetchEntityByForeignId`. Up to 255 characters. `null` or an empty string is the same as leaving it out.
 </ParamField>
 
 <ParamField body="sourceId" type="string | null">
   An optional secondary identifier for grouping or filtering entities. For no source, leave it out or pass `null`. Up to 255 characters. `"none"`, `"null"` and `"undefined"` are reserved and refused with `400 entity/invalid-body`.
 </ParamField>
 
-<ParamField body="spaceId" type="string">
-  The space this entity belongs to.
+<ParamField body="spaceId" type="string | null">
+  The space this entity belongs to. Set at creation only: leave it out or pass `null` for no space; an empty string is refused. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
 </ParamField>
 
-<ParamField body="title" type="string">
-  Title text for the entity. Up to 300 characters.
+<ParamField body="title" type="string | null">
+  Title text for the entity. Up to 300 characters. `null` or an empty string is the same as leaving it out. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
-<ParamField body="content" type="string">
-  Body/content text for the entity. Up to 100,000 characters.
+<ParamField body="content" type="string | null">
+  Body/content text for the entity. Up to 100,000 characters. `null` or an empty string is the same as leaving it out.
 </ParamField>
 
 <ParamField body="attachments" type="Record<string, any>[]">
@@ -64,8 +64,8 @@ const entity = await sublay.entities.createEntity({
   At most 50.
 </ParamField>
 
-<ParamField body="location" type="object">
-  Geographic coordinates `{ latitude: number; longitude: number }`.
+<ParamField body="location" type="object | null">
+  Geographic coordinates `{ latitude: number; longitude: number }`. `null` is the same as leaving it out.
 </ParamField>
 
 <ParamField body="metadata" type="Record<string, any>">
@@ -342,12 +342,12 @@ const entity = await sublay.entities.updateEntity({
   The Sublay entity ID to update.
 </ParamField>
 
-<ParamField body="title" type="string">
-  New title. Up to 300 characters.
+<ParamField body="title" type="string | null">
+  New title. Up to 300 characters. `null` or an empty string clears it. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
-<ParamField body="content" type="string">
-  New content body. Up to 100,000 characters.
+<ParamField body="content" type="string | null">
+  New content body. Up to 100,000 characters. `null` or an empty string clears it.
 </ParamField>
 
 <ParamField body="attachments" type="Record<string, any>[]">
@@ -368,8 +368,8 @@ const entity = await sublay.entities.updateEntity({
   At most 50.
 </ParamField>
 
-<ParamField body="location" type="object">
-  Updated coordinates `{ latitude: number; longitude: number }`.
+<ParamField body="location" type="object | null">
+  Updated coordinates `{ latitude: number; longitude: number }`. `null` clears it.
 </ParamField>
 
 <ParamField body="metadata" type="Record<string, any>">
@@ -397,6 +397,8 @@ const entity = await sublay.entities.updateEntity({
 <ParamField body="include" type='"files" | "files"[]'>
   What the response adds: `"files"`, the entity's files as they now are. Without it the response has no `files`, even after an upload or removal.
 </ParamField>
+
+Pass `null` to clear a field, with or without `images` or `files`. With a file, the SDK sends a cleared field as an empty value; the result is the same.
 
 **Returns** — `Promise<Entity>`. With `include: "files"`, the entity carries its `files` as they now are.
 

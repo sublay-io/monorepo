@@ -43,8 +43,8 @@ await sublay.spaces.handleSpaceReport({
   The resolution note stored on the report, up to 255 characters. Required for every report type; without it (or with only whitespace) the request is refused with `400 report/missing-fields`.
 </ParamField>
 
-<ParamField body="reason" type="string">
-  Reason for the ban, kept in the space's ban log, up to 1000 characters. Required when `actions` includes `"ban-user"`.
+<ParamField body="reason" type="string | null">
+  Reason for the ban, kept in the space's ban log, up to 1000 characters. Required when `actions` includes `"ban-user"`: `null` or an empty string counts as no reason and is refused there.
 </ParamField>
 
 **Returns** — `Promise<void>`. It resolves with no value once the actions are applied.
@@ -78,8 +78,8 @@ const result = await sublay.spaces.moderateSpaceEntity({
   The action to take: `"approve"` or `"remove"`.
 </ParamField>
 
-<ParamField body="reason" type="string">
-  The reason for the moderation action.
+<ParamField body="reason" type="string | null">
+  The reason for the moderation action. `null` or an empty string for no reason.
 </ParamField>
 
 **Returns** — `Promise<{ moderationStatus: "approved" | "removed" | null }>`: the status after the request. Content its owner deleted takes no moderation change and answers with its existing status, which can be `null`.
@@ -138,8 +138,8 @@ const result = await sublay.spaces.moderateSpaceComment({
   The action to take: `"approve"` or `"remove"`.
 </ParamField>
 
-<ParamField body="reason" type="string">
-  The reason for the moderation action.
+<ParamField body="reason" type="string | null">
+  The reason for the moderation action. `null` or an empty string for no reason.
 </ParamField>
 
 **Returns** — `Promise<{ moderationStatus: "approved" | "removed" | null }>`: the status after the request. Content its owner deleted takes no moderation change and answers with its existing status, which can be `null`.
@@ -171,8 +171,8 @@ const result = await sublay.spaces.moderateSpaceChatMessage({
   The moderation action. Chat messages are never held for approval, so `"remove"` is the only value.
 </ParamField>
 
-<ParamField body="reason" type="string">
-  The reason for the removal. Trimmed; up to 1,000 characters.
+<ParamField body="reason" type="string | null">
+  The reason for the removal. Trimmed; up to 1,000 characters. `null` or an empty string for no reason.
 </ParamField>
 
 **Returns** — `Promise<{ moderationStatus: "removed" | null }>`: `null` for a message its author deleted (and nobody removed), which is left as it was.

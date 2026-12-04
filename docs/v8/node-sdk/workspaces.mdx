@@ -117,7 +117,7 @@ Root creation requires the acting user to have a **verified email**. Child creat
 <ParamField body="actingUserId" type="string" required>The user the workspace is created as (becomes the owner).</ParamField>
 <ParamField body="name" type="string" required>Display name (1–100 characters).</ParamField>
 <ParamField body="metadata" type="object">Opaque developer data.</ParamField>
-<ParamField body="parentWorkspaceId" type="string">Parent for child creation; absent/`null` → root.</ParamField>
+<ParamField body="parentWorkspaceId" type="string | null">Parent for child creation. Set at creation only: leave it out or pass `null` for a root workspace; an empty string is refused (see [Placement and parent ids](/v8/authentication#placement-and-parent-ids)).</ParamField>
 
 ### fetchWorkspace
 
@@ -343,7 +343,7 @@ Rank moves in **either coordinate** — `rank` (absolute) or `relativeRank` (an 
 <ParamField body="permissions" type="string[]">At most 100.</ParamField>
 <ParamField body="rank" type="number">Absolute. Mutually exclusive with `relativeRank`; omit both to leave rank unchanged.</ParamField>
 <ParamField body="relativeRank" type="number">An offset from the **acting user** — `1` = one rung below them. Must be `>= 1`. Anchored on their member row on this workspace if they hold one, apex otherwise, so a key acting as the owner resolves `relativeRank: 1` to rank `0`. Resolved to an absolute rank at write time and frozen. No default.</ParamField>
-<ParamField body="title" type="string" />
+<ParamField body="title" type="string | null">Trimmed, up to 100 characters. `null` or an empty string clears it (see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
 <ParamField body="metadata" type="object" />
 
 ### updateMyWorkspaceMembership
@@ -360,7 +360,7 @@ const member = await sublay.workspaces.updateMyWorkspaceMembership({
 
 <ParamField body="workspaceId" type="string" required />
 <ParamField body="actingUserId" type="string" required>The user whose own profile to edit: the request acts as them. Sent in the body. Omitting it is a `400 workspace/missing-user-id`.</ParamField>
-<ParamField body="title" type="string | null">Trimmed, up to 100 characters. `null` clears it. Required for a member; the owner sends `title`, `metadata` or both. Leaving it out keeps the current title.</ParamField>
+<ParamField body="title" type="string | null">Trimmed, up to 100 characters. `null` or an empty string clears it. Required for a member; the owner sends `title`, `metadata` or both. Leaving it out keeps the current title.</ParamField>
 <ParamField body="metadata" type="object">**The owner only.** Replaces the owner's metadata (up to 64 KB). Anyone else who sends it gets `400 workspace/unsupported-param`, even with no member row here (refused before the row is looked up).</ParamField>
 
 Returns `WorkspaceMember | WorkspaceOwnerProfile`: for a member, the same `WorkspaceMember` record [updateWorkspaceMember](#updateworkspacemember) returns; for the owner, a `WorkspaceOwnerProfile`, the same fields holding the profile only, with `rank: null` and empty `capabilities` / `permissions`, since the owner's access comes from ownership.
@@ -459,7 +459,7 @@ The invited rank is named in **either coordinate** — `rank` (absolute) or `rel
 <ParamField body="permissions" type="string[]">At most 100.</ParamField>
 <ParamField body="rank" type="number">Absolute. **Not required** — mutually exclusive with `relativeRank`, and omitting both applies the `relativeRank: 1` default.</ParamField>
 <ParamField body="relativeRank" type="number" default="1">An offset from the inviter — `1` = one rung below them. Must be `>= 1`. Anchored on the inviter's member row on this workspace if they hold one, apex otherwise. A **snapshot**: resolved to an absolute rank here and frozen, so a later promotion or demotion of the inviter does not move the pending invite. Note the collision caveat, which is at its sharpest here: an inviter with no member row on this workspace — typically the owner — anchors at **apex**, so the default mints **rank 0** — the most senior rung — for every invitee. A backend invite flow that wants people at the *bottom* of the ladder must name an absolute `rank`, or name an `actingUserId` who actually sits in the ladder. For an in-ladder inviter the default instead puts a whole cohort on one rung, where equals cannot manage each other. See [choosing a rank](/v8/sdk/workspaces/overview#choosing-a-rank).</ParamField>
-<ParamField body="title" type="string" />
+<ParamField body="title" type="string | null">Trimmed, up to 100 characters. `null` or an empty string for none. Inviting the same person again: leaving `title` out keeps the stored title, and `null` or an empty string clears it. `title` is the one field the SDK sends as `null` here; it leaves other `null` fields out.</ParamField>
 <ParamField body="actingUserId" type="string" required>The **inviter** to act as. The `invite` capability, the no-escalation and rank floors run against their standing, and the invitation's `invitedById` records them. Distinct from `userId`, which is the invitee.</ParamField>
 
 Returns a `WorkspaceInvitation`: the new invitation, or the target's live pending invitation updated in place (same `id`, new expiry). It resolves with the same record either way, so inviting someone again is safe. A target who is already a member or owns the workspace → `409 workspace/already-member`.

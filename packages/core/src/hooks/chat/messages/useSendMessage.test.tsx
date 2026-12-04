@@ -274,6 +274,25 @@ describe("useSendMessage", () => {
 });
 
 describe("useSendMessage sends fields as given", () => {
+  it("shows blank content as null on the optimistic message, and sends it as given", async () => {
+    const { result, store, axiosPrivate } = renderHookWithAxios(
+      () => useSendMessage({ conversationId: "conversation-1" }),
+      { user: makeAuthUser({ id: "user-1" }) },
+    );
+    (axiosPrivate.instance.post as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      () => new Promise(() => {}),
+    );
+
+    act(() => {
+      void result.current({ content: "   ", files: { files: [new Blob(["x"])] } });
+    });
+
+    const [optimistic] = selectMessages("conversation-1")(store.getState());
+    expect(optimistic.content).toBeNull();
+    const form = axiosPrivate.calls("post")[0].body as FormData;
+    expect(form.get("content")).toBe("   ");
+  });
+
   it("sends content \"\", empty mentions and empty metadata as given on a multipart send", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() =>
       useSendMessage({ conversationId: "conversation-1" }),

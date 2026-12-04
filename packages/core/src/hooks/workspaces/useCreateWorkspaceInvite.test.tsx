@@ -112,7 +112,7 @@ describe("useCreateWorkspaceInvite", () => {
 describe("useCreateWorkspaceInvite `null` fields", () => {
   // On a re-invite the route updates the pending invitation: leaving `title`
   // out keeps the stored title and `null` clears it, so `title: null` is sent.
-  it("sends `title: null` and leaves other `null` fields out", async () => {
+  it("sends `title: null`, and the invite target as given", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(
       () => useCreateWorkspaceInvite(),
       { projectId: "project-1", user: makeAuthUser({ id: "user-1" }) }
@@ -129,7 +129,7 @@ describe("useCreateWorkspaceInvite `null` fields", () => {
     });
 
     const [call] = axiosPrivate.calls("post");
-    expect(call.body).toEqual({ email: "a@b.co", title: null });
+    expect(call.body).toEqual({ email: "a@b.co", username: null, title: null });
   });
 
   it("leaves `title` out when it is left out", async () => {

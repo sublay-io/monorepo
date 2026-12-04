@@ -119,12 +119,12 @@ describe("js-sdk — a create leaves its null fields out", () => {
 describe("js-sdk — createWorkspaceInvite sends `title: null`", () => {
   // The route updates a pending invitation on a re-invite: leaving `title` out
   // keeps the stored title, `null` clears it. So `title: null` is sent.
-  it("sends title: null and still leaves other null fields out", async () => {
+  it("sends title: null, and the invite target as given", async () => {
     const { client, projectInstance } = makeClient();
     await createWorkspaceInvite(client, { workspaceId: "w1", email: "a@b.co", username: null, title: null } as any);
     const [path, body] = projectInstance.post.mock.calls[0];
     expect(path).toBe("/workspaces/w1/invites");
-    expect(body).toEqual({ email: "a@b.co", title: null });
+    expect(body).toEqual({ email: "a@b.co", username: null, title: null });
   });
 
   it("leaves title out when it is left out", async () => {

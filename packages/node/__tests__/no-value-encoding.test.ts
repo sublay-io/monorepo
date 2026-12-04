@@ -126,12 +126,12 @@ describe("node-sdk — a create leaves its null fields out", () => {
 describe("node-sdk — createWorkspaceInvite sends `title: null`", () => {
   // The route updates a pending invitation on a re-invite: leaving `title` out
   // keeps the stored title, `null` clears it. So `title: null` is sent.
-  it("sends title: null and still leaves other null fields out", async () => {
+  it("sends title: null, and the invite target as given", async () => {
     const { client, projectInstance } = makeClient();
     await createWorkspaceInvite(client, { actingUserId: "u1", workspaceId: "w1", email: "a@b.co", username: null, title: null } as any);
     const [path, body] = projectInstance.post.mock.calls[0];
     expect(path).toBe("/workspaces/w1/invites");
-    expect(body).toEqual({ actingUserId: "u1", email: "a@b.co", title: null });
+    expect(body).toEqual({ actingUserId: "u1", email: "a@b.co", username: null, title: null });
   });
 
   it("leaves title out when it is left out", async () => {
@@ -139,5 +139,38 @@ describe("node-sdk — createWorkspaceInvite sends `title: null`", () => {
     await createWorkspaceInvite(client, { actingUserId: "u1", workspaceId: "w1", email: "a@b.co" });
     const [, body] = projectInstance.post.mock.calls[0];
     expect(JSON.parse(JSON.stringify(body))).toEqual({ actingUserId: "u1", email: "a@b.co" });
+  });
+});
+
+describe("node-sdk — a create sends actingUserId as given, null included", () => {
+  // `actingUserId` steers the request; it isn't a stored field, and on the
+  // server `null` there is a 400, not "act as the app". So it is never dropped.
+  it("createEntity (JSON) sends actingUserId: null", async () => {
+    const { client, projectInstance } = makeClient();
+    await createEntity(client, { actingUserId: null, title: "t", spaceId: null } as any);
+    const [, body] = projectInstance.post.mock.calls[0];
+    expect(body).toEqual({ actingUserId: null, title: "t" });
+  });
+
+  it("createEntity with a file sends actingUserId as a form part", async () => {
+    const { client, projectInstance } = makeClient();
+    await createEntity(client, { actingUserId: null, title: "t", spaceId: null, images: imageList() } as any);
+    const formData = projectInstance.post.mock.calls[0][1] as FormData;
+    expect(formData.has("actingUserId")).toBe(true);
+    expect(formData.has("spaceId")).toBe(false);
+  });
+
+  it("mintGrant sends actingUserId: null", async () => {
+    const { client, projectInstance } = makeClient();
+    await mintGrant(client, { actingUserId: null, userId: "u2", amount: 5, targetType: null, targetId: null } as any);
+    const [, body] = projectInstance.post.mock.calls[0];
+    expect(body).toEqual({ actingUserId: null, userId: "u2", amount: 5 });
+  });
+
+  it("fetchOrCreateUserByForeignId sends include: null as given", async () => {
+    const { client, projectInstance } = makeClient();
+    await fetchOrCreateUserByForeignId(client, { foreignId: "f1", include: null, avatar: null } as any);
+    const [, body] = projectInstance.post.mock.calls[0];
+    expect(body).toEqual({ foreignId: "f1", include: null });
   });
 });

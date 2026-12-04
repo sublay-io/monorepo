@@ -88,7 +88,7 @@ function useCreateWorkspaceInvite(): (
   const axios = useAxiosPrivate();
 
   const createWorkspaceInvite = useCallback(
-    async ({ workspaceId, title, ...rest }: CreateWorkspaceInviteProps) => {
+    async ({ workspaceId, ...body }: CreateWorkspaceInviteProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
@@ -98,9 +98,11 @@ function useCreateWorkspaceInvite(): (
 
       const response = await axios.post<WorkspaceInvitation>(
         `/${projectId}/workspaces/${workspaceId}/invites`,
-        // On a create a `null` field means the same as leaving it out, except
-        // `title`: this route updates a pending invitation, where `null` clears it.
-        { ...withoutNulls(rest), title }
+        // On a create a `null` field means the same as leaving it out, except:
+        // - `title`: this route updates a pending invitation, where `null` clears it;
+        // - the invite target (`email` / `userId` / `username`): exactly one must be
+        //   given, so they go as given and the server judges them.
+        withoutNulls(body, ["title", "email", "userId", "username"])
       );
 
       return response.data;

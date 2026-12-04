@@ -189,6 +189,30 @@ describe("useUserActions", () => {
       expect(selectUser(store.getState())?.avatar).toBeNull();
     });
 
+    it("shows blank text fields as null optimistically, and sends them as given", async () => {
+      fetchHandle.fetchMock.mockImplementationOnce(() => new Promise(() => {}));
+      const { result, store } = renderHookWithStore(() => useUserActions());
+      const currentUser = makeUser({ name: "Old", username: "old", bio: "Old bio" });
+      act(() => result.current.setUser(currentUser));
+
+      act(() => {
+        void result.current.updateUser({
+          userId: "user-1",
+          name: "",
+          username: "  ",
+          bio: "",
+          currentUser,
+        });
+      });
+
+      const user = selectUser(store.getState());
+      expect(user?.name).toBeNull();
+      expect(user?.username).toBeNull();
+      expect(user?.bio).toBeNull();
+      await vi.waitFor(() => expect(fetchHandle.calls()).toHaveLength(1));
+      expect(JSON.parse(String(fetchHandle.calls()[0].body))).toEqual({ name: "", username: "  ", bio: "" });
+    });
+
     it("reverts and records the error when a multipart update fails", async () => {
       const axiosPrivate = mockAxiosPrivate();
       axiosPrivate.mockError("patch", 400, { code: "user/invalid-remove-file-ids" });

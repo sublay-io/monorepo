@@ -82,12 +82,14 @@ export async function createWorkspaceInvite(
   client: SublayHttpClient,
   data: CreateWorkspaceInviteProps
 ): Promise<WorkspaceInvitation> {
-  const { workspaceId, title, ...rest } = data;
+  const { workspaceId, ...body } = data;
   const response = await client.projectInstance.post<WorkspaceInvitation>(
     `/workspaces/${workspaceId}/invites`,
-    // On a create a `null` field means the same as leaving it out, except
-    // `title`: this route updates a pending invitation, where `null` clears it.
-    { ...withoutNulls(rest), title }
+    // On a create a `null` field means the same as leaving it out, except:
+    // - `title`: this route updates a pending invitation, where `null` clears it;
+    // - the invite target (`email` / `userId` / `username`): exactly one must be
+    //   given, so they go as given and the server judges them.
+    withoutNulls(body, ["title", "email", "userId", "username"])
   );
   return response.data;
 }

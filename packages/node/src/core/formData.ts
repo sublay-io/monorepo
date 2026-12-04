@@ -126,12 +126,35 @@ export function nullsAsBlank(
 }
 
 /**
- * On a create, a `null` field means the same as leaving it out, so every
- * create, JSON or multipart, leaves its `null` fields out.
+ * Inputs that steer a request rather than set a stored value. The "no value"
+ * rules don't cover them, and on the server `null` there is not the same as
+ * leaving it out (`actingUserId: null` is a 400, never "act as the app"), so
+ * {@link withoutNulls} sends them as given, `null` included.
  */
-export function withoutNulls<T extends object>(fields: T): T {
+const KEPT_AS_GIVEN = new Set([
+  "actingUserId",
+  "include",
+  "spaceReputationId",
+  "spaceReputationDescendants",
+  "emailVerification",
+]);
+
+/**
+ * On a create, a `null` field means the same as leaving it out, so every
+ * create, JSON or multipart, leaves its `null` fields out. The inputs in
+ * `KEPT_AS_GIVEN` (`actingUserId` and the like), and any field named in
+ * `keep` (a route where `null` isn't the same as leaving it out), are sent as
+ * given.
+ */
+export function withoutNulls<T extends object>(
+  fields: T,
+  keep: readonly string[] = []
+): T {
   return Object.fromEntries(
-    Object.entries(fields).filter(([, value]) => value !== null)
+    Object.entries(fields).filter(
+      ([key, value]) =>
+        value !== null || KEPT_AS_GIVEN.has(key) || keep.includes(key)
+    )
   ) as T;
 }
 

@@ -113,7 +113,9 @@ function useSendMessage({
         conversationId,
         spaceId,
         userId: currentUser?.id ?? null,
-        content: content ?? null,
+        // Blank content ("" or whitespace) is "no content" on the server, so
+        // the optimistic copy shows `null`. What's sent is unchanged.
+        content: content != null && content.trim() !== "" ? content : null,
         gif: gif ?? null,
         mentions: mentions ?? [],
         metadata: metadata ?? {},

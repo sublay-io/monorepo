@@ -240,7 +240,7 @@ A field sent in the wrong place is refused with a `400` that names the right one
 "Nothing" is said one way for filters and one way for values you set:
 
 - **Filters** choose which records come back. A filter that can match "has none" takes the word `none`. A filter left out, or sent empty (`spaceId=`), takes its default, which is no filtering except where the table below says otherwise. The tree filters on lists (`parentSpaceId`, `parentWorkspaceId`) also take the word `any`, meaning every level. Filters are usually in the query string; on the few reads that are `POST`s (such as search) they're in the body, where leaving one out means no filter. `null` and `undefined` are never spellings of "none" in a URL. See [No value in filters](#no-value-in-filters).
-- **Values you set** on a create or update use JSON `null` for "no value", and an empty or whitespace-only string means the same, except in the [placement and parent ids](#placement-and-parent-ids), where `""` is refused. Leaving the field out means "don't set it" on create and "leave it unchanged" on update. What "no value" does depends on the kind of field: see [No value in fields you set](#no-value-in-fields-you-set). The string `"none"` is ordinary text there, except in the [placement and parent ids](#placement-and-parent-ids), where it is refused.
+- **Values you set** on a create or update use JSON `null` for "no value", and an empty or whitespace-only string means the same, except in the [placement and parent ids](#placement-and-parent-ids), where `""` is refused. Leaving the field out means "don't set it" on create and "leave it unchanged" on update. What "no value" does depends on the kind of field: see [No value in fields you set](#no-value-in-fields-you-set). The string `"none"` is ordinary text there, except in the [placement and parent ids](#placement-and-parent-ids), where it is refused, and in an entity's `sourceId`, which refuses `"none"`, `"null"` and `"undefined"` (see [Create Entity](/v8/api-reference/entities/create-entity)).
 
 #### No value in filters
 
@@ -306,7 +306,7 @@ A few more details:
 
 - On a create, `null` or blank on an optional field is the same as leaving it out. That includes fields you can only set on a create, such as `foreignId`, `localId`, `createdAt`, `updatedAt`, and a reputation grant's `targetType` and `targetId`.
 - A blank value is stored as no value (`null`), never as `""`. A field's format check (a username's shape, a date, a URL, a number) runs only on a value that isn't blank, so `"birthdate": ""` clears the birthdate instead of failing as a bad date.
-- Text that isn't blank is text. In a text field, `"null"` is the four letters, a legal username or title.
+- Text that isn't blank is text. In a text field, `"null"` is the four letters, a legal username or title. The exception is an entity's `sourceId`: it refuses `"none"`, `"null"` and `"undefined"` with `400 entity/invalid-body`, since list filters use `sourceId=none` to mean "no source". For no source, leave it out or send `null`.
 - A chat message needs content, a GIF or a file; a comment needs content, a GIF, attachments, images or files. Blank content counts as no content, and the request is refused only when the record would have none of them.
 - Sending a field changes it: an empty form box sent as `""` clears that field. Leave a field out when you don't mean to change it.
 
@@ -352,7 +352,7 @@ On `POST` routes `spaceReputationId` goes in the body, where `none` is a value (
 
 #### No value in requests with a file
 
-A `multipart/form-data` request sends every field as text, so it can't carry JSON `null`. An empty field does the same job: it clears an optional field, as the table above shows. Fields sent as JSON text also read the text `null` as JSON `null`: `location` and `gif` clear either way, while lists and `metadata` refuse both and take `[]` or `{}`. The SDKs handle this for you: pass `null` to clear a field, with or without a file. On an update with a file they send each `null` field as an empty field, and on every create they leave `null` fields out. See [Request Format](/v8/api-reference/getting-started#requests-with-a-file).
+A `multipart/form-data` request sends every field as text, so it can't carry JSON `null`. An empty field does the same job: it clears an optional field, as the table above shows. Fields sent as JSON text also read the text `null` as JSON `null`: `location` and `gif` clear either way, while lists and `metadata` refuse both and take `[]` or `{}`. The SDKs handle this for you: pass `null` to clear a field, with or without a file. On an update with a file they send each `null` field as an empty field, and on every create they leave `null` fields out. Request inputs such as `actingUserId` and `include` are always sent as given, `null` included. See [Request Format](/v8/api-reference/getting-started#requests-with-a-file).
 
 #### No value in responses
 

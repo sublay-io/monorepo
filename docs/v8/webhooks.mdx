@@ -99,9 +99,10 @@ All webhook deliveries use the same envelope:
 
 ### Fields with no value
 
-Validation events carry the write as it will be saved. A field the write leaves with no value appears like this:
+Validation events carry the write as it will be saved, and broadcast events carry the saved record. A field with no value appears like this:
 
 - **Create events** (`user.created`, `entity.created`, `comment.created`, `message.created`, `space.created`) leave out every field of the new record that has no value, whether the request left it out, sent `null` or sent it blank. A top-level comment has no `parentCommentId`. In `message.created` the rule covers the `message` object, so a message that isn't a reply has no `parentMessageId`; the payload's `sender` (`name`, `username`, `avatar`) can still hold `null`s.
+- **The matching `.complete` events** (`user.created.complete`, `entity.created.complete`, `comment.created.complete`, `space.created.complete`, `message.created.complete`) carry the saved record, so the same fields arrive there as `null` instead of being left out. Read a missing key and `null` the same way.
 - **`user.updated` and `entity.updated`** carry the fields the request changes. A field the request cleared is `null`; a field it didn't touch is absent.
 - **`space.updated` and `comment.updated`** carry the record as it will be saved, so a field with no value, such as a space's `slug` or `description`, is `null`.
 

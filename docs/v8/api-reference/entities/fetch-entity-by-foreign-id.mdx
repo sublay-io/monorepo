@@ -15,7 +15,7 @@ An entity in a space the viewer can't read (see [who can read content](/v8/data-
 ## Query Parameters
 
 <ParamField query="foreignId" type="string" required>
-  The foreign ID to look up. This is the identifier from your application (URL, slug, database ID, etc.).
+  The foreign ID to look up. This is the identifier from your application (URL, slug, database ID, etc.). It is matched exactly as sent, surrounding whitespace included. A missing, empty or whitespace-only `foreignId` returns `400 entity/invalid-query`, with or without `createIfNotFound`: nothing is looked up or created.
 </ParamField>
 
 <ParamField query="actingUserId" type="string">
@@ -67,6 +67,13 @@ Returns an [Entity](/v8/data-models/entity) object: HTTP `201` when `createIfNot
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid foreignId — 400">
+    Returned with code `entity/invalid-query` when `foreignId` is missing, empty or only whitespace, with or without `createIfNotFound`. Nothing is created.
+
+    ```json
+    { "error": "foreignId: foreignId cannot be blank", "code": "entity/invalid-query", "param": "foreignId" }
+    ```
+  </Accordion>
   <Accordion title="Invalid include — 400">
     Returned with code `entity/invalid-query` for an unknown `include` value, when `topCommentsLimit` is below `1` or not a whole number, or when `topCommentsLimit` / `topCommentsSortByReaction` is sent without `include=topComments`.
 

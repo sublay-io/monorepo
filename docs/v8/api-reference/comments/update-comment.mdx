@@ -18,8 +18,8 @@ Updates a comment's content, its metadata, or both. Only the comment's author ma
 
 `content` and `metadata` are individually optional, but **at least one must be provided**.
 
-<ParamField body="content" type="string">
-  The new text content for the comment. Leading and trailing whitespace is trimmed. Cannot be empty or only whitespace. Omit to leave the existing content untouched.
+<ParamField body="content" type="string | null">
+  The new text content for the comment. Leading and trailing whitespace is trimmed. `null`, an empty string or only whitespace clears the text, which is allowed when the comment keeps a GIF, attachments or files; when nothing would remain, the edit is refused. Omit to leave the existing content untouched.
 </ParamField>
 
 <ParamField body="metadata" type="object">
@@ -62,10 +62,14 @@ Returns the updated [Comment](/v8/data-models/comment) object in full, as the ca
     ```
   </Accordion>
   <Accordion title="Invalid Body — 400">
-    Returned when neither `content` nor `metadata` is supplied, when `content` is an empty string or only whitespace, when `metadata` isn't an object, or when `metadata` is larger than 64 KB.
+    Returned when neither `content` nor `metadata` is supplied, when the edit clears the text of a comment that has no GIF, attachments or files (it would leave nothing), when `metadata` isn't an object, or when `metadata` is larger than 64 KB.
 
     ```json
     { "error": "Either content or metadata must be provided", "code": "comment/invalid-body" }
+    ```
+
+    ```json
+    { "error": "An edited comment must keep at least one of content, gif, attachments, images or files.", "code": "comment/invalid-body" }
     ```
   </Accordion>
   <Accordion title="Rejected by Webhook — 400">

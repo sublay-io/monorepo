@@ -122,7 +122,7 @@ const comment = await sublay.comments.fetchCommentByForeignId({
 
 ### updateComment
 
-Updates a comment's content.
+Updates a comment's content, its metadata, or both.
 
 ```typescript
 const comment = await sublay.comments.updateComment({
@@ -135,8 +135,12 @@ const comment = await sublay.comments.updateComment({
   The Sublay comment ID to update.
 </ParamField>
 
-<ParamField body="content" type="string" required>
-  The new content for the comment.
+<ParamField body="content" type="string | null">
+  The new content for the comment. `null` or a blank string clears the text when the comment keeps a GIF, attachments or files; the edit is refused when nothing would remain (`400 comment/invalid-body`). Send `content`, `metadata` or both.
+</ParamField>
+
+<ParamField body="metadata" type="object">
+  Replaces the comment's metadata wholesale (not merged).
 </ParamField>
 
 **Returns** — `Promise<Comment>`

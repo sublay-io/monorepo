@@ -13,7 +13,7 @@ Returns an entity matching the given `foreignId` within the project. Optionally 
 ## Query Parameters
 
 <ParamField query="foreignId" type="string" required>
-  The foreign ID to look up. This is the identifier from your application (URL, slug, database ID, etc.).
+  The foreign ID to look up. This is the identifier from your application (URL, slug, database ID, etc.). An empty or whitespace-only `foreignId` returns `400 entity/invalid-query`, with or without `createIfNotFound`: nothing is looked up or created.
 </ParamField>
 
 <ParamField query="createIfNotFound" type="string">
@@ -41,6 +41,12 @@ Returns an [Entity](/v7/data-models/entity) object.
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid foreignId — 400">
+    ```json
+    { "error": "foreignId: foreignId cannot be blank", "code": "entity/invalid-query" }
+    ```
+    Returned when `foreignId` is empty or only whitespace, with or without `createIfNotFound`. Nothing is created.
+  </Accordion>
   <Accordion title="Not Found — 404">
     ```json
     { "error": "Entity not found", "code": "entity/not-found" }

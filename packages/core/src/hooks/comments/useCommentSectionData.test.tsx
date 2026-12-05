@@ -235,6 +235,40 @@ describe("useCommentSectionData", () => {
     });
   });
 
+  it("shows a cleared text as cleared after an edit that clears it", async () => {
+    const entity = makeEntity({ id: "entity-1" });
+    const seeded = makeComment({
+      id: "comment-1",
+      content: "before",
+      gif: { id: "gif-1" } as any,
+    });
+
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () => useCommentSectionData({ entity }),
+      {
+        beforeRender: ({ axiosPrivate }) =>
+          axiosPrivate.mockResponse("get", commentsPage([seeded])),
+      },
+    );
+
+    await waitFor(() => expect(result.current.comments).toHaveLength(1));
+
+    const { user: _u, userReaction: _r, ...bareRow } = makeComment({
+      id: "comment-1",
+      content: null,
+      gif: { id: "gif-1" } as any,
+    });
+    axiosPrivate.mockResponse("patch", bareRow);
+
+    await act(async () => {
+      await result.current.updateComment({ commentId: "comment-1", content: "   " });
+    });
+
+    const [call] = axiosPrivate.calls("patch");
+    expect(call.body).toEqual({ content: "   " });
+    expect(result.current.getComment("comment-1")?.content).toBeNull();
+  });
+
   it("fetches and exposes a highlighted comment by ID", async () => {
     const targetComment = makeComment({ id: "comment-1" });
 

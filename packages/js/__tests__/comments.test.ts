@@ -120,6 +120,14 @@ describe("js-sdk comments — request shaping", () => {
     });
   });
 
+  it("updateComment sends content: null to clear the text", async () => {
+    const { client, projectInstance } = makeClient();
+    await updateComment(client, { commentId: "c1", content: null });
+    expect(projectInstance.patch).toHaveBeenCalledWith("/comments/c1", {
+      content: null,
+    });
+  });
+
   it("updateComment forwards metadata, with or without content", async () => {
     const { client, projectInstance } = makeClient();
 

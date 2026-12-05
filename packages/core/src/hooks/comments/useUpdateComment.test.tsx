@@ -60,13 +60,30 @@ describe("useUpdateComment", () => {
     expect(axiosPrivate.calls("patch")).toHaveLength(0);
   });
 
-  it("throws before making a request when content is too short", async () => {
+  it("sends a blank string as content (the server decides if it may clear)", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateComment());
 
-    await expect(
-      result.current({ commentId: "comment-1", content: "" }),
-    ).rejects.toThrow("Comment is too short");
-    expect(axiosPrivate.calls("patch")).toHaveLength(0);
+    axiosPrivate.mockResponse("patch", makeComment({ content: null }));
+
+    await act(async () => {
+      await result.current({ commentId: "comment-1", content: "" });
+    });
+
+    const [call] = axiosPrivate.calls("patch");
+    expect(call.body).toEqual({ content: "" });
+  });
+
+  it("sends null as content to clear the text", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateComment());
+
+    axiosPrivate.mockResponse("patch", makeComment({ content: null }));
+
+    await act(async () => {
+      await result.current({ commentId: "comment-1", content: null });
+    });
+
+    const [call] = axiosPrivate.calls("patch");
+    expect(call.body).toEqual({ content: null });
   });
 
   it("throws before making a request when metadata is not a plain object", async () => {

@@ -3,8 +3,12 @@ import { Comment } from "../../interfaces/Comment";
 
 export interface UpdateCommentProps {
   commentId: string;
-  /** New text content. Cannot be empty. Omit to leave the content untouched. */
-  content?: string;
+  /**
+   * New text content. Omit to leave the content untouched. `null` or a blank
+   * string clears the text when the comment keeps a GIF, attachments or files;
+   * the edit is refused when nothing would remain.
+   */
+  content?: string | null;
   /** Replaces the comment's metadata wholesale (not merged). */
   metadata?: Record<string, any>;
   /**

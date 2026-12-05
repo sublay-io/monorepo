@@ -144,7 +144,11 @@ export interface CommentCreateError {
 
 export interface CommentSectionUpdateCommentProps {
   commentId: string;
-  content: string;
+  /**
+   * The new text. `null` or a blank string clears the text; the server allows
+   * that only when the comment keeps a GIF, attachments or files.
+   */
+  content: string | null;
 }
 
 export interface CommentSectionDeleteCommentProps {
@@ -1028,7 +1032,9 @@ export function useCommentSectionDataInternal(
           setStore((prev) =>
             patchComment(prev, commentId, (current) => ({
               ...current,
-              content: updatedComment.content ?? content,
+              // A cleared text comes back as `null` and shows as cleared.
+              content:
+                "content" in updatedComment ? updatedComment.content : content,
               metadata:
                 updatedComment.metadata !== undefined
                   ? updatedComment.metadata

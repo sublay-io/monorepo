@@ -1,4 +1,5 @@
 import { baseApi } from "./baseApi";
+import { withoutNulls } from "../../utils/uploads";
 import { sendableSortDir } from "../../helpers/oneWaySorts";
 import { sendableTopCommentsParams } from "../../utils/topCommentsParams";
 import type { PaginatedResponse } from "../../interfaces/PaginatedResponse";
@@ -114,32 +115,43 @@ interface FetchEntitiesParams {
 
 interface CreateEntityParams {
   projectId: string;
-  foreignId?: string;
-  title?: string;
-  content?: string;
+  /** `null` (or an empty string) is the same as leaving it out. */
+  foreignId?: string | null;
+  /** `null` (or an empty string) for none. */
+  title?: string | null;
+  /** `null` (or an empty string) for none. */
+  content?: string | null;
   attachments?: Record<string, any>[];
   keywords?: string[];
+  /** `null` for none. */
   location?: {
     latitude: number;
     longitude: number;
-  };
+  } | null;
   metadata?: Record<string, any>;
   sourceId?: string | null;
-  spaceId?: string;
+  /**
+   * Set at creation only. Leave it out or pass `null` for none; an empty
+   * string is refused.
+   */
+  spaceId?: string | null;
 }
 
 interface UpdateEntityParams {
   projectId: string;
   entityId: string;
   update: {
-    title?: string;
-    content?: string;
+    /** `null` (or an empty string) clears it. */
+    title?: string | null;
+    /** `null` (or an empty string) clears it. */
+    content?: string | null;
     attachments?: Record<string, any>[];
     keywords?: string[];
+    /** `null` clears it. */
     location?: {
       latitude: number;
       longitude: number;
-    };
+    } | null;
     metadata?: Record<string, any>;
   };
 }
@@ -244,7 +256,8 @@ export const entityListsApi = baseApi.injectEndpoints({
       query: ({ projectId, ...body }) => ({
         url: `/${projectId}/entities`,
         method: "POST",
-        body,
+        // On a create a `null` field means the same as leaving it out.
+        body: withoutNulls(body),
       }),
       // The new entity belongs in every list whose source filter matches it
       // (its own source, or `none` when it has none, plus `any`) and whose

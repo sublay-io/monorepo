@@ -112,30 +112,49 @@ export function appendFields(
 }
 
 /**
- * A multipart field can't carry `null` (it would arrive as the text "null"),
- * so a field cleared with `null` can't travel with a file. Throws before
- * anything is sent; send the clear in a separate call without a file.
+ * On an update that carries a file, every field travels as text, so `null`
+ * can't be sent as such (it would arrive as the text "null"). The server reads
+ * a blank field as "no value", the same as `null`, so each `null` field is
+ * sent as `""`: `null` clears the field, with or without a file.
  */
-export function refuseNullWithFile(
-  fn: string,
-  fields: Record<string, unknown>
-): void {
-  for (const [key, value] of Object.entries(fields)) {
-    if (value === null) {
-      throw new Error(
-        `[Sublay] ${fn}: \`${key}: null\` can't be sent with a file. Clear it in a separate call without a file.`
-      );
-    }
-  }
+export function nullsAsBlank(
+  fields: Record<string, unknown>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(fields).map(([key, value]) => [key, value === null ? "" : value]),
+  );
 }
 
 /**
- * On a create, a `null` field means the same as leaving it out, so a
- * multipart body (which can't carry `null`) simply leaves it out.
+ * Inputs that steer a request rather than set a stored value. The "no value"
+ * rules don't cover them, and on the server `null` there is not the same as
+ * leaving it out (`actingUserId: null` is a 400, never "act as the app"), so
+ * {@link withoutNulls} sends them as given, `null` included.
  */
-export function withoutNulls<T extends Record<string, unknown>>(fields: T): T {
+const KEPT_AS_GIVEN = new Set([
+  "actingUserId",
+  "include",
+  "spaceReputationId",
+  "spaceReputationDescendants",
+  "emailVerification",
+]);
+
+/**
+ * On a create, a `null` field means the same as leaving it out, so every
+ * create, JSON or multipart, leaves its `null` fields out. The inputs in
+ * `KEPT_AS_GIVEN` (`actingUserId` and the like), and any field named in
+ * `keep` (a route where `null` isn't the same as leaving it out), are sent as
+ * given.
+ */
+export function withoutNulls<T extends object>(
+  fields: T,
+  keep: readonly string[] = []
+): T {
   return Object.fromEntries(
-    Object.entries(fields).filter(([, value]) => value !== null)
+    Object.entries(fields).filter(
+      ([key, value]) =>
+        value !== null || KEPT_AS_GIVEN.has(key) || keep.includes(key)
+    )
   ) as T;
 }
 

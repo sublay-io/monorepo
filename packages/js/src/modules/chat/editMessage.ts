@@ -6,7 +6,11 @@ import { Mention } from "../../interfaces/Mention";
 export interface EditMessageProps {
   conversationId: string;
   messageId: string;
-  content?: string;
+  /**
+   * `null` (or an empty string) removes the text. The message must still have
+   * text, a GIF or a file.
+   */
+  content?: string | null;
   /** A GIF attachment, or null to clear it. */
   gif?: GifData | null;
   mentions?: Mention[];

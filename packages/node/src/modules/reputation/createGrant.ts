@@ -1,8 +1,9 @@
 import { SublayHttpClient } from "../../core/client";
+import { withoutNulls } from "../../core/formData";
 import {
   GrantWriteCommonProps,
   ReputationGrant,
-  ReputationGrantTargetFilter,
+  NullableReputationGrantTargetFilter,
 } from "../../interfaces/ReputationGrant";
 
 interface CreateGrantBaseProps extends GrantWriteCommonProps {
@@ -23,12 +24,12 @@ interface CreateGrantBaseProps extends GrantWriteCommonProps {
 
 /**
  * `targetType` and `targetId` are supplied together or not at all — the
- * both-or-neither pair is carried by {@link ReputationGrantTargetFilter}, which
+ * both-or-neither pair is carried by {@link NullableReputationGrantTargetFilter}, which
  * makes the half-filled shape a compile error instead of a
  * `400 reputation-grant/invalid-body`.
  */
 export type CreateGrantProps = CreateGrantBaseProps &
-  ReputationGrantTargetFilter;
+  NullableReputationGrantTargetFilter;
 
 /**
  * Transfers reputation from one user to another — a **debited transfer**: the
@@ -49,7 +50,8 @@ export async function createGrant(
 ): Promise<ReputationGrant> {
   const response = await client.projectInstance.post<ReputationGrant>(
     "/reputation-grants",
-    data
+    // On a create a `null` field means the same as leaving it out.
+    withoutNulls(data)
   );
   return response.data;
 }

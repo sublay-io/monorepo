@@ -66,19 +66,32 @@ describe("js-sdk spaces (lifecycle) — request shaping", () => {
     expect(obj).not.toHaveProperty("parentSpaceId");
   });
 
-  it("updateSpace refuses a null field together with a file, sending nothing", async () => {
+  it("updateSpace sends a null field together with a file as an empty form part", async () => {
     const { client, projectInstance } = makeClient();
-    await expect(
-      updateSpace(client, {
-        spaceId: "s1",
-        description: null,
-        avatarFile: {
-          file: new File(["a"], "a.png", { type: "image/png" }),
-          options: { mode: "original-aspect", sizes: { thumbnail: 200 } },
-        },
-      })
-    ).rejects.toThrow("`description: null` can't be sent with a file");
-    expect(projectInstance.patch).not.toHaveBeenCalled();
+    await updateSpace(client, {
+      spaceId: "s1",
+      description: null,
+      slug: null,
+      avatarFile: {
+        file: new File(["a"], "a.png", { type: "image/png" }),
+        options: { mode: "original-aspect", sizes: { thumbnail: 200 } },
+      },
+    });
+    const [path, body] = projectInstance.patch.mock.calls[0];
+    expect(path).toBe("/spaces/s1");
+    const obj = formDataToObject(body as FormData);
+    expect(obj.description).toBe("");
+    expect(obj.slug).toBe("");
+  });
+
+  it("createSpace (JSON) leaves out a null field", async () => {
+    const { client, projectInstance } = makeClient();
+    await createSpace(client, {
+      name: "My Space",
+      description: null,
+      parentSpaceId: null,
+    });
+    expect(projectInstance.post).toHaveBeenCalledWith("/spaces", { name: "My Space" });
   });
 
   it("createSpace sends multipart/FormData when a banner image is present", async () => {

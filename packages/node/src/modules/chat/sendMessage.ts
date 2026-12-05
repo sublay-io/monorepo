@@ -17,14 +17,29 @@ export interface SendMessageProps extends SpaceReputationContextParams {
   conversationId: string;
   /** The message author (must be a member). Service key required to name a user. */
   actingUserId: string;
-  content?: string;
+  /**
+   * `null` (or an empty string) for no text. A message needs text, a GIF or
+   * a file.
+   */
+  content?: string | null;
   gif?: GifData | null;
   mentions?: Mention[];
-  parentMessageId?: string;
-  quotedMessageId?: string;
+  /**
+   * The message this one replies to in a thread. Set at creation only. Leave
+   * it out or pass `null` for none; an empty string is refused.
+   */
+  parentMessageId?: string | null;
+  /**
+   * The message this one quotes. Set at creation only. Leave it out or pass
+   * `null` for none; an empty string is refused.
+   */
+  quotedMessageId?: string | null;
   metadata?: Record<string, any>;
-  /** Client-generated id echoed back on the created message (not stored). */
-  localId?: string;
+  /**
+   * Client-generated id echoed back on the created message (not stored).
+   * `null` (or an empty string) is the same as leaving it out.
+   */
+  localId?: string | null;
   /**
    * Images on the message, processed into sizes per `options` (`mode` is required).
    * Each carries its bytes and, for raw bytes, a `filename` and `mimeType`.
@@ -58,17 +73,17 @@ export async function sendMessage(
 
   // Space-reputation opts are body fields, like everything else on a POST: JSON
   // keys, or form fields on a multipart send (booleans become "true"/"false").
-  const fields = {
+  // On a create a `null` field means the same as leaving it out.
+  const fields = withoutNulls({
     ...body,
     ...buildSpaceReputationParams({ spaceReputation }),
-  };
+  });
 
   // With images or files, send multipart: object fields are JSON-stringified (the
   // server parses them back) and the files are appended. Otherwise send JSON.
   if (hasListUploads({ images, files })) {
     const formData = new FormData();
-    // A multipart field can't carry null: a null `gif` (no GIF) is left out.
-    appendFields(formData, withoutNulls(fields));
+    appendFields(formData, fields);
     appendListUploads(formData, { images, files });
     const response = await client.projectInstance.post<SendMessageResponse>(
       url,

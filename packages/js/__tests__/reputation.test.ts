@@ -265,35 +265,35 @@ describe("js-sdk reputation — target pair contract", () => {
     });
   });
 
-  it("rejects an explicit null target at compile time — the empty branch is undefined, not null", async () => {
-    // COMPILE-TIME assertions, same shape as the `metadata: null` case above
-    // and for the same reason: `grantBodyFields.targetType`/`targetId` are
-    // `.optional()` with NO `.nullable()`, so `targetType: null` is answered
-    // with 400 reputation-grant/invalid-body (invalid-query on the list), not
-    // read as "no target". The empty branch of
-    // `ReputationGrantTargetFilter` is therefore `?: undefined`, and these
-    // directives go unused — failing the compile — the moment anyone widens it
-    // to `?: null`. Omit both keys to mean "no target".
+  it("takes a null target pair on the writes as no target, and sends neither key", async () => {
+    // The server reads `null` (or an empty string) on `targetType` /
+    // `targetId` as "left out" on a grant write, so the write props use
+    // `NullableReputationGrantTargetFilter`; a create leaves `null` fields out.
     const { client, projectInstance } = makeClient();
 
     await createGrant(client, {
       recipientId: "recipient-1",
       amount: 5,
-      // @ts-expect-error the target pair is not nullable — omit both keys.
       targetType: null,
-      // @ts-expect-error the target pair is not nullable — omit both keys.
       targetId: null,
     });
+    expect(projectInstance.post.mock.calls[0][1]).toEqual({
+      recipientId: "recipient-1",
+      amount: 5,
+    });
+  });
+
+  it("rejects an explicit null target on listGrants at compile time — a query can't carry null", async () => {
+    const { client, projectInstance } = makeClient();
 
     await listGrants(client, {
       recipientId: "r1",
-      // @ts-expect-error the target pair is not nullable — omit both keys.
+      // @ts-expect-error the list's target pair is not nullable — omit both keys.
       targetType: null,
-      // @ts-expect-error the target pair is not nullable — omit both keys.
+      // @ts-expect-error the list's target pair is not nullable — omit both keys.
       targetId: null,
     });
 
-    expect(projectInstance.post).toHaveBeenCalledTimes(1);
     expect(projectInstance.get).toHaveBeenCalledTimes(1);
   });
 

@@ -49,12 +49,12 @@ function EditPost({ entityId }: { entityId: string }) {
 
 The changes go next to `entityId`, all optional, not inside an `update` object (an `update` key throws a `SublayError` before anything is sent).
 
-<ParamField path="title" type="string">
-  New title. Up to 300 characters.
+<ParamField path="title" type="string | null">
+  New title. Up to 300 characters. `null` or an empty string clears it. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
-<ParamField path="content" type="string">
-  New content body. Up to 100,000 characters.
+<ParamField path="content" type="string | null">
+  New content body. Up to 100,000 characters. `null` or an empty string clears it.
 </ParamField>
 
 <ParamField path="attachments" type="Record<string, any>[]">
@@ -69,8 +69,8 @@ The changes go next to `entityId`, all optional, not inside an `update` object (
   At most 50, each up to 500 characters.
 </ParamField>
 
-<ParamField path="location" type="{ latitude: number; longitude: number }">
-  New geographic location.
+<ParamField path="location" type="{ latitude: number; longitude: number } | null">
+  New geographic location. `null` clears it.
 </ParamField>
 
 <ParamField path="metadata" type="Record<string, any>">
@@ -94,6 +94,8 @@ The changes go next to `entityId`, all optional, not inside an `update` object (
 <ParamField path="files" type="{ files: UploadFileInput[]; options?: { pathParts?: string[] } }">
   Files to append after the entity's files, stored as uploaded. Sends multipart. Requires the `files-images` bundle.
 </ParamField>
+
+Pass `null` to clear a field, with or without `images` or `files`. With a file, the SDK sends a cleared field as an empty value; the result is the same.
 
 <ParamField path="include" type='"files" | "files"[]'>
   What the response adds: `"files"`, the entity's files as they now are. Defaults to `"files"` when the update uploads or removes files; otherwise the response has no `files`.

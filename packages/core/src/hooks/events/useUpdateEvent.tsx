@@ -9,11 +9,13 @@ import {
 } from "../../interfaces/models/Event";
 import { toIsoString } from "../../utils/dates";
 import {
+  appendFields,
   appendFileList,
   appendImageList,
   appendImageSlot,
   hasListFiles,
   includeField,
+  nullsAsBlank,
   updateIncludeFor,
   type FileListUpload,
   type ImageListUpload,
@@ -29,20 +31,33 @@ import { refuseUpdateWrapper } from "../../utils/refuseUpdateWrapper";
 export interface UpdateEventProps {
   eventId: string;
   title?: string;
-  description?: string;
+  /** `null` (or an empty string) clears it. */
+  description?: string | null;
   startTime?: string | Date; // ISO datetime string, or a Date
   endTime?: string | Date; // ISO datetime string, or a Date
-  timezone?: string;
+  /** `null` (or an empty string) clears it. */
+  timezone?: string | null;
   type?: EventType;
-  url?: string;
-  venueName?: string;
-  address?: string;
+  /**
+   * `null` (or an empty string) clears it. An online or hybrid event needs a
+   * `url`.
+   */
+  url?: string | null;
+  /** `null` (or an empty string) clears it. */
+  venueName?: string | null;
+  /**
+   * `null` (or an empty string) clears it. A physical or hybrid event needs an
+   * `address` or a `location`.
+   */
+  address?: string | null;
+  /** `null` clears it. */
   location?: {
     latitude: number;
     longitude: number;
-  };
+  } | null;
   visibility?: EventVisibility;
-  capacity?: number;
+  /** The most people who can RSVP `going`. `null` clears it (no limit). */
+  capacity?: number | null;
   allowMaybe?: boolean;
   guestListVisible?: boolean;
   metadata?: Record<string, any>;
@@ -105,25 +120,10 @@ function useUpdateEvent(): (props: UpdateEventProps) => Promise<Event> {
         // `files` + `files.options`.
         const formData = new FormData();
 
-        const u = fields;
-        if (u.title !== undefined) formData.append("title", u.title);
-        if (u.description !== undefined) formData.append("description", u.description);
-        if (u.startTime !== undefined) formData.append("startTime", toIsoString(u.startTime));
-        if (u.endTime !== undefined) formData.append("endTime", toIsoString(u.endTime));
-        if (u.timezone !== undefined) formData.append("timezone", u.timezone);
-        if (u.type !== undefined) formData.append("type", u.type);
-        if (u.url !== undefined) formData.append("url", u.url);
-        if (u.venueName !== undefined) formData.append("venueName", u.venueName);
-        if (u.address !== undefined) formData.append("address", u.address);
-        if (u.location !== undefined) formData.append("location", JSON.stringify(u.location));
-        if (u.visibility !== undefined) formData.append("visibility", u.visibility);
-        if (u.capacity !== undefined) formData.append("capacity", u.capacity.toString());
-        if (u.allowMaybe !== undefined) formData.append("allowMaybe", u.allowMaybe.toString());
-        if (u.guestListVisible !== undefined)
-          formData.append("guestListVisible", u.guestListVisible.toString());
-        if (u.metadata !== undefined) formData.append("metadata", JSON.stringify(u.metadata));
-        if (u.removeFileIds !== undefined)
-          formData.append("removeFileIds", JSON.stringify(u.removeFileIds));
+        // Every field as text (dates as ISO strings, objects and arrays as
+        // JSON). A `null` field goes as `""`, which the server reads as "no
+        // value", the same as `null`.
+        appendFields(formData, nullsAsBlank(fields));
         if (include !== undefined) formData.append("include", includeField(include));
 
         if (hasCover) appendImageSlot(formData, "coverFile", coverFile!);

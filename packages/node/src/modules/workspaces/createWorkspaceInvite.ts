@@ -1,4 +1,5 @@
 import { SublayHttpClient } from "../../core/client";
+import { withoutNulls } from "../../core/formData";
 import { WorkspaceCapability, WorkspaceInvitation } from "../../interfaces/Workspace";
 
 export interface CreateWorkspaceInviteProps {
@@ -46,6 +47,11 @@ export interface CreateWorkspaceInviteProps {
    * promotions or demotions.
    */
   relativeRank?: number;
+  /**
+   * The invitee's title in the workspace. On a re-invite (a pending invitation
+   * already exists for this invitee), leaving it out keeps the stored title,
+   * and `null` or an empty string clears it.
+   */
   title?: string | null;
   // The INVITER: the user this request acts as. Required. The request is
   // BOUND by that user exactly as their own token would be: the invited grant
@@ -84,7 +90,11 @@ export async function createWorkspaceInvite(
   const { workspaceId, ...body } = data;
   const response = await client.projectInstance.post<WorkspaceInvitation>(
     `/workspaces/${workspaceId}/invites`,
-    body
+    // On a create a `null` field means the same as leaving it out, except:
+    // - `title`: this route updates a pending invitation, where `null` clears it;
+    // - the invite target (`email` / `userId` / `username`): exactly one must be
+    //   given, so they go as given and the server judges them.
+    withoutNulls(body, ["title", "email", "userId", "username"])
   );
   return response.data;
 }

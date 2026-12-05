@@ -1,4 +1,5 @@
 import { SublayHttpClient } from "../../core/client";
+import { withoutNulls } from "../../core/formData";
 import { Rule } from "../../interfaces/Rule";
 
 export interface CreateRuleProps {
@@ -19,7 +20,8 @@ export async function createRule(
   const { spaceId, ...body } = data;
   const response = await client.projectInstance.post<Rule>(
     `/spaces/${spaceId}/rules`,
-    body
+    // On a create a `null` field means the same as leaving it out.
+    withoutNulls(body)
   );
   return response.data;
 }

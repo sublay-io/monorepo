@@ -68,15 +68,19 @@ export interface EntityListFetchEntitiesProps {
 }
 
 export interface EntityListCreateEntityProps {
-  foreignId?: string;
-  title?: string;
-  content?: string;
+  /** `null` (or an empty string) is the same as leaving it out. */
+  foreignId?: string | null;
+  /** `null` (or an empty string) for none. */
+  title?: string | null;
+  /** `null` (or an empty string) for none. */
+  content?: string | null;
   attachments?: Record<string, any>[];
   keywords?: string[];
+  /** `null` for none. */
   location?: {
     latitude: number;
     longitude: number;
-  };
+  } | null;
   metadata?: Record<string, any>;
   insertPosition?: "first" | "last";
 }

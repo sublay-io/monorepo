@@ -3,6 +3,7 @@ import { Conversation } from "../../interfaces/Conversation";
 import {
   appendFields,
   appendImageSlot,
+  nullsAsBlank,
   type ImageSlotFile,
 } from "../../core/formData";
 
@@ -10,8 +11,10 @@ export interface UpdateConversationProps {
   conversationId: string;
   /** The acting user (must be a group admin). Service key required to name a user. */
   actingUserId: string;
-  name?: string;
-  description?: string;
+  /** `null` (or an empty string) clears it. */
+  name?: string | null;
+  /** `null` (or an empty string) clears it. */
+  description?: string | null;
   /**
    * A new avatar image, replacing the current one. When present the request
    * is sent as `multipart/form-data`.
@@ -36,7 +39,8 @@ export async function updateConversation(
 
   if (avatarFile) {
     const formData = new FormData();
-    appendFields(formData, body);
+    // A `null` field goes as `""`, which the server reads as "no value".
+    appendFields(formData, nullsAsBlank(body));
     appendImageSlot(formData, "avatarFile", avatarFile, "avatar");
     const response = await client.projectInstance.patch<Conversation>(path, formData);
     return response.data;

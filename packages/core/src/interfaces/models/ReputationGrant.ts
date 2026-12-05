@@ -22,12 +22,9 @@ export type ReputationGrantSourceType = "user" | "app";
  * `400 reputation-grant/invalid-query` on the list, so the union turns a
  * guaranteed round trip into a red squiggle.
  *
- * The empty branch is `?: undefined`, NOT `?: null` — deliberately, and for the
- * same reason `metadata` is not nullable on the create props: the server's
- * `targetType` is `.optional()` with no `.nullable()`, so an explicit
- * `targetType: null` is rejected. Omit both keys to mean "no target". The
- * wrapper hook, whose props are React state rather than a wire body, uses the
- * null-tolerant {@link NullableReputationGrantTargetFilter} instead.
+ * The empty branch is `?: undefined`: this is the list filter. The create
+ * props and the wrapper hook take the null-tolerant
+ * {@link NullableReputationGrantTargetFilter} instead.
  *
  * Building the pair conditionally needs one accommodation: an inline
  * conditional spread of just these two keys widens both to `T | undefined` and
@@ -59,6 +56,9 @@ export type ReputationGrantTargetFilter =
  * null}` is the idiomatic React spelling and would be pointless to reject. Both
  * are normalized away before the value reaches the wire; nothing null is ever
  * sent to the server.
+ *
+ * The create props take it too: leave both out, or pass `null` for both, for
+ * no target.
  *
  * Still both-or-neither: `{ targetType: "entity", targetId: null }` does not
  * compile, exactly as `{ targetType: "entity" }` does not.

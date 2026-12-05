@@ -48,6 +48,10 @@ Content-Type: application/json
 }
 ```
 
+### Requests with a file
+
+A `multipart/form-data` body sends every field as text, so it can't carry JSON `null`. An empty field (`""` or only whitespace) means "no value" instead: on an update it clears an optional field, on a create it is the same as leaving the field out, and on a required or defaulted field it is a `400`, exactly as `null` would be in a JSON body. A placement or parent id, such as `spaceId` on a create, refuses an empty field: leave it out for none. Fields sent as JSON text (`location`, `gif`, `metadata`, lists such as `keywords`) also read the text `null` as JSON `null`, so `location` and `gif` clear either way, while lists and `metadata` refuse both and take `[]` or `{}` to empty them. In a plain text field, the text `null` is the four letters. The SDKs handle this for you: pass `null` to clear a field, with or without a file. On an update with a file the SDK sends each `null` field as an empty field, and on a create it leaves `null` fields out. Request inputs such as `actingUserId` and `include` are never left out: a `null` there reaches the server, which refuses it. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set) for each kind of field.
+
 ## Ids
 
 Every Sublay record id (`spaceId`, `entityId`, `userId`, …) is a UUID. Ids are accepted in either case and the server lowercases them; record ids in responses are lowercase.

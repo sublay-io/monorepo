@@ -12,6 +12,8 @@ Requires authentication. Space-scoped events (`spaceId`) require the `spaces` bu
 
 ## Body Parameters
 
+On `description`, `timezone`, `url`, `venueName`, `address`, `location` and `capacity`, `null` or an empty string is the same as leaving the field out; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
+
 <ParamField body="title" type="string" required>
   Event title. 1–300 characters.
 </ParamField>
@@ -24,44 +26,44 @@ Requires authentication. Space-scoped events (`spaceId`) require the `spaces` bu
   `"online"`, `"physical"`, or `"hybrid"`. Controls which location fields are required.
 </ParamField>
 
-<ParamField body="description" type="string">
-  Optional description.
+<ParamField body="description" type="string | null">
+  Optional description. `null` or an empty string for none.
 </ParamField>
 
 <ParamField body="endTime" type="string">
   Optional ISO datetime when the event ends.
 </ParamField>
 
-<ParamField body="timezone" type="string">
-  Optional IANA timezone string, e.g. `"America/New_York"`. Up to 255 characters.
+<ParamField body="timezone" type="string | null">
+  Optional IANA timezone string, e.g. `"America/New_York"`. Up to 255 characters. `null` or an empty string for none.
 </ParamField>
 
-<ParamField body="url" type="string">
-  Join/stream URL. Required for `online` and `hybrid` events.
+<ParamField body="url" type="string | null">
+  Join/stream URL. Required for `online` and `hybrid` events. `null` or an empty string for none, which those types refuse.
 </ParamField>
 
-<ParamField body="venueName" type="string">
-  Optional venue name.
+<ParamField body="venueName" type="string | null">
+  Optional venue name. `null` or an empty string for none.
 </ParamField>
 
-<ParamField body="address" type="string">
-  Street address. Required (alone or with `location`) for `physical` and `hybrid` events.
+<ParamField body="address" type="string | null">
+  Street address. Required (alone or with `location`) for `physical` and `hybrid` events. `null` or an empty string for none.
 </ParamField>
 
-<ParamField body="location" type="{ latitude: number; longitude: number }">
-  Geographic coordinates. Stored as a GeoJSON point and used for proximity search. On multipart requests, send as a JSON string.
+<ParamField body="location" type="{ latitude: number; longitude: number } | null">
+  Geographic coordinates. Stored as a GeoJSON point and used for proximity search. On multipart requests, send as a JSON string. `null` or an empty string for none.
 </ParamField>
 
-<ParamField body="spaceId" type="string">
-  Optional UUID of a space to scope the event to. Requires the `spaces` bundle and active membership, or admin or moderator power there from a space above it. Mandatory when `visibility` is `"members"`.
+<ParamField body="spaceId" type="string | null">
+  Optional UUID of a space to scope the event to. Set at creation only. Leave it out or send `null` for none; `""` is refused (`400 event/invalid-body`), and so is the string `"none"` (`400 event/unsupported-param`). See [Placement and parent ids](/v8/authentication#placement-and-parent-ids). Requires the `spaces` bundle and active membership, or admin or moderator power there from a space above it. Mandatory when `visibility` is `"members"`.
 </ParamField>
 
 <ParamField body="visibility" type="string">
   `"public"`, `"members"`, or `"invite"`. Defaults to `"public"`. `"members"` requires a `spaceId`.
 </ParamField>
 
-<ParamField body="capacity" type="number">
-  Maximum number of `going` RSVPs. Positive integer. Omit for unlimited.
+<ParamField body="capacity" type="number | null">
+  Maximum number of `going` RSVPs. Positive integer. Leave it out, or send `null` or an empty string, for unlimited.
 </ParamField>
 
 <ParamField body="allowMaybe" type="boolean">

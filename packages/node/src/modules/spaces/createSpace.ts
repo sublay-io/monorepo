@@ -21,13 +21,18 @@ export interface CreateSpaceProps {
   actingUserId: string;
   /** Required: 3–100 characters after trimming. Every space has a name. */
   name: string;
+  /** `null` (or an empty string) for none. */
   slug?: string | null;
   description?: string | null;
   readingPermission?: ReadingPermission;
   postingPermission?: PostingPermission;
   visibility?: SpaceVisibility;
   requireJoinApproval?: boolean;
-  parentSpaceId?: string | null; // `null` for a top-level space
+  /**
+   * Set at creation only. Leave it out or pass `null` for none (a top-level
+   * space); an empty string is refused.
+   */
+  parentSpaceId?: string | null;
   metadata?: Record<string, any>;
   nsfw?: boolean;
   /**
@@ -44,11 +49,13 @@ export async function createSpace(
   client: SublayHttpClient,
   data: CreateSpaceProps
 ): Promise<SpaceWithPermissions> {
-  const { avatarFile, bannerFile, ...body } = data;
+  const { avatarFile, bannerFile, ...fields } = data;
+  // On a create a `null` field means the same as leaving it out.
+  const body = withoutNulls(fields);
 
   if (avatarFile || bannerFile) {
     const formData = new FormData();
-    appendFields(formData, withoutNulls(body));
+    appendFields(formData, body);
     if (avatarFile) appendImageSlot(formData, "avatarFile", avatarFile, "avatar");
     if (bannerFile) appendImageSlot(formData, "bannerFile", bannerFile, "banner");
     const response = await client.projectInstance.post<SpaceWithPermissions>(

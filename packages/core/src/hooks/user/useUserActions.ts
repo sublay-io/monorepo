@@ -77,8 +77,8 @@ export function useUserActions() {
         throw new SublayError("Project ID and User ID are required");
       }
 
-      // Built before anything changes: a `null` field can't travel with a
-      // file, and this throws on one before the update starts.
+      // An update with files goes as multipart form data, built before
+      // anything changes; a `null` field in it goes as `""` (no value).
       const formData = userUpdateHasFiles(update)
         ? buildUserUpdateFormData(update)
         : null;
@@ -94,12 +94,17 @@ export function useUserActions() {
       //   final file fields
       // - Location - server transforms { latitude, longitude } to GeoJSON format
       // - Birthdate - not part of the signed-in user (`AuthUser`)
+      // A blank text field ("" or whitespace) is "no value" on the server, stored
+      // as `null`, so the optimistic copy shows `null` too. What's sent is
+      // unchanged.
+      const blankAsNull = (value: string | null) =>
+        value !== null && value.trim() === "" ? null : value;
       const optimisticUpdate: Partial<AuthUser> = {};
-      if (update.name !== undefined) optimisticUpdate.name = update.name;
-      if (update.username !== undefined) optimisticUpdate.username = update.username;
-      if (update.bio !== undefined) optimisticUpdate.bio = update.bio;
+      if (update.name !== undefined) optimisticUpdate.name = blankAsNull(update.name);
+      if (update.username !== undefined) optimisticUpdate.username = blankAsNull(update.username);
+      if (update.bio !== undefined) optimisticUpdate.bio = blankAsNull(update.bio);
       if (update.metadata !== undefined) optimisticUpdate.metadata = update.metadata;
-      if (update.avatar !== undefined) optimisticUpdate.avatar = update.avatar;
+      if (update.avatar !== undefined) optimisticUpdate.avatar = blankAsNull(update.avatar);
 
       // OPTIMISTIC UPDATE: Apply changes immediately for instant UI feedback
       if (Object.keys(optimisticUpdate).length > 0) {

@@ -244,19 +244,21 @@ describe("js-sdk users — profile — request shaping", () => {
     });
   });
 
-  it("updateUser refuses a null clear alongside a file, before sending anything", async () => {
+  it("updateUser sends a null clear alongside a file as an empty form part", async () => {
     const { client, projectInstance } = makeClient();
-    await expect(
-      updateUser(client, {
-        userId: "u1",
-        bio: null,
-        avatarFile: {
-          file: new Blob(["a"], { type: "image/png" }),
-          options: { mode: "original-aspect", sizes: { thumbnail: 200 } },
-        },
-      })
-    ).rejects.toThrow("`bio: null` can't be sent with a file");
-    expect(projectInstance.patch).not.toHaveBeenCalled();
+    await updateUser(client, {
+      userId: "u1",
+      bio: null,
+      avatar: null,
+      avatarFile: {
+        file: new Blob(["a"], { type: "image/png" }),
+        options: { mode: "original-aspect", sizes: { thumbnail: 200 } },
+      },
+    });
+    const [path, body] = projectInstance.patch.mock.calls[0];
+    expect(path).toBe("/users/u1");
+    expect((body as FormData).get("bio")).toBe("");
+    expect((body as FormData).get("avatar")).toBe("");
   });
 });
 

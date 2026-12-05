@@ -1,4 +1,5 @@
 import { SublayHttpClient } from "../../core/client";
+import { withoutNulls } from "../../core/formData";
 import { User, UserIncludeParam } from "../../interfaces/User";
 import { SpaceReputationUserParams } from "../../interfaces/SpaceReputation";
 import { buildSpaceReputationParams } from "../../core/spaceReputationParams";
@@ -12,9 +13,10 @@ export interface FetchOrCreateUserByForeignIdProps
   /**
    * Used only when the user is created. Must be unique in the project, 3 to 30
    * characters after trimming, and only letters, numbers, `_` and `-` (as on
-   * sign-up and updateUser); otherwise a 400.
+   * sign-up and updateUser); otherwise a 400. `null` (or an empty string) for
+   * none.
    */
-  username?: string;
+  username?: string | null;
   /** Used only when the user is created. A URL, or `null` for none. */
   avatar?: string | null;
   /** Used only when the user is created. `null` (or an empty string) for none. */
@@ -62,11 +64,12 @@ export async function fetchOrCreateUserByForeignId(
 
   const response = await client.projectInstance.post<User>(
     "/users/by-foreign-id",
-    {
+    // On a create a `null` field means the same as leaving it out.
+    withoutNulls({
       // `include` goes as given: a JSON body carries a string or an array.
       ...body,
       ...buildSpaceReputationParams({ spaceReputation }),
-    }
+    })
   );
 
   // 201 is a user this call created; 200 is an existing one (also the loser

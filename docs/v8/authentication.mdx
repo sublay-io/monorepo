@@ -239,8 +239,10 @@ A field sent in the wrong place is refused with a `400` that names the right one
 
 "Nothing" is said one way for filters and one way for values you set:
 
-- **Filters** choose which records come back. A filter that can match "has none" takes the word `none`. A filter left out, or sent empty (`spaceId=`), takes its default, which is no filtering except where the table below says otherwise. The tree filters on lists (`parentSpaceId`, `parentWorkspaceId`) also take the word `any`, meaning every level. Filters are usually in the query string; on the few reads that are `POST`s (such as search) they're in the body, where leaving one out means no filter. `null` and `undefined` are never spellings of "none" in a URL.
-- **Values you set** on a create or update use JSON `null` for "nothing": no parent, the general bucket, remove the avatar. Leaving the field out means "don't set it" on create and "leave it unchanged" on update. The string `"none"` is ordinary text there, except in the id fields listed below, where it is refused.
+- **Filters** choose which records come back. A filter that can match "has none" takes the word `none`. A filter left out, or sent empty (`spaceId=`), takes its default, which is no filtering except where the table below says otherwise. The tree filters on lists (`parentSpaceId`, `parentWorkspaceId`) also take the word `any`, meaning every level. Filters are usually in the query string; on the few reads that are `POST`s (such as search) they're in the body, where leaving one out means no filter. `null` and `undefined` are never spellings of "none" in a URL. See [No value in filters](#no-value-in-filters).
+- **Values you set** on a create or update use JSON `null` for "no value", and an empty or whitespace-only string means the same, except in the [placement and parent ids](#placement-and-parent-ids), where `""` is refused. Leaving the field out means "don't set it" on create and "leave it unchanged" on update. What "no value" does depends on the kind of field: see [No value in fields you set](#no-value-in-fields-you-set). The string `"none"` is ordinary text there, except in the [placement and parent ids](#placement-and-parent-ids), where it is refused, and in an entity's `sourceId`, which refuses `"none"`, `"null"` and `"undefined"` (see [Create Entity](/v8/api-reference/entities/create-entity)).
+
+#### No value in filters
 
 These query filters take `none`:
 
@@ -274,13 +276,72 @@ On those filters, `null` or `undefined` in the query string (exact, case-sensiti
 
 `relation` and `sortDir` on [`GET /workspaces`](/v8/api-reference/workspaces/fetch-workspaces) and [`GET /workspaces/mutual/:userId`](/v8/api-reference/workspaces/fetch-mutual-workspaces) take neither word, but refuse `null` and `undefined` the same way, with `400 workspace/unsupported-param` naming their values. Leave them out, or send them empty, for their defaults (`reachable` and `desc`).
 
-These body id fields take JSON `null`, and refuse the string `"none"` with `400 <area>/unsupported-param` naming `null`:
+The SDKs follow the same rule: a filter set to `null` or `undefined` isn't set, so it's left out of the request, and `"none"` is sent only when you pass it.
 
-| Endpoint | Field | `null` means |
+#### No value in fields you set
+
+Every field that sets a value stored on a record (a user's birthdate, an event's address, a grant's note) is one of these kinds:
+
+- **Optional**: the record can exist without it. Text, dates, URLs, numbers, slugs, your own ids (`foreignId`, `sourceId`), locations and GIFs all follow the same rule. For example a user's `username`, `birthdate` and `location`, an entity's `title`, `content` and `location`, an event's `url` and `capacity` (no capacity means unlimited), a group chat's `name`, a space's `slug`.
+- **Required**: the record can't exist without it: a space's `name`; an event's `title`, `startTime` and `type`; a collection's `name`; a rule's `title`.
+- **Defaulted**: always has a value, set by Sublay when you don't send one: booleans such as `nsfw` and `isDraft`, choices such as `visibility` and a space's permissions, and a conversation's `postingPermission`.
+- **Lists and objects**: `keywords`, `mentions`, `attachments` and `metadata`. They hold a list or an object, empty or not. The exception is a reputation grant's `metadata`: left out, it is stored and returned as `null` (sending `null` is still a `400`).
+- **Placement and parent ids**: where a record lives or what it answers, such as an entity's `spaceId` or a comment's `parentCommentId`. See [Placement and parent ids](#placement-and-parent-ids).
+
+| Kind | Left out | `null` | `""` or only whitespace | In a request with a file |
+|---|---|---|---|---|
+| Optional | Create: no value. Update: unchanged. | Create: no value. Update: clears it. | Same as `null` | An empty field: same as `null` |
+| Required | Create: `400`. Update: unchanged. | `400` | `400` | An empty field: `400` |
+| Defaulted | Create: the default. Update: unchanged. | `400` | `400` | An empty field: `400` |
+| Lists and objects | Create: empty (a reputation grant's `metadata`: `null`). Update: unchanged. | `400`. Send `[]` or `{}` to empty it. | `400` | `[]` or `{}` as JSON text empties it. An empty field: `400` |
+| Placement and parent ids | None | None | `400` | Leave it out for none. An empty field: `400` |
+
+So, except for placement and parent ids, `null` and a blank string always give the same answer, and the field's kind is all you need: an optional field has no value afterwards; a required, defaulted, list or object field answers `400 <area>/invalid-body`, with `param` naming the field:
+
+```json
+{ "error": "name: A space must have a name", "code": "space/invalid-body", "param": "name" }
+```
+
+A few more details:
+
+- On a create, `null` or blank on an optional field is the same as leaving it out. That includes fields you can only set on a create, such as `foreignId`, `localId`, `createdAt`, `updatedAt`, and a reputation grant's `targetType` and `targetId`.
+- A blank value is stored as no value (`null`), never as `""`. A field's format check (a username's shape, a date, a URL, a number) runs only on a value that isn't blank, so `"birthdate": ""` clears the birthdate instead of failing as a bad date.
+- Text that isn't blank is text. In a text field, `"null"` is the four letters, a legal username or title. The exception is an entity's `sourceId`: it refuses `"none"`, `"null"` and `"undefined"` with `400 entity/invalid-body`, since list filters use `sourceId=none` to mean "no source". For no source, leave it out or send `null`.
+- A chat message needs content, a GIF or a file; a comment needs content, a GIF, attachments, images or files. Blank content counts as no content, and the request is refused only when the record would have none of them.
+- Sending a field changes it: an empty form box sent as `""` clears that field. Leave a field out when you don't mean to change it.
+
+```http
+PATCH /v8/:projectId/users/:userId
+Content-Type: application/json
+
+{ "username": null, "birthdate": "", "bio": "Climbing, mostly." }
+```
+
+This clears the user's username and birthdate, sets their bio, and leaves every other field as it is.
+
+These inputs only steer a request rather than set a stored value, so the rules above don't cover them. Each keeps the behaviour its own page describes:
+
+- `actingUserId` (`""` is a `400`: it reads as an attempt to name someone) and `spaceReputationId`.
+- `include`: sent empty, it asks for nothing extra; `null` is a `400`.
+- Custom-table row values (`/db/...`): stored exactly as sent, so `""` and `null` stay different values (see [Insert Row](/v8/api-reference/custom-tables/insert-row)).
+- Search, Ask and match bodies, sending push notifications, and sign-in and token fields (`refreshToken`, `redirectUrl`, `emailVerification`).
+- Workspace invitation targets (`email`, `userId`, `username`): exactly one must be given.
+- `duration` when [muting a conversation](/v8/api-reference/chat/conversations/mute-conversation): required, and `null` there means "unmute".
+
+#### Placement and parent ids
+
+These fields decide where a record lives or what it answers. They are set when the record is created, and no endpoint changes them afterwards. Leave one out or send JSON `null` for none. `""` is refused with `400 <area>/invalid-body`, and the string `"none"` with `400 <area>/unsupported-param` naming `null`, so an empty picker in your app fails loudly instead of placing content somewhere you didn't mean.
+
+| Endpoint | Field | Left out or `null` means |
 |---|---|---|
+| [`POST /entities`](/v8/api-reference/entities/create-entity) | `spaceId` | an entity in no space |
+| [`POST /events`](/v8/api-reference/events/create-event) | `spaceId` | an event in no space |
 | [`POST /spaces`](/v8/api-reference/spaces/create-space) | `parentSpaceId` | a top-level space |
 | [`POST /workspaces`](/v8/api-reference/workspaces/create-workspace) | `parentWorkspaceId` | a root workspace |
 | [`POST /comments`](/v8/api-reference/comments/create-comment) | `parentCommentId` | a top-level comment |
+| [`POST /comments`](/v8/api-reference/comments/create-comment) | `referencedCommentId` | no referenced comment |
+| [`POST /chat/conversations/:conversationId/messages`](/v8/api-reference/chat/messages/send-message) | `parentMessageId` | a message that isn't a reply |
+| [`POST /chat/conversations/:conversationId/messages`](/v8/api-reference/chat/messages/send-message) | `quotedMessageId` | a message that quotes nothing |
 | [`POST /reputation-grants`](/v8/api-reference/reputation-grants/create-reputation-grant), [`POST /reputation-grants/mint`](/v8/api-reference/reputation-grants/mint-reputation-grant) | `spaceId` | the general bucket (no space) |
 
 ```json
@@ -289,4 +350,14 @@ These body id fields take JSON `null`, and refuse the string `"none"` with `400 
 
 On `POST` routes `spaceReputationId` goes in the body, where `none` is a value (the space-less bucket), not a "no value" spelling.
 
-The SDKs follow the same rule: a filter set to `null` or `undefined` isn't set, so it's left out of the request, and `"none"` is sent only when you pass it.
+#### No value in requests with a file
+
+A `multipart/form-data` request sends every field as text, so it can't carry JSON `null`. An empty field does the same job: it clears an optional field, as the table above shows. Fields sent as JSON text also read the text `null` as JSON `null`: `location` and `gif` clear either way, while lists and `metadata` refuse both and take `[]` or `{}`. The SDKs handle this for you: pass `null` to clear a field, with or without a file. On an update with a file they send each `null` field as an empty field, and on every create they leave `null` fields out. Request inputs such as `actingUserId` and `include` are never left out: a `null` there reaches the server, which refuses it. See [Request Format](/v8/api-reference/getting-started#requests-with-a-file).
+
+#### No value in responses
+
+In a response, an optional field with no value is `null`, never `""`. The one exception is an entity's `foreignId` or `sourceId` saved as `""` through v7: it comes back as stored, since your app looks records up by them.
+
+#### No value in webhooks
+
+Validation webhooks receive the write as it will be saved. A create event leaves out every field of the new record that has no value, whether the request left it out, sent `null` or sent it blank (in `message.created`, the `message` object leaves them out; its `sender` can still hold `null`s). On `user.updated` and `entity.updated`, a cleared field is `null` and a field the request didn't touch is absent. See [Webhooks → Fields with no value](/v8/webhooks#fields-with-no-value).

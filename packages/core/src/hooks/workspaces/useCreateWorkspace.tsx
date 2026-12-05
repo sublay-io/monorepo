@@ -3,11 +3,15 @@ import useProject from "../projects/useProject";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import { Workspace } from "../../interfaces/models/Workspace";
 import { SublayError } from "../../errors/SublayError";
+import { withoutNulls } from "../../utils/uploads";
 
 export interface CreateWorkspaceProps {
   name: string;
   metadata?: Record<string, any>;
-  // Optional parent for child creation; absent → root workspace.
+  /**
+   * Set at creation only. Leave it out or pass `null` for none (a top-level
+   * workspace); an empty string is refused.
+   */
   parentWorkspaceId?: string | null;
 }
 
@@ -32,7 +36,8 @@ function useCreateWorkspace(): (
 
       const response = await axios.post<Workspace>(
         `/${projectId}/workspaces`,
-        props
+        // On a create a `null` field means the same as leaving it out.
+        withoutNulls(props)
       );
 
       return response.data;

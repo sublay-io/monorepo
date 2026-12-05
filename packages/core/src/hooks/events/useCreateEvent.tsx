@@ -4,10 +4,12 @@ import useProject from "../projects/useProject";
 import { Event, EventType, EventVisibility } from "../../interfaces/models/Event";
 import { toIsoString } from "../../utils/dates";
 import {
+  appendFields,
   appendFileList,
   appendImageList,
   appendImageSlot,
   hasListFiles,
+  withoutNulls,
   type FileListUpload,
   type ImageListUpload,
   type ImageSlotUpload,
@@ -16,21 +18,38 @@ import { SublayError } from "../../errors/SublayError";
 
 export interface CreateEventProps {
   title: string;
-  description?: string;
+  /** `null` (or an empty string) for none. */
+  description?: string | null;
   startTime: string | Date; // ISO datetime string, or a Date
   endTime?: string | Date; // ISO datetime string, or a Date
-  timezone?: string;
+  /** `null` (or an empty string) for none. */
+  timezone?: string | null;
   type: EventType;
-  url?: string;
-  venueName?: string;
-  address?: string;
+  /**
+   * `null` (or an empty string) for none. An online or hybrid event needs a
+   * `url`.
+   */
+  url?: string | null;
+  /** `null` (or an empty string) for none. */
+  venueName?: string | null;
+  /**
+   * `null` (or an empty string) for none. A physical or hybrid event needs an
+   * `address` or a `location`.
+   */
+  address?: string | null;
+  /** `null` for none. */
   location?: {
     latitude: number;
     longitude: number;
-  };
-  spaceId?: string;
+  } | null;
+  /**
+   * Set at creation only. Leave it out or pass `null` for none; an empty
+   * string is refused.
+   */
+  spaceId?: string | null;
   visibility?: EventVisibility; // defaults to "public" server-side
-  capacity?: number;
+  /** The most people who can RSVP `going`. `null` for no limit. */
+  capacity?: number | null;
   allowMaybe?: boolean;
   guestListVisible?: boolean;
   /** Additional host user IDs (the logged-in user is auto-added as a host). */
@@ -88,30 +107,34 @@ function useCreateEvent(): (props: CreateEventProps) => Promise<Event> {
       const hasImages = hasListFiles(images);
       const hasFiles = hasListFiles(files);
 
+      // On a create a `null` field means the same as leaving it out.
+      const fields = withoutNulls({
+        title,
+        description,
+        startTime: startTime == null ? startTime : toIsoString(startTime),
+        endTime: endTime == null ? endTime : toIsoString(endTime),
+        timezone,
+        type,
+        url,
+        venueName,
+        address,
+        location,
+        spaceId,
+        visibility,
+        capacity,
+        allowMaybe,
+        guestListVisible,
+        hostIds,
+        metadata,
+      });
+
       if (hasCover || hasImages || hasFiles) {
         // Multipart path. Field names mirror the server route: `coverFile` +
         // `coverFile.options`, `images` + `images.options`, `files` +
-        // `files.options`.
+        // `files.options`. Every other field as text (objects and arrays as
+        // JSON).
         const formData = new FormData();
-
-        if (title !== undefined) formData.append("title", title);
-        if (description !== undefined) formData.append("description", description);
-        if (startTime !== undefined) formData.append("startTime", toIsoString(startTime));
-        if (endTime !== undefined) formData.append("endTime", toIsoString(endTime));
-        if (timezone !== undefined) formData.append("timezone", timezone);
-        if (type !== undefined) formData.append("type", type);
-        if (url !== undefined) formData.append("url", url);
-        if (venueName !== undefined) formData.append("venueName", venueName);
-        if (address !== undefined) formData.append("address", address);
-        if (location !== undefined) formData.append("location", JSON.stringify(location));
-        if (spaceId !== undefined) formData.append("spaceId", spaceId);
-        if (visibility !== undefined) formData.append("visibility", visibility);
-        if (capacity !== undefined) formData.append("capacity", capacity.toString());
-        if (allowMaybe !== undefined) formData.append("allowMaybe", allowMaybe.toString());
-        if (guestListVisible !== undefined)
-          formData.append("guestListVisible", guestListVisible.toString());
-        if (hostIds !== undefined) formData.append("hostIds", JSON.stringify(hostIds));
-        if (metadata !== undefined) formData.append("metadata", JSON.stringify(metadata));
+        appendFields(formData, fields);
 
         if (hasCover) appendImageSlot(formData, "coverFile", coverFile!);
 
@@ -128,25 +151,7 @@ function useCreateEvent(): (props: CreateEventProps) => Promise<Event> {
       }
 
       // JSON path.
-      const response = await axios.post<Event>(`/${projectId}/events`, {
-        title,
-        description,
-        startTime: toIsoString(startTime),
-        endTime: endTime === undefined ? undefined : toIsoString(endTime),
-        timezone,
-        type,
-        url,
-        venueName,
-        address,
-        location,
-        spaceId,
-        visibility,
-        capacity,
-        allowMaybe,
-        guestListVisible,
-        hostIds,
-        metadata,
-      });
+      const response = await axios.post<Event>(`/${projectId}/events`, fields);
 
       return response.data as Event;
     },

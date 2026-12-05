@@ -355,6 +355,7 @@ export type {
   ReputationGrantSourceType,
   ReputationGrantTargetType,
   ReputationGrantTargetFilter,
+  NullableReputationGrantTargetFilter,
   GrantWriteCommonProps,
   GrantSummary,
   ReputationGrantInclude,

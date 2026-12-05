@@ -70,3 +70,21 @@ describe("useCreateWorkspace", () => {
     });
   });
 });
+
+describe("useCreateWorkspace `null` fields", () => {
+  it("leaves `null` fields out of the create", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () => useCreateWorkspace(),
+      { projectId: "project-1", user: makeAuthUser({ id: "user-1" }) }
+    );
+    axiosPrivate.mockResponse("post", { id: "w1", name: "Acme" }, 201);
+
+    await act(async () => {
+      await result.current({ name: "Acme", parentWorkspaceId: null });
+    });
+
+    const [call] = axiosPrivate.calls("post");
+    expect(call.body).toEqual({ name: "Acme" });
+    expect(call.body).not.toHaveProperty("parentWorkspaceId");
+  });
+});

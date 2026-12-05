@@ -10,7 +10,7 @@ import useAxiosPrivate from "../../config/useAxiosPrivate";
 import useSpace from "./useSpace";
 import {
   appendImageSlot,
-  refuseNullWithFile,
+  nullsAsBlank,
   type ImageSlotUpload,
 } from "../../utils/uploads";
 import { SublayError } from "../../errors/SublayError";
@@ -24,7 +24,10 @@ export interface UpdateSpaceProps {
   spaceId: string;
   /** 3–100 characters after trimming. A name can't be cleared. */
   name?: string;
-  // `null` clears it, on an update without a file.
+  /**
+   * An empty value (`null` or an empty string) clears it, and another space
+   * can then take it; leave the field out if you don't mean to change it.
+   */
   slug?: string | null;
   description?: string | null;
   /** A new avatar image, replacing the current one. */
@@ -69,10 +72,10 @@ function useUpdateSpace(): (
 
       if (avatarFile || bannerFile) {
         // Files go as multipart form data; every other field as a string
-        // (objects and arrays as JSON). A multipart field can't carry null.
-        refuseNullWithFile("updateSpace", fields);
+        // (objects and arrays as JSON). A `null` field goes as `""`, which the
+        // server reads as "no value", the same as `null`.
         const formData = new FormData();
-        for (const [key, value] of Object.entries(fields)) {
+        for (const [key, value] of Object.entries(nullsAsBlank(fields))) {
           if (value === undefined) continue;
           formData.append(
             key,

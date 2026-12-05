@@ -52,7 +52,7 @@ const workspace = await sublay.workspaces.createWorkspace({
 
 <ParamField body="name" type="string" required>Display name (1–100 characters).</ParamField>
 <ParamField body="metadata" type="object">Opaque developer data.</ParamField>
-<ParamField body="parentWorkspaceId" type="string">Parent for child creation.</ParamField>
+<ParamField body="parentWorkspaceId" type="string | null">Parent for child creation. Set at creation only: leave it out or pass `null` for a root workspace; an empty string is refused (see [Placement and parent ids](/v8/authentication#placement-and-parent-ids)).</ParamField>
 
 ### fetchWorkspace
 
@@ -252,7 +252,7 @@ const member = await sublay.workspaces.updateWorkspaceMember({
 <ParamField body="permissions" type="string[]">At most 100.</ParamField>
 <ParamField body="rank" type="number">Absolute. Mutually exclusive with `relativeRank`; omit both to leave rank unchanged.</ParamField>
 <ParamField body="relativeRank" type="number">An offset from you — `1` = one rung below me. Must be `>= 1`. Resolved to an absolute rank at write time and frozen. No default.</ParamField>
-<ParamField body="title" type="string" />
+<ParamField body="title" type="string | null">Trimmed, up to 100 characters. `null` or an empty string clears it (see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
 <ParamField body="metadata" type="object" />
 
 ### updateMyWorkspaceMembership
@@ -267,7 +267,7 @@ const member = await sublay.workspaces.updateMyWorkspaceMembership({
 ```
 
 <ParamField body="workspaceId" type="string" required />
-<ParamField body="title" type="string | null">Trimmed, up to 100 characters. `null` clears it. Required for a member; the owner sends `title`, `metadata` or both. Leaving it out keeps the current title.</ParamField>
+<ParamField body="title" type="string | null">Trimmed, up to 100 characters. `null` or an empty string clears it. Required for a member; the owner sends `title`, `metadata` or both. Leaving it out keeps the current title.</ParamField>
 <ParamField body="metadata" type="object">**The owner only.** Replaces the owner's metadata (up to 64 KB). Anyone else who sends it gets `400 workspace/unsupported-param`, even with no member row here (refused before the row is looked up).</ParamField>
 
 Returns `WorkspaceMember | WorkspaceOwnerProfile`: for a member, the same `WorkspaceMember` record [updateWorkspaceMember](#updateworkspacemember) returns; for the owner, a `WorkspaceOwnerProfile`, the same fields holding the profile only, with `rank: null` and empty `capabilities` / `permissions`, since the owner's access comes from ownership.
@@ -351,7 +351,7 @@ const invite = await sublay.workspaces.createWorkspaceInvite({
 <ParamField body="permissions" type="string[]">At most 100.</ParamField>
 <ParamField body="rank" type="number">Absolute. **Not required** — mutually exclusive with `relativeRank`, and omitting both applies the `relativeRank: 1` default.</ParamField>
 <ParamField body="relativeRank" type="number" default="1">An offset from the inviter — `1` = one rung below me. Must be `>= 1`. Anchored on your own rank if you hold a member row here, apex otherwise. A **snapshot**: resolved to an absolute rank at invite time and frozen. Relying on the default puts everyone on the same rung, and equals cannot manage each other. Sharper case: an inviter with **no member row here** (the `owner`, an ancestor owner, a reach holder) anchors at apex, so their default mints **rank 0** — name a coordinate if that is not what you want. See [choosing a rank](/v8/sdk/workspaces/overview#choosing-a-rank).</ParamField>
-<ParamField body="title" type="string" />
+<ParamField body="title" type="string | null">Trimmed, up to 100 characters. `null` or an empty string for none. Inviting the same person again: leaving `title` out keeps the stored title, and `null` or an empty string clears it. The SDK sends `title` and the invite target (`email`, `userId`, `username`) as given, `null` included, and leaves other `null` fields out.</ParamField>
 
 Returns a `WorkspaceInvitation`: the new invitation, or the target's live pending invitation updated in place (same `id`, new expiry). It resolves with the same record either way, so inviting someone again is safe. A target who is already a member or owns the workspace → `409 workspace/already-member`.
 

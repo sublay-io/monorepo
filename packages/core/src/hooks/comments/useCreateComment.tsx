@@ -5,9 +5,11 @@ import { Comment, GifData } from "../../interfaces/models/Comment";
 import { Mention } from "../../interfaces/models/Mention";
 import { useUser } from "../user";
 import {
+  appendFields,
   appendFileList,
   appendImageList,
   hasListFiles,
+  withoutNulls,
   type FileListUpload,
   type ImageListUpload,
 } from "../../utils/uploads";
@@ -15,12 +17,26 @@ import { SublayError } from "../../errors/SublayError";
 
 export interface CreateCommentProps {
   entityId: string;
-  foreignId?: string;
+  /** `null` (or an empty string) is the same as leaving it out. */
+  foreignId?: string | null;
+  /**
+   * The comment this one replies to. Set at creation only. Leave it out or
+   * pass `null` for none; an empty string is refused.
+   */
   parentCommentId?: string | null;
+  /**
+   * `null` (or an empty string) for none. A comment needs text, a GIF,
+   * attachments or a file.
+   */
   content?: string | null;
+  /** `null` for none. */
   gif?: GifData | null;
   mentions?: Mention[];
-  referencedCommentId?: string;
+  /**
+   * The comment this one quotes. Set at creation only. Leave it out or pass
+   * `null` for none; an empty string is refused.
+   */
+  referencedCommentId?: string | null;
   attachments?: Record<string, any>[];
   metadata?: Record<string, any>;
   /**
@@ -85,33 +101,8 @@ function useCreateComment(): (props: CreateCommentProps) => Promise<Comment> {
         );
       }
 
-      if (hasImages || hasFiles) {
-        // Multipart: object fields as JSON strings (the server parses them
-        // back). A multipart field can't carry null, and on a create a null
-        // field means the same as leaving it out.
-        const formData = new FormData();
-        formData.append("entityId", entityId);
-        if (foreignId != null) formData.append("foreignId", foreignId);
-        if (content != null) formData.append("content", content);
-        if (gif != null) formData.append("gif", JSON.stringify(gif));
-        if (mentions !== undefined) formData.append("mentions", JSON.stringify(mentions));
-        if (parentCommentId != null) formData.append("parentCommentId", parentCommentId);
-        if (referencedCommentId !== undefined)
-          formData.append("referencedCommentId", referencedCommentId);
-        if (attachments !== undefined)
-          formData.append("attachments", JSON.stringify(attachments));
-        if (metadata !== undefined) formData.append("metadata", JSON.stringify(metadata));
-
-        if (hasImages) appendImageList(formData, images!);
-        if (hasFiles) appendFileList(formData, files!);
-
-        const response = await axios.post(`/${projectId}/comments`, formData, {
-          headers: { "Content-Type": "multipart/form-data" },
-        });
-        return response.data as Comment;
-      }
-
-      const response = await axios.post(`/${projectId}/comments`, {
+      // On a create a `null` field means the same as leaving it out.
+      const fields = withoutNulls({
         entityId,
         foreignId,
         content,
@@ -122,6 +113,23 @@ function useCreateComment(): (props: CreateCommentProps) => Promise<Comment> {
         attachments,
         metadata,
       });
+
+      if (hasImages || hasFiles) {
+        // Multipart: every field as text (objects and arrays as JSON, which
+        // the server parses back).
+        const formData = new FormData();
+        appendFields(formData, fields);
+
+        if (hasImages) appendImageList(formData, images!);
+        if (hasFiles) appendFileList(formData, files!);
+
+        const response = await axios.post(`/${projectId}/comments`, formData, {
+          headers: { "Content-Type": "multipart/form-data" },
+        });
+        return response.data as Comment;
+      }
+
+      const response = await axios.post(`/${projectId}/comments`, fields);
       return response.data as Comment;
     },
     [projectId, user, axios]

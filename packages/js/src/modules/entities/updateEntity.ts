@@ -5,21 +5,25 @@ import {
   appendFields,
   appendListUploads,
   hasListUploads,
+  nullsAsBlank,
   type FileListUpload,
   type ImageListUpload,
 } from "../../core/multipart";
 
 export interface UpdateEntityProps {
   entityId: string;
-  title?: string;
-  content?: string;
+  /** `null` (or an empty string) clears it. */
+  title?: string | null;
+  /** `null` (or an empty string) clears it. */
+  content?: string | null;
   attachments?: Record<string, any>[];
   keywords?: string[];
   mentions?: Mention[];
+  /** `null` clears it. */
   location?: {
     latitude: number;
     longitude: number;
-  };
+  } | null;
   metadata?: Record<string, any>;
   nsfw?: boolean;
   /**
@@ -59,10 +63,11 @@ export async function updateEntity(
     appendListUploads(formData, { images, files });
     // Object fields (and `removeFileIds`) go as JSON strings; the server
     // parses them back.
-    // `include` as one comma-separated field.
+    // `include` as one comma-separated field. A `null` field goes as `""`,
+    // which the server reads as "no value".
     const { include, ...fields } = restOfProps;
     appendFields(formData, {
-      ...fields,
+      ...nullsAsBlank(fields),
       include: Array.isArray(include) ? include.join(",") : include,
     });
     const response = await client.projectInstance.patch<Entity>(path, formData);

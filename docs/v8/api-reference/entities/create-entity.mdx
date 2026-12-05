@@ -19,28 +19,30 @@ A signed-in user's request always creates that user's entity, whatever the setti
 
 ## Body Parameters
 
-<ParamField body="foreignId" type="string">
-  Your application's identifier for this entity (URL, slug, database ID, etc.). Used to fetch or create entities without knowing the Sublay ID. Up to 255 characters.
+On `foreignId`, `sourceId`, `title`, `content`, `location`, `createdAt` and `updatedAt`, `null` or an empty string is the same as leaving the field out; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
+
+<ParamField body="foreignId" type="string | null">
+  Your application's identifier for this entity (URL, slug, database ID, etc.). Used to fetch or create entities without knowing the Sublay ID. Up to 255 characters. `null` or an empty string for none.
 </ParamField>
 
 <ParamField body="sourceId" type="string | null">
-  Groups entities by source. Use a topic ID or page ID to scope feeds to a specific context. For no source, leave it out or send `null`. Up to 255 characters. `none`, `null` and `undefined` (as strings, exact and case-sensitive) are reserved: list filters use `none` to mean "no source", so an entity can't be stored with one of them. They are refused with `400 entity/invalid-body`.
+  Groups entities by source. Use a topic ID or page ID to scope feeds to a specific context. For no source, leave it out or send `null` or an empty string. Up to 255 characters. `none`, `null` and `undefined` (as strings, exact and case-sensitive) are reserved: list filters use `none` to mean "no source", so an entity can't be stored with one of them. They are refused with `400 entity/invalid-body`.
 </ParamField>
 
-<ParamField body="spaceId" type="string">
-  The ID of the space this entity belongs to. The space must exist in the same project, and the author must be allowed to post in it (see [Who can post and take part](/v8/data-models/space#who-can-post-and-take-part)): they can read the space's content, aren't banned in it or any space above it, and its `postingPermission` lets them in (`"anyone"`; `"members"`: its active members; `"team"`: its active admins and moderators). The same applies to a draft. A request with no credentials may post only in an `"anyone"` space whose content signed-out callers can read. A service key naming nobody may create an app-owned entity in any space, private ones included.
+<ParamField body="spaceId" type="string | null">
+  The ID of the space this entity belongs to. Set at creation only. Leave it out or send `null` for none; `""` is refused (`400 entity/invalid-body`), and so is the string `"none"` (`400 entity/unsupported-param`). See [Placement and parent ids](/v8/authentication#placement-and-parent-ids). The space must exist in the same project, and the author must be allowed to post in it (see [Who can post and take part](/v8/data-models/space#who-can-post-and-take-part)): they can read the space's content, aren't banned in it or any space above it, and its `postingPermission` lets them in (`"anyone"`; `"members"`: its active members; `"team"`: its active admins and moderators). The same applies to a draft. A request with no credentials may post only in an `"anyone"` space whose content signed-out callers can read. A service key naming nobody may create an app-owned entity in any space, private ones included.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
   Service key only: the user this request acts as, who authors the entity. Leave it out to create an app-owned entity with no author. A user that doesn't exist returns `404 entity/user-not-found`. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 entity/acting-user-not-allowed`).
 </ParamField>
 
-<ParamField body="title" type="string">
-  A title or headline for the entity. Up to 300 characters.
+<ParamField body="title" type="string | null">
+  A title or headline for the entity. Up to 300 characters. `null` or an empty string for none.
 </ParamField>
 
-<ParamField body="content" type="string">
-  The main body text of the entity. Up to 100,000 characters.
+<ParamField body="content" type="string | null">
+  The main body text of the entity. Up to 100,000 characters. `null` or an empty string for none.
 </ParamField>
 
 <ParamField body="attachments" type="object[]">
@@ -59,8 +61,8 @@ A signed-in user's request always creates that user's entity, whatever the setti
   Each mentioned user receives one in-app notification, however many times they are mentioned. A space mention sends no notification, and an author mentioning themselves is not notified. When a service key creates the entity on a user's behalf, that user is the notification's initiator. An entity without an author sends no mention notifications.
 </ParamField>
 
-<ParamField body="location" type="object">
-  Geographic coordinates for this entity. Enables proximity-based filtering.
+<ParamField body="location" type="object | null">
+  Geographic coordinates for this entity. Enables proximity-based filtering. `null` or an empty string for none.
 
   ```json
   { "latitude": 40.7128, "longitude": -74.0060 }
@@ -75,12 +77,12 @@ A signed-in user's request always creates that user's entity, whatever the setti
   When `true`, the entity is saved as a draft and excluded from public feeds. Publish it later via the [Publish Entity](/v8/api-reference/entities/publish-entity) endpoint. A draft needs an owner: send it with a user token, or with a service key and `actingUserId`. Otherwise it returns `400 entity/draft-requires-user`.
 </ParamField>
 
-<ParamField body="createdAt" type="string">
-  ISO 8601 datetime to backfill a creation timestamp. **Service key only**, also with `actingUserId` (importing content with its original authors and dates). Ignored from a user token. More than five minutes in the future returns `400 entity/invalid-body` (`createdAt can't be in the future.`).
+<ParamField body="createdAt" type="string | null">
+  ISO 8601 datetime to backfill a creation timestamp. `null` or an empty string is the same as leaving it out. **Service key only**, also with `actingUserId` (importing content with its original authors and dates). Ignored from a user token. More than five minutes in the future returns `400 entity/invalid-body` (`createdAt can't be in the future.`).
 </ParamField>
 
-<ParamField body="updatedAt" type="string">
-  ISO 8601 datetime for `updatedAt`. Requires `createdAt` to also be set. Must be ≥ `createdAt`. When only `createdAt` is sent, `updatedAt` is set to the same time. **Service key only**, also with `actingUserId`. Ignored from a user token. More than five minutes in the future returns `400 entity/invalid-body` (`updatedAt can't be in the future.`).
+<ParamField body="updatedAt" type="string | null">
+  ISO 8601 datetime for `updatedAt`. `null` or an empty string is the same as leaving it out. Requires `createdAt` to also be set. Must be ≥ `createdAt`. When only `createdAt` is sent, `updatedAt` is set to the same time. **Service key only**, also with `actingUserId`. Ignored from a user token. More than five minutes in the future returns `400 entity/invalid-body` (`updatedAt can't be in the future.`).
 </ParamField>
 
 ### File Uploads (multipart/form-data)

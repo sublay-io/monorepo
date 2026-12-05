@@ -20,21 +20,35 @@ import { handleError } from "../../../utils/handleError";
 import { SpaceReputationContextParams } from "../../../interfaces/SpaceReputation";
 import { buildSpaceReputationParams } from "../../../utils/spaceReputationParams";
 import {
+  appendFields,
   appendFileList,
   appendImageList,
   hasListFiles,
+  withoutNulls,
   type FileListUpload,
   type ImageListUpload,
 } from "../../../utils/uploads";
 import { SublayError, toSublayError } from "../../../errors/SublayError";
 
 export interface SendMessageParams extends SpaceReputationContextParams {
-  content?: string;
+  /**
+   * `null` (or an empty string) for no text. A message needs text, a GIF or
+   * a file.
+   */
+  content?: string | null;
   gif?: GifData | null;
   mentions?: Mention[];
   metadata?: Record<string, any>;
-  quotedMessageId?: string;
-  parentMessageId?: string;
+  /**
+   * The message this one quotes. Set at creation only. Leave it out or pass
+   * `null` for none; an empty string is refused.
+   */
+  quotedMessageId?: string | null;
+  /**
+   * The message this one replies to in a thread. Set at creation only. Leave
+   * it out or pass `null` for none; an empty string is refused.
+   */
+  parentMessageId?: string | null;
   /**
    * Images on the message, processed into sizes per `options` (`mode` is
    * required). Sends multipart. Requires the files-images bundle.
@@ -99,7 +113,9 @@ function useSendMessage({
         conversationId,
         spaceId,
         userId: currentUser?.id ?? null,
-        content: content ?? null,
+        // Blank content ("" or whitespace) is "no content" on the server, so
+        // the optimistic copy shows `null`. What's sent is unchanged.
+        content: content != null && content.trim() !== "" ? content : null,
         gif: gif ?? null,
         mentions: mentions ?? [],
         metadata: metadata ?? {},
@@ -128,26 +144,24 @@ function useSendMessage({
         const hasImages = hasListFiles(images);
         const hasFiles = hasListFiles(files);
 
+        // Sent as given; on a create a `null` field means the same as
+        // leaving it out.
+        const fields = withoutNulls({
+          localId,
+          content,
+          gif,
+          mentions,
+          metadata,
+          quotedMessageId,
+          parentMessageId,
+          ...reputationFields,
+        });
+
         if (hasImages || hasFiles) {
-          // Multipart upload when images or files are attached
+          // Multipart upload when images or files are attached: every field
+          // as text (objects and arrays as JSON).
           const formData = new FormData();
-          formData.append("localId", localId);
-          if (content) formData.append("content", content);
-          if (gif) formData.append("gif", JSON.stringify(gif));
-          if (mentions && mentions.length > 0)
-            formData.append("mentions", JSON.stringify(mentions));
-          if (metadata && Object.keys(metadata).length > 0)
-            formData.append("metadata", JSON.stringify(metadata));
-          if (quotedMessageId) formData.append("quotedMessageId", quotedMessageId);
-          if (parentMessageId) formData.append("parentMessageId", parentMessageId);
-          if (reputationFields.spaceReputationId !== undefined)
-            formData.append("spaceReputationId", reputationFields.spaceReputationId);
-          if (reputationFields.spaceReputationDescendants !== undefined)
-            formData.append(
-              "spaceReputationDescendants",
-              String(reputationFields.spaceReputationDescendants)
-            );
-          // A multipart field can't carry null: a null `gif` (no GIF) is left out.
+          appendFields(formData, fields);
           if (hasImages) appendImageList(formData, images!);
           if (hasFiles) appendFileList(formData, files!);
           response = await axios.post(
@@ -159,16 +173,7 @@ function useSendMessage({
           // JSON body for text/gif-only messages
           response = await axios.post(
             `/${projectId}/chat/conversations/${conversationId}/messages`,
-            {
-              localId,
-              ...(content !== undefined && { content }),
-              ...(gif !== undefined && { gif }),
-              ...(mentions !== undefined && { mentions }),
-              ...(metadata !== undefined && { metadata }),
-              ...(quotedMessageId !== undefined && { quotedMessageId }),
-              ...(parentMessageId !== undefined && { parentMessageId }),
-              ...reputationFields,
-            }
+            fields
           );
         }
 

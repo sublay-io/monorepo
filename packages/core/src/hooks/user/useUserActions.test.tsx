@@ -145,23 +145,31 @@ describe("useUserActions", () => {
       expect(selectUserUpdating(store.getState())).toBe(false);
     });
 
-    it("throws on `avatar: null` with a file, before sending or changing anything", async () => {
+    it("sends `bio: null` with a file as an empty form part", async () => {
       const axiosPrivate = mockAxiosPrivate();
-      const spy = vi.spyOn(axiosPrivate.instance, "patch");
+      axiosPrivate.mockResponse("patch", {
+        id: "user-1",
+        bio: null,
+        avatarFile: { id: "file-new" },
+        avatar: "https://cdn.example/avatar.png",
+      });
       const { result, store } = renderHookWithStore(() => useUserActions());
-      act(() => result.current.setUser(makeUser({ avatar: "https://cdn.example/old.png" })));
+      act(() => result.current.setUser(makeUser({ bio: "old bio" })));
 
-      await expect(
-        result.current.updateUser({
+      await act(async () => {
+        await result.current.updateUser({
           userId: "user-1",
-          avatar: null,
+          bio: null,
           avatarFile: { file: new File(["x"], "a.png"), options: { mode: "original-aspect", sizes: { small: 64 } } },
-          currentUser: makeUser({ avatar: "https://cdn.example/old.png" }),
-        }),
-      ).rejects.toThrow("`avatar: null` can't be sent with a file");
+          currentUser: makeUser({ bio: "old bio" }),
+        });
+      });
 
-      expect(spy).not.toHaveBeenCalled();
-      expect(selectUser(store.getState())?.avatar).toBe("https://cdn.example/old.png");
+      const [call] = axiosPrivate.calls("patch");
+      const formData = call.body as FormData;
+      expect(formData.get("bio")).toBe("");
+      expect([...formData.values()]).not.toContain("null");
+      expect(selectUser(store.getState())?.bio).toBeNull();
       expect(selectUserUpdating(store.getState())).toBe(false);
     });
 
@@ -179,6 +187,30 @@ describe("useUserActions", () => {
       });
 
       expect(selectUser(store.getState())?.avatar).toBeNull();
+    });
+
+    it("shows blank text fields as null optimistically, and sends them as given", async () => {
+      fetchHandle.fetchMock.mockImplementationOnce(() => new Promise(() => {}));
+      const { result, store } = renderHookWithStore(() => useUserActions());
+      const currentUser = makeUser({ name: "Old", username: "old", bio: "Old bio" });
+      act(() => result.current.setUser(currentUser));
+
+      act(() => {
+        void result.current.updateUser({
+          userId: "user-1",
+          name: "",
+          username: "  ",
+          bio: "",
+          currentUser,
+        });
+      });
+
+      const user = selectUser(store.getState());
+      expect(user?.name).toBeNull();
+      expect(user?.username).toBeNull();
+      expect(user?.bio).toBeNull();
+      await vi.waitFor(() => expect(fetchHandle.calls()).toHaveLength(1));
+      expect(JSON.parse(String(fetchHandle.calls()[0].body))).toEqual({ name: "", username: "  ", bio: "" });
     });
 
     it("reverts and records the error when a multipart update fails", async () => {

@@ -39,7 +39,32 @@ describe("useCreateRule", () => {
 
     const [call] = axiosPrivate.calls("post");
     expect(call.url).toBe("/test-project/spaces/space-1/rules");
-    expect(call.body).toEqual({ title: "Be respectful", description: null });
+    // Not given, not sent (an undefined key isn't serialized).
+    expect(JSON.parse(JSON.stringify(call.body))).toEqual({ title: "Be respectful" });
+  });
+
+  it("sends description exactly as given, and leaves it out when null", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useCreateRule());
+    axiosPrivate.mockResponse("post", makeRule(), 201);
+    axiosPrivate.mockResponse("post", makeRule(), 201);
+    axiosPrivate.mockResponse("post", makeRule(), 201);
+
+    await act(async () => {
+      await result.current({ spaceId: "space-1", title: "A", description: "Why" });
+    });
+    await act(async () => {
+      await result.current({ spaceId: "space-1", title: "B", description: "" });
+    });
+    await act(async () => {
+      await result.current({ spaceId: "space-1", title: "C", description: null });
+    });
+
+    const [given, blank, none] = axiosPrivate.calls("post");
+    expect(given.body).toEqual({ title: "A", description: "Why" });
+    // A blank description isn't rewritten: the server decides what it means.
+    expect(blank.body).toEqual({ title: "B", description: "" });
+    expect(blank.body).toHaveProperty("description", "");
+    expect(none.body).not.toHaveProperty("description");
   });
 
   it("rejects when the server returns an error response", async () => {

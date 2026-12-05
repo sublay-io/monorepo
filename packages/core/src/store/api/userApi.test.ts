@@ -148,15 +148,17 @@ describe("buildUserUpdateFormData", () => {
     expect(fromString.get("birthdate")).toBe("1990-05-17T00:00:00.000Z");
   });
 
-  it("throws on a null field instead of sending it with a file", () => {
+  it("sends a null field as an empty form part, with a file", () => {
     const file = new File(["x"], "a.png");
-    expect(() =>
-      buildUserUpdateFormData({ bio: null, avatarFile: { file, options } }),
-    ).toThrow(
-      "[Sublay] updateUser: `bio: null` can't be sent with a file. Clear it in a separate call without a file.",
-    );
-    expect(() =>
-      buildUserUpdateFormData({ avatar: null, avatarFile: { file, options } }),
-    ).toThrow("`avatar: null`");
+    const formData = buildUserUpdateFormData({
+      bio: null,
+      avatar: null,
+      name: null,
+      avatarFile: { file, options },
+    });
+    expect(formData.get("bio")).toBe("");
+    expect(formData.get("avatar")).toBe("");
+    expect(formData.get("name")).toBe("");
+    expect([...formData.values()]).not.toContain("null");
   });
 });

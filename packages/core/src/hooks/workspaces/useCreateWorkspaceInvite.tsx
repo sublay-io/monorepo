@@ -6,6 +6,7 @@ import {
   WorkspaceCapability,
 } from "../../interfaces/models/Workspace";
 import { SublayError } from "../../errors/SublayError";
+import { withoutNulls } from "../../utils/uploads";
 
 export interface CreateWorkspaceInviteProps {
   workspaceId: string;
@@ -51,6 +52,11 @@ export interface CreateWorkspaceInviteProps {
    * promotions or demotions.
    */
   relativeRank?: number;
+  /**
+   * The invitee's title in the workspace. On a re-invite (a pending invitation
+   * already exists for this invitee), leaving it out keeps the stored title,
+   * and `null` or an empty string clears it.
+   */
   title?: string | null;
 }
 
@@ -92,7 +98,11 @@ function useCreateWorkspaceInvite(): (
 
       const response = await axios.post<WorkspaceInvitation>(
         `/${projectId}/workspaces/${workspaceId}/invites`,
-        body
+        // On a create a `null` field means the same as leaving it out, except:
+        // - `title`: this route updates a pending invitation, where `null` clears it;
+        // - the invite target (`email` / `userId` / `username`): exactly one must be
+        //   given, so they go as given and the server judges them.
+        withoutNulls(body, ["title", "email", "userId", "username"])
       );
 
       return response.data;

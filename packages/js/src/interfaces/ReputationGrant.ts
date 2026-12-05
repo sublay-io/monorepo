@@ -22,10 +22,9 @@ export type ReputationGrantSourceType = "user" | "app";
  * trip into a red squiggle. (`listGrants` takes exactly one filter; see
  * `ListGrantsFilter`.)
  *
- * The empty branch is `?: undefined`, NOT `?: null` — deliberately, and for the
- * same reason `metadata` is not nullable: `grantBodyFields.targetType` is
- * `.optional()` with no `.nullable()`, so an explicit `targetType: null` is
- * rejected. Omit both keys to mean "no target".
+ * The empty branch is `?: undefined`. The grant writes take
+ * {@link NullableReputationGrantTargetFilter}, which also accepts `null` for
+ * "no target".
  *
  * Building the pair conditionally needs one accommodation: an inline
  * conditional spread of just these two keys widens both to `T | undefined` and
@@ -47,6 +46,23 @@ export type ReputationGrantTargetFilter =
       targetId: string;
     }
   | { targetType?: undefined; targetId?: undefined };
+
+/**
+ * {@link ReputationGrantTargetFilter} whose empty branch also accepts `null`:
+ * the target of a grant write. Leave both out, or pass `null` for both, for
+ * no target; either way nothing is sent.
+ *
+ * Still both-or-neither: `{ targetType: "entity", targetId: null }` does not
+ * compile, exactly as `{ targetType: "entity" }` does not.
+ */
+export type NullableReputationGrantTargetFilter =
+  | {
+      /** The kind of item rewarded. Requires `targetId` alongside it. */
+      targetType: ReputationGrantTargetType;
+      /** The rewarded item's id. Requires `targetType` alongside it. */
+      targetId: string;
+    }
+  | { targetType?: null; targetId?: null };
 
 /**
  * Per-item reputation-grant summary. Covers positive grants only — negative

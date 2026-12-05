@@ -3,7 +3,7 @@ import { AuthUser } from "../../interfaces/User";
 import {
   appendFields,
   appendImageSlot,
-  refuseNullWithFile,
+  nullsAsBlank,
   type ImageSlotFile,
 } from "../../core/formData";
 
@@ -15,13 +15,17 @@ export interface UpdateUserProps {
    * behaves exactly as that user's own access token would.
    */
   actingUserId: string;
-  /** `null` (or an empty string) clears it, on a call without a file. */
+  /** `null` (or an empty string) clears it. */
   name?: string | null;
-  username?: string;
-  /** `null` (or an empty string) clears it, on a call without a file. */
+  /**
+   * An empty value (`null` or an empty string) clears it, and another user can
+   * then take it; leave the field out if you don't mean to change it.
+   */
+  username?: string | null;
+  /** `null` (or an empty string) clears it. */
   bio?: string | null;
   /**
-   * The avatar as an image URL; `null` clears it, on a call without a file.
+   * The avatar as an image URL; `null` clears it.
    * To upload an image, use `avatarFile`.
    */
   avatar?: string | null;
@@ -30,12 +34,14 @@ export interface UpdateUserProps {
   /**
    * A `Date`, or a full UTC timestamp string such as
    * `"1990-05-17T00:00:00.000Z"` (a date alone, like `"1990-05-17"`, is refused).
+   * `null` (or an empty string) clears it.
    */
-  birthdate?: string | Date;
+  birthdate?: string | Date | null;
+  /** `null` clears it. */
   location?: {
     latitude: number;
     longitude: number;
-  };
+  } | null;
   /**
    * A new avatar image, replacing the current one. When present (or
    * `bannerFile` is), the request is sent as `multipart/form-data`.
@@ -59,9 +65,9 @@ export async function updateUser(
   const path = `/users/${userId}`;
 
   if (avatarFile || bannerFile) {
-    refuseNullWithFile("updateUser", body);
     const formData = new FormData();
-    appendFields(formData, body);
+    // A `null` field goes as `""`, which the server reads as "no value".
+    appendFields(formData, nullsAsBlank(body));
     if (avatarFile) appendImageSlot(formData, "avatarFile", avatarFile, "avatar");
     if (bannerFile) appendImageSlot(formData, "bannerFile", bannerFile, "banner");
     const response = await client.projectInstance.patch<AuthUser>(path, formData);

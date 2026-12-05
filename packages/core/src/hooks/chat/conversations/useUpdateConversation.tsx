@@ -2,13 +2,20 @@ import { useCallback } from "react";
 import useAxiosPrivate from "../../../config/useAxiosPrivate";
 import useProject from "../../projects/useProject";
 import { Conversation } from "../../../interfaces/models/Conversation";
-import { appendImageSlot, type ImageSlotUpload } from "../../../utils/uploads";
+import {
+  appendFields,
+  appendImageSlot,
+  nullsAsBlank,
+  type ImageSlotUpload,
+} from "../../../utils/uploads";
 import { SublayError } from "../../../errors/SublayError";
 
 export interface UpdateConversationParams {
   conversationId: string;
-  name?: string;
-  description?: string;
+  /** `null` (or an empty string) clears it. */
+  name?: string | null;
+  /** `null` (or an empty string) clears it. */
+  description?: string | null;
   /**
    * New avatar image. When present the request is sent as multipart form data
    * and the server processes the image per `options`, replacing the old avatar.
@@ -40,17 +47,10 @@ function useUpdateConversation(): (
       const path = `/${projectId}/chat/conversations/${conversationId}`;
 
       if (avatarFile) {
+        // Every field as text (lists as JSON). A `null` field goes as `""`,
+        // which the server reads as "no value", the same as `null`.
         const formData = new FormData();
-        if (rest.name !== undefined) formData.append("name", rest.name);
-        if (rest.description !== undefined) {
-          formData.append("description", rest.description);
-        }
-        if (rest.postingPermission !== undefined) {
-          formData.append("postingPermission", rest.postingPermission);
-        }
-        if (rest.removeFileIds !== undefined) {
-          formData.append("removeFileIds", JSON.stringify(rest.removeFileIds));
-        }
+        appendFields(formData, nullsAsBlank(rest));
         appendImageSlot(formData, "avatarFile", avatarFile);
 
         const response = await axios.patch(path, formData, {

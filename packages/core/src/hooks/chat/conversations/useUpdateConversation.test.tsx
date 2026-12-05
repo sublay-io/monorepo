@@ -100,3 +100,25 @@ describe("useUpdateConversation", () => {
     expect(axiosPrivate.calls("patch")).toHaveLength(0);
   });
 });
+
+describe("useUpdateConversation with a file and `null` fields", () => {
+  it("sends each `null` field as an empty form part, with no throw and no \"null\" text", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateConversation());
+    axiosPrivate.mockResponse("patch", makeConversation());
+
+    const file = new File(["bytes"], "a.png", { type: "image/png" });
+    await act(async () => {
+      await result.current({
+        conversationId: "conv-1",
+        name: null,
+        description: null,
+        avatarFile: { file, options: { mode: "original-aspect", sizes: { small: 64 } } },
+      });
+    });
+
+    const formData = axiosPrivate.calls("patch")[0].body as FormData;
+    expect(formData.get("name")).toBe("");
+    expect(formData.get("description")).toBe("");
+    expect([...formData.values()]).not.toContain("null");
+  });
+});

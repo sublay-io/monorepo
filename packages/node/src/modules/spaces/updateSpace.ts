@@ -8,7 +8,7 @@ import {
 import {
   appendFields,
   appendImageSlot,
-  refuseNullWithFile,
+  nullsAsBlank,
   type ImageSlotFile,
 } from "../../core/formData";
 
@@ -16,7 +16,10 @@ export interface UpdateSpaceProps {
   spaceId: string;
   /** 3–100 characters after trimming; leave it out to keep the name. A name can't be cleared. */
   name?: string;
-  // `null` clears it, on a call without a file.
+  /**
+   * An empty value (`null` or an empty string) clears it, and another space
+   * can then take it; leave the field out if you don't mean to change it.
+   */
   slug?: string | null;
   description?: string | null;
   readingPermission?: ReadingPermission;
@@ -53,9 +56,9 @@ export async function updateSpace(
   const path = `/spaces/${spaceId}`;
 
   if (avatarFile || bannerFile) {
-    refuseNullWithFile("updateSpace", body);
     const formData = new FormData();
-    appendFields(formData, body);
+    // A `null` field goes as `""`, which the server reads as "no value".
+    appendFields(formData, nullsAsBlank(body));
     if (avatarFile) appendImageSlot(formData, "avatarFile", avatarFile, "avatar");
     if (bannerFile) appendImageSlot(formData, "bannerFile", bannerFile, "banner");
     const response = await client.projectInstance.patch<SpaceWithPermissions>(path, formData);

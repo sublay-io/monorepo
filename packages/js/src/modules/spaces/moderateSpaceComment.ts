@@ -5,7 +5,11 @@ export interface ModerateSpaceCommentProps {
   spaceId: string;
   commentId: string;
   action: "approve" | "remove";
-  reason?: string;
+  /**
+   * Why it was moderated. Up to 1000 characters. `null` (or an empty string)
+   * for no reason.
+   */
+  reason?: string | null;
 }
 
 export async function moderateSpaceComment(

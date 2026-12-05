@@ -50,8 +50,8 @@ await sublay.spaces.handleSpaceReport({
   The resolution note stored on the report, up to 255 characters. Required for every report type; without it (or with only whitespace) the request is refused with `400 report/missing-fields`.
 </ParamField>
 
-<ParamField body="reason" type="string">
-  Reason for the ban, kept in the space's ban log, up to 1000 characters. Required when `actions` includes `"ban-user"`.
+<ParamField body="reason" type="string | null">
+  Reason for the ban, kept in the space's ban log, up to 1000 characters. Required when `actions` includes `"ban-user"`: `null` or an empty string counts as no reason and is refused there.
 </ParamField>
 
 **Returns** — `Promise<void>`. It resolves with no value once the actions are applied.
@@ -97,8 +97,8 @@ const result = await sublay.spaces.moderateSpaceEntity({
   `"approve"` — makes the entity visible, or `"remove"` — hides/removes it from the space.
 </ParamField>
 
-<ParamField body="reason" type="string">
-  Optional reason for the moderation action, stored for audit purposes.
+<ParamField body="reason" type="string | null">
+  Optional reason for the moderation action, stored for audit purposes. `null` or an empty string for no reason.
 </ParamField>
 
 **Returns** — `Promise<{ moderationStatus: "approved" | "removed" | null }>`: the status after the request. Content its owner deleted takes no moderation change and answers with its existing status, which can be `null`.
@@ -167,8 +167,8 @@ const result = await sublay.spaces.moderateSpaceComment({
   `"approve"` or `"remove"`.
 </ParamField>
 
-<ParamField body="reason" type="string">
-  Optional reason for the moderation action.
+<ParamField body="reason" type="string | null">
+  Optional reason for the moderation action. `null` or an empty string for no reason.
 </ParamField>
 
 **Returns** — `Promise<{ moderationStatus: "approved" | "removed" | null }>`: the status after the request. Content its owner deleted takes no moderation change and answers with its existing status, which can be `null`.

@@ -1,4 +1,5 @@
 import { SublayHttpClient } from "../../core/client";
+import { withoutNulls } from "../../core/formData";
 import { Collection } from "../../interfaces/Collection";
 
 export interface CreateNewCollectionProps {
@@ -16,7 +17,8 @@ export async function createNewCollection(
   const { collectionId, ...body } = data;
   const response = await client.projectInstance.post<Collection>(
     `/collections/${collectionId}/sub-collections`,
-    body
+    // On a create a `null` field means the same as leaving it out.
+    withoutNulls(body)
   );
   return response.data;
 }

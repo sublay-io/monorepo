@@ -1,10 +1,14 @@
 import { SublayHttpClient } from "../../core/client";
+import { withoutNulls } from "../../core/multipart";
 import { Workspace } from "../../interfaces/Workspace";
 
 export interface CreateWorkspaceProps {
   name: string;
   metadata?: Record<string, any>;
-  // Optional parent for child creation; absent → root workspace.
+  /**
+   * Set at creation only. Leave it out or pass `null` for none (a top-level
+   * workspace); an empty string is refused.
+   */
   parentWorkspaceId?: string | null;
 }
 
@@ -22,7 +26,8 @@ export async function createWorkspace(
   // the request rather than having the extras ignored.
   const response = await client.projectInstance.post<Workspace>(
     "/workspaces",
-    data
+    // On a create a `null` field means the same as leaving it out.
+    withoutNulls(data)
   );
   return response.data;
 }

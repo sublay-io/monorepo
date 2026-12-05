@@ -50,22 +50,25 @@ export function toAuthError(payload: unknown): SublayAuthError {
 export interface SignUpWithEmailAndPasswordProps {
   email: string;
   password: string;
-  /** `null` is the same as leaving it out. */
+  /** `null` (or an empty string) for none. */
   name?: string | null;
-  username?: string;
-  /** The avatar as an image URL; `null` is the same as leaving it out. */
+  /** `null` (or an empty string) for none. */
+  username?: string | null;
+  /** An image URL, or `null` for none. */
   avatar?: string | null;
-  /** `null` is the same as leaving it out. */
+  /** `null` (or an empty string) for none. */
   bio?: string | null;
+  /** `null` for none. */
   location?: {
     latitude: number;
     longitude: number;
-  };
+  } | null;
   /**
    * A `Date`, or a full UTC timestamp string such as
    * `"1990-05-17T00:00:00.000Z"` (a date alone, like `"1990-05-17"`, is refused).
+   * `null` (or an empty string) for none.
    */
-  birthdate?: string | Date;
+  birthdate?: string | Date | null;
   metadata?: Record<string, any>;
   secureMetadata?: Record<string, any>;
   /** The user's avatar image: the file plus its processing options. */

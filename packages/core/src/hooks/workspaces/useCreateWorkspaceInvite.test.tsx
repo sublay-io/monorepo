@@ -108,3 +108,42 @@ describe("useCreateWorkspaceInvite", () => {
     expect(axiosPrivate.calls("post")).toHaveLength(0);
   });
 });
+
+describe("useCreateWorkspaceInvite `null` fields", () => {
+  // On a re-invite the route updates the pending invitation: leaving `title`
+  // out keeps the stored title and `null` clears it, so `title: null` is sent.
+  it("sends `title: null`, and the invite target as given", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () => useCreateWorkspaceInvite(),
+      { projectId: "project-1", user: makeAuthUser({ id: "user-1" }) }
+    );
+    axiosPrivate.mockResponse("post", { id: "i1" }, 201);
+
+    await act(async () => {
+      await result.current({
+        workspaceId: "w1",
+        email: "a@b.co",
+        username: null,
+        title: null,
+      } as any);
+    });
+
+    const [call] = axiosPrivate.calls("post");
+    expect(call.body).toEqual({ email: "a@b.co", username: null, title: null });
+  });
+
+  it("leaves `title` out when it is left out", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () => useCreateWorkspaceInvite(),
+      { projectId: "project-1", user: makeAuthUser({ id: "user-1" }) }
+    );
+    axiosPrivate.mockResponse("post", { id: "i1" }, 201);
+
+    await act(async () => {
+      await result.current({ workspaceId: "w1", email: "a@b.co" });
+    });
+
+    const [call] = axiosPrivate.calls("post");
+    expect(JSON.parse(JSON.stringify(call.body))).toEqual({ email: "a@b.co" });
+  });
+});

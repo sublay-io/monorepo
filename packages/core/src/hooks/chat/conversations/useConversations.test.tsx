@@ -405,3 +405,45 @@ describe("useConversations — the list contract", () => {
     vi.restoreAllMocks();
   });
 });
+
+describe("useConversations createGroup `null` fields", () => {
+  it("leaves `null` fields out, JSON and multipart (no \"null\" text)", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () => useConversations(),
+      {
+        beforeRender: ({ axiosPrivate }) =>
+          axiosPrivate.mockResponse("get", listPage([])),
+      },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    const group = makeConversation({ id: "group-1", type: "group" });
+    const preview = makeConversationPreview({ id: "group-1", type: "group" });
+    axiosPrivate.mockResponse("post", group, 201);
+    axiosPrivate.mockResponse("get", preview);
+    axiosPrivate.mockResponse("post", group, 201);
+    axiosPrivate.mockResponse("get", preview);
+
+    const file = new File(["bytes"], "a.png", { type: "image/png" });
+    await act(async () => {
+      await result.current.createGroup({ name: null, description: null });
+    });
+    await act(async () => {
+      await result.current.createGroup({
+        name: null,
+        description: null,
+        avatarFile: { file, options: { mode: "original-aspect", sizes: { small: 64 } } },
+      });
+    });
+
+    const [json, multipart] = axiosPrivate.calls("post");
+    expect(json.body).toEqual({ type: "group" });
+    expect(json.body).not.toHaveProperty("name");
+    expect(json.body).not.toHaveProperty("description");
+    const form = multipart.body as FormData;
+    expect(form.get("type")).toBe("group");
+    expect(form.has("name")).toBe(false);
+    expect(form.has("description")).toBe(false);
+    expect([...form.values()]).not.toContain("null");
+  });
+});

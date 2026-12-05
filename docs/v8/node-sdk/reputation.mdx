@@ -42,14 +42,14 @@ const grant = await sublay.reputation.createGrant({
   Whole number from `1` to `2147483647` (the signed 32-bit maximum). Never zero, negative, or fractional — use `mintGrant` to create or destroy reputation. It can never exceed what the sender holds in the source bucket.
 </ParamField>
 <ParamField body="spaceId" type="string | null">
-  The bucket both legs move in. Omitted or `null` = the project-general bucket. Reputation never crosses between the general bucket and a space bucket. Validated: an unknown space, or one whose content the sender (`actingUserId`) can't read, is rejected with `404 reputation-grant/space-not-found`.
+  The bucket both legs move in. Set at creation only: leave it out or pass `null` for the project-general bucket; an empty string is refused (see [Placement and parent ids](/v8/authentication#placement-and-parent-ids)). Reputation never crosses between the general bucket and a space bucket. Validated: an unknown space, or one whose content the sender (`actingUserId`) can't read, is rejected with `404 reputation-grant/space-not-found`.
 </ParamField>
-<ParamField body="note" type="string | null">Free-text note. Trimmed, up to 2000 characters.</ParamField>
+<ParamField body="note" type="string | null">Free-text note. Trimmed, up to 2000 characters. `null` or an empty string for no note.</ParamField>
 <ParamField body="metadata" type="object">Arbitrary key-value data. Up to 64 KB. Omit when unused.</ParamField>
-<ParamField body="targetType" type='"entity" | "comment" | "message"'>
-  What the grant is for. Supplied together with `targetId`. Need not be authored by the recipient. A grant with a `spaceId` must use the target's space (an entity's space, a comment's entity's space, a message's space chat's space; none for a target in no space), or it is rejected with `400 reputation-grant/space-mismatch` — see [The target is an annotation](/v8/data-models/reputation-grant#the-target-is-an-annotation).
+<ParamField body="targetType" type='"entity" | "comment" | "message" | null'>
+  What the grant is for. Supplied together with `targetId`. For no target, leave both out or pass `null` for both; either way neither is sent, and half a pair doesn't compile. Need not be authored by the recipient. A grant with a `spaceId` must use the target's space (an entity's space, a comment's entity's space, a message's space chat's space; none for a target in no space), or it is rejected with `400 reputation-grant/space-mismatch` — see [The target is an annotation](/v8/data-models/reputation-grant#the-target-is-an-annotation).
 </ParamField>
-<ParamField body="targetId" type="string">The rewarded record's ID. Supplied together with `targetType`, and must exist.</ParamField>
+<ParamField body="targetId" type="string | null">The rewarded record's ID. Supplied together with `targetType`, and must exist. `null` only together with `targetType: null`.</ParamField>
 
 **Returns** — `Promise<ReputationGrant>` with `sourceType: "user"`.
 
@@ -84,12 +84,12 @@ await sublay.reputation.mintGrant({
   Any **non-zero** whole number in the signed 32-bit range. Negatives destroy reputation.
 </ParamField>
 <ParamField body="spaceId" type="string | null">
-  The bucket credited/debited. Omitted or `null` = the project-general bucket. Validated: an unknown space is rejected with `404 reputation-grant/space-not-found`.
+  The bucket credited/debited. Set at creation only: leave it out or pass `null` for the project-general bucket; an empty string is refused (see [Placement and parent ids](/v8/authentication#placement-and-parent-ids)). Validated: an unknown space is rejected with `404 reputation-grant/space-not-found`.
 </ParamField>
-<ParamField body="note" type="string | null">Free-text note. Trimmed, up to 2000 characters.</ParamField>
+<ParamField body="note" type="string | null">Free-text note. Trimmed, up to 2000 characters. `null` or an empty string for no note.</ParamField>
 <ParamField body="metadata" type="object">Arbitrary key-value data. Up to 64 KB. Omit when unused.</ParamField>
-<ParamField body="targetType" type='"entity" | "comment" | "message"'>What the grant is for. Supplied together with `targetId`. A grant with a `spaceId` must use the target's space (an entity's space, a comment's entity's space, a message's space chat's space; none for a target in no space), or it is rejected with `400 reputation-grant/space-mismatch` — see [The target is an annotation](/v8/data-models/reputation-grant#the-target-is-an-annotation).</ParamField>
-<ParamField body="targetId" type="string">The rewarded record's ID. Supplied together with `targetType`, and must exist.</ParamField>
+<ParamField body="targetType" type='"entity" | "comment" | "message" | null'>What the grant is for. Supplied together with `targetId`. For no target, leave both out or pass `null` for both; either way neither is sent, and half a pair doesn't compile. A grant with a `spaceId` must use the target's space (an entity's space, a comment's entity's space, a message's space chat's space; none for a target in no space), or it is rejected with `400 reputation-grant/space-mismatch` — see [The target is an annotation](/v8/data-models/reputation-grant#the-target-is-an-annotation).</ParamField>
+<ParamField body="targetId" type="string | null">The rewarded record's ID. Supplied together with `targetType`, and must exist. `null` only together with `targetType: null`.</ParamField>
 
 **Returns** — `Promise<ReputationGrant>` with `sourceType: "app"`.
 

@@ -5,8 +5,11 @@ export interface ModerateSpaceChatMessageProps {
   messageId: string;
   /** Chat messages are never held for approval, so `"remove"` is the only action. */
   action: "remove";
-  /** Why the message was removed. Trimmed; at most 1000 characters. */
-  reason?: string;
+  /**
+   * Why the message was removed. Trimmed; at most 1000 characters. `null`
+   * (or an empty string) for no reason.
+   */
+  reason?: string | null;
   /**
    * The user this request acts as. The request has exactly that user's
    * permissions in the space and is recorded as theirs. Required.

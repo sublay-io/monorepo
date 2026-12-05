@@ -16,20 +16,23 @@ export interface SignUpProps {
   password: string;
   /** `null` (or an empty string) for none. */
   name?: string | null;
-  username?: string;
+  /** `null` (or an empty string) for none. */
+  username?: string | null;
   /** An image URL, or `null` for none. */
   avatar?: string | null;
   /** `null` (or an empty string) for none. */
   bio?: string | null;
+  /** `null` for none. */
   location?: {
     latitude: number;
     longitude: number;
-  };
+  } | null;
   /**
    * A `Date`, or a full UTC timestamp string such as
    * `"1990-05-17T00:00:00.000Z"` (a date alone, like `"1990-05-17"`, is refused).
+   * `null` (or an empty string) for none.
    */
-  birthdate?: string | Date;
+  birthdate?: string | Date | null;
   metadata?: Record<string, any>;
   secureMetadata?: Record<string, any>;
   /**
@@ -63,11 +66,13 @@ export async function signUp(
   client: SublayHttpClient,
   data: SignUpProps
 ): Promise<SignUpResponse | EmailVerificationRequiredResponse> {
-  const { avatarFile, bannerFile, ...body } = data;
+  const { avatarFile, bannerFile, ...fields } = data;
+  // On a create a `null` field means the same as leaving it out.
+  const body = withoutNulls(fields);
   let payload: FormData | typeof body = body;
   if (avatarFile || bannerFile) {
     const formData = new FormData();
-    appendFields(formData, withoutNulls(body));
+    appendFields(formData, body);
     if (avatarFile) appendImageSlot(formData, "avatarFile", avatarFile, "avatar");
     if (bannerFile) appendImageSlot(formData, "bannerFile", bannerFile, "banner");
     payload = formData;

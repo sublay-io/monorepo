@@ -26,32 +26,32 @@ This endpoint accepts `multipart/form-data` to upload images and files with the 
 
 ## Body Parameters
 
-<ParamField body="content" type="string">
-  Text content of the message. Optional if a GIF or file is provided.
+<ParamField body="content" type="string | null">
+  Text content of the message. Optional if a GIF or file is provided. `null` or an empty string means no content; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
-<ParamField body="gif" type="object">
-  GIF attachment. Optional. See [GifData](/v8/data-models/chat-message#gifdata) for the expected shape.
+<ParamField body="gif" type="object | null">
+  GIF attachment. Optional. See [GifData](/v8/data-models/chat-message#gifdata) for the expected shape. `null` or an empty string for none.
 </ParamField>
 
 <ParamField body="mentions" type="array">
   Array of [Mention](/v8/data-models/chat-message#mention) objects for @mentions in the message content. Optional. At most 50 items: more refuses the request with `400 chat/invalid-body`.
 </ParamField>
 
-<ParamField body="parentMessageId" type="string">
-  ID of a message in this conversation to reply to in a thread. The referenced message must be a main-stream message (threads are one level deep only) that isn't [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages). Optional.
+<ParamField body="parentMessageId" type="string | null">
+  ID of a message in this conversation to reply to in a thread. The referenced message must be a main-stream message (threads are one level deep only) that isn't [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages). Optional. Set at creation only. Leave it out or send `null` for a message that isn't a reply; `""` is refused (`400 chat/invalid-body`), and so is the string `"none"` (`400 chat/unsupported-param`). See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
 </ParamField>
 
-<ParamField body="quotedMessageId" type="string">
-  ID of a message to quote inline. The message stays in the main stream but renders the quoted content as a preview. Must be a message in this conversation that isn't [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages). Optional.
+<ParamField body="quotedMessageId" type="string | null">
+  ID of a message to quote inline. The message stays in the main stream but renders the quoted content as a preview. Must be a message in this conversation that isn't [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages). Optional. Set at creation only. Leave it out or send `null` for none; `""` is refused (`400 chat/invalid-body`), and so is the string `"none"` (`400 chat/unsupported-param`). See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
 </ParamField>
 
 <ParamField body="metadata" type="object">
   Custom key-value data, up to 64 KB as JSON; a larger object is refused with `400 chat/invalid-body`. Optional.
 </ParamField>
 
-<ParamField body="localId" type="string">
-  Client-generated identifier for optimistic deduplication. The server echoes it back in the response but never stores it. Optional.
+<ParamField body="localId" type="string | null">
+  Client-generated identifier for optimistic deduplication. The server echoes it back in the response but never stores it. Optional. `null` or an empty string is the same as leaving it out.
 </ParamField>
 
 <ParamField body="images" type="file[]">

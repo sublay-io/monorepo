@@ -9,6 +9,7 @@ import {
   appendImageSlot,
   appendListUploads,
   hasListUploads,
+  withoutNulls,
   type FileListUpload,
   type ImageListUpload,
   type ImageSlotFile,
@@ -16,21 +17,38 @@ import {
 
 export interface CreateEventProps {
   title: string;
-  description?: string;
+  /** `null` (or an empty string) for none. */
+  description?: string | null;
   startTime: string | Date; // ISO datetime string, or a Date
   endTime?: string | Date; // ISO datetime string, or a Date
-  timezone?: string;
+  /** `null` (or an empty string) for none. */
+  timezone?: string | null;
   type: EventType;
-  url?: string;
-  venueName?: string;
-  address?: string;
+  /**
+   * `null` (or an empty string) for none. An online or hybrid event needs a
+   * `url`.
+   */
+  url?: string | null;
+  /** `null` (or an empty string) for none. */
+  venueName?: string | null;
+  /**
+   * `null` (or an empty string) for none. A physical or hybrid event needs an
+   * `address` or a `location`.
+   */
+  address?: string | null;
+  /** `null` for none. */
   location?: {
     latitude: number;
     longitude: number;
-  };
-  spaceId?: string;
+  } | null;
+  /**
+   * Set at creation only. Leave it out or pass `null` for none; an empty
+   * string is refused.
+   */
+  spaceId?: string | null;
   visibility?: EventVisibility; // defaults to "public" server-side
-  capacity?: number;
+  /** The most people who can RSVP `going`. `null` for no limit. */
+  capacity?: number | null;
   allowMaybe?: boolean;
   guestListVisible?: boolean;
   hostIds?: string[];
@@ -67,7 +85,9 @@ export async function createEvent(
   client: SublayHttpClient,
   data: CreateEventProps
 ): Promise<Event> {
-  const { coverFile, images, files, ...body } = data;
+  const { coverFile, images, files, ...fields } = data;
+  // On a create a `null` field means the same as leaving it out.
+  const body = withoutNulls(fields);
 
   if (coverFile || hasListUploads({ images, files })) {
     const formData = new FormData();

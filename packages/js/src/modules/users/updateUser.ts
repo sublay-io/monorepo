@@ -5,7 +5,7 @@ import {
   appendField,
   appendFields,
   appendFile,
-  refuseNullWithFile,
+  nullsAsBlank,
 } from "../../core/multipart";
 
 /** A file plus the image-processing options the server requires alongside it. */
@@ -18,25 +18,31 @@ export interface UserImageUpload {
 export interface UpdateUserProps {
   /** The user to update (the target). A user token may only update itself. */
   userId: string;
-  /** `null` (or an empty string) clears it, on a call without a file. */
+  /** `null` (or an empty string) clears it. */
   name?: string | null;
-  username?: string;
   /**
-   * The avatar as an image URL; `null` clears it, on a call without a file.
+   * An empty value (`null` or an empty string) clears it, and another user can
+   * then take it; leave the field out if you don't mean to change it.
+   */
+  username?: string | null;
+  /**
+   * The avatar as an image URL; `null` clears it.
    * To upload an image, use `avatarFile`.
    */
   avatar?: string | null;
-  /** `null` (or an empty string) clears it, on a call without a file. */
+  /** `null` (or an empty string) clears it. */
   bio?: string | null;
   /**
    * A `Date`, or a full UTC timestamp string such as
    * `"1990-05-17T00:00:00.000Z"` (a date alone, like `"1990-05-17"`, is refused).
+   * `null` (or an empty string) clears it.
    */
-  birthdate?: string | Date;
+  birthdate?: string | Date | null;
+  /** `null` clears it. */
   location?: {
     latitude: number;
     longitude: number;
-  };
+  } | null;
   metadata?: Record<string, any>;
   secureMetadata?: Record<string, any>;
   /**
@@ -62,7 +68,6 @@ export async function updateUser(
   const path = `/users/${userId}`;
 
   if (avatarFile || bannerFile) {
-    refuseNullWithFile("updateUser", body);
     const formData = new FormData();
 
     // Files go under `avatarFile`/`bannerFile`; their options ride alongside as
@@ -78,8 +83,9 @@ export async function updateUser(
     }
 
     // Object fields (location/metadata/secureMetadata) must be stringified; the
-    // server reads them via jsonOrObject. Scalars go as plain strings.
-    appendFields(formData, body);
+    // server reads them via jsonOrObject. Scalars go as plain strings. A `null`
+    // field goes as `""`, which the server reads as "no value".
+    appendFields(formData, nullsAsBlank(body));
 
     const response = await client.projectInstance.patch<AuthUser>(
       path,

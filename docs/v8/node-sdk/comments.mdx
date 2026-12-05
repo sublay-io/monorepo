@@ -33,12 +33,12 @@ const comment = await sublay.comments.createComment({
   The comment text content. `null` or an empty string stores none — a comment needs `content`, a `gif`, `attachments`, `images` or `files`.
 </ParamField>
 
-<ParamField body="foreignId" type="string">
-  Your application's identifier for this comment.
+<ParamField body="foreignId" type="string | null">
+  Your application's identifier for this comment. `null` or an empty string is the same as leaving it out. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
-<ParamField body="gif" type="object">
-  A GIF to attach to the comment (`GifData`), or `null`.
+<ParamField body="gif" type="object | null">
+  A GIF to attach to the comment (`GifData`), or `null` for none.
 </ParamField>
 
 <ParamField body="mentions" type="array">
@@ -48,11 +48,11 @@ const comment = await sublay.comments.createComment({
 </ParamField>
 
 <ParamField body="parentCommentId" type="string | null">
-  The Sublay comment ID of the parent, for creating a reply.
+  The Sublay comment ID of the parent, for creating a reply. Set at creation only: leave it out or pass `null` for a top-level comment; an empty string is refused. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
 </ParamField>
 
-<ParamField body="referencedCommentId" type="string">
-  A comment being directly quoted or referenced.
+<ParamField body="referencedCommentId" type="string | null">
+  A comment being directly quoted or referenced. Set at creation only: leave it out or pass `null` for none; an empty string is refused.
 </ParamField>
 
 <ParamField body="attachments" type="array">
@@ -65,12 +65,12 @@ const comment = await sublay.comments.createComment({
   Arbitrary metadata attached to the comment.
 </ParamField>
 
-<ParamField body="createdAt" type="string | Date">
-  Backdates the comment's creation time: a `Date`, or a full UTC timestamp string such as `"2024-03-01T12:00:00.000Z"` (`date.toISOString()`). A string in another format (a date alone, or a time with an offset) is refused with `400 comment/invalid-body` and `param` naming the field. More than five minutes in the future returns `400 comment/invalid-body` (`createdAt can't be in the future.`).
+<ParamField body="createdAt" type="string | Date | null">
+  Backdates the comment's creation time: a `Date`, or a full UTC timestamp string such as `"2024-03-01T12:00:00.000Z"` (`date.toISOString()`). A string in another format (a date alone, or a time with an offset) is refused with `400 comment/invalid-body` and `param` naming the field. More than five minutes in the future returns `400 comment/invalid-body` (`createdAt can't be in the future.`). `null` or an empty string is the same as leaving it out.
 </ParamField>
 
-<ParamField body="updatedAt" type="string | Date">
-  Same format as `createdAt`, used to backdate the comment's last update time. More than five minutes in the future returns `400 comment/invalid-body` (`updatedAt can't be in the future.`).
+<ParamField body="updatedAt" type="string | Date | null">
+  Same format as `createdAt`, used to backdate the comment's last update time. More than five minutes in the future returns `400 comment/invalid-body` (`updatedAt can't be in the future.`). `null` or an empty string is the same as leaving it out.
 </ParamField>
 
 <ParamField body="images" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[]; options: ImageOptions }">

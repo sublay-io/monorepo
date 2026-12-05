@@ -32,11 +32,11 @@ const space = await sublay.spaces.createSpace({
 </ParamField>
 
 <ParamField body="slug" type="string | null">
-  URL-friendly identifier. Must be unique within the project. Left out or `null`, the space has no slug.
+  URL-friendly identifier. Must be unique within the project. Left out, `null` or an empty string: the space has no slug. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 <ParamField body="description" type="string | null">
-  Short description of the space. Left out or `null`, the space has no description.
+  Short description of the space. Left out, `null` or an empty string: the space has no description.
 </ParamField>
 
 <ParamField body="readingPermission" type="string">
@@ -60,7 +60,7 @@ const space = await sublay.spaces.createSpace({
 </ParamField>
 
 <ParamField body="parentSpaceId" type="string | null">
-  Makes this space a child of the specified parent space. The user the space is created for (`actingUserId`) must be an active admin of the parent space or of a space above it, or the request is refused with `403 space/parent-admin-required`. Left out or `null`, the space is top-level.
+  Makes this space a child of the specified parent space. The user the space is created for (`actingUserId`) must be an active admin of the parent space or of a space above it, or the request is refused with `403 space/parent-admin-required`. Set at creation only: left out or `null`, the space is top-level; an empty string is refused. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
 </ParamField>
 
 <ParamField body="metadata" type="object">
@@ -376,11 +376,15 @@ const space = await sublay.spaces.updateSpace({
 </ParamField>
 
 <ParamField body="slug" type="string | null">
-  New slug. Must be unique. `null` clears it.
+  New slug. Must be unique. `null` or an empty string clears it.
+
+  <Warning>
+    An empty value clears the slug, and another space can then take it. Leave the field out if you don't mean to change it.
+  </Warning>
 </ParamField>
 
 <ParamField body="description" type="string | null">
-  New description. `null` clears it.
+  New description. `null` or an empty string clears it.
 </ParamField>
 
 <ParamField body="readingPermission" type="string">
@@ -408,7 +412,7 @@ const space = await sublay.spaces.updateSpace({
 </ParamField>
 
 <ParamField body="avatarFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string; options: ImageOptions }">
-  A new avatar image, replacing the current one (up to 50 MB). Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png` or `image/webp`; without it the file goes as `application/octet-stream` and is refused with `400 space/unsupported-file-type`); a `Blob` keeps its own type. `options` says how to process the image and must include `mode` (see [Upload Image](/v8/api-reference/storage/upload-image)). With an image, the request is sent as `multipart/form-data`. A field set to `null` can't travel with an image: the call throws before sending anything, so clear it in a separate call without one.
+  A new avatar image, replacing the current one (up to 50 MB). Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png` or `image/webp`; without it the file goes as `application/octet-stream` and is refused with `400 space/unsupported-file-type`); a `Blob` keeps its own type. `options` says how to process the image and must include `mode` (see [Upload Image](/v8/api-reference/storage/upload-image)). With an image, the request is sent as `multipart/form-data`. Pass `null` to clear a field, with or without an image: with one, the SDK sends a cleared field as an empty value, with the same result.
 </ParamField>
 
 <ParamField body="bannerFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string; options: ImageOptions }">

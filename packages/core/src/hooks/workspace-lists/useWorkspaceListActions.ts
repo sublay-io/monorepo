@@ -42,7 +42,10 @@ export interface FetchWorkspacesOptions {
 export interface CreateWorkspaceOptions {
   name: string;
   metadata?: Record<string, any>;
-  /** The parent for a sub-workspace; left out or `null` for a top-level one. */
+  /**
+   * The parent for a sub-workspace. Set at creation only. Leave it out or pass
+   * `null` for none (a top-level workspace); an empty string is refused.
+   */
   parentWorkspaceId?: string | null;
   /**
    * Include flags for the follow-up read of the new workspace, so its row

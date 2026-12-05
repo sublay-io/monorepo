@@ -17,6 +17,7 @@ import { SublayError } from "../../errors/SublayError";
 export interface CreateSpaceProps {
   /** Required: 3–100 characters after trimming. Every space has a name. */
   name: string;
+  /** `null` (or an empty string) for none. */
   slug?: string | null;
   description?: string | null;
   /** The space's avatar image: the file plus its processing options. */
@@ -29,6 +30,10 @@ export interface CreateSpaceProps {
   requireJoinApproval?: boolean;
   metadata?: Record<string, any>;
   nsfw?: boolean;
+  /**
+   * Set at creation only. Leave it out or pass `null` for none (a top-level
+   * space); an empty string is refused.
+   */
   parentSpaceId?: string | null;
 }
 
@@ -85,8 +90,9 @@ function useCreateSpace(): (
 
         return response.data as SpaceWithPermissions;
       } else {
-        // No files: a JSON request
-        const response = await axios.post(`/${projectId}/spaces`, {
+        // No files: a JSON request. On a create a `null` field means the same
+        // as leaving it out.
+        const response = await axios.post(`/${projectId}/spaces`, withoutNulls({
           name: props.name,
           slug: props.slug,
           description: props.description,
@@ -97,7 +103,7 @@ function useCreateSpace(): (
           metadata: props.metadata,
           nsfw: props.nsfw,
           parentSpaceId: props.parentSpaceId,
-        });
+        }));
 
         return response.data as SpaceWithPermissions;
       }

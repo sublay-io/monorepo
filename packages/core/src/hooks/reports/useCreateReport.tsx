@@ -4,6 +4,7 @@ import { ReportTargetType } from "../../interfaces/models/Report";
 import useProject from "../projects/useProject";
 import { useUser } from "../user";
 import { SublayError } from "../../errors/SublayError";
+import { withoutNulls } from "../../utils/uploads";
 
 export interface UseCreateReportProps {
   targetType: ReportTargetType;
@@ -79,12 +80,13 @@ function useCreateReport({ targetType: reportType }: UseCreateReportProps):
 
     const response = await axios.post<CreateReportResponse>(
       `/${projectId}/reports`,
-      {
+      // On a create a `null` field means the same as leaving it out.
+      withoutNulls({
         targetId,
         targetType,
         reason,
         details,
-      },
+      }),
     );
     return response.data;
   };

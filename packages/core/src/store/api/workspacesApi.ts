@@ -1,4 +1,5 @@
 import { baseApi } from "./baseApi";
+import { withoutNulls } from "../../utils/uploads";
 import type {
   Workspace,
   WorkspaceInclude,
@@ -21,6 +22,10 @@ interface CreateWorkspaceParams {
   projectId: string;
   name: string;
   metadata?: Record<string, any>;
+  /**
+   * Set at creation only. Leave it out or pass `null` for none (a top-level
+   * workspace); an empty string is refused.
+   */
   parentWorkspaceId?: string | null;
 }
 
@@ -66,7 +71,8 @@ export const workspacesApi = baseApi.injectEndpoints({
       query: ({ projectId, ...body }) => ({
         url: `/${projectId}/workspaces`,
         method: "POST",
-        body,
+        // On a create a `null` field means the same as leaving it out.
+        body: withoutNulls(body),
       }),
     }),
 

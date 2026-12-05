@@ -133,27 +133,31 @@ const updatedUser = await sublay.users.updateUser({
 </ParamField>
 
 <ParamField body="name" type="string | null">
-  New display name. Trimmed; up to 255 characters. `null` (or an empty string) clears it, on a call without a file.
+  New display name. Trimmed; up to 255 characters. `null` or an empty string clears it. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
-<ParamField body="username" type="string">
-  New username. Must be available: a username another user already holds throws a `409` (`user/username-taken`, with `param: "username"`).
+<ParamField body="username" type="string | null">
+  New username. Must be available: a username another user already holds throws a `409` (`user/username-taken`, with `param: "username"`). `null` or an empty string clears it.
+
+  <Warning>
+    An empty value clears the username, and another user can then take it. Leave the field out if you don't mean to change it.
+  </Warning>
 </ParamField>
 
 <ParamField body="avatar" type="string | null">
-  New avatar URL, stored as given; `null` clears it, on a call without a file. Separate from `avatarFile`, which uploads an image.
+  New avatar URL, stored as given; `null` or an empty string clears it. Separate from `avatarFile`, which uploads an image.
 </ParamField>
 
 <ParamField body="bio" type="string | null">
-  New bio text. Trimmed; up to 300 characters. `null` (or an empty string) clears it, on a call without a file.
+  New bio text. Trimmed; up to 300 characters. `null` or an empty string clears it.
 </ParamField>
 
-<ParamField body="birthdate" type="string | Date">
-  The user's birthdate: a `Date`, or a full UTC timestamp string such as `"1990-05-17T00:00:00.000Z"` (a date alone, like `"1990-05-17"`, is refused).
+<ParamField body="birthdate" type="string | Date | null">
+  The user's birthdate: a `Date`, or a full UTC timestamp string such as `"1990-05-17T00:00:00.000Z"` (a date alone, like `"1990-05-17"`, is refused). `null` or an empty string clears it.
 </ParamField>
 
-<ParamField body="location" type="object">
-  Geographic location `{ latitude: number; longitude: number }`.
+<ParamField body="location" type="object | null">
+  Geographic location `{ latitude: number; longitude: number }`. `null` clears it.
 </ParamField>
 
 <ParamField body="metadata" type="object">
@@ -182,9 +186,8 @@ const updatedUser = await sublay.users.updateUser({
   When `avatarFile` or `bannerFile` is supplied the request is sent as
   `multipart/form-data` carrying the browser `File`/`Blob`. The image `options`
   (an `ImageOptions` object whose `mode` selects a processing strategy) are sent
-  alongside the file. A multipart field can't carry `null`, so a call with a file
-  and a `null` field throws before anything is sent: clear the field in a
-  separate call without a file.
+  alongside the file. Pass `null` to clear a field, with or without a file. With
+  a file, the SDK sends a cleared field as an empty value; the result is the same.
 </Note>
 
 ```typescript
@@ -522,8 +525,8 @@ const connection = await sublay.users.requestConnection({
   The user the connection is requested with (the target).
 </ParamField>
 
-<ParamField body="message" type="string">
-  Optional message to include with the request.
+<ParamField body="message" type="string | null">
+  Optional message to include with the request. `null` or an empty string for none.
 </ParamField>
 
 **Returns** — `Promise<ConnectionRow>` — the pending request, with `type: "sent"` and `user` = the target. See [ConnectionRow](/v8/data-models/connection#connectionrow).

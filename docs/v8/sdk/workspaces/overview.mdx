@@ -100,7 +100,7 @@ A service key therefore acts as a named user, `actingUserId: "<uuid>"`, and gets
 | Every other workspace route | Is refused with `400 workspace/missing-user-id`. |
 
 <Warning>
-  **"Names nobody" means the field is *absent*, not falsy.** `actingUserId: ""` and `actingUserId: null` are a caller *attempting* to name someone, and they are a `400` for a malformed actor. So `actingUserId: user?.id ?? ""` — the shape a backend reaches for naturally — fails with a message about the field itself rather than about a missing user. See [Shapes the server rejects](#shapes-the-server-rejects).
+  **"Names nobody" means the field is *absent*, not falsy.** On a write (a request with a body), `actingUserId: ""` and `actingUserId: null` are a caller *attempting* to name someone, and they are a `400` for a malformed actor. On a read or a delete, `actingUserId` goes in the query string, where the SDKs leave out a `null`, so it names nobody. So `actingUserId: user?.id ?? ""` — the shape a backend reaches for naturally — fails with a message about the field itself rather than about a missing user. See [Shapes the server rejects](#shapes-the-server-rejects).
 </Warning>
 
 A plain user token has only one mode: itself. It must not send `actingUserId` at all: any value, even the token's own user id, is a `400 workspace/acting-user-not-allowed`. The field is never silently ignored for a user token.
@@ -199,7 +199,7 @@ Between the two, on the routes that check the acting user's standing before anyt
     { "error": "Invalid actingUserId.", "code": "workspace/invalid-body", "param": "actingUserId" }
     ```
 
-    The actor is read by **presence**, not truthiness. `""`, `null` and a non-UUID string are all a caller *attempting* to name someone, and they fail here as a malformed actor. On a route with no capability guard the rejection comes from the schema instead and reads `actingUserId: Invalid UUID format` — same status, same code, same outcome.
+    The actor is read by **presence**, not truthiness. In a request body, `""`, `null` and a non-UUID string are all a caller *attempting* to name someone, and they fail here as a malformed actor. On a route with no capability guard the rejection comes from the schema instead and reads `actingUserId: Invalid UUID format` — same status, same code, same outcome.
 
     This is the trap behind `actingUserId: user?.id ?? ""`: the error names the field you sent rather than reporting a missing user. Only an absent key (or `undefined`, which is indistinguishable from omission) means the request names nobody.
   </Accordion>

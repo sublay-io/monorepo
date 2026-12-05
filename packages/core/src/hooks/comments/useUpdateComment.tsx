@@ -6,7 +6,11 @@ import { SublayError } from "../../errors/SublayError";
 
 export interface UpdateCommentProps {
   commentId: string;
-  content?: string;
+  /**
+   * The new text. `null` or a blank string clears the text; the server allows
+   * that only when the comment keeps a GIF, attachments or files.
+   */
+  content?: string | null;
   metadata?: Record<string, any>;
 }
 
@@ -25,11 +29,6 @@ function useUpdateComment(): (props: UpdateCommentProps) => Promise<Comment> {
         throw new SublayError("Either content or metadata must be provided");
       }
 
-      // Validate content if provided
-      if (content !== undefined && content.length < 1) {
-        throw new SublayError("Comment is too short");
-      }
-
       // Validate metadata if provided
       if (
         metadata !== undefined &&
@@ -41,8 +40,10 @@ function useUpdateComment(): (props: UpdateCommentProps) => Promise<Comment> {
       }
 
       // Build request body with only provided fields
-      const requestBody: { content?: string; metadata?: Record<string, any> } =
-        {};
+      const requestBody: {
+        content?: string | null;
+        metadata?: Record<string, any>;
+      } = {};
       if (content !== undefined) {
         requestBody.content = content;
       }

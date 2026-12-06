@@ -159,6 +159,14 @@ describe("js-sdk spaces (membership) — request shaping", () => {
     });
   });
 
+  it("banMember sends reason: null as given (no reason)", async () => {
+    const { client, projectInstance } = makeClient();
+    await banMember(client, { spaceId: "s1", userId: "u-target", reason: null });
+    expect(projectInstance.post).toHaveBeenCalledWith("/spaces/s1/members/u-target/ban", {
+      reason: null,
+    });
+  });
+
   it("unbanMember posts the unban route for the member's user id with no body", async () => {
     const { client, projectInstance } = makeClient();
     await unbanMember(client, { spaceId: "s1", userId: "u-target" });

@@ -39,6 +39,18 @@ describe("useBanMember", () => {
     expect(call.body).toEqual({ reason: "spam" });
   });
 
+  it("sends reason: null as given (no reason)", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useBanMember());
+    axiosPrivate.mockResponse("post", { id: "membership-1", status: "banned" });
+
+    await act(async () => {
+      await result.current({ spaceId: "space-1", userId: "user-2", reason: null });
+    });
+
+    const [call] = axiosPrivate.calls("post");
+    expect(call.body).toEqual({ reason: null });
+  });
+
   it("rejects when the server returns an error response", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useBanMember());
 

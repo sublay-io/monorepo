@@ -14,7 +14,7 @@ Reacting is refused while the caller is banned. Banned in the space itself: `404
 
 In a direct conversation where one of the two users has blocked the other, reacting answers `403 chat/conversation-read-only`. The conversation stays readable.
 
-The `emoji` must be exactly one grapheme cluster (a single visible character, including multi-codepoint emoji like `👨‍👩‍👧`).
+The `emoji` must be exactly one grapheme cluster (a single visible character, including multi-codepoint emoji like `👨‍👩‍👧`). A blank `emoji` (`""`, or only characters that draw nothing: whitespace, invisible or control characters such as a zero-width space, or accent marks with no letter under them), or one containing a NUL character (`\u0000`), is refused with `400 chat/invalid-body`.
 
 ## Path Parameters
 
@@ -29,7 +29,7 @@ The `emoji` must be exactly one grapheme cluster (a single visible character, in
 ## Body Parameters
 
 <ParamField body="emoji" type="string" required>
-  The emoji to toggle. Must be exactly one grapheme cluster.
+  The emoji to toggle. Must be exactly one grapheme cluster. Required: a blank value (`""`, or only characters that draw nothing: whitespace, invisible or control characters such as a zero-width space, or accent marks with no letter under them) returns `400 chat/invalid-body` with `param: "emoji"`, as does a value containing a NUL character (`\u0000`).
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
@@ -92,6 +92,16 @@ The `emoji` must be exactly one grapheme cluster (a single visible character, in
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
+    ```
+  </Accordion>
+  <Accordion title="Blank or NUL Emoji — 400 Bad Request">
+    `emoji` is `""`, or only characters that draw nothing: whitespace, invisible or control characters such as a zero-width space, or accent marks with no letter under them.
+    ```json
+    { "error": "emoji: Emoji is required", "code": "chat/invalid-body", "param": "emoji" }
+    ```
+    `emoji` contains a NUL character (`\u0000`):
+    ```json
+    { "error": "emoji: Emoji can't contain a NUL character (\\u0000)", "code": "chat/invalid-body", "param": "emoji" }
     ```
   </Accordion>
   <Accordion title="Invalid Emoji — 400 Bad Request">

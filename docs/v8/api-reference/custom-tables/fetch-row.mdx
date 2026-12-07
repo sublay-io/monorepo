@@ -6,9 +6,9 @@ description: "Fetch a single row from a custom table by ID"
 
 Returns one row from a custom table.
 
-<Warning>
-  Row endpoints capture the caller's identity but **enforce no authorization**. See [Security: open row CRUD](/v8/custom-tables#security-open-row-crud).
-</Warning>
+<Note>
+  Needs the table's `readAccess` ([access control](/v8/custom-tables#access-control)). With `readAccess: owner`, someone else's row answers `404 database/row-not-found`.
+</Note>
 
 <Note>
   `tableName` is the **logical** name — pass `orders`, not `custom_orders`.
@@ -46,6 +46,18 @@ Returns HTTP `200`. The body is the row itself: a free-form column map, includin
     Returned when `rowId` is not a UUID, or `tableName` is not a valid identifier.
     ```json
     { "error": "Bad Request", "code": "database/invalid-params" }
+    ```
+  </Accordion>
+  <Accordion title="Unauthorized — 401">
+    The setting needs a signed-in user (`owner` or `signedIn`) and the request has no token. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
+  </Accordion>
+  <Accordion title="Forbidden — 403">
+    The request's token doesn't verify (it expired, or belongs to another project). The SDKs refresh the session and retry on this answer. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
+  </Accordion>
+  <Accordion title="Access Denied — 403">
+    A valid caller that `readAccess` doesn't allow — for example a signed-in user on `readAccess: service`.
+    ```json
+    { "error": "Reading rows of this table needs the service key.", "code": "database/access-denied" }
     ```
   </Accordion>
   <Accordion title="Table Not Found — 404">

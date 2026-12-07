@@ -10,6 +10,8 @@ icon: "table"
 
 See [Custom Tables — Overview](/v8/sdk/tables/overview) for a guide, and [Custom Tables](/v8/custom-tables) for the feature concept.
 
+The hook acts as the signed-in user (or as a caller with no token when no one is signed in), so what it may read and write follows the table's [access settings](/v8/custom-tables#access-control). With `readAccess: owner`, `rows` holds only the user's own rows.
+
 ## Usage Example
 
 ```tsx
@@ -120,21 +122,21 @@ function Events() {
 </ResponseField>
 
 <ResponseField name="setIncludeDeleted" type="(includeDeleted: boolean) => void">
-  On a paranoid table, toggles whether soft-deleted rows are included (resets to page 1).
+  On a paranoid table, toggles whether soft-deleted rows are included (resets to page 1). Including them needs the service key, so from the hook it works only on a [legacy-open](/v8/custom-tables#legacy-open-tables) table; elsewhere the query fails with `403 database/access-denied`.
 </ResponseField>
 
 <ResponseField name="createRow" type="({ data }: { data: Record<string, unknown> }) => Promise<T>">
-  Inserts a row. Managed columns (`id`/`createdAt`/`updatedAt`/`deletedAt`) are server-set and rejected from the body.
+  Inserts a row, under the table's `insertAccess`. Managed columns (`id`/`createdAt`/`updatedAt`/`deletedAt`) are server-set and rejected from the body. On a table with [owned rows](/v8/custom-tables#owned-rows), Sublay sets `userId` to the signed-in user; sending `userId` fails with `400 database/managed-column`. When the user can't read the new row under `readAccess`, it resolves to `{ id }` only.
 </ResponseField>
 
 <ResponseField name="updateRow" type="({ rowId, data }: { rowId: string; data: Record<string, unknown> }) => Promise<T>">
-  Updates a row; `updatedAt` is bumped automatically on a timestamped table.
+  Updates a row, under the table's `modifyAccess`; `updatedAt` is bumped automatically on a timestamped table. With `modifyAccess: owner`, someone else's row fails with `404`. On a table with owned rows, sending `userId` fails with `400 database/managed-column`. When the user can't read the row under `readAccess`, it resolves to `{ id }` only.
 </ResponseField>
 
 <ResponseField name="deleteRow" type="({ rowId, force }: { rowId: string; force?: boolean }) => Promise<void>">
-  Deletes a row. Soft-deletes on a paranoid table by default; pass `force: true` to hard-delete.
+  Deletes a row, under the table's `modifyAccess`. Soft-deletes on a paranoid table by default. `force: true` hard-deletes, and needs the service key, so from the hook it works only on a legacy-open table.
 </ResponseField>
 
 <ResponseField name="restoreRow" type="({ rowId }: { rowId: string }) => Promise<T>">
-  Clears `deletedAt` on a soft-deleted row (paranoid tables only).
+  Clears `deletedAt` on a soft-deleted row (paranoid tables only). Needs the service key, so from the hook it works only on a legacy-open table; elsewhere it fails with `403 database/access-denied`.
 </ResponseField>

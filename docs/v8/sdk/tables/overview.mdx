@@ -52,7 +52,7 @@ The `name` you pass is the **logical** table name — Sublay applies the `custom
 
 Rows come back already paginated, sorted, and filtered according to the table's stored view. Adjust the view with `setPage`, `setSort`, `setFilters`, and `setIncludeDeleted`. Filters are `{ column, operator, value }` clauses (AND-combined) using the operators `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `contains`, `like`, `isNull`.
 
-On a **paranoid** table, soft-deleted rows are hidden by default; call `setIncludeDeleted(true)` to surface them, and `restoreRow({ rowId })` to bring one back. `deleteRow({ rowId })` soft-deletes on a paranoid table (pass `force: true` to hard-delete) and hard-deletes otherwise.
+On a **paranoid** table, soft-deleted rows are hidden by default; call `setIncludeDeleted(true)` to surface them, and `restoreRow({ rowId })` to bring one back. Both need the service key unless the table is [legacy open](/v8/custom-tables#legacy-open-tables), so from a client they work only there. `deleteRow({ rowId })` soft-deletes on a paranoid table (pass `force: true` to hard-delete) and hard-deletes otherwise.
 
 ## Hooks
 
@@ -65,8 +65,11 @@ On a **paranoid** table, soft-deleted rows are hidden by default; call `setInclu
   </Card>
 </CardGroup>
 
-<Warning>
-  Row CRUD on the `/db` surface is currently **open** — identity is captured but
-  not enforced. See the [security note](/v8/custom-tables#security-open-row-crud)
-  before storing access-controlled data in custom tables.
-</Warning>
+## Who can use a table
+
+The hooks act as the signed-in user, or as a caller with no token when no one is signed in, so each table's [access settings](/v8/custom-tables#access-control) decide what they may do. A table created through the API is locked to the service key by default: set its `readAccess`, `insertAccess` and `modifyAccess` for what your app needs.
+
+- A setting that needs a user, used with no one signed in, fails with `401`; a caller the setting doesn't allow fails with `403 database/access-denied`.
+- Hard deletes (`force: true`), `restoreRow` and `setIncludeDeleted(true)` need the service key, so they fail here, except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table.
+- With `owner`, `rows` holds only the user's own rows, and someone else's row is a `404`.
+- On a table with [owned rows](/v8/custom-tables#owned-rows), Sublay sets each new row's `userId` to the signed-in user. Don't pass `userId` in `createRow` or `updateRow`: that fails with `400 database/managed-column`.

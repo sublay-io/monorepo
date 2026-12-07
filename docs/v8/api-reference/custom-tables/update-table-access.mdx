@@ -1,0 +1,172 @@
+---
+title: "Update Table Access"
+api: "PATCH /v8/:projectId/db/tables/:tableName"
+description: "Change who can read and write a custom table's rows, and turn owned rows on or off"
+---
+
+Changes a custom table's [access settings](/v8/custom-tables#access-control) and [owned rows](/v8/custom-tables#owned-rows). Send only what you want to change. The request is applied whole or not at all: if any part is refused, nothing changes.
+
+<Warning>
+  **Service key required.** The request always acts as your app, so `actingUserId` is refused (`400 database/unsupported-param`).
+</Warning>
+
+<Warning>
+  On a [legacy-open](/v8/custom-tables#legacy-open-tables) table you must send
+  `readAccess`, `insertAccess` and `modifyAccess` together. The request turns
+  `legacyOpen` off, and from then on the table's rows follow those settings —
+  check that every app using the table, v7 apps included, still has the access
+  it needs.
+</Warning>
+
+## Path Parameters
+
+<ParamField path="tableName" type="string" required>
+  Logical name of the custom table — pass `orders`, not `custom_orders`.
+</ParamField>
+
+## Body Parameters
+
+<ParamField body="readAccess" type="string">
+  Who can read rows (Fetch Rows, Fetch Row): `service`, `owner`, `signedIn` or `public`.
+</ParamField>
+
+<ParamField body="insertAccess" type="string">
+  Who can insert rows (Insert Row, Bulk Insert Rows): `service`, `signedIn` or `public`.
+</ParamField>
+
+<ParamField body="modifyAccess" type="string">
+  Who can update and delete rows (Update Row, Delete Row, Bulk Delete Rows): `service` or `owner`.
+</ParamField>
+
+<ParamField body="ownedRows" type="boolean">
+  `true` turns [owned rows](/v8/custom-tables#owned-rows) on: Sublay adds a `userId` column (`uuid`, nullable) and an index on it, or adopts the table's existing `userId` column (see `adoptExistingColumn`). `false` turns them off: the `userId` column and its values stay, as an ordinary column.
+</ParamField>
+
+<ParamField body="adoptExistingColumn" type="string">
+  Required when `ownedRows: true` and the table already has a `userId` column. Ignored when it doesn't.
+
+  - `"clearValues"` sets every row's `userId` to `null` (and drops `NOT NULL` from the column if it has it), so your app can assign authors it trusts with the service key.
+  - `"keepValues"` keeps the values, and every one becomes an author as it is — including values anyone wrote while the table was open, even onto other people's rows. Use it only when you trust every value in the column.
+</ParamField>
+
+`legacyOpen` can't be sent: `400 database/invalid-body`.
+
+Within one request, owned rows are turned on before the settings that need them are applied, and settings that use `owner` are switched away before owned rows are turned off. So these work in a single request:
+
+```json
+{ "readAccess": "owner", "insertAccess": "signedIn", "modifyAccess": "owner", "ownedRows": true }
+```
+
+```json
+{ "readAccess": "signedIn", "modifyAccess": "service", "ownedRows": false }
+```
+
+A request that changes nothing (for example `ownedRows: true` on a table that already has owned rows) answers `200` with the table as it is.
+
+## Response
+
+Returns HTTP `200` with the table in the same shape as [Get Table](/v8/api-reference/custom-tables/get-table): `name`, `columns`, `timestamps`, `paranoid`, `ownedRows`, `legacyOpen`, `readAccess`, `insertAccess`, `modifyAccess`.
+
+<ResponseField name="message" type="string">
+  Present only when the request turned owned rows off. It says that the `userId` column and its values are kept as an ordinary column.
+</ResponseField>
+
+```json
+{
+  "name": "notes",
+  "columns": [
+    { "name": "title", "dataType": "text", "nullable": false, "defaultValue": null },
+    { "name": "userId", "dataType": "uuid", "nullable": true, "defaultValue": null }
+  ],
+  "timestamps": true,
+  "paranoid": false,
+  "ownedRows": true,
+  "legacyOpen": false,
+  "readAccess": "owner",
+  "insertAccess": "signedIn",
+  "modifyAccess": "owner"
+}
+```
+
+## Error Responses
+
+<AccordionGroup>
+  <Accordion title="Invalid Body — 400">
+    A value that isn't allowed for its setting, or `legacyOpen` in the body.
+    ```json
+    { "error": "legacyOpen: legacyOpen can't be set; send readAccess, insertAccess and modifyAccess instead.", "code": "database/invalid-body", "param": "legacyOpen" }
+    ```
+  </Accordion>
+  <Accordion title="Settings Required — 400">
+    The table is legacy open and the request left out one of the three settings.
+    ```json
+    { "error": "This table is open to anyone (legacy open). Send readAccess, insertAccess and modifyAccess together to choose who can use it.", "code": "database/settings-required" }
+    ```
+  </Accordion>
+  <Accordion title="Owned Rows Required — 400">
+    `readAccess` or `modifyAccess` would be `owner` on a table without owned rows.
+    ```json
+    { "error": "\"owner\" access needs owned rows: turn on ownedRows to use it.", "code": "database/owned-rows-required" }
+    ```
+  </Accordion>
+  <Accordion title="Unsupported Parameter — 400">
+    The request sent `actingUserId`. This endpoint always acts as the app, so no caller may name a user.
+    ```json
+    { "error": "`actingUserId` isn't accepted here: this endpoint always acts as the app.", "code": "database/unsupported-param", "param": "actingUserId" }
+    ```
+  </Accordion>
+  <Accordion title="Elevated Auth Required — 403">
+    ```json
+    {
+      "error": "Service key required.",
+      "code": "auth/elevated-auth-required"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Table Not Found — 404">
+    ```json
+    { "error": "Table \"notes\" not found.", "code": "database/table-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Adopt Required — 409">
+    `ownedRows: true` on a table that already has a `userId` column, without `adoptExistingColumn`. The message explains both choices.
+    ```json
+    { "error": "This table already has a \"userId\" column. Choose adoptExistingColumn: …", "code": "database/adopt-required", "param": "adoptExistingColumn" }
+    ```
+  </Accordion>
+  <Accordion title="Reserved Column — 409">
+    `ownedRows: true` on a table whose `userId` column isn't of type `uuid`. Rename or drop that column first.
+    ```json
+    { "error": "The table's \"userId\" column is text, not uuid. Rename or drop your \"userId\" column first.", "code": "database/reserved-column", "param": "userId" }
+    ```
+  </Accordion>
+  <Accordion title="Owned Rows In Use — 409">
+    `ownedRows: false` while `readAccess` or `modifyAccess` stays `owner`. Switch them to other values in the same request.
+    ```json
+    { "error": "Owned rows can't be turned off while readAccess or modifyAccess is \"owner\". Switch them away in the same request.", "code": "database/owned-rows-in-use" }
+    ```
+  </Accordion>
+  <Accordion title="Column Limit Reached — 409">
+    Turning owned rows on would add a `userId` column to a table that already has 100 columns.
+    ```json
+    { "error": "Table has reached the maximum of 100 columns.", "code": "database/column-limit-reached" }
+    ```
+  </Accordion>
+  <Accordion title="Too Many Columns — 409">
+    Turning owned rows on would add a `userId` column to a table that has used up its column slots (dropped columns still count). Recreate the table to add more columns.
+    ```json
+    { "error": "This table has used up its column slots (dropped columns still count). Recreate the table to add more columns.", "code": "database/too-many-columns" }
+    ```
+  </Accordion>
+  <Accordion title="Table Busy — 409">
+    Another change to the table, or a row write, held it for more than 5 seconds. Nothing was changed; retry.
+    ```json
+    { "error": "The table is being changed. Retry the request.", "code": "database/table-busy" }
+    ```
+  </Accordion>
+  <Accordion title="Server Error — 500">
+    ```json
+    { "error": "Internal Server Error", "code": "database/server-error" }
+    ```
+  </Accordion>
+</AccordionGroup>

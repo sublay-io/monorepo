@@ -21,7 +21,7 @@ Drops one column from a custom table.
 </ParamField>
 
 <ParamField path="columnName" type="string" required>
-  Name of the column to drop. Managed columns (`id`, `createdAt`, `updatedAt`, `deletedAt`) cannot be dropped — the platform owns them, and dropping one would break the table's row machinery.
+  Name of the column to drop. Managed columns (`id`, `createdAt`, `updatedAt`, `deletedAt`) cannot be dropped — the platform owns them, and dropping one would break the table's row machinery. While [owned rows](/v8/custom-tables#owned-rows) are on, `userId` can't be dropped either.
 </ParamField>
 
 ## Response
@@ -39,7 +39,7 @@ Drops one column from a custom table.
   <Accordion title="Reserved Column — 400">
     The column is server-managed and cannot be dropped.
     ```json
-    { "error": "Bad Request", "code": "database/reserved-column" }
+    { "error": "Column \"id\" is a managed column and cannot be dropped.", "code": "database/reserved-column", "param": "id" }
     ```
   </Accordion>
   <Accordion title="Elevated Auth Required — 403">
@@ -52,18 +52,24 @@ Drops one column from a custom table.
   </Accordion>
   <Accordion title="Table Not Found — 404">
     ```json
-    { "error": "Not Found", "code": "database/table-not-found" }
+    { "error": "Table \"custom_orders\" not found.", "code": "database/table-not-found" }
     ```
   </Accordion>
   <Accordion title="Column Not Found — 404">
     ```json
-    { "error": "Not Found", "code": "database/column-not-found" }
+    { "error": "Column \"status\" not found on this table.", "code": "database/column-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Owned Column — 409">
+    The column is `userId` on a table with [owned rows](/v8/custom-tables#owned-rows): it is the rows' author column. Turn owned rows off first with [Update Table Access](/v8/api-reference/custom-tables/update-table-access).
+    ```json
+    { "error": "Column \"userId\" is the author column while owned rows are on. Turn owned rows off first.", "code": "database/owned-column", "param": "userId" }
     ```
   </Accordion>
   <Accordion title="Table Busy — 409">
     The table is being changed by another request and the change didn't get its turn within 5 seconds. Nothing was changed; retry.
     ```json
-    { "error": "Conflict", "code": "database/table-busy" }
+    { "error": "The table is being changed. Retry the request.", "code": "database/table-busy" }
     ```
   </Accordion>
   <Accordion title="Server Error — 500">

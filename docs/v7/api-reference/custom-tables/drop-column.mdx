@@ -21,7 +21,7 @@ Drops one column from a custom table.
 </ParamField>
 
 <ParamField path="columnName" type="string" required>
-  Name of the column to drop. Managed columns (`id`, `createdAt`, `updatedAt`, `deletedAt`) cannot be dropped — the platform owns them, and dropping one would break the table's row machinery.
+  Name of the column to drop. Managed columns (`id`, `createdAt`, `updatedAt`, `deletedAt`) cannot be dropped — the platform owns them, and dropping one would break the table's row machinery. While owned rows are on, `userId` can't be dropped either.
 </ParamField>
 
 ## Response
@@ -60,6 +60,12 @@ Drops one column from a custom table.
   <Accordion title="Column Not Found — 404">
     ```json
     { "error": "Not Found", "code": "database/column-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Owned Column — 409">
+    The column is `userId` on a table with owned rows: it is the rows' author column. Turn owned rows off first, in the dashboard.
+    ```json
+    { "error": "Conflict", "code": "database/owned-column", "details": "Column \"userId\" is the author column while owned rows are on. Turn owned rows off first.", "column": "userId" }
     ```
   </Accordion>
   <Accordion title="Server Error — 500">

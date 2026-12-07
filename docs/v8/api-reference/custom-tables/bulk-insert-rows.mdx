@@ -6,9 +6,9 @@ description: "Insert up to 100 rows into a custom table in one request"
 
 Inserts many rows in a single request and returns them.
 
-<Warning>
-  Row endpoints capture the caller's identity but **enforce no authorization**. See [Security: open row CRUD](/v8/custom-tables#security-open-row-crud).
-</Warning>
+<Note>
+  Needs the table's `insertAccess` ([access control](/v8/custom-tables#access-control)). On a table with [owned rows](/v8/custom-tables#owned-rows), Sublay writes every row's author (`userId`), as in [Insert Row](/v8/api-reference/custom-tables/insert-row). Only the service key may send `userId`.
+</Note>
 
 ## Path Parameters
 
@@ -40,7 +40,7 @@ Inserts many rows in a single request and returns them.
 Returns `201 Created`.
 
 <ResponseField name="data" type="object[]">
-  The inserted rows, each including its generated managed columns.
+  The inserted rows, each including its generated managed columns. A row the caller isn't allowed to read (under the table's `readAccess`) comes back as `{ "id": "…" }` only.
 </ResponseField>
 
 ## Error Responses
@@ -54,16 +54,53 @@ Returns `201 Created`.
   </Accordion>
   <Accordion title="Managed Column — 400">
     ```json
-    {
-      "error": "Bad Request",
-      "code": "database/managed-column",
-      "column": "<column name>"
-    }
+    { "error": "Column \"id\" is server-managed and cannot be written.", "code": "database/managed-column", "param": "id" }
     ```
   </Accordion>
   <Accordion title="No Writable Columns — 400">
     ```json
-    { "error": "Bad Request", "code": "database/no-writable-columns" }
+    { "error": "A row contained no recognized columns for this table.", "code": "database/no-writable-columns" }
+    ```
+  </Accordion>
+  <Accordion title="Managed Column (author) — 400">
+    On a table with [owned rows](/v8/custom-tables#owned-rows), a caller other than the service key sent `userId`.
+    ```json
+    { "error": "Column \"userId\" is the row's author on this table and only the service key can write it.", "code": "database/managed-column", "param": "userId" }
+    ```
+  </Accordion>
+  <Accordion title="Missing Value — 400">
+    On a table with [owned rows](/v8/custom-tables#owned-rows) whose `userId` column is `NOT NULL`, the row's author would be `null` (a caller with no token, or a service key that sent no `userId`). Nothing is written.
+    ```json
+    { "error": "rows.3.userId is required.", "code": "database/missing-value", "param": "rows.3.userId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Value — 400">
+    On a table with [owned rows](/v8/custom-tables#owned-rows), the service key sent a `userId` that isn't a uuid or `null`.
+    ```json
+    { "error": "rows.3.userId must be a uuid.", "code": "database/invalid-value", "param": "rows.3.userId" }
+    ```
+  </Accordion>
+  <Accordion title="Unauthorized — 401">
+    The setting needs a signed-in user (`owner` or `signedIn`) and the request has no token. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
+  </Accordion>
+  <Accordion title="Forbidden — 403">
+    The request's token doesn't verify (it expired, or belongs to another project). The SDKs refresh the session and retry on this answer. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
+  </Accordion>
+  <Accordion title="Access Denied — 403">
+    A valid caller that `insertAccess` doesn't allow — for example a caller with no token on `insertAccess: service`.
+    ```json
+    { "error": "Inserting rows into this table needs the service key.", "code": "database/access-denied" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The signed-in user is suspended. Nothing is written.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "...",
+      "endDate": "..."
+    }
     ```
   </Accordion>
   <Accordion title="Table Not Found — 404">
@@ -73,7 +110,13 @@ Returns `201 Created`.
   </Accordion>
   <Accordion title="Foreign Key Violation — 409">
     ```json
-    { "error": "Conflict", "code": "database/foreign-key-violation" }
+    { "error": "Row is referenced by another table.", "code": "database/foreign-key-violation", "constraintName": "...", "referencingTable": null }
+    ```
+  </Accordion>
+  <Accordion title="Table Busy — 409">
+    A change to the table's settings or columns held it for more than 5 seconds. Nothing was written; retry.
+    ```json
+    { "error": "The table is being changed. Retry the request.", "code": "database/table-busy" }
     ```
   </Accordion>
   <Accordion title="Server Error — 500">

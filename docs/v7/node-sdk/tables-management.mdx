@@ -55,7 +55,13 @@ await sublay.tables.createTable({
   `false`.
 </ParamField>
 
-**Returns** — `Promise<{ table: string }>` — the physical (`custom_*`) table name.
+**Returns** — `Promise<{ table: string }>` — the logical table name.
+
+<Warning>
+  A table created here is [open](/v7/custom-tables#open-tables): anyone who can
+  reach your project can read and write its rows. To limit who can use it, lock
+  it in the dashboard with the table's **Access** button.
+</Warning>
 
 <Info>
   Errors are returned with a `database/*` code: `database/reserved-column` (a
@@ -106,7 +112,7 @@ await sublay.tables.addColumn({
 
 ### dropColumn
 
-Drops a column from a custom table. Managed columns (`id`, `createdAt`, `updatedAt`, `deletedAt`) cannot be dropped.
+Drops a column from a custom table. Managed columns (`id`, `createdAt`, `updatedAt`, `deletedAt`) cannot be dropped, and neither can `userId` while the table has owned rows (`database/owned-column`).
 
 ```typescript
 await sublay.tables.dropColumn({ tableName: "Events", columnName: "venue" });

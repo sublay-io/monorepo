@@ -6,9 +6,9 @@ description: "Fetch a single row from a custom table by ID"
 
 Returns one row from a custom table.
 
-<Warning>
-  Row endpoints capture the caller's identity but **enforce no authorization**. See [Security: open row CRUD](/v7/custom-tables#security-open-row-crud).
-</Warning>
+<Note>
+  Anyone can read an [open table](/v7/custom-tables#open-tables). On a [locked table](/v7/custom-tables#locked-tables), the table's `readAccess` decides; with `owner`, someone else's row answers `404 database/row-not-found`. See [access control](/v7/custom-tables#access-control).
+</Note>
 
 <Note>
   `tableName` is the **logical** name — pass `orders`, not `custom_orders`.
@@ -37,6 +37,18 @@ Returns one row from a custom table.
     Returned when `rowId` is not a UUID, or `tableName` is not a valid identifier.
     ```json
     { "error": "Bad Request", "code": "database/invalid-params" }
+    ```
+  </Accordion>
+  <Accordion title="Unauthorized — 401">
+    On a [locked table](/v7/custom-tables#locked-tables), the setting needs a signed-in user (`owner` or `signedIn`) and the request has no token. The answer has no body `code`.
+  </Accordion>
+  <Accordion title="Forbidden — 403">
+    On a [locked table](/v7/custom-tables#locked-tables), the setting needs a signed-in user and the request's token doesn't verify (or is `null`). The SDKs refresh the session and retry on this answer. The answer has no body `code`.
+  </Accordion>
+  <Accordion title="Access Denied — 403">
+    On a locked table, a valid caller that `readAccess` doesn't allow.
+    ```json
+    { "error": "Forbidden", "code": "database/access-denied", "details": "Reading rows of this table needs the service key." }
     ```
   </Accordion>
   <Accordion title="Table Not Found — 404">

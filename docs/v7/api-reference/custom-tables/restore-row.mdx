@@ -8,9 +8,9 @@ Clears a row's `deletedAt`, returning it to normal reads.
 
 Only works on a **paranoid** table — one created with `paranoid: true`, where deletes are soft by default. Restoring on a non-paranoid table fails with `database/not-paranoid`, since a delete there removed the row permanently and there is nothing to bring back.
 
-<Warning>
-  Row endpoints capture the caller's identity but **enforce no authorization**. See [Security: open row CRUD](/v7/custom-tables#security-open-row-crud).
-</Warning>
+<Note>
+  Anyone can restore rows of an [open table](/v7/custom-tables#open-tables). On a [locked table](/v7/custom-tables#locked-tables), only the service key can. See [access control](/v7/custom-tables#access-control).
+</Note>
 
 ## Path Parameters
 
@@ -42,6 +42,15 @@ Only works on a **paranoid** table — one created with `paranoid: true`, where 
     { "error": "Bad Request", "code": "database/not-paranoid" }
     ```
   </Accordion>
+  <Accordion title="Forbidden — 403">
+    On a [locked table](/v7/custom-tables#locked-tables) whose `modifyAccess` is `owner`, the request's token doesn't verify (or is `null`). The SDKs refresh the session and retry on this answer. The answer has no body `code`.
+  </Accordion>
+  <Accordion title="Access Denied — 403">
+    On a locked table, anyone but the service key.
+    ```json
+    { "error": "Forbidden", "code": "database/access-denied", "details": "Only the service key can restore rows." }
+    ```
+  </Accordion>
   <Accordion title="Table Not Found — 404">
     ```json
     { "error": "Not Found", "code": "database/table-not-found" }
@@ -50,6 +59,12 @@ Only works on a **paranoid** table — one created with `paranoid: true`, where 
   <Accordion title="Row Not Found — 404">
     ```json
     { "error": "Not Found", "code": "database/row-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Table Busy — 409">
+    On a [locked table](/v7/custom-tables#locked-tables), a change to the table's settings or columns held it for more than 5 seconds. Nothing was written; retry.
+    ```json
+    { "error": "Conflict", "code": "database/table-busy", "details": "The table is being changed. Retry the request." }
     ```
   </Accordion>
   <Accordion title="Server Error — 500">

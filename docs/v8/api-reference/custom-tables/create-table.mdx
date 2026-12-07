@@ -47,20 +47,44 @@ Creates a new custom table.
   Adds a managed `deletedAt` column and makes deletes soft by default, so rows can be restored. Defaults to `false`. **Requires `timestamps` to be enabled** — `paranoid: true` with `timestamps: false` is rejected.
 </ParamField>
 
+<ParamField body="readAccess" type="string">
+  Who can read rows: `service`, `owner`, `signedIn` or `public`. Defaults to `service`. See [Access control](/v8/custom-tables#access-control).
+</ParamField>
+
+<ParamField body="insertAccess" type="string">
+  Who can insert rows: `service`, `signedIn` or `public`. Defaults to `service`.
+</ParamField>
+
+<ParamField body="modifyAccess" type="string">
+  Who can update and delete rows: `service` or `owner`. Defaults to `service`.
+</ParamField>
+
+<ParamField body="ownedRows" type="boolean">
+  Turns on [owned rows](/v8/custom-tables#owned-rows): Sublay adds a `userId` column (`uuid`, nullable) and an index on it, and treats it as each row's author. Defaults to `false`. Needed for `owner` in `readAccess` or `modifyAccess`. With `ownedRows: true`, leave `userId` out of `columns`.
+</ParamField>
+
 ```json
 {
-  "tableName": "orders",
+  "tableName": "notes",
   "columns": [
-    { "columnName": "status", "dataType": "text", "nullable": false },
-    { "columnName": "total", "dataType": "decimal", "nullable": true }
+    { "columnName": "title", "dataType": "text", "nullable": false },
+    { "columnName": "pinned", "dataType": "boolean", "nullable": false, "defaultValue": "false" }
   ],
   "timestamps": true,
-  "paranoid": true
+  "paranoid": true,
+  "readAccess": "owner",
+  "insertAccess": "signedIn",
+  "modifyAccess": "owner",
+  "ownedRows": true
 }
 ```
 
 <Note>
   `id`, `createdAt`, `updatedAt` and `deletedAt` are **managed columns** — the platform owns them end to end. They are created for you according to the flags above and cannot be declared here.
+</Note>
+
+<Note>
+  With all three settings left at `service`, only the service key can use the table's rows. The JS SDK and the React hooks act as a signed-in user (or a caller with no token), so set the settings they need.
 </Note>
 
 ## Response
@@ -71,41 +95,81 @@ Returns `201 Created`.
   The logical name of the created table.
 </ResponseField>
 
+<ResponseField name="readAccess" type="string">
+  The table's `readAccess`.
+</ResponseField>
+
+<ResponseField name="insertAccess" type="string">
+  The table's `insertAccess`.
+</ResponseField>
+
+<ResponseField name="modifyAccess" type="string">
+  The table's `modifyAccess`.
+</ResponseField>
+
+<ResponseField name="ownedRows" type="boolean">
+  Whether the table has owned rows.
+</ResponseField>
+
+<ResponseField name="legacyOpen" type="boolean">
+  Always `false` for a table created here.
+</ResponseField>
+
+```json
+{
+  "table": "notes",
+  "legacyOpen": false,
+  "readAccess": "owner",
+  "insertAccess": "signedIn",
+  "modifyAccess": "owner",
+  "ownedRows": true
+}
+```
+
 ## Error Responses
 
 <AccordionGroup>
   <Accordion title="Invalid Body — 400">
-    A malformed name, an unknown `dataType`, or `paranoid: true` without `timestamps`.
+    A malformed name, an unknown `dataType` or access value, `paranoid: true` without `timestamps`, or `legacyOpen` in the body.
     ```json
-    { "error": "Bad Request", "code": "database/invalid-body" }
+    { "error": "paranoid: paranoid requires timestamps to be enabled.", "code": "database/invalid-body", "param": "paranoid" }
     ```
   </Accordion>
   <Accordion title="Name Too Long — 400">
     The physical `custom_`-prefixed name exceeds Postgres's 63-character identifier limit.
     ```json
-    { "error": "Bad Request", "code": "database/name-too-long" }
+    { "error": "Table name is too long; the logical name must be at most 56 characters.", "code": "database/name-too-long" }
     ```
   </Accordion>
   <Accordion title="Reserved Name — 400">
     The name `tables` is reserved, in any letter case (`Tables`, `TABLES`, …).
     ```json
-    { "error": "Bad Request", "code": "database/reserved-name" }
+    { "error": "\"tables\" is reserved and can't be used as a table name.", "code": "database/reserved-name" }
     ```
   </Accordion>
   <Accordion title="Reserved Column — 400">
-    A column definition used a managed column name.
+    A column definition used a managed column name, or declared `userId` together with `ownedRows: true` (Sublay adds that column itself).
     ```json
-    { "error": "Bad Request", "code": "database/reserved-column" }
+    { "error": "Column \"userId\" is added by Sublay on a table with owned rows; leave it out of columns.", "code": "database/reserved-column", "param": "userId" }
+    ```
+  </Accordion>
+  <Accordion title="Owned Rows Required — 400">
+    `readAccess` or `modifyAccess` is `owner` without `ownedRows: true`.
+    ```json
+    { "error": "\"owner\" access needs owned rows: turn on ownedRows to use it.", "code": "database/owned-rows-required" }
     ```
   </Accordion>
   <Accordion title="Invalid Default Value — 400">
+    A `defaultValue` that doesn't fit its column's `dataType`. `param` names the column.
     ```json
-    { "error": "Bad Request", "code": "database/invalid-default-value" }
+    { "error": "<what is wrong with the default>", "code": "database/invalid-default-value", "param": "pinned" }
     ```
   </Accordion>
-  <Accordion title="Invalid Flags — 400">
+  <Accordion title="Unsupported Parameter — 400">
+    The request sent `actingUserId`. This endpoint always acts as the app, so no caller may name a user.
+
     ```json
-    { "error": "Bad Request", "code": "database/invalid-flags" }
+    { "error": "`actingUserId` isn't accepted here: this endpoint always acts as the app.", "code": "database/unsupported-param", "param": "actingUserId" }
     ```
   </Accordion>
   <Accordion title="Elevated Auth Required — 403">
@@ -118,31 +182,30 @@ Returns `201 Created`.
   </Accordion>
   <Accordion title="Table Already Exists — 409">
     ```json
-    { "error": "Conflict", "code": "database/table-already-exists" }
+    { "error": "A table named \"custom_notes\" already exists.", "code": "database/table-already-exists" }
     ```
   </Accordion>
   <Accordion title="Table Limit Reached — 409">
     A project may hold at most 100 custom tables.
     ```json
-    { "error": "Conflict", "code": "database/table-limit-reached" }
+    { "error": "Project has reached the maximum of 100 custom tables.", "code": "database/table-limit-reached" }
+    ```
+  </Accordion>
+  <Accordion title="Column Limit Reached — 409">
+    The table would have more than 100 columns, counting the managed columns and, with `ownedRows: true`, `userId`.
+    ```json
+    { "error": "Table would have 101 columns; the maximum is 100.", "code": "database/column-limit-reached" }
     ```
   </Accordion>
   <Accordion title="Table Busy — 409">
     The table is being changed by another request and the change didn't get its turn within 5 seconds. Nothing was changed; retry.
     ```json
-    { "error": "Conflict", "code": "database/table-busy" }
+    { "error": "The table is being changed. Retry the request.", "code": "database/table-busy" }
     ```
   </Accordion>
   <Accordion title="Server Error — 500">
     ```json
     { "error": "Internal Server Error", "code": "database/server-error" }
-    ```
-  </Accordion>
-  <Accordion title="Unsupported Parameter — 400">
-    The request sent `actingUserId`. This endpoint always acts as the app, so no caller may name a user.
-
-    ```json
-    { "error": "`actingUserId` isn't accepted here: this endpoint always acts as the app.", "code": "database/unsupported-param", "param": "actingUserId" }
     ```
   </Accordion>
 </AccordionGroup>

@@ -70,7 +70,7 @@ export type ReadAccess = "service" | "owner" | "signedIn" | "public";
 /** Who can insert rows into a table. */
 export type InsertAccess = "service" | "signedIn" | "public";
 
-/** Who can update, delete and restore a table's rows. */
+/** Who can update and delete a table's rows. */
 export type ModifyAccess = "service" | "owner";
 
 /** How an existing `userId` column is taken over when owned rows are turned on. */

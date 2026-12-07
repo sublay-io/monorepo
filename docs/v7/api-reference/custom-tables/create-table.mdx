@@ -17,7 +17,7 @@ Creates a new custom table.
 ## Body Parameters
 
 <ParamField body="tableName" type="string" required>
-  Logical table name, matching `^[a-zA-Z_][a-zA-Z0-9_]{0,62}$`. The physical name is 7 characters longer and must still fit Postgres's 63-character identifier limit, so an over-long name fails with `database/name-too-long`.
+  Logical table name, matching `^[a-zA-Z_][a-zA-Z0-9_]{0,62}$`. The physical name is 7 characters longer and must still fit Postgres's 63-character identifier limit, so an over-long name fails with `database/name-too-long`. The name `tables` is reserved in any letter case (`database/reserved-name`).
 </ParamField>
 
 <ParamField body="columns" type="object[]">
@@ -84,6 +84,12 @@ Returns `201 Created`.
     The physical `custom_`-prefixed name exceeds Postgres's 63-character identifier limit.
     ```json
     { "error": "Bad Request", "code": "database/name-too-long" }
+    ```
+  </Accordion>
+  <Accordion title="Reserved Name — 400">
+    The name `tables` is reserved, in any letter case (`Tables`, `TABLES`, …).
+    ```json
+    { "error": "Bad Request", "code": "database/reserved-name" }
     ```
   </Accordion>
   <Accordion title="Reserved Column — 400">

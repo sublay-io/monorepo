@@ -13,6 +13,8 @@ import {
   createTable,
   dropColumn,
   dropTable,
+  getTable,
+  updateTableAccess,
 } from "../src/modules/tables-management";
 import { makeClient } from "./helpers/mockClient";
 
@@ -178,6 +180,49 @@ describe("node-sdk table management (DDL) — request shaping", () => {
     });
   });
 
+  it("createTable sends the access settings and ownedRows", async () => {
+    const { client, projectInstance } = makeClient();
+    await createTable(client, {
+      tableName: "Events",
+      readAccess: "public",
+      insertAccess: "signedIn",
+      modifyAccess: "owner",
+      ownedRows: true,
+    });
+    expect(projectInstance.post).toHaveBeenCalledWith("/db/tables", {
+      tableName: "Events",
+      readAccess: "public",
+      insertAccess: "signedIn",
+      modifyAccess: "owner",
+      ownedRows: true,
+    });
+  });
+
+  it("getTable gets /db/tables/:name", async () => {
+    const { client, projectInstance } = makeClient();
+    await getTable(client, { tableName: "Events" });
+    expect(projectInstance.get).toHaveBeenCalledWith("/db/tables/Events");
+  });
+
+  it("updateTableAccess strips tableName and patches /db/tables/:name", async () => {
+    const { client, projectInstance } = makeClient();
+    await updateTableAccess(client, {
+      tableName: "Events",
+      readAccess: "owner",
+      insertAccess: "signedIn",
+      modifyAccess: "owner",
+      ownedRows: true,
+      adoptExistingColumn: "keepValues",
+    });
+    expect(projectInstance.patch).toHaveBeenCalledWith("/db/tables/Events", {
+      readAccess: "owner",
+      insertAccess: "signedIn",
+      modifyAccess: "owner",
+      ownedRows: true,
+      adoptExistingColumn: "keepValues",
+    });
+  });
+
   it("dropTable deletes /db/tables/:name", async () => {
     const { client, projectInstance } = makeClient();
     await dropTable(client, { tableName: "Events" });
@@ -211,7 +256,14 @@ describe("node-sdk table management (DDL) — request shaping", () => {
 describe("node-sdk table management (DDL) — response mapping", () => {
   it("createTable returns response.data", async () => {
     const { client, projectInstance } = makeClient();
-    const result = { table: "custom_Events" };
+    const result = {
+      table: "Events",
+      legacyOpen: false,
+      readAccess: "service",
+      insertAccess: "service",
+      modifyAccess: "service",
+      ownedRows: false,
+    };
     projectInstance.post.mockResolvedValueOnce({ data: result });
     await expect(
       createTable(client, {
@@ -220,6 +272,45 @@ describe("node-sdk table management (DDL) — response mapping", () => {
         timestamps: true,
         paranoid: false,
       }),
+    ).resolves.toEqual(result);
+  });
+
+  it("getTable returns the table description", async () => {
+    const { client, projectInstance } = makeClient();
+    const result = {
+      name: "Events",
+      columns: [
+        { name: "name", dataType: "text", nullable: false, defaultValue: null },
+      ],
+      timestamps: true,
+      paranoid: false,
+      ownedRows: true,
+      legacyOpen: false,
+      readAccess: "public",
+      insertAccess: "signedIn",
+      modifyAccess: "owner",
+    };
+    projectInstance.get.mockResolvedValueOnce({ data: result });
+    await expect(getTable(client, { tableName: "Events" })).resolves.toEqual(result);
+  });
+
+  it("updateTableAccess returns the description, with message when present", async () => {
+    const { client, projectInstance } = makeClient();
+    const result = {
+      name: "Events",
+      columns: [],
+      timestamps: true,
+      paranoid: false,
+      ownedRows: false,
+      legacyOpen: false,
+      readAccess: "public",
+      insertAccess: "signedIn",
+      modifyAccess: "service",
+      message: "Owned rows are off.",
+    };
+    projectInstance.patch.mockResolvedValueOnce({ data: result });
+    await expect(
+      updateTableAccess(client, { tableName: "Events", ownedRows: false }),
     ).resolves.toEqual(result);
   });
 

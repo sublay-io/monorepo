@@ -64,6 +64,29 @@ export interface CustomColumnDefinition {
   defaultValue?: string | null;
 }
 
+/** Who can read a table's rows. */
+export type ReadAccess = "service" | "owner" | "signedIn" | "public";
+
+/** Who can insert rows into a table. */
+export type InsertAccess = "service" | "signedIn" | "public";
+
+/** Who can update, delete and restore a table's rows. */
+export type ModifyAccess = "service" | "owner";
+
+/** How an existing `userId` column is taken over when owned rows are turned on. */
+export type AdoptExistingColumn = "keepValues" | "clearValues";
+
+/** A table's access settings. */
+export interface TableAccessSettings {
+  /** The table is open to anyone until its three settings are chosen. */
+  legacyOpen: boolean;
+  readAccess: ReadAccess;
+  insertAccess: InsertAccess;
+  modifyAccess: ModifyAccess;
+  /** Rows carry a `userId` author column. */
+  ownedRows: boolean;
+}
+
 export interface CreateTableProps {
   /** Logical name — the server prepends `custom_`. */
   tableName: string;
@@ -73,6 +96,61 @@ export interface CreateTableProps {
   timestamps?: boolean;
   /** Emit deletedAt (soft delete). Requires timestamps. Default false. */
   paranoid?: boolean;
+  /** Default `"service"`. */
+  readAccess?: ReadAccess;
+  /** Default `"service"`. */
+  insertAccess?: InsertAccess;
+  /** Default `"service"`. */
+  modifyAccess?: ModifyAccess;
+  /** Add the `userId` author column. Default false. */
+  ownedRows?: boolean;
+}
+
+/** What `createTable` returns: the logical name and the table's settings. */
+export interface CreateTableResult extends TableAccessSettings {
+  /** Logical name (no `custom_` prefix). */
+  table: string;
+}
+
+export interface TableColumnDescription {
+  name: string;
+  /** `null` for a column type custom tables don't create. */
+  dataType: CustomColumnType | null;
+  nullable: boolean;
+  defaultValue: string | null;
+}
+
+/** What `getTable` returns. */
+export interface TableDescription extends TableAccessSettings {
+  /** Logical name (no `custom_` prefix). */
+  name: string;
+  /** The table's own columns (the managed `id` and timestamps aren't listed). */
+  columns: TableColumnDescription[];
+  timestamps: boolean;
+  paranoid: boolean;
+}
+
+export interface GetTableProps {
+  /** Logical name (no `custom_` prefix). */
+  tableName: string;
+}
+
+/** `updateTableAccess` input: the table plus the settings to change (each optional). */
+export interface UpdateTableAccessProps {
+  /** Logical name (no `custom_` prefix). */
+  tableName: string;
+  readAccess?: ReadAccess;
+  insertAccess?: InsertAccess;
+  modifyAccess?: ModifyAccess;
+  ownedRows?: boolean;
+  /** When turning owned rows on over an existing `userId` column. */
+  adoptExistingColumn?: AdoptExistingColumn;
+}
+
+/** What `updateTableAccess` returns: the `getTable` shape. */
+export interface UpdateTableAccessResult extends TableDescription {
+  /** Present when owned rows were turned off (the column and its values are kept). */
+  message?: string;
 }
 
 /** What `bulkCreate` returns: the inserted rows. */

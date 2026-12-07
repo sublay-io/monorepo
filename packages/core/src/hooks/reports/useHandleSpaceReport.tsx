@@ -23,9 +23,11 @@ export interface HandleSpaceReportProps {
   /** What the moderator did, stored on the report. Required for every report type; up to 255 characters. */
   summary: string;
   /**
-   * Why the author is banned, required with `ban-user`. Up to 1000
-   * characters. `null` (or an empty string) for no reason, which is refused
-   * with `ban-user`.
+   * Why the content was removed or its author banned, up to 1000
+   * characters. A removal stores it as the content's `moderationReason`,
+   * which its author can see (`null` without one; `summary` is never used
+   * for it). Required with `ban-user`: `null` (or an empty string) for no
+   * reason, which is refused there.
    */
   reason?: string | null;
 }

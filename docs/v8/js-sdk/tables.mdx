@@ -217,8 +217,24 @@ const event = await sublay.table<EventRow>("Events").restore("a1b2c3d4-...");
 
 ---
 
-<Warning>
-  Row CRUD on the `/db` surface is currently **open** — identity is captured but
-  not enforced. See the [security note](/v8/custom-tables#security-open-row-crud)
-  on the overview page before storing access-controlled data in custom tables.
-</Warning>
+<Info>
+  These calls act as the signed-in user, or as a caller with no token when no one
+  is signed in, so each table's [access settings](/v8/custom-tables#access-control)
+  decide what they may do. A table created through the API is locked to the
+  service key by default: set its `readAccess`, `insertAccess` and `modifyAccess`
+  for what your client needs.
+
+  - A setting that needs a user, called with no one signed in, fails with `401`.
+  - A caller the setting doesn't allow fails with `403 database/access-denied`.
+  - Hard deletes (`force`), `restore` and `includeDeleted` need the service key,
+    so they fail with `403 database/access-denied` here, except on a
+    [legacy-open](/v8/custom-tables#legacy-open-tables) table.
+  - With `owner`, only the user's own rows are returned, updated or deleted;
+    someone else's row is a `404`.
+  - On a table with [owned rows](/v8/custom-tables#owned-rows), Sublay sets each
+    new row's `userId` to the signed-in user. Don't send `userId`: that fails
+    with `400 database/managed-column`.
+  - When the user can't read a row they wrote (for example `insertAccess:
+    "public"` with `readAccess: "service"`), `create` and `update` return
+    `{ id }` only, and `bulkCreate` returns `{ id }` for each row.
+</Info>

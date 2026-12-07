@@ -6,9 +6,9 @@ description: "Query rows from a custom table with filters, sorting and paginatio
 
 Returns a paginated page of rows from a custom table.
 
-<Warning>
-  Row endpoints capture the caller's identity but **enforce no authorization** — any caller who can reach your project can read these rows. See [Security: open row CRUD](/v8/custom-tables#security-open-row-crud).
-</Warning>
+<Note>
+  Needs the table's `readAccess` ([access control](/v8/custom-tables#access-control)). With `readAccess: owner`, only the caller's own rows are returned, and `pagination` counts only those. `includeDeleted=true` needs the service key, except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table.
+</Note>
 
 <Note>
   `tableName` is the **logical** name. The server applies the `custom_` prefix itself, so pass `orders`, not `custom_orders`. Only custom tables are reachable here — a built-in or bundle table returns `database/table-not-found`, so the existence of built-in tables is never revealed through this surface.
@@ -39,7 +39,7 @@ Returns a paginated page of rows from a custom table.
 </ParamField>
 
 <ParamField query="includeDeleted" type="string">
-  `"true"` to include soft-deleted rows on a paranoid table. Defaults to `"false"`.
+  `"true"` to include soft-deleted rows on a paranoid table. Defaults to `"false"`. `"true"` needs the service key, except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table.
 </ParamField>
 
 <ParamField query="filters" type="string">
@@ -107,16 +107,24 @@ Returns a paginated page of rows from a custom table.
   </Accordion>
   <Accordion title="Invalid Filter Column — 400">
     ```json
-    {
-      "error": "Bad Request",
-      "code": "database/invalid-filter-column",
-      "column": "<column name>"
-    }
+    { "error": "Filter column \"stauts\" does not exist on this table.", "code": "database/invalid-filter-column", "param": "stauts" }
     ```
   </Accordion>
   <Accordion title="Invalid Sort Column — 400">
     ```json
-    { "error": "Bad Request", "code": "database/invalid-sort-column" }
+    { "error": "Sort column \"prio\" does not exist on this table.", "code": "database/invalid-sort-column", "param": "prio" }
+    ```
+  </Accordion>
+  <Accordion title="Unauthorized — 401">
+    The setting needs a signed-in user (`owner` or `signedIn`) and the request has no token. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
+  </Accordion>
+  <Accordion title="Forbidden — 403">
+    The request's token doesn't verify (it expired, or belongs to another project). The SDKs refresh the session and retry on this answer. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
+  </Accordion>
+  <Accordion title="Access Denied — 403">
+    A valid caller that `readAccess` doesn't allow — for example a signed-in user on `readAccess: service` — or `includeDeleted=true` from anyone but the service key.
+    ```json
+    { "error": "Reading rows of this table needs the service key.", "code": "database/access-denied" }
     ```
   </Accordion>
   <Accordion title="Table Not Found — 404">

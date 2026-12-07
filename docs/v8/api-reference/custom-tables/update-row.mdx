@@ -6,9 +6,9 @@ description: "Update columns on a single custom-table row"
 
 Updates one row and returns it. Only the columns present in the body are changed.
 
-<Warning>
-  Row endpoints capture the caller's identity but **enforce no authorization**. See [Security: open row CRUD](/v8/custom-tables#security-open-row-crud).
-</Warning>
+<Note>
+  Needs the table's `modifyAccess` ([access control](/v8/custom-tables#access-control)). With `modifyAccess: owner`, someone else's row answers `404 database/row-not-found`. On a table with [owned rows](/v8/custom-tables#owned-rows), only the service key may change `userId`.
+</Note>
 
 ## Path Parameters
 
@@ -38,7 +38,7 @@ A free-form column map of the columns to change. At least one key is required.
 
 ## Response
 
-Returns HTTP `200`. The body is the updated row itself, as a column map.
+Returns HTTP `200`. The body is the updated row itself, as a column map. When the table's `readAccess` doesn't let the caller read the row, the body is only its id, `{ "id": "…" }`.
 
 ## Error Responses
 
@@ -50,16 +50,47 @@ Returns HTTP `200`. The body is the updated row itself, as a column map.
   </Accordion>
   <Accordion title="Managed Column — 400">
     ```json
-    {
-      "error": "Bad Request",
-      "code": "database/managed-column",
-      "column": "<column name>"
-    }
+    { "error": "Column \"id\" is server-managed and cannot be written.", "code": "database/managed-column", "param": "id" }
     ```
   </Accordion>
   <Accordion title="No Writable Columns — 400">
     ```json
-    { "error": "Bad Request", "code": "database/no-writable-columns" }
+    { "error": "Body contained no recognized columns to update.", "code": "database/no-writable-columns" }
+    ```
+  </Accordion>
+  <Accordion title="Managed Column (author) — 400">
+    On a table with [owned rows](/v8/custom-tables#owned-rows), a caller other than the service key sent `userId`.
+    ```json
+    { "error": "Column \"userId\" is the row's author on this table and only the service key can write it.", "code": "database/managed-column", "param": "userId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Value — 400">
+    On a table with [owned rows](/v8/custom-tables#owned-rows), the service key sent a `userId` that isn't a uuid or `null`.
+    ```json
+    { "error": "userId must be a uuid.", "code": "database/invalid-value", "param": "userId" }
+    ```
+  </Accordion>
+  <Accordion title="Unauthorized — 401">
+    The setting needs a signed-in user (`owner` or `signedIn`) and the request has no token. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
+  </Accordion>
+  <Accordion title="Forbidden — 403">
+    The request's token doesn't verify (it expired, or belongs to another project). The SDKs refresh the session and retry on this answer. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
+  </Accordion>
+  <Accordion title="Access Denied — 403">
+    A valid caller that `modifyAccess` doesn't allow — for example a signed-in user on `modifyAccess: service`.
+    ```json
+    { "error": "Changing or deleting rows of this table needs the service key.", "code": "database/access-denied" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The signed-in user is suspended. Nothing is written.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "...",
+      "endDate": "..."
+    }
     ```
   </Accordion>
   <Accordion title="Table Not Found — 404">
@@ -74,7 +105,13 @@ Returns HTTP `200`. The body is the updated row itself, as a column map.
   </Accordion>
   <Accordion title="Foreign Key Violation — 409">
     ```json
-    { "error": "Conflict", "code": "database/foreign-key-violation" }
+    { "error": "Row is referenced by another table.", "code": "database/foreign-key-violation", "constraintName": "...", "referencingTable": null }
+    ```
+  </Accordion>
+  <Accordion title="Table Busy — 409">
+    A change to the table's settings or columns held it for more than 5 seconds. Nothing was written; retry.
+    ```json
+    { "error": "The table is being changed. Retry the request.", "code": "database/table-busy" }
     ```
   </Accordion>
   <Accordion title="Server Error — 500">

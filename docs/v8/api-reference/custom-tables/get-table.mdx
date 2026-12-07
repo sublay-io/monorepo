@@ -1,0 +1,125 @@
+---
+title: "Get Table"
+api: "GET /v8/:projectId/db/tables/:tableName"
+description: "Describe a custom table: its columns, flags and access settings"
+---
+
+Returns a custom table's columns, its `timestamps` / `paranoid` flags, and its [access settings](/v8/custom-tables#access-control).
+
+<Warning>
+  **Service key required.** The request always acts as your app, so `actingUserId` is refused (`400 database/unsupported-param`).
+</Warning>
+
+## Path Parameters
+
+<ParamField path="tableName" type="string" required>
+  Logical name of the custom table — pass `orders`, not `custom_orders`.
+</ParamField>
+
+## Response
+
+Returns HTTP `200`.
+
+<ResponseField name="name" type="string">
+  The logical table name.
+</ResponseField>
+
+<ResponseField name="columns" type="object[]">
+  The table's own columns, in table order. The managed columns (`id`, `createdAt`, `updatedAt`, `deletedAt`) are not listed. On a table with owned rows, the `userId` author column is listed.
+
+  <Expandable title="Column fields">
+    <ResponseField name="name" type="string">
+      The column name.
+    </ResponseField>
+    <ResponseField name="dataType" type="string | null">
+      One of `text`, `integer`, `float`, `decimal`, `boolean`, `date`, `timestamp`, `uuid`, `json`. `null` for a column type Sublay doesn't create.
+    </ResponseField>
+    <ResponseField name="nullable" type="boolean">
+      Whether the column accepts `null`.
+    </ResponseField>
+    <ResponseField name="defaultValue" type="string | null">
+      The column's default, as a string in the same form you send it to [Create Table](/v8/api-reference/custom-tables/create-table) or [Add Column](/v8/api-reference/custom-tables/add-column) (for example `"0"`, `"true"` or `"draft"`). `null` when the column has no default, or when its default was set outside Sublay.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="timestamps" type="boolean">
+  Whether the table has the managed `createdAt` and `updatedAt` columns.
+</ResponseField>
+
+<ResponseField name="paranoid" type="boolean">
+  Whether the table has the managed `deletedAt` column (soft delete).
+</ResponseField>
+
+<ResponseField name="ownedRows" type="boolean">
+  Whether the table has [owned rows](/v8/custom-tables#owned-rows): its `userId` column is each row's author.
+</ResponseField>
+
+<ResponseField name="legacyOpen" type="boolean">
+  `true` for a [legacy-open](/v8/custom-tables#legacy-open-tables) table: anyone can run every row operation, and the three settings below are not applied. Turn it off with [Update Table Access](/v8/api-reference/custom-tables/update-table-access).
+</ResponseField>
+
+<ResponseField name="readAccess" type="string">
+  Who can read rows: `service`, `owner`, `signedIn` or `public`.
+</ResponseField>
+
+<ResponseField name="insertAccess" type="string">
+  Who can insert rows: `service`, `signedIn` or `public`.
+</ResponseField>
+
+<ResponseField name="modifyAccess" type="string">
+  Who can update and delete rows: `service` or `owner`.
+</ResponseField>
+
+```json
+{
+  "name": "notes",
+  "columns": [
+    { "name": "title", "dataType": "text", "nullable": false, "defaultValue": null },
+    { "name": "pinned", "dataType": "boolean", "nullable": false, "defaultValue": "false" },
+    { "name": "userId", "dataType": "uuid", "nullable": true, "defaultValue": null }
+  ],
+  "timestamps": true,
+  "paranoid": false,
+  "ownedRows": true,
+  "legacyOpen": false,
+  "readAccess": "owner",
+  "insertAccess": "signedIn",
+  "modifyAccess": "owner"
+}
+```
+
+## Error Responses
+
+<AccordionGroup>
+  <Accordion title="Invalid Parameters — 400">
+    `tableName` is not a valid identifier.
+    ```json
+    { "error": "<what is wrong with it>", "code": "database/invalid-params", "param": "tableName" }
+    ```
+  </Accordion>
+  <Accordion title="Unsupported Parameter — 400">
+    The request sent `actingUserId`. This endpoint always acts as the app, so no caller may name a user.
+    ```json
+    { "error": "`actingUserId` isn't accepted here: this endpoint always acts as the app.", "code": "database/unsupported-param", "param": "actingUserId" }
+    ```
+  </Accordion>
+  <Accordion title="Elevated Auth Required — 403">
+    ```json
+    {
+      "error": "Service key required.",
+      "code": "auth/elevated-auth-required"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Table Not Found — 404">
+    ```json
+    { "error": "Table \"notes\" not found.", "code": "database/table-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Server Error — 500">
+    ```json
+    { "error": "Internal Server Error", "code": "database/server-error" }
+    ```
+  </Accordion>
+</AccordionGroup>

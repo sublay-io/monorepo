@@ -1,9 +1,9 @@
 ---
 title: "Tables — Management"
-description: "Create and drop custom tables and columns from your server with the client.tables module"
+description: "Create, describe and drop custom tables, manage their columns and set who can use their rows, from your server with the client.tables module"
 ---
 
-The `tables` module manages the **schema** of your custom tables — creating and dropping tables, and adding and dropping columns. For reading and writing rows, see [Tables — Rows](/v8/node-sdk/tables). For the feature overview, see [Custom Tables](/v8/custom-tables).
+The `tables` module manages the **schema** of your custom tables — creating, describing and dropping tables, adding and dropping columns, and setting [who can use their rows](/v8/custom-tables#access-control). For reading and writing rows, see [Tables — Rows](/v8/node-sdk/tables). For the feature overview, see [Custom Tables](/v8/custom-tables).
 
 <Note>
   Table management is **service-key only**, so it lives in the server-side
@@ -20,7 +20,7 @@ All names you pass are **logical** — Sublay applies the `custom_` prefix for y
 
 ### createTable
 
-Creates a custom table with the given columns and managed-column flags.
+Creates a custom table with the given columns, managed-column flags and [access settings](/v8/custom-tables#access-control).
 
 ```typescript
 await sublay.tables.createTable({
@@ -33,6 +33,10 @@ await sublay.tables.createTable({
     { columnName: "startsAt", dataType: "timestamp", nullable: true },
     { columnName: "metadata", dataType: "json", nullable: true },
   ],
+  readAccess: "public",
+  insertAccess: "signedIn",
+  modifyAccess: "owner",
+  ownedRows: true,
 });
 ```
 
@@ -57,13 +61,125 @@ await sublay.tables.createTable({
   `false`.
 </ParamField>
 
-**Returns** — `Promise<{ table: string }>` — the physical (`custom_*`) table name.
+<ParamField body="readAccess" type='"service" | "owner" | "signedIn" | "public"'>
+  Who can read rows. Defaults to `"service"`.
+</ParamField>
+
+<ParamField body="insertAccess" type='"service" | "signedIn" | "public"'>
+  Who can insert rows. Defaults to `"service"`.
+</ParamField>
+
+<ParamField body="modifyAccess" type='"service" | "owner"'>
+  Who can update and delete rows. Defaults to `"service"`.
+</ParamField>
+
+<ParamField body="ownedRows" type="boolean">
+  Add a `userId` column that Sublay treats as each row's author ([owned rows](/v8/custom-tables#owned-rows)). Needed for `"owner"`. Leave `userId` out of `columns` when you set it. Defaults to `false`.
+</ParamField>
+
+**Returns** — `Promise<CreateTableResult>` — `{ table, legacyOpen, readAccess, insertAccess, modifyAccess, ownedRows }`: the logical table name and its settings (`legacyOpen` is always `false`).
 
 <Info>
   Errors are returned with a `database/*` code: `database/reserved-column` (a
-  column shadows a managed name), `database/name-too-long` (over 56 chars),
-  `database/table-limit-reached` (100 tables), `database/column-limit-reached`
-  (100 columns).
+  column shadows a managed name, or `userId` is declared with `ownedRows: true`),
+  `database/owned-rows-required` (`"owner"` without `ownedRows`),
+  `database/name-too-long` (over 56 chars), `database/table-limit-reached` (100
+  tables), `database/column-limit-reached` (100 columns). See
+  [Create Table](/v8/api-reference/custom-tables/create-table) for the full list.
+</Info>
+
+---
+
+### getTable
+
+Describes a custom table: its columns, flags and access settings.
+
+```typescript
+const table = await sublay.tables.getTable({ tableName: "Events" });
+
+if (table.legacyOpen) {
+  // Anyone can read and write this table's rows until you choose its settings.
+}
+```
+
+<ParamField body="tableName" type="string" required>
+  The logical table name.
+</ParamField>
+
+**Returns** — `Promise<TableDescription>`:
+
+<ResponseField name="name" type="string">The logical table name.</ResponseField>
+<ResponseField name="columns" type="TableColumnDescription[]">
+  The table's own columns (not `id` or the timestamps), each `{ name, dataType, nullable, defaultValue }`. `dataType` is `null` for a column type Sublay doesn't create. `defaultValue` is the default in the same string form you pass to `createTable` / `addColumn`, or `null` when there is none or it was set outside Sublay.
+</ResponseField>
+<ResponseField name="timestamps" type="boolean">Whether the table has `createdAt` / `updatedAt`.</ResponseField>
+<ResponseField name="paranoid" type="boolean">Whether the table has `deletedAt` (soft delete).</ResponseField>
+<ResponseField name="ownedRows" type="boolean">Whether `userId` is each row's author.</ResponseField>
+<ResponseField name="legacyOpen" type="boolean">
+  `true` for a [legacy-open](/v8/custom-tables#legacy-open-tables) table: anyone can use its rows, and the three settings are not applied.
+</ResponseField>
+<ResponseField name="readAccess" type="ReadAccess">`"service"`, `"owner"`, `"signedIn"` or `"public"`.</ResponseField>
+<ResponseField name="insertAccess" type="InsertAccess">`"service"`, `"signedIn"` or `"public"`.</ResponseField>
+<ResponseField name="modifyAccess" type="ModifyAccess">`"service"` or `"owner"`.</ResponseField>
+
+---
+
+### updateTableAccess
+
+Changes a table's access settings and turns owned rows on or off. Pass only what you want to change; the change is applied whole or not at all.
+
+```typescript
+// Lock a legacy-open table: all three settings are required.
+await sublay.tables.updateTableAccess({
+  tableName: "Events",
+  readAccess: "public",
+  insertAccess: "service",
+  modifyAccess: "service",
+});
+
+// Let users keep private notes.
+await sublay.tables.updateTableAccess({
+  tableName: "Notes",
+  readAccess: "owner",
+  insertAccess: "signedIn",
+  modifyAccess: "owner",
+  ownedRows: true,
+});
+```
+
+<ParamField body="tableName" type="string" required>
+  The logical table name.
+</ParamField>
+
+<ParamField body="readAccess" type='"service" | "owner" | "signedIn" | "public"'>
+  Who can read rows.
+</ParamField>
+
+<ParamField body="insertAccess" type='"service" | "signedIn" | "public"'>
+  Who can insert rows.
+</ParamField>
+
+<ParamField body="modifyAccess" type='"service" | "owner"'>
+  Who can update and delete rows.
+</ParamField>
+
+<ParamField body="ownedRows" type="boolean">
+  `true` adds a `userId` author column (or adopts an existing one); `false` stops treating `userId` as the author, keeping the column and its values.
+</ParamField>
+
+<ParamField body="adoptExistingColumn" type='"keepValues" | "clearValues"'>
+  Required when turning owned rows on for a table that already has a `userId` column. `"clearValues"` sets every row's `userId` to `null`; `"keepValues"` makes every existing value an author as it is, including values anyone wrote while the table was open. See [owned rows](/v8/custom-tables#owned-rows).
+</ParamField>
+
+**Returns** — `Promise<UpdateTableAccessResult>` — the `getTable` shape, plus a `message` when owned rows were turned off.
+
+<Info>
+  On a legacy-open table, leaving out one of the three settings fails with
+  `database/settings-required`. Other errors: `database/owned-rows-required`,
+  `database/owned-rows-in-use`, `database/adopt-required`,
+  `database/reserved-column` (a `userId` column that isn't a uuid),
+  `database/table-busy`. See
+  [Update Table Access](/v8/api-reference/custom-tables/update-table-access).
 </Info>
 
 ---
@@ -108,7 +224,7 @@ await sublay.tables.addColumn({
 
 ### dropColumn
 
-Drops a column from a custom table. Managed columns (`id`, `createdAt`, `updatedAt`, `deletedAt`) cannot be dropped.
+Drops a column from a custom table. Managed columns (`id`, `createdAt`, `updatedAt`, `deletedAt`) cannot be dropped, and neither can `userId` while [owned rows](/v8/custom-tables#owned-rows) are on (`database/owned-column`).
 
 ```typescript
 await sublay.tables.dropColumn({ tableName: "Events", columnName: "venue" });

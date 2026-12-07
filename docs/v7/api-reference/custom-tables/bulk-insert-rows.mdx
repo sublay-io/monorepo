@@ -6,9 +6,9 @@ description: "Insert up to 100 rows into a custom table in one request"
 
 Inserts many rows in a single request and returns them.
 
-<Warning>
-  Row endpoints capture the caller's identity but **enforce no authorization**. See [Security: open row CRUD](/v7/custom-tables#security-open-row-crud).
-</Warning>
+<Note>
+  Anyone can insert into an [open table](/v7/custom-tables#open-tables). On a [locked table](/v7/custom-tables#locked-tables), the table's `insertAccess` decides, and on a table with owned rows Sublay writes every row's `userId` (only the service key may send it). A row the caller can't read comes back as `{ "id": "…" }`. See [access control](/v7/custom-tables#access-control).
+</Note>
 
 ## Path Parameters
 
@@ -62,6 +62,30 @@ Returns `201 Created`.
     { "error": "Bad Request", "code": "database/no-writable-columns" }
     ```
   </Accordion>
+  <Accordion title="Managed Column (author) — 400">
+    On a table with owned rows, a caller other than the service key sent `userId`.
+    ```json
+    { "error": "Bad Request", "code": "database/managed-column", "details": "Column \"userId\" is the row's author on this table and only the service key can write it.", "column": "userId" }
+    ```
+  </Accordion>
+  <Accordion title="Missing Value — 400">
+    On a table with owned rows whose `userId` column is `NOT NULL`, the row's author would be `null` (a caller with no token, or a service key that sent no `userId`). Nothing is written.
+    ```json
+    { "error": "Bad Request", "code": "database/missing-value", "details": "userId is required.", "column": "userId" }
+    ```
+  </Accordion>
+  <Accordion title="Unauthorized — 401">
+    On a [locked table](/v7/custom-tables#locked-tables), the setting needs a signed-in user (`owner` or `signedIn`) and the request has no token. The answer has no body `code`.
+  </Accordion>
+  <Accordion title="Forbidden — 403">
+    On a [locked table](/v7/custom-tables#locked-tables), the setting needs a signed-in user and the request's token doesn't verify (or is `null`) — or, on a table with owned rows, any insert whose token doesn't verify. The SDKs refresh the session and retry on this answer. The answer has no body `code`.
+  </Accordion>
+  <Accordion title="Access Denied — 403">
+    On a locked table, a valid caller that `insertAccess` doesn't allow.
+    ```json
+    { "error": "Forbidden", "code": "database/access-denied", "details": "Inserting rows into this table needs the service key." }
+    ```
+  </Accordion>
   <Accordion title="Table Not Found — 404">
     ```json
     { "error": "Not Found", "code": "database/table-not-found" }
@@ -70,6 +94,12 @@ Returns `201 Created`.
   <Accordion title="Foreign Key Violation — 409">
     ```json
     { "error": "Conflict", "code": "database/foreign-key-violation" }
+    ```
+  </Accordion>
+  <Accordion title="Table Busy — 409">
+    On a [locked table](/v7/custom-tables#locked-tables), a change to the table's settings or columns held it for more than 5 seconds. Nothing was written; retry.
+    ```json
+    { "error": "Conflict", "code": "database/table-busy", "details": "The table is being changed. Retry the request." }
     ```
   </Accordion>
   <Accordion title="Server Error — 500">

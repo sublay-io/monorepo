@@ -6,9 +6,9 @@ description: "Query rows from a custom table with filters, sorting and paginatio
 
 Returns a paginated page of rows from a custom table.
 
-<Warning>
-  Row endpoints capture the caller's identity but **enforce no authorization** — any caller who can reach your project can read these rows. See [Security: open row CRUD](/v7/custom-tables#security-open-row-crud).
-</Warning>
+<Note>
+  Anyone can read an [open table](/v7/custom-tables#open-tables). On a [locked table](/v7/custom-tables#locked-tables), the table's `readAccess` decides; with `owner`, only the caller's own rows are returned, and `includeDeleted=true` needs the service key. See [access control](/v7/custom-tables#access-control).
+</Note>
 
 <Note>
   `tableName` is the **logical** name. The server applies the `custom_` prefix itself, so pass `orders`, not `custom_orders`. Only custom tables are reachable here — a built-in or bundle table returns `database/table-not-found`, so the existence of built-in tables is never revealed through this surface.
@@ -117,6 +117,18 @@ Returns a paginated page of rows from a custom table.
   <Accordion title="Invalid Sort Column — 400">
     ```json
     { "error": "Bad Request", "code": "database/invalid-sort-column" }
+    ```
+  </Accordion>
+  <Accordion title="Unauthorized — 401">
+    On a [locked table](/v7/custom-tables#locked-tables), the setting needs a signed-in user (`owner` or `signedIn`) and the request has no token. The answer has no body `code`.
+  </Accordion>
+  <Accordion title="Forbidden — 403">
+    On a [locked table](/v7/custom-tables#locked-tables), the setting needs a signed-in user and the request's token doesn't verify (or is `null`). The SDKs refresh the session and retry on this answer. The answer has no body `code`.
+  </Accordion>
+  <Accordion title="Access Denied — 403">
+    On a locked table, a valid caller that `readAccess` doesn't allow, or `includeDeleted=true` from anyone but the service key.
+    ```json
+    { "error": "Forbidden", "code": "database/access-denied", "details": "Reading rows of this table needs the service key." }
     ```
   </Accordion>
   <Accordion title="Table Not Found — 404">

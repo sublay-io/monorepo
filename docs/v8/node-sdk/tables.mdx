@@ -225,8 +225,12 @@ const event = await sublay.table<EventRow>("Events").restore("a1b2c3d4-...");
 
 ---
 
-<Warning>
-  Row CRUD on the `/db` surface is currently **open** — identity is captured but
-  not enforced. See the [security note](/v8/custom-tables#security-open-row-crud)
-  on the overview page before storing access-controlled data in custom tables.
-</Warning>
+<Info>
+  `@sublay/node` uses your service key, which passes every table's
+  [access settings](/v8/custom-tables#access-control): it can read and write any
+  row, hard-delete, restore and read soft-deleted rows. On a table with
+  [owned rows](/v8/custom-tables#owned-rows), set or change a row's author by
+  writing its `userId` (a uuid, or `null`) like any other column — in `create`,
+  `bulkCreate` or `update`. Every row write fails with `409 database/table-busy`
+  if a change to the table's settings or columns holds it for more than 5 seconds.
+</Info>

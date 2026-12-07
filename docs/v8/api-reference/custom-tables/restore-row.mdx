@@ -8,9 +8,9 @@ Clears a row's `deletedAt`, returning it to normal reads.
 
 Only works on a **paranoid** table — one created with `paranoid: true`, where deletes are soft by default. Restoring on a non-paranoid table fails with `database/not-paranoid`, since a delete there removed the row permanently and there is nothing to bring back.
 
-<Warning>
-  Row endpoints capture the caller's identity but **enforce no authorization**. See [Security: open row CRUD](/v8/custom-tables#security-open-row-crud).
-</Warning>
+<Note>
+  **Service key only**, except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table, where anyone can restore. See [access control](/v8/custom-tables#access-control).
+</Note>
 
 ## Path Parameters
 
@@ -37,7 +37,27 @@ Returns HTTP `200`. The body is the restored row itself, as a column map with `d
   <Accordion title="Table Not Paranoid — 400">
     The table does not soft-delete, so it has nothing to restore.
     ```json
-    { "error": "Bad Request", "code": "database/not-paranoid" }
+    { "error": "This table does not support soft-delete / restore.", "code": "database/not-paranoid" }
+    ```
+  </Accordion>
+  <Accordion title="Forbidden — 403">
+    The request's token doesn't verify (it expired, or belongs to another project). The SDKs refresh the session and retry on this answer. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
+  </Accordion>
+  <Accordion title="Access Denied — 403">
+    Anyone but the service key, on a table that isn't legacy open.
+    ```json
+    { "error": "Only the service key can restore rows.", "code": "database/access-denied" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The signed-in user is suspended. Nothing is written.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "...",
+      "endDate": "..."
+    }
     ```
   </Accordion>
   <Accordion title="Table Not Found — 404">
@@ -48,6 +68,12 @@ Returns HTTP `200`. The body is the restored row itself, as a column map with `d
   <Accordion title="Row Not Found — 404">
     ```json
     { "error": "Not Found", "code": "database/row-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Table Busy — 409">
+    A change to the table's settings or columns held it for more than 5 seconds. Nothing was written; retry.
+    ```json
+    { "error": "The table is being changed. Retry the request.", "code": "database/table-busy" }
     ```
   </Accordion>
   <Accordion title="Server Error — 500">

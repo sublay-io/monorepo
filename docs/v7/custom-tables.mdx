@@ -90,7 +90,7 @@ Custom tables are reachable from every Sublay SDK and from the dashboard:
   </Card>
 </CardGroup>
 
-Table **management** (DDL — creating tables, adding columns) is available in two places only: the **Node SDK** (service-key) and the **dashboard**. The JS SDK and the React hook are row-only, because they authenticate as an end user and hold no service key.
+Table **management** (DDL — creating tables, adding columns) is available in two places only: the **Node SDK** (service-key) and the **dashboard**. The JS SDK and the React hook are row-only, because they authenticate as an end user and hold no service key. What their row calls may do depends on the table's [access state](#access-control).
 
 ## The dashboard data editor
 
@@ -101,6 +101,9 @@ The dashboard ships a full data editor for custom tables, under the project's **
 - **Row deletes** — delete one row or a selection of up to 100. On a paranoid custom table a delete is a soft delete. Of the built-in tables, only Users, Entities, Comments, Spaces and Files allow deletes here. A delete on one of them is permanent and takes the data tied to the row with it (for example files, replies or nested spaces, and the reputation they earned); the confirmation lists what goes. Every other built-in table is read-only in the editor: it offers no delete, and a delete request for it is refused with `409 database/table-read-only`.
 - **Soft delete & restore** — on a paranoid table, the grid offers a **Show deleted** toggle; soft-deleted rows render dimmed with a **Restore** action.
 - **Filter, sort, paginate** — browse rows with the same filter/sort/pagination contract the SDKs use.
+- **Access** — each custom table's **Access** button shows who can use its rows and changes it, including owned rows. An [open](#open-tables) table shows a warning with a **Lock this table** button.
+
+The data editor is your own console: its row edits are not limited by a table's access settings.
 
 Custom table names display with the `custom_` prefix stripped (`Events`, not `custom_Events`).
 
@@ -120,19 +123,63 @@ To keep a runaway script from exhausting your schema, custom tables are bounded:
 
 These ceilings are generous for legitimate data models and far below Postgres's own limits.
 
-## Security: open row CRUD
+## Access control
+
+Every custom table has an access state that decides who can use its rows. Table **management** (creating and dropping tables, adding and dropping columns) is separate: it always needs a service key or, in the dashboard, an owner or admin role.
+
+### Open tables
+
+Tables created through the v7 API ([Create Table](/v7/api-reference/custom-tables/create-table), or the Node SDK's `createTable`), and tables created before Sublay had table settings, are **open**: anyone who can reach your project can read, insert, update and delete their rows, including hard deletes, restores and `includeDeleted`.
 
 <Warning>
-  **Row CRUD on the `/db` surface is currently open.** The row endpoints capture
-  the caller's identity (user token, service key) but **do not enforce any
-  authorization** — any caller who can reach your project can read and write
-  custom-table rows. There are no row-, field-, or table-level policies yet.
-
-  This is a deliberate, pre-release state. A hard authorization gate is planned
-  before general availability, and the captured identity context is the
-  integration point that policy layer will build on. **Do not store data in
-  custom tables that requires per-row or per-user access control until that gate
-  ships.**
+  Don't store data in an open table that not everyone should read or change.
+  To limit who can use a table's rows, lock it in the dashboard (below).
 </Warning>
 
-Table **management** (DDL) is not open — it requires a service key (SDK) or an owner/admin role (dashboard).
+### Locked tables
+
+A table created in the **dashboard** starts **locked**: the create dialog asks who can use the table, with the service key preselected for everything. A locked table has three settings:
+
+| Setting        | Covers                                  | Values                                     |
+| -------------- | --------------------------------------- | ------------------------------------------ |
+| `readAccess`   | Fetch Rows, Fetch Row                    | `service` · `owner` · `signedIn` · `public` |
+| `insertAccess` | Insert Row, Bulk Insert Rows             | `service` · `signedIn` · `public`           |
+| `modifyAccess` | Update Row, Delete Row, Bulk Delete Rows | `service` · `owner`                         |
+
+- **`service`** — the service key only.
+- **`owner`** — a signed-in user, limited to the rows whose `userId` is that user (needs owned rows, below).
+- **`signedIn`** — any signed-in user.
+- **`public`** — anyone, with or without a token.
+
+The service key always passes. Hard deletes (`force`), [Restore Row](/v7/api-reference/custom-tables/restore-row) and `includeDeleted` are service key only on a locked table.
+
+<Warning>
+  The JS SDK and the React hooks act as a signed-in user, or as a caller with no
+  token. They get `401` or `403` on a table locked to the service key. If you
+  create a table in the dashboard to use from those SDKs, choose the settings
+  they need in the create dialog, or later with the table's **Access** button.
+</Warning>
+
+To lock an open table, use the **Access** button in the dashboard (an open table shows a warning with a **Lock this table** button) and choose all three settings. A locked table doesn't become open again.
+
+**Owned rows.** A locked table can have **owned rows**: a `userId` column of type `uuid` that Sublay treats as each row's author. You turn this on in the dashboard. On such a table:
+
+- Only the service key may write `userId`. Any other caller that sends it in an insert, bulk insert or update gets `400 database/managed-column`.
+- Sublay writes every new row's author: the signed-in user's id, `null` for a caller with no token, or the `userId` the service key sends (`null` if none).
+- If the `userId` column is `NOT NULL`, an insert whose author would be `null` gets `400 database/missing-value`.
+- The `userId` column can't be dropped while owned rows are on (`409 database/owned-column`).
+
+**What callers get back** on a locked table:
+
+| Caller                                                                     | Answer                                                    |
+| -------------------------------------------------------------------------- | --------------------------------------------------------- |
+| No token, on a setting that needs a user (`owner`, `signedIn`)              | `401`, no body code                                        |
+| A token that doesn't verify, on a setting that needs a user                 | `403`, no body code (the SDKs refresh the session)         |
+| A token that doesn't verify, on a `public` or `service` setting             | Treated as a caller with no token                          |
+| A valid caller the setting doesn't allow                                    | `403 database/access-denied`                               |
+
+On a table with owned rows, an insert with a token that doesn't verify answers `403` with no body code whatever `insertAccess` is, so the SDK refreshes the session instead of writing a row without its author.
+
+With `owner`, reads return only the caller's own rows, and updating or deleting someone else's row answers `404 database/row-not-found`. When the caller can't read a row it just wrote, Insert Row and Update Row answer `{ "row": { "id": "…" } }`, and Bulk Insert Rows answers `{ "id": "…" }` for that row.
+
+Every row write on a locked table waits for any change to the table's settings or columns that is in progress, and answers `409 database/table-busy` if it doesn't get its turn within 5 seconds. Nothing is written; retry.

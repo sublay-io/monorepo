@@ -80,7 +80,7 @@ Custom tables are reachable from every Sublay SDK and from the dashboard:
     `client.table(name)` — find, create, update, delete, bulk, restore.
   </Card>
   <Card title="Node SDK — management" icon="wrench" href="/v8/node-sdk/tables-management">
-    `client.tables` — create/drop tables and add/drop columns (service-key only).
+    `client.tables` — create, describe and drop tables, add and drop columns, and change access settings (service-key only).
   </Card>
   <Card title="JS SDK — rows" icon="table" href="/v8/js-sdk/tables">
     `client.table(name)` row operations from any browser or JS runtime.
@@ -90,24 +90,28 @@ Custom tables are reachable from every Sublay SDK and from the dashboard:
   </Card>
 </CardGroup>
 
-Table **management** (DDL — creating tables, adding columns) is available in two places only: the **Node SDK** (service-key) and the **dashboard**. The JS SDK and the React hook are row-only, because they authenticate as an end user and hold no service key.
+Table **management** (DDL — creating tables, adding columns, changing [access settings](#access-control)) is available in two places only: the **Node SDK** (service-key) and the **dashboard**. The JS SDK and the React hook are row-only, because they authenticate as an end user and hold no service key. Their row calls are allowed only as far as each table's [access settings](#access-control) let a signed-in user, or a caller with no token, go.
 
 ## The dashboard data editor
 
 The dashboard ships a full data editor for custom tables, under the project's **Database** view:
 
-- **Schema management** — create a table (with the full type set, per-column nullable/default, and the `timestamps` / `paranoid` toggles), add a column to an existing table, and drop tables or columns. Drop actions open a confirmation dialog that previews what will be lost (e.g. the affected row count) and gate the action behind typing the table/column name.
+- **Schema management** — create a table (with the full type set, per-column nullable/default, the `timestamps` / `paranoid` toggles, and its [access settings](#access-control)), add a column to an existing table, and drop tables or columns. Drop actions open a confirmation dialog that previews what will be lost (e.g. the affected row count) and gate the action behind typing the table/column name.
 - **Row editing** — insert and edit rows through type-aware inputs. Managed columns are not editable. (Row editing is offered for custom tables only — built-in tables stay read-only in the editor.)
 - **Row deletes** — delete one row or a selection of up to 100. On a paranoid custom table a delete is a soft delete. Of the built-in tables, only Users, Entities, Comments, Spaces and Files allow deletes here. A delete on one of them is permanent and takes the data tied to the row with it (for example files, replies or nested spaces, and the reputation they earned); the confirmation lists what goes. Every other built-in table is read-only in the editor: it offers no delete, and a delete request for it is refused with `409 database/table-read-only`.
 - **Soft delete & restore** — on a paranoid table, the grid offers a **Show deleted** toggle; soft-deleted rows render dimmed with a **Restore** action.
 - **Filter, sort, paginate** — browse rows with the same filter/sort/pagination contract the SDKs use.
+- **Access** — each custom table's **Access** button shows its [access settings](#access-control) and [owned rows](#owned-rows), and changes them. A [legacy-open](#legacy-open-tables) table shows a warning with a **Lock this table** button.
+
+The data editor is your own console: its row edits are not limited by a table's access settings. On a table with owned rows, the row editor shows `userId` as **Author**.
 
 Custom table names display with the `custom_` prefix stripped (`Events`, not `custom_Events`).
 
 <Info>
-  **Permissions.** Schema changes (create/drop table, add/drop column) require an
-  **owner or admin** role. Row writes (insert, edit, restore) require **owner or
-  editor** — the same gate as deleting a row.
+  **Permissions.** Schema changes (create/drop table, add/drop column) and access
+  settings require an **owner or admin** role. Row writes (insert, edit, restore)
+  require **owner or editor** — the same gate as deleting a row. Only an **owner**
+  can set or change a row's **Author**.
 </Info>
 
 ## Limits
@@ -120,19 +124,105 @@ To keep a runaway script from exhausting your schema, custom tables are bounded:
 
 These ceilings are generous for legitimate data models and far below Postgres's own limits.
 
-## Security: open row CRUD
+## Access control
+
+Every custom table has three settings that decide who can use its rows. Table **management** (creating and dropping tables, adding and dropping columns, changing these settings) is separate: it always needs a service key or, in the dashboard, an owner or admin role.
+
+| Setting        | Covers                                  | Values                                     |
+| -------------- | --------------------------------------- | ------------------------------------------ |
+| `readAccess`   | Fetch Rows, Fetch Row                    | `service` · `owner` · `signedIn` · `public` |
+| `insertAccess` | Insert Row, Bulk Insert Rows             | `service` · `signedIn` · `public`           |
+| `modifyAccess` | Update Row, Delete Row, Bulk Delete Rows | `service` · `owner`                         |
+
+- **`service`** — the service key only.
+- **`owner`** — a signed-in user, limited to the rows whose author is that user. Needs [owned rows](#owned-rows).
+- **`signedIn`** — any signed-in user.
+- **`public`** — anyone, with or without a token.
+
+The **service key always passes**, whatever the settings. Only the service key can change or delete rows a user didn't write: `modifyAccess` has no `signedIn` or `public` value.
+
+Three operations are **service key only** on every table that isn't [legacy open](#legacy-open-tables), whatever the settings: hard deletes (`force`), [Restore Row](/v8/api-reference/custom-tables/restore-row), and reading soft-deleted rows (`includeDeleted`). A user can't undo your app's soft delete or see rows it removed.
+
+Some common combinations:
+
+| Use case                             | `readAccess` | `insertAccess` | `modifyAccess` | Owned rows |
+| ------------------------------------ | ------------ | -------------- | -------------- | ---------- |
+| Contact form or event log            | `service`    | `public`       | `service`      | off        |
+| Private notes, one set per user      | `owner`      | `signedIn`     | `owner`        | on         |
+| Catalog your app curates             | `public`     | `service`      | `service`      | off        |
+| User posts everyone can read         | `signedIn`   | `signedIn`     | `owner`        | on         |
+
+### Defaults
+
+| Created through                                                                                   | Settings                                                                            |
+| ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| [Create Table](/v8/api-reference/custom-tables/create-table) (v8) and the Node SDK's `createTable` | `service` for all three, unless the request sets them; owned rows off unless `ownedRows: true` |
+| The dashboard                                                                                     | The create dialog asks, with `service` preselected for all three                     |
+| The v7 API                                                                                        | [Legacy open](#legacy-open-tables)                                                   |
+
+A table locked to `service` works from the Node SDK straight away. To read or write it from the JS SDK or the React hooks, which sign in as a user, set the settings those calls need.
+
+To see a table's settings, call [Get Table](/v8/api-reference/custom-tables/get-table) or the Node SDK's [`getTable`](/v8/node-sdk/tables-management#gettable). To change them, call [Update Table Access](/v8/api-reference/custom-tables/update-table-access), the Node SDK's [`updateTableAccess`](/v8/node-sdk/tables-management#updatetableaccess), or use the table's **Access** button in the dashboard.
+
+### Legacy-open tables
+
+A table created through the v7 API, or created before Sublay had table settings, is **legacy open**: anyone can run every row operation on it, hard deletes, restores and `includeDeleted` included. [Get Table](/v8/api-reference/custom-tables/get-table) shows it with `legacyOpen: true`. While `legacyOpen` is `true`, the three settings it lists are not applied.
+
+`legacyOpen` is not a setting you can send. You turn it off by choosing all three settings in one [Update Table Access](/v8/api-reference/custom-tables/update-table-access) request, or with **Lock this table** in the dashboard. A request that leaves one of the three out is refused with `400 database/settings-required`, so opening reads can't lock v7 inserts by accident. Once off, it stays off.
 
 <Warning>
-  **Row CRUD on the `/db` surface is currently open.** The row endpoints capture
-  the caller's identity (user token, service key) but **do not enforce any
-  authorization** — any caller who can reach your project can read and write
-  custom-table rows. There are no row-, field-, or table-level policies yet.
-
-  This is a deliberate, pre-release state. A hard authorization gate is planned
-  before general availability, and the captured identity context is the
-  integration point that policy layer will build on. **Do not store data in
-  custom tables that requires per-row or per-user access control until that gate
-  ships.**
+  Lock a legacy-open table before you store anything in it that not everyone
+  should read or change. Check that every app using it, including v7 apps,
+  still has the access it needs under the settings you pick.
 </Warning>
 
-Table **management** (DDL) is not open — it requires a service key (SDK) or an owner/admin role (dashboard).
+### Owned rows
+
+A table with **owned rows** has a `userId` column of type `uuid` that Sublay treats as each row's **author**. `owner` in `readAccess` or `modifyAccess` needs owned rows; setting it on a table without them is refused with `400 database/owned-rows-required`. A table without owned rows has no author, and nothing below applies to it.
+
+Only the exact, case-sensitive name `userId` counts. A `userid` or `UserId` column is an ordinary column.
+
+**Turning owned rows on.** Send `ownedRows: true` when you create the table, or later in [Update Table Access](/v8/api-reference/custom-tables/update-table-access). On a legacy-open table, do it in the same request that chooses the three settings.
+
+- **The table has no `userId` column:** Sublay adds `userId` (`uuid`, nullable) and an index on it. Rows already in the table get no author, so until your app fills their `userId` in, only the service key can change them. At creation, leave `userId` out of `columns`: declaring it together with `ownedRows: true` is refused with `400 database/reserved-column`.
+- **The table already has a `userId` column:** Sublay adopts it. It must be of type `uuid`; any other type is refused with `409 database/reserved-column` (rename or drop it first). You must also say what happens to the values already in it, with `adoptExistingColumn`. Without it the request is refused with `409 database/adopt-required`.
+  - `"clearValues"` sets every row's `userId` to `null`, so your app can then assign authors it trusts with the service key. If the column is `NOT NULL`, that constraint is dropped first.
+  - `"keepValues"` keeps the values as they are, and every one of them becomes an author. That includes values anyone wrote while the table was open, even onto other people's rows: on a legacy-open table any caller can update any row's `userId`. Use it only when you trust every value in the column.
+
+  Sublay adds an index on `userId` if the column has none.
+
+**While owned rows are on:**
+
+- Only the service key writes `userId`. Any other caller that sends `userId` in an insert, bulk insert or update gets `400 database/managed-column`.
+- Every inserted row's author is written by Sublay, never left to a column default: the signed-in user's id, `null` for a caller with no token, or the `userId` value the service key sends (`null` when it sends none). The service key's value must be a uuid or `null` (`400 database/invalid-value`).
+- If the author column is `NOT NULL` (an adopted column can be), an insert whose author would be `null` is refused with `400 database/missing-value`. With `insertAccess: public`, that means callers with no token can't insert.
+- The `userId` column can't be dropped: [Drop Column](/v8/api-reference/custom-tables/drop-column) answers `409 database/owned-column`.
+
+The service key sets or changes a row's author by writing `userId` like any other column. Row routes have no `actingUserId`: the row body is your column map, so a key named `actingUserId` is just a column.
+
+**Turning owned rows off.** Send `ownedRows: false`. While `readAccess` or `modifyAccess` is `owner`, this is refused with `409 database/owned-rows-in-use`, unless the same request switches them to other values. So turning owned rows off never widens who can see or change rows by itself. The `userId` column and its values stay, as an ordinary column you can keep, edit or drop. Turning owned rows back on later adopts that column, with the `adoptExistingColumn` choice above.
+
+### What callers get back
+
+A row request first checks that the table exists (`404 database/table-not-found`), then checks access:
+
+| Caller                                                                            | Answer                                                                                                 |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| No token, on a setting that needs a user (`owner`, `signedIn`)                     | `401` with no `code`. Signing in can help.                                                              |
+| A token that doesn't verify (expired, or for another project), on any table      | `403` with no `code`. The SDKs refresh the session and retry on this answer.                            |
+| A valid caller the setting doesn't allow (for example, a user on `service`)        | `403 database/access-denied`, with a message saying what's needed. Signing in again can't help.        |
+| Any caller but the service key asking for a hard delete, a restore or `includeDeleted` | `403 database/access-denied` (service key only).                                                  |
+
+On `/db` row routes, a token that doesn't verify is always refused, even on a `public` setting or a legacy-open table. Other v8 routes that accept callers with no token treat a bad token as no token. The `/db` rule is deliberate: an expired session gets refreshed instead of silently reading as a stranger or inserting a row with no author.
+
+With `owner`:
+
+- Fetch Rows returns only the caller's own rows, and its `pagination` counts only those.
+- Fetch Row, Update Row and Delete Row on someone else's row answer `404 database/row-not-found`, as if the row weren't there.
+- Bulk Delete Rows deletes and counts only the caller's own rows.
+
+**Writes never show more than reads.** When the caller isn't allowed to read the row it just wrote, Insert Row and Update Row answer `{ "id": "…" }` only, and Bulk Insert Rows answers `{ "data": [{ "id": "…" }, …] }`. For example, a contact form table with `insertAccess: public` and `readAccess: service` gives a visitor back only the new row's id.
+
+A **suspended** user's token can't insert, update, delete or restore rows: those requests answer `403 user/suspended`.
+
+Every row write waits for any change to the table's settings or columns that is in progress. If it doesn't get its turn within 5 seconds, it answers `409 database/table-busy` and nothing is written; retry it.

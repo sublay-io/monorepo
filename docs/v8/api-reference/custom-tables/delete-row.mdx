@@ -8,9 +8,9 @@ Deletes one row.
 
 On a **paranoid** table the row is soft-deleted (its `deletedAt` is set) and can be brought back with [Restore Row](/v8/api-reference/custom-tables/restore-row). Pass `?force=true` to delete it permanently instead. On a non-paranoid table every delete is permanent, and `force` makes no difference.
 
-<Warning>
-  Row endpoints capture the caller's identity but **enforce no authorization**. See [Security: open row CRUD](/v8/custom-tables#security-open-row-crud).
-</Warning>
+<Note>
+  Needs the table's `modifyAccess` ([access control](/v8/custom-tables#access-control)). With `modifyAccess: owner`, someone else's row answers `404 database/row-not-found`. `force=true` needs the service key, except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table.
+</Note>
 
 ## Path Parameters
 
@@ -25,7 +25,7 @@ On a **paranoid** table the row is soft-deleted (its `deletedAt` is set) and can
 ## Query Parameters
 
 <ParamField query="force" type="string">
-  `"true"` hard-deletes the row even on a paranoid table. `"false"`, or omitting it, keeps the default: soft-delete on a paranoid table. Any other value (`yes`, `1`, `TRUE`, an empty or repeated value) returns `400 database/invalid-query`.
+  `"true"` hard-deletes the row even on a paranoid table, and needs the service key (except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table). `"false"`, or omitting it, keeps the default: soft-delete on a paranoid table. Any other value (`yes`, `1`, `TRUE`, an empty or repeated value) returns `400 database/invalid-query`.
 </ParamField>
 
 ## Response
@@ -52,6 +52,29 @@ On a **paranoid** table the row is soft-deleted (its `deletedAt` is set) and can
     { "error": "A DELETE request takes no body: send its fields in the query string. Received: `force`.", "code": "database/body-not-allowed", "params": ["force"] }
     ```
   </Accordion>
+  <Accordion title="Unauthorized — 401">
+    The setting needs a signed-in user (`owner` or `signedIn`) and the request has no token. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
+  </Accordion>
+  <Accordion title="Forbidden — 403">
+    The request's token doesn't verify (it expired, or belongs to another project). The SDKs refresh the session and retry on this answer. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
+  </Accordion>
+  <Accordion title="Access Denied — 403">
+    A valid caller that `modifyAccess` doesn't allow — for example a signed-in user on `modifyAccess: service` — or `force=true` from anyone but the service key.
+    ```json
+    { "error": "Changing or deleting rows of this table needs the service key.", "code": "database/access-denied" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The signed-in user is suspended. Nothing is written.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "...",
+      "endDate": "..."
+    }
+    ```
+  </Accordion>
   <Accordion title="Table Not Found — 404">
     ```json
     { "error": "Not Found", "code": "database/table-not-found" }
@@ -60,6 +83,12 @@ On a **paranoid** table the row is soft-deleted (its `deletedAt` is set) and can
   <Accordion title="Row Not Found — 404">
     ```json
     { "error": "Not Found", "code": "database/row-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Table Busy — 409">
+    A change to the table's settings or columns held it for more than 5 seconds. Nothing was written; retry.
+    ```json
+    { "error": "The table is being changed. Retry the request.", "code": "database/table-busy" }
     ```
   </Accordion>
   <Accordion title="Server Error — 500">

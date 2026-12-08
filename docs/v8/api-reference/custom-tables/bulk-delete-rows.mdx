@@ -23,11 +23,11 @@ It is a `POST` because the targets travel in the request body: up to 100 IDs and
 ## Body Parameters
 
 <ParamField body="rowIds" type="string[]">
-  Between 1 and 100 row IDs to delete.
+  Between 1 and 100 row IDs (UUIDs) to delete.
 </ParamField>
 
 <ParamField body="filters" type="object[]">
-  Up to 50 filter clauses, AND-combined, in the same `{ column, operator, value }` form as [Fetch Rows](/v8/api-reference/custom-tables/fetch-many-rows) — but as a real JSON array here, not a JSON-encoded string. A column that does not exist fails with `database/invalid-filter-column`.
+  Up to 50 filter clauses, AND-combined, in the same `{ column, operator, value }` form as [Fetch Rows](/v8/api-reference/custom-tables/fetch-many-rows) — but as a real JSON array here, not a JSON-encoded string. A column that does not exist fails with `database/invalid-filter-column`; a value that doesn't fit its column's type fails with `database/invalid-filter` ([Filtering rows](/v8/custom-tables#filtering-rows)). Nothing is deleted when a filter is refused.
 </ParamField>
 
 <ParamField body="force" type="boolean">
@@ -59,9 +59,9 @@ It is a `POST` because the targets travel in the request body: up to 100 IDs and
 
 <AccordionGroup>
   <Accordion title="Invalid Body — 400">
-    No delete target was given — neither `rowIds` nor `filters` was supplied, or both were empty arrays — or one exceeded its cap (100 IDs, 50 filters).
+    No delete target was given — neither `rowIds` nor `filters` was supplied, or `filters` alone was an empty array — or `rowIds` was sent as an empty array (refused even alongside `filters`), or one exceeded its cap (100 IDs, 50 filters), a row ID isn't a UUID, or a filter has the wrong shape (an unknown operator, a value of the wrong shape for its operator, an `in` list that is empty or longer than 100). `param` names the failing field, when there is one.
     ```json
-    { "error": "Bad Request", "code": "database/invalid-body" }
+    { "error": "Provide rowIds and/or filters to delete.", "code": "database/invalid-body" }
     ```
   </Accordion>
   <Accordion title="Wrong Location — 400">
@@ -71,8 +71,15 @@ It is a `POST` because the targets travel in the request body: up to 100 IDs and
     ```
   </Accordion>
   <Accordion title="Invalid Filter Column — 400">
+    A filter names a column the table doesn't have.
     ```json
-    { "error": "Filter column \"stauts\" does not exist on this table.", "code": "database/invalid-filter-column", "param": "stauts" }
+    { "error": "Filter column \"stauts\" does not exist on this table.", "code": "database/invalid-filter-column", "param": "filters.0.column" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Filter — 400">
+    A filter's value doesn't fit its column's type, or its operator isn't allowed on a `json` column. `param` is `filters.<i>.value`, `filters.<i>.value.<j>` for an item of an `in` list, or `filters.<i>.operator`. See [Filtering rows](/v8/custom-tables#filtering-rows).
+    ```json
+    { "error": "filters.1.value must be an integer: a whole number, or a string of digits for values beyond 2^53 (64-bit range).", "code": "database/invalid-filter", "param": "filters.1.value" }
     ```
   </Accordion>
   <Accordion title="Unauthorized — 401">
@@ -100,7 +107,7 @@ It is a `POST` because the targets travel in the request body: up to 100 IDs and
   </Accordion>
   <Accordion title="Table Not Found — 404">
     ```json
-    { "error": "Not Found", "code": "database/table-not-found" }
+    { "error": "Table \"orders\" not found.", "code": "database/table-not-found" }
     ```
   </Accordion>
   <Accordion title="Unsupported Route — 400">
@@ -120,7 +127,7 @@ It is a `POST` because the targets travel in the request body: up to 100 IDs and
   </Accordion>
   <Accordion title="Server Error — 500">
     ```json
-    { "error": "Internal Server Error", "code": "database/server-error" }
+    { "error": "Something went wrong.", "code": "database/server-error" }
     ```
   </Accordion>
 </AccordionGroup>

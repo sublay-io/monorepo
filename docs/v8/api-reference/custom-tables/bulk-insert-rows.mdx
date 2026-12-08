@@ -19,7 +19,7 @@ Inserts many rows in a single request and returns them.
 ## Body Parameters
 
 <ParamField body="rows" type="object[]" required>
-  Between 1 and 100 rows. Each entry is a free-form column map, following the same rules as [Insert Row](/v8/api-reference/custom-tables/insert-row): managed columns are rejected, unknown columns are silently dropped.
+  Between 1 and 100 rows. Each entry is a free-form column map, following the same rules as [Insert Row](/v8/api-reference/custom-tables/insert-row): managed and unknown columns are rejected, and each value must fit its column's type ([Column types](/v8/custom-tables#column-types)). The first problem found fails the whole request, nothing is written, and `param` names it as `rows.<index>.<column>`.
 </ParamField>
 
 ```json
@@ -49,7 +49,7 @@ Returns `201 Created`.
   <Accordion title="Invalid Body — 400">
     Missing `rows`, an empty array, or more than 100 entries.
     ```json
-    { "error": "Bad Request", "code": "database/invalid-body" }
+    { "error": "rows: Too small: expected array to have >=1 items", "code": "database/invalid-body", "param": "rows" }
     ```
   </Accordion>
   <Accordion title="Managed Column — 400">
@@ -58,8 +58,15 @@ Returns `201 Created`.
     ```
   </Accordion>
   <Accordion title="No Writable Columns — 400">
+    A row is empty, `{}`.
     ```json
     { "error": "A row contained no recognized columns for this table.", "code": "database/no-writable-columns" }
+    ```
+  </Accordion>
+  <Accordion title="Unknown Column — 400">
+    A key in a row matches no column on the table. Nothing is written.
+    ```json
+    { "error": "Column \"prise\" does not exist on this table.", "code": "database/unknown-column", "param": "rows.3.prise" }
     ```
   </Accordion>
   <Accordion title="Managed Column (author) — 400">
@@ -69,15 +76,15 @@ Returns `201 Created`.
     ```
   </Accordion>
   <Accordion title="Missing Value — 400">
-    On a table with [owned rows](/v8/custom-tables#owned-rows) whose `userId` column is `NOT NULL`, the row's author would be `null` (a caller with no token, or a service key that sent no `userId`). Nothing is written.
+    A row leaves out a column that is not nullable and has no default, or sets a column that is not nullable to `null`. Nothing is written. On a table with [owned rows](/v8/custom-tables#owned-rows) whose `userId` column is `NOT NULL`, this is also the answer when a row's author would be `null` (a caller with no token, or a service key that sent no `userId` for that row), with `param` `rows.<index>.userId`.
     ```json
-    { "error": "rows.3.userId is required.", "code": "database/missing-value", "param": "rows.3.userId" }
+    { "error": "rows.3.title is required.", "code": "database/missing-value", "param": "rows.3.title" }
     ```
   </Accordion>
   <Accordion title="Invalid Value — 400">
-    On a table with [owned rows](/v8/custom-tables#owned-rows), the service key sent a `userId` that isn't a uuid or `null`.
+    A value doesn't fit its column's type ([accepted values](/v8/custom-tables#column-types)), or, on a table with [owned rows](/v8/custom-tables#owned-rows), the service key sent a `userId` that isn't a uuid or `null`. Nothing is written. When the database itself refuses a value, the message is `"A value doesn't match its column's type."` and there is no `param`.
     ```json
-    { "error": "rows.3.userId must be a uuid.", "code": "database/invalid-value", "param": "rows.3.userId" }
+    { "error": "rows.3.price must be a number, or a decimal string such as \"19.99\".", "code": "database/invalid-value", "param": "rows.3.price" }
     ```
   </Accordion>
   <Accordion title="Unauthorized — 401">
@@ -105,7 +112,7 @@ Returns `201 Created`.
   </Accordion>
   <Accordion title="Table Not Found — 404">
     ```json
-    { "error": "Not Found", "code": "database/table-not-found" }
+    { "error": "Table \"orders\" not found.", "code": "database/table-not-found" }
     ```
   </Accordion>
   <Accordion title="Foreign Key Violation — 409">
@@ -121,7 +128,7 @@ Returns `201 Created`.
   </Accordion>
   <Accordion title="Server Error — 500">
     ```json
-    { "error": "Internal Server Error", "code": "database/server-error" }
+    { "error": "Something went wrong.", "code": "database/server-error" }
     ```
   </Accordion>
 </AccordionGroup>

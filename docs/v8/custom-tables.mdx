@@ -42,7 +42,7 @@ Every custom table is created with a set of **server-managed columns** that you 
 | `updatedAt` | `timestamptz` | When `timestamps: true` | Bumped automatically on every update.            |
 | `deletedAt` | `timestamptz` | When `paranoid: true`   | Soft-delete marker. `null` for live rows.        |
 
-These columns are reserved at create time and at add-column time — you cannot define a column with any of these names. They are rejected from insert/update bodies (a write that includes `id`, `createdAt`, `updatedAt`, or `deletedAt` is refused). `deletedAt` is **read-visible** — you can filter and sort by it and surface it with `includeDeleted` — but never writable.
+These columns are reserved at create time and at add-column time — you cannot define a column with any of these names. They are rejected from insert/update bodies (a write that includes `id`, `createdAt`, `updatedAt`, or `deletedAt` is refused with `400 database/managed-column`). `deletedAt` is **read-visible** — you can filter and sort by it and surface it with `includeDeleted` — but never writable.
 
 ### Timestamps and soft-delete
 
@@ -55,21 +55,70 @@ A non-paranoid table has no `deletedAt` column, so every delete is a hard delete
 
 ## Column types
 
-A custom column is one of nine logical types:
+A custom column is one of nine logical types. Every value you write is checked against its column's type, and every value you read comes back in one fixed form:
 
-| Logical type | Physical SQL type | Notes                                  |
-| ------------ | ----------------- | -------------------------------------- |
-| `text`       | `TEXT`            |                                        |
-| `integer`    | `BIGINT`          | 64-bit integer.                        |
-| `float`      | `DOUBLE PRECISION`|                                        |
-| `decimal`    | `NUMERIC`         | Arbitrary-precision number.            |
-| `boolean`    | `BOOLEAN`         |                                        |
-| `date`       | `DATE`            | Calendar date, no time.                |
-| `timestamp`  | `TIMESTAMPTZ`     | Timestamp with time zone.              |
-| `uuid`       | `UUID`            |                                        |
-| `json`       | `JSONB`           |                                        |
+| Logical type | Physical SQL type  | Accepted when writing                                                                                                     | Read back as                                                                 |
+| ------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `text`       | `TEXT`             | A string. It can't contain the character U+0000.                                                                          | A string.                                                                    |
+| `integer`    | `BIGINT`           | A whole number no larger than 2^53 − 1 either way (a JavaScript safe integer), or a string of digits, such as `"1300000000000000000"`, for any 64-bit value. | A number, or a string of digits when the value is beyond 2^53 − 1 either way.       |
+| `float`      | `DOUBLE PRECISION` | A finite number.                                                                                                          | A number.                                                                    |
+| `decimal`    | `NUMERIC`          | A finite number, or a decimal string such as `"19.99"` or `"-3"`.                                                         | A string, such as `"19.99"`, so no precision is lost.                       |
+| `boolean`    | `BOOLEAN`          | `true` or `false`.                                                                                                        | `true` or `false`.                                                           |
+| `date`       | `DATE`             | A string `YYYY-MM-DD` that is a real calendar date, such as `"2026-01-31"`.                                                | A string `YYYY-MM-DD`.                                                       |
+| `timestamp`  | `TIMESTAMPTZ`      | An ISO 8601 date-time string with a time zone offset, `Z` or `±hh:mm`, such as `"2026-01-31T12:00:00Z"` or `"2026-01-31T14:00:00+02:00"`. | An ISO 8601 string in UTC, such as `"2026-01-31T12:00:00.000Z"`. |
+| `uuid`       | `UUID`             | A uuid string, `8-4-4-4-12` hex digits, in either case.                                                                   | A lowercase uuid string.                                                     |
+| `json`       | `JSONB`            | Any JSON value: an object, an array, a string, a number or a boolean. No string inside it can contain U+0000 or an unpaired UTF-16 surrogate. | The JSON value you stored.                          |
 
-Each column carries a `nullable` flag and an optional `defaultValue` (validated against the column's type).
+- **Integers beyond 2^53 − 1.** A JavaScript number can't hold every 64-bit integer exactly, so `integer` columns accept and return a string of digits for those values (for example a 64-bit id from another service). Read such a value as a string and write it back as a string. Smaller values read back as numbers.
+- **Decimals** always read back as strings, so `19.99` stays exactly `"19.99"`. Convert with a decimal library if you do arithmetic on them.
+- **Timestamps** must carry an offset. A date-time without one, such as `"2026-01-31T12:00:00"` (the value an HTML `datetime-local` input gives you), is refused, because the server can't tell which time zone it means. Values are stored as an instant and always read back in UTC.
+- **`null` means no value**, on every type. It is accepted only on a nullable column. On a `json` column, `null` is stored as no value, never as the JSON value `null`, and reads back as `null`.
+- Each column carries a `nullable` flag and an optional `defaultValue` (validated against the column's type).
+
+### Writing rows
+
+[Insert Row](/v8/api-reference/custom-tables/insert-row), [Bulk Insert Rows](/v8/api-reference/custom-tables/bulk-insert-rows) and [Update Row](/v8/api-reference/custom-tables/update-row) check every key in the body. The first problem found is answered with a `400`, nothing is written, and `param` names the failing input: the column name, or `rows.<index>.<column>` in a bulk insert.
+
+| Code                       | When                                                                                                                            | Example                                                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `database/unknown-column`  | A key matches no column on the table.                                                                                           | `{ "error": "Column \"prise\" does not exist on this table.", "code": "database/unknown-column", "param": "prise" }` |
+| `database/invalid-value`   | A value doesn't fit its column's type.                                                                                          | `{ "error": "price must be a number, or a decimal string such as \"19.99\".", "code": "database/invalid-value", "param": "price" }` |
+| `database/missing-value`   | An insert leaves out a column that is not nullable and has no default, or a write sets a column that is not nullable to `null`.                  | `{ "error": "rows.3.title is required.", "code": "database/missing-value", "param": "rows.3.title" }`        |
+| `database/managed-column`  | The body writes `id`, `createdAt`, `updatedAt` or `deletedAt` (or `userId` on a table with [owned rows](#owned-rows), unless the caller is the service key). | `{ "error": "Column \"id\" is server-managed and cannot be written.", "code": "database/managed-column", "param": "id" }` |
+
+In rare cases the database itself refuses a value the checks above let through. The answer is then `400 database/invalid-value` with the message `"A value doesn't match its column's type."` and no `param`.
+
+### Filtering rows
+
+[Fetch Rows](/v8/api-reference/custom-tables/fetch-many-rows) and [Bulk Delete Rows](/v8/api-reference/custom-tables/bulk-delete-rows) take up to 50 `filters`, all AND-combined. Each is `{ "column", "operator", "value" }`:
+
+| Operator                                  | Value                                                                                                                                  |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `eq`, `ne`, `gt`, `gte`, `lt`, `lte`      | One value that fits the column's type, by the same rules as writing (`"9"` or `9` on an `integer` column, `true` on a `boolean` one). |
+| `in`                                      | An array of 1 to 100 values, each a string, number or boolean that fits the column's type.                                            |
+| `contains`                                | A string, number or boolean. Matches when the column's text form contains it, ignoring case.                                           |
+| `like`                                    | A string, number or boolean, used as a SQL `LIKE` pattern (`%` and `_` are wildcards) against the column's text form. Case-sensitive. |
+| `isNull`                                  | `true` matches rows with no value, `false` rows with a value.                                                                          |
+
+- **Timestamp filters** also accept a plain date, `YYYY-MM-DD`, read as midnight UTC. `{ "column": "createdAt", "operator": "gte", "value": "2026-01-31" }` matches rows created on or after 31 January 2026, UTC.
+- **`json` columns** take only `contains`, `like` and `isNull`. They compare the column's JSON text.
+- The managed columns can be filtered too: `id` is a `uuid`, and `createdAt`, `updatedAt` and `deletedAt` are timestamps.
+
+Errors name the failing filter by its position in the list:
+
+| Code                              | When                                                                                     | `param`                                                   |
+| --------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `database/invalid-filter-column`  | The column doesn't exist on the table.                                                   | `filters.<i>.column`                                      |
+| `database/invalid-filter`         | The value doesn't fit the column's type, or the operator isn't allowed on a `json` column. | `filters.<i>.value`, `filters.<i>.value.<j>` (an `in` item) or `filters.<i>.operator` |
+| `database/invalid-query` (Fetch Rows) or `database/invalid-body` (Bulk Delete Rows) | A filter's shape is wrong: an unknown operator, a value of the wrong shape for its operator, an `in` list that is empty or longer than 100, or more than 50 filters. | The path of the failing field, such as `filters.0.value` |
+
+```json
+{
+  "error": "filters.1.value must be an ISO 8601 date-time with a time zone offset, such as \"2026-01-31T12:00:00Z\", or a date in YYYY-MM-DD form.",
+  "code": "database/invalid-filter",
+  "param": "filters.1.value"
+}
+```
 
 ## Surfaces
 

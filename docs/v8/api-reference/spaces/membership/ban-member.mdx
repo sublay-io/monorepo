@@ -22,8 +22,8 @@ The ban is recorded as this space's own. When the member is banned here only bec
 
 ## Body
 
-<ParamField body="reason" type="string | null">
-  Optional reason for the ban, kept with who banned them in the space's ban log, up to 1000 characters (surrounding whitespace is trimmed). `null`, an empty string or whitespace only means no reason, the same as leaving it out.
+<ParamField body="banReason" type="string | null">
+  Optional reason for the ban, kept with who banned them in the space's ban log and never shown to the banned user, up to 1000 characters (surrounding whitespace is trimmed). `null`, an empty string or whitespace only means no reason, the same as leaving it out.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
@@ -79,6 +79,18 @@ The banned membership record, as a [SpaceMember](/v8/data-models/space-member) o
     `actingUserId` was sent in the query string. On this endpoint every field, `actingUserId` included, goes in the request body.
     ```json
     { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "space/wrong-location", "param": "actingUserId" }
+    ```
+  </Accordion>
+  <Accordion title="Unsupported Parameter — 400">
+    The request sent `reason`. The ban reason is `banReason`, named after the ban log it's kept in.
+    ```json
+    { "error": "`reason` isn't supported in v8. Send the ban reason as `banReason`.", "code": "space/unsupported-param", "param": "reason" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Body — 400">
+    `banReason` is over 1000 characters or isn't a string or `null`. `error` describes the problem.
+    ```json
+    { "error": "...", "code": "space/invalid-body", "param": "banReason" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">

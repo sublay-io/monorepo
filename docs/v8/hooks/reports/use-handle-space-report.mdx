@@ -38,7 +38,8 @@ function ReportActions({ report }) {
       reportId: report.id,
       actions: ["remove-entity", "ban-user"],
       summary: "Removed spam content and banned the author from the space",
-      reason: "Spam",
+      moderationReason: "Spam links",
+      banReason: "Repeated spam after a warning",
     });
   };
 
@@ -74,16 +75,20 @@ function ReportActions({ report }) {
   One or more actions, from the ones the report's type allows (see the table above). `SpaceReportAction` is `"remove-entity" | "remove-comment" | "remove-message" | "ban-user" | "dismiss"`.
 
   - `remove-entity`, `remove-comment`, `remove-message` — removes the reported content.
-  - `ban-user` — bans the author of the reported content from the space and the child spaces where they are an active member, and ends their membership of those spaces' chats (requires `reason`). The same rules as [`useBanMember`](/v8/hooks/spaces/use-ban-member) apply. An admin or moderator of a space above this one can't be banned here (`403 space/target-has-power-above`): lower their role, or ban them, in that space.
+  - `ban-user` — bans the author of the reported content from the space and the child spaces where they are an active member, and ends their membership of those spaces' chats (requires `banReason`). The same rules as [`useBanMember`](/v8/hooks/spaces/use-ban-member) apply. An admin or moderator of a space above this one can't be banned here (`403 space/target-has-power-above`): lower their role, or ban them, in that space.
   - `dismiss` — marks the report as dismissed without acting on the content.
 </ParamField>
 
 <ParamField body="summary" type="string" required>
-  A moderator note describing what was done, up to 255 characters. Stored on the report. Required for every report type; without it (or with only whitespace) the request is refused with `400 report/missing-fields`.
+  A moderator note describing what was done, up to 255 characters. Stored on the report as its `actionTaken`, and never shown to the content's author. Required for every report type; without it (or with only whitespace) the request is refused with `400 report/missing-fields`.
 </ParamField>
 
-<ParamField body="reason" type="string | null">
-  Why the content was removed or its author banned, up to 1000 characters. When the request removes the reported content, `reason` is stored as that content's `moderationReason`, which its author can see; without one, it's `null`. `summary` is never used for it. With `ban-user`, it's kept in the space's ban log. Required with `ban-user`: `null` or an empty string counts as no reason and is refused there.
+<ParamField body="banReason" type="string | null">
+  Why the author is banned, up to 1000 characters. Kept in the space's ban log and never shown to the banned user. Required with `ban-user` and accepted only with it: without `ban-user` the call is refused (`400 report/invalid-body`). `null` or an empty string counts as not sent, so `ban-user` refuses it (`400 report/missing-fields`).
+</ParamField>
+
+<ParamField body="moderationReason" type="string | null">
+  Why the content is removed, up to 1000 characters. Stored as the removed content's `moderationReason`, which its author and the space's moderators can see; without one, it's `null`. Accepted only with the report's removal action (`remove-entity`, `remove-comment` or `remove-message`): without it the call is refused (`400 report/invalid-body`). `null` or an empty string counts as not sent. When the content is already removed (or deleted), the removal is skipped and the first removal's record, including its `moderationReason`, is kept.
 </ParamField>
 
 ## Returns

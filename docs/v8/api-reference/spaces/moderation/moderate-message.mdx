@@ -24,7 +24,7 @@ Removing a message that's already removed, or that its author [deleted](/v8/data
   The moderation action: `"remove"`, the only value. Chat messages are never held for approval, so there is nothing to approve.
 </ParamField>
 
-<ParamField body="reason" type="string | null">
+<ParamField body="moderationReason" type="string | null">
   Optional reason for the removal. Trimmed; up to 1,000 characters. `null` or an empty string means no reason; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set). Stored as the message's `moderationReason`, which only moderators and the message's sender can see (a service key sees it only when it acts as one of them) — see [Moderation fields](/v8/data-models/chat-message#moderation-fields).
 </ParamField>
 
@@ -47,7 +47,7 @@ Removing a message that's already removed, or that its author [deleted](/v8/data
     { "error": "Invalid space id: expected a UUID.", "code": "moderation/invalid-params", "param": "spaceId" }
     ```
   </Accordion>
-  <Accordion title="Invalid Action — 400">
+  <Accordion title="Invalid Body — 400">
     `action` is missing or isn't `"remove"`. `action: "approve"` gets its own message.
     ```json
     { "error": "action: Chat messages can only be removed: they're never held for approval, so there is nothing to approve. Send `action: \"remove\"`.", "code": "moderation/invalid-body" }
@@ -55,9 +55,13 @@ Removing a message that's already removed, or that its author [deleted](/v8/data
     ```json
     { "error": "action: Invalid action: expected \"remove\"", "code": "moderation/invalid-body" }
     ```
+    `moderationReason` over 1,000 characters, or not a string or `null`, is refused with the same code; `param` names the field:
+    ```json
+    { "error": "...", "code": "moderation/invalid-body", "param": "moderationReason" }
+    ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
-    The request sent `moderationStatus` or `moderationReason`. The body is `{ action: "remove", reason }`. Returned whatever the caller's role.
+    The request sent `moderationStatus` or `reason`. The body is `{ action: "remove", moderationReason }`. Returned whatever the caller's role.
     ```json
     {
       "error": "`moderationStatus` isn't supported in v8. Send `action: \"remove\"`.",
@@ -67,9 +71,9 @@ Removing a message that's already removed, or that its author [deleted](/v8/data
     ```
     ```json
     {
-      "error": "`moderationReason` isn't supported in v8. Send the reason as `reason`.",
+      "error": "`reason` isn't supported in v8. Send the reason as `moderationReason`.",
       "code": "moderation/unsupported-param",
-      "param": "moderationReason"
+      "param": "reason"
     }
     ```
   </Accordion>

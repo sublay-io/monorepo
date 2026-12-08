@@ -24,7 +24,7 @@ Removing an entity that's already removed succeeds and changes nothing: the firs
   The moderation action: `"approve"` or `"remove"`.
 </ParamField>
 
-<ParamField body="reason" type="string | null">
+<ParamField body="moderationReason" type="string | null">
   Optional reason for the moderation action. Up to 1,000 characters. `null` or an empty string means no reason; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set). Stored on the entity as `moderationReason`, which only moderators and the entity's author can see (a service key sees it only when it acts as one of them) — see [Moderation fields](/v8/data-models/entity#moderation-fields).
 </ParamField>
 
@@ -69,6 +69,22 @@ Removing an entity that's already removed succeeds and changes nothing: the firs
     `actingUserId` was sent in the query string. On this endpoint every field, `actingUserId` included, goes in the request body.
     ```json
     { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "space/wrong-location", "param": "actingUserId" }
+    ```
+  </Accordion>
+  <Accordion title="Unsupported Parameter — 400">
+    The request sent `reason`. The reason is `moderationReason`, the field it's stored in on the entity.
+    ```json
+    {
+      "error": "`reason` isn't supported in v8. Send the reason as `moderationReason`.",
+      "code": "moderation/unsupported-param",
+      "param": "reason"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Body — 400">
+    The body failed validation: `action` is missing or isn't `"approve"` or `"remove"`, or `moderationReason` is over 1,000 characters or isn't a string or `null`. `error` describes the problem and `param` names the field.
+    ```json
+    { "error": "...", "code": "moderation/invalid-body", "param": "moderationReason" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">

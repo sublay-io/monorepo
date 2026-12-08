@@ -133,6 +133,17 @@ Returns an [Entity](/v8/data-models/entity) object: HTTP `201` when `createIfNot
     ```
     `reason` is `null` when none was given; `endDate` is `null` for a suspension with no end date.
   </Accordion>
+  <Accordion title="Records Quota Reached — 429">
+    `createIfNotFound` was `"true"`, no entity with this `foreignId` exists, and the project is at its plan's stored-records limit, on a plan that blocks at its limits. Nothing is created. This is the same check as [Create Entity](/v8/api-reference/entities/create-entity), made before the other checks on the create. Reading an existing entity is not affected.
+
+    ```json
+    {
+      "error": "Quota reached for recordsStored. Current: …, Action size: 1, Limit: …",
+      "code": "project/quota-reached",
+      "details": { "current": 0, "actionSize": 1, "limit": 0, "metric": "recordsStored" }
+    }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
 

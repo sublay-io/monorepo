@@ -131,6 +131,16 @@ When the table's `readAccess` doesn't let the caller read the new row, the body 
     { "error": "The table is being changed. Retry the request.", "code": "database/table-busy" }
     ```
   </Accordion>
+  <Accordion title="Records Quota Reached — 429">
+    ```json
+    {
+      "error": "Quota reached for recordsStored. Current: …, Action size: 1, Limit: …",
+      "code": "project/quota-reached",
+      "details": { "current": 0, "actionSize": 1, "limit": 0, "metric": "recordsStored" }
+    }
+    ```
+    The project is at its plan's stored-records limit, on a plan that blocks at its limits. Nothing is written. It is checked first, before the caller, the table and the body, so a request that would also fail with another error on this page gets this `429`. See [Usage and quotas](/v8/custom-tables#usage-and-quotas).
+  </Accordion>
   <Accordion title="Server Error — 500">
     ```json
     { "error": "Something went wrong.", "code": "database/server-error" }

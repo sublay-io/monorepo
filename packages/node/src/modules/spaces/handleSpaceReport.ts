@@ -18,14 +18,22 @@ export interface HandleSpaceReportProps {
   spaceId: string;
   reportId: string;
   actions: SpaceReportAction[];
-  /** What the moderator did, stored on the report. Required for every report
-   * type; up to 255 characters. */
+  /** What the moderator did, stored on the report as its `actionTaken`.
+   * Required for every report type; up to 255 characters. Never shown to the
+   * content's author. */
   summary: string;
-  /** Why the user is banned (up to 1000 characters), required when actions
-   * include `ban-user`. The banned user is always the author of the reported
-   * content, read from the report. `null` (or an empty string) for no reason,
-   * which is refused with `ban-user`. */
-  reason?: string | null;
+  /** Why the author is banned (up to 1000 characters); kept in the space's
+   * ban log and never shown to the banned user. Required when actions include
+   * `ban-user`, and only accepted with it; the banned user is always the
+   * author of the reported content, read from the report. `null` (or an empty
+   * string) means no reason, which `ban-user` refuses. */
+  banReason?: string | null;
+  /** Why the content is removed (up to 1000 characters); stored as the
+   * removed content's `moderationReason`, which its author and moderators can
+   * see. Only accepted with the report's removal action (`remove-entity`,
+   * `remove-comment` or `remove-message`). `null` (or an empty string) means
+   * no reason. */
+  moderationReason?: string | null;
   /**
    * The user this request acts as. The request has exactly that user's
    * permissions in the space and is recorded as theirs. Required.

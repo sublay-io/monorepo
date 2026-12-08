@@ -8,10 +8,11 @@ export interface ModerateSpaceEntityProps {
   entityId: string;
   action: "approve" | "remove";
   /**
-   * Why it was moderated. Up to 1000 characters. `null` (or an empty string)
-   * for no reason.
+   * Why it was moderated, up to 1000 characters; stored as the content's
+   * `moderationReason`, which its author and moderators can see. `null` (or
+   * an empty string) for no reason.
    */
-  reason?: string | null;
+  moderationReason?: string | null;
 }
 
 interface ModerateResponse {
@@ -32,7 +33,7 @@ interface ModerateResponse {
  *   spaceId: "space-uuid",
  *   entityId: "entity-uuid",
  *   action: "remove",
- *   reason: "Violates community guidelines"
+ *   moderationReason: "Violates community guidelines"
  * });
  */
 function useModerateSpaceEntity(): (props: ModerateSpaceEntityProps) => Promise<ModerateResponse> {
@@ -44,7 +45,7 @@ function useModerateSpaceEntity(): (props: ModerateSpaceEntityProps) => Promise<
       spaceId,
       entityId,
       action,
-      reason,
+      moderationReason,
     }: ModerateSpaceEntityProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
@@ -56,7 +57,7 @@ function useModerateSpaceEntity(): (props: ModerateSpaceEntityProps) => Promise<
 
       const response = await axios.patch(
         `/${projectId}/spaces/${spaceId}/entities/${entityId}/moderation`,
-        { action, reason }
+        { action, moderationReason }
       );
 
       return response.data as ModerateResponse;

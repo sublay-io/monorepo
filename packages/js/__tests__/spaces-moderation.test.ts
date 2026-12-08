@@ -21,12 +21,14 @@ describe("js-sdk spaces (moderation/reports) — request shaping", () => {
       reportId: "r1",
       actions: ["remove-entity", "ban-user"],
       summary: "Spam",
-      reason: "spam",
+      moderationReason: "Spam links",
+      banReason: "spam",
     });
     expect(projectInstance.patch).toHaveBeenCalledWith("/spaces/s1/reports/r1", {
       actions: ["remove-entity", "ban-user"],
       summary: "Spam",
-      reason: "spam",
+      moderationReason: "Spam links",
+      banReason: "spam",
     });
   });
 
@@ -49,7 +51,7 @@ describe("js-sdk spaces (moderation/reports) — request shaping", () => {
       reportId: "r1",
       actions: ["ban-user"],
       summary: "banned",
-      reason: "spam",
+      banReason: "spam",
     });
     const [, body] = projectInstance.patch.mock.calls[0];
     for (const key of ["entityId", "commentId", "messageId", "userId", "spaceId", "reportId"]) {
@@ -63,11 +65,11 @@ describe("js-sdk spaces (moderation/reports) — request shaping", () => {
       spaceId: "s1",
       entityId: "e1",
       action: "remove",
-      reason: "spam",
+      moderationReason: "spam",
     });
     expect(projectInstance.patch).toHaveBeenCalledWith(
       "/spaces/s1/entities/e1/moderation",
-      { action: "remove", reason: "spam" }
+      { action: "remove", moderationReason: "spam" }
     );
   });
 
@@ -81,6 +83,20 @@ describe("js-sdk spaces (moderation/reports) — request shaping", () => {
     expect(projectInstance.patch).toHaveBeenCalledWith(
       "/spaces/s1/comments/c1/moderation",
       { action: "approve" }
+    );
+  });
+
+  it("moderateSpaceComment sends moderationReason", async () => {
+    const { client, projectInstance } = makeClient();
+    await moderateSpaceComment(client, {
+      spaceId: "s1",
+      commentId: "c1",
+      action: "remove",
+      moderationReason: "harassment",
+    });
+    expect(projectInstance.patch).toHaveBeenCalledWith(
+      "/spaces/s1/comments/c1/moderation",
+      { action: "remove", moderationReason: "harassment" }
     );
   });
 
@@ -99,11 +115,11 @@ describe("js-sdk spaces (moderation/reports) — request shaping", () => {
       spaceId: "s1",
       messageId: "msg1",
       action: "remove",
-      reason: "abuse",
+      moderationReason: "abuse",
     });
     expect(projectInstance.patch).toHaveBeenCalledWith(
       "/spaces/s1/chat/messages/msg1/moderation",
-      { action: "remove", reason: "abuse" }
+      { action: "remove", moderationReason: "abuse" }
     );
   });
 

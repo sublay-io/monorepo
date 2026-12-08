@@ -33,16 +33,20 @@ The request names only the report. The server reads what was reported from the r
 <ParamField body="actions" type="string[]" required>
   One or more actions to take, from the ones the report's type allows (see the table above). Must contain at least one value.
   - `"remove-entity"`, `"remove-comment"`, `"remove-message"` — marks the reported content as removed via moderation
-  - `"ban-user"` — bans the author of the reported content from the space and the child spaces where they are an active member, and ends their membership of those spaces' chats, so they can no longer post to them, receive them or read their history (see [space conversations](/v8/data-models/conversation-member#space-conversations)). The same rules as [Ban Member](/v8/api-reference/spaces/membership/ban-member) apply, with the same errors: an admin or moderator of a space above this one can't be banned here, a moderator cannot ban a moderator or admin, only the space's owner can ban an admin, and the last active admin of this space cannot be banned. You can't ban yourself: when you are the author of the reported content, the request is refused (`400 report/cannot-ban-self`). A refused ban rolls back the whole request, including any removal in the same request, and the report stays pending. An author who is not a member of the space (for example, who left before the report was handled) is banned all the same: the ban is kept as a banned membership, so they can't join the space or its child spaces. If the author is already banned in the space by a ban of its own, the ban is not repeated and the rest of the request still applies; if they're banned there only because a ban in a space above was copied down, this space's own ban is recorded, so it outlives that ban being lifted. Either way the ban is re-applied to their active memberships in child spaces, under the same rules. Requires `reason`.
+  - `"ban-user"` — bans the author of the reported content from the space and the child spaces where they are an active member, and ends their membership of those spaces' chats, so they can no longer post to them, receive them or read their history (see [space conversations](/v8/data-models/conversation-member#space-conversations)). The same rules as [Ban Member](/v8/api-reference/spaces/membership/ban-member) apply, with the same errors: an admin or moderator of a space above this one can't be banned here, a moderator cannot ban a moderator or admin, only the space's owner can ban an admin, and the last active admin of this space cannot be banned. You can't ban yourself: when you are the author of the reported content, the request is refused (`400 report/cannot-ban-self`). A refused ban rolls back the whole request, including any removal in the same request, and the report stays pending. An author who is not a member of the space (for example, who left before the report was handled) is banned all the same: the ban is kept as a banned membership, so they can't join the space or its child spaces. If the author is already banned in the space by a ban of its own, the ban is not repeated, the ban log keeps that ban's reason (this request's `banReason` isn't recorded), and the rest of the request still applies; if they're banned there only because a ban in a space above was copied down, this space's own ban is recorded, so it outlives that ban being lifted. Either way the ban is re-applied to their active memberships in child spaces, under the same rules. Requires `banReason`.
   - `"dismiss"` — dismisses the report without action. Cannot be combined with other actions.
 </ParamField>
 
 <ParamField body="summary" type="string" required>
-  What the moderator did, up to 255 characters. Stored as `actionTaken` on the report. Required for every report type, whatever the action; an empty or whitespace-only `summary` counts as missing (`400 report/missing-fields`).
+  What the moderator did, up to 255 characters. Stored as `actionTaken` on the report, and never shown to the content's author. Required for every report type, whatever the action; an empty or whitespace-only `summary` counts as missing (`400 report/missing-fields`).
 </ParamField>
 
-<ParamField body="reason" type="string | null">
-  Reason for the ban, up to 1000 characters, kept in the space's ban log. Required when `ban-user` is included in `actions`. `null` or an empty string means no reason, which `ban-user` refuses (`400 report/missing-fields`); see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
+<ParamField body="banReason" type="string | null">
+  Why the author is banned, up to 1000 characters. Kept in the space's ban log and never shown to the banned user. Required when `actions` includes `ban-user`, and accepted only with it: sent without `ban-user`, it's refused (`400 report/invalid-body`). `null` or an empty string means no reason: it counts as not sent, so `ban-user` refuses it (`400 report/missing-fields`); see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
+</ParamField>
+
+<ParamField body="moderationReason" type="string | null">
+  Why the content is removed, up to 1000 characters. Stored as the removed content's `moderationReason`, which its author and the space's moderators can see; without one, the removed content's `moderationReason` is `null`. Accepted only with the report's removal action (`remove-entity`, `remove-comment` or `remove-message`): sent without it, it's refused (`400 report/invalid-body`). `null` or an empty string means no reason and counts as not sent.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
@@ -53,7 +57,7 @@ The request names only the report. The server reads what was reported from the r
 
 Returns `204 No Content` with no body.
 
-A remove action on content that's already removed, or that its owner deleted, succeeds and changes nothing on the content: the first removal's record stays, and deleted content stays deleted. The report is still resolved, and the request's other actions (such as `ban-user`) still apply.
+A remove action on content that's already removed, or that its owner deleted, succeeds and changes nothing on the content: the first removal's record stays, including its `moderationReason` (the request's `moderationReason` isn't applied), and deleted content stays deleted. The report is still resolved, and the request's other actions (such as `ban-user`) still apply.
 
 ## Error Responses
 
@@ -98,6 +102,14 @@ A remove action on content that's already removed, or that its owner deleted, su
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
+    The request sent `reason`. Each reason is named after where it's stored: send the ban reason as `banReason` and the removed content's reason as `moderationReason`.
+    ```json
+    {
+      "error": "`reason` isn't supported in v8. Send the ban reason as `banReason` and the removed content's reason as `moderationReason`.",
+      "code": "report/unsupported-param",
+      "param": "reason"
+    }
+    ```
     The request named the reported content or its author. The server reads both from the report, so `entityId`, `commentId`, `messageId` and `userId` are refused. `param` names the field:
     ```json
     {
@@ -149,9 +161,24 @@ A remove action on content that's already removed, or that its owner deleted, su
     ```
   </Accordion>
   <Accordion title="Invalid Body — 400">
-    The body failed validation, such as an unknown action, an empty `actions` array, a `summary` over 255 characters or a `reason` over 1000, or a field of the wrong type. `error` describes the problem.
+    The body failed validation, such as an unknown action, an empty `actions` array, a `summary` over 255 characters, a `banReason` or `moderationReason` over 1000, or a field of the wrong type. `error` describes the problem and `param` names the field.
     ```json
-    { "error": "...", "code": "report/invalid-body" }
+    { "error": "...", "code": "report/invalid-body", "param": "summary" }
+    ```
+    Also returned for a reason with no action to apply it to: `moderationReason` without a removal action, or `banReason` without `ban-user`. A `null` or empty value counts as not sent and isn't refused.
+    ```json
+    {
+      "error": "moderationReason: `moderationReason` is stored on the removed content: send it with the report type's removal action (`remove-entity`, `remove-comment` or `remove-message`).",
+      "code": "report/invalid-body",
+      "param": "moderationReason"
+    }
+    ```
+    ```json
+    {
+      "error": "banReason: `banReason` is kept in the space's ban log: send it with `ban-user`.",
+      "code": "report/invalid-body",
+      "param": "banReason"
+    }
     ```
   </Accordion>
   <Accordion title="Report Not Found — 404">
@@ -179,9 +206,9 @@ A remove action on content that's already removed, or that its owner deleted, su
     ```json
     { "error": "Summary is required", "code": "report/missing-fields" }
     ```
-    `ban-user` was sent without `reason`:
+    `ban-user` was sent without `banReason` (or with a `null` or empty one):
     ```json
-    { "error": "reason is required for banning a user", "code": "report/missing-fields" }
+    { "error": "banReason is required for banning a user", "code": "report/missing-fields" }
     ```
   </Accordion>
   <Accordion title="Content Not Found — 404">

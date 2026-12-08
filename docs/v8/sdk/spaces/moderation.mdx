@@ -49,12 +49,13 @@ await handleSpaceReport({
   spaceId,
   reportId,
   actions: ["remove-message", "ban-user"],
-  reason: "Harassment",
   summary: "Removed and banned",
+  moderationReason: "Harassment",
+  banReason: "Repeated harassment",
 });
 ```
 
-Each report type has its own removal action alongside the shared `ban-user` and `dismiss`: an entity report takes `remove-entity`, a comment report `remove-comment`, a chat message report `remove-message`. An action that doesn't fit the report is refused with `400 report/invalid-actions`. Every report requires a `summary`; `ban-user` requires a `reason`.
+Each report type has its own removal action alongside the shared `ban-user` and `dismiss`: an entity report takes `remove-entity`, a comment report `remove-comment`, a chat message report `remove-message`. An action that doesn't fit the report is refused with `400 report/invalid-actions`. Every report requires a `summary`, the moderator's note kept on the report and never shown to the author. Each reason is named after where it's stored: `banReason` goes to the space's ban log, is never shown to the banned user, and is required with `ban-user`; `moderationReason` becomes the removed content's `moderationReason`, which its author can see, and is optional. Each is accepted only with its action (`400 report/invalid-body` otherwise).
 
 <Note>
   `ban-user` is **space-scoped**: it bans the user from this space and the child spaces they belong to, and ends their membership of those spaces' chats. It is refused when the author is you (`400 report/cannot-ban-self`), and the space's owner can't be banned this way. An admin or moderator of a space above this one can't be banned here (`403 space/target-has-power-above`): lower their role, or ban them, in that space.

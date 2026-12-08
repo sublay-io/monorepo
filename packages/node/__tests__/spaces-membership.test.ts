@@ -138,30 +138,30 @@ describe("node-sdk spaces (membership) — request shaping", () => {
     );
   });
 
-  it("banMember posts the ban route, sending the optional reason and actingUserId", async () => {
+  it("banMember posts the ban route, sending the optional banReason and actingUserId", async () => {
     const { client, projectInstance } = makeClient();
     await banMember(client, {
       spaceId: "s1",
       userId: "u-target",
-      reason: "spam",
+      banReason: "spam",
       actingUserId: "u-actor",
     });
     expect(projectInstance.post).toHaveBeenCalledWith("/spaces/s1/members/u-target/ban", {
-      reason: "spam",
+      banReason: "spam",
       actingUserId: "u-actor",
     });
   });
 
-  it("banMember sends reason: null as given (no reason)", async () => {
+  it("banMember sends banReason: null as given (no reason)", async () => {
     const { client, projectInstance } = makeClient();
     await banMember(client, {
       spaceId: "s1",
       userId: "u-target",
-      reason: null,
+      banReason: null,
       actingUserId: "u-actor",
     });
     expect(projectInstance.post).toHaveBeenCalledWith("/spaces/s1/members/u-target/ban", {
-      reason: null,
+      banReason: null,
       actingUserId: "u-actor",
     });
   });

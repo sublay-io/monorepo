@@ -9,7 +9,7 @@ afterEach(() => {
 });
 
 describe("useModerateSpaceEntity", () => {
-  it("removes an entity with a reason", async () => {
+  it("removes an entity with a moderationReason", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() =>
       useModerateSpaceEntity(),
     );
@@ -22,7 +22,7 @@ describe("useModerateSpaceEntity", () => {
         spaceId: "space-1",
         entityId: "entity-1",
         action: "remove",
-        reason: "Violates guidelines",
+        moderationReason: "Violates guidelines",
       });
     });
 
@@ -30,7 +30,8 @@ describe("useModerateSpaceEntity", () => {
 
     const [call] = axiosPrivate.calls("patch");
     expect(call.url).toBe("/test-project/spaces/space-1/entities/entity-1/moderation");
-    expect(call.body).toEqual({ action: "remove", reason: "Violates guidelines" });
+    expect(call.body).toEqual({ action: "remove", moderationReason: "Violates guidelines" });
+    expect(call.body).not.toHaveProperty("reason");
   });
 
   it("rejects when the server returns an error response", async () => {

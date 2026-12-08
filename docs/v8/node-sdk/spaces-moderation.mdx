@@ -19,8 +19,9 @@ await sublay.spaces.handleSpaceReport({
   actingUserId: "usr_mod123",
   reportId: "rpt_xyz789",
   actions: ["remove-entity", "ban-user"],
-  reason: "Repeated spam",
   summary: "Removed and banned for spam",
+  moderationReason: "Spam links",
+  banReason: "Repeated spam",
 });
 ```
 
@@ -43,15 +44,19 @@ await sublay.spaces.handleSpaceReport({
   - a comment report: `"remove-comment"`, `"ban-user"`, `"dismiss"`
   - a chat message report: `"remove-message"`, `"ban-user"`, `"dismiss"`
 
-  An action the report's type doesn't take is refused with `400 report/invalid-actions`, and `"dismiss"` can't be combined with other actions. `"ban-user"` bans the author of the reported content from the space and requires `reason`; it is refused with `400 report/cannot-ban-self` when that author is the acting user. An admin or moderator of a space above this one can't be banned here (`403 space/target-has-power-above`): lower their role, or ban them, in that space.
+  An action the report's type doesn't take is refused with `400 report/invalid-actions`, and `"dismiss"` can't be combined with other actions. `"ban-user"` bans the author of the reported content from the space and requires `banReason`; it is refused with `400 report/cannot-ban-self` when that author is the acting user. An admin or moderator of a space above this one can't be banned here (`403 space/target-has-power-above`): lower their role, or ban them, in that space.
 </ParamField>
 
 <ParamField body="summary" type="string" required>
-  The resolution note stored on the report, up to 255 characters. Required for every report type; without it (or with only whitespace) the request is refused with `400 report/missing-fields`.
+  The resolution note stored on the report as its `actionTaken`, up to 255 characters, and never shown to the content's author. Required for every report type; without it (or with only whitespace) the request is refused with `400 report/missing-fields`.
 </ParamField>
 
-<ParamField body="reason" type="string | null">
-  Reason for the ban, kept in the space's ban log, up to 1000 characters. Required when `actions` includes `"ban-user"`: `null` or an empty string counts as no reason and is refused there.
+<ParamField body="banReason" type="string | null">
+  Why the author is banned, up to 1000 characters. Kept in the space's ban log and never shown to the banned user. Required when `actions` includes `"ban-user"`, and accepted only with it: without `"ban-user"` the request is refused with `400 report/invalid-body`. `null` or an empty string counts as not sent, so `"ban-user"` refuses it (`400 report/missing-fields`).
+</ParamField>
+
+<ParamField body="moderationReason" type="string | null">
+  Why the content is removed, up to 1000 characters. Stored as the removed content's `moderationReason`, which its author and the space's moderators can see; without one, it's `null`. Accepted only with the report's removal action (`"remove-entity"`, `"remove-comment"` or `"remove-message"`): without it the request is refused with `400 report/invalid-body`. `null` or an empty string counts as not sent. When the content is already removed (or deleted), the removal is skipped and the first removal's record, including its `moderationReason`, is kept.
 </ParamField>
 
 **Returns** — `Promise<void>`. It resolves with no value once the actions are applied.
@@ -77,7 +82,7 @@ const result = await sublay.spaces.moderateSpaceEntity({
   actingUserId: "usr_mod123",
   entityId: "ent_xyz789",
   action: "remove",
-  reason: "Violates community guidelines",
+  moderationReason: "Violates community guidelines",
 });
 ```
 
@@ -97,8 +102,8 @@ const result = await sublay.spaces.moderateSpaceEntity({
   `"approve"` — makes the entity visible, or `"remove"` — hides/removes it from the space.
 </ParamField>
 
-<ParamField body="reason" type="string | null">
-  Optional reason for the moderation action, stored for audit purposes. `null` or an empty string for no reason.
+<ParamField body="moderationReason" type="string | null">
+  Why it was moderated, up to 1,000 characters; stored as the content's `moderationReason`, which its author and the space's moderators can see. `null` or an empty string for no reason.
 </ParamField>
 
 **Returns** — `Promise<{ moderationStatus: "approved" | "removed" | null }>`: the status after the request. Content its owner deleted takes no moderation change and answers with its existing status, which can be `null`.
@@ -167,8 +172,8 @@ const result = await sublay.spaces.moderateSpaceComment({
   `"approve"` or `"remove"`.
 </ParamField>
 
-<ParamField body="reason" type="string | null">
-  Optional reason for the moderation action. `null` or an empty string for no reason.
+<ParamField body="moderationReason" type="string | null">
+  Why it was moderated, up to 1,000 characters; stored as the content's `moderationReason`, which its author and the space's moderators can see. `null` or an empty string for no reason.
 </ParamField>
 
 **Returns** — `Promise<{ moderationStatus: "approved" | "removed" | null }>`: the status after the request. Content its owner deleted takes no moderation change and answers with its existing status, which can be `null`.

@@ -8,10 +8,11 @@ export interface ModerateSpaceCommentProps {
   commentId: string;
   action: "approve" | "remove";
   /**
-   * Why it was moderated. Up to 1000 characters. `null` (or an empty string)
-   * for no reason.
+   * Why it was moderated, up to 1000 characters; stored as the content's
+   * `moderationReason`, which its author and moderators can see. `null` (or
+   * an empty string) for no reason.
    */
-  reason?: string | null;
+  moderationReason?: string | null;
 }
 
 interface ModerateResponse {
@@ -32,7 +33,7 @@ interface ModerateResponse {
  *   spaceId: "space-uuid",
  *   commentId: "comment-uuid",
  *   action: "remove",
- *   reason: "Spam content"
+ *   moderationReason: "Spam content"
  * });
  */
 function useModerateSpaceComment(): (props: ModerateSpaceCommentProps) => Promise<ModerateResponse> {
@@ -44,7 +45,7 @@ function useModerateSpaceComment(): (props: ModerateSpaceCommentProps) => Promis
       spaceId,
       commentId,
       action,
-      reason,
+      moderationReason,
     }: ModerateSpaceCommentProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
@@ -56,7 +57,7 @@ function useModerateSpaceComment(): (props: ModerateSpaceCommentProps) => Promis
 
       const response = await axios.patch(
         `/${projectId}/spaces/${spaceId}/comments/${commentId}/moderation`,
-        { action, reason }
+        { action, moderationReason }
       );
 
       return response.data as ModerateResponse;

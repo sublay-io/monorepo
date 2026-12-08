@@ -23,7 +23,8 @@ describe("useHandleSpaceReport", () => {
         reportId: "report-1",
         actions: ["remove-entity", "ban-user"],
         summary: "Removed spam",
-        reason: "Spamming",
+        moderationReason: "Spam links",
+        banReason: "Spamming",
       });
     });
 
@@ -35,8 +36,34 @@ describe("useHandleSpaceReport", () => {
     expect(call.body).toEqual({
       actions: ["remove-entity", "ban-user"],
       summary: "Removed spam",
-      reason: "Spamming",
+      moderationReason: "Spam links",
+      banReason: "Spamming",
     });
+    // Each reason goes under the name it's stored under; there is no `reason`.
+    expect(call.body).not.toHaveProperty("reason");
+  });
+
+  it("sends a null moderationReason and banReason as given", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() =>
+      useHandleSpaceReport(),
+    );
+
+    axiosPrivate.mockResponse("patch", "", 204);
+
+    await act(async () => {
+      await result.current({
+        spaceId: "space-1",
+        reportId: "report-1",
+        actions: ["remove-comment"],
+        summary: "removed",
+        moderationReason: null,
+        banReason: null,
+      });
+    });
+
+    const [call] = axiosPrivate.calls("patch");
+    expect(call.body).toHaveProperty("moderationReason", null);
+    expect(call.body).toHaveProperty("banReason", null);
   });
 
   it("sends no target ids, user id or actingUserId (the server reads them from the report and token)", async () => {

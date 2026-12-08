@@ -6,10 +6,11 @@ export interface ModerateSpaceChatMessageProps {
   /** Chat messages are never held for approval, so `"remove"` is the only action. */
   action: "remove";
   /**
-   * Why the message was removed. Trimmed; at most 1000 characters. `null`
-   * (or an empty string) for no reason.
+   * Why the message was removed, stored as the message's
+   * `moderationReason`, which its author and moderators can see. Trimmed; at
+   * most 1000 characters. `null` (or an empty string) for no reason.
    */
-  reason?: string | null;
+  moderationReason?: string | null;
 }
 
 export interface ModerateSpaceChatMessageResponse {

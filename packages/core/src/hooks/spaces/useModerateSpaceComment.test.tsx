@@ -9,7 +9,7 @@ afterEach(() => {
 });
 
 describe("useModerateSpaceComment", () => {
-  it("removes a comment with a reason", async () => {
+  it("removes a comment with a moderationReason", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() =>
       useModerateSpaceComment(),
     );
@@ -22,7 +22,7 @@ describe("useModerateSpaceComment", () => {
         spaceId: "space-1",
         commentId: "comment-1",
         action: "remove",
-        reason: "Spam content",
+        moderationReason: "Spam content",
       });
     });
 
@@ -30,7 +30,8 @@ describe("useModerateSpaceComment", () => {
 
     const [call] = axiosPrivate.calls("patch");
     expect(call.url).toBe("/test-project/spaces/space-1/comments/comment-1/moderation");
-    expect(call.body).toEqual({ action: "remove", reason: "Spam content" });
+    expect(call.body).toEqual({ action: "remove", moderationReason: "Spam content" });
+    expect(call.body).not.toHaveProperty("reason");
   });
 
   it("approves a comment", async () => {
@@ -45,7 +46,7 @@ describe("useModerateSpaceComment", () => {
     });
 
     const [call] = axiosPrivate.calls("patch");
-    expect(call.body).toEqual({ action: "approve", reason: undefined });
+    expect(call.body).toEqual({ action: "approve", moderationReason: undefined });
   });
 
   it("rejects when the server returns an error response", async () => {

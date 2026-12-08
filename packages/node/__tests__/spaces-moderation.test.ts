@@ -21,13 +21,16 @@ describe("node-sdk spaces (moderation/reports) — request shaping", () => {
       reportId: "r1",
       actions: ["remove-entity", "ban-user"],
       summary: "Spam",
-      reason: "spam",
+      moderationReason: "Spam links",
+      banReason: "spam",
       actingUserId: "u-actor",
     });
     expect(projectInstance.patch).toHaveBeenCalledWith("/spaces/s1/reports/r1", {
       actions: ["remove-entity", "ban-user"],
       summary: "Spam",
-      reason: "spam", actingUserId: "u-actor",
+      moderationReason: "Spam links",
+      banReason: "spam",
+      actingUserId: "u-actor",
     });
   });
 
@@ -49,7 +52,7 @@ describe("node-sdk spaces (moderation/reports) — request shaping", () => {
       reportId: "r1",
       actions: ["ban-user"],
       summary: "banned",
-      reason: "spam",
+      banReason: "spam",
       actingUserId: "u-actor",
     });
     const [, body] = projectInstance.patch.mock.calls[0];
@@ -64,11 +67,12 @@ describe("node-sdk spaces (moderation/reports) — request shaping", () => {
       spaceId: "s1",
       entityId: "e1",
       action: "remove",
+      moderationReason: "spam",
       actingUserId: "u-actor",
     });
     expect(projectInstance.patch).toHaveBeenCalledWith(
       "/spaces/s1/entities/e1/moderation",
-      { action: "remove", actingUserId: "u-actor" },
+      { action: "remove", moderationReason: "spam", actingUserId: "u-actor" },
     );
   });
 
@@ -86,6 +90,21 @@ describe("node-sdk spaces (moderation/reports) — request shaping", () => {
     );
   });
 
+  it("moderateSpaceComment sends moderationReason", async () => {
+    const { client, projectInstance } = makeClient();
+    await moderateSpaceComment(client, {
+      spaceId: "s1",
+      commentId: "c1",
+      action: "remove",
+      moderationReason: "harassment",
+      actingUserId: "u-actor",
+    });
+    expect(projectInstance.patch).toHaveBeenCalledWith(
+      "/spaces/s1/comments/c1/moderation",
+      { action: "remove", moderationReason: "harassment", actingUserId: "u-actor" },
+    );
+  });
+
   it("getSpaceConversation sends actingUserId as a param", async () => {
     const { client, projectInstance } = makeClient();
     await getSpaceConversation(client, { spaceId: "s1", actingUserId: "u1" });
@@ -100,11 +119,12 @@ describe("node-sdk spaces (moderation/reports) — request shaping", () => {
       spaceId: "s1",
       messageId: "msg1",
       action: "remove",
+      moderationReason: "abuse",
       actingUserId: "mod1",
     });
     expect(projectInstance.patch).toHaveBeenCalledWith(
       "/spaces/s1/chat/messages/msg1/moderation",
-      { action: "remove", actingUserId: "mod1" },
+      { action: "remove", moderationReason: "abuse", actingUserId: "mod1" },
     );
   });
 

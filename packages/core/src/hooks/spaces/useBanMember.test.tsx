@@ -28,7 +28,7 @@ describe("useBanMember", () => {
       returned = await result.current({
         spaceId: "space-1",
         userId: "user-2",
-        reason: "spam",
+        banReason: "spam",
       });
     });
 
@@ -36,19 +36,20 @@ describe("useBanMember", () => {
 
     const [call] = axiosPrivate.calls("post");
     expect(call.url).toBe("/test-project/spaces/space-1/members/user-2/ban");
-    expect(call.body).toEqual({ reason: "spam" });
+    expect(call.body).toEqual({ banReason: "spam" });
+    expect(call.body).not.toHaveProperty("reason");
   });
 
-  it("sends reason: null as given (no reason)", async () => {
+  it("sends banReason: null as given (no reason)", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useBanMember());
     axiosPrivate.mockResponse("post", { id: "membership-1", status: "banned" });
 
     await act(async () => {
-      await result.current({ spaceId: "space-1", userId: "user-2", reason: null });
+      await result.current({ spaceId: "space-1", userId: "user-2", banReason: null });
     });
 
     const [call] = axiosPrivate.calls("post");
-    expect(call.body).toEqual({ reason: null });
+    expect(call.body).toEqual({ banReason: null });
   });
 
   it("rejects when the server returns an error response", async () => {

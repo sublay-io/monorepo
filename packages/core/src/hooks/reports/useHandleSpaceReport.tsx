@@ -20,16 +20,27 @@ export interface HandleSpaceReportProps {
   spaceId: string;
   reportId: string;
   actions: SpaceReportAction[];
-  /** What the moderator did, stored on the report. Required for every report type; up to 255 characters. */
+  /**
+   * What the moderator did, stored on the report as its `actionTaken`.
+   * Required for every report type; up to 255 characters. Never shown to the
+   * content's author.
+   */
   summary: string;
   /**
-   * Why the content was removed or its author banned, up to 1000
-   * characters. A removal stores it as the content's `moderationReason`,
-   * which its author can see (`null` without one; `summary` is never used
-   * for it). Required with `ban-user`: `null` (or an empty string) for no
-   * reason, which is refused there.
+   * Why the author is banned, up to 1000 characters; kept in the space's ban
+   * log and never shown to the banned user. Required with `ban-user`, and
+   * only accepted with it. `null` (or an empty string) means no reason, which
+   * `ban-user` refuses.
    */
-  reason?: string | null;
+  banReason?: string | null;
+  /**
+   * Why the content is removed, up to 1000 characters; stored as the removed
+   * content's `moderationReason`, which its author and moderators can see.
+   * Only accepted with the report's removal action (`remove-entity`,
+   * `remove-comment` or `remove-message`). `null` (or an empty string) means
+   * no reason.
+   */
+  moderationReason?: string | null;
 }
 
 /**
@@ -46,7 +57,8 @@ export interface HandleSpaceReportProps {
  *   reportId: "report-uuid",
  *   actions: ["remove-entity", "ban-user"],
  *   summary: "Removed spam content and banned user",
- *   reason: "Spamming",
+ *   moderationReason: "Spam links",
+ *   banReason: "Repeated spam after warnings",
  * });
  */
 function useHandleSpaceReport(): (
@@ -61,7 +73,8 @@ function useHandleSpaceReport(): (
       reportId,
       actions,
       summary,
-      reason,
+      banReason,
+      moderationReason,
     }: HandleSpaceReportProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
@@ -75,7 +88,8 @@ function useHandleSpaceReport(): (
       await axios.patch(`/${projectId}/spaces/${spaceId}/reports/${reportId}`, {
         actions,
         summary,
-        reason,
+        banReason,
+        moderationReason,
       });
     },
     [projectId, axios]

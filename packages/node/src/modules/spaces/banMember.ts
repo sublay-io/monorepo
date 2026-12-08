@@ -7,10 +7,10 @@ export interface BanMemberProps {
   userId: string;
   /**
    * Why the member is banned; kept in the space's ban log, up to 1000
-   * characters. `null` or a blank string means no reason, the same as leaving
-   * it out.
+   * characters, and never shown to the banned user. `null` or a blank string
+   * means no reason, the same as leaving it out.
    */
-  reason?: string | null;
+  banReason?: string | null;
   /**
    * The user this request acts as. The request has exactly that user's
    * permissions in the space and is recorded as theirs. Required.
@@ -22,10 +22,10 @@ export async function banMember(
   client: SublayHttpClient,
   data: BanMemberProps
 ): Promise<SpaceMember> {
-  const { spaceId, userId, reason, actingUserId } = data;
+  const { spaceId, userId, banReason, actingUserId } = data;
   const response = await client.projectInstance.post<SpaceMember>(
     `/spaces/${spaceId}/members/${userId}/ban`,
-    { reason, actingUserId }
+    { banReason, actingUserId }
   );
   return response.data;
 }

@@ -10,10 +10,10 @@ export interface BanMemberProps {
   userId: string;
   /**
    * Why the member is banned; kept in the space's ban log, up to 1000
-   * characters. `null` or a blank string means no reason, the same as leaving
-   * it out.
+   * characters, and never shown to the banned user. `null` or a blank string
+   * means no reason, the same as leaving it out.
    */
-  reason?: string | null;
+  banReason?: string | null;
 }
 
 function useBanMember(): (props: BanMemberProps) => Promise<SpaceMember> {
@@ -21,7 +21,7 @@ function useBanMember(): (props: BanMemberProps) => Promise<SpaceMember> {
   const axios = useAxiosPrivate();
 
   const banMember = useCallback(
-    async ({ spaceId, userId, reason }: BanMemberProps) => {
+    async ({ spaceId, userId, banReason }: BanMemberProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
@@ -32,7 +32,7 @@ function useBanMember(): (props: BanMemberProps) => Promise<SpaceMember> {
 
       const response = await axios.post(
         `/${projectId}/spaces/${spaceId}/members/${userId}/ban`,
-        { reason }
+        { banReason }
       );
 
       return response.data as SpaceMember;

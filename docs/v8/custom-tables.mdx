@@ -73,7 +73,37 @@ A custom column is one of nine logical types. Every value you write is checked a
 - **Decimals** always read back as strings, so `19.99` stays exactly `"19.99"`. Convert with a decimal library if you do arithmetic on them.
 - **Timestamps** must carry an offset. A date-time without one, such as `"2026-01-31T12:00:00"` (the value an HTML `datetime-local` input gives you), is refused, because the server can't tell which time zone it means. A value may have at most 3 fractional-second digits (`"must have at most 3 fractional-second digits (timestamps keep millisecond precision)."`), and the instant it names must fall between the years 0001 and 9999 in UTC (`"must fall between the years 0001 and 9999 in UTC."`). Values are stored as an instant and always read back in UTC, at millisecond precision.
 - **`null` means no value**, on every type. It is accepted only on a nullable column. On a `json` column, `null` is stored as no value, never as the JSON value `null`, and reads back as `null`.
-- Each column carries a `nullable` flag and an optional `defaultValue` (validated against the column's type).
+- Each column carries a `nullable` flag and an optional `defaultValue`. See [Column defaults](#column-defaults).
+
+### Column defaults
+
+A column's `defaultValue`, on [Create Table](/v8/api-reference/custom-tables/create-table) and [Add Column](/v8/api-reference/custom-tables/add-column), is always a string. It must be a value a row write could store in that column, written as text. The string is checked exactly as sent; surrounding spaces are not trimmed. Leave `defaultValue` out, or send `null`, for no default.
+
+| Logical type | Accepted `defaultValue`                                                                                                     | Refused, for example                            |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `text`       | Any string, including `""`. It can't contain the character U+0000 or an unpaired UTF-16 surrogate.                         | `"a\u0000b"`                                    |
+| `integer`    | Digits with an optional leading `-`, within the 64-bit range (−9223372036854775808 to 9223372036854775807), such as `"42"`. | `"1.5"`, `"+5"`, `"1e3"`, `" 5"`                |
+| `float`      | A decimal number with an optional exponent, such as `"1.5"`, `"-2"`, `".5"` or `"2e-3"`. It must fit a double: not so large it overflows, and not a non-zero value so small it would be stored as 0. | `"NaN"`, `"Infinity"`, `"0x10"`, `"1e400"`, `"1e-400"` |
+| `decimal`    | Digits with an optional leading `-` and an optional fraction, such as `"19.99"` or `"-3"`, with at most 131,072 digits before the point and 16,383 after it. | `".5"`, `"1."`, `"1e3"`                         |
+| `boolean`    | `"true"` or `"false"`, in lowercase.                                                                                        | `"TRUE"`, `"yes"`, `"1"`                        |
+| `date`       | `YYYY-MM-DD` that is a real calendar date, such as `"2026-01-31"`.                                                          | `"2026-02-30"`, `"2026-1-2"`, `"0000-01-01"`    |
+| `timestamp`  | An ISO 8601 date-time with a time zone offset, by the same rules as a written timestamp: `Z` or `±hh:mm`, at most 3 fractional-second digits, years 0001 to 9999 in UTC. | `"2026-01-02T03:04:05"`, `"2026-01-02"`, `"now"` |
+| `uuid`       | `8-4-4-4-12` hex digits, in either case.                                                                                    | `"{6f9619ff-8b86-d011-b42d-00c04fc964ff}"`      |
+| `json`       | JSON text of any value except `null`, such as `"{}"`, `"[1, 2]"` or `"false"`. No string inside it can contain U+0000 or an unpaired UTF-16 surrogate, no number inside it can be too large to store (such as `1e400`), and it can be nested at most 1,000 levels deep. | `"null"`, `"{bad"`, `""`                        |
+
+A default that breaks these rules is refused with `400 database/invalid-default-value` and nothing is created. `param` is `columns.<i>.defaultValue` on Create Table (the column's position in `columns`) and `defaultValue` on Add Column:
+
+```json
+{
+  "error": "The default for column \"pinned\" must be \"true\" or \"false\".",
+  "code": "database/invalid-default-value",
+  "param": "columns.1.defaultValue"
+}
+```
+
+[Get Table](/v8/api-reference/custom-tables/get-table) answers a default in the normalised form it is stored in. It is the same value, but the text can differ from what you sent: `"0001"` on an `integer` column reads back as `"1"`, `"007.50"` on a `decimal` column as `"7.50"` and `"-0.0"` as `"0.0"`, `"1e21"` on a `float` column as `"1e+21"`, and a timestamp in UTC at millisecond precision. A `json` default reads back in Postgres's normalised JSON form, like a stored `json` value: `' { "b" : 1.50 , "a" : [ ] } '` reads back as `{"a": [], "b": 1.5}`, with the keys reordered and one space after `:` and `,`.
+
+**Required columns on a table that has rows.** Adding a column with `nullable: false` and no `defaultValue` to a table that has any row, soft-deleted rows included, is refused with `409 database/column-needs-default` (`param` is `defaultValue`): the existing rows would have no value for it. Give the column a `defaultValue`, which fills it on every existing row, or add it with `nullable: true`. On an empty table, a required column needs no default.
 
 ### Writing rows
 
@@ -175,6 +205,13 @@ To keep a runaway script from exhausting your schema, custom tables are bounded:
 - **100 rows** per bulk create or bulk delete call.
 
 These ceilings are generous for legitimate data models and far below Postgres's own limits.
+
+**Column slots.** Separately from the 100-column limit, Postgres gives a table 1,600 column slots over its whole life. Every column ever added takes a slot, and a dropped column keeps its slot. A table whose columns have been added and dropped many times can run out of slots while holding far fewer than 100 columns. Adding a column to it (including the `userId` column that [owned rows](#owned-rows) add) is then refused with `409 database/too-many-columns`. Slots are never freed on an existing table: create a new table, copy the rows over, and drop the old one.
+
+| Code                            | What it counts                                               | What to do                                       |
+| ------------------------------- | ------------------------------------------------------------ | ------------------------------------------------ |
+| `database/column-limit-reached` | The table's current columns, managed ones included (at most 100). | Drop a column you no longer need.                |
+| `database/too-many-columns`     | Every column the table has ever had, dropped ones included (Postgres's 1,600 slots). | Recreate the table. Dropping columns doesn't help. |
 
 ## Access control
 

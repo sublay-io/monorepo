@@ -27,11 +27,11 @@ Adds one column to a custom table.
 </ParamField>
 
 <ParamField body="nullable" type="boolean" required>
-  Whether the column accepts `NULL`. Adding a non-nullable column to a table that already holds rows needs a `defaultValue`, or the existing rows have nothing to put in it.
+  Whether the column accepts `NULL`. Adding a non-nullable column to a table that has any row, soft-deleted rows included, needs a `defaultValue`, or the existing rows have nothing to put in it (`409 database/column-needs-default`).
 </ParamField>
 
 <ParamField body="defaultValue" type="string | null">
-  Optional default, as a string.
+  Optional default, as a string that fits the column's `dataType`, such as `"0"`, `"true"` or `"2026-01-31"`. See [Column defaults](/v8/custom-tables#column-defaults) for the rules per type. Existing rows get the default as their value for the new column. Omit it or send `null` for no default.
 </ParamField>
 
 ```json
@@ -66,8 +66,9 @@ Returns `201 Created`.
     ```
   </Accordion>
   <Accordion title="Invalid Default Value — 400">
+    A `defaultValue` that doesn't fit the column's `dataType` (see [Column defaults](/v8/custom-tables#column-defaults)). Nothing is added.
     ```json
-    { "error": "<what is wrong with the default>", "code": "database/invalid-default-value", "param": "status" }
+    { "error": "The default for column \"priority\" must be a whole number in the 64-bit range, written as digits, such as \"42\".", "code": "database/invalid-default-value", "param": "defaultValue" }
     ```
   </Accordion>
   <Accordion title="Elevated Auth Required — 403">
@@ -89,10 +90,22 @@ Returns `201 Created`.
     { "error": "Column \"status\" already exists on this table.", "code": "database/column-conflict", "param": "status" }
     ```
   </Accordion>
+  <Accordion title="Column Needs Default — 409">
+    `nullable: false` with no `defaultValue`, on a table that has rows (soft-deleted rows included). The existing rows would have no value for the column. Send a `defaultValue`, which fills the column on every existing row, or add the column with `nullable: true`.
+    ```json
+    { "error": "Table \"orders\" already has rows, so a required column (nullable: false) needs a defaultValue to fill them. Give \"priority\" a defaultValue, or make it nullable.", "code": "database/column-needs-default", "param": "defaultValue" }
+    ```
+  </Accordion>
   <Accordion title="Column Limit Reached — 409">
-    A table may hold at most 100 columns.
+    The table already has 100 columns, counting the managed ones. Drop a column you no longer need to make room.
     ```json
     { "error": "Table has reached the maximum of 100 columns.", "code": "database/column-limit-reached" }
+    ```
+  </Accordion>
+  <Accordion title="Too Many Columns — 409">
+    The table has used up Postgres's 1,600 column slots. Every column the table has ever had takes a slot, dropped ones included, so this can happen with far fewer than 100 columns, and dropping columns doesn't free a slot. Recreate the table: create a new one, copy the rows over and drop the old one. See [Limits](/v8/custom-tables#limits).
+    ```json
+    { "error": "This table has used up its column slots (dropped columns still count). Recreate the table to add more columns.", "code": "database/too-many-columns" }
     ```
   </Accordion>
   <Accordion title="Table Busy — 409">

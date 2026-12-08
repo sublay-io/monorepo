@@ -55,7 +55,7 @@ Returns a paginated page of rows from a custom table.
       An array of 1 to 100 values, each a string, number or boolean that fits the column's type.
     </ResponseField>
     <ResponseField name="contains, like" type="string | number | boolean">
-      Compared with the column's text form: `contains` matches a substring, ignoring case; `like` is a case-sensitive SQL `LIKE` pattern.
+      Compared with the column's text form: `contains` matches a substring, ignoring case; `like` is a case-sensitive SQL `LIKE` pattern (`%` and `_` are wildcards, `\` escapes the next character; a pattern can't end with an unescaped `\`). Neither can contain U+0000 or an unpaired UTF-16 surrogate.
     </ResponseField>
     <ResponseField name="isNull" type="boolean">
       `true` matches `IS NULL`, `false` matches `IS NOT NULL`.
@@ -116,7 +116,7 @@ Returns a paginated page of rows from a custom table.
     ```
   </Accordion>
   <Accordion title="Invalid Filter — 400">
-    A filter's value doesn't fit its column's type, or its operator isn't allowed on a `json` column. `param` is `filters.<i>.value`, `filters.<i>.value.<j>` for an item of an `in` list, or `filters.<i>.operator`. See [Filtering rows](/v8/custom-tables#filtering-rows).
+    A filter's value doesn't fit its column's type, a `contains`/`like` value contains U+0000 or an unpaired UTF-16 surrogate, a `like` pattern ends with an unescaped `\`, or its operator isn't allowed on a `json` column. `param` is `filters.<i>.value`, `filters.<i>.value.<j>` for an item of an `in` list, or `filters.<i>.operator`. See [Filtering rows](/v8/custom-tables#filtering-rows).
     ```json
     { "error": "filters.1.value must be an integer: a whole number, or a string of digits for values beyond 2^53 (64-bit range).", "code": "database/invalid-filter", "param": "filters.1.value" }
     ```

@@ -108,8 +108,28 @@ describe("useFetchManyCommentsWrapper", () => {
       },
     );
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(axiosPrivate.calls("get")[0].config?.params).toMatchObject({ parentCommentId: "c1" });
+    expect(axiosPrivate.calls("get")[0].config?.params).toMatchObject({
+      parentCommentId: "c1",
+      // A page of replies is oldest first by default, like the API.
+      sortBy: "createdAt",
+      sortDir: "asc",
+    });
     expect(axiosPrivate.calls("get")[0].config?.params).not.toHaveProperty("entityId");
+  });
+
+  it("a page of replies sorted by top defaults to most first", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () => useFetchManyCommentsWrapper({ parentCommentId: "c1", defaultSortBy: "top" }),
+      {
+        beforeRender: ({ axiosPrivate }) =>
+          axiosPrivate.mockResponse("get", makePage([], null)),
+      },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(axiosPrivate.calls("get")[0].config?.params).toMatchObject({
+      sortBy: "top",
+      sortDir: "desc",
+    });
   });
 
   it("does not fetch when no entity or parent ID is given", async () => {
@@ -205,8 +225,8 @@ describe("useFetchManyCommentsWrapper", () => {
     expect(params).not.toHaveProperty("cursor");
   });
 
-  it("drops replySortByReaction when the effective reply sort isn't top", async () => {
-    const { result, axiosPrivate } = renderHookWithAxios(
+  it("drops replySortByReaction without replySortBy top, even when the section sorts by top", async () => {
+    const noReplySortBy = renderHookWithAxios(
       () =>
         useFetchManyCommentsWrapper({
           entityId: "entity-1",
@@ -219,8 +239,30 @@ describe("useFetchManyCommentsWrapper", () => {
           axiosPrivate.mockResponse("get", makePage([], null)),
       },
     );
+    await waitFor(() => expect(noReplySortBy.result.current.loading).toBe(false));
+    expect(noReplySortBy.axiosPrivate.calls("get")[0].config?.params).not.toHaveProperty(
+      "replySortByReaction",
+    );
+  });
+
+  it("sends replySortByReaction with replySortBy top, and keeps it across a section sort change", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () =>
+        useFetchManyCommentsWrapper({
+          entityId: "entity-1",
+          defaultSortBy: "top",
+          replyDepth: 1,
+          replySortBy: "top",
+          replySortByReaction: "love",
+        }),
+      {
+        beforeRender: ({ axiosPrivate }) =>
+          axiosPrivate.mockResponse("get", makePage([], null)),
+      },
+    );
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(axiosPrivate.calls("get")[0].config?.params).toMatchObject({
+      replySortBy: "top",
       replySortByReaction: "love",
     });
 
@@ -229,9 +271,11 @@ describe("useFetchManyCommentsWrapper", () => {
       result.current.setSortBy("createdAt");
     });
     await waitFor(() => expect(axiosPrivate.calls("get")).toHaveLength(2));
-    expect(axiosPrivate.calls("get")[1].config?.params).not.toHaveProperty(
-      "replySortByReaction",
-    );
+    expect(axiosPrivate.calls("get")[1].config?.params).toMatchObject({
+      sortBy: "createdAt",
+      replySortBy: "top",
+      replySortByReaction: "love",
+    });
   });
 
   it("changing sortByReaction while not sorting by top doesn't refetch", async () => {

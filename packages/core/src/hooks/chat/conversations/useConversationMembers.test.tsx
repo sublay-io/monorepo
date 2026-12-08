@@ -27,7 +27,7 @@ describe("useConversationMembers", () => {
     expect(call.url).toBe("/test-project/chat/conversations/conversation-1/members");
   });
 
-  it("asks for the first page of 100", async () => {
+  it("asks for the first page of 50", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(
       () => useConversationMembers({ conversationId: "conversation-1" }),
       {
@@ -37,7 +37,7 @@ describe("useConversationMembers", () => {
     );
     await waitFor(() => expect(result.current.loading).toBe(false));
     const [call] = axiosPrivate.calls("get");
-    expect(call.config?.params).toMatchObject({ page: 1, limit: 100 });
+    expect(call.config?.params).toMatchObject({ page: 1, limit: 50 });
     expect(result.current.hasMore).toBe(false);
   });
 
@@ -68,7 +68,7 @@ describe("useConversationMembers", () => {
     expect(result.current.hasMore).toBe(false);
     const calls = axiosPrivate.calls("get");
     expect(calls).toHaveLength(2);
-    expect(calls[1]?.config?.params).toMatchObject({ page: 2, limit: 100 });
+    expect(calls[1]?.config?.params).toMatchObject({ page: 2, limit: 50 });
 
     // Nothing left: loadMore makes no request.
     await act(async () => {

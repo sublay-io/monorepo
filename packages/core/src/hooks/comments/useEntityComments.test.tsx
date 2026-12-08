@@ -314,8 +314,8 @@ describe("useEntityComments", () => {
     expect(axiosPrivate.calls("get")).toHaveLength(0);
   });
 
-  it("drops replySortByReaction once the effective reply sort is no longer top", async () => {
-    const { result, axiosPrivate } = renderHookWithAxios(
+  it("drops replySortByReaction without replySortBy top, even when the section sorts by top", async () => {
+    const noReplySortBy = renderHookWithAxios(
       () =>
         useEntityComments({
           entityId: "entity-1",
@@ -328,8 +328,30 @@ describe("useEntityComments", () => {
           axiosPrivate.mockResponse("get", makePage([], null)),
       },
     );
+    await waitFor(() => expect(noReplySortBy.result.current.loading).toBe(false));
+    expect(noReplySortBy.axiosPrivate.calls("get")[0].config?.params).not.toHaveProperty(
+      "replySortByReaction",
+    );
+  });
+
+  it("sends replySortByReaction with replySortBy top, and keeps it across a section sort change", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () =>
+        useEntityComments({
+          entityId: "entity-1",
+          defaultSortBy: "top",
+          replyDepth: 1,
+          replySortBy: "top",
+          replySortByReaction: "love",
+        }),
+      {
+        beforeRender: ({ axiosPrivate }) =>
+          axiosPrivate.mockResponse("get", makePage([], null)),
+      },
+    );
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(axiosPrivate.calls("get")[0].config?.params).toMatchObject({
+      replySortBy: "top",
       replySortByReaction: "love",
     });
 
@@ -338,9 +360,11 @@ describe("useEntityComments", () => {
       result.current.setSortBy("createdAt");
     });
     await waitFor(() => expect(axiosPrivate.calls("get")).toHaveLength(2));
-    expect(axiosPrivate.calls("get")[1].config?.params).not.toHaveProperty(
-      "replySortByReaction",
-    );
+    expect(axiosPrivate.calls("get")[1].config?.params).toMatchObject({
+      sortBy: "createdAt",
+      replySortBy: "top",
+      replySortByReaction: "love",
+    });
   });
 
   it("changing sortByReaction while not sorting by top neither refetches nor drops loaded replies", async () => {

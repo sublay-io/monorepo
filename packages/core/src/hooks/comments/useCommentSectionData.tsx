@@ -96,15 +96,18 @@ export interface UseCommentSectionDataProps {
   createIfNotFound?: boolean;
 
   callbacks?: Record<string, (...args: any[]) => void> | undefined;
-  /** Top-level comments per page. Defaults to 15. */
+  /** Top-level comments per page. Defaults to 10. */
   limit?: number;
-  /** Runtime-changeable via `setSortBy`. Defaults to `"top"`. */
+  /** Runtime-changeable via `setSortBy`. Defaults to `"createdAt"` (newest first). */
   defaultSortBy?: CommentsSortByOptions;
   /** Initial sort direction; applies to every sort. Defaults to `"desc"`. */
   defaultSortDir?: "asc" | "desc";
   /** Initial reaction `top` ranks by (server default `"upvote"`). Runtime-changeable. */
   defaultSortByReaction?: ReactionType;
-  /** Sort for replies; each defaults to the current section sort. Not runtime-changeable. */
+  /**
+   * Sort for replies. Independent of the section sort: left out, replies are
+   * oldest first (`createdAt` asc). Not runtime-changeable.
+   */
   replySortBy?: CommentReplySortByOptions;
   replySortDir?: "asc" | "desc";
   replySortByReaction?: ReactionType;
@@ -254,7 +257,7 @@ export function useCommentSectionDataInternal(
     shortId,
     createIfNotFound,
 
-    defaultSortBy = "top" as CommentsSortByOptions,
+    defaultSortBy = "createdAt" as CommentsSortByOptions,
     defaultSortDir = "desc",
     defaultSortByReaction,
     replySortBy,
@@ -263,7 +266,7 @@ export function useCommentSectionDataInternal(
     replyDepth,
     replyLimit,
     include = "user",
-    limit = 15,
+    limit = 10,
     callbacks: callbacksProp = {},
     highlightedCommentId,
     mentionTriggers: mentionTriggersProp,

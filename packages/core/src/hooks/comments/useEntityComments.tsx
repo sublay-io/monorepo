@@ -50,7 +50,10 @@ export interface UseEntityCommentsProps extends SpaceReputationContextParams {
   defaultSortDir?: "asc" | "desc";
   /** Initial reaction `top` ranks by (server default `"upvote"`). */
   defaultSortByReaction?: ReactionType;
-  /** Sort for nested replies; each defaults to the current section sort. Not runtime-changeable. */
+  /**
+   * Sort for replies. Independent of the section sort: left out, replies are
+   * oldest first (`createdAt` asc). Not runtime-changeable.
+   */
   replySortBy?: CommentReplySortByOptions;
   replySortDir?: "asc" | "desc";
   replySortByReaction?: ReactionType;
@@ -223,12 +226,12 @@ export function useEntityCommentsInternal(props: UseEntityCommentsProps): {
 
   const replySort = useMemo(
     () =>
-      resolveReplySort(sectionSort, {
+      resolveReplySort({
         replySortBy,
         replySortDir,
         replySortByReaction,
       }),
-    [sectionSort, replySortBy, replySortDir, replySortByReaction],
+    [replySortBy, replySortDir, replySortByReaction],
   );
 
   // Everything one top-level page request needs, kept current for loadMore.
@@ -252,7 +255,6 @@ export function useEntityCommentsInternal(props: UseEntityCommentsProps): {
             replySortDir,
             replySortByReaction: sendableReplySortByReaction(
               replySortBy,
-              sectionSort.sortBy,
               replySortByReaction,
             ),
           }

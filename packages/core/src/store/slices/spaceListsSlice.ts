@@ -47,7 +47,7 @@ const createDefaultSpaceListState = (): SpaceListState => ({
   limit: 20,
 
   // Default filters (user-controlled only)
-  sortBy: "createdAt",
+  sortBy: "members",
   sortDir: null,
   query: null,
   searchFields: null,

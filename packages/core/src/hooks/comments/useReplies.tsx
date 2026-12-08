@@ -163,7 +163,8 @@ function useReplies({
       clearFailure();
       try {
         // Replies are the level being fetched, so the section's reply sort is
-        // sent as the level sort; nested levels inherit it on the server.
+        // sent as the level sort, and again as the reply sort for the levels
+        // nested under it (the server doesn't hand the level's sort down).
         const response = await fetchManyComments({
           parentCommentId: commentId,
           cursor: refetch ? null : current.repliesCursor,
@@ -171,7 +172,15 @@ function useReplies({
           ...oneWaySortFields(ctx.replySort.sortBy, ctx.replySort.sortDir),
           sortByReaction: ctx.replySort.sortByReaction,
           include: ctx.include,
-          ...(replyDepth > 0 ? { replyDepth, replyLimit: ctx.replyLimit } : {}),
+          ...(replyDepth > 0
+            ? {
+                replyDepth,
+                replyLimit: ctx.replyLimit,
+                replySortBy: ctx.replySort.sortBy,
+                replySortDir: ctx.replySort.sortDir,
+                replySortByReaction: ctx.replySort.sortByReaction,
+              }
+            : {}),
           ...ctx.reputation,
         });
         if (generation !== ctx.generationRef.current) return;

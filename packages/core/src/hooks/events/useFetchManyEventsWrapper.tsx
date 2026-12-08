@@ -20,7 +20,7 @@ import type { SublayError } from "../../errors/SublayError";
 
 type EventSortBy = "startTime" | "going";
 type EventSortDir = "asc" | "desc";
-type EventTimeWindow = "upcoming" | "ongoing" | "past";
+type EventTimeWindow = "upcoming" | "ongoing" | "past" | "any";
 
 export interface UseFetchManyEventsWrapperProps {
   limit?: number;
@@ -29,6 +29,10 @@ export interface UseFetchManyEventsWrapperProps {
   hostId?: string | null;
   type?: EventType | null;
   status?: EventStatus | null;
+  /**
+   * `null` or left out (with no `startsAfter` / `startsBefore`): events that
+   * haven't ended, i.e. upcoming or ongoing. `"any"`: every event.
+   */
   timeWindow?: EventTimeWindow | null;
   startsAfter?: string | null;
   startsBefore?: string | null;

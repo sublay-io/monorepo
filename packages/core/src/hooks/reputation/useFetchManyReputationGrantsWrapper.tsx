@@ -74,7 +74,7 @@ function useFetchManyReputationGrantsWrapper(
   props: UseFetchManyReputationGrantsWrapperProps = {}
 ): UseFetchManyReputationGrantsWrapperValues {
   const {
-    limit = 10,
+    limit = 20,
     recipientId,
     senderId,
     targetType,

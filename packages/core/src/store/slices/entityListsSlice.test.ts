@@ -33,7 +33,7 @@ const initial: EntityListsState = { lists: {} };
 describe("entityListsSlice", () => {
   it("initializeList creates default state once, idempotently", () => {
     let s = reducer(initial, initializeList({ listId: "feed" }));
-    expect(s.lists.feed).toMatchObject({ page: 1, limit: 10, sortBy: "hot", entities: [] });
+    expect(s.lists.feed).toMatchObject({ page: 1, limit: 10, sortBy: "createdAt", entities: [] });
 
     s = reducer(s, setEntityListLoading({ listId: "feed", loading: false }));
     const s2 = reducer(s, initializeList({ listId: "feed" }));
@@ -97,11 +97,11 @@ describe("entityListsSlice", () => {
         updateFiltersAndSortConfig({
           listId: "feed",
           filters: { userId: "user-1" },
-          sort: { sortBy: "createdAt" },
+          sort: { sortBy: "top" },
         }),
       );
       s = reducer(s, updateFiltersAndSortConfig({ listId: "feed", filters: {}, options: { resetSort: true } }));
-      expect(s.lists.feed.sortBy).toBe("hot");
+      expect(s.lists.feed.sortBy).toBe("createdAt");
       expect(s.lists.feed.userId).toBe("user-1"); // untouched
     });
 

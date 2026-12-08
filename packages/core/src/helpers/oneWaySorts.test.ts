@@ -19,27 +19,8 @@ describe("one-way sorts (hot, controversial)", () => {
 
   it("a controversial reply level always ranks most controversial first", () => {
     expect(
-      resolveReplySort(
-        { sortBy: "createdAt", sortDir: "asc", sortByReaction: undefined },
-        { replySortBy: "controversial" },
-      ),
+      resolveReplySort({ replySortBy: "controversial", replySortDir: "asc" }),
     ).toEqual({ sortBy: "controversial", sortDir: "desc", sortByReaction: undefined });
-  });
-
-  it("under a controversial section, replies inherit desc whatever direction is stored", () => {
-    expect(
-      resolveReplySort(
-        { sortBy: "controversial", sortDir: "asc", sortByReaction: undefined },
-        { replySortBy: "createdAt" },
-      ),
-    ).toEqual({ sortBy: "createdAt", sortDir: "desc", sortByReaction: undefined });
-    // An explicit replySortDir still wins.
-    expect(
-      resolveReplySort(
-        { sortBy: "controversial", sortDir: "asc", sortByReaction: undefined },
-        { replySortBy: "createdAt", replySortDir: "asc" },
-      ).sortDir,
-    ).toBe("asc");
   });
 
   it("the request types refuse sortDir with a one-way sort", () => {

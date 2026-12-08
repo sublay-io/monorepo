@@ -31,7 +31,11 @@ export interface UseFetchManyCommentsWrapperProps
   limit?: number;
   include?: CommentThreadIncludeParam;
   defaultSortBy?: CommentsSortByOptions;
-  /** Applies to every sort. Defaults to `"desc"`. */
+  /**
+   * Applies to every sort. Defaults to the API's: `"asc"` (oldest first) for
+   * a page of replies (`parentCommentId`) sorted by `createdAt`, otherwise
+   * `"desc"`.
+   */
   defaultSortDir?: "asc" | "desc";
   /** With `sortBy: "top"`: rank by this reaction's raw count (server default `"upvote"`). */
   defaultSortByReaction?: ReactionType;
@@ -53,7 +57,7 @@ function useFetchManyCommentsWrapper(
     limit = 10,
     include,
     defaultSortBy = "createdAt",
-    defaultSortDir = "desc",
+    defaultSortDir: defaultSortDirProp,
     defaultSortByReaction,
     replyDepth,
     replyLimit,
@@ -64,6 +68,9 @@ function useFetchManyCommentsWrapper(
   } = props;
 
   const fetchManyComments = useFetchManyComments();
+  const defaultSortDir =
+    defaultSortDirProp ??
+    (parentCommentId && defaultSortBy === "createdAt" ? "asc" : "desc");
 
   // A different project is a different list, and so is a different viewer
   // (results carry the viewer's reactions, follows, blocks).
@@ -100,7 +107,6 @@ function useFetchManyCommentsWrapper(
         replySortDir,
         replySortByReaction: sendableReplySortByReaction(
           replySortBy,
-          sort.sortBy,
           replySortByReaction,
         ),
         spaceReputation,

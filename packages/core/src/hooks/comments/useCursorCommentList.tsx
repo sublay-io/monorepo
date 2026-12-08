@@ -69,6 +69,14 @@ export function useCursorCommentList({
 }): CursorCommentListValues {
   const [sortBy, setSortBy] = useState<CommentsSortByOptions>(defaultSortBy);
   const [sortDir, setSortDir] = useState<"asc" | "desc">(defaultSortDir);
+  // The default direction can depend on a prop that arrives late (a replies
+  // list is oldest first once `parentCommentId` is known): follow it when it
+  // changes. Adjusted during render, so the first fetch already uses it.
+  const [appliedDefaultSortDir, setAppliedDefaultSortDir] = useState(defaultSortDir);
+  if (appliedDefaultSortDir !== defaultSortDir) {
+    setAppliedDefaultSortDir(defaultSortDir);
+    setSortDir(defaultSortDir);
+  }
   const [sortByReaction, setSortByReaction] = useState<ReactionType | undefined>(
     defaultSortByReaction,
   );

@@ -117,6 +117,26 @@ describe("useFetchManyCommentsWrapper", () => {
     expect(axiosPrivate.calls("get")[0].config?.params).not.toHaveProperty("entityId");
   });
 
+  it("a parentCommentId that arrives after the first render still gets oldest first", async () => {
+    const { result, rerender, axiosPrivate } = renderHookWithAxios(
+      ({ parentCommentId }: { parentCommentId?: string }) =>
+        useFetchManyCommentsWrapper({ parentCommentId }),
+      {
+        initialProps: { parentCommentId: undefined } as { parentCommentId?: string },
+        beforeRender: ({ axiosPrivate }) =>
+          axiosPrivate.mockResponse("get", makePage([], null)),
+      },
+    );
+    rerender({ parentCommentId: "c1" });
+    await waitFor(() => expect(axiosPrivate.calls("get").length).toBe(1));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(axiosPrivate.calls("get")[0].config?.params).toMatchObject({
+      parentCommentId: "c1",
+      sortDir: "asc",
+    });
+    expect(result.current.sortDir).toBe("asc");
+  });
+
   it("a page of replies sorted by top defaults to most first", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(
       () => useFetchManyCommentsWrapper({ parentCommentId: "c1", defaultSortBy: "top" }),

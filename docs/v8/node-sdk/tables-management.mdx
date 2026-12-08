@@ -47,6 +47,8 @@ await sublay.tables.createTable({
 
 <ParamField body="columns" type="CustomColumnDefinition[]" default="[]">
   The developer columns to create. Omit it for a table with only its managed columns. Each is `{ columnName, dataType, nullable, defaultValue? }`.
+  `defaultValue` is a string that fits the column's type, such as `"0"` or `"true"`
+  (see [Column defaults](/v8/custom-tables#column-defaults)).
   `dataType` is one of `text`, `integer`, `float`, `decimal`, `boolean`, `date`,
   `timestamp`, `uuid`, `json`. A column may not be named `id`, `createdAt`,
   `updatedAt`, or `deletedAt` (reserved managed columns).
@@ -83,8 +85,10 @@ await sublay.tables.createTable({
   Errors are returned with a `database/*` code: `database/reserved-column` (a
   column shadows a managed name, or `userId` is declared with `ownedRows: true`),
   `database/owned-rows-required` (`"owner"` without `ownedRows`),
-  `database/name-too-long` (over 56 chars), `database/table-limit-reached` (100
-  tables), `database/column-limit-reached` (100 columns). See
+  `database/name-too-long` (over 56 chars), `database/invalid-default-value` (a
+  `defaultValue` that doesn't fit its column's type; `param` is
+  `columns.<i>.defaultValue`), `database/table-limit-reached` (100 tables),
+  `database/column-limit-reached` (100 columns). See
   [Create Table](/v8/api-reference/custom-tables/create-table) for the full list.
 </Info>
 
@@ -215,10 +219,24 @@ await sublay.tables.addColumn({
 </ParamField>
 
 <ParamField body="defaultValue" type="string | null">
-  Optional default literal, validated against `dataType`.
+  Optional default, as a string that fits `dataType` (see
+  [Column defaults](/v8/custom-tables#column-defaults)). Existing rows get it as
+  their value for the new column.
 </ParamField>
 
 **Returns** — `Promise<{ added: string }>`
+
+<Info>
+  Errors are returned with a `database/*` code, among them:
+  `database/invalid-default-value` (a `defaultValue` that doesn't fit `dataType`;
+  `param` is `defaultValue`), `database/column-needs-default` (`nullable: false`
+  with no `defaultValue` on a table that has rows, soft-deleted ones included:
+  give it a default or make it nullable), `database/column-limit-reached` (the
+  table already has 100 columns), and `database/too-many-columns` (the table has
+  used up its column slots, dropped columns included, and must be recreated; see
+  [Limits](/v8/custom-tables#limits)). See
+  [Add Column](/v8/api-reference/custom-tables/add-column) for the full list.
+</Info>
 
 ---
 

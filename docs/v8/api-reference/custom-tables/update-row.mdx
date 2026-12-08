@@ -33,7 +33,7 @@ A free-form column map of the columns to change. At least one key is required.
 </Note>
 
 <Warning>
-  **Managed columns are rejected, unknown columns are ignored.** Writing `id`, `createdAt`, `updatedAt` or `deletedAt` fails with `database/managed-column`. A key matching no column is silently dropped; if every key is dropped, the request fails with `database/no-writable-columns`.
+  **Every key is checked.** Writing `id`, `createdAt`, `updatedAt` or `deletedAt` fails with `database/managed-column`. A key matching no column fails with `database/unknown-column`. Each value must fit its column's type, and a column that is not nullable can't be set to `null`. See [Column types](/v8/custom-tables#column-types).
 </Warning>
 
 ## Response
@@ -44,8 +44,9 @@ Returns HTTP `200`. The body is the updated row itself, as a column map. When th
 
 <AccordionGroup>
   <Accordion title="Invalid Body — 400">
+    Returned when the body is empty or not an object.
     ```json
-    { "error": "Bad Request", "code": "database/invalid-body" }
+    { "error": "Body must contain at least one column to update", "code": "database/invalid-body" }
     ```
   </Accordion>
   <Accordion title="Managed Column — 400">
@@ -53,21 +54,28 @@ Returns HTTP `200`. The body is the updated row itself, as a column map. When th
     { "error": "Column \"id\" is server-managed and cannot be written.", "code": "database/managed-column", "param": "id" }
     ```
   </Accordion>
-  <Accordion title="No Writable Columns — 400">
+  <Accordion title="Unknown Column — 400">
+    A key in the body matches no column on the table. Nothing is written.
     ```json
-    { "error": "Body contained no recognized columns to update.", "code": "database/no-writable-columns" }
+    { "error": "Column \"prise\" does not exist on this table.", "code": "database/unknown-column", "param": "prise" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Value — 400">
+    A value doesn't fit its column's type ([accepted values](/v8/custom-tables#column-types)). Nothing is written. On a table with [owned rows](/v8/custom-tables#owned-rows), this is also the answer when the service key sends a `userId` that isn't a uuid or `null`. When the database itself refuses a value, the message is `"A value doesn't match its column's type."` and there is no `param`.
+    ```json
+    { "error": "price must be a number, or a decimal string such as \"19.99\".", "code": "database/invalid-value", "param": "price" }
+    ```
+  </Accordion>
+  <Accordion title="Missing Value — 400">
+    The body sets a column that is not nullable to `null`. Nothing is written.
+    ```json
+    { "error": "title is required and can't be null.", "code": "database/missing-value", "param": "title" }
     ```
   </Accordion>
   <Accordion title="Managed Column (author) — 400">
     On a table with [owned rows](/v8/custom-tables#owned-rows), a caller other than the service key sent `userId`.
     ```json
     { "error": "Column \"userId\" is the row's author on this table and only the service key can write it.", "code": "database/managed-column", "param": "userId" }
-    ```
-  </Accordion>
-  <Accordion title="Invalid Value — 400">
-    On a table with [owned rows](/v8/custom-tables#owned-rows), the service key sent a `userId` that isn't a uuid or `null`.
-    ```json
-    { "error": "userId must be a uuid.", "code": "database/invalid-value", "param": "userId" }
     ```
   </Accordion>
   <Accordion title="Unauthorized — 401">
@@ -95,12 +103,12 @@ Returns HTTP `200`. The body is the updated row itself, as a column map. When th
   </Accordion>
   <Accordion title="Table Not Found — 404">
     ```json
-    { "error": "Not Found", "code": "database/table-not-found" }
+    { "error": "Table \"orders\" not found.", "code": "database/table-not-found" }
     ```
   </Accordion>
   <Accordion title="Row Not Found — 404">
     ```json
-    { "error": "Not Found", "code": "database/row-not-found" }
+    { "error": "Row not found in table \"orders\".", "code": "database/row-not-found" }
     ```
   </Accordion>
   <Accordion title="Foreign Key Violation — 409">
@@ -116,7 +124,7 @@ Returns HTTP `200`. The body is the updated row itself, as a column map. When th
   </Accordion>
   <Accordion title="Server Error — 500">
     ```json
-    { "error": "Internal Server Error", "code": "database/server-error" }
+    { "error": "Something went wrong.", "code": "database/server-error" }
     ```
   </Accordion>
 </AccordionGroup>

@@ -33,12 +33,12 @@ The body is a free-form column map — one key per column you are setting. At le
 </Note>
 
 <Warning>
-  **Managed columns are rejected, unknown columns are ignored.** Writing `id`, `createdAt`, `updatedAt` or `deletedAt` fails with `database/managed-column`. A key that matches no column on the table is silently dropped — so a typo in a column name does not error, it simply does not persist. If every key is dropped, the request fails with `database/no-writable-columns`.
+  **Every key is checked.** Writing `id`, `createdAt`, `updatedAt` or `deletedAt` fails with `database/managed-column`. A key that matches no column on the table fails with `database/unknown-column`, so a typo in a column name never loses data silently. Each value must fit its column's type, and every column that is not nullable and has no default must be sent. See [Column types](/v8/custom-tables#column-types) for the accepted values and the forms rows read back in.
 </Warning>
 
 ## Response
 
-Returns `201 Created`. The body is the inserted row itself, a column map including its generated managed columns.
+Returns `201 Created`. The body is the inserted row itself, a column map including its generated managed columns. Values come back in their type's read-back form, such as `integer` as a number and `decimal` as a string; see [Column types](/v8/custom-tables#column-types).
 
 When the table's `readAccess` doesn't let the caller read the new row, the body is only its id, `{ "id": "…" }`: writes never show more than reads. For example, a visitor inserting into a contact-form table with `insertAccess: public` and `readAccess: service` gets back only the id.
 
@@ -59,7 +59,7 @@ When the table's `readAccess` doesn't let the caller read the new row, the body 
   <Accordion title="Invalid Body — 400">
     Returned when the body is empty or not an object.
     ```json
-    { "error": "Bad Request", "code": "database/invalid-body" }
+    { "error": "Body must contain at least one column", "code": "database/invalid-body" }
     ```
   </Accordion>
   <Accordion title="Managed Column — 400">
@@ -67,10 +67,16 @@ When the table's `readAccess` doesn't let the caller read the new row, the body 
     { "error": "Column \"id\" is server-managed and cannot be written.", "code": "database/managed-column", "param": "id" }
     ```
   </Accordion>
-  <Accordion title="No Writable Columns — 400">
-    Every key in the body matched no column on the table.
+  <Accordion title="Unknown Column — 400">
+    A key in the body matches no column on the table. Nothing is written.
     ```json
-    { "error": "Body contained no recognized columns for this table.", "code": "database/no-writable-columns" }
+    { "error": "Column \"prise\" does not exist on this table.", "code": "database/unknown-column", "param": "prise" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Value — 400">
+    A value doesn't fit its column's type ([accepted values](/v8/custom-tables#column-types)). Nothing is written. On a table with [owned rows](/v8/custom-tables#owned-rows), this is also the answer when the service key sends a `userId` that isn't a uuid or `null`. When the database itself refuses a value, the message is `"A value doesn't match its column's type."` and there is no `param`.
+    ```json
+    { "error": "price must be a number, or a decimal string such as \"19.99\".", "code": "database/invalid-value", "param": "price" }
     ```
   </Accordion>
   <Accordion title="Managed Column (author) — 400">
@@ -80,15 +86,9 @@ When the table's `readAccess` doesn't let the caller read the new row, the body 
     ```
   </Accordion>
   <Accordion title="Missing Value — 400">
-    On a table with [owned rows](/v8/custom-tables#owned-rows) whose `userId` column is `NOT NULL`, the row's author would be `null` (a caller with no token, or a service key that sent no `userId`). Nothing is written.
+    The body leaves out a column that is not nullable and has no default, or sets a column that is not nullable to `null`. Nothing is written. On a table with [owned rows](/v8/custom-tables#owned-rows) whose `userId` column is `NOT NULL`, this is also the answer when the row's author would be `null` (a caller with no token, or a service key that sent no `userId`), with `param: "userId"`.
     ```json
-    { "error": "userId is required.", "code": "database/missing-value", "param": "userId" }
-    ```
-  </Accordion>
-  <Accordion title="Invalid Value — 400">
-    On a table with [owned rows](/v8/custom-tables#owned-rows), the service key sent a `userId` that isn't a uuid or `null`.
-    ```json
-    { "error": "userId must be a uuid.", "code": "database/invalid-value", "param": "userId" }
+    { "error": "title is required.", "code": "database/missing-value", "param": "title" }
     ```
   </Accordion>
   <Accordion title="Unauthorized — 401">
@@ -116,7 +116,7 @@ When the table's `readAccess` doesn't let the caller read the new row, the body 
   </Accordion>
   <Accordion title="Table Not Found — 404">
     ```json
-    { "error": "Not Found", "code": "database/table-not-found" }
+    { "error": "Table \"orders\" not found.", "code": "database/table-not-found" }
     ```
   </Accordion>
   <Accordion title="Foreign Key Violation — 409">
@@ -133,7 +133,7 @@ When the table's `readAccess` doesn't let the caller read the new row, the body 
   </Accordion>
   <Accordion title="Server Error — 500">
     ```json
-    { "error": "Internal Server Error", "code": "database/server-error" }
+    { "error": "Something went wrong.", "code": "database/server-error" }
     ```
   </Accordion>
 </AccordionGroup>

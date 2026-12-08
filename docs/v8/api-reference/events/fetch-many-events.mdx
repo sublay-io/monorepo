@@ -29,7 +29,9 @@ Authentication is optional (`optionalUserAuth`). Several filters interact with t
 </ParamField>
 
 <ParamField query="timeWindow" type="string">
-  Derived time window: `"upcoming"` (`startTime` in the future), `"ongoing"` (started, has an `endTime`, not yet ended), or `"past"`. Events without an `endTime` become `past` once they start.
+  Derived time window: `"upcoming"` (`startTime` in the future), `"ongoing"` (started, has an `endTime`, not yet ended), `"past"`, or `"any"` (every event, past ones included). Events without an `endTime` become `past` once they start.
+
+  Left out, and with no `startsAfter` / `startsBefore`, only events that haven't ended are returned: upcoming and ongoing ones. Sending `startsAfter` or `startsBefore` without `timeWindow` replaces that default with your range, past events included.
 </ParamField>
 
 <ParamField query="startsAfter" type="string">
@@ -37,11 +39,11 @@ Authentication is optional (`optionalUserAuth`). Several filters interact with t
 </ParamField>
 
 <ParamField query="startsBefore" type="string">
-  ISO datetime. Only events starting before this.
+  ISO datetime. Only events starting before this. ANDed with `timeWindow`.
 </ParamField>
 
 <ParamField query="spaceId" type="string">
-  Only this space's events. `none` returns events not in any space. Left out, or sent empty, every event is returned. `null` and `undefined` are refused with `400 event/unsupported-param` (see [Saying "no value"](/v8/authentication#saying-no-value)).
+  Only this space's events. `none` returns events not in any space. Left out, or sent empty, events are not filtered by space. `null` and `undefined` are refused with `400 event/unsupported-param` (see [Saying "no value"](/v8/authentication#saying-no-value)).
 </ParamField>
 
 <ParamField query="hostId" type="string">

@@ -213,6 +213,21 @@ These ceilings are generous for legitimate data models and far below Postgres's 
 | `database/column-limit-reached` | The table's current columns, managed ones included (at most 100). | Drop a column you no longer need.                |
 | `database/too-many-columns`     | Every column the table has ever had, dropped ones included (Postgres's 1,600 slots). | Recreate the table. Dropping columns doesn't help. |
 
+## Usage and quotas
+
+Custom tables count toward your plan's usage like any other data:
+
+- **Records.** Every row in a custom table counts toward the project's stored-records quota, and so does the space the rows take. On a plan that blocks at its limits (the free plan, or a project set to strict usage), an [insert](/v8/api-reference/custom-tables/insert-row) or [bulk insert](/v8/api-reference/custom-tables/bulk-insert-rows) made when the project is at its records limit is refused with `429 project/quota-reached`, and nothing is written. This check runs first, before the caller, the table and the body are looked at, so every caller gets the same `429` for every table name. A bulk insert is checked as one call: if the project is below the limit, all its rows are accepted. The records count is an estimate that is refreshed periodically, not after every write, so a project can go somewhat past its limit before inserts are refused.
+- **Data egress.** Each successful [Fetch Many Rows](/v8/api-reference/custom-tables/fetch-many-rows) and [Fetch Row](/v8/api-reference/custom-tables/fetch-row) response adds its size (the JSON body, in bytes) to the project's data egress for the month.
+
+```json
+{
+  "error": "Quota reached for recordsStored. Current: 50001, Action size: 1, Limit: 50000",
+  "code": "project/quota-reached",
+  "details": { "current": 50001, "actionSize": 1, "limit": 50000, "metric": "recordsStored" }
+}
+```
+
 ## Access control
 
 Every custom table has three settings that decide who can use its rows. Table **management** (creating and dropping tables, adding and dropping columns, changing these settings) is separate: it always needs a service key or, in the dashboard, an owner or admin role.

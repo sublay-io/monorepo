@@ -14,7 +14,7 @@ export interface FetchCollectionEntitiesBaseProps extends TopCommentsParams {
   /**
    * The entity-list sorts (`metadata.<prop>` sorts by a metadata field), plus
    * `addedAt`: when each entity was added to the collection. Left out:
-   * `"createdAt"`.
+   * `"addedAt"` (most recently saved first).
    */
   sortBy?:
     | "createdAt"

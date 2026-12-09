@@ -1,12 +1,12 @@
 ---
-title: "Fetch many chat messages (wrapper)"
+title: "Fetch conversation messages (wrapper)"
 description: "Stateful, paginated message list for read-only / filtered queries"
 icon: "plug"
 ---
 
 ## Overview
 
-`useFetchManyChatMessagesWrapper` is a stateful wrapper around [`useFetchManyChatMessages`](/v8/hooks/chat/messages/use-fetch-many-chat-messages) that manages the message list and cursor pagination for you. It keeps results in local component state — **not** Redux — and never receives socket updates.
+`useFetchConversationMessagesWrapper` is a stateful wrapper around [`useFetchConversationMessages`](/v8/hooks/chat/messages/use-fetch-conversation-messages) that manages the message list and cursor pagination for you. It keeps results in local component state — **not** Redux — and never receives socket updates.
 
 Use it for a read-only or **filtered** list of messages that should not be touched by live traffic — for example, a "messages with replies" panel, an admin/moderation view, or any custom message list outside the live conversation stream. For the live canonical conversation view, use [`useLiveChatMessages`](/v8/hooks/chat/messages/use-live-chat-messages) instead.
 
@@ -15,11 +15,11 @@ Use it for a read-only or **filtered** list of messages that should not be touch
 ## Usage Example
 
 ```tsx
-import { useFetchManyChatMessagesWrapper } from "@sublay/react-js";
+import { useFetchConversationMessagesWrapper } from "@sublay/react-js";
 
 function MessagesWithReplies({ conversationId }: { conversationId: string }) {
   const { messages, loading, hasMore, loadMore, refetch } =
-    useFetchManyChatMessagesWrapper({
+    useFetchConversationMessagesWrapper({
       conversationId,
       filters: { hasReplies: true },
     });
@@ -67,7 +67,7 @@ function MessagesWithReplies({ conversationId }: { conversationId: string }) {
 <ParamField body="filters" type="MessageFilters">
   Optional filters. `filters.hasReplies` (boolean): when `true`, returns only messages that have thread replies (`threadReplyCount > 0`); when `false`, only messages with none. Filters by thread replies, not quotings.
 
-  <Note>Threads are one level deep, so `hasReplies: true` together with `parentMessageId` always yields an empty list. This wrapper exposes only `messages`; use the lower-level [`useFetchManyChatMessages`](/v8/hooks/chat/messages/use-fetch-many-chat-messages) if you want the `notice` explaining why.</Note>
+  <Note>Threads are one level deep, so `hasReplies: true` together with `parentMessageId` always yields an empty list. This wrapper exposes only `messages`; use the lower-level [`useFetchConversationMessages`](/v8/hooks/chat/messages/use-fetch-conversation-messages) if you want the `notice` explaining why.</Note>
 </ParamField>
 
 ## Returns

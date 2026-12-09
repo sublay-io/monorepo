@@ -1,7 +1,14 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { act, waitFor } from "@testing-library/react";
 
-import { renderHookWithAxios, resetAxiosMocks, makeConversation } from "../../../test-utils";
+import {
+  renderHookWithAxios,
+  resetAxiosMocks,
+  makeConversation,
+  makeAuthUser,
+} from "../../../test-utils";
+import { setUser } from "../../../store/slices/authSlice";
+import { resetAccountScopedState } from "../../../store/actions";
 import useSpaceConversation from "./useSpaceConversation";
 import {
   applyConversationUpdate,
@@ -69,6 +76,27 @@ describe("useSpaceConversation", () => {
 
     expect(result.current.conversation).toBeNull();
     await waitFor(() => expect(result.current.conversation?.id).toBe(second.id));
+  });
+
+  it("loads it again after the signed-in user changes (the chat store is cleared)", async () => {
+    const asA = makeConversation({ id: "conv-1", type: "space", spaceId: "space-1", name: "A" });
+    const asB = makeConversation({ id: "conv-1", type: "space", spaceId: "space-1", name: "B" });
+    const { result, store, axiosPrivate } = renderHookWithAxios(
+      () => useSpaceConversation({ spaceId: "space-1" }),
+      {
+        user: makeAuthUser({ id: "user-a" }),
+        beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", asA),
+      },
+    );
+    await waitFor(() => expect(result.current.conversation?.name).toBe("A"));
+
+    axiosPrivate.mockResponse("get", asB);
+    act(() => {
+      store.dispatch(resetAccountScopedState());
+      store.dispatch(setUser(makeAuthUser({ id: "user-b" })));
+    });
+    await waitFor(() => expect(result.current.conversation?.name).toBe("B"));
+    expect(axiosPrivate.calls("get")).toHaveLength(2);
   });
 
   it("does not throw and leaves conversation unset when the fetch fails", async () => {

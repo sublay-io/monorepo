@@ -367,6 +367,58 @@ describe("useEntityComments", () => {
     });
   });
 
+  it("repliesFollowSort: replies take the section's sort, and change with it", async () => {
+    const lastGet = (ax: { calls: (m: "get") => Array<{ config?: { params?: any } }> }) => {
+      const calls = ax.calls("get");
+      return calls[calls.length - 1];
+    };
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () =>
+        useEntityComments({
+          entityId: "entity-1",
+          defaultSortBy: "top",
+          defaultSortByReaction: "love",
+          replyDepth: 1,
+          // Ignored while replies follow the section's sort.
+          replySortBy: "createdAt",
+          repliesFollowSort: true,
+        }),
+      {
+        beforeRender: ({ axiosPrivate }) =>
+          axiosPrivate.mockResponse("get", makePage([], null)),
+      },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(axiosPrivate.calls("get")[0].config?.params).toMatchObject({
+      sortBy: "top",
+      replySortBy: "top",
+      replySortDir: "desc",
+      replySortByReaction: "love",
+    });
+
+    axiosPrivate.mockResponse("get", makePage([], null));
+    act(() => {
+      result.current.setSortBy("createdAt");
+      result.current.setSortDir("asc");
+    });
+    await waitFor(() => expect(axiosPrivate.calls("get").length).toBeGreaterThanOrEqual(2));
+    const last = lastGet(axiosPrivate).config?.params;
+    expect(last).toMatchObject({ sortBy: "createdAt", replySortBy: "createdAt", replySortDir: "asc" });
+    expect(last).not.toHaveProperty("replySortByReaction");
+
+    axiosPrivate.mockResponse("get", makePage([], null));
+    act(() => {
+      result.current.setSortBy("controversial");
+    });
+    await waitFor(() =>
+      expect(lastGet(axiosPrivate).config?.params).toMatchObject({
+        replySortBy: "controversial",
+      }),
+    );
+    // controversial ranks one way only: no direction is sent for it.
+    expect(lastGet(axiosPrivate).config?.params).not.toHaveProperty("replySortDir");
+  });
+
   it("changing sortByReaction while not sorting by top neither refetches nor drops loaded replies", async () => {
     const reply = makeComment({ id: "r1", parentCommentId: "c1" });
     const { result, axiosPrivate } = renderHookWithAxios(

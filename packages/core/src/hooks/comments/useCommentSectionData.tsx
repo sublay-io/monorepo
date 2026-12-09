@@ -112,6 +112,13 @@ export interface UseCommentSectionDataProps {
   replySortDir?: "asc" | "desc";
   replySortByReaction?: ReactionType;
   /**
+   * Replies use the section's current sort (and change with `setSortBy` /
+   * `setSortDir` / `setSortByReaction`), as on Reddit, instead of their own.
+   * `replySortBy` / `replySortDir` / `replySortByReaction` are then ignored.
+   * Defaults to `false`.
+   */
+  repliesFollowSort?: boolean;
+  /**
    * Levels of replies to bring with every top-level page (0–5). Defaults to
    * 0: replies load on demand through `useReplies`.
    */
@@ -263,6 +270,7 @@ export function useCommentSectionDataInternal(
     replySortBy,
     replySortDir,
     replySortByReaction,
+    repliesFollowSort,
     replyDepth,
     replyLimit,
     include = "user",
@@ -393,6 +401,7 @@ export function useCommentSectionDataInternal(
     replySortBy,
     replySortDir,
     replySortByReaction,
+    repliesFollowSort,
     replyDepth,
     replyLimit,
     limit,

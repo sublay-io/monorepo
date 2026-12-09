@@ -38,7 +38,6 @@ import {
   CommentSortTrio,
   DEFAULT_COMMENT_REPLY_LIMIT,
   resolveReplySort,
-  sendableReplySortByReaction,
 } from "../../helpers/commentThreadConfig";
 
 export interface UseEntityCommentsProps extends SpaceReputationContextParams {
@@ -57,6 +56,13 @@ export interface UseEntityCommentsProps extends SpaceReputationContextParams {
   replySortBy?: CommentReplySortByOptions;
   replySortDir?: "asc" | "desc";
   replySortByReaction?: ReactionType;
+  /**
+   * Replies use the section's current sort (and change with `setSortBy` /
+   * `setSortDir` / `setSortByReaction`), as on Reddit, instead of their own.
+   * `replySortBy` / `replySortDir` / `replySortByReaction` are then ignored.
+   * Defaults to `false`.
+   */
+  repliesFollowSort?: boolean;
   /** Levels of replies to bring with each top-level page (0–5). Defaults to 0 (replies load on demand). */
   replyDepth?: number;
   /** Replies per comment in the nested levels. Defaults to 3. */
@@ -162,6 +168,7 @@ export function useEntityCommentsInternal(props: UseEntityCommentsProps): {
     replySortBy,
     replySortDir,
     replySortByReaction,
+    repliesFollowSort = false,
     replyDepth = 0,
     replyLimit = DEFAULT_COMMENT_REPLY_LIMIT,
     include = "user",
@@ -224,14 +231,20 @@ export function useEntityCommentsInternal(props: UseEntityCommentsProps): {
     [sortBy, sortDir, effectiveSortByReaction],
   );
 
-  const replySort = useMemo(
+  const replySort: CommentSortTrio = useMemo(
     () =>
-      resolveReplySort({
-        replySortBy,
-        replySortDir,
-        replySortByReaction,
-      }),
-    [replySortBy, replySortDir, replySortByReaction],
+      repliesFollowSort
+        ? {
+            ...sectionSort,
+            // `controversial` ranks one way only, whatever direction is stored.
+            sortDir: sectionSort.sortBy === "controversial" ? "desc" : sectionSort.sortDir,
+          }
+        : resolveReplySort({
+            replySortBy,
+            replySortDir,
+            replySortByReaction,
+          }),
+    [repliesFollowSort, sectionSort, replySortBy, replySortDir, replySortByReaction],
   );
 
   // Everything one top-level page request needs, kept current for loadMore.
@@ -251,12 +264,11 @@ export function useEntityCommentsInternal(props: UseEntityCommentsProps): {
         ? {
             replyDepth,
             replyLimit,
-            replySortBy,
-            replySortDir,
-            replySortByReaction: sendableReplySortByReaction(
-              replySortBy,
-              replySortByReaction,
-            ),
+            // The resolved reply sort, so nested levels and later "load more
+            // replies" calls (useReplies) agree.
+            replySortBy: replySort.sortBy,
+            replySortDir: replySort.sortDir,
+            replySortByReaction: replySort.sortByReaction,
           }
         : {}),
       ...reputation,

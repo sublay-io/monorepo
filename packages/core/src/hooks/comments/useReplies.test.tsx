@@ -687,12 +687,16 @@ describe("useReplies — where the viewer's new replies go", () => {
     [{}, "end"],
     [{ replySortBy: "createdAt", replySortDir: "desc" }, "start"],
     [{ replySortBy: "top" }, "start"],
+    // Following the section's sort: newest first (the section default) → start,
+    // "Old" → end.
+    [{ repliesFollowSort: true }, "start"],
+    [{ repliesFollowSort: true, defaultSortDir: "asc" }, "end"],
   ] as const)("reply sort %j → newRepliesPosition %s", async (sortProps, expected) => {
     const entity = makeEntity({ id: "entity-1" });
     const { result } = renderWithCommentSection(
       () => useReplies({ commentId: C1 }),
       {
-        providerProps: { entity, ...(sortProps as Record<string, string>) },
+        providerProps: { entity, ...(sortProps as Record<string, unknown>) },
         beforeRender: ({ axiosPrivate }) =>
           axiosPrivate.mockResponse("get", makePage([makeComment({ id: C1 })], null)),
       },

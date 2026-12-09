@@ -46,8 +46,8 @@ describe("useCommentSectionData", () => {
     expect(commentsCall.url).toBe("/test-project/comments");
     expect(commentsCall.config?.params).toEqual({
       entityId: "entity-1",
-      limit: 15,
-      sortBy: "top",
+      limit: 10,
+      sortBy: "createdAt",
       sortDir: "desc",
       include: "user",
     });
@@ -358,7 +358,7 @@ describe("useCommentSectionData", () => {
 
     axiosPrivate.mockResponse("get", emptyCommentsPage());
     act(() => {
-      result.current.setSortBy("createdAt");
+      result.current.setSortBy("top");
     });
     await waitFor(() => expect(axiosPrivate.calls("get")).toHaveLength(3));
     await waitFor(() => expect(result.current.loading).toBe(false));

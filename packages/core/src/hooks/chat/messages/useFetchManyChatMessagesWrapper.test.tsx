@@ -143,6 +143,59 @@ describe("useFetchManyChatMessagesWrapper", () => {
     expect(calls[1].config?.params).not.toHaveProperty("before");
   });
 
+  it("a thread (parentMessageId) defaults to oldest first and loads more after the last message", async () => {
+    const page1 = [
+      makeChatMessage({ id: "reply-1", createdAt: "2024-01-01T00:00:00.000Z" }),
+      makeChatMessage({ id: "reply-2", createdAt: "2024-01-02T00:00:00.000Z" }),
+    ];
+    const page2 = [makeChatMessage({ id: "reply-3", createdAt: "2024-01-03T00:00:00.000Z" })];
+
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () =>
+        useFetchManyChatMessagesWrapper({
+          conversationId: "conversation-1",
+          parentMessageId: "message-1",
+        }),
+      {
+        beforeRender: ({ axiosPrivate }) =>
+          axiosPrivate.mockResponse("get", { data: page1, pagination: { hasMore: true } }),
+      },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    axiosPrivate.mockResponse("get", { data: page2, pagination: { hasMore: false } });
+    await act(async () => {
+      await result.current.loadMore();
+    });
+
+    expect(result.current.messages.map((m) => m.id)).toEqual(["reply-1", "reply-2", "reply-3"]);
+    const calls = axiosPrivate.calls("get");
+    expect(calls[0].config?.params).toMatchObject({ parentMessageId: "message-1", sortDir: "asc" });
+    expect(calls[1].config?.params).toMatchObject({
+      parentMessageId: "message-1",
+      after: "reply-2",
+      sortDir: "asc",
+    });
+    expect(calls[1].config?.params).not.toHaveProperty("before");
+  });
+
+  it("an explicit sortDir wins over the thread default", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () =>
+        useFetchManyChatMessagesWrapper({
+          conversationId: "conversation-1",
+          parentMessageId: "message-1",
+          sortDir: "desc",
+        }),
+      {
+        beforeRender: ({ axiosPrivate }) =>
+          axiosPrivate.mockResponse("get", { data: [], pagination: { hasMore: false } }),
+      },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(axiosPrivate.calls("get")[0].config?.params).toMatchObject({ sortDir: "desc" });
+  });
+
   it("refetches from scratch, replacing the existing list", async () => {
     const first = makeChatMessage({ id: "message-1" });
 

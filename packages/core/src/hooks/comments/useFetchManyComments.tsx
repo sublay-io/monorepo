@@ -33,7 +33,11 @@ interface FetchManyCommentsBaseProps extends SpaceReputationContextParams {
   replyDepth?: number;
   /** Replies per comment in the nested levels only (≥ 1, server default 3). */
   replyLimit?: number;
-  /** Sort for the nested levels. Each defaults to the level's own. */
+  /**
+   * Sort for the nested levels. Independent of the level's sort: left out,
+   * replies are oldest first (`createdAt` asc). `replySortByReaction` only
+   * with `replySortBy: "top"`.
+   */
   replySortBy?: CommentReplySortByOptions;
   replySortDir?: "asc" | "desc";
   replySortByReaction?: ReactionType;
@@ -109,7 +113,8 @@ function useFetchManyComments(): (
       if (replyDepth !== undefined) params.replyDepth = replyDepth;
       if (replyLimit !== undefined) params.replyLimit = replyLimit;
       if (replySortBy) params.replySortBy = replySortBy;
-      const sendReplySortDir = sendableSortDir(replySortBy ?? sortBy, replySortDir);
+      // The reply sort doesn't follow the level's: left out, it is createdAt.
+      const sendReplySortDir = sendableSortDir(replySortBy ?? "createdAt", replySortDir);
       if (sendReplySortDir) params.replySortDir = sendReplySortDir;
       if (replySortByReaction) params.replySortByReaction = replySortByReaction;
 

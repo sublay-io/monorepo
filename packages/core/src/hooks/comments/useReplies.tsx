@@ -42,8 +42,18 @@ export interface UseRepliesValues {
   comment: Comment | undefined;
   /** Its loaded replies, in order. */
   replies: Comment[];
-  /** Replies the viewer posted this session, newest first (kept out of `replies`). */
+  /**
+   * Replies the viewer posted this session (kept out of `replies`), in the
+   * order to show them: oldest first when `newRepliesPosition` is `"end"`,
+   * newest first when it is `"start"`.
+   */
   newReplies: Comment[];
+  /**
+   * Where `newReplies` go relative to `replies`: `"end"` (after them) when
+   * replies are oldest first, the default; `"start"` (above them) for any
+   * other reply sort.
+   */
+  newRepliesPosition: "start" | "end";
   loading: boolean;
   /**
    * The last failure loading replies. Cleared when the next load starts or the
@@ -109,10 +119,17 @@ function useReplies({
   const store = internals?.store;
   const node = store?.nodes[commentId];
 
+  // Oldest-first replies: the viewer's new ones come after them, oldest
+  // first, so a back-and-forth reads top to bottom. Otherwise pinned above.
+  const newRepliesPosition: "start" | "end" =
+    !internals ||
+    (internals.replySort.sortBy === "createdAt" && internals.replySort.sortDir === "asc")
+      ? "end"
+      : "start";
   const { replies, newReplies } = useMemo(() => {
     if (!store) return { replies: [], newReplies: [] };
-    return selectReplies(store, commentId);
-  }, [store, commentId]);
+    return selectReplies(store, commentId, newRepliesPosition === "end" ? "asc" : "desc");
+  }, [store, commentId, newRepliesPosition]);
 
   const hasMore = store ? nodeRepliesHasMore(store, commentId) : false;
 
@@ -163,7 +180,8 @@ function useReplies({
       clearFailure();
       try {
         // Replies are the level being fetched, so the section's reply sort is
-        // sent as the level sort; nested levels inherit it on the server.
+        // sent as the level sort, and again as the reply sort for the levels
+        // nested under it (the server doesn't hand the level's sort down).
         const response = await fetchManyComments({
           parentCommentId: commentId,
           cursor: refetch ? null : current.repliesCursor,
@@ -171,7 +189,15 @@ function useReplies({
           ...oneWaySortFields(ctx.replySort.sortBy, ctx.replySort.sortDir),
           sortByReaction: ctx.replySort.sortByReaction,
           include: ctx.include,
-          ...(replyDepth > 0 ? { replyDepth, replyLimit: ctx.replyLimit } : {}),
+          ...(replyDepth > 0
+            ? {
+                replyDepth,
+                replyLimit: ctx.replyLimit,
+                replySortBy: ctx.replySort.sortBy,
+                replySortDir: ctx.replySort.sortDir,
+                replySortByReaction: ctx.replySort.sortByReaction,
+              }
+            : {}),
           ...ctx.reputation,
         });
         if (generation !== ctx.generationRef.current) return;
@@ -232,6 +258,7 @@ function useReplies({
     comment: node?.comment,
     replies,
     newReplies,
+    newRepliesPosition,
     loading,
     error,
     // A failed load is still to do: `loadMore()` retries it.

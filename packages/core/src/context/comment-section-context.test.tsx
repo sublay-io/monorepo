@@ -62,13 +62,13 @@ describe("CommentSectionProvider", () => {
     });
 
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.sortBy).toBe("top");
+    expect(result.current.sortBy).toBe("createdAt");
 
     act(() => {
-      result.current.setSortBy!("createdAt");
+      result.current.setSortBy!("top");
     });
 
-    expect(result.current.sortBy).toBe("createdAt");
+    expect(result.current.sortBy).toBe("top");
   });
 
   it("creates a comment via the exposed createComment action", async () => {

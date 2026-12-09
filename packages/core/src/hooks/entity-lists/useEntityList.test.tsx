@@ -43,7 +43,7 @@ describe("useEntityList", () => {
 
     await waitFor(() => expect(result.current.entities.map((e) => e.id)).toEqual(["e1"]));
     expect(result.current.hasMore).toBe(true);
-    expect(result.current.sortBy).toBe("hot"); // default
+    expect(result.current.sortBy).toBe("createdAt"); // default
   });
 
   // Fake timers are deliberately avoided here: they've been observed to corrupt
@@ -115,11 +115,11 @@ describe("useEntityList", () => {
 
     fetchHandle.fetchMock.mockResolvedValueOnce(paginated([], false));
     act(() =>
-      result.current.fetchEntities({ filters: { userId: "user-1" }, sort: { sortBy: "createdAt" }, options: { fetchImmediately: true } }),
+      result.current.fetchEntities({ filters: { userId: "user-1" }, sort: { sortBy: "top" }, options: { fetchImmediately: true } }),
     );
     await waitFor(() => expect(fetchHandle.calls()).toHaveLength(2));
     expect(result.current.userId).toBe("user-1");
-    expect(result.current.sortBy).toBe("createdAt");
+    expect(result.current.sortBy).toBe("top");
 
     fetchHandle.fetchMock.mockResolvedValueOnce(paginated([], false));
     act(() =>
@@ -133,7 +133,7 @@ describe("useEntityList", () => {
     );
     await waitFor(() => expect(fetchHandle.calls()).toHaveLength(3));
     expect(result.current.userId).toBeNull();
-    expect(result.current.sortBy).toBe("hot");
+    expect(result.current.sortBy).toBe("createdAt");
   });
 
   describe("source and space filters", () => {

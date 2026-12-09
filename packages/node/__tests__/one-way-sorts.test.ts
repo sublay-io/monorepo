@@ -81,4 +81,15 @@ describe("fetchManyComments request checks", () => {
     await fetchManyComments(client, { entityId: "e", replyDepth: 1, replySortDir: "asc" });
     expect(get.mock.calls[1][1].params).toMatchObject({ replySortDir: "asc" });
   });
+
+  it("sends replySortDir under a controversial level: the reply sort doesn't follow it", async () => {
+    const { client, get } = makeClient();
+    await fetchManyComments(client, {
+      entityId: "e",
+      sortBy: "controversial",
+      replyDepth: 1,
+      replySortDir: "desc",
+    });
+    expect(get.mock.calls[0][1].params).toMatchObject({ replySortDir: "desc" });
+  });
 });

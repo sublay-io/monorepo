@@ -135,7 +135,8 @@ function useSocialComments({
       theme,
       defaultSortBy: defaultSortBy || "top",
       // The heart is the `like` reaction, so "Top" ranks by likes. The
-      // reaction only applies while the sort is `top` and replies inherit it.
+      // reaction only applies while the sort is `top`; replies keep their own
+      // order (oldest first).
       defaultSortByReaction: "like",
       limit: limit || 10,
     }),

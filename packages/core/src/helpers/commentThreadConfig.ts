@@ -1,4 +1,3 @@
-import { isOneWaySort } from "./oneWaySorts";
 import {
   CommentReplySortByOptions,
   CommentsSortByOptions,
@@ -62,45 +61,34 @@ export interface CommentSortTrio {
 }
 
 /**
- * The sort of the nested levels, resolved exactly the way the server resolves
- * it: each of `replySortBy` / `replySortDir` defaults to the section's own; the
- * reaction applies only to `top` and defaults to the section's reaction when the
- * section also sorts by `top`, else the server default. `controversial` ranks
- * one way only, so its direction is always `desc`.
+ * The sort of the nested levels and of a page of direct replies, resolved
+ * exactly the way the server resolves it. Replies don't follow the section's
+ * sort: `replySortBy` defaults to `createdAt`, and `replySortDir` to oldest
+ * first for `createdAt` and most first otherwise. The reaction applies only to
+ * `top` (server default upvote). `controversial` ranks one way only, so its
+ * direction is always `desc`.
  */
-export function resolveReplySort(
-  section: CommentSortTrio,
-  reply: {
-    replySortBy?: CommentReplySortByOptions;
-    replySortDir?: "asc" | "desc";
-    replySortByReaction?: ReactionType;
-  },
-): CommentSortTrio {
-  const sortBy = reply.replySortBy ?? section.sortBy;
-  // `controversial` ranks one way only: as the reply sort it is always desc,
-  // and as the section sort it hands down desc (the server ignores the
-  // section's stored direction for it), whatever direction is stored.
+export function resolveReplySort(reply: {
+  replySortBy?: CommentReplySortByOptions;
+  replySortDir?: "asc" | "desc";
+  replySortByReaction?: ReactionType;
+}): CommentSortTrio {
+  const sortBy = reply.replySortBy ?? "createdAt";
   const sortDir =
     sortBy === "controversial"
       ? "desc"
-      : (reply.replySortDir ?? (isOneWaySort(section.sortBy) ? "desc" : section.sortDir));
-  const sortByReaction =
-    sortBy === "top"
-      ? (reply.replySortByReaction ??
-        (section.sortBy === "top" ? section.sortByReaction : undefined))
-      : undefined;
+      : (reply.replySortDir ?? (sortBy === "createdAt" ? "asc" : "desc"));
+  const sortByReaction = sortBy === "top" ? reply.replySortByReaction : undefined;
   return { sortBy, sortDir, sortByReaction };
 }
 
 /**
- * `replySortByReaction` as it may be sent: the server only accepts it when the
- * effective reply sort (`replySortBy`, defaulting to the request's `sortBy`)
- * is `top`, and rejects the request otherwise.
+ * `replySortByReaction` as it may be sent: the server only accepts it with
+ * `replySortBy=top`, and rejects the request otherwise.
  */
 export function sendableReplySortByReaction(
   replySortBy: CommentReplySortByOptions | undefined,
-  sortBy: CommentsSortByOptions | undefined,
   replySortByReaction: ReactionType | undefined,
 ): ReactionType | undefined {
-  return (replySortBy ?? sortBy) === "top" ? replySortByReaction : undefined;
+  return replySortBy === "top" ? replySortByReaction : undefined;
 }

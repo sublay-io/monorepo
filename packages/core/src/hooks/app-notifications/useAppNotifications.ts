@@ -50,7 +50,7 @@ export interface UseAppNotificationsValues {
  * This is a drop-in replacement for the Context-based hook
  */
 function useAppNotifications({
-  limit = 10,
+  limit = 20,
   notificationTemplates,
 }: UseAppNotificationsProps = {}): UseAppNotificationsValues {
   const dispatch = useSublayDispatch();

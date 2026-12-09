@@ -18,9 +18,10 @@ export interface UseFetchManyChatMessagesWrapperProps extends SpaceReputationCon
   /** Page size. Defaults to `50`. */
   limit?: number;
   /**
-   * Sort direction by creation time. Defaults to `"desc"` (newest first);
-   * `loadMore` then fetches older messages. With `"asc"`, `loadMore` fetches
-   * newer messages.
+   * Sort direction by creation time. Defaults to `"desc"` (newest first) for a
+   * conversation and `"asc"` (oldest first) for a thread (`parentMessageId`),
+   * like the API. With `"desc"`, `loadMore` fetches older messages; with
+   * `"asc"`, newer ones.
    */
   sortDir?: "asc" | "desc";
   /**
@@ -62,13 +63,16 @@ function useFetchManyChatMessagesWrapper(
     conversationId,
     parentMessageId,
     limit = 50,
-    sortDir = "desc",
+    sortDir: sortDirProp,
     include,
     filters,
     spaceReputation,
   } = props;
 
   const fetchMany = useFetchManyChatMessages();
+  // Left out: the API's default, newest first for a conversation and oldest
+  // first for a thread.
+  const sortDir = sortDirProp ?? (parentMessageId ? "asc" : "desc");
 
   // A different project is a different list, and so is a different viewer
   // (results carry the viewer's reactions, follows, blocks).

@@ -130,7 +130,7 @@ describe("useFetchManyReputationGrantsWrapper", () => {
       const calls = axiosPrivate.calls("get");
       expect(calls[calls.length - 1].config?.params).toEqual({
         page: 1,
-        limit: 10,
+        limit: 20,
         recipientId: "user-3",
       });
     });
@@ -160,7 +160,7 @@ describe("useFetchManyReputationGrantsWrapper", () => {
     expect(axiosPrivate.calls("get")).toHaveLength(1);
     expect(axiosPrivate.calls("get")[0].config?.params).toEqual({
       page: 1,
-      limit: 10,
+      limit: 20,
       recipientId: "user-2",
       include: "user",
       spaceReputationId: "context",
@@ -289,7 +289,7 @@ describe("useFetchManyReputationGrantsWrapper", () => {
     expect(axiosPrivate.calls("get")).toHaveLength(1);
     expect(axiosPrivate.calls("get")[0].config?.params).toEqual({
       page: 1,
-      limit: 10,
+      limit: 20,
       recipientId: "user-2",
     });
   });
@@ -315,7 +315,7 @@ describe("useFetchManyReputationGrantsWrapper", () => {
     await waitFor(() => expect(axiosPrivate.calls("get")).toHaveLength(1));
     expect(axiosPrivate.calls("get")[0].config?.params).toEqual({
       page: 1,
-      limit: 10,
+      limit: 20,
       targetType: "entity",
       targetId: "entity-1",
     });

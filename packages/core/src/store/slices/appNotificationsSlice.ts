@@ -31,7 +31,7 @@ const initialState: AppNotificationsState = {
   loading: false,
   hasMore: true,
   page: 1,
-  limit: 10,
+  limit: 20,
   notificationTemplates: undefined,
   currentProjectId: undefined,
 };

@@ -7,37 +7,46 @@ import {
 } from "./commentThreadConfig";
 
 describe("resolveReplySort (mirrors the server's resolveCommentReplySort)", () => {
-  it("the reply levels default to the section's sort and direction", () => {
-    expect(
-      resolveReplySort(
-        { sortBy: "createdAt", sortDir: "asc", sortByReaction: undefined },
-        { replySortBy: "top" },
-      ),
-    ).toEqual({ sortBy: "top", sortDir: "asc", sortByReaction: undefined });
-    expect(
-      resolveReplySort({ sortBy: "createdAt", sortDir: "asc", sortByReaction: undefined }, {}),
-    ).toEqual({ sortBy: "createdAt", sortDir: "asc", sortByReaction: undefined });
+  it("left out, replies are oldest first, whatever the section sorts by", () => {
+    expect(resolveReplySort({})).toEqual({
+      sortBy: "createdAt",
+      sortDir: "asc",
+      sortByReaction: undefined,
+    });
   });
 
-  it("inherits the reaction only when both levels sort by top", () => {
+  it("replySortBy alone takes that sort's own default direction", () => {
+    expect(resolveReplySort({ replySortBy: "createdAt" })).toEqual({
+      sortBy: "createdAt",
+      sortDir: "asc",
+      sortByReaction: undefined,
+    });
+    expect(resolveReplySort({ replySortBy: "top" })).toEqual({
+      sortBy: "top",
+      sortDir: "desc",
+      sortByReaction: undefined,
+    });
+  });
+
+  it("an explicit direction and reaction win", () => {
     expect(
-      resolveReplySort({ sortBy: "top", sortDir: "desc", sortByReaction: "love" }, {}),
-    ).toEqual({ sortBy: "top", sortDir: "desc", sortByReaction: "love" });
+      resolveReplySort({ replySortBy: "top", replySortDir: "asc", replySortByReaction: "love" }),
+    ).toEqual({ sortBy: "top", sortDir: "asc", sortByReaction: "love" });
+    expect(resolveReplySort({ replySortDir: "desc" }).sortDir).toBe("desc");
+  });
+
+  it("the reaction applies only to top", () => {
     expect(
-      resolveReplySort(
-        { sortBy: "createdAt", sortDir: "desc", sortByReaction: undefined },
-        { replySortBy: "top" },
-      ).sortByReaction,
+      resolveReplySort({ replySortBy: "createdAt", replySortByReaction: "love" }).sortByReaction,
     ).toBeUndefined();
   });
 });
 
 describe("sendableReplySortByReaction", () => {
-  it("is only sent when the effective reply sort is top", () => {
-    expect(sendableReplySortByReaction(undefined, "top", "love")).toBe("love");
-    expect(sendableReplySortByReaction(undefined, "createdAt", "love")).toBeUndefined();
-    expect(sendableReplySortByReaction("top", "createdAt", "love")).toBe("love");
-    expect(sendableReplySortByReaction("createdAt", "top", "love")).toBeUndefined();
+  it("is only sent with replySortBy=top", () => {
+    expect(sendableReplySortByReaction("top", "love")).toBe("love");
+    expect(sendableReplySortByReaction(undefined, "love")).toBeUndefined();
+    expect(sendableReplySortByReaction("createdAt", "love")).toBeUndefined();
   });
 });
 

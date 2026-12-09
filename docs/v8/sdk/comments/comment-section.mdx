@@ -73,11 +73,11 @@ An entity the section fetched itself (from `entityId`, `foreignId` or `shortId`)
 </ParamField>
 
 <ParamField path="limit" type="number">
-  Top-level comments per page. Default: `15`.
+  Top-level comments per page. Default: `10`.
 </ParamField>
 
 <ParamField path="defaultSortBy" type="string">
-  Initial sort order: `"top"` (default), `"createdAt"`, or `"controversial"`. Changeable at runtime with `setSortBy`.
+  Initial sort order: `"createdAt"` (default — newest first), `"top"`, or `"controversial"`. Changeable at runtime with `setSortBy`.
 </ParamField>
 
 <ParamField path="defaultSortDir" type='"asc" | "desc"'>
@@ -97,15 +97,19 @@ An entity the section fetched itself (from `entityId`, `foreignId` or `shortId`)
 </ParamField>
 
 <ParamField path="replySortBy" type='"createdAt" | "top" | "controversial"'>
-  Sort for replies — both the nested ones and those loaded through `useReplies`. Defaults to the current section sort.
+  Sort for replies — both the nested ones and those loaded through `useReplies`. Independent of the section's sort. Default: `"createdAt"`.
 </ParamField>
 
 <ParamField path="replySortDir" type='"asc" | "desc"'>
-  Sort direction for replies. Defaults to the current section sort direction (`"desc"` while the section sorts by `"controversial"`); not sent when the reply sort is `"controversial"`.
+  Sort direction for replies. Default: `"asc"` (oldest first) for `"createdAt"`, `"desc"` (most first) for `"top"`. Ignored (not sent) when `replySortBy` is `"controversial"`, which ranks one way only.
 </ParamField>
 
 <ParamField path="replySortByReaction" type="ReactionType">
-  The reaction replies rank by when their sort is `"top"`. Defaults to the section's `sortByReaction` when the section is also sorted by `"top"`, else `"upvote"`.
+  The reaction replies rank by. Used only with `replySortBy: "top"` (ignored otherwise — a section sorted by `"top"` doesn't make its replies `"top"`). Default: `"upvote"`.
+</ParamField>
+
+<ParamField path="repliesFollowSort" type="boolean">
+  Replies use the section's current sort, at every level, and change with it (`setSortBy`, `setSortDir`, `setSortByReaction`), as on Reddit. `replySortBy`, `replySortDir` and `replySortByReaction` are then ignored. Default: `false` (replies keep their own sort, oldest first).
 </ParamField>
 
 <ParamField path="include" type='"user" | "grants" | ("user" | "grants")[]'>
@@ -134,7 +138,9 @@ An entity the section fetched itself (from `entityId`, `foreignId` or `shortId`)
 
 ## Nested Replies
 
-By default a section loads top-level comments only, and each comment's replies load on demand. Set `replyDepth` to bring a few levels of replies with every page, so a threaded view renders its first screen with one request:
+By default a section loads top-level comments only, and each comment's replies load on demand. Set `replyDepth` to bring a few levels of replies with every page, so a threaded view renders its first screen with one request.
+
+Replies have their own sort, separate from the section's: oldest first by default, so a reply thread reads top to bottom even while the top-level comments are sorted by `"top"`. Set `replySortBy` (with `replySortDir` / `replySortByReaction`) to rank them differently, or `repliesFollowSort` to have them follow the section's sort as it changes.
 
 ```tsx
 import { CommentSectionProvider, useCommentSection, useReplies } from "@sublay/react-js";
@@ -160,15 +166,19 @@ function CommentList() {
 }
 
 function CommentThread({ comment }) {
-  const { replies, newReplies, hasMore, loadMore, loading } = useReplies({
-    commentId: comment.id,
-    limit: 10, // direct replies per "load more"
-  });
+  const { replies, newReplies, newRepliesPosition, hasMore, loadMore, loading } =
+    useReplies({
+      commentId: comment.id,
+      limit: 10, // direct replies per "load more"
+    });
+  // Your own new replies go after oldest-first replies, above any other order.
+  const shown =
+    newRepliesPosition === "end" ? [...replies, ...newReplies] : [...newReplies, ...replies];
 
   return (
     <div>
       <CommentBody comment={comment} />
-      {[...newReplies, ...replies].map((r) => <CommentThread key={r.id} comment={r} />)}
+      {shown.map((r) => <CommentThread key={r.id} comment={r} />)}
       {hasMore && (
         <button onClick={() => loadMore()} disabled={loading}>
           {replies.length ? "Load more replies" : "View replies"}

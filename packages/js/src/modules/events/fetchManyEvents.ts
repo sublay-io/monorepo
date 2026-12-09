@@ -37,7 +37,12 @@ export interface FetchManyEventsProps {
   sortDir?: "asc" | "desc";
 
   // Time filtering: derived window OR explicit range
-  timeWindow?: "upcoming" | "ongoing" | "past";
+  /**
+   * Left out: events that haven't ended, i.e. upcoming or ongoing. `"any"`:
+   * every event, past ones included. `startsAfter` / `startsBefore` narrow
+   * the window; finished events need `"past"` or `"any"`.
+   */
+  timeWindow?: "upcoming" | "ongoing" | "past" | "any";
   startsAfter?: string | Date; // ISO datetime string, or a Date
   startsBefore?: string | Date; // ISO datetime string, or a Date
 

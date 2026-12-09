@@ -42,7 +42,7 @@ describe("useSpaceList", () => {
 
     await waitFor(() => expect(result.current.spaces.map((s) => s.id)).toEqual(["s1"]));
     expect(result.current.hasMore).toBe(true);
-    expect(result.current.sortBy).toBe("createdAt"); // default
+    expect(result.current.sortBy).toBe("members"); // default
   });
 
   // Real timers only — see [[sdk-testing-fake-timers-corrupt-scheduler]] memory:

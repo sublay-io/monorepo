@@ -119,6 +119,9 @@ function useThreadedComments({
       theme,
       highlightedCommentId,
       defaultSortBy: "top",
+      // Replies follow the sort picked in the sort menu, at every level, as on
+      // Reddit (instead of their own order, oldest first).
+      repliesFollowSort: true,
       limit: 10,
       // 🔧 CUSTOMIZE: Replies brought with each page of comments — 2 levels,
       // up to 3 per comment — so the first paint is a single request. Deeper

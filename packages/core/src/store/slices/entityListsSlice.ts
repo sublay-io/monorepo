@@ -77,7 +77,7 @@ const createDefaultEntityListState = (): EntityListState => ({
   spaceReputation: null,
 
   // Default filters (user-controlled only)
-  sortBy: "hot",
+  sortBy: "createdAt",
   sortByReaction: "upvote",
   sortDir: null,
   sortType: "auto",

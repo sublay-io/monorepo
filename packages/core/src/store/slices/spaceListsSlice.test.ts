@@ -30,7 +30,7 @@ const initial: SpaceListsState = { lists: {} };
 describe("spaceListsSlice", () => {
   it("initializeList creates default state once, idempotently", () => {
     let s = reducer(initial, initializeList({ listId: "feed" }));
-    expect(s.lists.feed).toMatchObject({ page: 1, limit: 20, sortBy: "createdAt", spaces: [] });
+    expect(s.lists.feed).toMatchObject({ page: 1, limit: 20, sortBy: "members", spaces: [] });
 
     s = reducer(s, setSpaceListLoading({ listId: "feed", loading: false }));
     const s2 = reducer(s, initializeList({ listId: "feed" }));
@@ -43,14 +43,14 @@ describe("spaceListsSlice", () => {
         initial,
         updateFilters({
           listId: "feed",
-          filters: { query: "foo", searchFields: "name", sortBy: "members" },
+          filters: { query: "foo", searchFields: "name", sortBy: "alphabetical" },
           config: { limit: 50 },
         }),
       );
       const list = s.lists.feed;
       expect(list.query).toBe("foo");
       expect(list.searchFields).toBe("name");
-      expect(list.sortBy).toBe("members");
+      expect(list.sortBy).toBe("alphabetical");
       expect(list.limit).toBe(50);
       expect(list.page).toBe(1);
       expect(list.hasMore).toBe(true);

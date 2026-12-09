@@ -21,8 +21,16 @@ function Replies({
 
   // Replies load on click, 5 at a time (no nesting in this component). The
   // parent comment comes from useReplies too.
-  const { comment, replies, newReplies, loading, error, hasMore, loadMore } =
-    useReplies({ commentId, limit: 5 });
+  const {
+    comment,
+    replies,
+    newReplies,
+    newRepliesPosition,
+    loading,
+    error,
+    hasMore,
+    loadMore,
+  } = useReplies({ commentId, limit: 5 });
 
   // Reply on a reply goes to this top-level comment, which the server refuses
   // once it's deleted, removed or unavailable to the viewer — so its replies
@@ -101,8 +109,9 @@ function Replies({
             gap: repliesGap,
           }}
         >
-          {/* New replies should always show */}
-          {newRepliesList}
+          {/* The viewer's new replies: above the others, or after them when
+              replies are oldest first (newRepliesPosition) */}
+          {newRepliesPosition === "start" && newRepliesList}
 
           {/* Highlighted reply */}
           {highlightedComment &&
@@ -116,6 +125,8 @@ function Replies({
 
           {/* Old replies should only show if it is set to show */}
           {areRepliesVisible && oldRepliesList}
+
+          {newRepliesPosition === "end" && newRepliesList}
         </View>
       )}
 
@@ -149,7 +160,7 @@ function Replies({
       )}
 
       <ShowHideButton
-        // repliesCount includes the viewer's own new replies (shown above), so
+        // repliesCount includes the viewer's own new replies (always shown), so
         // they're subtracted along with the highlighted reply.
         totalRepliesCount={
           comment.repliesCount -

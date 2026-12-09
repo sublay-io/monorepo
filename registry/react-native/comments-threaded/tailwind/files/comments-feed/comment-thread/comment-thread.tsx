@@ -36,13 +36,26 @@ function CommentThread({
 
   // Replies the section already brought in (nested) are here from the start;
   // "N more replies" fetches the rest on demand.
-  const { replies, newReplies, loading, error, hasMore, loadMore } = useReplies({
+  const {
+    replies,
+    newReplies,
+    newRepliesPosition,
+    loading,
+    error,
+    hasMore,
+    loadMore,
+  } = useReplies({
     commentId: comment.id,
   });
 
   const allReplies = useMemo(
-    () => [...(newReplies || []), ...(replies || [])],
-    [newReplies, replies]
+    () =>
+      // The viewer's new replies sit where the reply order puts them: after
+      // oldest-first replies, above any other order.
+      newRepliesPosition === "end"
+        ? [...(replies || []), ...(newReplies || [])]
+        : [...(newReplies || []), ...(replies || [])],
+    [newReplies, replies, newRepliesPosition]
   );
 
   // Counts come from repliesCount; the button is driven by hasMore.

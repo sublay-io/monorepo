@@ -20,15 +20,18 @@ It never fetches on its own: call `loadMore()` (for example from a "View replies
 import { useReplies, type Comment } from "@sublay/react-js";
 
 function CommentThread({ comment }: { comment: Comment }) {
-  const { replies, newReplies, hasMore, loadMore, loading } = useReplies({
-    commentId: comment.id,
-    limit: 10, // direct replies per load
-  });
+  const { replies, newReplies, newRepliesPosition, hasMore, loadMore, loading } =
+    useReplies({
+      commentId: comment.id,
+      limit: 10, // direct replies per load
+    });
+  const shown =
+    newRepliesPosition === "end" ? [...replies, ...newReplies] : [...newReplies, ...replies];
 
   return (
     <div>
       <CommentBody comment={comment} />
-      {[...newReplies, ...replies].map((reply) => (
+      {shown.map((reply) => (
         <CommentThread key={reply.id} comment={reply} />
       ))}
       {hasMore && (
@@ -65,7 +68,7 @@ loadMore({ replyDepth: 2 });   // nest on this click
 loadMore({ limit: 25 });       // e.g. a "show all" button
 ```
 
-Replies are always sorted by the section's reply sort (the provider's `replySortBy` / `replySortDir` / `replySortByReaction`, which default to the section's sort), so loading more continues in the same order as the pre-loaded replies.
+Replies are always sorted by the section's reply sort (the provider's `replySortBy` / `replySortDir` / `replySortByReaction`, which default to oldest first, whatever the section's own sort; or the section's current sort with `repliesFollowSort`), so loading more continues in the same order as the pre-loaded replies.
 
 A request can return at most 500 comments (see [Request size limit](/v8/api-reference/comments/fetch-many-comments#request-size-limit)). If the **default** first-load nesting would go over it, `useReplies` lowers the depth until it fits and, outside production builds (in development and in test runs), logs a warning. A `replyDepth` you pass explicitly is sent as-is.
 
@@ -94,7 +97,11 @@ A request can return at most 500 comments (see [Request size limit](/v8/api-refe
 </ResponseField>
 
 <ResponseField name="newReplies" type="Comment[]">
-  Replies the user posted this session, newest first. They stay where they are rather than jumping into `replies`.
+  Replies the user posted this session, in the order to show them: oldest first when `newRepliesPosition` is `"end"`, newest first when it is `"start"`. They stay where they are rather than jumping into `replies`.
+</ResponseField>
+
+<ResponseField name="newRepliesPosition" type='"start" | "end"'>
+  Where to show `newReplies` relative to `replies`. `"end"` (after them) when replies are oldest first, the default, so a back-and-forth reads top to bottom. `"start"` (above them) for any other reply sort.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">

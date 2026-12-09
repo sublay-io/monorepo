@@ -82,7 +82,7 @@ describe("useFetchManyComments", () => {
     });
   });
 
-  it("never sends sortDir / replySortDir with controversial (it ranks one way only)", async () => {
+  it("never sends sortDir with a controversial level sort, but keeps replySortDir (the reply sort is its own, createdAt)", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useFetchManyComments());
     axiosPrivate.mockResponse("get", { data: [], pagination: { limit: 10, hasMore: false, nextCursor: null } });
     await act(async () => {
@@ -95,8 +95,25 @@ describe("useFetchManyComments", () => {
       } as never);
     });
     const params = axiosPrivate.calls("get")[0].config?.params;
-    expect(params).toMatchObject({ sortBy: "controversial" });
+    expect(params).toMatchObject({ sortBy: "controversial", replySortDir: "asc" });
     expect(params).not.toHaveProperty("sortDir");
+  });
+
+  it("never sends replySortDir with a controversial reply sort (it ranks one way only)", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchManyComments());
+    axiosPrivate.mockResponse("get", { data: [], pagination: { limit: 10, hasMore: false, nextCursor: null } });
+    await act(async () => {
+      await result.current({
+        entityId: "entity-1",
+        sortBy: "createdAt",
+        sortDir: "asc",
+        replyDepth: 1,
+        replySortBy: "controversial",
+        replySortDir: "asc",
+      } as never);
+    });
+    const params = axiosPrivate.calls("get")[0].config?.params;
+    expect(params).toMatchObject({ sortBy: "createdAt", sortDir: "asc", replySortBy: "controversial" });
     expect(params).not.toHaveProperty("replySortDir");
   });
 

@@ -16,7 +16,7 @@ export interface UseConversationMembersProps extends SpaceReputationContextParam
 }
 
 /** Members per page: the first load and each `loadMore()`. */
-const MEMBERS_PAGE_SIZE = 100;
+const MEMBERS_PAGE_SIZE = 50;
 
 /**
  * `incoming` merged into the listed copy of the same member, or appended.

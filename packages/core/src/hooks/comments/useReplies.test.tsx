@@ -83,11 +83,15 @@ describe("useReplies", () => {
     expect(axiosPrivate.calls("get")[1].config?.params).toEqual({
       parentCommentId: C1,
       limit: 10,
-      sortBy: "top",
-      sortDir: "desc",
+      // No reply sort given: replies are oldest first, as the level sort and
+      // again as the reply sort for the nested levels.
+      sortBy: "createdAt",
+      sortDir: "asc",
       include: "user",
       replyDepth: 2,
       replyLimit: 3,
+      replySortBy: "createdAt",
+      replySortDir: "asc",
     });
     expect(result.current.replies.replies.map((r) => r.id)).toEqual([R1]);
     expect(result.current.replies.hasMore).toBe(true);
@@ -213,7 +217,7 @@ describe("useReplies", () => {
     });
   });
 
-  it("inherits the section's reply sort trio as the level sort", async () => {
+  it("doesn't follow the section's sort: without a reply sort, replies are oldest first", async () => {
     const top = renderReplies({
       topLevel: [makeComment({ id: C1, repliesCount: 3 })],
       providerProps: { defaultSortBy: "top", defaultSortByReaction: "love" },
@@ -223,21 +227,19 @@ describe("useReplies", () => {
     await act(async () => {
       await top.result.current.replies.loadMore();
     });
-    expect(top.axiosPrivate.calls("get")[1].config?.params).toMatchObject({
-      sortBy: "top",
-      sortDir: "desc",
-      sortByReaction: "love",
-    });
-    top.unmount();
-    resetAxiosMocks();
+    const params = top.axiosPrivate.calls("get")[1].config?.params;
+    expect(params).toMatchObject({ sortBy: "createdAt", sortDir: "asc" });
+    expect(params).not.toHaveProperty("sortByReaction");
+  });
 
+  it("sends the section's reply sort trio as the level sort", async () => {
     const custom = renderReplies({
       topLevel: [makeComment({ id: C1, repliesCount: 3 })],
       providerProps: {
-        defaultSortBy: "top",
-        defaultSortByReaction: "love",
-        replySortBy: "createdAt",
+        defaultSortBy: "createdAt",
+        replySortBy: "top",
         replySortDir: "asc",
+        replySortByReaction: "love",
       },
     });
     await settled(custom.result);
@@ -246,8 +248,56 @@ describe("useReplies", () => {
       await custom.result.current.replies.loadMore();
     });
     const params = custom.axiosPrivate.calls("get")[1].config?.params;
-    expect(params).toMatchObject({ sortBy: "createdAt", sortDir: "asc" });
-    expect(params).not.toHaveProperty("sortByReaction");
+    expect(params).toMatchObject({ sortBy: "top", sortDir: "asc", sortByReaction: "love" });
+    // No nesting: the reply trio isn't sent.
+    expect(params).not.toHaveProperty("replySortBy");
+    expect(params).not.toHaveProperty("replySortDir");
+    expect(params).not.toHaveProperty("replySortByReaction");
+  });
+
+  it("with replyDepth > 0, also sends the reply sort trio for the nested levels", async () => {
+    const { result, axiosPrivate } = renderReplies({
+      topLevel: [makeComment({ id: C1, repliesCount: 3 })],
+      providerProps: {
+        defaultSortBy: "createdAt",
+        replyDepth: 1,
+        replyLimit: 2,
+        replySortBy: "top",
+        replySortByReaction: "love",
+      },
+    });
+    await settled(result);
+    axiosPrivate.mockResponse("get", makePage([], null));
+    await act(async () => {
+      await result.current.replies.loadMore();
+    });
+    expect(axiosPrivate.calls("get")[1].config?.params).toMatchObject({
+      sortBy: "top",
+      sortDir: "desc",
+      sortByReaction: "love",
+      replyDepth: 1,
+      replyLimit: 2,
+      replySortBy: "top",
+      replySortDir: "desc",
+      replySortByReaction: "love",
+    });
+  });
+
+  it("with replyDepth > 0 and a controversial reply sort, sends neither direction", async () => {
+    const { result, axiosPrivate } = renderReplies({
+      topLevel: [makeComment({ id: C1, repliesCount: 3 })],
+      providerProps: { replyDepth: 1, replySortBy: "controversial" },
+    });
+    await settled(result);
+    axiosPrivate.mockResponse("get", makePage([], null));
+    await act(async () => {
+      await result.current.replies.loadMore();
+    });
+    const params = axiosPrivate.calls("get")[1].config?.params;
+    expect(params).toMatchObject({ sortBy: "controversial", replySortBy: "controversial" });
+    expect(params).not.toHaveProperty("sortDir");
+    expect(params).not.toHaveProperty("replySortDir");
+    expect(params).not.toHaveProperty("replySortByReaction");
   });
 
   it("surfaces a failure in error and never throws", async () => {
@@ -319,7 +369,7 @@ describe("useReplies", () => {
 
     axiosPrivate.mockResponse("get", makePage([makeComment({ id: C1, repliesCount: 3 })], null));
     act(() => {
-      result.current.section.setSortBy!("createdAt");
+      result.current.section.setSortBy!("top");
     });
     await waitFor(() => expect(axiosPrivate.calls("get")).toHaveLength(3));
     await settled(result);
@@ -351,7 +401,7 @@ describe("useReplies", () => {
     expect(bare.axiosPrivate.calls("get")).toHaveLength(callsBefore);
   });
 
-  it("continues nested replies in the section's direction when only replySortBy is set", async () => {
+  it("replySortBy alone takes its own direction, not the section's", async () => {
     const { result, axiosPrivate } = renderReplies({
       topLevel: [makeComment({ id: C1, repliesCount: 3 })],
       providerProps: {
@@ -366,10 +416,10 @@ describe("useReplies", () => {
     await act(async () => {
       await result.current.replies.loadMore();
     });
-    // replySortDir defaults to the section's direction.
+    // top defaults to most first, whatever direction the section uses.
     expect(axiosPrivate.calls("get")[1].config?.params).toMatchObject({
       sortBy: "top",
-      sortDir: "asc",
+      sortDir: "desc",
     });
   });
 });
@@ -628,5 +678,30 @@ describe("useReplies — hasMore after a failure", () => {
     await waitFor(() => expect(result.current.replies.error).toBeInstanceOf(Error));
     expect(result.current.replies.hasMore).toBe(true);
     vi.restoreAllMocks();
+  });
+});
+
+
+describe("useReplies — where the viewer's new replies go", () => {
+  it.each([
+    [{}, "end"],
+    [{ replySortBy: "createdAt", replySortDir: "desc" }, "start"],
+    [{ replySortBy: "top" }, "start"],
+    // Following the section's sort: newest first (the section default) → start,
+    // "Old" → end.
+    [{ repliesFollowSort: true }, "start"],
+    [{ repliesFollowSort: true, defaultSortDir: "asc" }, "end"],
+  ] as const)("reply sort %j → newRepliesPosition %s", async (sortProps, expected) => {
+    const entity = makeEntity({ id: "entity-1" });
+    const { result } = renderWithCommentSection(
+      () => useReplies({ commentId: C1 }),
+      {
+        providerProps: { entity, ...(sortProps as Record<string, unknown>) },
+        beforeRender: ({ axiosPrivate }) =>
+          axiosPrivate.mockResponse("get", makePage([makeComment({ id: C1 })], null)),
+      },
+    );
+    await waitFor(() => expect(result.current.comment).toBeDefined());
+    expect(result.current.newRepliesPosition).toBe(expected);
   });
 });

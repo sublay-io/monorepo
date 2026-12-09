@@ -62,8 +62,12 @@ Authentication is optional. When there is a viewer — the signed-in user, or th
   Ties are broken by creation time, then by ID, in the same direction — so ties are newest-first under `desc` and oldest-first under `asc`.
 </ParamField>
 
-<ParamField query="sortDir" type="string" default="desc">
+<ParamField query="sortDir" type="string">
   `asc` or `desc` (either case). Applies to `createdAt` and `top`. Not accepted with `"controversial"`, which ranks one way only (most controversial first): sending it returns `400 comment/invalid-query`.
+
+  Left out, it depends on what you fetch:
+  - **`entityId`** (top-level comments): `desc` — newest first, or most first for `top`.
+  - **`parentCommentId`** (direct replies): `asc` for `createdAt` — oldest first, so a reply thread reads top to bottom — and `desc` for `top`.
 </ParamField>
 
 <ParamField query="sortByReaction" type="string" default="upvote">
@@ -84,19 +88,19 @@ Authentication is optional. When there is a viewer — the signed-in user, or th
   How many replies per comment **in the nested levels only**. Must be at least `1` — to nest nothing, use `replyDepth=0`. Values above `100` are treated as `100`.
 </ParamField>
 
-<ParamField query="replySortBy" type="string">
-  Sort for the nested levels: `createdAt`, `top` or `controversial`. Defaults to the level's `sortBy`.
+<ParamField query="replySortBy" type="string" default="createdAt">
+  Sort for the nested levels: `createdAt`, `top` or `controversial`. Independent of the level's `sortBy`: a thread sorted by `top` still nests its replies by `createdAt` unless you send `replySortBy=top`.
 </ParamField>
 
 <ParamField query="replySortDir" type="string">
-  `asc` or `desc` (either case) for the nested levels. Defaults to the level's `sortDir`. Not accepted when the nested sort is `controversial` (`replySortBy=controversial`, or `sortBy=controversial` without `replySortBy`): a `controversial` level always ranks most controversial first.
+  `asc` or `desc` (either case) for the nested levels. Left out: `asc` (oldest first) for `createdAt`, `desc` (most first) for `top`. Not accepted with `replySortBy=controversial`, which always ranks most controversial first: sending it returns `400 comment/invalid-query`.
 </ParamField>
 
-<ParamField query="replySortByReaction" type="string">
-  The reaction the nested levels rank by. Only accepted when the nested sort is `top` (`replySortBy=top`, or `sortBy=top` without `replySortBy`) — otherwise `400`. Defaults to `sortByReaction` when the level is also sorted by `top`, else `upvote`. When `replySortBy` is omitted, all three reply-sort params follow the level's sort.
+<ParamField query="replySortByReaction" type="string" default="upvote">
+  The reaction the nested levels rank by. Only accepted with `replySortBy=top` — otherwise `400`, including when only the level is sorted by `top`.
 </ParamField>
 
-The params come in pairs: `limit` and `sortBy`/`sortDir`/`sortByReaction` describe the level you're asking for; `replyLimit` and `replySortBy`/`replySortDir`/`replySortByReaction` describe what's nested underneath. A `parentCommentId` request is a request for replies, so to get replies oldest-first there, send `sortBy=createdAt&sortDir=asc`.
+The params come in pairs: `limit` and `sortBy`/`sortDir`/`sortByReaction` describe the level you're asking for; `replyLimit` and `replySortBy`/`replySortDir`/`replySortByReaction` describe what's nested underneath. The reply sort has the same defaults as a `parentCommentId` request, so loading more of a nested level with the same sort params continues in the same order.
 
 #### Request size limit
 
@@ -232,7 +236,7 @@ These parameters return `400` with code `comment/unsupported-param`, a `param` f
 | `sourceId` | A thread already belongs to one entity. To filter a user's comments by source, use [`GET /users/:userId/comments?sourceId=…`](/v8/api-reference/users/fetch-comments-by-user-id). |
 | `include=entity`, `include=space` | Every comment in a thread belongs to the entity you requested. Supported values: `user`, `grants`, `files`. |
 | `include=parent` | Top-level comments have no parent, and replies all share the one you requested. Available on [`GET /users/:userId/comments`](/v8/api-reference/users/fetch-comments-by-user-id) and the single-comment fetches. |
-| `sortBy=new` | `sortBy=createdAt` (newest first by default). |
+| `sortBy=new` | `sortBy=createdAt&sortDir=desc`. |
 | `sortBy=old` | `sortBy=createdAt&sortDir=asc`. |
 
 Other unknown query parameters are ignored.
@@ -273,7 +277,7 @@ Checks run in this order; the first failing check is returned.
     ```
   </Accordion>
   <Accordion title="Invalid query — 400">
-    Returned with code `comment/invalid-query` for invalid values — for example neither or both of `entityId` and `parentCommentId`, a malformed id, an unknown `include` value, `sortByReaction` without `sortBy=top`, `replySortByReaction` when the nested sort isn't `top`, `limit` below `1` or not a whole number, `replyDepth` above `5`, or `replyLimit` below `1`. `error` names the first problem found:
+    Returned with code `comment/invalid-query` for invalid values — for example neither or both of `entityId` and `parentCommentId`, a malformed id, an unknown `include` value, `sortByReaction` without `sortBy=top`, `replySortByReaction` without `replySortBy=top`, `sortDir` with `sortBy=controversial`, `replySortDir` with `replySortBy=controversial`, `limit` below `1` or not a whole number, `replyDepth` above `5`, or `replyLimit` below `1`. `error` names the first problem found:
 
     ```json
     {
@@ -307,7 +311,7 @@ Checks run in this order; the first failing check is returned.
   <Accordion title="Cursor from a different sort — 400">
     ```json
     {
-      "error": "This `cursor` was created under a different sort. Send the same `sortBy`, `sortDir` and `sortByReaction` as the request that returned it, or leave `cursor` out to start from the beginning.",
+      "error": "This `cursor` was created under a different sort. Send the sort it was created under as `sortBy`, `sortDir` and `sortByReaction`: the request's own sort for `pagination.nextCursor`, or its reply sort (`replySortBy`, `replySortDir`, `replySortByReaction`) for a nested `replies.pagination.nextCursor`. Or leave `cursor` out to start from the beginning.",
       "code": "comment/cursor-sort-mismatch"
     }
     ```

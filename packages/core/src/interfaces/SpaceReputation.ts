@@ -84,6 +84,7 @@ export interface SpaceReputationContextParams {
 export interface SpaceReputationUserParams {
   /**
    * Opt the returned user(s) into a space-scoped `spaceReputation`.
+   * `null`: not set.
    */
-  spaceReputation?: SpaceReputationUserObject;
+  spaceReputation?: SpaceReputationUserObject | null;
 }

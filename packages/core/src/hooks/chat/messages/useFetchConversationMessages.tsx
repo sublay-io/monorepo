@@ -9,14 +9,15 @@ import { SpaceReputationContextParams } from "../../../interfaces/SpaceReputatio
 import { buildSpaceReputationParams } from "../../../utils/spaceReputationParams";
 import { toSublayError } from "../../../errors/SublayError";
 import { SublayError } from "../../../errors/SublayError";
+import { withoutUnset } from "../../../utils/queryParams";
 
 export interface MessageFilters {
   /**
    * Filter to messages that have thread replies (not quotings). `true` returns
    * only messages with at least one thread reply; `false` returns only messages
-   * with none. Omit for no reply-count filtering.
+   * with none. Omit (or `null`) for no reply-count filtering.
    */
-  hasReplies?: boolean;
+  hasReplies?: boolean | null;
 }
 
 export interface FetchConversationMessagesProps extends SpaceReputationContextParams {
@@ -37,8 +38,9 @@ export interface FetchConversationMessagesProps extends SpaceReputationContextPa
    */
   after?: string | null;
   /** Page size (1–100, defaults to 50 server-side). */
-  limit?: number;
-  sortDir?: "asc" | "desc";
+  limit?: number | null;
+  /** Left out or `null`: newest first (`"desc"`); in a thread (`parentMessageId`), oldest first. */
+  sortDir?: "asc" | "desc" | null;
   /**
    * Opt-in fields on each message, one value or an array:
    * - `"files"` populates the `files` field.
@@ -48,8 +50,8 @@ export interface FetchConversationMessagesProps extends SpaceReputationContextPa
    *   bundle the server still returns the summary, zero-filled, never omitted,
    *   so the field's shape doesn't depend on bundle state.
    */
-  include?: ChatMessageListIncludeParam;
-  filters?: MessageFilters;
+  include?: ChatMessageListIncludeParam | null;
+  filters?: MessageFilters | null;
 }
 
 export interface FetchConversationMessagesResponse {
@@ -99,7 +101,7 @@ function useFetchConversationMessages(): (
         parentMessageId,
         before,
         after,
-        limit = 50,
+        limit,
         sortDir,
         include,
         filters,
@@ -109,17 +111,18 @@ function useFetchConversationMessages(): (
       if (!projectId) throw new SublayError("No project specified");
       if (!conversationId) throw new SublayError("No conversation specified");
 
-      const params: Record<string, any> = {
+      const params: Record<string, any> = withoutUnset({
         limit,
+        sortDir,
         ...buildSpaceReputationParams({ spaceReputation }),
-      };
-      if (sortDir) params.sortDir = sortDir;
+      });
       if (parentMessageId) params.parentMessageId = parentMessageId;
       if (before) params.before = before;
       if (after) params.after = after;
       const includeValue = Array.isArray(include) ? include.join(",") : include;
       if (includeValue) params.include = includeValue;
-      if (filters) params.filters = filters;
+      const setFilters = withoutUnset({ hasReplies: filters?.hasReplies });
+      if (Object.keys(setFilters).length > 0) params.filters = setFilters;
 
       const response = await axios.get<FetchConversationMessagesResponse>(
         `/${projectId}/chat/conversations/${conversationId}/messages`,

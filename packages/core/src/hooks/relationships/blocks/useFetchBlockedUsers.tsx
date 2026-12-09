@@ -5,10 +5,11 @@ import { useUser } from "../../user";
 import type { BlockRow } from "../../../interfaces/models/Block";
 import { PaginatedResponse } from "../../../interfaces/PaginatedResponse";
 import { SublayError } from "../../../errors/SublayError";
+import { withoutUnset } from "../../../utils/queryParams";
 
 export interface FetchBlockedUsersParams {
-  page?: number;
-  limit?: number;
+  page?: number | null;
+  limit?: number | null;
 }
 
 function useFetchBlockedUsers(): (props?: FetchBlockedUsersParams) => Promise<PaginatedResponse<BlockRow>> {
@@ -20,7 +21,7 @@ function useFetchBlockedUsers(): (props?: FetchBlockedUsersParams) => Promise<Pa
     async (
       props: FetchBlockedUsersParams = {}
     ): Promise<PaginatedResponse<BlockRow>> => {
-      const { page = 1, limit = 20 } = props;
+      const { page, limit } = props;
       if (!projectId) {
         throw new SublayError("No project specified");
       }
@@ -32,10 +33,7 @@ function useFetchBlockedUsers(): (props?: FetchBlockedUsersParams) => Promise<Pa
       const response = await axios.get<PaginatedResponse<BlockRow>>(
         `/${projectId}/blocks`,
         {
-          params: {
-            page,
-            limit,
-          },
+          params: withoutUnset({ page, limit }),
         }
       );
 

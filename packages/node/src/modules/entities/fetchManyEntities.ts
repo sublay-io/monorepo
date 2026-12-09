@@ -89,7 +89,6 @@ export interface FetchManyEntitiesBaseProps
    */
   actingUserId?: string;
   /** Only entities by users the viewer follows. Needs a viewer (`actingUserId`). */
-  /** Only entities by users the viewer follows. */
   followedOnly?: boolean;
 
   // Keyword filters

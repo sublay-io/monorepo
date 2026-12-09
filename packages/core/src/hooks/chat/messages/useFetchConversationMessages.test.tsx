@@ -36,7 +36,7 @@ describe("useFetchConversationMessages", () => {
 
     const [call] = axiosPrivate.calls("get");
     expect(call.url).toBe("/test-project/chat/conversations/conversation-1/messages");
-    expect(call.config?.params).toMatchObject({ limit: 50 });
+    expect(call.config?.params).not.toHaveProperty("limit");
     expect(call.config?.params).not.toHaveProperty("parentMessageId");
     expect(call.config?.params).not.toHaveProperty("before");
     expect(call.config?.params).not.toHaveProperty("after");

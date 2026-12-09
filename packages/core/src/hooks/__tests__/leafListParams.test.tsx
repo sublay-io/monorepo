@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { act } from "@testing-library/react";
 
-import { renderHookWithAxios, resetAxiosMocks } from "../../test-utils";
+import { renderHookWithAxios, resetAxiosMocks, makeAuthUser } from "../../test-utils";
 import useFetchManyEntities from "../entities/useFetchManyEntities";
 import useFetchManyEvents from "../events/useFetchManyEvents";
 import useFetchManySpaces from "../spaces/useFetchManySpaces";
@@ -15,6 +15,21 @@ import useFetchSpaceMembers from "../spaces/useFetchSpaceMembers";
 import useFetchEventRsvps from "../events/useFetchEventRsvps";
 import useFetchInvitees from "../events/useFetchInvitees";
 import useFetchModeratedReports from "../reports/useFetchModeratedReports";
+import useFetchConversationMessages from "../chat/messages/useFetchConversationMessages";
+import useFetchEntityReactions from "../reactions/useFetchEntityReactions";
+import useFetchCommentReactions from "../reactions/useFetchCommentReactions";
+import useFetchMutualSpaces from "../spaces/useFetchMutualSpaces";
+import useFetchMutualWorkspaces from "../workspaces/useFetchMutualWorkspaces";
+import useFetchWorkspaceMembers from "../workspaces/useFetchWorkspaceMembers";
+import useFetchFollowers from "../relationships/follows/useFetchFollowers";
+import useFetchFollowing from "../relationships/follows/useFetchFollowing";
+import useFetchFollowersByUserId from "../relationships/follows/useFetchFollowersByUserId";
+import useFetchFollowingByUserId from "../relationships/follows/useFetchFollowingByUserId";
+import useFetchConnections from "../relationships/connections/useFetchConnections";
+import useFetchConnectionsByUserId from "../relationships/connections/useFetchConnectionsByUserId";
+import useFetchReceivedPendingConnections from "../relationships/connections/useFetchReceivedPendingConnections";
+import useFetchSentPendingConnections from "../relationships/connections/useFetchSentPendingConnections";
+import useFetchBlockedUsers from "../relationships/blocks/useFetchBlockedUsers";
 
 afterEach(() => {
   resetAxiosMocks();
@@ -24,6 +39,7 @@ const emptyPage = {
   data: [],
   pagination: { page: 1, pageSize: 10, totalPages: 0, totalItems: 0, hasMore: false },
 };
+const signedIn = { user: makeAuthUser() };
 const emptyCursorPage = { data: [], pagination: { nextCursor: null, hasMore: false } };
 
 /** Runs one leaf fetcher and returns the query params it sent. */
@@ -31,8 +47,9 @@ async function sentParams<F extends (...args: any[]) => Promise<unknown>>(
   hook: () => F,
   args: Parameters<F>[0],
   response: unknown = emptyPage,
+  options?: Parameters<typeof renderHookWithAxios>[1],
 ): Promise<Record<string, unknown>> {
-  const { result, axiosPrivate } = renderHookWithAxios(hook);
+  const { result, axiosPrivate } = renderHookWithAxios(hook, options);
   axiosPrivate.mockResponse("get", response);
   await act(async () => {
     await result.current(args);
@@ -234,6 +251,108 @@ describe("leaf list hooks: null means not set", () => {
       limit: null,
     });
     expect(params).toEqual({});
+  });
+
+  it("useFetchConversationMessages", async () => {
+    const params = await sentParams(
+      useFetchConversationMessages,
+      {
+        conversationId: "c1",
+        parentMessageId: null,
+        before: null,
+        after: null,
+        limit: null,
+        sortDir: null,
+        include: null,
+        filters: { hasReplies: null },
+        spaceReputation: null,
+      },
+      { data: [], pagination: { hasMore: false } },
+    );
+    expect(params).toEqual({});
+    resetAxiosMocks();
+    expect(
+      await sentParams(
+        useFetchConversationMessages,
+        { conversationId: "c1", filters: null },
+        { data: [], pagination: { hasMore: false } },
+      ),
+    ).toEqual({});
+  });
+
+  it("useFetchEntityReactions / useFetchCommentReactions", async () => {
+    const unset = { page: null, limit: null, reactionType: null, sortDir: null, spaceReputation: null };
+    expect(await sentParams(useFetchEntityReactions, { entityId: "e1", ...unset })).toEqual({});
+    resetAxiosMocks();
+    expect(await sentParams(useFetchCommentReactions, { commentId: "c1", ...unset })).toEqual({});
+  });
+
+  it("useFetchMutualSpaces / useFetchMutualWorkspaces", async () => {
+    expect(
+      await sentParams(useFetchMutualSpaces, {
+        userId: "u1",
+        page: null,
+        limit: null,
+        include: null,
+        sortBy: null,
+        sortDir: null,
+      }),
+    ).toEqual({});
+    resetAxiosMocks();
+    expect(
+      await sentParams(useFetchMutualWorkspaces, {
+        userId: "u1",
+        page: null,
+        limit: null,
+        include: null,
+        relation: null,
+        sortDir: null,
+      }),
+    ).toEqual({});
+  });
+
+  it("useFetchWorkspaceMembers", async () => {
+    const params = await sentParams(
+      useFetchWorkspaceMembers,
+      { workspaceId: "w1", include: null, countOnly: null },
+      { data: [], total: 0 },
+    );
+    expect(params).toEqual({});
+  });
+
+  it("follows and connections lists", async () => {
+    const unset = {
+      page: null,
+      limit: null,
+      query: null,
+      searchFields: null,
+      spaceReputation: null,
+    };
+    for (const hook of [useFetchFollowers, useFetchFollowing, useFetchConnections]) {
+      resetAxiosMocks();
+      expect(await sentParams(hook, unset, emptyPage, signedIn)).toEqual({});
+    }
+    for (const hook of [
+      useFetchFollowersByUserId,
+      useFetchFollowingByUserId,
+      useFetchConnectionsByUserId,
+    ]) {
+      resetAxiosMocks();
+      expect(await sentParams(hook, { userId: "u1", ...unset })).toEqual({});
+    }
+  });
+
+  it("pending connections and blocked users", async () => {
+    for (const hook of [
+      useFetchReceivedPendingConnections,
+      useFetchSentPendingConnections,
+      useFetchBlockedUsers,
+    ]) {
+      resetAxiosMocks();
+      expect(
+        await sentParams(hook, { page: null, limit: null }, emptyPage, signedIn),
+      ).toEqual({});
+    }
   });
 });
 

@@ -13,10 +13,10 @@ import { SublayError } from "../../errors/SublayError";
 export interface FetchMutualWorkspacesProps {
   /** The OTHER user — workspaces both this user and the caller can open are returned. */
   userId: string;
-  page?: number;
-  limit?: number;
+  page?: number | null;
+  limit?: number | null;
   /** `memberCount` adds each row's DIRECT member count. */
-  include?: WorkspaceIncludeParam;
+  include?: WorkspaceIncludeParam | null;
   /**
    * `"reachable"` (the server's default): workspaces each user can open by any
    * reason. `"direct"`: workspaces each user owns or has a member row on.
@@ -56,8 +56,8 @@ function useFetchMutualWorkspaces(): (
       const { userId, page, limit, include, relation, sortDir } = params;
 
       const queryParams: Record<string, any> = {};
-      if (page !== undefined) queryParams.page = page;
-      if (limit !== undefined) queryParams.limit = limit;
+      if (page != null) queryParams.page = page;
+      if (limit != null) queryParams.limit = limit;
       if (include)
         queryParams.include = Array.isArray(include)
           ? include.join(",")

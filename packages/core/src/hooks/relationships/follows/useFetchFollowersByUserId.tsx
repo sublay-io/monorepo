@@ -8,13 +8,14 @@ import { SpaceReputationUserParams } from "../../../interfaces/SpaceReputation";
 import { UserSearchParams } from "../../../interfaces/UserSearch";
 import { buildSpaceReputationParams } from "../../../utils/spaceReputationParams";
 import { SublayError } from "../../../errors/SublayError";
+import { withoutUnset } from "../../../utils/queryParams";
 
 export interface FetchFollowersByUserIdParams
   extends SpaceReputationUserParams,
     UserSearchParams {
   userId: string;
-  page?: number;
-  limit?: number;
+  page?: number | null;
+  limit?: number | null;
 }
 
 function useFetchFollowersByUserId(): (params: FetchFollowersByUserIdParams) => Promise<PaginatedResponse<FollowRow>> {
@@ -22,7 +23,7 @@ function useFetchFollowersByUserId(): (params: FetchFollowersByUserIdParams) => 
   const axios = useAxiosPrivate();
 
   const fetchFollowersByUserId = useCallback(
-    async ({ userId, page = 1, limit = 20, query, searchFields, spaceReputation }: FetchFollowersByUserIdParams) => {
+    async ({ userId, page, limit, query, searchFields, spaceReputation }: FetchFollowersByUserIdParams) => {
       if (!userId) {
         throw new SublayError("No userId provided.");
       }
@@ -31,12 +32,12 @@ function useFetchFollowersByUserId(): (params: FetchFollowersByUserIdParams) => 
         throw new SublayError("No projectId available.");
       }
 
-      const params: Record<string, any> = {
+      const params: Record<string, any> = withoutUnset({
         page,
         limit,
         ...buildSearchParams(query, searchFields),
         ...buildSpaceReputationParams({ spaceReputation }),
-      };
+      });
 
       const response = await axios.get<PaginatedResponse<FollowRow>>(
         `/${projectId}/users/${userId}/followers`,

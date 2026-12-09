@@ -1,9 +1,9 @@
 import {
   createRule,
   deleteRule,
-  fetchManyRules,
+  fetchSpaceRules,
   fetchRule,
-  getSpaceConversation,
+  fetchSpaceConversation,
   handleSpaceReport,
   moderateSpaceChatMessage,
   moderateSpaceComment,
@@ -105,9 +105,9 @@ describe("node-sdk spaces (moderation/reports) — request shaping", () => {
     );
   });
 
-  it("getSpaceConversation sends actingUserId as a param", async () => {
+  it("fetchSpaceConversation sends actingUserId as a param", async () => {
     const { client, projectInstance } = makeClient();
-    await getSpaceConversation(client, { spaceId: "s1", actingUserId: "u1" });
+    await fetchSpaceConversation(client, { spaceId: "s1", actingUserId: "u1" });
     expect(projectInstance.get).toHaveBeenCalledWith("/spaces/s1/conversation", {
       params: { actingUserId: "u1" },
     });
@@ -167,17 +167,17 @@ describe("node-sdk spaces (moderation/reports) — request shaping", () => {
     });
   });
 
-  it("fetchManyRules hits /spaces/:id/rules, actingUserId as a param", async () => {
+  it("fetchSpaceRules hits /spaces/:id/rules, actingUserId as a param", async () => {
     const { client, projectInstance } = makeClient();
-    await fetchManyRules(client, { spaceId: "s1", actingUserId: "u1" });
+    await fetchSpaceRules(client, { spaceId: "s1", actingUserId: "u1" });
     expect(projectInstance.get).toHaveBeenCalledWith("/spaces/s1/rules", {
       params: { actingUserId: "u1" },
     });
   });
 
-  it("fetchManyRules without actingUserId sends no actingUserId (the anonymous view)", async () => {
+  it("fetchSpaceRules without actingUserId sends no actingUserId (the anonymous view)", async () => {
     const { client, projectInstance } = makeClient();
-    await fetchManyRules(client, { spaceId: "s1" });
+    await fetchSpaceRules(client, { spaceId: "s1" });
     expect(projectInstance.get).toHaveBeenCalledWith("/spaces/s1/rules", {
       params: { actingUserId: undefined },
     });
@@ -230,12 +230,12 @@ describe("node-sdk spaces (moderation/reports) — response mapping", () => {
     ).resolves.toEqual(result);
   });
 
-  it("getSpaceConversation returns response.data", async () => {
+  it("fetchSpaceConversation returns response.data", async () => {
     const { client, projectInstance } = makeClient();
     const conversation = { id: "conv1" };
     projectInstance.get.mockResolvedValueOnce({ data: conversation });
     await expect(
-      getSpaceConversation(client, { spaceId: "s1", actingUserId: "u1" }),
+      fetchSpaceConversation(client, { spaceId: "s1", actingUserId: "u1" }),
     ).resolves.toEqual(conversation);
   });
 
@@ -293,11 +293,11 @@ describe("node-sdk spaces (moderation/reports) — response mapping", () => {
     );
   });
 
-  it("fetchManyRules returns response.data", async () => {
+  it("fetchSpaceRules returns response.data", async () => {
     const { client, projectInstance } = makeClient();
     const result = { rules: [{ id: "r1" }] };
     projectInstance.get.mockResolvedValueOnce({ data: result });
-    await expect(fetchManyRules(client, { spaceId: "s1" })).resolves.toEqual(result);
+    await expect(fetchSpaceRules(client, { spaceId: "s1" })).resolves.toEqual(result);
   });
 
   it("reorderRules returns response.data as an array", async () => {

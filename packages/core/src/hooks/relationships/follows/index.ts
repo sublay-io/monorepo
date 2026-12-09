@@ -22,4 +22,4 @@ export type { FetchFollowersCountByUserIdProps } from "./useFetchFollowersCountB
 export type { FetchFollowingParams } from "./useFetchFollowing";
 export type { FetchFollowingByUserIdParams } from "./useFetchFollowingByUserId";
 export type { FetchFollowingCountByUserIdProps } from "./useFetchFollowingCountByUserId";
-export type { UseFollowToggleProps } from "./useFollowManager";
+export type { UseFollowManagerProps } from "./useFollowManager";

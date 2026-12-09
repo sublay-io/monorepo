@@ -9,11 +9,15 @@ import { SpaceListSortByOptions } from "../../interfaces/SpaceListSortByOptions"
 import { NsfwFilter } from "../../interfaces/NsfwFilter";
 import { SublayError } from "../../errors/SublayError";
 
+/**
+ * Every optional field also takes `null`, meaning "not set": it is left out of
+ * the request, the same as leaving it out.
+ */
 export interface FetchManySpacesProps {
-  page?: number;
-  limit?: number;
-  sortBy?: SpaceListSortByOptions;
-  sortDir?: "asc" | "desc";
+  page?: number | null;
+  limit?: number | null;
+  sortBy?: SpaceListSortByOptions | null;
+  sortDir?: "asc" | "desc" | null;
   query?: string | null;
   searchFields?: SpaceSearchFields | null;
   /**
@@ -24,7 +28,7 @@ export interface FetchManySpacesProps {
    */
   parentSpaceId?: string | "none" | "any" | null;
   nsfwFilter?: NsfwFilter | null;
-  include?: SpaceIncludeParam;
+  include?: SpaceIncludeParam | null;
 }
 
 function useFetchManySpaces(): (params?: FetchManySpacesProps) => Promise<PaginatedResponse<Space>> {
@@ -39,8 +43,8 @@ function useFetchManySpaces(): (params?: FetchManySpacesProps) => Promise<Pagina
 
       const queryParams: Record<string, any> = {};
 
-      if (params?.page !== undefined) queryParams.page = params.page;
-      if (params?.limit !== undefined) queryParams.limit = params.limit;
+      if (params?.page != null) queryParams.page = params.page;
+      if (params?.limit != null) queryParams.limit = params.limit;
       if (params?.sortBy) queryParams.sortBy = params.sortBy;
       if (params?.sortDir) queryParams.sortDir = params.sortDir;
       Object.assign(queryParams, buildSearchParams(params?.query, params?.searchFields));

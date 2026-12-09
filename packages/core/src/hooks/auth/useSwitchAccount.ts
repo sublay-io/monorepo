@@ -10,13 +10,13 @@ import {
 } from "./accountTransition";
 import { SublayError, toSublayError } from "../../errors/SublayError";
 
-export interface UseSwitchAccountReturn {
+export interface UseSwitchAccountValues {
   switchAccount: ({ userId }: { userId: string }) => Promise<void>;
   switching: boolean;
   error: SublayError | null;
 }
 
-export default function useSwitchAccount(): UseSwitchAccountReturn {
+export default function useSwitchAccount(): UseSwitchAccountValues {
   const dispatch = useSublayDispatch();
   // The transition core validates the target's stored credential before it
   // tears anything down, which means reading the stored entry and writing the

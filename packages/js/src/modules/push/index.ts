@@ -1,2 +1,2 @@
-export { getNotificationPreferences } from "./getNotificationPreferences";
+export { fetchNotificationPreferences } from "./fetchNotificationPreferences";
 export { updateNotificationPreferences } from "./updateNotificationPreferences";

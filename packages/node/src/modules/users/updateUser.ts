@@ -4,7 +4,7 @@ import {
   appendFields,
   appendImageSlot,
   nullsAsBlank,
-  type ImageSlotFile,
+  type ImageSlotUpload,
 } from "../../core/formData";
 
 export interface UpdateUserProps {
@@ -46,9 +46,9 @@ export interface UpdateUserProps {
    * A new avatar image, replacing the current one. When present (or
    * `bannerFile` is), the request is sent as `multipart/form-data`.
    */
-  avatarFile?: ImageSlotFile;
+  avatarFile?: ImageSlotUpload;
   /** A new banner image; same contract as {@link UpdateUserProps.avatarFile}. */
-  bannerFile?: ImageSlotFile;
+  bannerFile?: ImageSlotUpload;
   /**
    * Files to remove: the user's `avatarFileId` and/or `bannerFileId` (no other
    * id is accepted). Removing one clears that image. Works with or without

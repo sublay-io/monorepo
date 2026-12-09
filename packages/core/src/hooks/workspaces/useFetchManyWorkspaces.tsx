@@ -11,15 +11,15 @@ import { PaginatedResponse } from "../../interfaces/PaginatedResponse";
 import { SublayError } from "../../errors/SublayError";
 
 export interface FetchManyWorkspacesParams {
-  page?: number;
-  limit?: number;
+  page?: number | null;
+  limit?: number | null;
   /**
    * Include flags, as an array or a comma-separated string. `memberCount` adds
    * each row's DIRECT member count — one grouped query over the page that was
    * returned, so a switcher UI does not need a follow-up read per workspace.
    * Omitted, the field is absent from every row.
    */
-  include?: WorkspaceIncludeParam;
+  include?: WorkspaceIncludeParam | null;
   /**
    * Narrows the list by where each workspace sits in the tree: `"none"`
    * returns the caller's top-level workspaces only; a workspace id returns
@@ -67,8 +67,8 @@ function useFetchManyWorkspaces(): (
       }
 
       const queryParams: Record<string, any> = {};
-      if (params?.page !== undefined) queryParams.page = params.page;
-      if (params?.limit !== undefined) queryParams.limit = params.limit;
+      if (params?.page != null) queryParams.page = params.page;
+      if (params?.limit != null) queryParams.limit = params.limit;
       if (params?.include)
         queryParams.include = Array.isArray(params.include)
           ? params.include.join(",")

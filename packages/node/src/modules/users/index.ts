@@ -1,4 +1,4 @@
-export { fetchUserById } from "./fetchUserById";
+export { fetchUser } from "./fetchUser";
 export { fetchUserByForeignId } from "./fetchUserByForeignId";
 export { fetchOrCreateUserByForeignId } from "./fetchOrCreateUserByForeignId";
 export { fetchUserByUsername } from "./fetchUserByUsername";

@@ -76,3 +76,13 @@ export type ImageOptions =
   | AspectRatioHeightOptions
   | OriginalAspectOptions
   | MultiAspectRatioOptions;
+
+/**
+ * An image slot upload (`avatarFile`, `bannerFile`, `coverFile`): the file
+ * plus the image-processing options the server requires alongside it.
+ */
+export interface ImageSlotUpload {
+  file: Blob | File;
+  /** Image-processing config (must include `mode`) — see {@link ImageOptions}. */
+  options: ImageOptions;
+}

@@ -6,13 +6,17 @@ import useAxiosPrivate from "../../config/useAxiosPrivate";
 import { SpaceReputationContextParams } from "../../interfaces/SpaceReputation";
 import { buildSpaceReputationParams } from "../../utils/spaceReputationParams";
 import { SublayError } from "../../errors/SublayError";
+import { withoutUnset } from "../../utils/queryParams";
 
 export interface FetchCommentReactionsProps extends SpaceReputationContextParams {
   commentId: string;
-  page: number;
-  limit?: number;
-  reactionType?: ReactionType;
-  sortDir?: "asc" | "desc";
+  /** Page number (1-indexed). Left out or `null`: `1`. */
+  page?: number | null;
+  /** Page size. Left out or `null`: `20`. */
+  limit?: number | null;
+  reactionType?: ReactionType | null;
+  /** Left out or `null`: `"desc"` (newest first). */
+  sortDir?: "asc" | "desc" | null;
 }
 
 function useFetchCommentReactions(): (props: FetchCommentReactionsProps) => Promise<PaginatedResponse<Reaction>> {
@@ -21,7 +25,7 @@ function useFetchCommentReactions(): (props: FetchCommentReactionsProps) => Prom
 
   const fetchCommentReactions = useCallback(
     async (props: FetchCommentReactionsProps): Promise<PaginatedResponse<Reaction>> => {
-      const { commentId, page, limit = 20, reactionType, sortDir = "desc", spaceReputation } = props;
+      const { commentId, page, limit, reactionType, sortDir, spaceReputation } = props;
 
       if (page === 0) {
         throw new SublayError("Can't fetch reactions with page 0");
@@ -39,16 +43,13 @@ function useFetchCommentReactions(): (props: FetchCommentReactionsProps) => Prom
         throw new SublayError("No comment ID provided");
       }
 
-      const params: Record<string, any> = {
+      const params: Record<string, any> = withoutUnset({
         page,
         limit,
+        reactionType,
         sortDir,
         ...buildSpaceReputationParams({ spaceReputation }),
-      };
-
-      if (reactionType) {
-        params.reactionType = reactionType;
-      }
+      });
 
       const response = await axios.get<PaginatedResponse<Reaction>>(
         `/${projectId}/comments/${commentId}/reactions`,

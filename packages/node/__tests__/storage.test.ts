@@ -1,4 +1,4 @@
-import { deleteFile, getFile, refreshFileLinks, uploadFile, uploadImage } from "../src/modules/storage";
+import { deleteFile, fetchFile, refreshFileLinks, uploadFile, uploadImage } from "../src/modules/storage";
 import type { File as SublayFile } from "../src/interfaces/File";
 import type { ImageOptions } from "../src/interfaces/ImageProcessing";
 import { makeClient } from "./helpers/mockClient";
@@ -203,18 +203,18 @@ describe("node-sdk storage — uploadImage request shaping", () => {
   });
 });
 
-describe("node-sdk storage — getFile/deleteFile request shaping", () => {
-  it("getFile hits /storage/:fileId", async () => {
+describe("node-sdk storage — fetchFile/deleteFile request shaping", () => {
+  it("fetchFile hits /storage/:fileId", async () => {
     const { client, projectInstance } = makeClient();
-    await getFile(client, { fileId: "f1" });
+    await fetchFile(client, { fileId: "f1" });
     expect(projectInstance.get).toHaveBeenCalledWith("/storage/f1", {
       params: { actingUserId: undefined },
     });
   });
 
-  it("getFile sends the acting user as ?actingUserId", async () => {
+  it("fetchFile sends the acting user as ?actingUserId", async () => {
     const { client, projectInstance } = makeClient();
-    await getFile(client, { fileId: "f1", actingUserId: "u1" });
+    await fetchFile(client, { fileId: "f1", actingUserId: "u1" });
     expect(projectInstance.get).toHaveBeenCalledWith("/storage/f1", {
       params: { actingUserId: "u1" },
     });
@@ -261,10 +261,10 @@ describe("node-sdk storage — response mapping", () => {
     expect(response).toEqual(IMAGE_FILE);
   });
 
-  it("getFile returns the File", async () => {
+  it("fetchFile returns the File", async () => {
     const { client, projectInstance } = makeClient();
     projectInstance.get.mockResolvedValueOnce({ data: IMAGE_FILE });
-    const response: SublayFile = await getFile(client, { fileId: "f2" });
+    const response: SublayFile = await fetchFile(client, { fileId: "f2" });
     expect(response).toEqual(IMAGE_FILE);
   });
 

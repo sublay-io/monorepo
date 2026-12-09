@@ -9,7 +9,7 @@ import {
   appendFields,
   appendImageSlot,
   withoutNulls,
-  type ImageSlotFile,
+  type ImageSlotUpload,
 } from "../../core/formData";
 
 export interface CreateSpaceProps {
@@ -40,9 +40,9 @@ export interface CreateSpaceProps {
    * is sent as `multipart/form-data` and the server processes the image per
    * `options`.
    */
-  avatarFile?: ImageSlotFile;
+  avatarFile?: ImageSlotUpload;
   /** The space's banner image; same contract as {@link CreateSpaceProps.avatarFile}. */
-  bannerFile?: ImageSlotFile;
+  bannerFile?: ImageSlotUpload;
 }
 
 export async function createSpace(

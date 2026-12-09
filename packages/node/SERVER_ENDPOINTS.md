@@ -44,7 +44,7 @@ Base path: `/v8/:projectId/`
 | Method | Path | Service Key Access | SDK Function | SDK Call Valid |
 |--------|------|--------------------|--------------|----------------|
 | GET | `/app-notifications/` | can access with a key | `appNotifications.fetchNotifications` | yes |
-| GET | `/app-notifications/unread-count` | can access with a key | `appNotifications.countUnreadNotifications` | yes |
+| GET | `/app-notifications/unread-count` | can access with a key | `appNotifications.fetchUnreadNotificationsCount` | yes |
 | POST | `/app-notifications/:notificationId/mark-as-read` | can access with a key | `appNotifications.markNotificationAsRead` | yes |
 | POST | `/app-notifications/mark-all-as-read` | can access with a key | `appNotifications.markAllNotificationsAsRead` | yes |
 
@@ -58,11 +58,11 @@ Base path: `/v8/:projectId/`
 
 | Method | Path | Service Key Access | SDK Function | SDK Call Valid |
 |--------|------|--------------------|--------------|----------------|
-| GET | `/chat/conversations/` | can access with a key | `chat.listConversations` | yes |
+| GET | `/chat/conversations/` | can access with a key | `chat.fetchConversations` | yes |
 | POST | `/chat/conversations/` | can access with a key | `chat.createGroupConversation` | yes |
 | POST | `/chat/conversations/direct` | can access with a key | `chat.createDirectConversation` | yes |
-| GET | `/chat/conversations/unread-count` | can access with a key | `chat.getUnreadCount` | yes |
-| GET | `/chat/conversations/:conversationId` | can access with a key | `chat.getConversation` | yes |
+| GET | `/chat/conversations/unread-count` | can access with a key | `chat.fetchUnreadCount` | yes |
+| GET | `/chat/conversations/:conversationId` | can access with a key | `chat.fetchConversation` | yes |
 | PATCH | `/chat/conversations/:conversationId` | can access with a key | `chat.updateConversation` | yes |
 | DELETE | `/chat/conversations/:conversationId` | can access with a key | `chat.deleteConversation` | yes |
 
@@ -70,7 +70,7 @@ Base path: `/v8/:projectId/`
 
 | Method | Path | Service Key Access | SDK Function | SDK Call Valid |
 |--------|------|--------------------|--------------|----------------|
-| GET | `/chat/conversations/:conversationId/members` | can access with a key | `chat.listMembers` | yes |
+| GET | `/chat/conversations/:conversationId/members` | can access with a key | `chat.fetchConversationMembers` | yes |
 | POST | `/chat/conversations/:conversationId/members` | can access with a key | `chat.addMember` | yes |
 | DELETE | `/chat/conversations/:conversationId/members/:userId` | can access with a key | `chat.removeMember` | yes |
 | GET | `/chat/conversations/:conversationId/members/me` | can access with a key | `chat.checkMyConversationMembership` | yes |
@@ -81,9 +81,9 @@ Base path: `/v8/:projectId/`
 
 | Method | Path | Service Key Access | SDK Function | SDK Call Valid |
 |--------|------|--------------------|--------------|----------------|
-| GET | `/chat/conversations/:conversationId/messages` | can access with a key | `chat.listMessages` | yes |
+| GET | `/chat/conversations/:conversationId/messages` | can access with a key | `chat.fetchConversationMessages` | yes |
 | POST | `/chat/conversations/:conversationId/messages` | can access with a key | `chat.sendMessage` | yes |
-| GET | `/chat/conversations/:conversationId/messages/:messageId` | can access with a key | `chat.getMessage` | yes |
+| GET | `/chat/conversations/:conversationId/messages/:messageId` | can access with a key | `chat.fetchMessage` | yes |
 | PATCH | `/chat/conversations/:conversationId/messages/:messageId` | can access with a key | `chat.editMessage` | yes |
 | DELETE | `/chat/conversations/:conversationId/messages/:messageId` | can access with a key | `chat.deleteMessage` | yes |
 
@@ -92,7 +92,7 @@ Base path: `/v8/:projectId/`
 | Method | Path | Service Key Access | SDK Function | SDK Call Valid |
 |--------|------|--------------------|--------------|----------------|
 | POST | `/chat/conversations/:conversationId/messages/:messageId/reactions` | can access with a key | `chat.toggleReaction` | yes |
-| GET | `/chat/conversations/:conversationId/messages/:messageId/reactions` | can access with a key | `chat.listReactions` | yes |
+| GET | `/chat/conversations/:conversationId/messages/:messageId/reactions` | can access with a key | `chat.fetchReactions` | yes |
 
 ## Chat — Read State & Reports
 
@@ -114,7 +114,7 @@ Base path: `/v8/:projectId/`
 | POST | `/comments/:commentId/reactions` | can access with a key | `comments.addReaction` | yes |
 | DELETE | `/comments/:commentId/reactions` | can access with a key | `comments.removeReaction` | yes |
 | GET | `/comments/:commentId/reactions` | no key needed (optional `actingUserId` = that user's view) | `comments.fetchReactions` | yes |
-| GET | `/comments/:commentId/reactions/me` | can access with a key | `comments.getUserReaction` | yes |
+| GET | `/comments/:commentId/reactions/me` | can access with a key | `comments.fetchMyReaction` | yes |
 | DELETE | `/comments/:commentId` | can access with a key (`actingUserId` required when the record has an author, and must name the author; omitted only for an app-owned record) | `comments.deleteComment` | yes |
 
 ---
@@ -148,7 +148,7 @@ Base path: `/v8/:projectId/`
 | POST | `/entities/:entityId/reactions` | can access with a key | `entities.addReaction` | yes |
 | DELETE | `/entities/:entityId/reactions` | can access with a key | `entities.removeReaction` | yes |
 | GET | `/entities/:entityId/reactions` | no key needed (optional `actingUserId` = that user's view) | `entities.fetchReactions` | yes |
-| GET | `/entities/:entityId/reactions/me` | can access with a key | `entities.getUserReaction` | yes |
+| GET | `/entities/:entityId/reactions/me` | can access with a key | `entities.fetchMyReaction` | yes |
 | POST | `/entities/:entityId/increment-views` | can access with a key *(requires service key; acts as the app, refuses `actingUserId`)* | `entities.incrementEntityViews` | yes |
 | PATCH | `/entities/:entityId` | can access with a key (`actingUserId` required when the record has an author, and must name the author; omitted only for an app-owned record) | `entities.updateEntity` | yes |
 | DELETE | `/entities/:entityId` | can access with a key (`actingUserId` required when the record has an author, and must name the author; omitted only for an app-owned record) | `entities.deleteEntity` | yes |
@@ -222,13 +222,13 @@ Base path: `/v8/:projectId/`
 | PATCH | `/spaces/:spaceId/entities/:entityId/moderation` | can access with a key | `spaces.moderateSpaceEntity` | yes |
 | PATCH | `/spaces/:spaceId/comments/:commentId/moderation` | can access with a key | `spaces.moderateSpaceComment` | yes |
 | GET | `/spaces/:spaceId/breadcrumb` | no key needed (optional `actingUserId` = that user's view) | `spaces.fetchSpaceBreadcrumb` | yes |
-| GET | `/spaces/:spaceId/rules` | no key needed (optional `actingUserId` = that user's view) | `spaces.fetchManyRules` | yes |
+| GET | `/spaces/:spaceId/rules` | no key needed (optional `actingUserId` = that user's view) | `spaces.fetchSpaceRules` | yes |
 | POST | `/spaces/:spaceId/rules/reorder` | can access with a key | `spaces.reorderRules` | yes |
 | GET | `/spaces/:spaceId/rules/:ruleId` | no key needed (optional `actingUserId` = that user's view) | `spaces.fetchRule` | yes |
 | POST | `/spaces/:spaceId/rules` | can access with a key | `spaces.createRule` | yes |
 | PATCH | `/spaces/:spaceId/rules/:ruleId` | can access with a key | `spaces.updateRule` | yes |
 | DELETE | `/spaces/:spaceId/rules/:ruleId` | can access with a key | `spaces.deleteRule` | yes |
-| GET | `/spaces/:spaceId/conversation` | can access with a key (required `actingUserId`) | `spaces.getSpaceConversation` | yes |
+| GET | `/spaces/:spaceId/conversation` | can access with a key (required `actingUserId`) | `spaces.fetchSpaceConversation` | yes |
 | PATCH | `/spaces/:spaceId/chat/messages/:messageId/moderation` | can access with a key (required `actingUserId`, held to that user's moderator role) | `spaces.moderateSpaceChatMessage` | yes |
 
 ---
@@ -241,7 +241,7 @@ Base path: `/v8/:projectId/`
 | GET | `/users/check-username` | no key needed | `users.checkUsernameAvailability` | yes |
 | GET | `/users/by-foreign-id` | no key needed (optional `actingUserId` = that user's view) | `users.fetchUserByForeignId` | yes |
 | GET | `/users/by-username` | no key needed (optional `actingUserId` = that user's view) | `users.fetchUserByUsername` | yes |
-| GET | `/users/:userId` | no key needed (optional `actingUserId` = that user's view) | `users.fetchUserById` | yes |
+| GET | `/users/:userId` | no key needed (optional `actingUserId` = that user's view) | `users.fetchUser` | yes |
 | PATCH | `/users/:userId` | can access with a key (required `actingUserId`, must be the user in the path) | `users.updateUser` | yes |
 | POST | `/users/:userId/follow` | can access with a key | `users.createFollow` | yes |
 | GET | `/users/:userId/follow` | can access with a key | `users.fetchFollowStatus` | yes |
@@ -265,7 +265,7 @@ Base path: `/v8/:projectId/`
 |--------|------|--------------------|--------------|----------------|
 | POST | `/storage/images` | can access with a key (optional `actingUserId` = the owner; omitted = app-owned) | `storage.uploadImage` | yes |
 | POST | `/storage/` | can access with a key (optional `actingUserId` = the owner; omitted = app-owned) | `storage.uploadFile` | yes |
-| GET | `/storage/:fileId` | can access with a key (no user's view; `actingUserId` is ignored) | `storage.getFile` | yes |
+| GET | `/storage/:fileId` | can access with a key (no user's view; `actingUserId` is ignored) | `storage.fetchFile` | yes |
 | DELETE | `/storage/:fileId` | can access with a key (`actingUserId` required when the record has an author, and must name the author; omitted only for an app-owned record) | `storage.deleteFile` | yes |
 
 ---

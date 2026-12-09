@@ -4,50 +4,50 @@ import {
   createDirectConversation,
   createGroupConversation,
   deleteConversation,
-  getConversation,
-  getUnreadCount,
+  fetchConversation,
+  fetchUnreadCount,
   leaveConversation,
   checkMyConversationMembership,
-  listConversations,
-  listMembers,
+  fetchConversations,
+  fetchConversationMembers,
   removeMember,
   updateConversation,
 } from "../src/modules/chat";
 import { formDataToObject, makeClient } from "./helpers/client";
 
 describe("js-sdk chat conversations — request shaping", () => {
-  it("listConversations gets /chat/conversations with the full query (incl. the opaque cursor) as params", async () => {
+  it("fetchConversations gets /chat/conversations with the full query (incl. the opaque cursor) as params", async () => {
     const { client, projectInstance } = makeClient();
     const query = {
       types: ["direct", "group"] as ("direct" | "group")[],
       cursor: "opaque-cursor",
       limit: 20,
     };
-    await listConversations(client, query);
+    await fetchConversations(client, query);
     expect(projectInstance.get).toHaveBeenCalledWith("/chat/conversations", {
       params: { ...query, types: "direct,group" },
     });
   });
 
-  it("listConversations does not send a null cursor (the last page's nextCursor)", async () => {
+  it("fetchConversations does not send a null cursor (the last page's nextCursor)", async () => {
     const { client, projectInstance } = makeClient();
-    await listConversations(client, { cursor: null, limit: 5 });
+    await fetchConversations(client, { cursor: null, limit: 5 });
     const [, config] = projectInstance.get.mock.calls[0];
     expect(config.params).not.toHaveProperty("cursor");
     expect(config.params.limit).toBe(5);
   });
 
-  it("listConversations sends a single `types` value as-is", async () => {
+  it("fetchConversations sends a single `types` value as-is", async () => {
     const { client, projectInstance } = makeClient();
-    await listConversations(client, { types: "space" });
+    await fetchConversations(client, { types: "space" });
     expect(projectInstance.get).toHaveBeenCalledWith("/chat/conversations", {
       params: { types: "space" },
     });
   });
 
-  it("listConversations omits the params object's own fields when called with no args (params is undefined)", async () => {
+  it("fetchConversations omits the params object's own fields when called with no args (params is undefined)", async () => {
     const { client, projectInstance } = makeClient();
-    await listConversations(client);
+    await fetchConversations(client);
     expect(projectInstance.get).toHaveBeenCalledWith("/chat/conversations", {
       params: undefined,
     });
@@ -102,9 +102,9 @@ describe("js-sdk chat conversations — request shaping", () => {
     expect(body).not.toHaveProperty("actingUserId");
   });
 
-  it("getConversation gets /chat/conversations/:conversationId with no params", async () => {
+  it("fetchConversation gets /chat/conversations/:conversationId with no params", async () => {
     const { client, projectInstance } = makeClient();
-    await getConversation(client, { conversationId: "c1" });
+    await fetchConversation(client, { conversationId: "c1" });
     expect(projectInstance.get).toHaveBeenCalledWith(
       "/chat/conversations/c1"
     );
@@ -168,9 +168,9 @@ describe("js-sdk chat conversations — request shaping", () => {
     );
   });
 
-  it("getUnreadCount gets /chat/conversations/unread-count with no args", async () => {
+  it("fetchUnreadCount gets /chat/conversations/unread-count with no args", async () => {
     const { client, projectInstance } = makeClient();
-    await getUnreadCount(client);
+    await fetchUnreadCount(client);
     expect(projectInstance.get).toHaveBeenCalledWith(
       "/chat/conversations/unread-count"
     );
@@ -179,9 +179,9 @@ describe("js-sdk chat conversations — request shaping", () => {
 });
 
 describe("js-sdk chat members — request shaping", () => {
-  it("listMembers strips conversationId into the path and uses offset pagination (page/limit) — NOT cursor pagination", async () => {
+  it("fetchConversationMembers strips conversationId into the path and uses offset pagination (page/limit) — NOT cursor pagination", async () => {
     const { client, projectInstance } = makeClient();
-    await listMembers(client, {
+    await fetchConversationMembers(client, {
       conversationId: "c1",
       page: 2,
       limit: 25,
@@ -191,7 +191,7 @@ describe("js-sdk chat members — request shaping", () => {
       "/chat/conversations/c1/members",
       { params: { page: 2, limit: 25, role: "admin" } }
     );
-    // Contrast with listConversations/listMessages: no cursor/before/after here.
+    // Contrast with fetchConversations/fetchConversationMessages: no cursor/before/after here.
     const [, config] = projectInstance.get.mock.calls[0];
     expect(config.params).not.toHaveProperty("cursor");
     expect(config.params).not.toHaveProperty("before");
@@ -251,7 +251,7 @@ describe("js-sdk chat members — request shaping", () => {
 });
 
 describe("js-sdk chat conversations — response mapping", () => {
-  it("listConversations returns the { data, pagination: { nextCursor, hasMore } } envelope as-is", async () => {
+  it("fetchConversations returns the { data, pagination: { nextCursor, hasMore } } envelope as-is", async () => {
     const { client, projectInstance } = makeClient();
     const payload = {
       data: [
@@ -262,7 +262,7 @@ describe("js-sdk chat conversations — response mapping", () => {
     };
     projectInstance.get.mockResolvedValueOnce({ data: payload });
 
-    const result = await listConversations(client, { limit: 2 });
+    const result = await fetchConversations(client, { limit: 2 });
 
     expect(result).toEqual(payload);
     expect(result.pagination.nextCursor).toBe("opaque-next");
@@ -299,12 +299,12 @@ describe("js-sdk chat conversations — response mapping", () => {
     expect(result).toEqual({ conversation, created: false });
   });
 
-  it("getConversation returns the Conversation", async () => {
+  it("fetchConversation returns the Conversation", async () => {
     const { client, projectInstance } = makeClient();
     const conversation = { id: "c1", type: "direct", memberCount: 2 };
     projectInstance.get.mockResolvedValueOnce({ data: conversation });
 
-    const result = await getConversation(client, { conversationId: "c1" });
+    const result = await fetchConversation(client, { conversationId: "c1" });
 
     expect(result).toEqual(conversation);
   });
@@ -331,19 +331,19 @@ describe("js-sdk chat conversations — response mapping", () => {
     expect(result).toBeUndefined();
   });
 
-  it("getUnreadCount returns the UnreadCountResponse", async () => {
+  it("fetchUnreadCount returns the UnreadCountResponse", async () => {
     const { client, projectInstance } = makeClient();
     const payload = { totalUnread: 7, unreadConversationCount: 3 };
     projectInstance.get.mockResolvedValueOnce({ data: payload });
 
-    const result = await getUnreadCount(client);
+    const result = await fetchUnreadCount(client);
 
     expect(result).toEqual(payload);
   });
 });
 
 describe("js-sdk chat members — response mapping", () => {
-  it("listMembers returns the full PaginatedResponse envelope (data + pagination) — distinct from cursor pagination", async () => {
+  it("fetchConversationMembers returns the full PaginatedResponse envelope (data + pagination) — distinct from cursor pagination", async () => {
     const { client, projectInstance } = makeClient();
     const envelope = {
       data: [
@@ -360,7 +360,7 @@ describe("js-sdk chat members — response mapping", () => {
     };
     projectInstance.get.mockResolvedValueOnce({ data: envelope });
 
-    const result = await listMembers(client, { conversationId: "c1" });
+    const result = await fetchConversationMembers(client, { conversationId: "c1" });
 
     expect(result).toEqual(envelope);
     expect(result.pagination).toEqual(envelope.pagination);

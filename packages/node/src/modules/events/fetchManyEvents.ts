@@ -8,15 +8,18 @@ import {
   RsvpStatus,
 } from "../../interfaces/Event";
 import { PaginatedResponse } from "../../interfaces/IPaginatedResponse";
+import { flagParam } from "../../core/filterParams";
 
 export interface EventTextFilters {
-  hasTitle?: "true" | "false";
+  /** `true`: only events with a title; `false`: only events without one. */
+  hasTitle?: boolean;
   includes?: string | string[];
   doesNotInclude?: string | string[];
 }
 
 export interface EventDescriptionFilters {
-  hasDescription?: "true" | "false";
+  /** `true`: only events with a description; `false`: only events without one. */
+  hasDescription?: boolean;
   includes?: string | string[];
   doesNotInclude?: string | string[];
 }
@@ -93,6 +96,15 @@ export async function fetchManyEvents(
           data.startsBefore instanceof Date
             ? data.startsBefore.toISOString()
             : data.startsBefore,
+        // The filter flags go out as the "true" / "false" the API takes.
+        titleFilters: data.titleFilters && {
+          ...data.titleFilters,
+          hasTitle: flagParam(data.titleFilters.hasTitle),
+        },
+        descriptionFilters: data.descriptionFilters && {
+          ...data.descriptionFilters,
+          hasDescription: flagParam(data.descriptionFilters.hasDescription),
+        },
         // One comma-separated value, like `include`.
         myRsvp: serializeInclude(data.myRsvp),
         include: serializeInclude(data.include),

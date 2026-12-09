@@ -68,7 +68,7 @@ src/
 > **No `oauth` module:** OAuth sign-in is a browser redirect flow with no
 > server-to-server use, so the SDK has no functions for it.
 >
-> The space-scoped chat endpoints (`getSpaceConversation`, `moderateSpaceChatMessage`)
+> The space-scoped chat endpoints (`fetchSpaceConversation`, `moderateSpaceChatMessage`)
 > and the one report handler (`handleSpaceReport`, every report type) live on
 > **`client.spaces`** (they're `/spaces/...` routes), not on `client.chat`.
 
@@ -103,7 +103,7 @@ const client = await SublayClient.init({
 
 `SublayClient` binds **15 modules**. The source of truth is `src/index.ts` (the `bindModule` calls) and each module's `index.ts`. The full public surface and per-function props/returns are documented in `docs/v8/node-sdk/`.
 
-**Acting on behalf of a user**: the SDK authenticates as the project (service key), not as an end user. So user-scoped functions take `actingUserId` — the user the operation is performed as — on every v8 route, in the body or query where the server reads it. `userId` only ever names a user the request is about: a path target (`users.*ByUserId`, the follow/connection/block pairs, `spaces.fetchMutualSpaces`, `workspaces.fetchMutualWorkspaces`), a body target (`chat.createDirectConversation` / `chat.addMember`, event hosts and invites, `workspaces.createWorkspaceInvite`), or the author filter on `entities.fetchManyEntities`. The server answers an old actor `userId` with 400 `<resource>/unsupported-param`. An `actingUserId` that isn't a user in the project gets 404 `<resource>/user-not-found` on every route that takes one; a route that needs an acting user answers a missing one with 400 `<resource>/missing-user-id`. Open reads take an optional `actingUserId` to get exactly that user's view (user profiles, follower/following/connection lists and counts, `fetchCommentsByUserId`, `search.searchUsers`/`searchContent`/`askContent`, the entity and comment reads and reaction lists, the event reads and `fetchEventRsvps`, the space reads, member and team lists and child spaces, `reputation.listGrants`); without it they return exactly the anonymous view (for `listGrants`, a signed-in user in no conversation). **The owner acts**: `updateEntity`/`deleteEntity`, `updateComment`/`deleteComment` and `storage.deleteFile` need `actingUserId` naming the author when the record has one (400 `<area>/missing-user-id` without it), and omit it only for an app-owned record. `publishDraft` requires `actingUserId` (typed required), the draft's author: an author-less draft is 404 everywhere on v8. Creates without `actingUserId` (`createEntity`, uploads) make an app-owned record; a draft needs an owner. `createdAt`/`updatedAt` backdating on entity and comment create is a service-key ability, also with `actingUserId`. Routes that need the user's own access token (password change/set, account deletion, OAuth link/identities, push device register/deregister) refuse service keys, so the SDK has no methods for them.
+**Acting on behalf of a user**: the SDK authenticates as the project (service key), not as an end user. So user-scoped functions take `actingUserId` — the user the operation is performed as — on every v8 route, in the body or query where the server reads it. `userId` only ever names a user the request is about: a path target (`users.*ByUserId`, the follow/connection/block pairs, `spaces.fetchMutualSpaces`, `workspaces.fetchMutualWorkspaces`), a body target (`chat.createDirectConversation` / `chat.addMember`, event hosts and invites, `workspaces.createWorkspaceInvite`), or the author filter on `entities.fetchManyEntities`. The server answers an old actor `userId` with 400 `<resource>/unsupported-param`. An `actingUserId` that isn't a user in the project gets 404 `<resource>/user-not-found` on every route that takes one; a route that needs an acting user answers a missing one with 400 `<resource>/missing-user-id`. Open reads take an optional `actingUserId` to get exactly that user's view (user profiles, follower/following/connection lists and counts, `fetchCommentsByUserId`, `search.searchUsers`/`searchContent`/`askContent`, the entity and comment reads and reaction lists, the event reads and `fetchEventRsvps`, the space reads, member and team lists and child spaces, `reputation.fetchManyReputationGrants`); without it they return exactly the anonymous view (for `fetchManyReputationGrants`, a signed-in user in no conversation). **The owner acts**: `updateEntity`/`deleteEntity`, `updateComment`/`deleteComment` and `storage.deleteFile` need `actingUserId` naming the author when the record has one (400 `<area>/missing-user-id` without it), and omit it only for an app-owned record. `publishDraft` requires `actingUserId` (typed required), the draft's author: an author-less draft is 404 everywhere on v8. Creates without `actingUserId` (`createEntity`, uploads) make an app-owned record; a draft needs an owner. `createdAt`/`updatedAt` backdating on entity and comment create is a service-key ability, also with `actingUserId`. Routes that need the user's own access token (password change/set, account deletion, OAuth link/identities, push device register/deregister) refuse service keys, so the SDK has no methods for them.
 
 **No `oauth` module**: OAuth sign-in is a browser redirect flow, so the SDK has no functions for it; do not document any.
 
@@ -111,7 +111,7 @@ const client = await SublayClient.init({
 
 Core content objects (posts, articles, products, listings, etc.).
 
-`createEntity`, `fetchEntity`, `fetchEntityByForeignId`, `fetchEntityByShortId`, `fetchManyEntities`, `updateEntity`, `incrementEntityViews`, `deleteEntity`, `fetchDrafts`, `publishDraft`, `addReaction`, `removeReaction`, `fetchReactions`, `getUserReaction`
+`createEntity`, `fetchEntity`, `fetchEntityByForeignId`, `fetchEntityByShortId`, `fetchManyEntities`, `updateEntity`, `incrementEntityViews`, `deleteEntity`, `fetchDrafts`, `publishDraft`, `addReaction`, `removeReaction`, `fetchReactions`, `fetchMyReaction`
 
 `fetchManyEntities` supports rich filtering via object-shaped filters: `keywordsFilters`, `metadataFilters` (`includes`/`includesAny`/`doesNotInclude`/`exists`/`doesNotExist`), `titleFilters`, `contentFilters`, `attachmentsFilters`, `locationFilters`; plus `sortBy` (new/hot/top/controversial or `metadata.<prop>`), `sortDir`, `sortType`, `sortByReaction`, `timeFrame`, `userId` (author filter)/`followedOnly`, `include`, pagination.
 
@@ -125,7 +125,7 @@ Event lifecycle, RSVPs, hosts, and invites.
 
 ### 3. Comments Module (10 functions)
 
-`createComment`, `fetchComment`, `fetchCommentByForeignId`, `updateComment`, `deleteComment`, `fetchManyComments`, `addReaction`, `removeReaction`, `fetchReactions`, `getUserReaction`
+`createComment`, `fetchComment`, `fetchCommentByForeignId`, `updateComment`, `deleteComment`, `fetchManyComments`, `addReaction`, `removeReaction`, `fetchReactions`, `fetchMyReaction`
 
 Threaded replies (`parentCommentId`), quote-replies (`referencedCommentId`), GIFs, mentions, reactions, foreign IDs, soft deletes. `fetchManyComments` is the thread fetch (`entityId` → top-level comments, `parentCommentId` → a comment's replies; cursor-paged, opt-in nested replies via `replyDepth`/`replyLimit`); a user's comment history is `users.fetchCommentsByUserId`.
 
@@ -133,7 +133,7 @@ Threaded replies (`parentCommentId`), quote-replies (`referencedCommentId`), GIF
 
 Read/update profiles and query + act on the follow/connection graph.
 
-Profiles: `fetchUserById`, `fetchUserByForeignId`, `fetchUserByUsername`, `fetchUserSuggestions`, `checkUsernameAvailability`, `updateUser`
+Profiles: `fetchUser`, `fetchUserByForeignId`, `fetchUserByUsername`, `fetchUserSuggestions`, `checkUsernameAvailability`, `updateUser`
 
 Comment history: `fetchCommentsByUserId` (`GET /users/:userId/comments`, cursor-paged; optional `actingUserId` reads it as that user, omitted = anonymous)
 
@@ -167,7 +167,7 @@ Lifecycle: `createSpace`, `fetchManySpaces`, `fetchSpace`, `fetchSpaceByShortId`
 
 Members: `joinSpace`, `leaveSpace`, `checkMyMembership`, `fetchSpaceMembers`, `fetchSpaceTeam`, `updateMemberRole`, `addMember`, `approveMembership`, `declineMembership`, `banMember`, `unbanMember` (member actions take the member's `userId`)
 
-Moderation/rules: `handleSpaceReport` (one handler for entity, comment and chat message reports; takes an `actions` array, the target is read from the report), `moderateSpaceEntity`, `moderateSpaceComment`, `fetchManyRules`, `fetchRule`, `createRule`, `updateRule`, `deleteRule`, `reorderRules`
+Moderation/rules: `handleSpaceReport` (one handler for entity, comment and chat message reports; takes an `actions` array, the target is read from the report), `moderateSpaceEntity`, `moderateSpaceComment`, `fetchSpaceRules`, `fetchRule`, `createRule`, `updateRule`, `deleteRule`, `reorderRules`
 
 ### 9. Search Module (5 functions)
 
@@ -179,7 +179,7 @@ Moderation/rules: `handleSpaceReport` (one handler for entity, comment and chat 
 
 ### 11. App Notifications Module (4 functions)
 
-`fetchNotifications`, `countUnreadNotifications`, `markNotificationAsRead`, `markAllNotificationsAsRead`. All take `actingUserId`.
+`fetchNotifications`, `fetchUnreadNotificationsCount`, `markNotificationAsRead`, `markAllNotificationsAsRead`. All take `actingUserId`.
 
 ### 12. Auth Module (9 functions)
 
@@ -191,7 +191,7 @@ Moderation/rules: `handleSpaceReport` (one handler for entity, comment and chat 
 
 ### 14. Storage Module (5 functions)
 
-File and image uploads, plus read/delete and fresh links. `uploadFile`, `uploadImage`, `getFile`,
+File and image uploads, plus read/delete and fresh links. `uploadFile`, `uploadImage`, `fetchFile`,
 `deleteFile`, `refreshFileLinks`.
 
 - **Uploads** are multipart (`FormData`); `file` accepts a `Uint8Array` or `Blob`. Content-Type is left
@@ -208,7 +208,7 @@ File and image uploads, plus read/delete and fresh links. `uploadFile`, `uploadI
   stops working at the File's `linksExpireAt` (24–48 h after the read). `refreshFileLinks({ fileIds,
   actingUserId? })` (`POST /files/links`, up to 100 ids) returns fresh Files for the ones the viewer
   can see, leaving the rest out. Store file ids, never links.
-- **Access model:** `getFile` and `refreshFileLinks` answer only files the viewer can see: a file
+- **Access model:** `fetchFile` and `refreshFileLinks` answer only files the viewer can see: a file
   attached to a record goes to whoever can read that record (pass `actingUserId` to read as a
   user); without it, a key sees files attached to nothing and those anyone can see. A hidden file
   answers 404 like a missing one. **Delete follows "the owner acts"**: a file with an owner is deleted only as that owner (`actingUserId`
@@ -218,26 +218,26 @@ File and image uploads, plus read/delete and fresh links. `uploadFile`, `uploadI
 
 Conversations, messages, members, reactions, read state, and reporting.
 
-Conversations: `listConversations`, `createDirectConversation`, `createGroupConversation`, `getConversation`, `updateConversation`, `deleteConversation`, `getUnreadCount`
-Members: `listMembers`, `addMember`, `removeMember`, `changeMemberRole`, `leaveConversation`, `checkMyConversationMembership`
-Messages: `listMessages`, `sendMessage`, `getMessage`, `editMessage`, `deleteMessage`
+Conversations: `fetchConversations`, `createDirectConversation`, `createGroupConversation`, `fetchConversation`, `updateConversation`, `deleteConversation`, `fetchUnreadCount`
+Members: `fetchConversationMembers`, `addMember`, `removeMember`, `changeMemberRole`, `leaveConversation`, `checkMyConversationMembership`
+Messages: `fetchConversationMessages`, `sendMessage`, `fetchMessage`, `editMessage`, `deleteMessage`
 (Reporting a message is not a chat fn — use `reports.createReport` with `targetType: "message"`.)
-Reactions: `toggleReaction`, `listReactions` · Read state: `markAsRead`
+Reactions: `toggleReaction`, `fetchReactions` · Read state: `markAsRead`
 
 - **Acting user — resolve-then-check.** Every call takes the acting user as
   `actingUserId` (`createDirectConversation`, `addMember`, `removeMember`,
   `changeMemberRole` also take the target as `userId`). The server resolves that
   user, then runs the normal membership/role checks against them — so you can only
   act as a genuine member, and admin ops require that user to be a group admin.
-- **Cursor pagination.** `listConversations` takes the opaque `cursor`
+- **Cursor pagination.** `fetchConversations` takes the opaque `cursor`
   (`pagination.nextCursor` of the previous page) and returns
-  `CursorPaginatedResponse`; `listMessages` takes `before`/`after` as message ids
-  and returns `{ data, pagination: { hasMore } }`. `listMembers` uses offset
+  `CursorPaginatedResponse`; `fetchConversationMessages` takes `before`/`after` as message ids
+  and returns `{ data, pagination: { hasMore } }`. `fetchConversationMembers` uses offset
   (`PaginatedResponse`).
 - **`sendMessage` is multipart when `files` are attached** (object fields
   JSON-stringified, like `storage`); otherwise a JSON body. Don't hand-set
   Content-Type.
-- **Space chat lives on `client.spaces`:** `getSpaceConversation`,
+- **Space chat lives on `client.spaces`:** `fetchSpaceConversation`,
   `moderateSpaceChatMessage`; chat message reports go through
   `handleSpaceReport`. Both moderation routes require `actingUserId`, held to
   that user's moderator role in the space.
@@ -318,7 +318,7 @@ const comment = await client.comments.createComment({
 });
 
 // Fetch user
-const user = await client.users.fetchUserById({
+const user = await client.users.fetchUser({
     userId: 'user-456'
 });
 ```

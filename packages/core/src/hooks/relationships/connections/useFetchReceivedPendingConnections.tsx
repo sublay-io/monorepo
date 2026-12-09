@@ -5,10 +5,11 @@ import { useUser } from "../../user";
 import type { ConnectionRow } from "../../../interfaces/models/Connection";
 import { PaginatedResponse } from "../../../interfaces/PaginatedResponse";
 import { SublayError } from "../../../errors/SublayError";
+import { withoutUnset } from "../../../utils/queryParams";
 
 export interface FetchReceivedPendingConnectionsParams {
-  page?: number;
-  limit?: number;
+  page?: number | null;
+  limit?: number | null;
 }
 
 function useFetchReceivedPendingConnections(): (props?: FetchReceivedPendingConnectionsParams) => Promise<PaginatedResponse<ConnectionRow>> {
@@ -20,7 +21,7 @@ function useFetchReceivedPendingConnections(): (props?: FetchReceivedPendingConn
     async (
       props: FetchReceivedPendingConnectionsParams = {}
     ): Promise<PaginatedResponse<ConnectionRow>> => {
-      const { page = 1, limit = 20 } = props;
+      const { page, limit } = props;
       if (!projectId) {
         throw new SublayError("No project specified");
       }
@@ -32,10 +33,7 @@ function useFetchReceivedPendingConnections(): (props?: FetchReceivedPendingConn
       const response = await axios.get<PaginatedResponse<ConnectionRow>>(
         `/${projectId}/connections/pending/received`,
         {
-          params: {
-            page,
-            limit,
-          },
+          params: withoutUnset({ page, limit }),
         }
       );
 

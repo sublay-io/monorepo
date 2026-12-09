@@ -18,7 +18,7 @@ import {
   fetchFollowingCountByUserId,
   fetchOrCreateUserByForeignId,
   fetchUserByForeignId,
-  fetchUserById,
+  fetchUser,
   fetchUserByUsername,
   fetchUserSuggestions,
   removeConnectionByUserId,
@@ -28,9 +28,9 @@ import {
 import { makeClient } from "./helpers/mockClient";
 
 describe("node-sdk users — profile — request shaping", () => {
-  it("fetchUserById strips userId into the path and passes the rest as params", async () => {
+  it("fetchUser strips userId into the path and passes the rest as params", async () => {
     const { client, projectInstance } = makeClient();
-    await fetchUserById(client, { userId: "u1", include: "files" });
+    await fetchUser(client, { userId: "u1", include: "files" });
     expect(projectInstance.get).toHaveBeenCalledWith("/users/u1", {
       params: { include: "files" },
     });
@@ -192,9 +192,9 @@ describe("node-sdk users — graph queries — request shaping", () => {
 });
 
 describe("node-sdk users — reads as a named user (optional actingUserId)", () => {
-  it("fetchUserById forwards actingUserId as a query param", async () => {
+  it("fetchUser forwards actingUserId as a query param", async () => {
     const { client, projectInstance } = makeClient();
-    await fetchUserById(client, { userId: "u1", actingUserId: "viewer1" });
+    await fetchUser(client, { userId: "u1", actingUserId: "viewer1" });
     expect(projectInstance.get).toHaveBeenCalledWith("/users/u1", {
       params: { actingUserId: "viewer1" },
     });
@@ -348,11 +348,11 @@ describe("node-sdk users — graph actions — request shaping (actingUserId vs 
 });
 
 describe("node-sdk users — response mapping", () => {
-  it("fetchUserById returns response.data", async () => {
+  it("fetchUser returns response.data", async () => {
     const { client, projectInstance } = makeClient();
     const user = { id: "u1", username: "alice" };
     projectInstance.get.mockResolvedValueOnce({ data: user });
-    await expect(fetchUserById(client, { userId: "u1" })).resolves.toEqual(user);
+    await expect(fetchUser(client, { userId: "u1" })).resolves.toEqual(user);
   });
 
   it("fetchUserByForeignId returns response.data", async () => {

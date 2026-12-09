@@ -669,7 +669,7 @@ describe("ConversationProvider", () => {
       const calls = catchUpCalls(axiosPrivate);
       expect(calls).toHaveLength(2);
       expect(calls[0].config.params.after).toBe("message-1");
-      expect(calls[1].config.params).toEqual({ limit: 50, sortDir: "desc" });
+      expect(calls[1].config.params).toEqual({ sortDir: "desc" });
       await waitForMarked(axiosPrivate, "message-3");
 
       // Older history continues from the page, right below it.
@@ -871,7 +871,7 @@ describe("ConversationProvider", () => {
       const calls = catchUpCalls(axiosPrivate);
       expect(calls).toHaveLength(1);
       expect(calls[0].url).toBe(MESSAGES_URL);
-      expect(calls[0].config.params).toEqual({ limit: 50, sortDir: "desc" });
+      expect(calls[0].config.params).toEqual({ sortDir: "desc" });
       await waitForMarked(axiosPrivate, "message-2");
     });
   });

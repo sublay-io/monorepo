@@ -120,7 +120,7 @@ export interface TableColumnDescription {
   defaultValue: string | null;
 }
 
-/** What `getTable` returns. */
+/** What `fetchTable` returns. */
 export interface TableDescription extends TableAccessSettings {
   /** Logical name (no `custom_` prefix). */
   name: string;
@@ -130,7 +130,7 @@ export interface TableDescription extends TableAccessSettings {
   paranoid: boolean;
 }
 
-export interface GetTableProps {
+export interface FetchTableProps {
   /** Logical name (no `custom_` prefix). */
   tableName: string;
 }
@@ -147,7 +147,7 @@ export interface UpdateTableAccessProps {
   adoptExistingColumn?: AdoptExistingColumn;
 }
 
-/** What `updateTableAccess` returns: the `getTable` shape. */
+/** What `updateTableAccess` returns: the `fetchTable` shape. */
 export interface UpdateTableAccessResult extends TableDescription {
   /** Present when owned rows were turned off (the column and its values are kept). */
   message?: string;

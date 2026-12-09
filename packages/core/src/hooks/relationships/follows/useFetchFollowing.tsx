@@ -9,12 +9,13 @@ import { SpaceReputationUserParams } from "../../../interfaces/SpaceReputation";
 import { UserSearchParams } from "../../../interfaces/UserSearch";
 import { buildSpaceReputationParams } from "../../../utils/spaceReputationParams";
 import { SublayError } from "../../../errors/SublayError";
+import { withoutUnset } from "../../../utils/queryParams";
 
 export interface FetchFollowingParams
   extends SpaceReputationUserParams,
     UserSearchParams {
-  page?: number;
-  limit?: number;
+  page?: number | null;
+  limit?: number | null;
 }
 
 function useFetchFollowing(): (params?: FetchFollowingParams) => Promise<PaginatedResponse<FollowRow>> {
@@ -23,7 +24,7 @@ function useFetchFollowing(): (params?: FetchFollowingParams) => Promise<Paginat
   const { user } = useUser();
 
   const fetchFollowing = useCallback(
-    async ({ page = 1, limit = 20, query, searchFields, spaceReputation }: FetchFollowingParams = {}) => {
+    async ({ page, limit, query, searchFields, spaceReputation }: FetchFollowingParams = {}) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
@@ -35,12 +36,12 @@ function useFetchFollowing(): (params?: FetchFollowingParams) => Promise<Paginat
       const response = await axios.get<PaginatedResponse<FollowRow>>(
         `/${projectId}/follows/following`,
         {
-          params: {
+          params: withoutUnset({
             page,
             limit,
             ...buildSearchParams(query, searchFields),
             ...buildSpaceReputationParams({ spaceReputation }),
-          },
+          }),
         }
       );
 

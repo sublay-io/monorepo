@@ -4,7 +4,7 @@ import {
   appendFields,
   appendImageSlot,
   withoutNulls,
-  type ImageSlotFile,
+  type ImageSlotUpload,
 } from "../../core/formData";
 import type {
   EmailVerificationOptions,
@@ -45,9 +45,9 @@ export interface SignUpProps {
    * sent as `multipart/form-data` and the server processes the image per
    * `options`.
    */
-  avatarFile?: ImageSlotFile;
+  avatarFile?: ImageSlotUpload;
   /** The user's banner image; same contract as {@link SignUpProps.avatarFile}. */
-  bannerFile?: ImageSlotFile;
+  bannerFile?: ImageSlotUpload;
 }
 
 export interface SignUpResponse {

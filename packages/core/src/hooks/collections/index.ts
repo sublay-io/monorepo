@@ -11,7 +11,7 @@ export {
   type RemoveFromCollectionProps,
 } from "./useCollections";
 export {
-  default as useCollectionEntitiesWrapper,
-  type UseCollectionEntitiesWrapperProps,
-  type UseCollectionEntitiesWrapperValues,
-} from "./useCollectionEntitiesWrapper";
+  default as useFetchCollectionEntitiesWrapper,
+  type UseFetchCollectionEntitiesWrapperProps,
+  type UseFetchCollectionEntitiesWrapperValues,
+} from "./useFetchCollectionEntitiesWrapper";

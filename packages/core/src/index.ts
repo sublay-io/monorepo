@@ -101,19 +101,19 @@ export {
   useAddAccount,
   useRemoveAccount,
   useSignOutAll,
-  type UseAccountsReturn,
+  type UseAccountsValues,
   type StoredAccount,
-  type UseSwitchAccountReturn,
-  type UseAddAccountReturn,
-  type UseRemoveAccountReturn,
-  type UseSignOutAllReturn,
+  type UseSwitchAccountValues,
+  type UseAddAccountValues,
+  type UseRemoveAccountValues,
+  type UseSignOutAllValues,
 } from "./hooks/auth";
 
 // -- authentication (OAuth)
 export {
   useOAuthIdentities,
   type OAuthIdentity,
-  type UseOAuthIdentitiesReturn,
+  type UseOAuthIdentitiesValues,
 } from "./hooks/auth";
 
 // -- authentication (OAuth shared helpers — consumed by platform hooks)
@@ -285,7 +285,7 @@ export type {
 export {
   useCollections,
   useCollectionsActions,
-  useCollectionEntitiesWrapper,
+  useFetchCollectionEntitiesWrapper,
   type UseCollectionsProps,
   type UseCollectionsValues,
   type CreateCollectionProps,
@@ -293,8 +293,8 @@ export {
   type DeleteCollectionProps,
   type AddToCollectionProps,
   type RemoveFromCollectionProps,
-  type UseCollectionEntitiesWrapperProps,
-  type UseCollectionEntitiesWrapperValues,
+  type UseFetchCollectionEntitiesWrapperProps,
+  type UseFetchCollectionEntitiesWrapperValues,
 } from "./hooks/collections";
 
 // -- entities
@@ -441,7 +441,7 @@ export {
   useUpdateRule,
   useDeleteRule,
   useFetchRule,
-  useFetchManyRules,
+  useFetchSpaceRules,
   useReorderRules,
   type UseSpaceDataProps,
   type UseSpaceDataValues,
@@ -478,7 +478,7 @@ export {
   type UpdateRuleProps,
   type DeleteRuleProps,
   type FetchRuleProps,
-  type FetchManyRulesProps,
+  type FetchSpaceRulesProps,
   type ReorderRulesProps,
 } from "./hooks/spaces";
 
@@ -668,7 +668,7 @@ export {
   type FetchFollowingParams,
   type FetchFollowingByUserIdParams,
   type FetchFollowingCountByUserIdProps,
-  type UseFollowToggleProps,
+  type UseFollowManagerProps,
 } from "./hooks/relationships/follows";
 
 // -- connections
@@ -742,7 +742,7 @@ export {
 } from "./hooks/reports";
 
 // -- general
-export { useGetMetadata, type GetMetadataProps } from "./hooks/utils";
+export { useFetchUrlMetadata, type FetchUrlMetadataProps } from "./hooks/utils";
 export type {
   UrlMetadata,
   UrlMetadataImage,
@@ -761,20 +761,20 @@ export {
   useAskContent,
   useMatchUsers,
   type UseSearchContentProps,
-  type UseSearchContentReturn,
+  type UseSearchContentValues,
   type ContentSearchResult,
   type ContentSearchChatMessage,
   type UseSearchUsersProps,
-  type UseSearchUsersReturn,
+  type UseSearchUsersValues,
   type UserSearchResult,
   type UseSearchSpacesProps,
-  type UseSearchSpacesReturn,
+  type UseSearchSpacesValues,
   type SpaceSearchResult,
   type UseAskContentProps,
-  type UseAskContentReturn,
+  type UseAskContentValues,
   type UseMatchUsersProps,
   type UseMatchUsersCommonProps,
-  type UseMatchUsersReturn,
+  type UseMatchUsersValues,
   type UserMatchResult,
   type MatchedFacet,
   type MatchFacetRef,
@@ -1029,14 +1029,13 @@ export {
   useUpdateConversation,
   useDeleteConversation,
   useCreateDirectConversation,
-  useFetchSpaceConversation,
+  useSpaceConversation,
   useConversationMembers,
   useMuteConversation,
   useCheckMyConversationMembership,
   useLiveChatMessages,
-  useChatMessages,
-  useFetchManyChatMessages,
-  useFetchManyChatMessagesWrapper,
+  useFetchConversationMessages,
+  useFetchConversationMessagesWrapper,
   useSendMessage,
   useEditMessage,
   useDeleteMessage,
@@ -1060,8 +1059,8 @@ export type {
   DeleteConversationProps,
   CreateDirectConversationProps,
   CreateDirectConversationResult,
-  UseFetchSpaceConversationProps,
-  UseFetchSpaceConversationValues,
+  UseSpaceConversationProps,
+  UseSpaceConversationValues,
   UseConversationMembersProps,
   UseConversationMembersValues,
   MuteConversationProps,
@@ -1069,12 +1068,10 @@ export type {
   CheckMyConversationMembershipProps,
   UseLiveChatMessagesProps,
   UseLiveChatMessagesValues,
-  UseChatMessagesProps,
-  UseChatMessagesValues,
-  FetchManyChatMessagesProps,
-  FetchManyChatMessagesResponse,
-  UseFetchManyChatMessagesWrapperProps,
-  UseFetchManyChatMessagesWrapperValues,
+  FetchConversationMessagesProps,
+  FetchConversationMessagesResponse,
+  UseFetchConversationMessagesWrapperProps,
+  UseFetchConversationMessagesWrapperValues,
   MessageFilters,
   SendMessageParams,
   UseSendMessageProps,

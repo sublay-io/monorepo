@@ -191,7 +191,7 @@ describe("useFetchManyEventsWrapper", () => {
     const { result, rerender, axiosPrivate } = renderHookWithAxios(
       () =>
         useFetchManyEventsWrapper({
-          titleFilters: { hasTitle: "true", includes: ["launch"] },
+          titleFilters: { hasTitle: true, includes: ["launch"] },
           descriptionFilters: { doesNotInclude: "draft" },
         }),
       {

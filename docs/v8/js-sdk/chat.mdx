@@ -11,26 +11,26 @@ read state. All actions are performed as the logged-in user.
 
 <Note>
   **Two list endpoints page by cursor, not `page`/`limit`:**
-  [`listConversations`](#listconversations) takes the opaque `cursor` the
-  previous page returned, and [`listMessages`](#listmessages) pages `before` or
+  [`fetchConversations`](#fetchconversations) takes the opaque `cursor` the
+  previous page returned, and [`fetchConversationMessages`](#fetchconversationmessages) pages `before` or
   `after` a message id. See each below.
 </Note>
 
 ---
 
-### listConversations
+### fetchConversations
 
 Lists the user's conversations, newest activity first, with cursor pagination.
 
 ```typescript
-const { data: conversations, pagination } = await sublay.chat.listConversations({
+const { data: conversations, pagination } = await sublay.chat.fetchConversations({
   types: ["direct", "group"],
   limit: 20,
 });
 
 // Next page: pass pagination.nextCursor back as `cursor` (null on the last page).
 if (pagination.hasMore) {
-  const next = await sublay.chat.listConversations({
+  const next = await sublay.chat.fetchConversations({
     types: ["direct", "group"],
     cursor: pagination.nextCursor,
   });
@@ -120,12 +120,12 @@ const conversation = await sublay.chat.createGroupConversation({
 
 ---
 
-### getConversation
+### fetchConversation
 
 Fetches a single conversation by ID.
 
 ```typescript
-const conversation = await sublay.chat.getConversation({
+const conversation = await sublay.chat.fetchConversation({
   conversationId: "cnv_abc123",
 });
 ```
@@ -202,25 +202,25 @@ await sublay.chat.deleteConversation({ conversationId: "cnv_abc123" });
 
 ---
 
-### getUnreadCount
+### fetchUnreadCount
 
 Returns the user's total unread message count and unread-conversation count. Takes
 no arguments.
 
 ```typescript
-const { totalUnread, unreadConversationCount } = await sublay.chat.getUnreadCount();
+const { totalUnread, unreadConversationCount } = await sublay.chat.fetchUnreadCount();
 ```
 
 **Returns** — `Promise<{ totalUnread: number; unreadConversationCount: number }>`
 
 ---
 
-### listMembers
+### fetchConversationMembers
 
 Lists the members of a conversation (standard page-based pagination).
 
 ```typescript
-const { data, pagination } = await sublay.chat.listMembers({
+const { data, pagination } = await sublay.chat.fetchConversationMembers({
   conversationId: "cnv_abc123",
   page: 1,
   limit: 50,
@@ -363,12 +363,12 @@ await sublay.chat.leaveConversation({ conversationId: "cnv_abc123" });
 
 ---
 
-### listMessages
+### fetchConversationMessages
 
 Lists messages in a conversation, a page at a time before or after a message.
 
 ```typescript
-const { data: messages, pagination } = await sublay.chat.listMessages({
+const { data: messages, pagination } = await sublay.chat.fetchConversationMessages({
   conversationId: "cnv_abc123",
   limit: 50,
   sortDir: "desc",
@@ -377,14 +377,14 @@ const { data: messages, pagination } = await sublay.chat.listMessages({
 // Older page: pass the oldest message's id as `before`
 // (with "desc", the last item of the page).
 if (pagination.hasMore) {
-  const older = await sublay.chat.listMessages({
+  const older = await sublay.chat.fetchConversationMessages({
     conversationId: "cnv_abc123",
     before: messages[messages.length - 1].id,
   });
 }
 
 // Only messages that have thread replies.
-const withReplies = await sublay.chat.listMessages({
+const withReplies = await sublay.chat.fetchConversationMessages({
   conversationId: "cnv_abc123",
   filters: { hasReplies: true },
 });
@@ -520,12 +520,12 @@ await sublay.chat.sendMessage({
 
 ---
 
-### getMessage
+### fetchMessage
 
 Fetches a single message by ID.
 
 ```typescript
-const message = await sublay.chat.getMessage({
+const message = await sublay.chat.fetchMessage({
   conversationId: "cnv_abc123",
   messageId: "msg_xyz789",
 });
@@ -664,12 +664,12 @@ const { reactionCounts, userReactions, delta } = await sublay.chat.toggleReactio
 
 ---
 
-### listReactions
+### fetchReactions
 
 Lists the users who reacted to a message with a given emoji.
 
 ```typescript
-const { data, pagination } = await sublay.chat.listReactions({
+const { data, pagination } = await sublay.chat.fetchReactions({
   conversationId: "cnv_abc123",
   messageId: "msg_xyz789",
   emoji: "👍",

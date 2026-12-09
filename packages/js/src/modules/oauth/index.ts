@@ -1,4 +1,4 @@
 export { authorize } from "./authorize";
 export { linkIdentity } from "./linkIdentity";
-export { listIdentities } from "./listIdentities";
+export { fetchIdentities } from "./fetchIdentities";
 export { unlinkIdentity } from "./unlinkIdentity";

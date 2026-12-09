@@ -14,30 +14,31 @@ import { SublayError } from "../../errors/SublayError";
 
 /**
  * A user's comment history (`GET /users/:userId/comments`): flat, at any
- * depth, cursor-paged.
+ * depth, cursor-paged. Every optional field also takes `null`, meaning "not
+ * set": it is left out of the request.
  */
 export interface FetchCommentsByUserIdBaseProps extends SpaceReputationContextParams {
   userId: string;
   /** Only comments on this entity. */
-  entityId?: string;
+  entityId?: string | null;
   /**
    * Only comments on entities from this source, or `"none"` for comments on
    * entities with no source. Left out: any source.
    */
-  sourceId?: string | "none";
+  sourceId?: string | "none" | null;
   /** Server default: `"exclude"`. */
   blockedFilter?: BlockedFilter | null;
   /** Server default: `"createdAt"`. */
-  sortBy?: CommentsSortByOptions;
+  sortBy?: CommentsSortByOptions | null;
   /** Applies to every sort. Server default: `"desc"`. */
-  sortDir?: "asc" | "desc";
-  /** With `sortBy: "top"` only (server default `"upvote"`). */
-  sortByReaction?: ReactionType;
+  sortDir?: "asc" | "desc" | null;
+  /** With `sortBy: "top"` only (server default `"upvote"`); not sent with any other sort. */
+  sortByReaction?: ReactionType | null;
   /** Server default 10, max 100. */
-  limit?: number;
+  limit?: number | null;
   /** `pagination.nextCursor` from the previous response; omit for the first page. */
   cursor?: string | null;
-  include?: CommentIncludeParam;
+  include?: CommentIncludeParam | null;
 }
 
 /** `sortDir` is not accepted with `sortBy: "controversial"`. */
@@ -90,8 +91,9 @@ function useFetchCommentsByUserId(): (
       // The server refuses sortDir with controversial.
       const sendSortDir = sendableSortDir(sortBy, sortDir);
       if (sendSortDir) params.sortDir = sendSortDir;
-      if (sortByReaction) params.sortByReaction = sortByReaction;
-      if (limit !== undefined) params.limit = limit;
+      // The server only accepts sortByReaction with sortBy=top (400 otherwise).
+      if (sortByReaction && sortBy === "top") params.sortByReaction = sortByReaction;
+      if (limit != null) params.limit = limit;
       if (cursor) params.cursor = cursor;
       if (include && include.length > 0) {
         params.include = Array.isArray(include) ? include.join(",") : include;

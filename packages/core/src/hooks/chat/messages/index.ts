@@ -5,23 +5,19 @@ export type {
   UseLiveChatMessagesValues,
 } from "./useLiveChatMessages";
 
-// Deprecated alias — use useLiveChatMessages
-export { default as useChatMessages } from "./useChatMessages";
-export type { UseChatMessagesProps, UseChatMessagesValues } from "./useChatMessages";
-
 // Stateless / query message fetchers
-export { default as useFetchManyChatMessages } from "./useFetchManyChatMessages";
+export { default as useFetchConversationMessages } from "./useFetchConversationMessages";
 export type {
-  FetchManyChatMessagesProps,
-  FetchManyChatMessagesResponse,
+  FetchConversationMessagesProps,
+  FetchConversationMessagesResponse,
   MessageFilters,
-} from "./useFetchManyChatMessages";
+} from "./useFetchConversationMessages";
 
-export { default as useFetchManyChatMessagesWrapper } from "./useFetchManyChatMessagesWrapper";
+export { default as useFetchConversationMessagesWrapper } from "./useFetchConversationMessagesWrapper";
 export type {
-  UseFetchManyChatMessagesWrapperProps,
-  UseFetchManyChatMessagesWrapperValues,
-} from "./useFetchManyChatMessagesWrapper";
+  UseFetchConversationMessagesWrapperProps,
+  UseFetchConversationMessagesWrapperValues,
+} from "./useFetchConversationMessagesWrapper";
 
 export { default as useSendMessage } from "./useSendMessage";
 export type {

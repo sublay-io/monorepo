@@ -1,7 +1,7 @@
 import {
   authorize,
   linkIdentity,
-  listIdentities,
+  fetchIdentities,
   unlinkIdentity,
 } from "../src/modules/oauth";
 import { makeClient } from "./helpers/client";
@@ -31,9 +31,9 @@ describe("js-sdk oauth — request shaping", () => {
     });
   });
 
-  it("listIdentities hits GET /oauth/identities with no params", async () => {
+  it("fetchIdentities hits GET /oauth/identities with no params", async () => {
     const { client, projectInstance } = makeClient();
-    await listIdentities(client);
+    await fetchIdentities(client);
     expect(projectInstance.get).toHaveBeenCalledWith("/oauth/identities");
   });
 
@@ -73,7 +73,7 @@ describe("js-sdk oauth — response mapping", () => {
     expect(response).toEqual(result);
   });
 
-  it("listIdentities returns the identities list as-is", async () => {
+  it("fetchIdentities returns the identities list as-is", async () => {
     const { client, projectInstance } = makeClient();
     const result = {
       identities: [
@@ -91,7 +91,7 @@ describe("js-sdk oauth — response mapping", () => {
     };
     projectInstance.get.mockResolvedValueOnce({ data: result });
 
-    const response = await listIdentities(client);
+    const response = await fetchIdentities(client);
 
     expect(response).toEqual(result);
   });

@@ -10,6 +10,7 @@ import { ReactionType } from "../../interfaces/Reaction";
 import { CursorPaginatedResponse } from "../../interfaces/IPaginatedResponse";
 import { SpaceReputationContextParams } from "../../interfaces/SpaceReputation";
 import { buildSpaceReputationParams } from "../../core/spaceReputationParams";
+import { reactionForTopSort } from "../../core/filterParams";
 
 interface FetchManyCommentsBaseProps extends SpaceReputationContextParams {
   /** How many comments at the level being fetched (server default 10, max 100). */
@@ -23,7 +24,7 @@ interface FetchManyCommentsBaseProps extends SpaceReputationContextParams {
   sortBy?: CommentsSortBy;
   /** Applies to every sort (server default "desc"). */
   sortDir?: "asc" | "desc";
-  /** With `sortBy: "top"` only: rank by this reaction's raw count (server default "upvote"). */
+  /** With `sortBy: "top"` only: rank by this reaction's raw count (server default "upvote"). Not sent with any other sort. */
   sortByReaction?: ReactionType;
   include?: CommentThreadIncludeParam;
   /** Levels of replies to nest under each returned comment (0–5, server default 0). */
@@ -32,11 +33,11 @@ interface FetchManyCommentsBaseProps extends SpaceReputationContextParams {
   replyLimit?: number;
   /**
    * Sort for the nested levels. Independent of the level's sort: left out,
-   * replies are oldest first (`createdAt` asc). `replySortByReaction` only
-   * with `replySortBy: "top"`.
+   * replies are oldest first (`createdAt` asc).
    */
   replySortBy?: CommentReplySortBy;
   replySortDir?: "asc" | "desc";
+  /** With `replySortBy: "top"` only; not sent with any other reply sort. */
   replySortByReaction?: ReactionType;
   /**
    * List as this user (service key only): the page is exactly what their
@@ -91,7 +92,8 @@ export async function fetchManyComments(
     cursor: cursor ?? undefined,
     sortBy,
     sortDir,
-    sortByReaction,
+    // Each only with its own `top` sort: the server refuses it otherwise.
+    sortByReaction: reactionForTopSort(sortBy, sortByReaction),
     include: Array.isArray(include) ? include.join(",") : include,
     replyDepth,
     replyLimit,
@@ -100,7 +102,7 @@ export async function fetchManyComments(
     // (it ranks one way only).
     replySortDir:
       replySortBy === "controversial" ? undefined : replySortDir,
-    replySortByReaction,
+    replySortByReaction: reactionForTopSort(replySortBy, replySortByReaction),
     actingUserId,
     ...buildSpaceReputationParams({ spaceReputation }),
   };

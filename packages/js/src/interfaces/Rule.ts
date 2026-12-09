@@ -9,7 +9,7 @@ export interface Rule {
   updatedAt: string;
 }
 
-export interface FetchManyRulesResponse {
+export interface FetchSpaceRulesResponse {
   data: Rule[];
   count: number;
 }

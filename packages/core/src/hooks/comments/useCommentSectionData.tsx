@@ -134,7 +134,8 @@ export interface UseCommentSectionDataProps {
 export interface CommentSectionCreateCommentProps {
   parentCommentId?: string;
   content?: string;
-  gif?: GifData;
+  /** `null` or left out: no GIF. */
+  gif?: GifData | null;
   mentions?: Mention[];
   autoReaction?: ReactionType;
 }

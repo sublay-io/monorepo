@@ -6,6 +6,7 @@ import {
   TopCommentsParams,
 } from "../../interfaces/Entity";
 import { PaginatedResponse } from "../../interfaces/IPaginatedResponse";
+import { reactionForTopSort } from "../../core/filterParams";
 
 export interface FetchCollectionEntitiesBaseProps extends TopCommentsParams {
   collectionId: string;
@@ -25,7 +26,7 @@ export interface FetchCollectionEntitiesBaseProps extends TopCommentsParams {
     | `metadata.${string}`;
   /** How a `metadata.<prop>` sort compares values (server default: "auto"). */
   sortType?: "auto" | "numeric" | "text" | "boolean" | "timestamp";
-  /** Which reaction `top` ranks by (server default: "upvote"). Only valid with `sortBy: "top"` — the server rejects it otherwise. */
+  /** Which reaction `top` ranks by (server default: "upvote"). With `sortBy: "top"` only; not sent with any other sort. */
   sortByReaction?:
     | "upvote"
     | "downvote"
@@ -47,9 +48,11 @@ export async function fetchCollectionEntities(
   client: SublayHttpClient,
   data: FetchCollectionEntitiesProps
 ): Promise<PaginatedResponse<Entity>> {
-  const { collectionId, include, ...rest } = data;
+  const { collectionId, include, sortByReaction, ...rest } = data;
   const params = {
     ...rest,
+    // Only with sortBy=top: the server refuses it with any other sort.
+    sortByReaction: reactionForTopSort(rest.sortBy, sortByReaction),
     ...(include !== undefined
       ? { include: Array.isArray(include) ? include.join(",") : include }
       : {}),

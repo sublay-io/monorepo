@@ -33,7 +33,7 @@ describe("useFetchFollowingByUserId", () => {
 
     const [call] = axiosPrivate.calls("get");
     expect(call.url).toBe("/test-project/users/user-2/following");
-    expect(call.config?.params).toMatchObject({ page: 1, limit: 20 });
+    expect(call.config?.params).toEqual({ page: 1 });
   });
 
   it("rejects when the server returns an error response", async () => {

@@ -1,9 +1,9 @@
 import {
   deleteMessage,
   editMessage,
-  getMessage,
-  listMessages,
-  listReactions,
+  fetchMessage,
+  fetchConversationMessages,
+  fetchReactions,
   markAsRead,
   sendMessage,
   toggleReaction,
@@ -11,9 +11,9 @@ import {
 import { formDataToObject, makeClient } from "./helpers/client";
 
 describe("js-sdk chat messages — request shaping", () => {
-  it("listMessages strips conversationId into the path and uses cursor pagination (before/after/limit) as params", async () => {
+  it("fetchConversationMessages strips conversationId into the path and uses cursor pagination (before/after/limit) as params", async () => {
     const { client, projectInstance } = makeClient();
-    await listMessages(client, {
+    await fetchConversationMessages(client, {
       conversationId: "c1",
       before: "m-anchor",
       limit: 50,
@@ -35,9 +35,9 @@ describe("js-sdk chat messages — request shaping", () => {
     );
   });
 
-  it("listMessages supports the 'after' cursor variant (mutually exclusive with 'before')", async () => {
+  it("fetchConversationMessages supports the 'after' cursor variant (mutually exclusive with 'before')", async () => {
     const { client, projectInstance } = makeClient();
-    await listMessages(client, {
+    await fetchConversationMessages(client, {
       conversationId: "c1",
       after: "m-anchor",
     });
@@ -49,9 +49,9 @@ describe("js-sdk chat messages — request shaping", () => {
     expect(config.params).not.toHaveProperty("before");
   });
 
-  it("listMessages forwards parentMessageId for thread views and spaceReputation params", async () => {
+  it("fetchConversationMessages forwards parentMessageId for thread views and spaceReputation params", async () => {
     const { client, projectInstance } = makeClient();
-    await listMessages(client, {
+    await fetchConversationMessages(client, {
       conversationId: "c1",
       parentMessageId: "m1",
       spaceReputation: { spaceId: "space1", includeDescendants: true },
@@ -68,9 +68,9 @@ describe("js-sdk chat messages — request shaping", () => {
     );
   });
 
-  it("getMessage strips conversationId/messageId into the path and forwards spaceReputation params", async () => {
+  it("fetchMessage strips conversationId/messageId into the path and forwards spaceReputation params", async () => {
     const { client, projectInstance } = makeClient();
-    await getMessage(client, {
+    await fetchMessage(client, {
       conversationId: "c1",
       messageId: "m1",
       spaceReputation: { spaceId: "none" },
@@ -225,9 +225,9 @@ describe("js-sdk chat messages — request shaping", () => {
     );
   });
 
-  it("listReactions strips conversationId/messageId into the path and sends emoji + pagination as params", async () => {
+  it("fetchReactions strips conversationId/messageId into the path and sends emoji + pagination as params", async () => {
     const { client, projectInstance } = makeClient();
-    await listReactions(client, {
+    await fetchReactions(client, {
       conversationId: "c1",
       messageId: "m1",
       emoji: "👍",
@@ -251,7 +251,7 @@ describe("js-sdk chat messages — request shaping", () => {
 });
 
 describe("js-sdk chat messages — response mapping", () => {
-  it("listMessages returns the { data, pagination: { hasMore } } envelope as-is", async () => {
+  it("fetchConversationMessages returns the { data, pagination: { hasMore } } envelope as-is", async () => {
     const { client, projectInstance } = makeClient();
     const payload = {
       data: [
@@ -262,7 +262,7 @@ describe("js-sdk chat messages — response mapping", () => {
     };
     projectInstance.get.mockResolvedValueOnce({ data: payload });
 
-    const result = await listMessages(client, { conversationId: "c1" });
+    const result = await fetchConversationMessages(client, { conversationId: "c1" });
 
     expect(result).toEqual(payload);
     expect(result.pagination.hasMore).toBe(true);
@@ -270,7 +270,7 @@ describe("js-sdk chat messages — response mapping", () => {
     expect(result).not.toHaveProperty("oldestCreatedAt");
   });
 
-  it("listMessages surfaces the optional notice field for unsatisfiable filter combinations", async () => {
+  it("fetchConversationMessages surfaces the optional notice field for unsatisfiable filter combinations", async () => {
     const { client, projectInstance } = makeClient();
     const payload = {
       data: [],
@@ -279,7 +279,7 @@ describe("js-sdk chat messages — response mapping", () => {
     };
     projectInstance.get.mockResolvedValueOnce({ data: payload });
 
-    const result = await listMessages(client, {
+    const result = await fetchConversationMessages(client, {
       conversationId: "c1",
       parentMessageId: "m1",
       filters: { hasReplies: true },
@@ -288,12 +288,12 @@ describe("js-sdk chat messages — response mapping", () => {
     expect(result.notice).toBe(payload.notice);
   });
 
-  it("getMessage returns the ChatMessage", async () => {
+  it("fetchMessage returns the ChatMessage", async () => {
     const { client, projectInstance } = makeClient();
     const message = { id: "m1", conversationId: "c1", content: "hi" };
     projectInstance.get.mockResolvedValueOnce({ data: message });
 
-    const result = await getMessage(client, { conversationId: "c1", messageId: "m1" });
+    const result = await fetchMessage(client, { conversationId: "c1", messageId: "m1" });
 
     expect(result).toEqual(message);
   });
@@ -369,7 +369,7 @@ describe("js-sdk chat messages — response mapping", () => {
     expect(result).toEqual(payload);
   });
 
-  it("listReactions returns the data + pagination envelope of reactors", async () => {
+  it("fetchReactions returns the data + pagination envelope of reactors", async () => {
     const { client, projectInstance } = makeClient();
     const envelope = {
       data: [
@@ -385,7 +385,7 @@ describe("js-sdk chat messages — response mapping", () => {
     };
     projectInstance.get.mockResolvedValueOnce({ data: envelope });
 
-    const result = await listReactions(client, {
+    const result = await fetchReactions(client, {
       conversationId: "c1",
       messageId: "m1",
       emoji: "👍",

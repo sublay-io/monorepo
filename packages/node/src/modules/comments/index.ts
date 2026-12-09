@@ -7,4 +7,4 @@ export { fetchManyComments } from "./fetchManyComments";
 export { addReaction } from "./addReaction";
 export { removeReaction } from "./removeReaction";
 export { fetchReactions } from "./fetchReactions";
-export { getUserReaction } from "./getUserReaction";
+export { fetchMyReaction } from "./fetchMyReaction";

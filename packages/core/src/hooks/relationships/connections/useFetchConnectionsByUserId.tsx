@@ -8,13 +8,14 @@ import { SpaceReputationUserParams } from "../../../interfaces/SpaceReputation";
 import { UserSearchParams } from "../../../interfaces/UserSearch";
 import { buildSpaceReputationParams } from "../../../utils/spaceReputationParams";
 import { SublayError } from "../../../errors/SublayError";
+import { withoutUnset } from "../../../utils/queryParams";
 
 export interface FetchConnectionsByUserIdParams
   extends SpaceReputationUserParams,
     UserSearchParams {
   userId: string;
-  page?: number;
-  limit?: number;
+  page?: number | null;
+  limit?: number | null;
 }
 
 function useFetchConnectionsByUserId(): (props: FetchConnectionsByUserIdParams) => Promise<PaginatedResponse<AcceptedConnectionRow>> {
@@ -25,7 +26,7 @@ function useFetchConnectionsByUserId(): (props: FetchConnectionsByUserIdParams) 
     async (
       props: FetchConnectionsByUserIdParams
     ): Promise<PaginatedResponse<AcceptedConnectionRow>> => {
-      const { userId, page = 1, limit = 20, query, searchFields, spaceReputation } = props;
+      const { userId, page, limit, query, searchFields, spaceReputation } = props;
       if (!projectId) {
         throw new SublayError("No project specified");
       }
@@ -34,12 +35,12 @@ function useFetchConnectionsByUserId(): (props: FetchConnectionsByUserIdParams) 
         throw new SublayError("No user ID was provided");
       }
 
-      const params: Record<string, any> = {
+      const params: Record<string, any> = withoutUnset({
         page,
         limit,
         ...buildSearchParams(query, searchFields),
         ...buildSpaceReputationParams({ spaceReputation }),
-      };
+      });
 
       const response = await axios.get<PaginatedResponse<AcceptedConnectionRow>>(
         `/${projectId}/users/${userId}/connections`,

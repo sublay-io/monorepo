@@ -9,6 +9,7 @@ import { ReactionType } from "../../interfaces/Reaction";
 import { CursorPaginatedResponse } from "../../interfaces/IPaginatedResponse";
 import { SpaceReputationContextParams } from "../../interfaces/SpaceReputation";
 import { buildSpaceReputationParams } from "../../core/spaceReputationParams";
+import { reactionForTopSort } from "../../core/filterParams";
 
 export interface FetchCommentsByUserIdBaseProps extends SpaceReputationContextParams {
   userId: string;
@@ -38,7 +39,7 @@ export interface FetchCommentsByUserIdBaseProps extends SpaceReputationContextPa
   sortBy?: CommentsSortBy;
   /** Applies to every sort (server default "desc"). */
   sortDir?: "asc" | "desc";
-  /** With `sortBy: "top"` only (server default "upvote"). */
+  /** With `sortBy: "top"` only (server default "upvote"); not sent with any other sort. */
   sortByReaction?: ReactionType;
   /** Server default 10, max 100. */
   limit?: number;
@@ -63,10 +64,13 @@ export async function fetchCommentsByUserId(
     include,
     cursor,
     spaceReputation,
+    sortByReaction,
     ...rest
   } = data;
   const params = {
     ...rest,
+    // Only with sortBy=top: the server refuses it with any other sort.
+    sortByReaction: reactionForTopSort(rest.sortBy, sortByReaction),
     // A `null` cursor (the last page's `nextCursor`) is not sent.
     ...(cursor != null ? { cursor } : {}),
     ...(include !== undefined

@@ -1,4 +1,4 @@
 export { fetchNotifications } from "./fetchNotifications";
-export { countUnreadNotifications } from "./countUnreadNotifications";
+export { fetchUnreadNotificationsCount } from "./fetchUnreadNotificationsCount";
 export { markNotificationAsRead } from "./markNotificationAsRead";
 export { markAllNotificationsAsRead } from "./markAllNotificationsAsRead";

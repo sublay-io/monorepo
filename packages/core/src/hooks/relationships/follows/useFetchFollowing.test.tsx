@@ -58,12 +58,10 @@ describe("useFetchFollowing", () => {
     const [withSpace, withNone, without] = axiosPrivate.calls("get");
     expect(withSpace.url).toBe("/test-project/follows/following");
     expect(withSpace.config?.params).toEqual({
-      page: 1,
-      limit: 20,
       spaceReputationId: "space-1",
       spaceReputationDescendants: true,
     });
-    expect(withNone.config?.params).toEqual({ page: 1, limit: 20, spaceReputationId: "none" });
+    expect(withNone.config?.params).toEqual({ spaceReputationId: "none" });
     expect(without.config?.params).not.toHaveProperty("spaceReputationId");
     expect(without.config?.params).not.toHaveProperty("spaceReputationDescendants");
   });

@@ -13,7 +13,7 @@ import {
   createTable,
   dropColumn,
   dropTable,
-  getTable,
+  fetchTable,
   updateTableAccess,
 } from "../src/modules/tables-management";
 import { makeClient } from "./helpers/mockClient";
@@ -198,9 +198,9 @@ describe("node-sdk table management (DDL) — request shaping", () => {
     });
   });
 
-  it("getTable gets /db/tables/:name", async () => {
+  it("fetchTable gets /db/tables/:name", async () => {
     const { client, projectInstance } = makeClient();
-    await getTable(client, { tableName: "Events" });
+    await fetchTable(client, { tableName: "Events" });
     expect(projectInstance.get).toHaveBeenCalledWith("/db/tables/Events");
   });
 
@@ -275,7 +275,7 @@ describe("node-sdk table management (DDL) — response mapping", () => {
     ).resolves.toEqual(result);
   });
 
-  it("getTable returns the table description", async () => {
+  it("fetchTable returns the table description", async () => {
     const { client, projectInstance } = makeClient();
     const result = {
       name: "Events",
@@ -291,7 +291,7 @@ describe("node-sdk table management (DDL) — response mapping", () => {
       modifyAccess: "owner",
     };
     projectInstance.get.mockResolvedValueOnce({ data: result });
-    await expect(getTable(client, { tableName: "Events" })).resolves.toEqual(result);
+    await expect(fetchTable(client, { tableName: "Events" })).resolves.toEqual(result);
   });
 
   it("updateTableAccess returns the description, with message when present", async () => {

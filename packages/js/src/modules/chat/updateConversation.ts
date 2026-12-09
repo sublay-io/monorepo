@@ -1,7 +1,7 @@
 import { SublayHttpClient } from "../../core/client";
 import { Conversation } from "../../interfaces/Conversation";
 import { appendField, appendFields, appendFile, nullsAsBlank } from "../../core/multipart";
-import type { SpaceImageUpload } from "../spaces/createSpace";
+import type { ImageSlotUpload } from "../../interfaces/ImageProcessing";
 
 export interface UpdateConversationProps {
   conversationId: string;
@@ -13,7 +13,7 @@ export interface UpdateConversationProps {
    * New avatar image. When present the request is sent as `multipart/form-data`
    * and the server processes the image per `options`, replacing the old avatar.
    */
-  avatarFile?: SpaceImageUpload;
+  avatarFile?: ImageSlotUpload;
   /**
    * Files to remove: the conversation's `avatarFileId` (no other id is
    * accepted). Removing it clears the avatar. Works with or without a new

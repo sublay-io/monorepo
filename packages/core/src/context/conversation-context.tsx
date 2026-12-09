@@ -13,9 +13,9 @@ import useConversationData, {
   UseConversationDataValues,
 } from "../hooks/chat/useConversationData";
 import useMarkConversationAsRead from "../hooks/chat/useMarkConversationAsRead";
-import useFetchManyChatMessages, {
+import useFetchConversationMessages, {
   isInvalidChatCursorError,
-} from "../hooks/chat/messages/useFetchManyChatMessages";
+} from "../hooks/chat/messages/useFetchConversationMessages";
 import useProject from "../hooks/projects/useProject";
 import {
   clearUnread,
@@ -59,7 +59,7 @@ export const ConversationProvider: React.FC<ConversationProviderProps> = ({
 }) => {
   const dispatch = useSublayDispatch();
   const { projectId } = useProject();
-  const fetchMany = useFetchManyChatMessages();
+  const fetchMany = useFetchConversationMessages();
 
   const { socket, registerActiveConversation, unregisterActiveConversation } =
     useChatContext();

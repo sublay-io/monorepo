@@ -1,14 +1,14 @@
 // Conversations
-export { listConversations } from "./listConversations";
+export { fetchConversations } from "./fetchConversations";
 export { createGroupConversation } from "./createGroupConversation";
 export { createDirectConversation } from "./createDirectConversation";
-export { getConversation } from "./getConversation";
+export { fetchConversation } from "./fetchConversation";
 export { updateConversation } from "./updateConversation";
 export { deleteConversation } from "./deleteConversation";
-export { getUnreadCount } from "./getUnreadCount";
+export { fetchUnreadCount } from "./fetchUnreadCount";
 
 // Members
-export { listMembers } from "./listMembers";
+export { fetchConversationMembers } from "./fetchConversationMembers";
 export { addMember } from "./addMember";
 export { removeMember } from "./removeMember";
 export { leaveConversation } from "./leaveConversation";
@@ -16,15 +16,15 @@ export { checkMyConversationMembership } from "./checkMyConversationMembership";
 export { changeMemberRole } from "./changeMemberRole";
 
 // Messages
-export { listMessages } from "./listMessages";
+export { fetchConversationMessages } from "./fetchConversationMessages";
 export { sendMessage } from "./sendMessage";
-export { getMessage } from "./getMessage";
+export { fetchMessage } from "./fetchMessage";
 export { editMessage } from "./editMessage";
 export { deleteMessage } from "./deleteMessage";
 
 // Reactions
 export { toggleReaction } from "./toggleReaction";
-export { listReactions } from "./listReactions";
+export { fetchReactions } from "./fetchReactions";
 
 // Read state
 export { markAsRead } from "./markAsRead";

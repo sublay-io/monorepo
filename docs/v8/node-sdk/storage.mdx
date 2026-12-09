@@ -3,7 +3,7 @@ title: "Storage"
 description: "Upload, retrieve, and delete files and images from your server"
 ---
 
-The `storage` module uploads files and images to managed cloud storage, plus reads and deletes existing files. Both uploads and `getFile` return the one [`File`](/v8/data-models/file) shape, with signed links that expire at the File's `linksExpireAt` ([File links](/v8/data-models/file#file-links)). Uploads are sent as `multipart/form-data` — pass the file bytes as a `Uint8Array` or a `Blob`.
+The `storage` module uploads files and images to managed cloud storage, plus reads and deletes existing files. Both uploads and `fetchFile` return the one [`File`](/v8/data-models/file) shape, with signed links that expire at the File's `linksExpireAt` ([File links](/v8/data-models/file#file-links)). Uploads are sent as `multipart/form-data` — pass the file bytes as a `Uint8Array` or a `Blob`.
 
 A file uploaded with this module isn't attached to anything: it has no entity, comment, space or event.
 
@@ -15,7 +15,7 @@ A file uploaded with this module isn't attached to anything: it has no entity, c
 </Note>
 
 <Warning>
-  **Access model.** Reads (`getFile`, `refreshFileLinks`) return only files the
+  **Access model.** Reads (`fetchFile`, `refreshFileLinks`) return only files the
   viewer can see: a file that belongs to a record goes to whoever can see that
   record ([who can see a file](/v8/data-models/file#file-links)). Pass
   `actingUserId` to read as a user; without it, your service key sees files that
@@ -156,12 +156,12 @@ processing details). Each variant is `{ publicPath, width, height, size, format 
 
 ---
 
-### getFile
+### fetchFile
 
 Fetches a file by ID. For a processed image, its `image` data (variants, processing details) is included. A file the viewer can't see answers 404, like a missing one.
 
 ```typescript
-const file = await sublay.storage.getFile({
+const file = await sublay.storage.fetchFile({
   fileId: "fil_abc123",
   actingUserId: "usr_abc123",
 });

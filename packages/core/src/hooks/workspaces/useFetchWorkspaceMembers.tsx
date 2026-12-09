@@ -12,9 +12,9 @@ export interface FetchWorkspaceMembersProps {
   workspaceId: string;
   // Add-on buckets: `ancestorOwners`, `reachHolders`, `descendants`.
   // Default returns owner + direct members only.
-  include?: WorkspaceMemberIncludeParam;
+  include?: WorkspaceMemberIncludeParam | null;
   // Numbers-only escape hatch — per-reason counts + distinct-user total.
-  countOnly?: boolean;
+  countOnly?: boolean | null;
 }
 
 /**
@@ -68,7 +68,7 @@ function useFetchWorkspaceMembers(): FetchWorkspaceMembers {
       if (include && include.length > 0) {
         params.include = Array.isArray(include) ? include.join(",") : include;
       }
-      if (countOnly !== undefined) params.countOnly = countOnly;
+      if (countOnly != null) params.countOnly = countOnly;
 
       const response = await axios.get<
         | { data: WorkspaceRosterEntry[]; total: number }

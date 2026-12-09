@@ -37,8 +37,8 @@ interface FetchCollectionEntitiesParams {
   /** How a `metadata.<prop>` sort compares values. */
   sortType?: SortType;
   include?: CollectionEntityIncludeParam;
-  topCommentsLimit?: number;
-  topCommentsSortByReaction?: ReactionType;
+  topCommentsLimit?: number | null;
+  topCommentsSortByReaction?: ReactionType | null;
 }
 
 interface FetchCollectionEntitiesResponse {

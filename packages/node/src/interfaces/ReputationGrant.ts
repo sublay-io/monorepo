@@ -19,8 +19,8 @@ export type ReputationGrantSourceType = "user" | "app";
  * does not compile. The server answers that shape with
  * `400 reputation-grant/invalid-body` on the write (a shared
  * `bothOrNeitherTarget` refinement), so the union turns a guaranteed round
- * trip into a red squiggle. (`listGrants` takes exactly one filter; see
- * `ListGrantsFilter`.)
+ * trip into a red squiggle. (`fetchManyReputationGrants` takes exactly one filter; see
+ * `FetchManyReputationGrantsFilter`.)
  *
  * The empty branch is `?: undefined`. The grant writes take
  * {@link NullableReputationGrantTargetFilter}, which also accepts `null` for
@@ -35,7 +35,7 @@ export type ReputationGrantSourceType = "user" | "app";
  * const target: ReputationGrantTargetFilter = item
  *   ? { targetType: "entity", targetId: item.id }
  *   : {};
- * await createGrant(client, { ...base, ...target });
+ * await createReputationGrant(client, { ...base, ...target });
  * ```
  */
 export type ReputationGrantTargetFilter =
@@ -65,8 +65,8 @@ export type NullableReputationGrantTargetFilter =
   | { targetType?: null; targetId?: null };
 
 /**
- * The fields both grant WRITE bodies carry — {@link CreateGrantProps} (a
- * debited transfer) and {@link MintGrantProps} (a mint). Shared rather than
+ * The fields both grant WRITE bodies carry — {@link CreateReputationGrantProps} (a
+ * debited transfer) and {@link MintReputationGrantProps} (a mint). Shared rather than
  * repeated so the `note`/`metadata` nullability asymmetry below is stated once
  * and can only ever be corrected in one place.
  *

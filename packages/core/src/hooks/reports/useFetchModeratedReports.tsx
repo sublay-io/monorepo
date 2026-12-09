@@ -10,21 +10,22 @@ import {
 import { SpaceReputationContextParams } from "../../interfaces/SpaceReputation";
 import { buildSpaceReputationParams } from "../../utils/spaceReputationParams";
 import { SublayError } from "../../errors/SublayError";
+import { withoutUnset } from "../../utils/queryParams";
 
 export interface FetchModeratedReportsParams extends SpaceReputationContextParams {
-  spaceId?: string;
+  spaceId?: string | null;
   /**
    * Message reports only appear in this queue for conversations attached to a
    * space. DM and group reports have no spaceId, so they are project-level and
    * surface in the dashboard instead.
    */
-  targetType?: ReportTargetType;
-  status?: ReportStatus;
+  targetType?: ReportTargetType | null;
+  status?: ReportStatus | null;
   /** Time order: `createdAt` in `sortDir` (server default desc, newest first). */
-  sortBy?: "createdAt";
-  sortDir?: "asc" | "desc";
-  page?: number;
-  limit?: number;
+  sortBy?: "createdAt" | null;
+  sortDir?: "asc" | "desc" | null;
+  page?: number | null;
+  limit?: number | null;
 }
 
 /**
@@ -69,7 +70,7 @@ function useFetchModeratedReports(): (params: FetchModeratedReportsParams) => Pr
         throw new SublayError("No projectId available.");
       }
 
-      const params: Record<string, any> = {
+      const params: Record<string, any> = withoutUnset({
         spaceId,
         targetType,
         status,
@@ -78,7 +79,7 @@ function useFetchModeratedReports(): (params: FetchModeratedReportsParams) => Pr
         page,
         limit,
         ...buildSpaceReputationParams({ spaceReputation }),
-      };
+      });
 
       const response = await axios.get<PaginatedResponse<Report>>(
         `/${projectId}/reports/moderated`,

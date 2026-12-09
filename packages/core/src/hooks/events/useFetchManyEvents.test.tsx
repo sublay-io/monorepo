@@ -48,7 +48,7 @@ describe("useFetchManyEvents", () => {
     await act(async () => {
       await result.current({
         myRsvp: ["going", "maybe"],
-        titleFilters: { hasTitle: "true", includes: "launch" },
+        titleFilters: { hasTitle: true, includes: "launch" },
       });
     });
 

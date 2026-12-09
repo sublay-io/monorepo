@@ -10,7 +10,7 @@ export interface FetchConversationPreviewProps {
 
 /**
  * Fetch a single ConversationPreview (unreadCount, otherMembers, truncated
- * lastMessage) for one conversation — the same shape as a `listConversations`
+ * lastMessage) for one conversation — the same shape as a `fetchConversations`
  * item, not the plain `Conversation` shape `useFetchConversation` returns.
  *
  * Used by ChatProvider's live wiring to fetch-and-insert a conversation that

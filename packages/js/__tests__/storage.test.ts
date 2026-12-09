@@ -1,4 +1,4 @@
-import { deleteFile, getFile, refreshFileLinks, uploadFile, uploadImage } from "../src/modules/storage";
+import { deleteFile, fetchFile, refreshFileLinks, uploadFile, uploadImage } from "../src/modules/storage";
 import type { File as SublayFile } from "../src/interfaces/File";
 import type { ImageOptions } from "../src/interfaces/ImageProcessing";
 import { formDataToObject, makeClient } from "./helpers/client";
@@ -273,7 +273,7 @@ describe("js-sdk storage — uploadImage request shaping", () => {
   });
 });
 
-describe("js-sdk storage — getFile/deleteFile request shaping", () => {
+describe("js-sdk storage — fetchFile/deleteFile request shaping", () => {
   it("refreshFileLinks posts the ids to /files/links", async () => {
     const { client, projectInstance } = makeClient();
     projectInstance.post.mockResolvedValueOnce({ data: { files: [FILE] } });
@@ -282,9 +282,9 @@ describe("js-sdk storage — getFile/deleteFile request shaping", () => {
     expect(res).toEqual({ files: [FILE] });
   });
 
-  it("getFile gets /storage/:fileId with no params", async () => {
+  it("fetchFile gets /storage/:fileId with no params", async () => {
     const { client, projectInstance } = makeClient();
-    await getFile(client, { fileId: "f1" });
+    await fetchFile(client, { fileId: "f1" });
     expect(projectInstance.get).toHaveBeenCalledWith("/storage/f1");
     expect(projectInstance.get.mock.calls[0]).toHaveLength(1);
   });
@@ -324,11 +324,11 @@ describe("js-sdk storage — response mapping", () => {
     expect(response).toEqual(IMAGE_FILE);
   });
 
-  it("getFile returns the File", async () => {
+  it("fetchFile returns the File", async () => {
     const { client, projectInstance } = makeClient();
     projectInstance.get.mockResolvedValueOnce({ data: IMAGE_FILE });
 
-    const response: SublayFile = await getFile(client, { fileId: "f2" });
+    const response: SublayFile = await fetchFile(client, { fileId: "f2" });
 
     expect(response).toEqual(IMAGE_FILE);
   });

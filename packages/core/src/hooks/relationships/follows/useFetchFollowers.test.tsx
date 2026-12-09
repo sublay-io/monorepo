@@ -52,7 +52,7 @@ describe("useFetchFollowers", () => {
     });
 
     const [first, second] = axiosPrivate.calls("get");
-    expect(first.config?.params).toEqual({ page: 1, limit: 20, query: "ann", searchFields: "username" });
+    expect(first.config?.params).toEqual({ query: "ann", searchFields: "username" });
     expect(second.config?.params).not.toHaveProperty("query");
     expect(second.config?.params).not.toHaveProperty("searchFields");
   });
@@ -78,12 +78,10 @@ describe("useFetchFollowers", () => {
     const [withSpace, withNone, without] = axiosPrivate.calls("get");
     expect(withSpace.url).toBe("/test-project/follows/followers");
     expect(withSpace.config?.params).toEqual({
-      page: 1,
-      limit: 20,
       spaceReputationId: "space-1",
       spaceReputationDescendants: true,
     });
-    expect(withNone.config?.params).toEqual({ page: 1, limit: 20, spaceReputationId: "none" });
+    expect(withNone.config?.params).toEqual({ spaceReputationId: "none" });
     expect(without.config?.params).not.toHaveProperty("spaceReputationId");
     expect(without.config?.params).not.toHaveProperty("spaceReputationDescendants");
   });

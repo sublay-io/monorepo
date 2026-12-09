@@ -9,7 +9,7 @@ import AccountManager from "./AccountManager";
 export * from "@sublay/core";
 
 // Web-only OAuth hook (uses window.location for redirect-based flow)
-export { default as useOAuthSignIn, type UseOAuthSignInReturn } from "./hooks/useOAuthSignIn";
+export { default as useOAuthSignIn, type UseOAuthSignInValues } from "./hooks/useOAuthSignIn";
 
 // Web Push adapter (browser Notification + Push API, no native dependencies)
 export { webPushTokenAdapter } from "./PushTokenAdapter";

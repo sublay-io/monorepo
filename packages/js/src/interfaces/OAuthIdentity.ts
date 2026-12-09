@@ -9,7 +9,7 @@ export interface OAuthIdentity {
   createdAt: string;
 }
 
-export interface ListIdentitiesResponse {
+export interface FetchIdentitiesResponse {
   identities: OAuthIdentity[];
   hasPassword: boolean;
 }

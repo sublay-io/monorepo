@@ -1,0 +1,102 @@
+---
+title: "Fetch URL metadata"
+description: "Fetch Open Graph and social metadata for a URL, for link previews"
+icon: "plug"
+---
+
+## Overview
+
+Returns a function that fetches the Open Graph, Twitter Card and other structured metadata of a web page. Use it to build link previews, for example when a user pastes a link into a comment or entity editor.
+
+The request is made as the signed-in user, so a user must be signed in. Results are cached on the server for 24 hours per project and URL.
+
+## Usage Example
+
+```tsx
+import { useState } from "react";
+import { useFetchUrlMetadata, type UrlMetadata } from "@sublay/react-js";
+
+function LinkPreview({ url }: { url: string }) {
+  const fetchUrlMetadata = useFetchUrlMetadata();
+  const [metadata, setMetadata] = useState<UrlMetadata | null>(null);
+
+  const loadPreview = async () => {
+    try {
+      setMetadata(await fetchUrlMetadata({ url }));
+    } catch (err) {
+      console.error("Couldn't load a preview", err);
+    }
+  };
+
+  return (
+    <div>
+      <button onClick={loadPreview}>Preview link</button>
+      {metadata && (
+        <a href={metadata.url}>
+          {metadata.images[0] && <img src={metadata.images[0].url} alt="" />}
+          <strong>{metadata.title ?? metadata.url}</strong>
+          <p>{metadata.description}</p>
+        </a>
+      )}
+    </div>
+  );
+}
+```
+
+## Parameters
+
+The hook takes no arguments. It returns a function that takes:
+
+<ParamField body="url" type="string" required>
+  The page to fetch metadata for. Must be an absolute `http://` or `https://` URL. Addresses on the local machine or a private network are refused.
+</ParamField>
+
+## Returns
+
+The function returns `Promise<UrlMetadata>`: the page's metadata, always in the same shape whichever tags the page exposes (fields the page doesn't set are `null` or empty arrays). The main fields:
+
+<ResponseField name="title" type="string | null">
+  The page's Open Graph title.
+</ResponseField>
+
+<ResponseField name="description" type="string | null">
+  The page's Open Graph description.
+</ResponseField>
+
+<ResponseField name="siteName" type="string | null">
+  The site's name.
+</ResponseField>
+
+<ResponseField name="url" type="string">
+  The page's canonical Open Graph URL, or the requested URL when the page sets none.
+</ResponseField>
+
+<ResponseField name="favicon" type="string | null">
+  The page's favicon.
+</ResponseField>
+
+<ResponseField name="images" type="UrlMetadataImage[]">
+  Open Graph images, each with `url`, `width`, `height`, `type` and `alt`.
+</ResponseField>
+
+<ResponseField name="videos" type="UrlMetadataVideo[]">
+  Open Graph videos, each with `url`, `width`, `height` and `type`.
+</ResponseField>
+
+<ResponseField name="twitter" type="UrlMetadataTwitter">
+  Twitter Card data: `card`, `site`, `creator`, `title`, `description`, `images` and `players`.
+</ResponseField>
+
+The full shape, including `audio`, `article`, `appLinks`, `book`, `music`, `profile`, `jsonLd`, `requestUrl` and `success`, is listed on [Get URL Metadata](/v8/api-reference/utils/get-metadata).
+
+## Errors
+
+The function throws a `SublayError` when:
+
+- `url` is empty or not an absolute URL (checked before any request is sent).
+- No user is signed in.
+- The server refuses the URL (`utils/invalid-query`), for example a non-http(s) or private-network address.
+- The page couldn't be fetched or read, or no metadata could be extracted from it (`utils/metadata-extraction-failed`, 422).
+- The rate limit of 30 requests per 5 minutes is exceeded.
+
+See [Get URL Metadata](/v8/api-reference/utils/get-metadata) for the endpoint this hook calls.

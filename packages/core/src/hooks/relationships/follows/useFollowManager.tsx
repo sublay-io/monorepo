@@ -4,7 +4,7 @@ import useUnfollowUserByUserId from "./useUnfollowUserByUserId";
 import useFetchFollowStatus from "./useFetchFollowStatus";
 import useUser from "../../user/useUser";
 
-export interface UseFollowToggleProps {
+export interface UseFollowManagerProps {
   userId: string;
 }
 
@@ -14,7 +14,7 @@ export interface UseFollowManagerValues {
   toggleFollow: () => Promise<void>;
 }
 
-function useFollowManager({ userId }: UseFollowToggleProps): UseFollowManagerValues {
+function useFollowManager({ userId }: UseFollowManagerProps): UseFollowManagerValues {
   const { user } = useUser();
 
   const [isFollowing, setIsFollowing] = useState<boolean | null>(null);

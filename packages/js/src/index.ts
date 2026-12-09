@@ -176,12 +176,12 @@ export type {
   ReputationGrantIncludeArray,
   ReputationGrantIncludeParam,
 } from "./interfaces/ReputationGrant";
-export type { CreateGrantProps } from "./modules/reputation/createGrant";
+export type { CreateReputationGrantProps } from "./modules/reputation/createReputationGrant";
 export type {
-  ListGrantsProps,
-  ListGrantsFilter,
-  ListGrantsResponse,
-} from "./modules/reputation/listGrants";
+  FetchManyReputationGrantsProps,
+  FetchManyReputationGrantsFilter,
+  FetchManyReputationGrantsResponse,
+} from "./modules/reputation/fetchManyReputationGrants";
 export type {
   Workspace,
   WorkspaceMember,
@@ -266,7 +266,7 @@ export type {
   CheckMyConversationMembershipResponse,
 } from "./interfaces/ConversationMember";
 export type { SendMessageResponse } from "./modules/chat/sendMessage";
-export type { MessageReaction, ListReactionsResponse } from "./modules/chat/listReactions";
+export type { MessageReaction, FetchMessageReactionsResponse } from "./modules/chat/fetchReactions";
 export type { Reaction, ReactionType, ReactionCounts } from "./interfaces/Reaction";
 export type {
   Report,
@@ -355,9 +355,10 @@ export type {
   AspectRatioHeightOptions,
   OriginalAspectOptions,
   MultiAspectRatioOptions,
+  ImageSlotUpload,
 } from "./interfaces/ImageProcessing";
 export type { Mention, UserMention, SpaceMention } from "./interfaces/Mention";
-export type { Rule, FetchManyRulesResponse } from "./interfaces/Rule";
+export type { Rule, FetchSpaceRulesResponse } from "./interfaces/Rule";
 export type {
   SpaceMemberWithUser,
   SpaceMembersResponse,
@@ -387,8 +388,8 @@ export type {
   EventRsvp,
   EventInvite,
 } from "./interfaces/Event";
-export type { ListMessagesResponse, MessageFilters } from "./modules/chat/listMessages";
-export type { ListConversationsResponse } from "./modules/chat/listConversations";
+export type { FetchConversationMessagesResponse, MessageFilters } from "./modules/chat/fetchConversationMessages";
+export type { FetchConversationsResponse } from "./modules/chat/fetchConversations";
 export type {
   VerifyExternalUserProps,
   VerifyExternalUserResponse,
@@ -402,7 +403,6 @@ export type {
 
 // Every type a public function takes or returns.
 export type {
-  UserImageUpload,
   UpdateUserProps,
 } from "./modules/users/updateUser";
 export type {
@@ -424,8 +424,8 @@ export type {
   ConfirmAccountDeletionProps,
 } from "./modules/auth/confirmAccountDeletion";
 export type {
-  FetchUserByIdProps,
-} from "./modules/users/fetchUserById";
+  FetchUserProps,
+} from "./modules/users/fetchUser";
 export type {
   FetchUserByForeignIdProps,
 } from "./modules/users/fetchUserByForeignId";
@@ -541,12 +541,11 @@ export type {
   FetchEntityReactionsResponse,
 } from "./modules/entities/fetchReactions";
 export type {
-  GetUserEntityReactionProps,
-  UserReactionResponse,
-} from "./modules/entities/getUserReaction";
+  FetchMyEntityReactionProps,
+  FetchMyEntityReactionResponse,
+} from "./modules/entities/fetchMyReaction";
 export type {
   CreateEventProps,
-  EventCoverUpload,
 } from "./modules/events/createEvent";
 export type {
   ImageListUpload,
@@ -628,12 +627,11 @@ export type {
   FetchCommentReactionsResponse,
 } from "./modules/comments/fetchReactions";
 export type {
-  GetUserCommentReactionProps,
-  UserCommentReactionResponse,
-} from "./modules/comments/getUserReaction";
+  FetchMyCommentReactionProps,
+  FetchMyCommentReactionResponse,
+} from "./modules/comments/fetchMyReaction";
 export type {
   CreateSpaceProps,
-  SpaceImageUpload,
 } from "./modules/spaces/createSpace";
 export type {
   FetchManySpacesProps,
@@ -700,8 +698,8 @@ export type {
   UnbanMemberProps,
 } from "./modules/spaces/unbanMember";
 export type {
-  FetchManyRulesProps,
-} from "./modules/spaces/fetchManyRules";
+  FetchSpaceRulesProps,
+} from "./modules/spaces/fetchSpaceRules";
 export type {
   FetchRuleProps,
 } from "./modules/spaces/fetchRule";
@@ -732,8 +730,8 @@ export type {
   ModerateSpaceCommentProps,
 } from "./modules/spaces/moderateSpaceComment";
 export type {
-  GetSpaceConversationProps,
-} from "./modules/spaces/getSpaceConversation";
+  FetchSpaceConversationProps,
+} from "./modules/spaces/fetchSpaceConversation";
 export type {
   ModerateSpaceChatMessageProps,
   ModerateSpaceChatMessageResponse,
@@ -817,8 +815,8 @@ export type {
   ReputationGrantNotification,
 } from "./interfaces/AppNotification";
 export type {
-  CountUnreadNotificationsResponse,
-} from "./modules/app-notifications/countUnreadNotifications";
+  FetchUnreadNotificationsCountResponse,
+} from "./modules/app-notifications/fetchUnreadNotificationsCount";
 export type {
   MarkNotificationAsReadProps,
 } from "./modules/app-notifications/markNotificationAsRead";
@@ -847,8 +845,8 @@ export type {
   UploadFileProps,
 } from "./modules/storage/uploadFile";
 export type {
-  GetFileProps,
-} from "./modules/storage/getFile";
+  FetchFileProps,
+} from "./modules/storage/fetchFile";
 export type {
   DeleteFileProps,
 } from "./modules/storage/deleteFile";
@@ -865,21 +863,21 @@ export type {
   LinkIdentityProps,
 } from "./modules/oauth/linkIdentity";
 export type {
-  ListIdentitiesResponse,
+  FetchIdentitiesResponse,
   OAuthIdentity,
 } from "./interfaces/OAuthIdentity";
 export type {
   UnlinkIdentityProps,
 } from "./modules/oauth/unlinkIdentity";
 export type {
-  ListConversationsProps,
-} from "./modules/chat/listConversations";
+  FetchConversationsProps,
+} from "./modules/chat/fetchConversations";
 export type {
   CreateGroupConversationProps,
 } from "./modules/chat/createGroupConversation";
 export type {
-  GetConversationProps,
-} from "./modules/chat/getConversation";
+  FetchConversationProps,
+} from "./modules/chat/fetchConversation";
 export type {
   UpdateConversationProps,
 } from "./modules/chat/updateConversation";
@@ -888,10 +886,10 @@ export type {
 } from "./modules/chat/deleteConversation";
 export type {
   UnreadCountResponse,
-} from "./modules/chat/getUnreadCount";
+} from "./modules/chat/fetchUnreadCount";
 export type {
-  ListMembersProps,
-} from "./modules/chat/listMembers";
+  FetchConversationMembersProps,
+} from "./modules/chat/fetchConversationMembers";
 export type {
   RemoveMemberProps,
 } from "./modules/chat/removeMember";
@@ -905,14 +903,14 @@ export type {
   ChangeMemberRoleProps,
 } from "./modules/chat/changeMemberRole";
 export type {
-  ListMessagesProps,
-} from "./modules/chat/listMessages";
+  FetchConversationMessagesProps,
+} from "./modules/chat/fetchConversationMessages";
 export type {
   SendMessageProps,
 } from "./modules/chat/sendMessage";
 export type {
-  GetMessageProps,
-} from "./modules/chat/getMessage";
+  FetchMessageProps,
+} from "./modules/chat/fetchMessage";
 export type {
   EditMessageProps,
 } from "./modules/chat/editMessage";
@@ -924,8 +922,8 @@ export type {
   ToggleReactionResponse,
 } from "./modules/chat/toggleReaction";
 export type {
-  ListReactionsProps,
-} from "./modules/chat/listReactions";
+  FetchMessageReactionsProps,
+} from "./modules/chat/fetchReactions";
 export type {
   MarkAsReadProps,
 } from "./modules/chat/markAsRead";

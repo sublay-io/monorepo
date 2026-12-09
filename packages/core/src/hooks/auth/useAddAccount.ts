@@ -10,7 +10,7 @@ import {
 import { baseApi } from "../../store/api/baseApi";
 import { resetAccountScopedState } from "../../store/actions";
 
-export interface UseAddAccountReturn {
+export interface UseAddAccountValues {
   addAccount: () => void;
   /**
    * Whether there is room for another account right now — a *predicate*,
@@ -31,7 +31,7 @@ export interface UseAddAccountReturn {
   accountLimitReached: boolean;
 }
 
-export default function useAddAccount(): UseAddAccountReturn {
+export default function useAddAccount(): UseAddAccountValues {
   const dispatch = useSublayDispatch();
   const accounts = useSublaySelector(selectAccounts);
   const accountLimitReached = useSublaySelector(selectAccountLimitReached);

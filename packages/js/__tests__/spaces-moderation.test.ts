@@ -1,9 +1,9 @@
 import {
   createRule,
   deleteRule,
-  fetchManyRules,
+  fetchSpaceRules,
   fetchRule,
-  getSpaceConversation,
+  fetchSpaceConversation,
   handleSpaceReport,
   moderateSpaceChatMessage,
   moderateSpaceComment,
@@ -100,9 +100,9 @@ describe("js-sdk spaces (moderation/reports) — request shaping", () => {
     );
   });
 
-  it("getSpaceConversation hits the conversation route with no params (no userId — actor derived from token)", async () => {
+  it("fetchSpaceConversation hits the conversation route with no params (no userId — actor derived from token)", async () => {
     const { client, projectInstance } = makeClient();
-    await getSpaceConversation(client, { spaceId: "s1" });
+    await fetchSpaceConversation(client, { spaceId: "s1" });
     expect(projectInstance.get).toHaveBeenCalledWith(
       "/spaces/s1/conversation"
     );
@@ -143,9 +143,9 @@ describe("js-sdk spaces (moderation/reports) — request shaping", () => {
     expect(projectInstance.get.mock.calls[0]).toHaveLength(1);
   });
 
-  it("fetchManyRules hits /spaces/:spaceId/rules with no params", async () => {
+  it("fetchSpaceRules hits /spaces/:spaceId/rules with no params", async () => {
     const { client, projectInstance } = makeClient();
-    await fetchManyRules(client, { spaceId: "s1" });
+    await fetchSpaceRules(client, { spaceId: "s1" });
     expect(projectInstance.get).toHaveBeenCalledWith("/spaces/s1/rules");
     expect(projectInstance.get.mock.calls[0]).toHaveLength(1);
   });
@@ -218,12 +218,12 @@ describe("js-sdk spaces (moderation/reports) — response mapping", () => {
     expect(response).toEqual(result);
   });
 
-  it("getSpaceConversation returns the Conversation", async () => {
+  it("fetchSpaceConversation returns the Conversation", async () => {
     const { client, projectInstance } = makeClient();
     const conversation = { id: "conv1", spaceId: "s1" };
     projectInstance.get.mockResolvedValueOnce({ data: conversation });
 
-    const response = await getSpaceConversation(client, { spaceId: "s1" });
+    const response = await fetchSpaceConversation(client, { spaceId: "s1" });
 
     expect(response).toEqual(conversation);
   });
@@ -262,12 +262,12 @@ describe("js-sdk spaces (moderation/reports) — response mapping", () => {
     expect(response).toEqual(rule);
   });
 
-  it("fetchManyRules returns the FetchManyRulesResponse", async () => {
+  it("fetchSpaceRules returns the FetchSpaceRulesResponse", async () => {
     const { client, projectInstance } = makeClient();
     const result = { data: [{ id: "r1" }], count: 1 };
     projectInstance.get.mockResolvedValueOnce({ data: result });
 
-    const response = await fetchManyRules(client, { spaceId: "s1" });
+    const response = await fetchSpaceRules(client, { spaceId: "s1" });
 
     expect(response).toEqual(result);
   });

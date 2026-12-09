@@ -136,7 +136,7 @@ export type {
   TableAccessSettings,
   TableColumnDescription,
   TableDescription,
-  GetTableProps,
+  FetchTableProps,
   UpdateTableAccessProps,
   UpdateTableAccessResult,
   BulkDeleteProps,
@@ -332,7 +332,7 @@ export type {
   ChatMessageIncludeParam,
 } from "./interfaces/ChatMessage";
 export type { SendMessageResponse } from "./modules/chat/sendMessage";
-export type { MessageReaction, ListReactionsResponse } from "./modules/chat/listReactions";
+export type { MessageReaction, FetchMessageReactionsResponse } from "./modules/chat/fetchReactions";
 export type { Reaction, ReactionType, ReactionCounts } from "./interfaces/Reaction";
 export type { UnifiedAppNotification, PotentiallyPopulatedUnifiedAppNotification } from "./interfaces/AppNotification";
 export type { PushDeviceResult, SendPushResult } from "./interfaces/Push";
@@ -373,17 +373,17 @@ export type {
   ReputationGrantIncludeArray,
   ReputationGrantIncludeParam,
 } from "./interfaces/ReputationGrant";
-export type { CreateGrantProps } from "./modules/reputation/createGrant";
-export type { MintGrantProps } from "./modules/reputation/mintGrant";
+export type { CreateReputationGrantProps } from "./modules/reputation/createReputationGrant";
+export type { MintReputationGrantProps } from "./modules/reputation/mintReputationGrant";
 export type {
-  ListGrantsProps,
-  ListGrantsFilter,
-  ListGrantsResponse,
-} from "./modules/reputation/listGrants";
+  FetchManyReputationGrantsProps,
+  FetchManyReputationGrantsFilter,
+  FetchManyReputationGrantsResponse,
+} from "./modules/reputation/fetchManyReputationGrants";
 export type { File, FileImage, FileImageVariant } from "./interfaces/File";
 export type {
   UploadFile,
-  ImageSlotFile,
+  ImageSlotUpload,
   ImageListUpload,
   FileListUpload,
 } from "./core/formData";

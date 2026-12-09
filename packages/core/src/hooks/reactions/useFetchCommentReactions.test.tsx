@@ -35,7 +35,7 @@ describe("useFetchCommentReactions", () => {
 
     const [call] = axiosPrivate.calls("get");
     expect(call.url).toBe("/test-project/comments/comment-1/reactions");
-    expect(call.config?.params).toMatchObject({ page: 1, limit: 20, sortDir: "desc" });
+    expect(call.config?.params).toEqual({ page: 1 });
   });
 
   it("filters by reactionType when provided", async () => {

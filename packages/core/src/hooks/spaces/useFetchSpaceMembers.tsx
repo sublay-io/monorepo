@@ -9,13 +9,14 @@ import useAxiosPrivate from "../../config/useAxiosPrivate";
 import { SpaceReputationContextParams } from "../../interfaces/SpaceReputation";
 import { buildSpaceReputationParams } from "../../utils/spaceReputationParams";
 import { SublayError } from "../../errors/SublayError";
+import { withoutUnset } from "../../utils/queryParams";
 
 export interface FetchSpaceMembersProps extends SpaceReputationContextParams {
   spaceId: string;
-  page?: number;
-  limit?: number;
-  role?: SpaceMemberRole;
-  status?: SpaceMemberStatus;
+  page?: number | null;
+  limit?: number | null;
+  role?: SpaceMemberRole | null;
+  status?: SpaceMemberStatus | null;
 }
 
 function useFetchSpaceMembers(): (props: FetchSpaceMembersProps) => Promise<SpaceMembersResponse> {
@@ -32,13 +33,13 @@ function useFetchSpaceMembers(): (props: FetchSpaceMembersProps) => Promise<Spac
         throw new SublayError("Please pass a spaceId");
       }
 
-      const params: Record<string, any> = {
+      const params: Record<string, any> = withoutUnset({
         page,
         limit,
         role,
         status,
         ...buildSpaceReputationParams({ spaceReputation }),
-      };
+      });
 
       const response = await axios.get<SpaceMembersResponse>(
         `/${projectId}/spaces/${spaceId}/members`,

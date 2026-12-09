@@ -85,6 +85,54 @@ describe("useCommentSectionData", () => {
     expect(call.body).toMatchObject({ entityId: "entity-1", content: "Hello there" });
   });
 
+  it("takes gif: null as no GIF: the comment is created without one", async () => {
+    const entity = makeEntity({ id: "entity-1" });
+    const user = makeAuthUser({ id: "user-1", username: "alice" });
+
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () => useCommentSectionData({ entity }),
+      {
+        user,
+        beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", emptyCommentsPage()),
+      },
+    );
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    axiosPrivate.mockResponse("post", makeComment({ id: "comment-1", content: "Hello there" }), 201);
+
+    await act(async () => {
+      await result.current.createComment({ content: "Hello there", gif: null });
+    });
+
+    const [call] = axiosPrivate.calls("post");
+    expect(call.body).toMatchObject({ entityId: "entity-1", content: "Hello there" });
+    expect(call.body).not.toHaveProperty("gif");
+  });
+
+  it("with gif: null and no text, reports the comment as too short and sends nothing", async () => {
+    const entity = makeEntity({ id: "entity-1" });
+    const user = makeAuthUser({ id: "user-1", username: "alice" });
+    const commentTooShortCallback = vi.fn();
+
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () => useCommentSectionData({ entity, callbacks: { commentTooShortCallback } }),
+      {
+        user,
+        beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", emptyCommentsPage()),
+      },
+    );
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => {
+      await result.current.createComment({ gif: null });
+    });
+
+    expect(commentTooShortCallback).toHaveBeenCalledTimes(1);
+    expect(axiosPrivate.calls("post")).toHaveLength(0);
+  });
+
   it("rolls back the optimistic comment when the create request fails", async () => {
     const entity = makeEntity({ id: "entity-1" });
     const user = makeAuthUser({ id: "user-1", username: "alice" });

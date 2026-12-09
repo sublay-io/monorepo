@@ -1,19 +1,12 @@
 import { SublayHttpClient } from "../../core/client";
 import { AuthUser } from "../../interfaces/User";
-import { ImageOptions } from "../../interfaces/ImageProcessing";
+import type { ImageSlotUpload } from "../../interfaces/ImageProcessing";
 import {
   appendField,
   appendFields,
   appendFile,
   nullsAsBlank,
 } from "../../core/multipart";
-
-/** A file plus the image-processing options the server requires alongside it. */
-export interface UserImageUpload {
-  file: Blob | File;
-  /** Image-processing config (must include `mode`) — see {@link ImageOptions}. */
-  options: ImageOptions;
-}
 
 export interface UpdateUserProps {
   /** The user to update (the target). A user token may only update itself. */
@@ -49,9 +42,9 @@ export interface UpdateUserProps {
    * New avatar image. When present the request is sent as `multipart/form-data`.
    * The server processes the image per `options` and replaces the old avatar.
    */
-  avatarFile?: UserImageUpload;
+  avatarFile?: ImageSlotUpload;
   /** New banner image; same contract as {@link UpdateUserProps.avatarFile}. */
-  bannerFile?: UserImageUpload;
+  bannerFile?: ImageSlotUpload;
   /**
    * Files to remove: the user's `avatarFileId` and/or `bannerFileId` (no other
    * id is accepted). Removing one clears that image. Works with or without

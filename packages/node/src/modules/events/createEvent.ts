@@ -12,7 +12,7 @@ import {
   withoutNulls,
   type FileListUpload,
   type ImageListUpload,
-  type ImageSlotFile,
+  type ImageSlotUpload,
 } from "../../core/formData";
 
 export interface CreateEventProps {
@@ -59,7 +59,7 @@ export interface CreateEventProps {
    * event's `files`, and `coverImageId` points at it. Requires the
    * `files-images` bundle.
    */
-  coverFile?: ImageSlotFile;
+  coverFile?: ImageSlotUpload;
   /**
    * Images in the event's files, processed into sizes per `options` (`mode` is required).
    * Each carries its bytes and, for raw bytes, a `filename` and `mimeType`.

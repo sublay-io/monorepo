@@ -1,3 +1,3 @@
-export { createGrant } from "./createGrant";
-export { mintGrant } from "./mintGrant";
-export { listGrants } from "./listGrants";
+export { createReputationGrant } from "./createReputationGrant";
+export { mintReputationGrant } from "./mintReputationGrant";
+export { fetchManyReputationGrants } from "./fetchManyReputationGrants";

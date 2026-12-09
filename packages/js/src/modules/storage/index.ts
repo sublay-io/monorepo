@@ -1,5 +1,5 @@
 export { uploadImage } from "./uploadImage";
 export { uploadFile } from "./uploadFile";
-export { getFile } from "./getFile";
+export { fetchFile } from "./fetchFile";
 export { deleteFile } from "./deleteFile";
 export { refreshFileLinks } from "./refreshFileLinks";

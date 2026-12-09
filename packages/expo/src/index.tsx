@@ -9,7 +9,7 @@ export * from "@sublay/core";
 import AccountManager from "./AccountManager";
 
 // Expo-specific OAuth hook (system browser + deep-link return)
-export { default as useOAuthSignIn, type UseOAuthSignInReturn } from "./hooks/useOAuthSignIn";
+export { default as useOAuthSignIn, type UseOAuthSignInValues } from "./hooks/useOAuthSignIn";
 
 // The push adapter is not exported here: it is imported from
 // `@sublay/expo/push` (src/push.ts), so that apps that don't use push don't

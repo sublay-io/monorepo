@@ -1,7 +1,7 @@
 import { SublayHttpClient } from "../../core/client";
 import { SpaceWithPermissions, ReadingPermission, PostingPermission, SpaceVisibility } from "../../interfaces/Space";
 import { appendField, appendFields, appendFile, nullsAsBlank } from "../../core/multipart";
-import type { SpaceImageUpload } from "./createSpace";
+import type { ImageSlotUpload } from "../../interfaces/ImageProcessing";
 
 export interface UpdateSpaceProps {
   spaceId: string;
@@ -23,9 +23,9 @@ export interface UpdateSpaceProps {
    * New avatar image. When present the request is sent as `multipart/form-data`
    * and the server processes the image per `options`, replacing the old avatar.
    */
-  avatarFile?: SpaceImageUpload;
+  avatarFile?: ImageSlotUpload;
   /** New banner image; same contract as {@link UpdateSpaceProps.avatarFile}. */
-  bannerFile?: SpaceImageUpload;
+  bannerFile?: ImageSlotUpload;
   /**
    * Files to remove: the space's `avatarFileId` and/or `bannerFileId` (no other
    * id is accepted). Removing one clears that image. Works with or without

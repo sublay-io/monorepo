@@ -14,7 +14,7 @@ export interface FetchDraftsProps {
 
 export async function fetchDrafts(
   client: SublayHttpClient,
-  data: FetchDraftsProps
+  data: FetchDraftsProps = {}
 ): Promise<PaginatedResponse<Entity>> {
   const response = await client.projectInstance.get<PaginatedResponse<Entity>>(
     "/entities/drafts",

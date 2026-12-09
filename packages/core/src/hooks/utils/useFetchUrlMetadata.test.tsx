@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { act } from "@testing-library/react";
 
 import { renderHookWithAxios, resetAxiosMocks } from "../../test-utils";
-import useGetMetadata from "./useGetMetadata";
+import useFetchUrlMetadata from "./useFetchUrlMetadata";
 import type { UrlMetadata } from "../../interfaces/UrlMetadata";
 
 afterEach(() => {
@@ -35,9 +35,9 @@ function makeMetadata(overrides: Partial<UrlMetadata> = {}): UrlMetadata {
   };
 }
 
-describe("useGetMetadata", () => {
+describe("useFetchUrlMetadata", () => {
   it("fetches metadata for an absolute URL", async () => {
-    const { result, axiosPrivate } = renderHookWithAxios(() => useGetMetadata());
+    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchUrlMetadata());
 
     const metadata = makeMetadata();
     axiosPrivate.mockResponse("get", metadata);
@@ -55,7 +55,7 @@ describe("useGetMetadata", () => {
   });
 
   it("rejects when the server returns an error response", async () => {
-    const { result, axiosPrivate } = renderHookWithAxios(() => useGetMetadata());
+    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchUrlMetadata());
 
     axiosPrivate.mockError("get", 500, { message: "Internal error" });
 
@@ -65,7 +65,7 @@ describe("useGetMetadata", () => {
   });
 
   it("throws before making a request for a relative/non-absolute URL", async () => {
-    const { result, axiosPrivate } = renderHookWithAxios(() => useGetMetadata());
+    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchUrlMetadata());
 
     await expect(result.current({ url: "example.com" })).rejects.toThrow(
       "Please provide an absolute URL",
@@ -74,7 +74,7 @@ describe("useGetMetadata", () => {
   });
 
   it("throws before making a request when no URL is passed", async () => {
-    const { result, axiosPrivate } = renderHookWithAxios(() => useGetMetadata());
+    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchUrlMetadata());
 
     await expect(result.current({ url: "" })).rejects.toThrow(
       "Please specify a URL",
@@ -83,7 +83,7 @@ describe("useGetMetadata", () => {
   });
 
   it("throws before making a request when there is no project", async () => {
-    const { result, axiosPrivate } = renderHookWithAxios(() => useGetMetadata(), {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchUrlMetadata(), {
       projectId: "",
     });
 

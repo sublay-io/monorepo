@@ -11,7 +11,7 @@ import {
   type OAuthProvider,
 } from "@sublay/core";
 
-export interface UseOAuthSignInReturn {
+export interface UseOAuthSignInValues {
   /** Initiate OAuth sign-in / sign-up (unauthenticated). */
   initiateOAuth: ({ provider, redirectAfterAuth }: { provider: OAuthProvider; redirectAfterAuth?: string }) => Promise<void>;
   /** Link a new OAuth provider to the current authenticated user. */
@@ -37,7 +37,7 @@ export interface UseOAuthSignInReturn {
  * On the callback page (component mount):
  *   useEffect(() => { handleOAuthCallback(); }, []);
  */
-function useOAuthSignIn(): UseOAuthSignInReturn {
+function useOAuthSignIn(): UseOAuthSignInValues {
   const { projectId } = useProject();
   const dispatch = useSublayDispatch();
   const accessToken = useSublaySelector(selectAccessToken);

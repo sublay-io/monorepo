@@ -51,7 +51,7 @@ export type UseMatchUsersProps = UseMatchUsersCommonProps &
     | { mode: "directed"; query: string }
   );
 
-export interface UseMatchUsersReturn {
+export interface UseMatchUsersValues {
   results: UserMatchResult[];
   loading: boolean;
   error: SublayError | null;
@@ -59,7 +59,7 @@ export interface UseMatchUsersReturn {
   reset: () => void;
 }
 
-export default function useMatchUsers(): UseMatchUsersReturn {
+export default function useMatchUsers(): UseMatchUsersValues {
   const { projectId } = useProject();
   const axios = useAxiosPrivate();
 

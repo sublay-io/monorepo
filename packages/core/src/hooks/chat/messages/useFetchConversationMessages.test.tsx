@@ -2,17 +2,17 @@ import { describe, it, expect, afterEach } from "vitest";
 import { act } from "@testing-library/react";
 
 import { renderHookWithAxios, resetAxiosMocks, makeChatMessage } from "../../../test-utils";
-import useFetchManyChatMessages, {
-  type FetchManyChatMessagesResponse,
-} from "./useFetchManyChatMessages";
+import useFetchConversationMessages, {
+  type FetchConversationMessagesResponse,
+} from "./useFetchConversationMessages";
 
 afterEach(() => {
   resetAxiosMocks();
 });
 
 function makePage(
-  overrides: Partial<FetchManyChatMessagesResponse> = {},
-): FetchManyChatMessagesResponse {
+  overrides: Partial<FetchConversationMessagesResponse> = {},
+): FetchConversationMessagesResponse {
   return {
     data: [makeChatMessage()],
     pagination: { hasMore: false },
@@ -20,14 +20,14 @@ function makePage(
   };
 }
 
-describe("useFetchManyChatMessages", () => {
+describe("useFetchConversationMessages", () => {
   it("fetches a page of messages with the expected default params", async () => {
-    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchManyChatMessages());
+    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchConversationMessages());
 
     const page = makePage();
     axiosPrivate.mockResponse("get", page);
 
-    let returned: FetchManyChatMessagesResponse | undefined;
+    let returned: FetchConversationMessagesResponse | undefined;
     await act(async () => {
       returned = await result.current({ conversationId: "conversation-1" });
     });
@@ -43,7 +43,7 @@ describe("useFetchManyChatMessages", () => {
   });
 
   it("includes optional params when provided", async () => {
-    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchManyChatMessages());
+    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchConversationMessages());
 
     axiosPrivate.mockResponse("get", makePage());
 
@@ -74,7 +74,7 @@ describe("useFetchManyChatMessages", () => {
   });
 
   it("sends include=grants for a single value", async () => {
-    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchManyChatMessages());
+    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchConversationMessages());
 
     axiosPrivate.mockResponse("get", makePage());
 
@@ -91,7 +91,7 @@ describe("useFetchManyChatMessages", () => {
 
   it("joins an include array into one comma-separated param", async () => {
     // The endpoint takes a single `include`; the server splits on commas.
-    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchManyChatMessages());
+    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchConversationMessages());
 
     axiosPrivate.mockResponse("get", makePage());
 
@@ -107,7 +107,7 @@ describe("useFetchManyChatMessages", () => {
   });
 
   it("omits include entirely when it isn't given", async () => {
-    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchManyChatMessages());
+    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchConversationMessages());
 
     axiosPrivate.mockResponse("get", makePage());
 
@@ -120,7 +120,7 @@ describe("useFetchManyChatMessages", () => {
   });
 
   it("rejects when the server returns an error response", async () => {
-    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchManyChatMessages());
+    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchConversationMessages());
 
     axiosPrivate.mockError("get", 500, { message: "Internal error" });
 
@@ -131,7 +131,7 @@ describe("useFetchManyChatMessages", () => {
 
   it("throws before making a request when there is no project", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(
-      () => useFetchManyChatMessages(),
+      () => useFetchConversationMessages(),
       { projectId: "" },
     );
 
@@ -142,7 +142,7 @@ describe("useFetchManyChatMessages", () => {
   });
 
   it("throws before making a request when there is no conversationId", async () => {
-    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchManyChatMessages());
+    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchConversationMessages());
 
     await expect(
       result.current({ conversationId: "" }),

@@ -15,7 +15,7 @@ export interface UseSearchUsersProps {
   limit?: number;
 }
 
-export interface UseSearchUsersReturn {
+export interface UseSearchUsersValues {
   results: UserSearchResult[];
   loading: boolean;
   error: SublayError | null;
@@ -23,7 +23,7 @@ export interface UseSearchUsersReturn {
   reset: () => void;
 }
 
-export default function useSearchUsers(): UseSearchUsersReturn {
+export default function useSearchUsers(): UseSearchUsersValues {
   const { projectId } = useProject();
   const axios = useAxiosPrivate();
 

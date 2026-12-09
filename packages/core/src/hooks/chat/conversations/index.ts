@@ -29,11 +29,11 @@ export type {
   CreateDirectConversationResult,
 } from "./useCreateDirectConversation";
 
-export { default as useFetchSpaceConversation } from "./useFetchSpaceConversation";
+export { default as useSpaceConversation } from "./useSpaceConversation";
 export type {
-  UseFetchSpaceConversationProps,
-  UseFetchSpaceConversationValues,
-} from "./useFetchSpaceConversation";
+  UseSpaceConversationProps,
+  UseSpaceConversationValues,
+} from "./useSpaceConversation";
 
 export { default as useConversationMembers } from "./useConversationMembers";
 export type {

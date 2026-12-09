@@ -14,7 +14,7 @@ export interface OAuthIdentity {
   createdAt: string;
 }
 
-export interface UseOAuthIdentitiesReturn {
+export interface UseOAuthIdentitiesValues {
   identities: OAuthIdentity[];
   hasPassword: boolean;
   fetchIdentities: () => Promise<void>;
@@ -23,7 +23,7 @@ export interface UseOAuthIdentitiesReturn {
   error: SublayError | null;
 }
 
-function useOAuthIdentities(): UseOAuthIdentitiesReturn {
+function useOAuthIdentities(): UseOAuthIdentitiesValues {
   const { projectId } = useProject();
   const axios = useAxiosPrivate();
   const [identities, setIdentities] = useState<OAuthIdentity[]>([]);

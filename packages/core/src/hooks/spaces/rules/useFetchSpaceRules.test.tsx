@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { act } from "@testing-library/react";
 
 import { renderHookWithAxios, resetAxiosMocks } from "../../../test-utils";
-import useFetchManyRules from "./useFetchManyRules";
+import useFetchSpaceRules from "./useFetchSpaceRules";
 import type { Rule } from "../../../interfaces/models/Rule";
 
 afterEach(() => {
@@ -23,9 +23,9 @@ function makeRule(overrides: Partial<Rule> = {}): Rule {
   };
 }
 
-describe("useFetchManyRules", () => {
+describe("useFetchSpaceRules", () => {
   it("returns the space's rules as an array", async () => {
-    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchManyRules());
+    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchSpaceRules());
 
     const rule = makeRule();
     axiosPrivate.mockResponse("get", { data: [rule], count: 1 });
@@ -42,7 +42,7 @@ describe("useFetchManyRules", () => {
   });
 
   it("rejects when the server returns an error response", async () => {
-    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchManyRules());
+    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchSpaceRules());
 
     axiosPrivate.mockError("get", 500, { message: "Internal error" });
 
@@ -52,7 +52,7 @@ describe("useFetchManyRules", () => {
   });
 
   it("throws before making a request when no space ID is passed", async () => {
-    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchManyRules());
+    const { result, axiosPrivate } = renderHookWithAxios(() => useFetchSpaceRules());
 
     await expect(result.current({ spaceId: "" })).rejects.toThrow(
       "Please pass a spaceId",

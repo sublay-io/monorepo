@@ -51,7 +51,7 @@ export interface UseAskContentProps extends SpaceReputationContextParams {
   limit?: number;
 }
 
-export interface UseAskContentReturn {
+export interface UseAskContentValues {
   /** Answer text — grows as token events arrive */
   answer: string;
   /** Hydrated source records — set once after streaming completes */
@@ -97,7 +97,7 @@ function parseSseChunk(buffer: string): { events: SseEvent[]; remainder: string 
   return { events, remainder };
 }
 
-export default function useAskContent(): UseAskContentReturn {
+export default function useAskContent(): UseAskContentValues {
   const { projectId } = useProject();
   const { accessToken, requestNewAccessToken } = useAuth();
 

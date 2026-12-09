@@ -5,16 +5,16 @@ import { isAbsoluteUrl } from "../../utils/isAbsoluteUrl";
 import { UrlMetadata } from "../../interfaces/UrlMetadata";
 import { SublayError } from "../../errors/SublayError";
 
-export interface GetMetadataProps {
+export interface FetchUrlMetadataProps {
   url: string;
 }
 
-function useGetMetadata(): (props: GetMetadataProps) => Promise<UrlMetadata> {
+function useFetchUrlMetadata(): (props: FetchUrlMetadataProps) => Promise<UrlMetadata> {
   const { projectId } = useProject();
   const axios = useAxiosPrivate();
 
   const getMetadata = useCallback(
-    async ({ url }: GetMetadataProps): Promise<UrlMetadata> => {
+    async ({ url }: FetchUrlMetadataProps): Promise<UrlMetadata> => {
       if (!projectId) {
         throw new SublayError("No project specified");
       }
@@ -46,4 +46,4 @@ function useGetMetadata(): (props: GetMetadataProps) => Promise<UrlMetadata> {
   return getMetadata;
 }
 
-export default useGetMetadata;
+export default useFetchUrlMetadata;

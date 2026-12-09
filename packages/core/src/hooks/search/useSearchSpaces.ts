@@ -15,7 +15,7 @@ export interface UseSearchSpacesProps {
   limit?: number;
 }
 
-export interface UseSearchSpacesReturn {
+export interface UseSearchSpacesValues {
   results: SpaceSearchResult[];
   loading: boolean;
   error: SublayError | null;
@@ -23,7 +23,7 @@ export interface UseSearchSpacesReturn {
   reset: () => void;
 }
 
-export default function useSearchSpaces(): UseSearchSpacesReturn {
+export default function useSearchSpaces(): UseSearchSpacesValues {
   const { projectId } = useProject();
   const axios = useAxiosPrivate();
 

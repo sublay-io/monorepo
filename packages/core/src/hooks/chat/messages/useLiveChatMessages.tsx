@@ -31,9 +31,9 @@ import {
 import useProject from "../../projects/useProject";
 import { handleError } from "../../../utils/handleError";
 import { useChatContext } from "../../../context/chat-context";
-import useFetchManyChatMessages, {
+import useFetchConversationMessages, {
   isInvalidChatCursorError,
-} from "./useFetchManyChatMessages";
+} from "./useFetchConversationMessages";
 import type { SublayError } from "../../../errors/SublayError";
 
 export interface UseLiveChatMessagesProps {
@@ -84,7 +84,7 @@ export interface UseLiveChatMessagesValues {
  *
  * This is the canonical conversation surface. For a read-only / filtered query
  * that should NOT be polluted by live traffic, use
- * `useFetchManyChatMessagesWrapper` instead.
+ * `useFetchConversationMessagesWrapper` instead.
  */
 function useLiveChatMessages({
   conversationId,
@@ -94,7 +94,7 @@ function useLiveChatMessages({
 }: UseLiveChatMessagesProps): UseLiveChatMessagesValues {
   const dispatch = useSublayDispatch();
   const { projectId } = useProject();
-  const fetchMany = useFetchManyChatMessages();
+  const fetchMany = useFetchConversationMessages();
   const { socket } = useChatContext();
 
   const isThread = Boolean(parentMessageId);

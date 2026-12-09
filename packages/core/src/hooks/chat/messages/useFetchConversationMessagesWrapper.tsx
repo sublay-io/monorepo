@@ -5,13 +5,13 @@ import {
   ChatMessageListIncludeParam,
 } from "../../../interfaces/models/ChatMessage";
 import { useListEngine } from "../../list/useListEngine";
-import useFetchManyChatMessages, {
+import useFetchConversationMessages, {
   MessageFilters,
-} from "./useFetchManyChatMessages";
+} from "./useFetchConversationMessages";
 import { SpaceReputationContextParams } from "../../../interfaces/SpaceReputation";
 import type { SublayError } from "../../../errors/SublayError";
 
-export interface UseFetchManyChatMessagesWrapperProps extends SpaceReputationContextParams {
+export interface UseFetchConversationMessagesWrapperProps extends SpaceReputationContextParams {
   conversationId: string;
   /** Restrict to replies of this message (thread view). */
   parentMessageId?: string | null;
@@ -32,7 +32,7 @@ export interface UseFetchManyChatMessagesWrapperProps extends SpaceReputationCon
   filters?: MessageFilters;
 }
 
-export interface UseFetchManyChatMessagesWrapperValues {
+export interface UseFetchConversationMessagesWrapperValues {
   messages: ChatMessage[];
   loading: boolean;
   /** The last load failure. Cleared when the next load starts; `loadMore()` retries it. */
@@ -56,9 +56,9 @@ export interface UseFetchManyChatMessagesWrapperValues {
  * queries (e.g. "messages that have replies"). For the live canonical
  * conversation stream, use `useLiveChatMessages` instead.
  */
-function useFetchManyChatMessagesWrapper(
-  props: UseFetchManyChatMessagesWrapperProps
-): UseFetchManyChatMessagesWrapperValues {
+function useFetchConversationMessagesWrapper(
+  props: UseFetchConversationMessagesWrapperProps
+): UseFetchConversationMessagesWrapperValues {
   const {
     conversationId,
     parentMessageId,
@@ -69,7 +69,7 @@ function useFetchManyChatMessagesWrapper(
     spaceReputation,
   } = props;
 
-  const fetchMany = useFetchManyChatMessages();
+  const fetchMany = useFetchConversationMessages();
   // Left out: the API's default, newest first for a conversation and oldest
   // first for a thread.
   const sortDir = sortDirProp ?? (parentMessageId ? "asc" : "desc");
@@ -125,4 +125,4 @@ function useFetchManyChatMessagesWrapper(
   };
 }
 
-export default useFetchManyChatMessagesWrapper;
+export default useFetchConversationMessagesWrapper;

@@ -20,13 +20,13 @@ import {
 } from "../../utils/unbindFailure";
 import { SublayError, toSublayError } from "../../errors/SublayError";
 
-export interface UseRemoveAccountReturn {
+export interface UseRemoveAccountValues {
   removeAccount: ({ userId }: { userId: string }) => Promise<void>;
   removing: boolean;
   error: SublayError | null;
 }
 
-export default function useRemoveAccount(): UseRemoveAccountReturn {
+export default function useRemoveAccount(): UseRemoveAccountValues {
   const dispatch = useSublayDispatch();
   const { projectId } = useProject();
   const store = useStore<{ sublay: SublayState }>();

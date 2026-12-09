@@ -68,7 +68,7 @@ export interface StoredAccount extends AccountSummary {
   needsPushRebind: boolean;
 }
 
-export interface UseAccountsReturn {
+export interface UseAccountsValues {
   accounts: StoredAccount[];
   activeAccount: StoredAccount | null;
   accountCount: number;
@@ -94,7 +94,7 @@ export interface UseAccountsReturn {
   accountLimitReached: boolean;
 }
 
-export default function useAccounts(): UseAccountsReturn {
+export default function useAccounts(): UseAccountsValues {
   const accountsMap = useSublaySelector(selectAccounts);
   const activeAccountId = useSublaySelector(selectActiveAccountId);
   const signedOut = useSublaySelector(selectSignedOut);

@@ -1,4 +1,4 @@
 export {
-  default as useGetMetadata,
-  type GetMetadataProps,
-} from "./useGetMetadata";
+  default as useFetchUrlMetadata,
+  type FetchUrlMetadataProps,
+} from "./useFetchUrlMetadata";

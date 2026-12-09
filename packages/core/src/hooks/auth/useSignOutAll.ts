@@ -5,11 +5,11 @@ import useProject from "../projects/useProject";
 import { SublayError } from "../../errors/SublayError";
 import { toAuthError } from "./useAuth";
 
-export interface UseSignOutAllReturn {
+export interface UseSignOutAllValues {
   signOutAll: () => Promise<void>;
 }
 
-export default function useSignOutAll(): UseSignOutAllReturn {
+export default function useSignOutAll(): UseSignOutAllValues {
   const dispatch = useSublayDispatch();
   const { projectId } = useProject();
 

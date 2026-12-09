@@ -42,7 +42,7 @@ export interface UseSearchContentProps extends SpaceReputationContextParams {
   limit?: number;
 }
 
-export interface UseSearchContentReturn {
+export interface UseSearchContentValues {
   results: ContentSearchResult[];
   loading: boolean;
   error: SublayError | null;
@@ -50,7 +50,7 @@ export interface UseSearchContentReturn {
   reset: () => void;
 }
 
-export default function useSearchContent(): UseSearchContentReturn {
+export default function useSearchContent(): UseSearchContentValues {
   const { projectId } = useProject();
   const axios = useAxiosPrivate();
 

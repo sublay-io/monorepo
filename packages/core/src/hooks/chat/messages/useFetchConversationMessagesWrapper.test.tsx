@@ -2,13 +2,13 @@ import { describe, it, expect, afterEach } from "vitest";
 import { act, waitFor } from "@testing-library/react";
 
 import { renderHookWithAxios, resetAxiosMocks, makeChatMessage } from "../../../test-utils";
-import useFetchManyChatMessagesWrapper from "./useFetchManyChatMessagesWrapper";
+import useFetchConversationMessagesWrapper from "./useFetchConversationMessagesWrapper";
 
 afterEach(() => {
   resetAxiosMocks();
 });
 
-describe("useFetchManyChatMessagesWrapper", () => {
+describe("useFetchConversationMessagesWrapper", () => {
   it("fetches the first page on mount, newest-first by default", async () => {
     const first = makeChatMessage({
       id: "message-1",
@@ -16,7 +16,7 @@ describe("useFetchManyChatMessagesWrapper", () => {
     });
 
     const { result, axiosPrivate } = renderHookWithAxios(
-      () => useFetchManyChatMessagesWrapper({ conversationId: "conversation-1" }),
+      () => useFetchConversationMessagesWrapper({ conversationId: "conversation-1" }),
       {
         beforeRender: ({ axiosPrivate }) =>
           axiosPrivate.mockResponse("get", {
@@ -44,7 +44,7 @@ describe("useFetchManyChatMessagesWrapper", () => {
 
     const { result, axiosPrivate } = renderHookWithAxios(
       () =>
-        useFetchManyChatMessagesWrapper({
+        useFetchConversationMessagesWrapper({
           conversationId: "conversation-1",
           include: "grants",
         }),
@@ -88,7 +88,7 @@ describe("useFetchManyChatMessagesWrapper", () => {
     });
 
     const { result, axiosPrivate } = renderHookWithAxios(
-      () => useFetchManyChatMessagesWrapper({ conversationId: "conversation-1" }),
+      () => useFetchConversationMessagesWrapper({ conversationId: "conversation-1" }),
       {
         beforeRender: ({ axiosPrivate }) =>
           axiosPrivate.mockResponse("get", {
@@ -124,7 +124,7 @@ describe("useFetchManyChatMessagesWrapper", () => {
     const page2 = [makeChatMessage({ id: "message-3", createdAt: "2024-01-03T00:00:00.000Z" })];
 
     const { result, axiosPrivate } = renderHookWithAxios(
-      () => useFetchManyChatMessagesWrapper({ conversationId: "conversation-1", sortDir: "asc" }),
+      () => useFetchConversationMessagesWrapper({ conversationId: "conversation-1", sortDir: "asc" }),
       {
         beforeRender: ({ axiosPrivate }) =>
           axiosPrivate.mockResponse("get", { data: page1, pagination: { hasMore: true } }),
@@ -152,7 +152,7 @@ describe("useFetchManyChatMessagesWrapper", () => {
 
     const { result, axiosPrivate } = renderHookWithAxios(
       () =>
-        useFetchManyChatMessagesWrapper({
+        useFetchConversationMessagesWrapper({
           conversationId: "conversation-1",
           parentMessageId: "message-1",
         }),
@@ -182,7 +182,7 @@ describe("useFetchManyChatMessagesWrapper", () => {
   it("an explicit sortDir wins over the thread default", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(
       () =>
-        useFetchManyChatMessagesWrapper({
+        useFetchConversationMessagesWrapper({
           conversationId: "conversation-1",
           parentMessageId: "message-1",
           sortDir: "desc",
@@ -200,7 +200,7 @@ describe("useFetchManyChatMessagesWrapper", () => {
     const first = makeChatMessage({ id: "message-1" });
 
     const { result, axiosPrivate } = renderHookWithAxios(
-      () => useFetchManyChatMessagesWrapper({ conversationId: "conversation-1" }),
+      () => useFetchConversationMessagesWrapper({ conversationId: "conversation-1" }),
       {
         beforeRender: ({ axiosPrivate }) =>
           axiosPrivate.mockResponse("get", {
@@ -227,7 +227,7 @@ describe("useFetchManyChatMessagesWrapper", () => {
 
   it("does not load more while a request is already in flight or there's no more data", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(
-      () => useFetchManyChatMessagesWrapper({ conversationId: "conversation-1" }),
+      () => useFetchConversationMessagesWrapper({ conversationId: "conversation-1" }),
       {
         beforeRender: ({ axiosPrivate }) =>
           axiosPrivate.mockResponse("get", {
@@ -250,7 +250,7 @@ describe("useFetchManyChatMessagesWrapper", () => {
 
   it("surfaces errors without throwing and stops loading", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(
-      () => useFetchManyChatMessagesWrapper({ conversationId: "conversation-1" }),
+      () => useFetchConversationMessagesWrapper({ conversationId: "conversation-1" }),
       {
         beforeRender: ({ axiosPrivate }) =>
           axiosPrivate.mockError("get", 500, { message: "Internal error" }),

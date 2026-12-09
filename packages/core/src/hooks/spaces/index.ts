@@ -83,7 +83,7 @@ export {
   useUpdateRule,
   useDeleteRule,
   useFetchRule,
-  useFetchManyRules,
+  useFetchSpaceRules,
   useReorderRules,
 } from "./rules";
 export type {
@@ -91,6 +91,6 @@ export type {
   UpdateRuleProps,
   DeleteRuleProps,
   FetchRuleProps,
-  FetchManyRulesProps,
+  FetchSpaceRulesProps,
   ReorderRulesProps,
 } from "./rules";

@@ -1,7 +1,7 @@
 export { default as useSearchContent } from "./useSearchContent";
 export type {
   UseSearchContentProps,
-  UseSearchContentReturn,
+  UseSearchContentValues,
   ContentSearchResult,
   ContentSearchChatMessage,
 } from "./useSearchContent";
@@ -9,25 +9,25 @@ export type {
 export { default as useSearchUsers } from "./useSearchUsers";
 export type {
   UseSearchUsersProps,
-  UseSearchUsersReturn,
+  UseSearchUsersValues,
   UserSearchResult,
 } from "./useSearchUsers";
 
 export { default as useSearchSpaces } from "./useSearchSpaces";
 export type {
   UseSearchSpacesProps,
-  UseSearchSpacesReturn,
+  UseSearchSpacesValues,
   SpaceSearchResult,
 } from "./useSearchSpaces";
 
 export { default as useAskContent } from "./useAskContent";
-export type { UseAskContentProps, UseAskContentReturn } from "./useAskContent";
+export type { UseAskContentProps, UseAskContentValues } from "./useAskContent";
 
 export { default as useMatchUsers } from "./useMatchUsers";
 export type {
   UseMatchUsersProps,
   UseMatchUsersCommonProps,
-  UseMatchUsersReturn,
+  UseMatchUsersValues,
   UserMatchResult,
   MatchedFacet,
   MatchFacetRef,

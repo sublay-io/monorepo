@@ -24,7 +24,7 @@ import {
 } from "../../store/slices/collectionsSlice";
 import { type SublayError, rethrowAsSublayError } from "../../errors/SublayError";
 
-export interface UseCollectionEntitiesWrapperProps extends TopCommentsParams {
+export interface UseFetchCollectionEntitiesWrapperProps extends TopCommentsParams {
   collectionId?: string | null; // Optional - defaults to current collection from Redux
   limit?: number;
   /** No `"saved"`: every entity in a collection is saved. */
@@ -36,7 +36,7 @@ export interface UseCollectionEntitiesWrapperProps extends TopCommentsParams {
   defaultSortType?: SortType;
 }
 
-export interface UseCollectionEntitiesWrapperValues {
+export interface UseFetchCollectionEntitiesWrapperValues {
   entities: Entity[];
   loading: boolean;
   /** The last load failure. Cleared when the next load starts; `loadMore()` retries it. */
@@ -61,9 +61,9 @@ export interface UseCollectionEntitiesWrapperValues {
   refetch: () => Promise<void>;
 }
 
-function useCollectionEntitiesWrapper(
-  props: UseCollectionEntitiesWrapperProps
-): UseCollectionEntitiesWrapperValues {
+function useFetchCollectionEntitiesWrapper(
+  props: UseFetchCollectionEntitiesWrapperProps
+): UseFetchCollectionEntitiesWrapperValues {
   const {
     collectionId: passedCollectionId,
     limit = 20,
@@ -154,4 +154,4 @@ function useCollectionEntitiesWrapper(
   };
 }
 
-export default useCollectionEntitiesWrapper;
+export default useFetchCollectionEntitiesWrapper;

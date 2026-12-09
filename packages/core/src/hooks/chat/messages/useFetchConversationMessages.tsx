@@ -19,7 +19,7 @@ export interface MessageFilters {
   hasReplies?: boolean;
 }
 
-export interface FetchManyChatMessagesProps extends SpaceReputationContextParams {
+export interface FetchConversationMessagesProps extends SpaceReputationContextParams {
   conversationId: string;
   /** Restrict to replies of this message (thread view). */
   parentMessageId?: string | null;
@@ -52,7 +52,7 @@ export interface FetchManyChatMessagesProps extends SpaceReputationContextParams
   filters?: MessageFilters;
 }
 
-export interface FetchManyChatMessagesResponse {
+export interface FetchConversationMessagesResponse {
   /** The page, ordered by `sortDir`. */
   data: ChatMessage[];
   pagination: {
@@ -83,17 +83,17 @@ export function isInvalidChatCursorError(err: unknown): boolean {
  * Low-level, stateless fetcher for conversation messages. Returns a promise of
  * a single page — no Redux, no socket subscription. This is the single owner of
  * the messages endpoint URL and its query params; both the live store hook
- * (`useLiveChatMessages`) and the query hook (`useFetchManyChatMessagesWrapper`)
+ * (`useLiveChatMessages`) and the query hook (`useFetchConversationMessagesWrapper`)
  * build on it.
  */
-function useFetchManyChatMessages(): (
-  props: FetchManyChatMessagesProps
-) => Promise<FetchManyChatMessagesResponse> {
+function useFetchConversationMessages(): (
+  props: FetchConversationMessagesProps
+) => Promise<FetchConversationMessagesResponse> {
   const { projectId } = useProject();
   const axios = useAxiosPrivate();
 
   return useCallback(
-    async (props: FetchManyChatMessagesProps) => {
+    async (props: FetchConversationMessagesProps) => {
       const {
         conversationId,
         parentMessageId,
@@ -121,7 +121,7 @@ function useFetchManyChatMessages(): (
       if (includeValue) params.include = includeValue;
       if (filters) params.filters = filters;
 
-      const response = await axios.get<FetchManyChatMessagesResponse>(
+      const response = await axios.get<FetchConversationMessagesResponse>(
         `/${projectId}/chat/conversations/${conversationId}/messages`,
         { params }
       );
@@ -131,4 +131,4 @@ function useFetchManyChatMessages(): (
   );
 }
 
-export default useFetchManyChatMessages;
+export default useFetchConversationMessages;

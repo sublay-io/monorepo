@@ -4,16 +4,16 @@ import { Rule } from "../../../interfaces/models/Rule";
 import useAxiosPrivate from "../../../config/useAxiosPrivate";
 import { SublayError } from "../../../errors/SublayError";
 
-export interface FetchManyRulesProps {
+export interface FetchSpaceRulesProps {
   spaceId: string;
 }
 
-function useFetchManyRules(): (props: FetchManyRulesProps) => Promise<Rule[]> {
+function useFetchSpaceRules(): (props: FetchSpaceRulesProps) => Promise<Rule[]> {
   const { projectId } = useProject();
   const axios = useAxiosPrivate();
 
   const fetchManyRules = useCallback(
-    async ({ spaceId }: FetchManyRulesProps) => {
+    async ({ spaceId }: FetchSpaceRulesProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
@@ -34,4 +34,4 @@ function useFetchManyRules(): (props: FetchManyRulesProps) => Promise<Rule[]> {
   return fetchManyRules;
 }
 
-export default useFetchManyRules;
+export default useFetchSpaceRules;

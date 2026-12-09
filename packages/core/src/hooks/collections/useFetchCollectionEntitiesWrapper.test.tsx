@@ -10,7 +10,7 @@ import {
   type FetchMockHandle,
 } from "../../test-utils";
 import { setUser } from "../../store/slices/authSlice";
-import useCollectionEntitiesWrapper from "./useCollectionEntitiesWrapper";
+import useFetchCollectionEntitiesWrapper from "./useFetchCollectionEntitiesWrapper";
 import type { Entity } from "../../interfaces/models/Entity";
 
 let fetchHandle: FetchMockHandle;
@@ -33,12 +33,12 @@ afterEach(() => {
   unstubFetchMock();
 });
 
-describe("useCollectionEntitiesWrapper", () => {
+describe("useFetchCollectionEntitiesWrapper", () => {
   it("fetches page 1 for the given collectionId on mount", async () => {
     fetchHandle.fetchMock.mockResolvedValueOnce(paginated([makeEntity("e1"), makeEntity("e2")], true));
 
     const { result } = renderHookWithStore(() =>
-      useCollectionEntitiesWrapper({ collectionId: "col-1" }),
+      useFetchCollectionEntitiesWrapper({ collectionId: "col-1" }),
     );
 
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -78,7 +78,7 @@ describe("useCollectionEntitiesWrapper", () => {
       return jsonResponse({}, 404);
     });
 
-    const { result, store } = renderHookWithStore(() => useCollectionEntitiesWrapper({}));
+    const { result, store } = renderHookWithStore(() => useFetchCollectionEntitiesWrapper({}));
     store.dispatch(setUser(makeAuthUser()));
 
     await waitFor(() => expect(result.current.entities.map((e) => e.id)).toEqual(["e1"]));
@@ -87,7 +87,7 @@ describe("useCollectionEntitiesWrapper", () => {
   it("loadMore appends the next page and stops once hasMore is false", async () => {
     fetchHandle.fetchMock.mockResolvedValueOnce(paginated([makeEntity("e1")], true));
     const { result } = renderHookWithStore(() =>
-      useCollectionEntitiesWrapper({ collectionId: "col-1", limit: 1 }),
+      useFetchCollectionEntitiesWrapper({ collectionId: "col-1", limit: 1 }),
     );
     await waitFor(() => expect(result.current.loading).toBe(false));
 
@@ -107,7 +107,7 @@ describe("useCollectionEntitiesWrapper", () => {
   it("setSortBy/setSortDir reset to page 1 and refetch", async () => {
     fetchHandle.fetchMock.mockResolvedValueOnce(paginated([makeEntity("e1")], false));
     const { result } = renderHookWithStore(() =>
-      useCollectionEntitiesWrapper({ collectionId: "col-1" }),
+      useFetchCollectionEntitiesWrapper({ collectionId: "col-1" }),
     );
     await waitFor(() => expect(result.current.loading).toBe(false));
 
@@ -123,7 +123,7 @@ describe("useCollectionEntitiesWrapper", () => {
   it("sends sortByReaction (default upvote) only while sortBy is top", async () => {
     fetchHandle.fetchMock.mockResolvedValueOnce(paginated([makeEntity("e1")], false));
     const { result } = renderHookWithStore(() =>
-      useCollectionEntitiesWrapper({ collectionId: "col-1" }),
+      useFetchCollectionEntitiesWrapper({ collectionId: "col-1" }),
     );
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.sortByReaction).toBe("upvote");
@@ -145,7 +145,7 @@ describe("useCollectionEntitiesWrapper", () => {
   it("sends sortType only with a metadata sort, and no sortDir with controversial", async () => {
     fetchHandle.fetchMock.mockResolvedValueOnce(paginated([makeEntity("e1")], false));
     const { result } = renderHookWithStore(() =>
-      useCollectionEntitiesWrapper({ collectionId: "col-1", defaultSortType: "numeric" }),
+      useFetchCollectionEntitiesWrapper({ collectionId: "col-1", defaultSortType: "numeric" }),
     );
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.sortType).toBe("numeric");
@@ -184,7 +184,7 @@ describe("useCollectionEntitiesWrapper", () => {
   it("surfaces a failed fetch by leaving entities empty and loading false", async () => {
     fetchHandle.fetchMock.mockResolvedValueOnce(jsonResponse({ message: "boom" }, 500));
     const { result } = renderHookWithStore(() =>
-      useCollectionEntitiesWrapper({ collectionId: "col-1" }),
+      useFetchCollectionEntitiesWrapper({ collectionId: "col-1" }),
     );
 
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -195,7 +195,7 @@ describe("useCollectionEntitiesWrapper", () => {
   it("refetch re-runs the page-1 query", async () => {
     fetchHandle.fetchMock.mockResolvedValueOnce(paginated([makeEntity("e1")], false));
     const { result } = renderHookWithStore(() =>
-      useCollectionEntitiesWrapper({ collectionId: "col-1" }),
+      useFetchCollectionEntitiesWrapper({ collectionId: "col-1" }),
     );
     await waitFor(() => expect(result.current.loading).toBe(false));
 

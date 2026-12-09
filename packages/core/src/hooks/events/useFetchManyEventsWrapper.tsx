@@ -30,8 +30,9 @@ export interface UseFetchManyEventsWrapperProps {
   type?: EventType | null;
   status?: EventStatus | null;
   /**
-   * `null` or left out (with no `startsAfter` / `startsBefore`): events that
-   * haven't ended, i.e. upcoming or ongoing. `"any"`: every event.
+   * `null` or left out: events that haven't ended, i.e. upcoming or ongoing.
+   * `"any"`: every event. `startsAfter` / `startsBefore` narrow the window;
+   * finished events need `"past"` or `"any"`.
    */
   timeWindow?: EventTimeWindow | null;
   startsAfter?: string | null;

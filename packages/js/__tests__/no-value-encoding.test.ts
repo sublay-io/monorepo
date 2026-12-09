@@ -8,7 +8,7 @@ import {
   updateConversation,
 } from "../src/modules/chat";
 import { createComment } from "../src/modules/comments";
-import { createGrant } from "../src/modules/reputation";
+import { createReputationGrant } from "../src/modules/reputation";
 import {
   createWorkspace,
   createWorkspaceInvite,
@@ -97,7 +97,7 @@ describe("js-sdk — a create leaves its null fields out", () => {
     ["sendMessage", (c) => sendMessage(c, { conversationId: "c1", content: "hi", gif: null, parentMessageId: null, localId: null }), ["gif", "parentMessageId", "localId"]],
     ["signUp", (c) => signUp(c, { email: "a@b.co", password: "pw", name: null, username: null }), ["name", "username"]],
     ["createSpace", (c) => createSpace(c, { name: "S", slug: null, parentSpaceId: null }), ["slug", "parentSpaceId"]],
-    ["createGrant", (c) => createGrant(c, { recipientId: "u2", spaceId: null, amount: 5, targetType: null, targetId: null }), ["spaceId", "targetType", "targetId"]],
+    ["createReputationGrant", (c) => createReputationGrant(c, { recipientId: "u2", spaceId: null, amount: 5, targetType: null, targetId: null }), ["spaceId", "targetType", "targetId"]],
     ["requestConnection", (c) => requestConnection(c, { userId: "u2", message: null }), ["message"]],
     ["createWorkspace", (c) => createWorkspace(c, { name: "W", parentWorkspaceId: null }), ["parentWorkspaceId"]],
     ["createRule", (c) => createRule(c, { spaceId: "s1", title: "R", description: null }), ["description"]],

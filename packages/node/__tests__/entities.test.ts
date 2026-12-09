@@ -9,7 +9,7 @@ import {
   fetchEntityByShortId,
   fetchManyEntities,
   fetchReactions,
-  getUserReaction,
+  fetchMyReaction,
   incrementEntityViews,
   publishDraft,
   removeReaction,
@@ -249,9 +249,9 @@ describe("node-sdk entities — request shaping", () => {
     });
   });
 
-  it("getUserReaction hits the /reactions/me route with actingUserId as a param", async () => {
+  it("fetchMyReaction hits the /reactions/me route with actingUserId as a param", async () => {
     const { client, projectInstance } = makeClient();
-    await getUserReaction(client, { entityId: "e1", actingUserId: "u1" });
+    await fetchMyReaction(client, { entityId: "e1", actingUserId: "u1" });
     expect(projectInstance.get).toHaveBeenCalledWith("/entities/e1/reactions/me", {
       params: { actingUserId: "u1" },
     });
@@ -361,12 +361,12 @@ describe("node-sdk entities — response mapping", () => {
     await expect(fetchReactions(client, { entityId: "e1" })).resolves.toEqual(envelope);
   });
 
-  it("getUserReaction returns response.data", async () => {
+  it("fetchMyReaction returns response.data", async () => {
     const { client, projectInstance } = makeClient();
     const result = { reactionType: "like" as const };
     projectInstance.get.mockResolvedValueOnce({ data: result });
     await expect(
-      getUserReaction(client, { entityId: "e1", actingUserId: "u1" }),
+      fetchMyReaction(client, { entityId: "e1", actingUserId: "u1" }),
     ).resolves.toEqual(result);
   });
 });

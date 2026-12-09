@@ -9,7 +9,7 @@ import {
   fetchEntityByShortId,
   fetchManyEntities,
   fetchReactions,
-  getUserReaction,
+  fetchMyReaction,
   publishDraft,
   removeReaction,
   updateEntity,
@@ -340,9 +340,9 @@ describe("js-sdk entities — request shaping", () => {
     );
   });
 
-  it("getUserReaction gets /entities/:entityId/reactions/me with no params (actor derived from token)", async () => {
+  it("fetchMyReaction gets /entities/:entityId/reactions/me with no params (actor derived from token)", async () => {
     const { client, projectInstance } = makeClient();
-    await getUserReaction(client, { entityId: "e1" });
+    await fetchMyReaction(client, { entityId: "e1" });
     expect(projectInstance.get).toHaveBeenCalledWith(
       "/entities/e1/reactions/me"
     );
@@ -507,13 +507,13 @@ describe("js-sdk entities — response mapping", () => {
     expect(result).toEqual(envelope);
   });
 
-  it("getUserReaction returns the reactionType wrapper", async () => {
+  it("fetchMyReaction returns the reactionType wrapper", async () => {
     const { client, projectInstance } = makeClient();
     projectInstance.get.mockResolvedValueOnce({
       data: { reactionType: "upvote" },
     });
 
-    const result = await getUserReaction(client, { entityId: "e1" });
+    const result = await fetchMyReaction(client, { entityId: "e1" });
 
     expect(result).toEqual({ reactionType: "upvote" });
   });

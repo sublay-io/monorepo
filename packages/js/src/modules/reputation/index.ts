@@ -1,2 +1,2 @@
-export { createGrant } from "./createGrant";
-export { listGrants } from "./listGrants";
+export { createReputationGrant } from "./createReputationGrant";
+export { fetchManyReputationGrants } from "./fetchManyReputationGrants";

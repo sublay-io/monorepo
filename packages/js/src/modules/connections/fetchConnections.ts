@@ -18,7 +18,7 @@ export interface FetchConnectionsProps
  */
 export async function fetchConnections(
   client: SublayHttpClient,
-  data: FetchConnectionsProps
+  data: FetchConnectionsProps = {}
 ): Promise<PaginatedResponse<AcceptedConnectionRow>> {
   const {
     spaceReputation,

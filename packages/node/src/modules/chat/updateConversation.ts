@@ -4,7 +4,7 @@ import {
   appendFields,
   appendImageSlot,
   nullsAsBlank,
-  type ImageSlotFile,
+  type ImageSlotUpload,
 } from "../../core/formData";
 
 export interface UpdateConversationProps {
@@ -19,7 +19,7 @@ export interface UpdateConversationProps {
    * A new avatar image, replacing the current one. When present the request
    * is sent as `multipart/form-data`.
    */
-  avatarFile?: ImageSlotFile;
+  avatarFile?: ImageSlotUpload;
   /**
    * Files to remove: the conversation's `avatarFileId` (no other id is
    * accepted). Removing it clears the avatar. Works with or without a new

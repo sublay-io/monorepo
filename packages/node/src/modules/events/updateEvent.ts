@@ -13,7 +13,7 @@ import {
   nullsAsBlank,
   type FileListUpload,
   type ImageListUpload,
-  type ImageSlotFile,
+  type ImageSlotUpload,
 } from "../../core/formData";
 
 export interface UpdateEventProps {
@@ -53,7 +53,7 @@ export interface UpdateEventProps {
    * A new cover image, replacing the current one. When present the request
    * is sent as `multipart/form-data`. Requires the `files-images` bundle.
    */
-  coverFile?: ImageSlotFile;
+  coverFile?: ImageSlotUpload;
   /**
    * Images APPENDED to the event's files, processed into sizes per `options` (`mode` is required).
    * Each carries its bytes and, for raw bytes, a `filename` and `mimeType`.

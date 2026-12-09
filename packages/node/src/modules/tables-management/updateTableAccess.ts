@@ -7,7 +7,7 @@ import {
 /**
  * PATCH /db/tables/:tableName — change a custom table's access settings and
  * owned rows (service-key only). `tableName` is logical. Applied whole or not
- * at all; answers the `getTable` shape.
+ * at all; answers the `fetchTable` shape.
  */
 export async function updateTableAccess(
   client: SublayHttpClient,

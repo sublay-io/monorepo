@@ -30,7 +30,7 @@ export interface FetchMySpacesProps extends SpaceSearchParams {
 
 export async function fetchMySpaces(
   client: SublayHttpClient,
-  data: FetchMySpacesProps
+  data: FetchMySpacesProps = {}
 ): Promise<MySpacesResponse> {
   const response = await client.projectInstance.get<MySpacesResponse>(
     "/spaces/mine",

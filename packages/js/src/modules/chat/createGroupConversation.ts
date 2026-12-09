@@ -1,7 +1,7 @@
 import { SublayHttpClient } from "../../core/client";
 import { Conversation } from "../../interfaces/Conversation";
 import { appendField, appendFields, appendFile, withoutNulls } from "../../core/multipart";
-import type { SpaceImageUpload } from "../spaces/createSpace";
+import type { ImageSlotUpload } from "../../interfaces/ImageProcessing";
 
 export interface CreateGroupConversationProps {
   /** `null` (or an empty string) for none. */
@@ -15,12 +15,12 @@ export interface CreateGroupConversationProps {
    * The group's avatar image. When present the request is sent as
    * `multipart/form-data` and the server processes the image per `options`.
    */
-  avatarFile?: SpaceImageUpload;
+  avatarFile?: ImageSlotUpload;
 }
 
 export async function createGroupConversation(
   client: SublayHttpClient,
-  data: CreateGroupConversationProps
+  data: CreateGroupConversationProps = {}
 ): Promise<Conversation> {
   const { avatarFile, ...fields } = data;
   // On a create a `null` field means the same as leaving it out.

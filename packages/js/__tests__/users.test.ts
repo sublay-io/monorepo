@@ -16,7 +16,7 @@ import {
   fetchFollowingByUserId,
   fetchFollowingCountByUserId,
   fetchUserByForeignId,
-  fetchUserById,
+  fetchUser,
   fetchUserByUsername,
   fetchUserSuggestions,
   removeConnectionByUserId,
@@ -26,17 +26,17 @@ import {
 import { formDataToObject, makeClient } from "./helpers/client";
 
 describe("js-sdk users — profile — request shaping", () => {
-  it("fetchUserById strips userId into the path and passes the rest as params", async () => {
+  it("fetchUser strips userId into the path and passes the rest as params", async () => {
     const { client, projectInstance } = makeClient();
-    await fetchUserById(client, { userId: "u1", include: "files" });
+    await fetchUser(client, { userId: "u1", include: "files" });
     expect(projectInstance.get).toHaveBeenCalledWith("/users/u1", {
       params: { include: "files" },
     });
   });
 
-  it("fetchUserById forwards spaceReputation params alongside include", async () => {
+  it("fetchUser forwards spaceReputation params alongside include", async () => {
     const { client, projectInstance } = makeClient();
-    await fetchUserById(client, {
+    await fetchUser(client, {
       userId: "u1",
       spaceReputation: { spaceId: "sp1", includeDescendants: true },
     });
@@ -420,12 +420,12 @@ describe("js-sdk users — graph actions (arbitrary target user) — request sha
 });
 
 describe("js-sdk users — response mapping", () => {
-  it("fetchUserById returns the User", async () => {
+  it("fetchUser returns the User", async () => {
     const { client, projectInstance } = makeClient();
     const user = { id: "u1", username: "alice" };
     projectInstance.get.mockResolvedValueOnce({ data: user });
 
-    const result = await fetchUserById(client, { userId: "u1" });
+    const result = await fetchUser(client, { userId: "u1" });
 
     expect(result).toEqual(user);
   });

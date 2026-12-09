@@ -15,7 +15,7 @@ import {
   type FileListUpload,
   type ImageListUpload,
 } from "../../core/multipart";
-import type { EventCoverUpload } from "./createEvent";
+import type { ImageSlotUpload } from "../../interfaces/ImageProcessing";
 
 export interface UpdateEventProps {
   eventId: string;
@@ -67,7 +67,7 @@ export interface UpdateEventProps {
    * New cover image (one image) — REPLACES the existing cover. When present the
    * request is sent as `multipart/form-data`. Requires the `files-images` bundle.
    */
-  coverFile?: EventCoverUpload;
+  coverFile?: ImageSlotUpload;
   /**
    * Images APPENDED to the event's files, processed into sizes per `options`
    * (`mode` is required). When present the request is sent as

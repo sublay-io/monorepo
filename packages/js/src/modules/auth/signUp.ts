@@ -6,7 +6,7 @@ import {
   appendFile,
   withoutNulls,
 } from "../../core/multipart";
-import type { UserImageUpload } from "../users/updateUser";
+import type { ImageSlotUpload } from "../../interfaces/ImageProcessing";
 import type {
   EmailVerificationOptions,
   EmailVerificationRequiredResponse,
@@ -45,9 +45,9 @@ export interface SignUpProps {
    * Avatar image. When present the request is sent as `multipart/form-data`
    * and the server processes the image per `options`.
    */
-  avatarFile?: UserImageUpload;
+  avatarFile?: ImageSlotUpload;
   /** Banner image; same contract as {@link SignUpProps.avatarFile}. */
-  bannerFile?: UserImageUpload;
+  bannerFile?: ImageSlotUpload;
 }
 
 export interface SignUpResponse {

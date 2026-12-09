@@ -13,7 +13,7 @@ export interface FetchSentPendingConnectionsProps {
  */
 export async function fetchSentPendingConnections(
   client: SublayHttpClient,
-  data: FetchSentPendingConnectionsProps
+  data: FetchSentPendingConnectionsProps = {}
 ): Promise<PaginatedResponse<ConnectionRow>> {
   const response =
     await client.projectInstance.get<PaginatedResponse<ConnectionRow>>(

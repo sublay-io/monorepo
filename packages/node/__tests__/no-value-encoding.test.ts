@@ -12,7 +12,7 @@ import {
   updateConversation,
 } from "../src/modules/chat";
 import { createComment } from "../src/modules/comments";
-import { createGrant, mintGrant } from "../src/modules/reputation";
+import { createReputationGrant, mintReputationGrant } from "../src/modules/reputation";
 import {
   createWorkspace,
   createWorkspaceInvite,
@@ -102,9 +102,9 @@ describe("node-sdk — a create leaves its null fields out", () => {
     ["sendMessage", (c) => sendMessage(c, { actingUserId: "u1", conversationId: "c1", content: "hi", gif: null, parentMessageId: null, localId: null }), ["gif", "parentMessageId", "localId"]],
     ["signUp", (c) => signUp(c, { email: "a@b.co", password: "pw", name: null, username: null }), ["name", "username"]],
     ["createSpace", (c) => createSpace(c, { actingUserId: "u1", name: "S", slug: null, parentSpaceId: null }), ["slug", "parentSpaceId"]],
-    ["mintGrant", (c) => mintGrant(c, { recipientId: "u2", spaceId: null, amount: 5, targetType: null, targetId: null }), ["spaceId", "targetType", "targetId"]],
+    ["mintReputationGrant", (c) => mintReputationGrant(c, { recipientId: "u2", spaceId: null, amount: 5, targetType: null, targetId: null }), ["spaceId", "targetType", "targetId"]],
     ["fetchOrCreateUserByForeignId", (c) => fetchOrCreateUserByForeignId(c, { foreignId: "f1", username: null, avatar: null }), ["username", "avatar"]],
-    ["createGrant", (c) => createGrant(c, { actingUserId: "u1", recipientId: "u2", spaceId: null, amount: 5, targetType: null, targetId: null }), ["spaceId", "targetType", "targetId"]],
+    ["createReputationGrant", (c) => createReputationGrant(c, { actingUserId: "u1", recipientId: "u2", spaceId: null, amount: 5, targetType: null, targetId: null }), ["spaceId", "targetType", "targetId"]],
     ["requestConnection", (c) => requestConnection(c, { actingUserId: "u1", userId: "u2", message: null }), ["message"]],
     ["createWorkspace", (c) => createWorkspace(c, { actingUserId: "u1", name: "W", parentWorkspaceId: null }), ["parentWorkspaceId"]],
     ["createRule", (c) => createRule(c, { actingUserId: "u1", spaceId: "s1", title: "R", description: null }), ["description"]],
@@ -160,9 +160,9 @@ describe("node-sdk — a create sends actingUserId as given, null included", () 
     expect(formData.has("spaceId")).toBe(false);
   });
 
-  it("mintGrant sends actingUserId: null", async () => {
+  it("mintReputationGrant sends actingUserId: null", async () => {
     const { client, projectInstance } = makeClient();
-    await mintGrant(client, { actingUserId: null, userId: "u2", amount: 5, targetType: null, targetId: null } as any);
+    await mintReputationGrant(client, { actingUserId: null, userId: "u2", amount: 5, targetType: null, targetId: null } as any);
     const [, body] = projectInstance.post.mock.calls[0];
     expect(body).toEqual({ actingUserId: null, userId: "u2", amount: 5 });
   });

@@ -77,7 +77,7 @@ export interface CreateEntityProps {
 
 export async function createEntity(
   client: SublayHttpClient,
-  data: CreateEntityProps
+  data: CreateEntityProps = {}
 ): Promise<Entity> {
   const path = `/entities`;
   const { images, files, ...fields } = data;

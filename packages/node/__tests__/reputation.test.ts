@@ -1,16 +1,16 @@
 import {
-  createGrant,
-  mintGrant,
-  listGrants,
+  createReputationGrant,
+  mintReputationGrant,
+  fetchManyReputationGrants,
 } from "../src/modules/reputation";
-import type { ListGrantsFilter } from "../src/modules/reputation/listGrants";
-import { getMessage, listMessages } from "../src/modules/chat";
+import type { FetchManyReputationGrantsFilter } from "../src/modules/reputation/fetchManyReputationGrants";
+import { fetchMessage, fetchConversationMessages } from "../src/modules/chat";
 import { makeClient } from "./helpers/mockClient";
 
 describe("node-sdk reputation — request shaping", () => {
-  it("createGrant posts /reputation-grants with actingUserId as the sender and recipientId as the target", async () => {
+  it("createReputationGrant posts /reputation-grants with actingUserId as the sender and recipientId as the target", async () => {
     const { client, projectInstance } = makeClient();
-    await createGrant(client, {
+    await createReputationGrant(client, {
       actingUserId: "sender-1",
       recipientId: "recipient-1",
       amount: 25,
@@ -32,9 +32,9 @@ describe("node-sdk reputation — request shaping", () => {
     });
   });
 
-  it("createGrant keeps the server's field names — no targetUserId alias", async () => {
+  it("createReputationGrant keeps the server's field names — no targetUserId alias", async () => {
     const { client, projectInstance } = makeClient();
-    await createGrant(client, {
+    await createReputationGrant(client, {
       actingUserId: "sender-1",
       recipientId: "recipient-1",
       amount: 5,
@@ -44,9 +44,9 @@ describe("node-sdk reputation — request shaping", () => {
     expect(body).not.toHaveProperty("userId");
   });
 
-  it("mintGrant posts /reputation-grants/mint with no actor field", async () => {
+  it("mintReputationGrant posts /reputation-grants/mint with no actor field", async () => {
     const { client, projectInstance } = makeClient();
-    await mintGrant(client, {
+    await mintReputationGrant(client, {
       recipientId: "recipient-1",
       amount: 100,
       note: "weekly payout",
@@ -59,18 +59,18 @@ describe("node-sdk reputation — request shaping", () => {
     expect(body).not.toHaveProperty("actingUserId");
   });
 
-  it("mintGrant forwards a negative amount unchanged (deductions are mint-only)", async () => {
+  it("mintReputationGrant forwards a negative amount unchanged (deductions are mint-only)", async () => {
     const { client, projectInstance } = makeClient();
-    await mintGrant(client, { recipientId: "recipient-1", amount: -25 });
+    await mintReputationGrant(client, { recipientId: "recipient-1", amount: -25 });
     expect(projectInstance.post).toHaveBeenCalledWith(
       "/reputation-grants/mint",
       { recipientId: "recipient-1", amount: -25 }
     );
   });
 
-  it("listGrants gets /reputation-grants with the full filter as params", async () => {
+  it("fetchManyReputationGrants gets /reputation-grants with the full filter as params", async () => {
     const { client, projectInstance } = makeClient();
-    await listGrants(client, {
+    await fetchManyReputationGrants(client, {
       recipientId: "recipient-1",
       page: 2,
       limit: 50,
@@ -90,9 +90,9 @@ describe("node-sdk reputation — request shaping", () => {
     });
   });
 
-  it("listGrants flattens the spaceReputation object — never bracket-encoded", async () => {
+  it("fetchManyReputationGrants flattens the spaceReputation object — never bracket-encoded", async () => {
     const { client, projectInstance } = makeClient();
-    await listGrants(client, {
+    await fetchManyReputationGrants(client, {
       senderId: "sender-1",
       spaceReputation: { spaceId: "space-1", includeDescendants: true },
     });
@@ -107,9 +107,9 @@ describe("node-sdk reputation — request shaping", () => {
     expect(config.params).not.toHaveProperty("spaceReputation");
   });
 
-  it("listGrants passes the target filter shape through", async () => {
+  it("fetchManyReputationGrants passes the target filter shape through", async () => {
     const { client, projectInstance } = makeClient();
-    await listGrants(client, {
+    await fetchManyReputationGrants(client, {
       targetType: "message",
       targetId: "message-1",
     });
@@ -120,12 +120,12 @@ describe("node-sdk reputation — request shaping", () => {
 });
 
 describe("node-sdk reputation — response mapping", () => {
-  it("createGrant returns the created grant row bare (not wrapped)", async () => {
+  it("createReputationGrant returns the created grant row bare (not wrapped)", async () => {
     const { client, projectInstance } = makeClient();
     const grant = { id: "grant-1", sourceType: "user", amount: 25 };
     projectInstance.post.mockResolvedValueOnce({ data: grant });
     await expect(
-      createGrant(client, {
+      createReputationGrant(client, {
         actingUserId: "sender-1",
         recipientId: "recipient-1",
         amount: 25,
@@ -133,7 +133,7 @@ describe("node-sdk reputation — response mapping", () => {
     ).resolves.toEqual(grant);
   });
 
-  it("listGrants returns the page envelope plus the summary block", async () => {
+  it("fetchManyReputationGrants returns the page envelope plus the summary block", async () => {
     const { client, projectInstance } = makeClient();
     const envelope = {
       data: [{ id: "grant-1" }],
@@ -148,7 +148,7 @@ describe("node-sdk reputation — response mapping", () => {
     };
     projectInstance.get.mockResolvedValueOnce({ data: envelope });
     await expect(
-      listGrants(client, { targetType: "entity", targetId: "entity-1" })
+      fetchManyReputationGrants(client, { targetType: "entity", targetId: "entity-1" })
     ).resolves.toEqual(envelope);
   });
 });
@@ -162,11 +162,11 @@ describe("node-sdk reputation — client registration", () => {
     const { client: http, projectInstance } = makeClient();
     const sublay = new (SublayClient as any)(http);
 
-    expect(typeof sublay.reputation.createGrant).toBe("function");
-    expect(typeof sublay.reputation.mintGrant).toBe("function");
-    expect(typeof sublay.reputation.listGrants).toBe("function");
+    expect(typeof sublay.reputation.createReputationGrant).toBe("function");
+    expect(typeof sublay.reputation.mintReputationGrant).toBe("function");
+    expect(typeof sublay.reputation.fetchManyReputationGrants).toBe("function");
 
-    await sublay.reputation.mintGrant({ recipientId: "r1", amount: 10 });
+    await sublay.reputation.mintReputationGrant({ recipientId: "r1", amount: 10 });
     expect(projectInstance.post).toHaveBeenCalledWith(
       "/reputation-grants/mint",
       { recipientId: "r1", amount: 10 }
@@ -175,9 +175,9 @@ describe("node-sdk reputation — client registration", () => {
 });
 
 describe("node-sdk reputation — chat grants include", () => {
-  it("getMessage forwards include=grants (the Phase 3 single-message include)", async () => {
+  it("fetchMessage forwards include=grants (the Phase 3 single-message include)", async () => {
     const { client, projectInstance } = makeClient();
-    await getMessage(client, {
+    await fetchMessage(client, {
       conversationId: "conversation-1",
       messageId: "message-1",
       actingUserId: "u1",
@@ -190,9 +190,9 @@ describe("node-sdk reputation — chat grants include", () => {
     expect(config.params.include).toBe("grants");
   });
 
-  it("listMessages joins a files+grants include array into one comma string", async () => {
+  it("fetchConversationMessages joins a files+grants include array into one comma string", async () => {
     const { client, projectInstance } = makeClient();
-    await listMessages(client, {
+    await fetchConversationMessages(client, {
       conversationId: "conversation-1",
       actingUserId: "u1",
       include: ["files", "grants"],
@@ -212,7 +212,7 @@ describe("node-sdk reputation — nullability contract", () => {
     // 400 reputation-grant/invalid-body.
     const { client, projectInstance } = makeClient();
 
-    await createGrant(client, {
+    await createReputationGrant(client, {
       actingUserId: "sender-1",
       recipientId: "recipient-1",
       amount: 5,
@@ -222,7 +222,7 @@ describe("node-sdk reputation — nullability contract", () => {
       metadata: null,
     });
 
-    await mintGrant(client, {
+    await mintReputationGrant(client, {
       recipientId: "recipient-1",
       amount: 5,
       spaceId: null,
@@ -236,7 +236,7 @@ describe("node-sdk reputation — nullability contract", () => {
 
   it("omitting metadata leaves the key off the wire entirely", async () => {
     const { client, projectInstance } = makeClient();
-    await createGrant(client, {
+    await createReputationGrant(client, {
       actingUserId: "sender-1",
       recipientId: "recipient-1",
       amount: 5,
@@ -253,11 +253,11 @@ describe("node-sdk reputation — target pair contract", () => {
   // `400 reputation-grant/invalid-body` / `invalid-query`. The
   // `@ts-expect-error` lines below fail this file's compile if anyone flattens
   // `ReputationGrantTargetFilter` back into two independent optional fields.
-  it("rejects a half-filled target at compile time on createGrant", async () => {
+  it("rejects a half-filled target at compile time on createReputationGrant", async () => {
     const { client, projectInstance } = makeClient();
 
     // @ts-expect-error targetType without targetId is a half-filled target.
-    await createGrant(client, {
+    await createReputationGrant(client, {
       actingUserId: "sender-1",
       recipientId: "recipient-1",
       amount: 5,
@@ -265,7 +265,7 @@ describe("node-sdk reputation — target pair contract", () => {
     });
 
     // @ts-expect-error targetId without targetType is a half-filled target.
-    await createGrant(client, {
+    await createReputationGrant(client, {
       actingUserId: "sender-1",
       recipientId: "recipient-1",
       amount: 5,
@@ -273,7 +273,7 @@ describe("node-sdk reputation — target pair contract", () => {
     });
 
     // Both keys omitted: the targetless grant, which is valid.
-    await createGrant(client, {
+    await createReputationGrant(client, {
       actingUserId: "sender-1",
       recipientId: "recipient-1",
       amount: 5,
@@ -283,7 +283,7 @@ describe("node-sdk reputation — target pair contract", () => {
     expect(targetless).not.toHaveProperty("targetId");
 
     // The complete pair.
-    await createGrant(client, {
+    await createReputationGrant(client, {
       actingUserId: "sender-1",
       recipientId: "recipient-1",
       amount: 5,
@@ -297,25 +297,25 @@ describe("node-sdk reputation — target pair contract", () => {
     });
   });
 
-  it("rejects a half-filled target at compile time on mintGrant", async () => {
+  it("rejects a half-filled target at compile time on mintReputationGrant", async () => {
     const { client, projectInstance } = makeClient();
 
     // @ts-expect-error targetType without targetId is a half-filled target.
-    await mintGrant(client, {
+    await mintReputationGrant(client, {
       recipientId: "recipient-1",
       amount: 5,
       targetType: "comment",
     });
 
     // @ts-expect-error targetId without targetType is a half-filled target.
-    await mintGrant(client, {
+    await mintReputationGrant(client, {
       recipientId: "recipient-1",
       amount: 5,
       targetId: "comment-1",
     });
 
-    await mintGrant(client, { recipientId: "recipient-1", amount: 5 });
-    await mintGrant(client, {
+    await mintReputationGrant(client, { recipientId: "recipient-1", amount: 5 });
+    await mintReputationGrant(client, {
       recipientId: "recipient-1",
       amount: 5,
       targetType: "comment",
@@ -324,22 +324,22 @@ describe("node-sdk reputation — target pair contract", () => {
     expect(projectInstance.post).toHaveBeenCalledTimes(4);
   });
 
-  it("rejects a half-filled target at compile time on listGrants", async () => {
+  it("rejects a half-filled target at compile time on fetchManyReputationGrants", async () => {
     const { client, projectInstance } = makeClient();
 
     // @ts-expect-error targetType without targetId is a half-filled target.
-    await listGrants(client, { targetType: "message" });
+    await fetchManyReputationGrants(client, { targetType: "message" });
 
     // @ts-expect-error targetId without targetType is a half-filled target.
-    await listGrants(client, { targetId: "message-1" });
+    await fetchManyReputationGrants(client, { targetId: "message-1" });
 
     // A different filter shape with a stray half target is rejected too — the
     // pairing rule is independent of which shape the caller meant to use.
     // @ts-expect-error recipientId does not license a lone targetType.
-    await listGrants(client, { recipientId: "r1", targetType: "entity" });
+    await fetchManyReputationGrants(client, { recipientId: "r1", targetType: "entity" });
 
-    await listGrants(client, { recipientId: "r1" });
-    await listGrants(client, {
+    await fetchManyReputationGrants(client, { recipientId: "r1" });
+    await fetchManyReputationGrants(client, {
       targetType: "message",
       targetId: "message-1",
     });
@@ -356,7 +356,7 @@ describe("node-sdk reputation — target pair contract", () => {
     // `NullableReputationGrantTargetFilter`; a create leaves `null` fields out.
     const { client, projectInstance } = makeClient();
 
-    await createGrant(client, {
+    await createReputationGrant(client, {
       actingUserId: "sender-1",
       recipientId: "recipient-1",
       amount: 5,
@@ -369,7 +369,7 @@ describe("node-sdk reputation — target pair contract", () => {
       amount: 5,
     });
 
-    await mintGrant(client, {
+    await mintReputationGrant(client, {
       recipientId: "recipient-1",
       amount: 5,
       targetType: null,
@@ -381,10 +381,10 @@ describe("node-sdk reputation — target pair contract", () => {
     });
   });
 
-  it("rejects an explicit null target on listGrants at compile time — a query can't carry null", async () => {
+  it("rejects an explicit null target on fetchManyReputationGrants at compile time — a query can't carry null", async () => {
     const { client, projectInstance } = makeClient();
 
-    await listGrants(client, {
+    await fetchManyReputationGrants(client, {
       recipientId: "r1",
       // @ts-expect-error the list's target pair is not nullable — omit both keys.
       targetType: null,
@@ -395,16 +395,16 @@ describe("node-sdk reputation — target pair contract", () => {
     expect(projectInstance.get).toHaveBeenCalledTimes(1);
   });
 
-  it("requires exactly one filter shape at compile time on listGrants", async () => {
+  it("requires exactly one filter shape at compile time on fetchManyReputationGrants", async () => {
     const { client, projectInstance } = makeClient();
 
     // @ts-expect-error a filter shape is required.
-    await listGrants(client, {});
+    await fetchManyReputationGrants(client, {});
 
     // @ts-expect-error the filter shapes are mutually exclusive.
-    await listGrants(client, { recipientId: "r1", senderId: "s1" });
+    await fetchManyReputationGrants(client, { recipientId: "r1", senderId: "s1" });
 
-    await listGrants(client, {
+    await fetchManyReputationGrants(client, {
       senderId: "s1",
       // @ts-expect-error the filter shapes are mutually exclusive.
       targetType: "entity",
@@ -419,11 +419,11 @@ describe("node-sdk reputation — target pair contract", () => {
     // widens the keys and matches no branch, so name the type on a helper and
     // spread that instead.
     const { client, projectInstance } = makeClient();
-    const filterFor = (item: { id: string } | null): ListGrantsFilter =>
+    const filterFor = (item: { id: string } | null): FetchManyReputationGrantsFilter =>
       item ? { targetType: "entity", targetId: item.id } : { recipientId: "r1" };
 
-    await listGrants(client, { ...filterFor(null) });
-    await listGrants(client, { ...filterFor({ id: "entity-1" }) });
+    await fetchManyReputationGrants(client, { ...filterFor(null) });
+    await fetchManyReputationGrants(client, { ...filterFor({ id: "entity-1" }) });
 
     expect(projectInstance.get.mock.calls[0][1].params).toMatchObject({
       recipientId: "r1",

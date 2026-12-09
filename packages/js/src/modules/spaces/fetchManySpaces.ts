@@ -21,7 +21,7 @@ export interface FetchManySpacesProps extends SpaceSearchParams {
 
 export async function fetchManySpaces(
   client: SublayHttpClient,
-  data: FetchManySpacesProps
+  data: FetchManySpacesProps = {}
 ): Promise<PaginatedResponse<Space>> {
   const response = await client.projectInstance.get<PaginatedResponse<Space>>(
     "/spaces",

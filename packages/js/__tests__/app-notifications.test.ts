@@ -1,5 +1,5 @@
 import {
-  countUnreadNotifications,
+  fetchUnreadNotificationsCount,
   fetchNotifications,
   markAllNotificationsAsRead,
   markNotificationAsRead,
@@ -23,9 +23,9 @@ describe("js-sdk appNotifications — request shaping", () => {
     });
   });
 
-  it("countUnreadNotifications hits /app-notifications/unread-count with no params (actor derived from token)", async () => {
+  it("fetchUnreadNotificationsCount hits /app-notifications/unread-count with no params (actor derived from token)", async () => {
     const { client, projectInstance } = makeClient();
-    await countUnreadNotifications(client);
+    await fetchUnreadNotificationsCount(client);
     expect(projectInstance.get).toHaveBeenCalledWith("/app-notifications/unread-count");
   });
 
@@ -66,11 +66,11 @@ describe("js-sdk appNotifications — response mapping", () => {
     expect(result).toEqual(envelope);
   });
 
-  it("countUnreadNotifications returns the { count } body", async () => {
+  it("fetchUnreadNotificationsCount returns the { count } body", async () => {
     const { client, projectInstance } = makeClient();
     projectInstance.get.mockResolvedValueOnce({ data: { count: 4 } });
 
-    const result = await countUnreadNotifications(client);
+    const result = await fetchUnreadNotificationsCount(client);
 
     expect(result).toEqual({ count: 4 });
   });

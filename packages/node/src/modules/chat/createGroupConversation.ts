@@ -4,7 +4,7 @@ import {
   appendFields,
   appendImageSlot,
   withoutNulls,
-  type ImageSlotFile,
+  type ImageSlotUpload,
 } from "../../core/formData";
 
 export interface CreateGroupConversationProps {
@@ -20,7 +20,7 @@ export interface CreateGroupConversationProps {
    * The group's avatar image, processed per `options`. When present the
    * request is sent as `multipart/form-data`.
    */
-  avatarFile?: ImageSlotFile;
+  avatarFile?: ImageSlotUpload;
 }
 
 export async function createGroupConversation(

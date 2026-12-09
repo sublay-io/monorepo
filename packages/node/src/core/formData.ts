@@ -21,7 +21,7 @@ export interface UploadFile {
  * One image for a single-image field (`avatarFile`, `bannerFile`): the file
  * plus the processing options the server requires with it (`mode` included).
  */
-export interface ImageSlotFile extends UploadFile {
+export interface ImageSlotUpload extends UploadFile {
   options: ImageOptions;
 }
 
@@ -82,7 +82,7 @@ export function appendFile(
 export function appendImageSlot(
   formData: FormData,
   field: string,
-  slot: ImageSlotFile,
+  slot: ImageSlotUpload,
   fallbackName: string
 ): void {
   appendFile(formData, field, slot.file, slot.filename ?? fallbackName, slot.mimeType);

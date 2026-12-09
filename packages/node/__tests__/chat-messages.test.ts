@@ -1,9 +1,9 @@
 import {
   deleteMessage,
   editMessage,
-  getMessage,
-  listMessages,
-  listReactions,
+  fetchMessage,
+  fetchConversationMessages,
+  fetchReactions,
   markAsRead,
   sendMessage,
   toggleReaction,
@@ -11,9 +11,9 @@ import {
 import { makeClient } from "./helpers/mockClient";
 
 describe("node-sdk chat (messages) — request shaping", () => {
-  it("listMessages strips conversationId into the path and passes the rest as params (before/after cursor pagination)", async () => {
+  it("fetchConversationMessages strips conversationId into the path and passes the rest as params (before/after cursor pagination)", async () => {
     const { client, projectInstance } = makeClient();
-    await listMessages(client, { conversationId: "conv1", actingUserId: "u1", before: "msg0", limit: 20 });
+    await fetchConversationMessages(client, { conversationId: "conv1", actingUserId: "u1", before: "msg0", limit: 20 });
     expect(projectInstance.get).toHaveBeenCalledWith(
       "/chat/conversations/conv1/messages",
       { params: { actingUserId: "u1", before: "msg0", limit: 20 } },
@@ -97,9 +97,9 @@ describe("node-sdk chat (messages) — request shaping", () => {
     expect(fd.get("spaceReputationDescendants")).toBe("false");
   });
 
-  it("getMessage strips conversationId/messageId into the path and passes the rest as params", async () => {
+  it("fetchMessage strips conversationId/messageId into the path and passes the rest as params", async () => {
     const { client, projectInstance } = makeClient();
-    await getMessage(client, { conversationId: "conv1", messageId: "msg1", actingUserId: "u1" });
+    await fetchMessage(client, { conversationId: "conv1", messageId: "msg1", actingUserId: "u1" });
     expect(projectInstance.get).toHaveBeenCalledWith(
       "/chat/conversations/conv1/messages/msg1",
       { params: { actingUserId: "u1" } },
@@ -133,9 +133,9 @@ describe("node-sdk chat (messages) — request shaping", () => {
     );
   });
 
-  it("listReactions strips conversationId/messageId into the path and passes the rest as params", async () => {
+  it("fetchReactions strips conversationId/messageId into the path and passes the rest as params", async () => {
     const { client, projectInstance } = makeClient();
-    await listReactions(client, { conversationId: "conv1", messageId: "msg1", emoji: "👍", actingUserId: "u1" });
+    await fetchReactions(client, { conversationId: "conv1", messageId: "msg1", emoji: "👍", actingUserId: "u1" });
     expect(projectInstance.get).toHaveBeenCalledWith(
       "/chat/conversations/conv1/messages/msg1/reactions",
       { params: { emoji: "👍", actingUserId: "u1" } },
@@ -153,7 +153,7 @@ describe("node-sdk chat (messages) — request shaping", () => {
 });
 
 describe("node-sdk chat (messages) — response mapping", () => {
-  it("listMessages returns the { data, pagination: { hasMore } } envelope as-is", async () => {
+  it("fetchConversationMessages returns the { data, pagination: { hasMore } } envelope as-is", async () => {
     const { client, projectInstance } = makeClient();
     const result = {
       data: [{ id: "msg1" }],
@@ -161,7 +161,7 @@ describe("node-sdk chat (messages) — response mapping", () => {
     };
     projectInstance.get.mockResolvedValueOnce({ data: result });
     await expect(
-      listMessages(client, { conversationId: "conv1", actingUserId: "u1" }),
+      fetchConversationMessages(client, { conversationId: "conv1", actingUserId: "u1" }),
     ).resolves.toEqual(result);
   });
 
@@ -188,12 +188,12 @@ describe("node-sdk chat (messages) — response mapping", () => {
     ).resolves.toEqual(message);
   });
 
-  it("getMessage returns response.data", async () => {
+  it("fetchMessage returns response.data", async () => {
     const { client, projectInstance } = makeClient();
     const message = { id: "msg1" };
     projectInstance.get.mockResolvedValueOnce({ data: message });
     await expect(
-      getMessage(client, { conversationId: "conv1", messageId: "msg1", actingUserId: "u1" }),
+      fetchMessage(client, { conversationId: "conv1", messageId: "msg1", actingUserId: "u1" }),
     ).resolves.toEqual(message);
   });
 
@@ -222,12 +222,12 @@ describe("node-sdk chat (messages) — response mapping", () => {
     ).resolves.toEqual(result);
   });
 
-  it("listReactions returns response.data", async () => {
+  it("fetchReactions returns response.data", async () => {
     const { client, projectInstance } = makeClient();
     const result = { data: [{ emoji: "👍", user: { id: "u2" } }], pagination: { page: 1, limit: 10, total: 1 } };
     projectInstance.get.mockResolvedValueOnce({ data: result });
     await expect(
-      listReactions(client, { conversationId: "conv1", messageId: "msg1", emoji: "👍", actingUserId: "u1" }),
+      fetchReactions(client, { conversationId: "conv1", messageId: "msg1", emoji: "👍", actingUserId: "u1" }),
     ).resolves.toEqual(result);
   });
 

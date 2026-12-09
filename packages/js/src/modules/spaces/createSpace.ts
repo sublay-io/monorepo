@@ -1,14 +1,7 @@
 import { SublayHttpClient } from "../../core/client";
 import { SpaceWithPermissions, ReadingPermission, PostingPermission, SpaceVisibility } from "../../interfaces/Space";
-import { ImageOptions } from "../../interfaces/ImageProcessing";
+import type { ImageSlotUpload } from "../../interfaces/ImageProcessing";
 import { appendField, appendFields, appendFile, withoutNulls } from "../../core/multipart";
-
-/** A file plus the image-processing options the server requires alongside it. */
-export interface SpaceImageUpload {
-  file: Blob | File;
-  /** Image-processing config (must include `mode`) — see {@link ImageOptions}. */
-  options: ImageOptions;
-}
 
 export interface CreateSpaceProps {
   /** Required: 3–100 characters after trimming. Every space has a name. */
@@ -31,9 +24,9 @@ export interface CreateSpaceProps {
    * Avatar image. When present the request is sent as `multipart/form-data` and
    * the server processes the image per `options`.
    */
-  avatarFile?: SpaceImageUpload;
+  avatarFile?: ImageSlotUpload;
   /** Banner image; same contract as {@link CreateSpaceProps.avatarFile}. */
-  bannerFile?: SpaceImageUpload;
+  bannerFile?: ImageSlotUpload;
 }
 
 export async function createSpace(

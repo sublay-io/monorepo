@@ -6,7 +6,7 @@ import {
   fetchCommentByForeignId,
   fetchManyComments,
   fetchReactions,
-  getUserReaction,
+  fetchMyReaction,
   removeReaction,
   updateComment,
 } from "../src/modules/comments";
@@ -236,9 +236,9 @@ describe("js-sdk comments — request shaping", () => {
     );
   });
 
-  it("getUserReaction gets /comments/:commentId/reactions/me with no params (actor derived from token)", async () => {
+  it("fetchMyReaction gets /comments/:commentId/reactions/me with no params (actor derived from token)", async () => {
     const { client, projectInstance } = makeClient();
-    await getUserReaction(client, { commentId: "c1" });
+    await fetchMyReaction(client, { commentId: "c1" });
     expect(projectInstance.get).toHaveBeenCalledWith(
       "/comments/c1/reactions/me"
     );
@@ -369,13 +369,13 @@ describe("js-sdk comments — response mapping", () => {
     expect(result).toEqual(envelope);
   });
 
-  it("getUserReaction returns the reactionType wrapper", async () => {
+  it("fetchMyReaction returns the reactionType wrapper", async () => {
     const { client, projectInstance } = makeClient();
     projectInstance.get.mockResolvedValueOnce({
       data: { reactionType: "love" },
     });
 
-    const result = await getUserReaction(client, { commentId: "c1" });
+    const result = await fetchMyReaction(client, { commentId: "c1" });
 
     expect(result).toEqual({ reactionType: "love" });
   });

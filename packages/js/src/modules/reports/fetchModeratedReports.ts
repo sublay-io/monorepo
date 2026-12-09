@@ -18,7 +18,7 @@ export interface FetchModeratedReportsProps
 
 export async function fetchModeratedReports(
   client: SublayHttpClient,
-  data: FetchModeratedReportsProps
+  data: FetchModeratedReportsProps = {}
 ): Promise<PaginatedResponse<Report>> {
   const {
     spaceReputation,

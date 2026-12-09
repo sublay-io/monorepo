@@ -17,7 +17,7 @@ export interface ConversationMember {
   leftAt: string | null;
   createdAt: string;
   updatedAt: string;
-  // The member's user: on listMembers (with `spaceReputation` when
+  // The member's user: on fetchConversationMembers (with `spaceReputation` when
   // requested), addMember and changeMemberRole. Not on socket events.
   user?: {
     id: string;

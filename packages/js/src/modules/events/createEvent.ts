@@ -1,6 +1,6 @@
 import { SublayHttpClient } from "../../core/client";
 import { Event, EventType, EventVisibility } from "../../interfaces/Event";
-import { ImageOptions } from "../../interfaces/ImageProcessing";
+import type { ImageSlotUpload } from "../../interfaces/ImageProcessing";
 import {
   appendField,
   appendFields,
@@ -11,13 +11,6 @@ import {
   type FileListUpload,
   type ImageListUpload,
 } from "../../core/multipart";
-
-/** The cover image plus its processing options (its file id is `Event.coverImageId`). */
-export interface EventCoverUpload {
-  file: Blob | File;
-  /** Image-processing config (must include `mode`) — see {@link ImageOptions}. */
-  options: ImageOptions;
-}
 
 export interface CreateEventProps {
   title: string;
@@ -63,7 +56,7 @@ export interface CreateEventProps {
    * `multipart/form-data`. Its file is returned in the event's `files`, and
    * `coverImageId` points at it. Requires the `files-images` bundle.
    */
-  coverFile?: EventCoverUpload;
+  coverFile?: ImageSlotUpload;
   /**
    * Images in the event's files, processed into sizes per `options` (`mode`
    * is required). When present the request is sent as `multipart/form-data`.

@@ -6,7 +6,7 @@ import {
   fetchCommentByForeignId,
   fetchManyComments,
   fetchReactions,
-  getUserReaction,
+  fetchMyReaction,
   removeReaction,
   updateComment,
 } from "../src/modules/comments";
@@ -209,9 +209,9 @@ describe("node-sdk comments — request shaping", () => {
     });
   });
 
-  it("getUserReaction hits the /reactions/me route with actingUserId as a param", async () => {
+  it("fetchMyReaction hits the /reactions/me route with actingUserId as a param", async () => {
     const { client, projectInstance } = makeClient();
-    await getUserReaction(client, { commentId: "c1", actingUserId: "u1" });
+    await fetchMyReaction(client, { commentId: "c1", actingUserId: "u1" });
     expect(projectInstance.get).toHaveBeenCalledWith("/comments/c1/reactions/me", {
       params: { actingUserId: "u1" },
     });
@@ -301,12 +301,12 @@ describe("node-sdk comments — response mapping", () => {
     await expect(fetchReactions(client, { commentId: "c1" })).resolves.toEqual(envelope);
   });
 
-  it("getUserReaction returns response.data", async () => {
+  it("fetchMyReaction returns response.data", async () => {
     const { client, projectInstance } = makeClient();
     const result = { reactionType: "like" as const };
     projectInstance.get.mockResolvedValueOnce({ data: result });
     await expect(
-      getUserReaction(client, { commentId: "c1", actingUserId: "u1" }),
+      fetchMyReaction(client, { commentId: "c1", actingUserId: "u1" }),
     ).resolves.toEqual(result);
   });
 });

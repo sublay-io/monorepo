@@ -3,7 +3,7 @@ import axios from "axios";
 import { fetchManyEntities } from "../src/modules/entities/fetchManyEntities";
 import { fetchUserByForeignId } from "../src/modules/users/fetchUserByForeignId";
 import { fetchEntity, FetchEntityProps } from "../src/modules/entities/fetchEntity";
-import { fetchUserById } from "../src/modules/users/fetchUserById";
+import { fetchUser } from "../src/modules/users/fetchUser";
 import { searchContent } from "../src/modules/search/searchContent";
 import { sendMessage } from "../src/modules/chat/sendMessage";
 import { askContent, AskContentEvent } from "../src/modules/search/askContent";
@@ -29,7 +29,7 @@ import { makeClient } from "./helpers/client";
  *
  * Coverage spans every js-sdk forwarding shape:
  *  - `params: data` bracket-leak: fetchManyEntities (context), fetchUserByForeignId (users)
- *  - rest-spread bracket-leak:    fetchEntity (context), fetchUserById (users)
+ *  - rest-spread bracket-leak:    fetchEntity (context), fetchUser (users)
  *  - POST body spread:            searchContent, sendMessage, askContent (context)
  */
 
@@ -137,9 +137,9 @@ describe("space-reputation serialization guard — rest-spread bracket-leak shap
     expectFlatParams(getParams(projectInstance.get));
   });
 
-  it("fetchUserById (users) flattens the object form into params, never bracketed", async () => {
+  it("fetchUser (users) flattens the object form into params, never bracketed", async () => {
     const { client, projectInstance } = makeClient();
-    await fetchUserById(client, { userId: "u1", ...OBJECT_FORM });
+    await fetchUser(client, { userId: "u1", ...OBJECT_FORM });
     expectFlatParams(getParams(projectInstance.get));
   });
 });

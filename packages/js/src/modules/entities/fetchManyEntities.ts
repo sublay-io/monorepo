@@ -117,7 +117,7 @@ export type FetchManyEntitiesProps = WithOneWaySortDir<FetchManyEntitiesBaseProp
 
 export async function fetchManyEntities(
   client: SublayHttpClient,
-  data: FetchManyEntitiesProps
+  data: FetchManyEntitiesProps = {}
 ): Promise<PaginatedResponse<Entity>> {
   const path = `/entities`;
   const {

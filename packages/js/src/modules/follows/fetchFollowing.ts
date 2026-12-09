@@ -15,7 +15,7 @@ export interface FetchFollowingProps
 /** Each row is a follow whose `user` is the followed user. */
 export async function fetchFollowing(
   client: SublayHttpClient,
-  data: FetchFollowingProps
+  data: FetchFollowingProps = {}
 ): Promise<PaginatedResponse<FollowRow>> {
   const {
     spaceReputation,

@@ -348,6 +348,7 @@ export function useEntityCommentsInternal(props: UseEntityCommentsProps): {
     replySortBy,
     replySortDir,
     replySortByReaction,
+    repliesFollowSort,
     includeKey,
     reputation,
     userId,

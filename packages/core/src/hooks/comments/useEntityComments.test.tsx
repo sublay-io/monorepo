@@ -419,6 +419,35 @@ describe("useEntityComments", () => {
     expect(lastGet(axiosPrivate).config?.params).not.toHaveProperty("replySortDir");
   });
 
+  it("turning repliesFollowSort on reloads the section with the new reply sort", async () => {
+    const { result, rerender, axiosPrivate } = renderHookWithAxios(
+      ({ follow }: { follow: boolean }) =>
+        useEntityComments({
+          entityId: "entity-1",
+          defaultSortBy: "top",
+          replyDepth: 1,
+          repliesFollowSort: follow,
+        }),
+      {
+        initialProps: { follow: false },
+        beforeRender: ({ axiosPrivate }) =>
+          axiosPrivate.mockResponse("get", makePage([], null)),
+      },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(axiosPrivate.calls("get")[0].config?.params).toMatchObject({
+      replySortBy: "createdAt",
+      replySortDir: "asc",
+    });
+    axiosPrivate.mockResponse("get", makePage([], null));
+    rerender({ follow: true });
+    await waitFor(() => expect(axiosPrivate.calls("get")).toHaveLength(2));
+    expect(axiosPrivate.calls("get")[1].config?.params).toMatchObject({
+      replySortBy: "top",
+      replySortDir: "desc",
+    });
+  });
+
   it("changing sortByReaction while not sorting by top neither refetches nor drops loaded replies", async () => {
     const reply = makeComment({ id: "r1", parentCommentId: "c1" });
     const { result, axiosPrivate } = renderHookWithAxios(

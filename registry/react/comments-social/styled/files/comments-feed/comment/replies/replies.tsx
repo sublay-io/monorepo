@@ -101,8 +101,6 @@ export function Replies({ commentId }: { commentId: string }) {
           {/* Old replies should only show if it is set to show */}
           {areRepliesVisible && oldRepliesList}
 
-          {newRepliesPosition === "end" && newRepliesList}
-
           {/* If replies are fetched we show the skeleton */}
           {loading &&
             Array.from(
@@ -114,6 +112,9 @@ export function Replies({ commentId }: { commentId: string }) {
               },
               (_, index) => index + 1
             ).map((i) => <CommentSkeleton theme={theme} extraLeftPadding={42} key={i} />)}
+
+          {/* After any skeletons: loaded replies land above them */}
+          {newRepliesPosition === "end" && newRepliesList}
         </div>
       )}
 

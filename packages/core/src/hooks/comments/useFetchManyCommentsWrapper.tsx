@@ -1,6 +1,6 @@
 import { useViewerKey } from "../list/useViewerKey";
 import useProject from "../projects/useProject";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { oneWaySortFields } from "../../helpers/oneWaySorts";
 import {
   CommentReplySortByOptions,
@@ -68,9 +68,12 @@ function useFetchManyCommentsWrapper(
   } = props;
 
   const fetchManyComments = useFetchManyComments();
+  // Read once, like `defaultSortBy` itself (`setSortBy` changes the sort): a
+  // later change to it doesn't flip only the direction.
+  const [initialSortBy] = useState(defaultSortBy);
   const defaultSortDir =
     defaultSortDirProp ??
-    (parentCommentId && defaultSortBy === "createdAt" ? "asc" : "desc");
+    (parentCommentId && initialSortBy === "createdAt" ? "asc" : "desc");
 
   // A different project is a different list, and so is a different viewer
   // (results carry the viewer's reactions, follows, blocks).

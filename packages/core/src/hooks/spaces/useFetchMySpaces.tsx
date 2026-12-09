@@ -6,13 +6,14 @@ import useAxiosPrivate from "../../config/useAxiosPrivate";
 import { MySpacesSortByOptions } from "../../interfaces/SpaceListSortByOptions";
 import type { SpaceSearchFields } from "../../interfaces/SpaceSearch";
 import { buildSearchParams } from "../../utils/searchParams";
+import { withoutUnset } from "../../utils/queryParams";
 import { SublayError } from "../../errors/SublayError";
 
 export interface FetchMySpacesProps {
-  page?: number;
-  limit?: number;
-  status?: "active" | "pending" | "banned";
-  role?: SpaceMemberRole | SpaceMemberRole[];
+  page?: number | null;
+  limit?: number | null;
+  status?: "active" | "pending" | "banned" | null;
+  role?: SpaceMemberRole | SpaceMemberRole[] | null;
   /**
    * Text search over the user's spaces. Blank or left out: no filter, and
    * `searchFields` is left out with it.
@@ -21,9 +22,9 @@ export interface FetchMySpacesProps {
   /** The space field `query` matches. Left out: `slug`, `name` or `description`. */
   searchFields?: SpaceSearchFields | null;
   /** Server default `"joinedAt"` (most recently joined first). */
-  sortBy?: MySpacesSortByOptions;
-  sortDir?: "asc" | "desc";
-  include?: SpaceIncludeParam;
+  sortBy?: MySpacesSortByOptions | null;
+  sortDir?: "asc" | "desc" | null;
+  include?: SpaceIncludeParam | null;
   /**
    * Narrows the list by where each space sits in the tree:
    * `"none"` returns the user's memberships in top-level spaces only; a space
@@ -50,14 +51,14 @@ function useFetchMySpaces(): (params?: FetchMySpacesProps) => Promise<MySpacesRe
       const response = await axios.get<MySpacesResponse>(
         `/${projectId}/spaces/mine`,
         {
-          params: {
+          params: withoutUnset({
             ...rest,
             ...buildSearchParams(query, searchFields),
             include: Array.isArray(include) ? include.join(",") : include,
             role: Array.isArray(role) ? role.join(",") : role,
             // `null` means not set: left out, never turned into "none".
             ...(parentSpaceId != null ? { parentSpaceId } : {}),
-          },
+          }),
         }
       );
 

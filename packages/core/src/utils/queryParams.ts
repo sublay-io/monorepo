@@ -18,3 +18,17 @@ export function serializeQueryParams(params: Record<string, unknown>): string {
   }
   return search.toString();
 }
+
+/**
+ * A request's query params without the `null` and `undefined` ones: on a list
+ * filter both mean "not set", so the param is left out of the request.
+ */
+export function withoutUnset<T extends Record<string, unknown>>(
+  params: T,
+): { [K in keyof T]?: NonNullable<T[K]> } {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== null && value !== undefined) result[key] = value;
+  }
+  return result as { [K in keyof T]?: NonNullable<T[K]> };
+}

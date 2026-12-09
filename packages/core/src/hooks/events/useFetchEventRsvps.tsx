@@ -7,10 +7,10 @@ import { SublayError } from "../../errors/SublayError";
 
 export interface FetchEventRsvpsProps {
   eventId: string;
-  page?: number;
-  limit?: number;
+  page?: number | null;
+  limit?: number | null;
   /** RSVP statuses to filter by, e.g. ["going","maybe"]. Omit for all. */
-  status?: RsvpStatus | RsvpStatus[];
+  status?: RsvpStatus | RsvpStatus[] | null;
 }
 
 /**
@@ -33,8 +33,8 @@ function useFetchEventRsvps(): (
       }
 
       const params: Record<string, any> = {};
-      if (page !== undefined) params.page = page;
-      if (limit !== undefined) params.limit = limit;
+      if (page != null) params.page = page;
+      if (limit != null) params.limit = limit;
       if (status) {
         params.status = Array.isArray(status) ? status.join(",") : status;
       }

@@ -4,7 +4,7 @@ import useAcceptConnection from "./useAcceptConnection";
 import useDeclineConnection from "./useDeclineConnection";
 import useRemoveConnection from "./useRemoveConnection";
 import useRemoveConnectionByUserId from "./useRemoveConnectionByUserId";
-import useGetConnectionStatus from "./useFetchConnectionStatus";
+import useFetchConnectionStatus from "./useFetchConnectionStatus";
 import useUser from "../../user/useUser";
 import type { ConnectionRow } from "../../../interfaces/models/Connection";
 import { toSublayError } from "../../../errors/SublayError";
@@ -65,7 +65,7 @@ function useConnectionManager({ userId }: UseConnectionManagerProps): UseConnect
   const declineConnection = useDeclineConnection();
   const removeConnection = useRemoveConnection();
   const removeConnectionByUserId = useRemoveConnectionByUserId();
-  const getConnectionStatus = useGetConnectionStatus();
+  const getConnectionStatus = useFetchConnectionStatus();
 
   const loadConnectionStatus = useCallback(async () => {
     if (!userId || user?.id === userId) {

@@ -192,12 +192,16 @@ describe("js-sdk events — request shaping", () => {
   it("fetchManyEvents serializes titleFilters/descriptionFilters as raw nested params objects", async () => {
     const { client, projectInstance } = makeClient();
     const data = {
-      titleFilters: { hasTitle: "true" as const, includes: "launch" },
-      descriptionFilters: { hasDescription: "false" as const },
+      titleFilters: { hasTitle: true, includes: "launch" },
+      descriptionFilters: { hasDescription: false },
     };
     await fetchManyEvents(client, data);
+    // The boolean flags go out as the "true" / "false" the API takes.
     expect(projectInstance.get).toHaveBeenCalledWith("/events", {
-      params: data,
+      params: {
+        titleFilters: { hasTitle: "true", includes: "launch" },
+        descriptionFilters: { hasDescription: "false" },
+      },
     });
   });
 

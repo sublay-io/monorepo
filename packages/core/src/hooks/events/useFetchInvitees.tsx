@@ -7,8 +7,8 @@ import { SublayError } from "../../errors/SublayError";
 
 export interface FetchInviteesProps {
   eventId: string;
-  page?: number;
-  limit?: number;
+  page?: number | null;
+  limit?: number | null;
 }
 
 /**
@@ -31,8 +31,8 @@ function useFetchInvitees(): (
       }
 
       const params: Record<string, any> = {};
-      if (page !== undefined) params.page = page;
-      if (limit !== undefined) params.limit = limit;
+      if (page != null) params.page = page;
+      if (limit != null) params.limit = limit;
 
       const response = await axios.get<PaginatedResponse<EventInvite>>(
         `/${projectId}/events/${eventId}/invites`,

@@ -9,6 +9,7 @@ import {
 import { PaginatedResponse } from "../../interfaces/IPaginatedResponse";
 import { SpaceReputationContextParams } from "../../interfaces/SpaceReputation";
 import { buildSpaceReputationParams } from "../../core/spaceReputationParams";
+import { flagParam, reactionForTopSort } from "../../core/filterParams";
 
 export interface KeywordsFilters {
   includes?: string[];
@@ -24,13 +25,15 @@ export interface MetadataFilters {
 }
 
 export interface TextFilters {
-  hasTitle?: "true" | "false";
+  /** `true`: only entities with a title; `false`: only entities without one. */
+  hasTitle?: boolean;
   includes?: string | string[];
   doesNotInclude?: string | string[];
 }
 
 export interface AttachmentsFilters {
-  hasAttachments?: "true" | "false";
+  /** `true`: only entities with attachments; `false`: only entities without. */
+  hasAttachments?: boolean;
 }
 
 export interface LocationFilters {
@@ -57,7 +60,7 @@ export interface FetchManyEntitiesBaseProps
     | `metadata.${string}`;
   sortDir?: "asc" | "desc";
   sortType?: "auto" | "numeric" | "text" | "boolean" | "timestamp";
-  /** Which reaction `top` ranks by (server default: "upvote"). Only valid with `sortBy: "top"` — the server rejects it otherwise. */
+  /** Which reaction `top` ranks by (server default: "upvote"). With `sortBy: "top"` only; not sent with any other sort. */
   sortByReaction?:
     | "upvote"
     | "downvote"
@@ -86,7 +89,8 @@ export interface FetchManyEntitiesBaseProps
    */
   actingUserId?: string;
   /** Only entities by users the viewer follows. Needs a viewer (`actingUserId`). */
-  followedOnly?: "true" | "false";
+  /** Only entities by users the viewer follows. */
+  followedOnly?: boolean;
 
   // Keyword filters
   keywordsFilters?: KeywordsFilters;
@@ -99,7 +103,8 @@ export interface FetchManyEntitiesBaseProps
 
   // Content filtering
   contentFilters?: {
-    hasContent?: "true" | "false";
+    /** `true`: only entities with content; `false`: only entities without. */
+    hasContent?: boolean;
     includes?: string | string[];
     doesNotInclude?: string | string[];
   };
@@ -128,13 +133,36 @@ export async function fetchManyEntities(
   data: FetchManyEntitiesProps = {}
 ): Promise<PaginatedResponse<Entity>> {
   const path = `/entities`;
-  const { spaceReputation, ...rest } =
-    data;
+  const {
+    spaceReputation,
+    sortByReaction,
+    followedOnly,
+    titleFilters,
+    contentFilters,
+    attachmentsFilters,
+    ...rest
+  } = data;
   const response = await client.projectInstance.get<PaginatedResponse<Entity>>(
     path,
     {
       params: {
         ...rest,
+        // Only with sortBy=top: the server refuses it with any other sort.
+        sortByReaction: reactionForTopSort(rest.sortBy, sortByReaction),
+        followedOnly: flagParam(followedOnly),
+        // The filter flags go out as the "true" / "false" the API takes.
+        titleFilters: titleFilters && {
+          ...titleFilters,
+          hasTitle: flagParam(titleFilters.hasTitle),
+        },
+        contentFilters: contentFilters && {
+          ...contentFilters,
+          hasContent: flagParam(contentFilters.hasContent),
+        },
+        attachmentsFilters: attachmentsFilters && {
+          ...attachmentsFilters,
+          hasAttachments: flagParam(attachmentsFilters.hasAttachments),
+        },
         include: serializeInclude(rest.include),
         ...buildSpaceReputationParams({ spaceReputation }),
       },

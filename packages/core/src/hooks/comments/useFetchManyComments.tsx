@@ -17,30 +17,37 @@ import { SpaceReputationContextParams } from "../../interfaces/SpaceReputation";
 import { buildSpaceReputationParams } from "../../utils/spaceReputationParams";
 import { SublayError } from "../../errors/SublayError";
 
+/**
+ * Every optional field also takes `null`, meaning "not set": it is left out of
+ * the request, the same as leaving it out.
+ */
 interface FetchManyCommentsBaseProps extends SpaceReputationContextParams {
   /** Sort for the level being fetched. Server default: `"createdAt"`. */
-  sortBy?: CommentsSortByOptions;
+  sortBy?: CommentsSortByOptions | null;
   /** Applies to every sort. Server default: `"desc"`. */
-  sortDir?: "asc" | "desc";
-  /** With `sortBy: "top"` only: rank by the raw count of this reaction (server default `"upvote"`). */
-  sortByReaction?: ReactionType;
+  sortDir?: "asc" | "desc" | null;
+  /**
+   * With `sortBy: "top"` only: rank by the raw count of this reaction (server
+   * default `"upvote"`). Not sent with any other sort.
+   */
+  sortByReaction?: ReactionType | null;
   /** How many comments at the level being fetched (server default 10, max 100). */
-  limit?: number;
+  limit?: number | null;
   /** `pagination.nextCursor` from the previous response; omit for the first page. */
   cursor?: string | null;
-  include?: CommentThreadIncludeParam;
+  include?: CommentThreadIncludeParam | null;
   /** Levels of replies to nest under each returned comment (0–5, server default 0). */
-  replyDepth?: number;
+  replyDepth?: number | null;
   /** Replies per comment in the nested levels only (≥ 1, server default 3). */
-  replyLimit?: number;
+  replyLimit?: number | null;
   /**
    * Sort for the nested levels. Independent of the level's sort: left out,
-   * replies are oldest first (`createdAt` asc). `replySortByReaction` only
-   * with `replySortBy: "top"`.
+   * replies are oldest first (`createdAt` asc).
    */
-  replySortBy?: CommentReplySortByOptions;
-  replySortDir?: "asc" | "desc";
-  replySortByReaction?: ReactionType;
+  replySortBy?: CommentReplySortByOptions | null;
+  replySortDir?: "asc" | "desc" | null;
+  /** With `replySortBy: "top"` only; not sent with any other reply sort. */
+  replySortByReaction?: ReactionType | null;
 }
 
 /**
@@ -107,16 +114,20 @@ function useFetchManyComments(): (
       // The server refuses sortDir / replySortDir with controversial.
       const sendSortDir = sendableSortDir(sortBy, sortDir);
       if (sendSortDir) params.sortDir = sendSortDir;
-      if (sortByReaction) params.sortByReaction = sortByReaction;
-      if (limit !== undefined) params.limit = limit;
+      // The server only accepts sortByReaction with sortBy=top (400 otherwise).
+      if (sortByReaction && sortBy === "top") params.sortByReaction = sortByReaction;
+      if (limit != null) params.limit = limit;
       if (cursor) params.cursor = cursor;
-      if (replyDepth !== undefined) params.replyDepth = replyDepth;
-      if (replyLimit !== undefined) params.replyLimit = replyLimit;
+      if (replyDepth != null) params.replyDepth = replyDepth;
+      if (replyLimit != null) params.replyLimit = replyLimit;
       if (replySortBy) params.replySortBy = replySortBy;
       // The reply sort doesn't follow the level's: left out, it is createdAt.
       const sendReplySortDir = sendableSortDir(replySortBy ?? "createdAt", replySortDir);
       if (sendReplySortDir) params.replySortDir = sendReplySortDir;
-      if (replySortByReaction) params.replySortByReaction = replySortByReaction;
+      // Only with replySortBy=top (the reply sort doesn't follow the level's).
+      if (replySortByReaction && replySortBy === "top") {
+        params.replySortByReaction = replySortByReaction;
+      }
 
       if (include && include.length > 0) {
         params.include = Array.isArray(include) ? include.join(",") : include;

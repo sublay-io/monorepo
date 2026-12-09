@@ -11,44 +11,18 @@ import {
 import { PaginatedResponse } from "../../interfaces/PaginatedResponse";
 import { toIsoString } from "../../utils/dates";
 import { SublayError } from "../../errors/SublayError";
-
-// Serialize nested filter objects into bracket notation (mirrors
-// useFetchManyEntities so the server's qs parser reconstructs them).
-const serializeObject = (obj: any, prefix: string): Record<string, any> => {
-  const params: Record<string, any> = {};
-  for (const key in obj) {
-    if (Object.prototype.hasOwnProperty.call(obj, key)) {
-      const paramKey = prefix ? `${prefix}[${key}]` : key;
-      const value = obj[key];
-      if (value === null || value === undefined) continue;
-      if (Array.isArray(value)) {
-        value.forEach((item, index) => {
-          if (item !== null && item !== undefined) {
-            if (typeof item === "object") {
-              Object.assign(params, serializeObject(item, `${paramKey}[${index}]`));
-            } else {
-              params[`${paramKey}[${index}]`] = item;
-            }
-          }
-        });
-      } else if (typeof value === "object") {
-        Object.assign(params, serializeObject(value, paramKey));
-      } else {
-        params[paramKey] = value;
-      }
-    }
-  }
-  return params;
-};
+import { serializeBracketParams } from "../../utils/bracketParams";
 
 export interface EventTitleFilters {
-  hasTitle?: "true" | "false";
+  /** `true`: only events with a title; `false`: only events without one. */
+  hasTitle?: boolean;
   includes?: string | string[];
   doesNotInclude?: string | string[];
 }
 
 export interface EventDescriptionFilters {
-  hasDescription?: "true" | "false";
+  /** `true`: only events with a description; `false`: only events without one. */
+  hasDescription?: boolean;
   includes?: string | string[];
   doesNotInclude?: string | string[];
 }
@@ -59,31 +33,35 @@ export interface EventLocationFilters {
   radius: string | number;
 }
 
+/**
+ * Every optional field also takes `null`, meaning "not set": it is left out of
+ * the request, the same as leaving it out.
+ */
 export interface FetchManyEventsProps {
-  page?: number;
-  limit?: number;
-  sortBy?: "startTime" | "going";
-  sortDir?: "asc" | "desc";
+  page?: number | null;
+  limit?: number | null;
+  sortBy?: "startTime" | "going" | null;
+  sortDir?: "asc" | "desc" | null;
   /**
    * Left out: events that haven't ended, i.e. upcoming or ongoing. `"any"`:
    * every event, past ones included. `startsAfter` / `startsBefore` narrow
    * the window; finished events need `"past"` or `"any"`.
    */
-  timeWindow?: "upcoming" | "ongoing" | "past" | "any";
-  startsAfter?: string | Date; // ISO datetime string, or a Date
-  startsBefore?: string | Date; // ISO datetime string, or a Date
+  timeWindow?: "upcoming" | "ongoing" | "past" | "any" | null;
+  startsAfter?: string | Date | null; // ISO datetime string, or a Date
+  startsBefore?: string | Date | null; // ISO datetime string, or a Date
   /** Only this space's events, or `"none"` for events not in any space. Left out: every event. */
-  spaceId?: string | "none";
-  hostId?: string;
-  type?: EventType;
-  status?: EventStatus;
+  spaceId?: string | "none" | null;
+  hostId?: string | null;
+  type?: EventType | null;
+  status?: EventStatus | null;
   /** RSVP statuses the logged-in user RSVP'd with, e.g. ["going","maybe"]. */
-  myRsvp?: RsvpStatus | RsvpStatus[];
-  locationFilters?: EventLocationFilters;
-  titleFilters?: EventTitleFilters;
-  descriptionFilters?: EventDescriptionFilters;
+  myRsvp?: RsvpStatus | RsvpStatus[] | null;
+  locationFilters?: EventLocationFilters | null;
+  titleFilters?: EventTitleFilters | null;
+  descriptionFilters?: EventDescriptionFilters | null;
   /** Associations to expand: `user`, `space`, `files`, `userRsvp`. */
-  include?: EventIncludeParam;
+  include?: EventIncludeParam | null;
 }
 
 type RsvpStatusFilter = "going" | "maybe" | "not-going";
@@ -102,8 +80,8 @@ function useFetchManyEvents(): (
 
       const params: Record<string, any> = {};
 
-      if (props?.page !== undefined) params.page = props.page;
-      if (props?.limit !== undefined) params.limit = props.limit;
+      if (props?.page != null) params.page = props.page;
+      if (props?.limit != null) params.limit = props.limit;
       if (props?.sortBy) params.sortBy = props.sortBy;
       if (props?.sortDir) params.sortDir = props.sortDir;
       if (props?.timeWindow) params.timeWindow = props.timeWindow;
@@ -125,15 +103,15 @@ function useFetchManyEvents(): (
       }
 
       if (props?.locationFilters) {
-        Object.assign(params, serializeObject(props.locationFilters, "locationFilters"));
+        Object.assign(params, serializeBracketParams(props.locationFilters, "locationFilters"));
       }
       if (props?.titleFilters) {
-        Object.assign(params, serializeObject(props.titleFilters, "titleFilters"));
+        Object.assign(params, serializeBracketParams(props.titleFilters, "titleFilters"));
       }
       if (props?.descriptionFilters) {
         Object.assign(
           params,
-          serializeObject(props.descriptionFilters, "descriptionFilters")
+          serializeBracketParams(props.descriptionFilters, "descriptionFilters")
         );
       }
 

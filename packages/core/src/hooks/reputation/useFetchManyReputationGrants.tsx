@@ -14,14 +14,14 @@ import { SublayError } from "../../errors/SublayError";
 
 interface FetchManyReputationGrantsBaseProps
   extends SpaceReputationContextParams {
-  page?: number;
-  limit?: number; // 1 to 100; over 100 is a 400, never clamped
+  page?: number | null;
+  limit?: number | null; // 1 to 100; over 100 is a 400, never clamped
   /** What this user received. */
-  recipientId?: string;
+  recipientId?: string | null;
   /** What this user sent. */
-  senderId?: string;
+  senderId?: string | null;
   /** Associations to expand. Only `"user"` is supported (hydrates both parties). */
-  include?: ReputationGrantIncludeParam;
+  include?: ReputationGrantIncludeParam | null;
 }
 
 /**
@@ -97,8 +97,8 @@ function useFetchManyReputationGrants(): (
 
       const params: Record<string, any> = {};
 
-      if (props?.page !== undefined) params.page = props.page;
-      if (props?.limit !== undefined) params.limit = props.limit;
+      if (props?.page != null) params.page = props.page;
+      if (props?.limit != null) params.limit = props.limit;
       if (recipientId) params.recipientId = recipientId;
       if (senderId) params.senderId = senderId;
       if (targetType && targetId) {

@@ -6,13 +6,13 @@ import { PaginatedResponse } from "../../interfaces/PaginatedResponse";
 import { SublayError } from "../../errors/SublayError";
 
 interface FetchDraftsParams {
-  page?: number;
-  limit?: number;
+  page?: number | null;
+  limit?: number | null;
   /** Only drafts from this source, or `"none"` for drafts with no source. Left out: any source. */
-  sourceId?: string | "none";
+  sourceId?: string | "none" | null;
   /** Only drafts in this space, or `"none"` for drafts in no space. Left out: any space, or none. */
-  spaceId?: string | "none";
-  include?: DraftIncludeParam;
+  spaceId?: string | "none" | null;
+  include?: DraftIncludeParam | null;
 }
 
 function useFetchDrafts(): (params?: FetchDraftsParams) => Promise<PaginatedResponse<Entity>> {
@@ -27,8 +27,8 @@ function useFetchDrafts(): (params?: FetchDraftsParams) => Promise<PaginatedResp
 
       const queryParams: Record<string, any> = {};
 
-      if (params?.page !== undefined) queryParams.page = params.page;
-      if (params?.limit !== undefined) queryParams.limit = params.limit;
+      if (params?.page != null) queryParams.page = params.page;
+      if (params?.limit != null) queryParams.limit = params.limit;
       if (params?.sourceId) queryParams.sourceId = params.sourceId;
       if (params?.spaceId) queryParams.spaceId = params.spaceId;
 

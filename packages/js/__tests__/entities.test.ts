@@ -178,11 +178,15 @@ describe("js-sdk entities — request shaping", () => {
     const { client, projectInstance } = makeClient();
     const data = {
       locationFilters: { latitude: "40.0", longitude: "-73.0", radius: "10" },
-      titleFilters: { hasTitle: "true" as const, includes: "hello" },
+      titleFilters: { hasTitle: true, includes: "hello" },
     };
     await fetchManyEntities(client, data);
+    // The boolean flag goes out as the "true" the API takes.
     expect(projectInstance.get).toHaveBeenCalledWith("/entities", {
-      params: data,
+      params: {
+        ...data,
+        titleFilters: { hasTitle: "true", includes: "hello" },
+      },
     });
   });
 

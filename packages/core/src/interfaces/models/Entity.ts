@@ -133,8 +133,8 @@ export type EntityUpdateIncludeParam =
  * rejected by the server).
  */
 export interface TopCommentsParams {
-  /** How many top comments per entity (default 1, max 5). */
-  topCommentsLimit?: number;
-  /** Which reaction's raw count ranks them (default `"upvote"`). */
-  topCommentsSortByReaction?: ReactionType;
+  /** How many top comments per entity (default 1, max 5). `null`: not set. */
+  topCommentsLimit?: number | null;
+  /** Which reaction's raw count ranks them (default `"upvote"`). `null`: not set. */
+  topCommentsSortByReaction?: ReactionType | null;
 }

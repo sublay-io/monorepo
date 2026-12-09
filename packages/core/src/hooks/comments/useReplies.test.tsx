@@ -680,3 +680,24 @@ describe("useReplies — hasMore after a failure", () => {
     vi.restoreAllMocks();
   });
 });
+
+
+describe("useReplies — where the viewer's new replies go", () => {
+  it.each([
+    [{}, "end"],
+    [{ replySortBy: "createdAt", replySortDir: "desc" }, "start"],
+    [{ replySortBy: "top" }, "start"],
+  ] as const)("reply sort %j → newRepliesPosition %s", async (sortProps, expected) => {
+    const entity = makeEntity({ id: "entity-1" });
+    const { result } = renderWithCommentSection(
+      () => useReplies({ commentId: C1 }),
+      {
+        providerProps: { entity, ...(sortProps as Record<string, string>) },
+        beforeRender: ({ axiosPrivate }) =>
+          axiosPrivate.mockResponse("get", makePage([makeComment({ id: C1 })], null)),
+      },
+    );
+    await waitFor(() => expect(result.current.comment).toBeDefined());
+    expect(result.current.newRepliesPosition).toBe(expected);
+  });
+});

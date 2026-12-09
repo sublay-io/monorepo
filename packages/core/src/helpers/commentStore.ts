@@ -466,10 +466,17 @@ export function selectRootComments(store: CommentStore): {
   return { comments, newComments };
 }
 
-/** A comment's loaded replies, split like the top level. */
+const byCreatedAtAsc = (a: Comment, b: Comment) => byCreatedAtDesc(b, a);
+
+/**
+ * A comment's loaded replies, split like the top level. The viewer's new
+ * replies are newest first, or oldest first with `newRepliesOrder: "asc"`
+ * (when they go after the loaded replies, see `useReplies`).
+ */
 export function selectReplies(
   store: CommentStore,
   commentId: string,
+  newRepliesOrder: "asc" | "desc" = "desc",
 ): { replies: Comment[]; newReplies: Comment[] } {
   const node = store.nodes[commentId];
   if (!node) return { replies: [], newReplies: [] };
@@ -480,6 +487,6 @@ export function selectReplies(
     if (!child) continue;
     (child.new ? newReplies : replies).push(child.comment);
   }
-  newReplies.sort(byCreatedAtDesc);
+  newReplies.sort(newRepliesOrder === "asc" ? byCreatedAtAsc : byCreatedAtDesc);
   return { replies, newReplies };
 }

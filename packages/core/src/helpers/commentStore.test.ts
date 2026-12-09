@@ -118,6 +118,20 @@ describe("commentStore", () => {
     expect(replies.map((c) => c.id)).toEqual(["other"]);
   });
 
+  it("orders the viewer's new replies newest first, or oldest first on request", () => {
+    let store = insertComments(emptyCommentStore(), [makeComment({ id: "c1" })]);
+    store = insertComments(
+      store,
+      [
+        makeComment({ id: "x", parentCommentId: "c1", createdAt: "2026-01-01T00:00:01.000Z" } as any),
+        makeComment({ id: "y", parentCommentId: "c1", createdAt: "2026-01-01T00:00:02.000Z" } as any),
+      ],
+      { newlyAdded: true },
+    );
+    expect(selectReplies(store, "c1").newReplies.map((c) => c.id)).toEqual(["y", "x"]);
+    expect(selectReplies(store, "c1", "asc").newReplies.map((c) => c.id)).toEqual(["x", "y"]);
+  });
+
   it("initial hasMore discounts the viewer's own new replies", () => {
     let store = insertComments(emptyCommentStore(), [makeComment({ id: "c1", repliesCount: 0 })]);
     expect(nodeRepliesHasMore(store, "c1")).toBe(false);

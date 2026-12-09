@@ -162,15 +162,19 @@ function CommentList() {
 }
 
 function CommentThread({ comment }) {
-  const { replies, newReplies, hasMore, loadMore, loading } = useReplies({
-    commentId: comment.id,
-    limit: 10, // direct replies per "load more"
-  });
+  const { replies, newReplies, newRepliesPosition, hasMore, loadMore, loading } =
+    useReplies({
+      commentId: comment.id,
+      limit: 10, // direct replies per "load more"
+    });
+  // Your own new replies go after oldest-first replies, above any other order.
+  const shown =
+    newRepliesPosition === "end" ? [...replies, ...newReplies] : [...newReplies, ...replies];
 
   return (
     <div>
       <CommentBody comment={comment} />
-      {[...newReplies, ...replies].map((r) => <CommentThread key={r.id} comment={r} />)}
+      {shown.map((r) => <CommentThread key={r.id} comment={r} />)}
       {hasMore && (
         <button onClick={() => loadMore()} disabled={loading}>
           {replies.length ? "Load more replies" : "View replies"}

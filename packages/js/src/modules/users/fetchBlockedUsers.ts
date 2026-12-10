@@ -1,8 +1,12 @@
+import { serializeInclude } from "../../core/includeParam";
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { BlockRow } from "../../interfaces/Block";
 import { PaginatedResponse } from "../../interfaces/IPaginatedResponse";
 
 export interface FetchBlockedUsersProps {
+  /** `"files"` adds the file records to the response: each person's `avatarFile`. */
+  include?: FilesIncludeParam;
   page?: number;
   limit?: number;
 }
@@ -18,6 +22,6 @@ export async function fetchBlockedUsers(
 ): Promise<PaginatedResponse<BlockRow>> {
   const response = await client.projectInstance.get<
     PaginatedResponse<BlockRow>
-  >("/blocks", { params: data });
+  >("/blocks", { params: { ...data, include: serializeInclude(data.include) } });
   return response.data;
 }

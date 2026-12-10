@@ -29,7 +29,9 @@ export interface FetchModeratedReportsParams extends SpaceReputationContextParam
 }
 
 /**
- * Hook to fetch reports for spaces the user can moderate
+ * Hook to fetch reports for spaces the user can moderate. It always asks
+ * for `files`: each report target comes with its own files and every person
+ * and space in a report with their avatar.
  *
  * If spaceId is provided, returns reports for that specific space
  * If spaceId is omitted, returns reports from ALL spaces the user moderates
@@ -78,6 +80,7 @@ function useFetchModeratedReports(): (params: FetchModeratedReportsParams) => Pr
         sortDir,
         page,
         limit,
+        include: "files",
         ...buildSpaceReputationParams({ spaceReputation }),
       });
 

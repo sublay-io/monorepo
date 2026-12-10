@@ -19,6 +19,11 @@ type ModerationDetailKey = "moderationReason" | "moderatedById" | "moderatedByTy
  * or grant summary) without the moderation details (`moderationReason`,
  * `moderatedById`, `moderatedByType`), on the message or its `quotedMessage`.
  * Read them over REST. `localId` is echoed when the sender passed one.
+ *
+ * Live updates have no `include`: the message always carries its `files`
+ * (`[]` without the files-images bundle), and its sender and the quoted
+ * message's sender always carry `avatarFile` (`null` when there is none or
+ * without the bundle), as do the quoted message's `files`.
  */
 export type SocketChatMessage = Omit<
   SentChatMessage,
@@ -29,12 +34,14 @@ export type SocketChatMessage = Omit<
 };
 
 /**
- * A member as `member:joined` sends it: the row without its user and without
- * the personal mute state (the new member is never the viewer's own row).
+ * A member as `member:joined` sends it: the row without the personal mute
+ * state (the new member is never the viewer's own row), with its `user` as a
+ * user summary carrying `avatarFile` (`null` when there is none or without
+ * the files-images bundle); `user` is `null` when the user is gone.
  */
 export type SocketConversationMember = Omit<
   ConversationMember,
-  "user" | "mutedUntil" | "mutedForever"
+  "mutedUntil" | "mutedForever"
 >;
 
 /**
@@ -122,7 +129,9 @@ export interface ServerToClientEvents {
   "conversation:deleted": (payload: { conversationId: string }) => void;
   // Fired to a recipient when they're added to a brand-new conversation (DM
   // target, group initial members, newly added group member). Carries that
-  // recipient's full ConversationPreview so the inbox inserts the row live.
+  // recipient's full ConversationPreview so the inbox inserts the row live,
+  // always with its files: the conversation's, members' and last-message
+  // sender's `avatarFile` and the last message's `files`.
   "conversation:created": (preview: ConversationPreview) => void;
 }
 

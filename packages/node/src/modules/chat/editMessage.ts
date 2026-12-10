@@ -1,3 +1,4 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { SentChatMessage } from "../../interfaces/ChatMessage";
 import { GifData } from "../../interfaces/Comment";
@@ -6,6 +7,8 @@ import { Mention } from "../../interfaces/Mention";
 export interface EditMessageProps {
   conversationId: string;
   messageId: string;
+  /** `"files"` adds the file records to the response: the record's own files and the avatars of the people (and spaces) in it. */
+  include?: FilesIncludeParam;
   /** The acting user (must be the message author). Service key required to name a user. */
   actingUserId: string;
   /**

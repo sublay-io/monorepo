@@ -3,6 +3,7 @@ import useProject from "../projects/useProject";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import { handleError } from "../../utils/handleError";
 import { User } from "../../interfaces/models/User";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
 import { SublayError, toSublayError } from "../../errors/SublayError";
 
 export interface UserSearchResult {
@@ -13,6 +14,8 @@ export interface UserSearchResult {
 export interface UseSearchUsersProps {
   query: string;
   limit?: number;
+  /** `"files"` adds each user's `avatarFile` and `bannerFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
 }
 
 export interface UseSearchUsersValues {
@@ -32,7 +35,7 @@ export default function useSearchUsers(): UseSearchUsersValues {
   const [error, setError] = useState<SublayError | null>(null);
 
   const search = useCallback(
-    async ({ query, limit }: UseSearchUsersProps) => {
+    async ({ query, limit, include }: UseSearchUsersProps) => {
       if (!projectId) return;
       if (!query.trim()) return;
 
@@ -41,7 +44,7 @@ export default function useSearchUsers(): UseSearchUsersValues {
       try {
         const response = await axios.post<UserSearchResult[]>(
           `/${projectId}/search/users`,
-          { query, limit }
+          { query, limit, include }
         );
         setResults(response.data);
       } catch (err) {

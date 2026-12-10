@@ -1,3 +1,4 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { Entity } from "../../interfaces/Entity";
 import { Mention } from "../../interfaces/Mention";
@@ -11,6 +12,8 @@ import {
 } from "../../core/formData";
 
 export interface CreateEntityProps {
+  /** `"files"` adds the file records to the response: the record's own files and the avatars of the people (and spaces) in it. */
+  include?: FilesIncludeParam;
   /** `null` (or an empty string) is the same as leaving it out. */
   foreignId?: string | null;
   /**

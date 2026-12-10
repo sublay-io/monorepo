@@ -213,11 +213,12 @@ describe("js-sdk comments — request shaping", () => {
     );
   });
 
-  it("removeReaction deletes /comments/:commentId/reactions with no body/params", async () => {
+  it("removeReaction deletes /comments/:commentId/reactions with only `include` as a query param", async () => {
     const { client, projectInstance } = makeClient();
-    await removeReaction(client, { commentId: "c1" });
+    await removeReaction(client, { commentId: "c1", include: ["files"] });
     expect(projectInstance.delete).toHaveBeenCalledWith(
-      "/comments/c1/reactions"
+      "/comments/c1/reactions",
+      { params: { include: "files" } }
     );
   });
 

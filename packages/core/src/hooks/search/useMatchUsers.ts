@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import useProject from "../projects/useProject";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import { handleError } from "../../utils/handleError";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
 import { User } from "../../interfaces/models/User";
 import { SublayError, toSublayError } from "../../errors/SublayError";
 
@@ -39,6 +40,8 @@ export interface UseMatchUsersCommonProps {
   includeSampleContent?: boolean;
   /** Defaults to true. */
   excludeSelf?: boolean;
+  /** `"files"` adds each user's `avatarFile` and `bannerFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
 }
 
 /**
@@ -76,6 +79,7 @@ export default function useMatchUsers(): UseMatchUsersValues {
       includeChildSpaces,
       includeSampleContent,
       excludeSelf,
+      include,
     }: UseMatchUsersProps) => {
       if (!projectId) return;
       if (mode === "directed" && !query?.trim()) return;
@@ -93,6 +97,7 @@ export default function useMatchUsers(): UseMatchUsersValues {
             includeChildSpaces,
             includeSampleContent,
             excludeSelf,
+            include,
           }
         );
         setResults(response.data.results);

@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
+import { includeConfig } from "../../utils/includeParam";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import useProject from "../projects/useProject";
 import { useSublayDispatch } from "../../store/hooks";
@@ -10,6 +12,8 @@ import { SublayError } from "../../errors/SublayError";
 export interface RemoveReactionProps {
   targetType: "entity" | "comment";
   targetId: string;
+  /** `"files"` adds the target's own `files` and, on an entity, its author's `avatarFile`. */
+  include?: FilesIncludeParam;
 }
 
 function useRemoveReaction(): (props: RemoveReactionProps) => Promise<Entity | Comment> {
@@ -19,7 +23,7 @@ function useRemoveReaction(): (props: RemoveReactionProps) => Promise<Entity | C
 
   const removeReaction = useCallback(
     async (props: RemoveReactionProps): Promise<Entity | Comment> => {
-      const { targetType, targetId } = props;
+      const { targetType, targetId, include } = props;
 
       if (!targetId) {
         throw new SublayError("No target ID provided");
@@ -35,7 +39,7 @@ function useRemoveReaction(): (props: RemoveReactionProps) => Promise<Entity | C
           ? `/${projectId}/entities/${targetId}/reactions`
           : `/${projectId}/comments/${targetId}/reactions`;
 
-      const response = await axios.delete(endpoint);
+      const response = await axios.delete(endpoint, includeConfig(include));
 
       // Loaded entity lists show the viewer's reaction and the counts too.
       if (targetType === "entity") {

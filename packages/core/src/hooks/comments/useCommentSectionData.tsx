@@ -10,7 +10,8 @@ import {
   CommentReplySortByOptions,
   CommentsSortByOptions,
 } from "../../interfaces/CommentsSortByOptions";
-import { User } from "../../interfaces/models/User";
+import { UserSummary } from "../../interfaces/models/User";
+import { authUserToSummary } from "../../utils/userSummary";
 import useCreateComment from "./useCreateComment";
 import { Mention } from "../../interfaces/models/Mention";
 import { handleError } from "../../utils/handleError";
@@ -49,6 +50,17 @@ import {
 import { isUUID } from "../../utils/isUUID";
 import { useStableObject } from "../useStableObject";
 import { SublayError, toSublayError } from "../../errors/SublayError";
+
+/** The section's default `include`: each author with their avatar, and each comment's files. */
+const DEFAULT_SECTION_INCLUDE: CommentThreadIncludeParam = ["user", "files"];
+
+/** Whether an `include` (a value, a comma string or an array) asks for `files`. */
+function includesFilesValue(include: string | readonly string[] | undefined): boolean {
+  const values = include === undefined ? [] : Array.isArray(include) ? include : [include];
+  return values
+    .flatMap((value) => value.split(","))
+    .some((value) => value.trim().toLowerCase() === "files");
+}
 
 /**
  * Whether an entity's id field is the one an id prop names. Compared as
@@ -125,7 +137,10 @@ export interface UseCommentSectionDataProps {
   replyDepth?: number;
   /** Replies per comment in the nested levels. Defaults to 3. */
   replyLimit?: number;
-  /** Applied at every level. Defaults to `"user"`. */
+  /**
+   * Applied at every level. Defaults to `["user", "files"]`: each author with
+   * their avatar, and each comment's files.
+   */
   include?: CommentThreadIncludeParam;
   highlightedCommentId?: string | null;
   mentionTriggers?: MentionTriggers;
@@ -228,7 +243,7 @@ export interface UseCommentSectionDataValues {
   setSortByReaction: (newReaction: ReactionType | undefined) => void;
   /** A loaded comment by id (without nested `replies`). */
   getComment: (commentId: string) => Comment | undefined;
-  pushMention: User | null;
+  pushMention: UserSummary | null;
   selectedComment: Comment | null;
   setSelectedComment: (newSelectedComment: Comment | null) => void;
   repliedToComment: Partial<Comment> | null;
@@ -274,7 +289,7 @@ export function useCommentSectionDataInternal(
     repliesFollowSort,
     replyDepth,
     replyLimit,
-    include = "user",
+    include = DEFAULT_SECTION_INCLUDE,
     limit = 10,
     callbacks: callbacksProp = {},
     highlightedCommentId,
@@ -544,7 +559,7 @@ export function useCommentSectionDataInternal(
   const [submittingCommentState, setSubmittingCommentState] = useState(false); // required to trigger rerenders
   const [createError, setCreateError] = useState<CommentCreateError | null>(null);
 
-  const [pushMention, setPushMention] = useState<null | User>(null);
+  const [pushMention, setPushMention] = useState<null | UserSummary>(null);
 
   const [repliedToComment, setRepliedToComment] =
     useState<Partial<Comment> | null>(null);
@@ -646,27 +661,8 @@ export function useCommentSectionDataInternal(
         content: content ?? null,
         gif: gif ?? null,
         mentions: filteredMentions,
-        // The author as a public user, from the signed-in user's own record
-        // (which carries no birthdate, location or file ids).
-        user: {
-          id: user.id,
-          foreignId: user.foreignId,
-          role: user.role,
-          name: user.name,
-          username: user.username,
-          avatar: user.avatar,
-          avatarFileId: user.avatarFile?.id ?? null,
-          bannerFileId: user.bannerFile?.id ?? null,
-          avatarFile: user.avatarFile,
-          bannerFile: user.bannerFile,
-          bio: user.bio,
-          birthdate: null,
-          location: null,
-          metadata: user.metadata,
-          reputation: user.reputation,
-          createdAt: user.createdAt,
-          updatedAt: user.createdAt,
-        } satisfies User,
+        // The author as a user summary, from the signed-in user's own record.
+        user: authUserToSummary(user),
         upvotes: [],
         downvotes: [],
         userReaction: autoReaction ?? null,
@@ -856,6 +852,9 @@ export function useCommentSectionDataInternal(
           content,
           gif,
           mentions: filteredMentions,
+          // The section shows the new comment beside fetched ones, so it
+          // comes back with the same files when the section reads them.
+          ...(includesFilesValue(include) ? { include: "files" as const } : {}),
         });
 
         settleCounts(true);

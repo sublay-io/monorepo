@@ -1,3 +1,5 @@
+import { serializeInclude } from "../../core/includeParam";
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { MyWorkspaceInvitation } from "../../interfaces/Workspace";
 
@@ -5,6 +7,8 @@ export interface FetchMyWorkspaceInvitesProps {
   // The acting user whose live pending invites to read (invites are matched
   // by the invitation's `userId`). Required for the service key (act-as-user).
   actingUserId: string;
+  /** `"files"` adds the file records to the response: each inviter's `avatarFile`. */
+  include?: FilesIncludeParam;
 }
 
 export interface FetchMyWorkspaceInvitesResponse {
@@ -21,10 +25,10 @@ export async function fetchMyWorkspaceInvites(
   client: SublayHttpClient,
   data: FetchMyWorkspaceInvitesProps
 ): Promise<FetchMyWorkspaceInvitesResponse> {
-  const { actingUserId } = data;
+  const { actingUserId, include } = data;
   const response = await client.projectInstance.get<FetchMyWorkspaceInvitesResponse>(
     "/workspace-invites",
-    { params: { actingUserId } }
+    { params: { actingUserId, include: serializeInclude(include) } }
   );
   return response.data;
 }

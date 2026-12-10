@@ -1,6 +1,7 @@
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 import type { SocketChatMessage, SocketConversationPatch } from "../../types/socket";
 import { resetAccountScopedState } from "../actions";
+import { keepHeldAvatar } from "../../utils/heldAvatar";
 import type {
   Conversation,
   ConversationPreview,
@@ -174,10 +175,12 @@ function findLoadedMessages(
  */
 type LoadedCopy = ChatMessage | QuotedChatMessage | ConversationPreviewLastMessage;
 
-/** Whether a copy is a conversation preview's `lastMessage`. */
-function isPreviewCopy(
-  message: LoadedCopy
-): message is ConversationPreviewLastMessage {
+/**
+ * Whether a copy is a conversation preview's `lastMessage`. Not a type
+ * predicate: a full message is also assignable to the preview shape, so a
+ * predicate would narrow the other branch to `never`.
+ */
+function isPreviewCopy(message: LoadedCopy): boolean {
   return !("mentions" in message);
 }
 
@@ -220,12 +223,14 @@ function blankContent(message: LoadedCopy): void {
   message.content = null;
   message.gif = null;
   if (isPreviewCopy(message)) {
-    message.files = [];
+    // A preview copy carries `files` only when it was read with them.
+    if ("files" in message) message.files = [];
     return;
   }
-  message.metadata = null;
-  message.mentions = [];
-  if ("files" in message) message.files = undefined;
+  const full = message as ChatMessage | QuotedChatMessage;
+  full.metadata = null;
+  full.mentions = [];
+  if ("files" in full) full.files = undefined;
 }
 
 /**
@@ -292,8 +297,45 @@ function withModerationDetails<T extends Record<string, any>>(
   return result as T;
 }
 
-/** Fields a message carries only when fetched with that `include`. */
+/**
+ * Fields a message carries only when fetched with that `include`. Kept: the
+ * chat hooks always ask for `files`, but a `grants` summary comes only with
+ * `include: "grants"`, and a page read without either must not wipe what
+ * another hook on the conversation loaded.
+ */
 const INCLUDE_ONLY_FIELDS = ["files", "grants"] as const;
+
+/**
+ * What a message copy without `files` / avatars keeps from the held copy of
+ * the same message: its sender's held `avatarFile` (`keepHeldAvatar`), and
+ * the same for the message it quotes, whose held `files` are kept too when
+ * the incoming quote has none (unless the server blanks them,
+ * `dropsHeldField`). Returns the incoming copy with those carried over.
+ */
+function carryHeldFiles<M extends ChatMessage | SocketChatMessage>(
+  incoming: M,
+  held: ChatMessage | null | undefined
+): M {
+  if (!held) return incoming;
+  const result = { ...incoming } as M;
+  if (incoming.user !== undefined) {
+    result.user = keepHeldAvatar(incoming.user, held.user) ?? null;
+  }
+  const quote = incoming.quotedMessage;
+  const heldQuote =
+    quote && held.quotedMessage?.id === quote.id ? held.quotedMessage : null;
+  if (quote && heldQuote) {
+    const nextQuote: Record<string, any> = {
+      ...quote,
+      user: keepHeldAvatar(quote.user, heldQuote.user) ?? null,
+    };
+    if (!("files" in quote) && "files" in heldQuote && !dropsHeldField(quote, "files")) {
+      nextQuote.files = heldQuote.files;
+    }
+    (result as any).quotedMessage = nextQuote;
+  }
+  return result;
+}
 
 /**
  * Whether a held copy's `files` / `grants` must not be kept on this message,
@@ -321,13 +363,14 @@ function upsertInto(
   // below: kept from the held copy on a merge, `null` on an insert.
   const message = incoming as ChatMessage;
   const merge = (existing: ChatMessage): ChatMessage => {
-    const merged = withModerationDetails({ ...existing, ...message }, existing);
-    if (message.quotedMessage) {
+    const carried = carryHeldFiles(message, existing);
+    const merged = withModerationDetails({ ...existing, ...carried }, existing);
+    if (carried.quotedMessage) {
       const held =
-        existing.quotedMessage?.id === message.quotedMessage.id
+        existing.quotedMessage?.id === carried.quotedMessage.id
           ? existing.quotedMessage
           : null;
-      merged.quotedMessage = withModerationDetails(message.quotedMessage, held);
+      merged.quotedMessage = withModerationDetails(carried.quotedMessage, held);
     }
     if (!message.id.startsWith("temp-")) delete merged.sendFailed;
     // A placeholder fetched without an `include` doesn't keep the held
@@ -799,8 +842,9 @@ const chatSlice = createSlice({
           (newestAt !== null && new Date(m.createdAt).getTime() > newestAt)
       );
       // A message the page brings again keeps the opt-in fields (`include`)
-      // another hook on this conversation fetched, when the page's copy
-      // doesn't carry them.
+      // another hook on this conversation fetched, and its sender's and
+      // quote's held avatars and files (`carryHeldFiles`), when the page's
+      // copy doesn't carry them.
       const heldById = new Map(held.map((m) => [m.id, m]));
       for (const m of messages) {
         const prev = heldById.get(m.id);
@@ -812,7 +856,7 @@ const chatSlice = createSlice({
             }
           }
         }
-        upsertInto(bucket.items, { ...m, ...kept });
+        upsertInto(bucket.items, { ...carryHeldFiles(m, prev), ...kept });
       }
       bucket.hasMore = hasMore;
       bucket.loading = previous?.loading ?? false;

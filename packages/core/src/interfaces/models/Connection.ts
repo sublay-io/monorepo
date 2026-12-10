@@ -1,4 +1,4 @@
-import { User } from "./User";
+import { UserSummary } from "./User";
 
 /** A connection's stored state. */
 export type ConnectionRowStatus = "pending" | "accepted" | "declined";
@@ -19,7 +19,7 @@ export type ConnectionRowStatus = "pending" | "accepted" | "declined";
  */
 export interface ConnectionRow {
   id: string;
-  user: User;
+  user: UserSummary; // A user summary; its `avatarFile` with include "files"
   type: "sent" | "received";
   message: string | null;
   status: ConnectionRowStatus;
@@ -34,7 +34,7 @@ export interface ConnectionRow {
  */
 export interface AcceptedConnectionRow {
   id: string;
-  user: User;
+  user: UserSummary; // A user summary; its `avatarFile` with include "files"
   status: "accepted";
   createdAt: string;
   respondedAt: string;

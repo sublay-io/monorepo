@@ -39,7 +39,8 @@ export interface UpdateEntityProps {
    */
   removeFileIds?: string[];
   /**
-   * What the response adds: `"files"`, the entity's files as they now are.
+   * What the response adds: `"files"`, the entity's files as they now are
+   * and its author's `avatarFile`.
    * Without it the response has no `files`, even after an upload or removal.
    */
   include?: EntityUpdateIncludeParam;

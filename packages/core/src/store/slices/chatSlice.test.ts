@@ -28,6 +28,7 @@ import {
   makePreviewLastMessage,
   makeConversationPreview,
   makeReputationGrant,
+  makeUserSummary,
 } from "../../test-utils";
 
 function baseState(overrides: Partial<ChatState> = {}): ChatState {
@@ -1463,5 +1464,143 @@ describe("chatSlice — applyOwnMute", () => {
       id: "member-me",
       mutedForever: true,
     });
+  });
+});
+
+describe("chatSlice — held avatars survive copies without files (S#451)", () => {
+  const CONV = "conversation-1";
+  const avatar = { id: "avatar-1", originalPath: "https://x/a1" } as any;
+  const newAvatar = { id: "avatar-2", originalPath: "https://x/a2" } as any;
+  const withAvatar = makeUserSummary({ id: "user-1", avatarFileId: "avatar-1", avatarFile: avatar });
+  // The same person as a response without `files` sends them: no `avatarFile` key.
+  const noKey = (overrides: Record<string, unknown> = {}) => {
+    const { avatarFile: _a, ...rest } = makeUserSummary({ id: "user-1", avatarFileId: "avatar-1" });
+    return { ...rest, ...overrides } as any;
+  };
+  function held(extra: Record<string, unknown> = {}) {
+    return makeChatMessage({ id: "message-1", conversationId: CONV, user: withAvatar, ...extra });
+  }
+  function stateWith(message: ReturnType<typeof makeChatMessage>) {
+    return baseState({
+      messages: {
+        [CONV]: {
+          items: [message],
+          loading: false,
+          hasMore: false,
+          oldestMessageId: message.id,
+          newestMessageId: message.id,
+        },
+      },
+    });
+  }
+  const userOf = (state: ChatState) => state.messages[CONV].items[0].user;
+
+  it("keeps the avatar when a send/edit copy without files arrives after the socket copy", () => {
+    let state = stateWith(held());
+    state = reducer(
+      state,
+      upsertMessage(makeChatMessage({ id: "message-1", conversationId: CONV, content: "edited", user: noKey() })),
+    );
+    expect(state.messages[CONV].items[0].content).toBe("edited");
+    expect(userOf(state)?.avatarFile).toEqual(avatar);
+  });
+
+  it("drops the held avatar when the incoming copy has another avatarFileId and no avatarFile", () => {
+    let state = stateWith(held());
+    state = reducer(
+      state,
+      upsertMessage(makeChatMessage({ id: "message-1", conversationId: CONV, user: noKey({ avatarFileId: "avatar-2" }) })),
+    );
+    expect(userOf(state)?.avatarFileId).toBe("avatar-2");
+    expect(userOf(state)).not.toHaveProperty("avatarFile");
+  });
+
+  it("takes the incoming avatarFile when the copy has the key: a new File, or null once removed", () => {
+    let state = stateWith(held());
+    state = reducer(
+      state,
+      upsertMessage(
+        makeChatMessage({
+          id: "message-1",
+          conversationId: CONV,
+          user: makeUserSummary({ id: "user-1", avatarFileId: "avatar-2", avatarFile: newAvatar }),
+        }),
+      ),
+    );
+    expect(userOf(state)?.avatarFile).toEqual(newAvatar);
+
+    state = reducer(
+      state,
+      upsertMessage(
+        makeChatMessage({
+          id: "message-1",
+          conversationId: CONV,
+          user: makeUserSummary({ id: "user-1", avatarFileId: null, avatarFile: null }),
+        }),
+      ),
+    );
+    expect(userOf(state)?.avatarFile).toBeNull();
+  });
+
+  it("doesn't bring an avatar back onto a removed message's null user", () => {
+    let state = stateWith(held());
+    state = reducer(
+      state,
+      upsertMessage(
+        makeChatMessage({ id: "message-1", conversationId: CONV, userId: null, user: null, moderationStatus: "removed" }),
+      ),
+    );
+    expect(userOf(state)).toBeNull();
+  });
+
+  it("keeps the quoted message's sender avatar and files when the copy has neither", () => {
+    const quoteFiles = [{ id: "qfile-1" }] as any;
+    const quoted = {
+      ...makeChatMessage({ id: "message-0", conversationId: CONV, user: withAvatar }),
+      files: quoteFiles,
+    } as any;
+    let state = stateWith(held({ quotedMessage: quoted, quotedMessageId: "message-0" }));
+    const { files: _f, ...quotedNoFiles } = quoted;
+    state = reducer(
+      state,
+      upsertMessage(
+        makeChatMessage({
+          id: "message-1",
+          conversationId: CONV,
+          user: noKey(),
+          quotedMessageId: "message-0",
+          quotedMessage: { ...quotedNoFiles, user: noKey() },
+        }),
+      ),
+    );
+    const quote = state.messages[CONV].items[0].quotedMessage as any;
+    expect(quote.user.avatarFile).toEqual(avatar);
+    expect(quote.files).toEqual(quoteFiles);
+  });
+
+  it("keeps held avatars when a page is refetched without files", () => {
+    let state = stateWith(held());
+    state = reducer(
+      state,
+      replaceMessages({
+        conversationId: CONV,
+        messages: [makeChatMessage({ id: "message-1", conversationId: CONV, user: noKey() })],
+        hasMore: false,
+      }),
+    );
+    expect(userOf(state)?.avatarFile).toEqual(avatar);
+  });
+
+  it("drops held avatars on a refetched page whose sender changed their avatar", () => {
+    let state = stateWith(held());
+    state = reducer(
+      state,
+      replaceMessages({
+        conversationId: CONV,
+        messages: [makeChatMessage({ id: "message-1", conversationId: CONV, user: noKey({ avatarFileId: "avatar-2" }) })],
+        hasMore: false,
+      }),
+    );
+    expect(userOf(state)).not.toHaveProperty("avatarFile");
   });
 });

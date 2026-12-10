@@ -132,7 +132,7 @@ describe("useConversation", () => {
 
     const [call] = axiosPrivate.calls("patch");
     expect(call.url).toBe("/test-project/chat/conversations/conversation-1");
-    expect(call.body).toEqual({ name: "New" });
+    expect(call.body).toEqual({ name: "New", include: ["files"] });
   });
 
   it("deletes the conversation", async () => {

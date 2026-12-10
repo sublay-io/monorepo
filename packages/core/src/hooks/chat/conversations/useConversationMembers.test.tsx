@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { act, waitFor } from "@testing-library/react";
 
-import { renderHookWithAxios, resetAxiosMocks, makeConversationMember } from "../../../test-utils";
+import { renderHookWithAxios, resetAxiosMocks, makeConversationMember, makeUserSummary } from "../../../test-utils";
 import useConversationMembers from "./useConversationMembers";
 
 afterEach(() => {
@@ -266,7 +266,7 @@ describe("useConversationMembers", () => {
     expect(result.current.members).toEqual([newMember]);
     const [call] = axiosPrivate.calls("post");
     expect(call.url).toBe("/test-project/chat/conversations/conversation-1/members");
-    expect(call.body).toEqual({ userId: "user-2" });
+    expect(call.body).toEqual({ userId: "user-2", include: ["files"] });
   });
 
   it("removes a member", async () => {
@@ -362,14 +362,7 @@ describe("useConversationMembers", () => {
   });
 
   it("keeps a listed member's user when the add, role change or member:joined row has none", async () => {
-    const user = {
-      id: "user-2",
-      name: "Sam",
-      username: "sam",
-      avatar: null,
-      metadata: {},
-      reputation: 0,
-    };
+    const user = makeUserSummary({ id: "user-2", name: "Sam", username: "sam" });
     const listed = makeConversationMember({ userId: "user-2", role: "member", isActive: false, user });
 
     const { result, axiosPrivate } = renderHookWithAxios(

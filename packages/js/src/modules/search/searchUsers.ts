@@ -1,8 +1,11 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { User } from "../../interfaces/User";
 
 export interface SearchUsersProps {
   query: string;
+  /** `"files"` adds the file records to the response: each user's `avatarFile` and `bannerFile`. */
+  include?: FilesIncludeParam;
   limit?: number;
 }
 

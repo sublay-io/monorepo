@@ -1,13 +1,16 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { Entity } from "../../interfaces/Entity";
 import { Comment } from "../../interfaces/Comment";
 import { ChatMessage } from "../../interfaces/ChatMessage";
-import { User } from "../../interfaces/User";
+import { UserSummary } from "../../interfaces/User";
 import { SpaceReputationContextParams } from "../../interfaces/SpaceReputation";
 import { buildSpaceReputationParams } from "../../core/spaceReputationParams";
 
 export interface SearchContentProps extends SpaceReputationContextParams {
   query: string;
+  /** `"files"` adds the file records to the response: each result's own `files` and its author's `avatarFile`. */
+  include?: FilesIncludeParam;
   sourceTypes?: ("entity" | "comment" | "message")[];
   spaceId?: string;
   /**
@@ -29,14 +32,14 @@ export interface SearchContentProps extends SpaceReputationContextParams {
 
 /**
  * A chat message as content search returns it: the stored message and its
- * sender, without the reactions, files, grants and quoted message the chat
- * reads attach.
+ * sender (a user summary), without the reactions, grants and quoted message
+ * the chat reads attach. Its `files` come with `include: "files"`.
  */
 export type ContentSearchChatMessage = Omit<
   ChatMessage,
-  "user" | "quotedMessage" | "reactionCounts" | "userReactions" | "files" | "grants"
+  "user" | "quotedMessage" | "reactionCounts" | "userReactions" | "grants"
 > & {
-  user: User | null; // null when the sender's account has been deleted
+  user: UserSummary | null; // null when the sender's account has been deleted
 };
 
 /** One search hit, most similar first. `record`'s type follows `sourceType`. */

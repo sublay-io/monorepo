@@ -15,8 +15,8 @@ export interface ChatMessage {
   content: string | null;
   gif: GifData | null;
   mentions: Mention[];
-  // Present when the files-images bundle is installed: always on a single
-  // fetch, send and edit; on the list only with `include: "files"`.
+  // Present only when the request's include contains "files" (`[]` without
+  // the files-images bundle), and always on `message:created` live updates.
   files?: File[];
   metadata: Record<string, any> | null; // null on a deleted message, and on a removed one for everyone but its author
   parentMessageId: string | null;
@@ -57,7 +57,9 @@ export interface ChatMessage {
   updatedAt: string;
 
   // Populated fields
-  user: UserSummary | null; // null alongside a null `userId`
+  // A user summary (its `avatarFile` with include "files", and always on
+  // `message:created`); null alongside a null `userId`
+  user: UserSummary | null;
   quotedMessage: QuotedChatMessage | null; // null when the message quotes nothing
 
   // Client-only flag — never comes from the server.
@@ -67,12 +69,12 @@ export interface ChatMessage {
 
 /**
  * The message a chat message quotes: its own fields and sender, without
- * reactions, files, grants or a quote of its own. A deleted or removed quoted
- * message comes back as its placeholder.
+ * reactions, grants or a quote of its own. Its `files` (and its sender's
+ * `avatarFile`) come with include "files", as on the quoting message. A
+ * deleted or removed quoted message comes back as its placeholder.
  */
 export type QuotedChatMessage = Omit<
   ChatMessage,
-  | "files"
   | "reactionCounts"
   | "userReactions"
   | "grants"
@@ -97,8 +99,8 @@ export type ChatMessageListIncludeParam =
   | ChatMessageListInclude
   | ChatMessageListIncludeArray;
 
-/** `include` values the single-message fetch accepts (its files always come back). */
-export type ChatMessageInclude = "grants";
+/** `include` values the single-message fetch accepts. */
+export type ChatMessageInclude = "files" | "grants";
 export type ChatMessageIncludeArray = ChatMessageInclude[];
 export type ChatMessageIncludeParam =
   | ChatMessageInclude

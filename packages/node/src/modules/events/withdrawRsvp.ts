@@ -1,8 +1,12 @@
+import { serializeInclude } from "../../core/includeParam";
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { WithdrawRsvpResponse } from "../../interfaces/Event";
 
 export interface WithdrawRsvpProps {
   eventId: string;
+  /** `"files"` adds the file records to the response: the record's own files and the avatars of the people (and spaces) in it. */
+  include?: FilesIncludeParam;
   /** The user the service key acts as, held to that user's own event visibility. */
   actingUserId: string;
 }
@@ -16,10 +20,10 @@ export async function withdrawRsvp(
   client: SublayHttpClient,
   data: WithdrawRsvpProps
 ): Promise<WithdrawRsvpResponse> {
-  const { eventId, actingUserId } = data;
+  const { eventId, actingUserId, include } = data;
   const response = await client.projectInstance.delete<WithdrawRsvpResponse>(
     `/events/${eventId}/rsvp`,
-    { params: { actingUserId } }
+    { params: { actingUserId, include: serializeInclude(include) } }
   );
   return response.data;
 }

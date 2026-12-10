@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
+import { includeConfig } from "../../utils/includeParam";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import useProject from "../projects/useProject";
 import { Event } from "../../interfaces/models/Event";
@@ -11,6 +13,8 @@ export interface RemoveInviteProps {
    * when an invite was removed and they can no longer RSVP to it.
    */
   userId: string;
+  /** `"files"` adds the event's own `files` and its owner's `avatarFile` to the returned event. */
+  include?: FilesIncludeParam;
 }
 
 /**
@@ -24,13 +28,14 @@ function useRemoveInvite(): (props: RemoveInviteProps) => Promise<Event> {
   const { projectId } = useProject();
 
   const removeInvite = useCallback(
-    async ({ eventId, userId }: RemoveInviteProps) => {
+    async ({ eventId, userId, include }: RemoveInviteProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
 
       const response = await axios.delete(
-        `/${projectId}/events/${eventId}/invites/${userId}`
+        `/${projectId}/events/${eventId}/invites/${userId}`,
+        includeConfig(include)
       );
 
       return response.data as Event;

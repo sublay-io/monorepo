@@ -1,5 +1,5 @@
 import { useState, useCallback } from "react";
-import { User } from "../../interfaces/models/User";
+import { UserSummary } from "../../interfaces/models/User";
 import { Mention } from "../../interfaces/models/Mention";
 import useFetchUserSuggestions from "./useFetchUserSuggestions";
 import useMentionSuggestions, {
@@ -23,10 +23,10 @@ export interface UseUserMentionsProps {
 export interface UseUserMentionsValues {
   isMentionActive: boolean;
   loading: boolean;
-  mentionSuggestions: User[];
-  handleMentionClick: (user: User) => void;
+  mentionSuggestions: UserSummary[];
+  handleMentionClick: (user: UserSummary) => void;
   mentions: Mention[];
-  addMention: (user: User) => void;
+  addMention: (user: UserSummary) => void;
   /** Replace the mentions list, e.g. to put back one saved before a reset. */
   setMentions: (mentions: Mention[]) => void;
   resetMentions: () => void;
@@ -59,7 +59,7 @@ const useUserMentions = ({
     query: mentionTrigger,
     markPicked,
     reset,
-  } = useMentionSuggestions<User>({
+  } = useMentionSuggestions<UserSummary>({
     content,
     cursorPosition,
     isSelectionActive,
@@ -76,7 +76,7 @@ const useUserMentions = ({
     reset();
   };
 
-  const addMention = (user: User) => {
+  const addMention = (user: UserSummary) => {
     if (!user.username) throw new SublayError("User has no username set");
     setMentions((prevMentions) => {
       // Check if the user already exists based on id
@@ -97,7 +97,7 @@ const useUserMentions = ({
     });
   };
 
-  const handleMentionClick = (user: User) => {
+  const handleMentionClick = (user: UserSummary) => {
     const mentionRegex = new RegExp(`${escapeRegex(trigger)}${escapeRegex(mentionTrigger)}(\\s|$)`);
     const nextContent = content.replace(mentionRegex, `${trigger}${user.username} `);
     markPicked(nextContent);

@@ -1,3 +1,4 @@
+import type { FilesIncludeParam } from "../../interfaces/models/File";
 import { useViewerKey } from "../list/useViewerKey";
 import useProject from "../projects/useProject";
 import { Reaction, ReactionType } from "../../interfaces/models/Reaction";
@@ -11,6 +12,8 @@ export interface UseFetchEntityReactionsWrapperProps {
   limit?: number;
   reactionType?: ReactionType;
   sortDir?: "asc" | "desc";
+  /** `"files"` adds each reacting user's `avatarFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
   autoFetch?: boolean;
 }
 
@@ -39,6 +42,7 @@ function useFetchEntityReactionsWrapper(
     limit = 20,
     reactionType,
     sortDir = "desc",
+    include,
     autoFetch = false,
   } = props;
 
@@ -56,6 +60,7 @@ function useFetchEntityReactionsWrapper(
     limit,
     reactionType,
     sortDir,
+    include,
   });
 
   const list = useListEngine<Reaction, number>({

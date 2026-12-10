@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
+import { includeConfig } from "../../utils/includeParam";
 import useProject from "../projects/useProject";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import { WorkspaceMemberStanding } from "../../interfaces/models/Workspace";
@@ -9,6 +11,8 @@ export interface FetchWorkspaceMemberStandingProps {
   // The TARGET user whose standing to read — a path param, not an actor. The
   // actor is always the bearer-token user.
   targetUserId: string;
+  /** `"files"` adds the user's `avatarFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
 }
 
 /**
@@ -30,7 +34,7 @@ function useFetchWorkspaceMemberStanding(): (
   const axios = useAxiosPrivate();
 
   const fetchWorkspaceMemberStanding = useCallback(
-    async ({ workspaceId, targetUserId }: FetchWorkspaceMemberStandingProps) => {
+    async ({ workspaceId, targetUserId, include }: FetchWorkspaceMemberStandingProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
@@ -42,7 +46,8 @@ function useFetchWorkspaceMemberStanding(): (
       }
 
       const response = await axios.get<WorkspaceMemberStanding>(
-        `/${projectId}/workspaces/${workspaceId}/members/${targetUserId}`
+        `/${projectId}/workspaces/${workspaceId}/members/${targetUserId}`,
+        includeConfig(include)
       );
 
       return response.data;

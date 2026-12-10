@@ -250,7 +250,8 @@ describe("leaf list hooks: null means not set", () => {
       page: null,
       limit: null,
     });
-    expect(params).toEqual({});
+    // Only the `files` the hook always asks for.
+    expect(params).toEqual({ include: "files" });
   });
 
   it("useFetchConversationMessages", async () => {

@@ -1,5 +1,5 @@
-import { User } from "./User";
-import { SpaceWithViewer } from "./Entity";
+import { UserSummary } from "./User";
+import { SpaceSummary } from "./Space";
 import { File } from "./File";
 
 export type EventType = "online" | "physical" | "hybrid";
@@ -17,7 +17,7 @@ export interface Event {
   id: string;
   shortId: string;
   userId: string | null; // the event's owner (its creator); null after the owner's account is deleted
-  user?: User | null; // Populated when include contains "user"
+  user?: UserSummary | null; // Populated when include contains "user" (a user summary)
   title: string;
   description: string | null;
   startTime: string;
@@ -32,7 +32,7 @@ export interface Event {
     coordinates: [number, number]; // [longitude, latitude]
   } | null;
   spaceId: string | null; // soft reference — no enforced cross-bundle FK
-  space?: SpaceWithViewer | null; // Populated when include contains "space"
+  space?: SpaceSummary | null; // Populated when include contains "space" (a space summary)
   visibility: EventVisibility;
   status: EventStatus;
   allowMaybe: boolean;
@@ -40,7 +40,7 @@ export interface Event {
   capacity: number | null;
   hostIds: string[]; // always includes the owner
   coverImageId: string | null;
-  files?: File[]; // Populated when include contains "files"
+  files?: File[]; // Present only when include contains "files" (`[]` without the files-images bundle)
   rsvpCounts: RsvpCounts;
   userRsvp: RsvpStatus | null; // The viewer's RSVP; null unless include contains "userRsvp" and there is a viewer
   metadata: Record<string, any>;
@@ -53,7 +53,7 @@ export interface EventRsvp {
   id: string;
   eventId: string;
   userId: string;
-  user?: User | null; // Populated on guest-list reads
+  user?: UserSummary | null; // A user summary, on guest-list reads (its `avatarFile` with include "files")
   status: RsvpStatus;
   createdAt: string;
   updatedAt: string;
@@ -82,7 +82,7 @@ export interface EventInvite {
   id: string;
   eventId: string;
   userId: string;
-  user?: User | null; // Populated on invitee-list reads
+  user?: UserSummary | null; // A user summary, on invitee-list reads (its `avatarFile` with include "files")
   invitedAt: string;
   createdAt: string;
   updatedAt: string;
@@ -95,8 +95,7 @@ export type EventIncludeParam = EventInclude | EventIncludeArray;
 
 /**
  * `include` values the event update accepts (in its body): `"files"` adds
- * the event's files (cover first) and the host's avatar and banner files to
- * the response.
+ * the event's files (cover first) and its owner's avatar to the response.
  */
 export type EventUpdateInclude = "files";
 export type EventUpdateIncludeArray = EventUpdateInclude[];

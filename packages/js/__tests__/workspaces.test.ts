@@ -266,22 +266,24 @@ describe("js-sdk workspaces — membership request shaping", () => {
     expectNoActorUserIdAnywhere(projectInstance);
   });
 
-  it("fetchWorkspaceMemberStanding GETs /workspaces/:id/members/:targetUserId with no config", async () => {
+  it("fetchWorkspaceMemberStanding GETs /workspaces/:id/members/:targetUserId with only `include` as a param", async () => {
     const { client, projectInstance } = makeClient();
     await fetchWorkspaceMemberStanding(client, {
       workspaceId: "w1",
       targetUserId: "u-target",
+      include: "files",
     });
     expect(projectInstance.get.mock.calls[0]).toEqual([
       "/workspaces/w1/members/u-target",
+      { params: { include: "files" } },
     ]);
     expectNoActorUserIdAnywhere(projectInstance);
   });
 
-  it("fetchMyWorkspaceMembership GETs /workspaces/:workspaceId/members/me with no config", async () => {
+  it("fetchMyWorkspaceMembership GETs /workspaces/:workspaceId/members/me with only `include` as a param", async () => {
     const { client, projectInstance } = makeClient();
-    await fetchMyWorkspaceMembership(client, { workspaceId: "w1" });
-    expect(projectInstance.get.mock.calls[0]).toEqual(["/workspaces/w1/members/me"]);
+    await fetchMyWorkspaceMembership(client, { workspaceId: "w1", include: "files" });
+    expect(projectInstance.get.mock.calls[0]).toEqual(["/workspaces/w1/members/me", { params: { include: "files" } }]);
     expectNoActorUserIdAnywhere(projectInstance);
   });
 
@@ -481,10 +483,10 @@ describe("js-sdk workspaces — invitation request shaping", () => {
     expectNoActorUserIdAnywhere(projectInstance);
   });
 
-  it("fetchMyWorkspaceInvites hits /workspace-invites with NO params (actor from token)", async () => {
+  it("fetchMyWorkspaceInvites hits /workspace-invites with only `include` as a param (actor from token)", async () => {
     const { client, projectInstance } = makeClient();
-    await fetchMyWorkspaceInvites(client);
-    expect(projectInstance.get).toHaveBeenCalledWith("/workspace-invites");
+    await fetchMyWorkspaceInvites(client, { include: "files" });
+    expect(projectInstance.get).toHaveBeenCalledWith("/workspace-invites", { params: { include: "files" } });
     expectNoActorUserIdAnywhere(projectInstance);
   });
 

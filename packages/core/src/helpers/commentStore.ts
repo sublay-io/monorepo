@@ -1,5 +1,6 @@
 import { Comment } from "../interfaces/models/Comment";
 import { CursorPaginatedResponse } from "../interfaces/PaginatedResponse";
+import { keepHeldAvatar } from "../utils/heldAvatar";
 
 /**
  * The comment section's internal store (plan §5.3, D16, D20).
@@ -68,6 +69,9 @@ interface StoreDraft {
  * - a re-arriving comment refreshes `comment` only; its replies cursor,
  *   loaded flag and hasMore never move backwards. Exception: a node whose
  *   replies were never loaded adopts the incoming nested cursor/hasMore.
+ * - a re-arriving copy read without `files` keeps its author's held
+ *   `avatarFile` while the author's `avatarFileId` is unchanged
+ *   (`keepHeldAvatar`).
  * - `new` is sticky: an own new comment stays new when a fetch returns it.
  * - the comment is linked under its parent when the parent is in the store
  *   (or added to `rootIds` when it's top-level); otherwise it's a detached
@@ -86,7 +90,10 @@ function upsertOne(
   if (existing) {
     node = {
       ...existing,
-      comment,
+      comment:
+        comment.user !== undefined
+          ? { ...comment, user: keepHeldAvatar(comment.user, existing.comment.user) ?? null }
+          : comment,
       new: existing.new || !!options.newlyAdded,
     };
     if (!existing.repliesLoaded && nested) {

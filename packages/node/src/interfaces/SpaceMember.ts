@@ -1,6 +1,6 @@
 import { PaginatedResponse } from "./IPaginatedResponse";
 import { SpaceMemberRole, SpaceMemberStatus } from "./Space";
-import { User } from "./User";
+import { UserSummary } from "./User";
 
 /**
  * A membership record: what the member actions (join, add, approve, decline,
@@ -22,7 +22,7 @@ export interface SpaceMemberWithUser {
   role: SpaceMemberRole;
   status: SpaceMemberStatus;
   joinedAt: string;
-  user: User | null;
+  user: UserSummary | null; // A user summary; its `avatarFile` with include "files"
 }
 
 export type SpaceMembersResponse = PaginatedResponse<SpaceMemberWithUser>;

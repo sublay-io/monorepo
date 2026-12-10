@@ -1,5 +1,5 @@
 import { PaginatedResponse } from "../PaginatedResponse";
-import { User } from "./User";
+import { UserSummary } from "./User";
 
 export type SpaceMemberRole = "admin" | "moderator" | "member";
 export type SpaceMemberStatus = "pending" | "active" | "banned" | "rejected";
@@ -24,7 +24,7 @@ export interface SpaceMemberWithUser {
   role: SpaceMemberRole;
   status: SpaceMemberStatus;
   joinedAt: string;
-  user: User | null;
+  user: UserSummary | null; // A user summary; its `avatarFile` with include "files"
 }
 
 export type SpaceMembersResponse = PaginatedResponse<SpaceMemberWithUser>;

@@ -121,3 +121,14 @@ describe("useMatchUsers", () => {
     expect(result.current.error).toBeNull();
   });
 });
+
+describe("useMatchUsers include", () => {
+  it("sends `include` in the body", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useMatchUsers());
+    axiosPrivate.mockResponse("post", { results: [] });
+    await act(async () => {
+      await result.current.match({ mode: "passive", include: "files" });
+    });
+    expect(axiosPrivate.calls("post")[0].body).toMatchObject({ mode: "passive", include: "files" });
+  });
+});

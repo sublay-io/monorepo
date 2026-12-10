@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
+import { withInclude } from "../../utils/includeParam";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import useProject from "../projects/useProject";
 import { CancelEventResponse } from "../../interfaces/models/Event";
@@ -6,6 +8,8 @@ import { SublayError } from "../../errors/SublayError";
 
 export interface CancelEventProps {
   eventId: string;
+  /** `"files"` adds the event's own `files` and its owner's `avatarFile` to the returned event. */
+  include?: FilesIncludeParam;
 }
 
 /**
@@ -27,7 +31,7 @@ function useCancelEvent(): (
   const { projectId } = useProject();
 
   const cancelEvent = useCallback(
-    async ({ eventId }: CancelEventProps) => {
+    async ({ eventId, include }: CancelEventProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
@@ -35,7 +39,10 @@ function useCancelEvent(): (
         throw new SublayError("No eventId provided.");
       }
 
-      const response = await axios.post(`/${projectId}/events/${eventId}/cancel`);
+      const response = await axios.post(
+        `/${projectId}/events/${eventId}/cancel`,
+        withInclude({}, include)
+      );
 
       return response.data as CancelEventResponse;
     },

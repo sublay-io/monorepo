@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
+import { withInclude } from "../../utils/includeParam";
 import useProject from "../projects/useProject";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import { WorkspaceMemberStanding } from "../../interfaces/models/Workspace";
@@ -6,6 +8,8 @@ import { SublayError } from "../../errors/SublayError";
 
 export interface AcceptWorkspaceInviteProps {
   inviteId: string;
+  /** `"files"` adds the user's `avatarFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
 }
 
 /**
@@ -26,7 +30,7 @@ function useAcceptWorkspaceInvite(): (
   const axios = useAxiosPrivate();
 
   const acceptWorkspaceInvite = useCallback(
-    async ({ inviteId }: AcceptWorkspaceInviteProps) => {
+    async ({ inviteId, include }: AcceptWorkspaceInviteProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
@@ -36,7 +40,7 @@ function useAcceptWorkspaceInvite(): (
 
       const response = await axios.post<WorkspaceMemberStanding>(
         `/${projectId}/workspace-invites/${inviteId}/accept`,
-        {}
+        withInclude({}, include)
       );
 
       return response.data;

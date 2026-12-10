@@ -371,3 +371,42 @@ describe("replaceRepliesPage", () => {
     expect(selectReplies(next, "r").newReplies.map((c) => c.id)).toEqual(["n"]);
   });
 });
+
+describe("commentStore — held author avatars (S#451)", () => {
+  const avatar = { id: "avatar-1" } as any;
+  const author = (extra: Record<string, unknown> = {}) =>
+    ({ id: "user-1", name: "Ada", username: "ada", avatar: null, avatarFileId: "avatar-1", reputation: 0, metadata: {}, foreignId: null, role: "visitor", ...extra }) as any;
+
+  it("keeps the author's avatar when the comment re-arrives without files", () => {
+    let store = insertComments(emptyCommentStore(), [
+      makeComment({ id: "a", user: author({ avatarFile: avatar }) }),
+    ]);
+    store = insertComments(store, [makeComment({ id: "a", content: "edited", user: author() })]);
+    expect(store.nodes.a.comment.content).toBe("edited");
+    expect(store.nodes.a.comment.user?.avatarFile).toBe(avatar);
+  });
+
+  it("drops it when the author's avatar changed, and takes a removal", () => {
+    let store = insertComments(emptyCommentStore(), [
+      makeComment({ id: "a", user: author({ avatarFile: avatar }) }),
+    ]);
+    store = insertComments(store, [makeComment({ id: "a", user: author({ avatarFileId: "avatar-2" }) })]);
+    expect(store.nodes.a.comment.user).not.toHaveProperty("avatarFile");
+
+    store = insertComments(emptyCommentStore(), [
+      makeComment({ id: "b", user: author({ avatarFile: avatar }) }),
+    ]);
+    store = insertComments(store, [
+      makeComment({ id: "b", user: author({ avatarFileId: null, avatarFile: null }) }),
+    ]);
+    expect(store.nodes.b.comment.user?.avatarFile).toBeNull();
+  });
+
+  it("doesn't bring an avatar back onto a placeholder's null user", () => {
+    let store = insertComments(emptyCommentStore(), [
+      makeComment({ id: "a", user: author({ avatarFile: avatar }) }),
+    ]);
+    store = insertComments(store, [makeComment({ id: "a", userId: null, user: null })]);
+    expect(store.nodes.a.comment.user).toBeNull();
+  });
+});

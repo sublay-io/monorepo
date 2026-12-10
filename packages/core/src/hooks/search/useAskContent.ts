@@ -5,6 +5,7 @@ import { BASE_URL } from "../../config/axios";
 import { refreshAccessToken } from "../../config/refreshAccessToken";
 import { getAuthorizedToken } from "../../config/authGate";
 import { ContentSearchResult } from "./useSearchContent";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
 import { SpaceReputationContextParams } from "../../interfaces/SpaceReputation";
 import { buildSpaceReputationParams } from "../../utils/spaceReputationParams";
 import {
@@ -49,6 +50,11 @@ export interface UseAskContentProps extends SpaceReputationContextParams {
   includeChildSpaces?: boolean;
   conversationId?: string;
   limit?: number;
+  /**
+   * `"files"` adds each source's own `files` and its author's `avatarFile`
+   * (`[]` / `null` without the files-images bundle).
+   */
+  include?: FilesIncludeParam;
 }
 
 export interface UseAskContentValues {
@@ -128,7 +134,7 @@ export default function useAskContent(): UseAskContentValues {
   }, []);
 
   const ask = useCallback(
-    ({ query, sourceTypes, spaceId, includeChildSpaces, conversationId, limit, spaceReputation }: UseAskContentProps) => {
+    ({ query, sourceTypes, spaceId, includeChildSpaces, conversationId, limit, spaceReputation, include }: UseAskContentProps) => {
       if (!projectId) return;
       if (!query.trim()) return;
 
@@ -151,6 +157,7 @@ export default function useAskContent(): UseAskContentValues {
         ...(includeChildSpaces && { includeChildSpaces }),
         ...(conversationId && { conversationId }),
         ...(limit && { limit }),
+        ...(include !== undefined && { include }),
         // Every field goes in the body on a POST, the space-reputation options too.
         ...buildSpaceReputationParams({ spaceReputation }),
       });

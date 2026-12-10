@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import { includeParam } from "../../../utils/includeParam";
+import type { FilesIncludeParam } from "../../../interfaces/models/File";
 import { buildSearchParams } from "../../../utils/searchParams";
 import useProject from "../../projects/useProject";
 import type { AcceptedConnectionRow } from "../../../interfaces/models/Connection";
@@ -16,6 +18,8 @@ export interface FetchConnectionsByUserIdParams
   userId: string;
   page?: number | null;
   limit?: number | null;
+  /** `"files"` adds each person's `avatarFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
 }
 
 function useFetchConnectionsByUserId(): (props: FetchConnectionsByUserIdParams) => Promise<PaginatedResponse<AcceptedConnectionRow>> {
@@ -26,7 +30,7 @@ function useFetchConnectionsByUserId(): (props: FetchConnectionsByUserIdParams) 
     async (
       props: FetchConnectionsByUserIdParams
     ): Promise<PaginatedResponse<AcceptedConnectionRow>> => {
-      const { userId, page, limit, query, searchFields, spaceReputation } = props;
+      const { userId, page, limit, query, searchFields, spaceReputation, include } = props;
       if (!projectId) {
         throw new SublayError("No project specified");
       }
@@ -38,6 +42,7 @@ function useFetchConnectionsByUserId(): (props: FetchConnectionsByUserIdParams) 
       const params: Record<string, any> = withoutUnset({
         page,
         limit,
+        include: includeParam(include),
         ...buildSearchParams(query, searchFields),
         ...buildSpaceReputationParams({ spaceReputation }),
       });

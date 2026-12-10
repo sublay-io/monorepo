@@ -8,7 +8,7 @@ import {
   makeConversationPreview,
   makePreviewLastMessage,
   makeAuthUser,
-  makeUser,
+  makeUserSummary,
 } from "../test-utils";
 import { makeProvidersWrapper, createFakeSocket, type FakeSocket } from "./testHelpers";
 import {
@@ -126,7 +126,13 @@ describe("ChatProvider", () => {
       );
     });
 
-    const sender = makeUser({ id: "user-2", name: "Sam" });
+    const avatarFile = { id: "avatar-2" } as never;
+    const sender = makeUserSummary({
+      id: "user-2",
+      name: "Sam",
+      avatarFileId: "avatar-2",
+      avatarFile,
+    });
     const long = "y".repeat(140);
     act(() => {
       fakeSocket.trigger(
@@ -157,18 +163,15 @@ describe("ChatProvider", () => {
       userDeletedAt: null,
       createdAt: "2024-01-01T00:00:00.000Z",
       files: [{ id: "file-1" }],
-      user: {
-        id: sender.id,
-        name: sender.name,
-        username: sender.username,
-        avatar: sender.avatar,
-        reputation: sender.reputation,
-      },
+      // The sender's user summary as it is (its avatar included), without
+      // `spaceReputation`.
+      user: sender,
     });
 
     const direct = list.find((c) => c.id === "direct-1")!.lastMessage!;
     expect(direct.user).toBeNull();
-    expect(direct.files).toEqual([]);
+    // A message without `files` isn't given an empty list.
+    expect(direct).not.toHaveProperty("files");
     expect(direct).not.toHaveProperty("mentions");
   });
 

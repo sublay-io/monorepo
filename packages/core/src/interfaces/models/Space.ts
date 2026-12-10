@@ -20,19 +20,33 @@ export interface SpaceMemberPermissions {
 }
 export type PaginationMeta = PaginationMetadata;
 
-// The parent space carried by a single-space read
-export interface SpacePreview {
+/**
+ * The space summary: the short form of a space wherever one appears inside
+ * another record (an entity's or event's `space`, a comment's `entity.space`,
+ * a report's space, a breadcrumb entry, a space read's `parentSpace` and
+ * `childSpaces`). A space's own read and the space lists return the full
+ * {@link Space}.
+ *
+ * `isMember` / `userStatus` describe the viewer (`false` / `null` with no
+ * viewer). `userStatus` is `"banned"` when the viewer is banned in this space
+ * or any space above it, and a banned viewer is never `isMember`.
+ * `avatarFile` is present only when the request's `include` contains
+ * `"files"`: the avatar File, or `null` when there is none or the
+ * files-images bundle isn't installed. A summary never carries a banner.
+ */
+export interface SpaceSummary {
   id: string;
   shortId: string;
   name: string;
   slug: string | null;
-  avatarFileId: string | null;
+  parentSpaceId: string | null;
   visibility: SpaceVisibility;
-}
-
-// A sub-space in a single-space read's `childSpaces` preview
-export interface ChildSpacePreview extends SpacePreview {
-  readingPermission: ReadingPermission;
+  metadata: Record<string, any>;
+  avatarFileId: string | null;
+  requireJoinApproval: boolean;
+  isMember: boolean;
+  userStatus: SpaceMemberStatus | null;
+  avatarFile?: File | null;
 }
 
 export interface Space {
@@ -72,9 +86,14 @@ export interface Space {
   // Computed fields
   membersCount: number;
   childSpacesCount: number;
-  isMember?: boolean; // Optional: only present when user is authenticated
+  // The viewer's membership, on space reads and the space lists (`false` /
+  // `null` with no viewer). `userStatus` is `"banned"` when the viewer is
+  // banned here or in any space above, and a banned viewer is never a member.
+  isMember?: boolean;
+  userStatus?: SpaceMemberStatus | null;
 
-  // File associations (populated via joins)
+  // Present only when the request's `include` contains "files": the File, or
+  // `null` when there is none or the files-images bundle isn't installed.
   avatarFile?: File | null;
   bannerFile?: File | null;
 }
@@ -92,11 +111,13 @@ export interface SpaceWithPermissions extends Space {
 
 // Extended space with detailed information (returned from single space fetch endpoints)
 export interface SpaceDetailed extends SpaceWithPermissions {
-  // Parent space information (always included, null if root space)
-  parentSpace: SpacePreview | null;
+  // The parent space (always included; null for a top-level space or a
+  // parent the viewer can't see)
+  parentSpace: SpaceSummary | null;
 
-  // Child spaces preview (always included, empty array if no children)
-  childSpaces: ChildSpacePreview[];
+  // Up to 10 sub-spaces the viewer can see that are public or that they're an
+  // active member of (always included, empty array if none)
+  childSpaces: SpaceSummary[];
 }
 
 // My Spaces response types

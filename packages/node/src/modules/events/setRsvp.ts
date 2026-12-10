@@ -1,9 +1,12 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { Event, RsvpStatus } from "../../interfaces/Event";
 
 export interface SetRsvpProps {
   eventId: string;
   status: RsvpStatus;
+  /** `"files"` adds the file records to the response: the record's own files and the avatars of the people (and spaces) in it. */
+  include?: FilesIncludeParam;
   /** The user the service key acts as, held to that user's own event visibility. */
   actingUserId: string;
 }

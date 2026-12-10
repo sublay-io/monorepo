@@ -6,7 +6,7 @@ import useFetchSpaceByShortId from "./useFetchSpaceByShortId";
 import useFetchSpaceBySlug from "./useFetchSpaceBySlug";
 import useFetchSpaceBreadcrumb from "./useFetchSpaceBreadcrumb";
 import type { SpaceBreadcrumbEntry } from "../../interfaces/SpaceBreadcrumb";
-import useUpdateSpace, { UpdateSpaceProps } from "./useUpdateSpace";
+import useUpdateSpace, { UpdateSpaceProps, mergeSpaceUpdate } from "./useUpdateSpace";
 import { refuseUpdateWrapper } from "../../utils/refuseUpdateWrapper";
 import useDeleteSpace from "./useDeleteSpace";
 import useJoinSpace from "./useJoinSpace";
@@ -16,8 +16,7 @@ import useSpacePermissions from "./useSpacePermissions";
 import {
   SpaceDetailed,
   SpaceIncludeParam,
-  SpacePreview,
-  ChildSpacePreview,
+  SpaceSummary,
   SpaceWithPermissions,
 } from "../../interfaces/models/Space";
 import { SpaceMemberStatus } from "../../interfaces/models/SpaceMember";
@@ -25,6 +24,11 @@ import { handleError } from "../../utils/handleError";
 import { SublayError, toSublayError } from "../../errors/SublayError";
 
 export interface UseSpaceDataProps {
+  /**
+   * A space already fetched with a single-space read. A space summary (a
+   * space nested in an entity, an event or a report) is not one: it lacks
+   * the permissions and settings the provider reads, so pass its `spaceId`.
+   */
   space?: SpaceDetailed;
   spaceId?: string | undefined | null;
   shortId?: string | undefined | null;
@@ -50,8 +54,8 @@ export interface UseSpaceDataValues {
   // Hierarchy
   // Root first. A space above that the viewer can't see is `{ hidden: true }`.
   breadcrumb: SpaceBreadcrumbEntry[];
-  parentSpace: SpacePreview | null;
-  childSpaces: ChildSpacePreview[];
+  parentSpace: SpaceSummary | null;
+  childSpaces: SpaceSummary[];
 
   // Operations
   /** The changes alone: the space is the one this provider holds. */
@@ -138,8 +142,8 @@ function useSpaceData({
         });
         // The response is the space with the caller's server permissions, but
         // without `parentSpace` / `childSpaces`: keep those from the current
-        // state.
-        if (newSpace) applySpace({ ...space, ...newSpace });
+        // state (and a held image only while it is still the space's).
+        if (newSpace) applySpace(mergeSpaceUpdate(space, newSpace));
         return newSpace;
       } catch (err) {
         handleError(err, "Failed to update space");

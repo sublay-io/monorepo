@@ -1,3 +1,5 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
+import { serializeInclude } from "../../core/includeParam";
 import { SublayHttpClient } from "../../core/client";
 import { Reaction, ReactionType } from "../../interfaces/Reaction";
 import { PaginatedResponse } from "../../interfaces/IPaginatedResponse";
@@ -7,6 +9,8 @@ import { buildSpaceReputationParams } from "../../core/spaceReputationParams";
 export interface FetchCommentReactionsProps
   extends SpaceReputationContextParams {
   commentId: string;
+  /** `"files"` adds the file records to the response: the record's own files and the avatars of the people (and spaces) in it. */
+  include?: FilesIncludeParam;
   /**
    * List as this user (service key only): reactions from users they are
    * block-edged with are left out, and a comment on a post whose author
@@ -34,6 +38,7 @@ export async function fetchReactions(
     {
       params: {
         ...rest,
+        include: serializeInclude(rest.include),
         ...buildSpaceReputationParams({ spaceReputation }),
       },
     }

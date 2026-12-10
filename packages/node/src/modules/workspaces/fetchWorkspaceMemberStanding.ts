@@ -1,3 +1,5 @@
+import { serializeInclude } from "../../core/includeParam";
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { WorkspaceMemberStanding } from "../../interfaces/Workspace";
 
@@ -7,6 +9,8 @@ export interface FetchWorkspaceMemberStandingProps {
   // only: naming the acting user is refused (400 `workspace/own-member-id`);
   // read your own with `fetchMyWorkspaceMembership`.
   targetUserId: string;
+  /** `"files"` adds the file records to the response: the person's `avatarFile`. */
+  include?: FilesIncludeParam;
   // The user this request acts as. Required: the request resolves and is
   // checked against THEIR authority, exactly as their own token would be.
   //
@@ -33,7 +37,7 @@ export async function fetchWorkspaceMemberStanding(
   const response =
     await client.projectInstance.get<WorkspaceMemberStanding>(
       `/workspaces/${workspaceId}/members/${targetUserId}`,
-      { params }
+      { params: { ...params, include: serializeInclude(params.include) } }
     );
   return response.data;
 }

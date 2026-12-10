@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
+import { includeConfig } from "../../utils/includeParam";
 import useProject from "../projects/useProject";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import { MyWorkspaceInvitation } from "../../interfaces/models/Workspace";
@@ -10,17 +12,25 @@ import { SublayError } from "../../errors/SublayError";
  * verification-gated (the verified check applies when the user ACTS on an
  * invite — accept or decline).
  */
-function useFetchMyWorkspaceInvites(): () => Promise<MyWorkspaceInvitation[]> {
+export interface FetchMyWorkspaceInvitesProps {
+  /** `"files"` adds each inviter's `avatarFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
+}
+
+function useFetchMyWorkspaceInvites(): (
+  props?: FetchMyWorkspaceInvitesProps
+) => Promise<MyWorkspaceInvitation[]> {
   const { projectId } = useProject();
   const axios = useAxiosPrivate();
 
-  const fetchMyWorkspaceInvites = useCallback(async () => {
+  const fetchMyWorkspaceInvites = useCallback(async ({ include }: FetchMyWorkspaceInvitesProps = {}) => {
     if (!projectId) {
       throw new SublayError("No projectId available.");
     }
 
     const response = await axios.get<{ data: MyWorkspaceInvitation[] }>(
-      `/${projectId}/workspace-invites`
+      `/${projectId}/workspace-invites`,
+      includeConfig(include)
     );
 
     return response.data.data;

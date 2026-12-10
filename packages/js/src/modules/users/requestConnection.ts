@@ -1,3 +1,4 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { withoutNulls } from "../../core/multipart";
 import { ConnectionRow } from "../../interfaces/Connection";
@@ -8,6 +9,8 @@ export interface RequestConnectionProps {
    * the token holder.
    */
   userId: string;
+  /** `"files"` adds the file records to the response: each person's `avatarFile`. */
+  include?: FilesIncludeParam;
   /** `null` (or an empty string) for none. */
   message?: string | null;
 }

@@ -248,13 +248,13 @@ describe("js-sdk spaces (lifecycle) — request shaping", () => {
     });
   });
 
-  it("fetchSpaceBreadcrumb hits the breadcrumb route with no params", async () => {
+  it("fetchSpaceBreadcrumb hits the breadcrumb route with only `include` as a param", async () => {
     const { client, projectInstance } = makeClient();
-    await fetchSpaceBreadcrumb(client, { spaceId: "s1" });
+    await fetchSpaceBreadcrumb(client, { spaceId: "s1", include: "files" });
     expect(projectInstance.get).toHaveBeenCalledWith(
-      "/spaces/s1/breadcrumb"
+      "/spaces/s1/breadcrumb",
+      { params: { include: "files" } }
     );
-    expect(projectInstance.get.mock.calls[0]).toHaveLength(1);
   });
 
   it("fetchMutualSpaces puts the OTHER user's id in the path and the rest as params (no actingUserId — actor derived from token)", async () => {

@@ -51,3 +51,14 @@ export interface File {
   createdAt: string;
   updatedAt: string;
 }
+
+/**
+ * `include` for the endpoints whose only include value is `"files"` (most
+ * writes and people lists). `"files"` brings every file record in the
+ * response: the record's own files and the avatars of the people and spaces
+ * in it. Without it those keys are absent; with it but without the
+ * files-images bundle they're empty (`files: []`, `avatarFile: null`).
+ */
+export type FilesInclude = "files";
+export type FilesIncludeArray = FilesInclude[];
+export type FilesIncludeParam = FilesInclude | FilesIncludeArray;

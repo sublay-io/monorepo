@@ -1,3 +1,5 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
+import { serializeInclude } from "../../core/includeParam";
 import { SublayHttpClient } from "../../core/client";
 import { ConversationMember } from "../../interfaces/ConversationMember";
 import { PaginatedResponse } from "../../interfaces/IPaginatedResponse";
@@ -6,6 +8,8 @@ import { buildSpaceReputationParams } from "../../core/spaceReputationParams";
 
 export interface FetchConversationMembersProps extends SpaceReputationContextParams {
   conversationId: string;
+  /** `"files"` adds the file records to the response: the record's own files and the avatars of the people (and spaces) in it. */
+  include?: FilesIncludeParam;
   page?: number;
   limit?: number;
   role?: "admin" | "member";
@@ -22,6 +26,7 @@ export async function fetchConversationMembers(
   } = data;
   const params = {
     ...rest,
+    include: serializeInclude(rest.include),
     ...buildSpaceReputationParams({ spaceReputation }),
   };
   const response = await client.projectInstance.get<

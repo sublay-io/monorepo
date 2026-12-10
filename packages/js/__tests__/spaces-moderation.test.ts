@@ -100,13 +100,13 @@ describe("js-sdk spaces (moderation/reports) — request shaping", () => {
     );
   });
 
-  it("fetchSpaceConversation hits the conversation route with no params (no userId — actor derived from token)", async () => {
+  it("fetchSpaceConversation hits the conversation route with only `include` as a param (no userId — actor derived from token)", async () => {
     const { client, projectInstance } = makeClient();
-    await fetchSpaceConversation(client, { spaceId: "s1" });
+    await fetchSpaceConversation(client, { spaceId: "s1", include: "files" });
     expect(projectInstance.get).toHaveBeenCalledWith(
-      "/spaces/s1/conversation"
+      "/spaces/s1/conversation",
+      { params: { include: "files" } }
     );
-    expect(projectInstance.get.mock.calls[0]).toHaveLength(1);
   });
 
   it("moderateSpaceChatMessage strips spaceId/messageId into the path and patches the rest, no actingUserId field", async () => {

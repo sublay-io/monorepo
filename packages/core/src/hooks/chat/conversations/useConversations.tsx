@@ -113,7 +113,10 @@ function useConversations({
 
           dispatch(setConversationListLoading(true));
           try {
-            const params: Record<string, string> = { limit: "20" };
+            // Always with files: the conversation's, members' and last
+            // sender's avatars and the last message's files, as the live
+            // `conversation:created` row carries them.
+            const params: Record<string, string> = { limit: "20", include: "files" };
             if (types && types.length > 0) params.types = types.join(",");
             if (cursor) params.cursor = cursor;
 
@@ -211,6 +214,7 @@ function useConversations({
         const formData = new FormData();
         formData.append("type", "group");
         appendFields(formData, fields);
+        formData.append("include", "files");
         appendImageSlot(formData, "avatarFile", avatarFile);
         response = await axios.post<Conversation>(path, formData, {
           headers: { "Content-Type": "multipart/form-data" },
@@ -219,6 +223,7 @@ function useConversations({
         response = await axios.post<Conversation>(path, {
           type: "group",
           ...fields,
+          include: ["files"],
         });
       }
 

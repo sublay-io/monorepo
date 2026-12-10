@@ -1,10 +1,14 @@
+import { serializeInclude } from "../../core/includeParam";
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
-import { User } from "../../interfaces/User";
+import { UserSummary } from "../../interfaces/User";
 import { SpaceReputationUserParams } from "../../interfaces/SpaceReputation";
 import { buildSpaceReputationParams } from "../../core/spaceReputationParams";
 
 export interface FetchUserSuggestionsProps extends SpaceReputationUserParams {
   query: string;
+  /** `"files"` adds the file records to the response: each person's `avatarFile`. */
+  include?: FilesIncludeParam;
   /**
    * Read as this user (service key only): the response is exactly what their
    * own access token would get, with their block rules applied. Omit it for
@@ -14,7 +18,7 @@ export interface FetchUserSuggestionsProps extends SpaceReputationUserParams {
 }
 
 export interface FetchUserSuggestionsResponse {
-  data: User[];
+  data: UserSummary[];
 }
 
 export async function fetchUserSuggestions(
@@ -28,6 +32,7 @@ export async function fetchUserSuggestions(
     {
       params: {
         ...rest,
+        include: serializeInclude(rest.include),
         ...buildSpaceReputationParams({ spaceReputation }),
       },
     }

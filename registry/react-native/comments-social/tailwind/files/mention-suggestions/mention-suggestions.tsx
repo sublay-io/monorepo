@@ -1,6 +1,6 @@
 import React from "react";
 import { View, Text, TouchableOpacity, FlatList } from "react-native";
-import { User } from "@sublay/react-native";
+import { UserSummary } from "@sublay/react-native";
 import UserAvatar from "~shared/react-native/user-avatar";
 import { UserMentionSkeleton } from "~shared/react-native/skeleton";
 import useUIState from "../../hooks/use-ui-state";
@@ -8,8 +8,8 @@ import useUIState from "../../hooks/use-ui-state";
 interface MentionSuggestionsProps {
   isMentionActive: boolean;
   isLoadingMentions: boolean;
-  mentionSuggestions: User[];
-  handleMentionClick: (user: User) => void;
+  mentionSuggestions: UserSummary[];
+  handleMentionClick: (user: UserSummary) => void;
 }
 
 const MentionSuggestions: React.FC<MentionSuggestionsProps> = ({

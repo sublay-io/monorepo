@@ -9,11 +9,14 @@ import {
   appendFileList,
   appendImageList,
   hasListFiles,
+  includeField,
+  updateIncludeFor,
   withoutNulls,
   type FileListUpload,
   type ImageListUpload,
 } from "../../utils/uploads";
 import { SublayError } from "../../errors/SublayError";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
 
 export interface CreateCommentProps {
   entityId: string;
@@ -49,6 +52,12 @@ export interface CreateCommentProps {
    * files-images bundle.
    */
   files?: FileListUpload;
+  /**
+   * `"files"` returns the comment's files and its author's avatar. Sent
+   * automatically when the comment uploads images or files, so the response
+   * carries what was uploaded.
+   */
+  include?: FilesIncludeParam;
 }
 
 // Hook for adding a comment
@@ -71,6 +80,7 @@ function useCreateComment(): (props: CreateCommentProps) => Promise<Comment> {
         metadata,
         images,
         files,
+        include: includeProp,
       } = props;
       if (!projectId) {
         throw new SublayError("No project specified");
@@ -101,6 +111,8 @@ function useCreateComment(): (props: CreateCommentProps) => Promise<Comment> {
         );
       }
 
+      const include = updateIncludeFor(includeProp, hasImages || hasFiles);
+
       // On a create a `null` field means the same as leaving it out.
       const fields = withoutNulls({
         entityId,
@@ -119,6 +131,7 @@ function useCreateComment(): (props: CreateCommentProps) => Promise<Comment> {
         // the server parses back).
         const formData = new FormData();
         appendFields(formData, fields);
+        if (include !== undefined) formData.append("include", includeField(include));
 
         if (hasImages) appendImageList(formData, images!);
         if (hasFiles) appendFileList(formData, files!);
@@ -129,7 +142,10 @@ function useCreateComment(): (props: CreateCommentProps) => Promise<Comment> {
         return response.data as Comment;
       }
 
-      const response = await axios.post(`/${projectId}/comments`, fields);
+      const response = await axios.post(
+        `/${projectId}/comments`,
+        include !== undefined ? { ...fields, include } : fields
+      );
       return response.data as Comment;
     },
     [projectId, user, axios]

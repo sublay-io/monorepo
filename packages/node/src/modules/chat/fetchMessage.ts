@@ -13,9 +13,9 @@ export interface FetchMessageProps extends SpaceReputationContextParams {
   /** The user to act as (must be a member). Service key required to name a user. */
   actingUserId: string;
   /**
-   * Associations to populate. Only `"grants"` is supported here — it
-   * attaches the message's reputation-grant summary. The message's files
-   * always come back.
+   * Associations to populate: `"files"` adds the message's files, its
+   * sender's `avatarFile` and the quoted message's files and sender avatar;
+   * `"grants"` attaches the message's reputation-grant summary.
    */
   include?: ChatMessageIncludeParam;
 }

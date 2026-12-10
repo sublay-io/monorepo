@@ -1,4 +1,4 @@
-import { User } from "@sublay/react-js";
+import { UserSummary } from "@sublay/react-js";
 import UserAvatar from "~shared/react/user-avatar";
 import { UserMentionSkeleton } from "~shared/react/skeleton";
 import useUIState from "../hooks/use-ui-state";
@@ -11,8 +11,8 @@ function MentionSuggestions({
 }: {
   isMentionActive: boolean;
   isLoadingMentions: boolean;
-  mentionSuggestions: User[];
-  handleMentionClick: (user: User) => void;
+  mentionSuggestions: UserSummary[];
+  handleMentionClick: (user: UserSummary) => void;
 }) {
   const { theme } = useUIState();
 

@@ -7,6 +7,7 @@ import {
   resetAxiosMocks,
   makeSpaceDetailed,
   makeMemberPermissions,
+  makeSpaceSummary,
 } from "../../test-utils";
 import { makeProvidersWrapper } from "../../context/testHelpers";
 import { SpaceProvider, SpaceContext } from "../../context/space-context";
@@ -39,9 +40,9 @@ describe("useUpdateSpace", () => {
   });
 
   it("merges a JSON update onto the SpaceProvider's space, keeping its hierarchy", async () => {
-    const parentSpace = { id: "parent-1", shortId: "p1", name: "Parent", slug: null, avatarFileId: null, visibility: "public" as const };
+    const parentSpace = makeSpaceSummary({ id: "parent-1", shortId: "p1", name: "Parent", slug: null });
     const childSpaces = [
-      { id: "child-1", shortId: "c1", name: "Child", slug: null, avatarFileId: null, visibility: "public" as const, readingPermission: "anyone" as const },
+      makeSpaceSummary({ id: "child-1", shortId: "c1", name: "Child", slug: null, parentSpaceId: "space-1" }),
     ];
     const space = makeSpaceDetailed({ id: "space-1", name: "Old", parentSpace, childSpaces });
 
@@ -135,7 +136,7 @@ describe("useUpdateSpace", () => {
     expect(call.body instanceof FormData).toBe(true);
     const formData = call.body as FormData;
     expect([...formData.keys()].sort()).toEqual(
-      ["bannerFile", "bannerFile.options", "name", "removeFileIds"],
+      ["bannerFile", "bannerFile.options", "include", "name", "removeFileIds"],
     );
     expect(formData.get("name")).toBe("New name");
     expect(formData.get("bannerFile")).toBeInstanceOf(File);
@@ -158,7 +159,7 @@ describe("useUpdateSpace", () => {
     });
 
     const formData = axiosPrivate.calls("patch")[0].body as FormData;
-    expect([...formData.keys()].sort()).toEqual(["avatarFile", "avatarFile.options"]);
+    expect([...formData.keys()].sort()).toEqual(["avatarFile", "avatarFile.options", "include"]);
     expect((formData.get("avatarFile") as File).name).toBe("avatar.png");
     expect(formData.get("avatarFile.options")).toBe(JSON.stringify(options));
   });
@@ -209,7 +210,8 @@ describe("useUpdateSpace", () => {
     });
 
     const [call] = axiosPrivate.calls("patch");
-    expect(call.body).toEqual({ removeFileIds: [id] });
+    // A removal asks for the files back, so the removed image comes back `null`.
+    expect(call.body).toEqual({ removeFileIds: [id], include: "files" });
   });
 
   it("rejects when the server returns an error response", async () => {

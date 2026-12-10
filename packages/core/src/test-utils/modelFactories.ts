@@ -6,8 +6,9 @@ import type {
   Space,
   SpaceDetailed,
   SpaceMemberPermissions,
+  SpaceSummary,
 } from "../interfaces/models/Space";
-import type { User } from "../interfaces/models/User";
+import type { User, UserSummary } from "../interfaces/models/User";
 import type {
   Conversation,
   ConversationPreview,
@@ -111,7 +112,7 @@ export function makeChatMessage(overrides: Partial<ChatMessage> = {}): ChatMessa
     moderationReason: null,
     createdAt: "2024-01-01T00:00:00.000Z",
     updatedAt: "2024-01-01T00:00:00.000Z",
-    user: makeUser(),
+    user: makeUserSummary(),
     quotedMessage: null,
     ...overrides,
   };
@@ -200,13 +201,41 @@ export function makeReaction(overrides: Partial<Reaction> = {}): Reaction {
     reactionType: "upvote",
     createdAt: "2024-01-01T00:00:00.000Z",
     updatedAt: "2024-01-01T00:00:00.000Z",
-    user: {
-      id: "user-1",
-      name: "Test User",
-      username: "testuser",
-      avatar: null,
-      reputation: 0,
-    },
+    user: makeUserSummary(),
+    ...overrides,
+  };
+}
+
+/** A user summary: the shape of a person nested in another record. */
+export function makeUserSummary(overrides: Partial<UserSummary> = {}): UserSummary {
+  return {
+    id: "user-1",
+    foreignId: null,
+    role: "visitor",
+    name: "Test User",
+    username: "testuser",
+    avatar: null,
+    avatarFileId: null,
+    reputation: 0,
+    metadata: {},
+    ...overrides,
+  };
+}
+
+/** A space summary: the shape of a space nested in another record. */
+export function makeSpaceSummary(overrides: Partial<SpaceSummary> = {}): SpaceSummary {
+  return {
+    id: "space-1",
+    shortId: "space-short-1",
+    name: "Space name",
+    slug: "space-1",
+    parentSpaceId: null,
+    visibility: "public",
+    metadata: {},
+    avatarFileId: null,
+    requireJoinApproval: false,
+    isMember: false,
+    userStatus: null,
     ...overrides,
   };
 }

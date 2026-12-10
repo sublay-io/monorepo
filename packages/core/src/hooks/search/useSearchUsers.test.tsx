@@ -67,3 +67,14 @@ describe("useSearchUsers", () => {
     expect(result.current.results).toEqual([]);
   });
 });
+
+describe("useSearchUsers include", () => {
+  it("sends `include` in the body", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useSearchUsers());
+    axiosPrivate.mockResponse("post", []);
+    await act(async () => {
+      await result.current.search({ query: "hello", include: "files" });
+    });
+    expect(axiosPrivate.calls("post")[0].body).toMatchObject({ query: "hello", include: "files" });
+  });
+});

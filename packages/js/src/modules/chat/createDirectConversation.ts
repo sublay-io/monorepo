@@ -1,7 +1,10 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { Conversation } from "../../interfaces/Conversation";
 
 export interface CreateDirectConversationProps {
+  /** `"files"` adds the file records to the response: the conversation's `avatarFile`. */
+  include?: FilesIncludeParam;
   /** The other participant (the target). */
   userId: string;
 }

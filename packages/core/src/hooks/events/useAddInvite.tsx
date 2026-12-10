@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
+import { withInclude } from "../../utils/includeParam";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import useProject from "../projects/useProject";
 import { Event } from "../../interfaces/models/Event";
@@ -8,6 +10,8 @@ export interface AddInviteProps {
   eventId: string;
   /** The user to invite (userId only — never a foreignId). Re-inviting is a no-op. */
   userId: string;
+  /** `"files"` adds the event's own `files` and its owner's `avatarFile` to the returned event. */
+  include?: FilesIncludeParam;
 }
 
 /**
@@ -24,14 +28,14 @@ function useAddInvite(): (props: AddInviteProps) => Promise<Event> {
   const { projectId } = useProject();
 
   const addInvite = useCallback(
-    async ({ eventId, userId }: AddInviteProps) => {
+    async ({ eventId, userId, include }: AddInviteProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
 
       const response = await axios.post(
         `/${projectId}/events/${eventId}/invites`,
-        { userId }
+        withInclude({ userId }, include)
       );
 
       return response.data as Event;

@@ -1,3 +1,4 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import {
   appendFields,
@@ -15,6 +16,8 @@ import { buildSpaceReputationParams } from "../../core/spaceReputationParams";
 
 export interface SendMessageProps extends SpaceReputationContextParams {
   conversationId: string;
+  /** `"files"` adds the file records to the response: the record's own files and the avatars of the people (and spaces) in it. */
+  include?: FilesIncludeParam;
   /** The message author (must be a member). Service key required to name a user. */
   actingUserId: string;
   /**

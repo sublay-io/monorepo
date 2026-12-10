@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
+import { withInclude } from "../../utils/includeParam";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import useProject from "../projects/useProject";
 import { Event } from "../../interfaces/models/Event";
@@ -8,6 +10,8 @@ export interface AddHostProps {
   eventId: string;
   /** The user to make a host. For an event in a space, an active member of it. */
   userId: string;
+  /** `"files"` adds the event's own `files` and its owner's `avatarFile` to the returned event. */
+  include?: FilesIncludeParam;
 }
 
 /**
@@ -22,14 +26,14 @@ function useAddHost(): (props: AddHostProps) => Promise<Event> {
   const { projectId } = useProject();
 
   const addHost = useCallback(
-    async ({ eventId, userId }: AddHostProps) => {
+    async ({ eventId, userId, include }: AddHostProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
 
       const response = await axios.post(
         `/${projectId}/events/${eventId}/hosts`,
-        { userId }
+        withInclude({ userId }, include)
       );
 
       return response.data as Event;

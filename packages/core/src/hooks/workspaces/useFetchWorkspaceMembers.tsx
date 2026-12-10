@@ -11,7 +11,8 @@ import { SublayError } from "../../errors/SublayError";
 export interface FetchWorkspaceMembersProps {
   workspaceId: string;
   // Add-on buckets: `ancestorOwners`, `reachHolders`, `descendants`.
-  // Default returns owner + direct members only.
+  // Default returns owner + direct members only. `files` adds each person's
+  // `avatarFile` (`null` when none or without the files-images bundle).
   include?: WorkspaceMemberIncludeParam | null;
   // Numbers-only escape hatch — per-reason counts + distinct-user total.
   countOnly?: boolean | null;

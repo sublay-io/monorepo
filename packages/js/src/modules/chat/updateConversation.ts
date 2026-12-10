@@ -1,3 +1,4 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { Conversation } from "../../interfaces/Conversation";
 import { appendField, appendFields, appendFile, nullsAsBlank } from "../../core/multipart";
@@ -5,6 +6,8 @@ import type { ImageSlotUpload } from "../../interfaces/ImageProcessing";
 
 export interface UpdateConversationProps {
   conversationId: string;
+  /** `"files"` adds the file records to the response: the conversation's `avatarFile`. */
+  include?: FilesIncludeParam;
   /** `null` (or an empty string) clears it. */
   name?: string | null;
   /** `null` (or an empty string) clears it. */

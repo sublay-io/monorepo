@@ -1,3 +1,5 @@
+import { UserSummary } from "./User";
+
 export type ConversationMemberRole = "admin" | "member";
 
 export interface ConversationMember {
@@ -17,17 +19,11 @@ export interface ConversationMember {
   leftAt: string | null;
   createdAt: string;
   updatedAt: string;
-  // The member's user: on fetchConversationMembers (with `spaceReputation` when
-  // requested), addMember and changeMemberRole. Not on socket events.
-  user?: {
-    id: string;
-    name: string | null;
-    username: string | null;
-    avatar: string | null;
-    metadata: Record<string, any>;
-    reputation: number;
-    spaceReputation?: number;
-  };
+  // The member's user as a user summary (its `avatarFile` with include
+  // "files"): on fetchConversationMembers (with `spaceReputation` when
+  // requested), addMember, changeMemberRole and the `member:joined` live
+  // update (always with `avatarFile` there). `null` when the user is gone.
+  user?: UserSummary | null;
 }
 
 /**

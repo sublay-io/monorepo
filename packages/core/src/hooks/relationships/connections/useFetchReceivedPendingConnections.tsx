@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import { includeParam } from "../../../utils/includeParam";
+import type { FilesIncludeParam } from "../../../interfaces/models/File";
 import useAxiosPrivate from "../../../config/useAxiosPrivate";
 import useProject from "../../projects/useProject";
 import { useUser } from "../../user";
@@ -10,6 +12,8 @@ import { withoutUnset } from "../../../utils/queryParams";
 export interface FetchReceivedPendingConnectionsParams {
   page?: number | null;
   limit?: number | null;
+  /** `"files"` adds each person's `avatarFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
 }
 
 function useFetchReceivedPendingConnections(): (props?: FetchReceivedPendingConnectionsParams) => Promise<PaginatedResponse<ConnectionRow>> {
@@ -21,7 +25,7 @@ function useFetchReceivedPendingConnections(): (props?: FetchReceivedPendingConn
     async (
       props: FetchReceivedPendingConnectionsParams = {}
     ): Promise<PaginatedResponse<ConnectionRow>> => {
-      const { page, limit } = props;
+      const { page, limit, include } = props;
       if (!projectId) {
         throw new SublayError("No project specified");
       }
@@ -33,7 +37,7 @@ function useFetchReceivedPendingConnections(): (props?: FetchReceivedPendingConn
       const response = await axios.get<PaginatedResponse<ConnectionRow>>(
         `/${projectId}/connections/pending/received`,
         {
-          params: withoutUnset({ page, limit }),
+          params: withoutUnset({ page, limit, include: includeParam(include) }),
         }
       );
 

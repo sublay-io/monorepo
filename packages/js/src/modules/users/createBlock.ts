@@ -1,9 +1,12 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { BlockRow } from "../../interfaces/Block";
 
 export interface CreateBlockProps {
   /** The user being blocked (the target). The blocker is the token holder. */
   userId: string;
+  /** `"files"` adds the file records to the response: each person's `avatarFile`. */
+  include?: FilesIncludeParam;
 }
 
 /**
@@ -19,10 +22,10 @@ export async function createBlock(
   client: SublayHttpClient,
   data: CreateBlockProps
 ): Promise<BlockRow> {
-  const { userId } = data;
+  const { userId, include } = data;
   const response = await client.projectInstance.post<BlockRow>(
     `/users/${userId}/block`,
-    {}
+    { include }
   );
   return response.data;
 }

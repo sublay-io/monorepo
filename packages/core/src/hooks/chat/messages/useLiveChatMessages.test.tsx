@@ -95,13 +95,13 @@ describe("useLiveChatMessages", () => {
 
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(axiosPrivate.calls("get")).toHaveLength(1);
-    expect(axiosPrivate.calls("get")[0].config?.params.include).toBeUndefined();
+    expect(axiosPrivate.calls("get")[0].config?.params.include).toBe("files");
 
     axiosPrivate.mockResponse("get", page);
     rerender({ include: "grants" });
 
     await waitFor(() => expect(axiosPrivate.calls("get")).toHaveLength(2));
-    expect(axiosPrivate.calls("get")[1].config?.params.include).toBe("grants");
+    expect(axiosPrivate.calls("get")[1].config?.params.include).toBe("grants,files");
 
     axiosPrivate.mockResponse("get", page);
     rerender({ include: ["files", "grants"] });
@@ -119,7 +119,7 @@ describe("useLiveChatMessages", () => {
     expect(axiosPrivate.calls("get")).toHaveLength(3);
   });
 
-  it("omits include when it isn't given", async () => {
+  it("always asks for files, even when include isn't given", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(
       () => useLiveChatMessages({ conversationId: "conversation-1" }),
       {
@@ -134,7 +134,7 @@ describe("useLiveChatMessages", () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
 
     const [call] = axiosPrivate.calls("get");
-    expect(call.config?.params).not.toHaveProperty("include");
+    expect(call.config?.params.include).toBe("files");
   });
 
   it("fetches thread replies in ascending order when parentMessageId is provided", async () => {

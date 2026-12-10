@@ -30,8 +30,10 @@ function useFetchConversationPreview(): (
       if (!projectId) throw new SublayError("No projectId available.");
       if (!conversationId) throw new SublayError("Please pass a conversationId.");
 
+      // Always with files, like the inbox list it's inserted into.
       const response = await axios.get(
-        `/${projectId}/chat/conversations/${conversationId}/preview`
+        `/${projectId}/chat/conversations/${conversationId}/preview`,
+        { params: { include: "files" } }
       );
       return response.data as ConversationPreview;
     },

@@ -12,8 +12,8 @@ export interface ChatMessage {
   content: string | null;
   gif: GifData | null;
   mentions: Mention[];
-  // Present when the files-images bundle is installed: always on a single
-  // fetch, send and edit; on the list only with `include: "files"`.
+  // Present only when the request's include contains "files" (`[]` without
+  // the files-images bundle), and always on `message:created` live updates.
   files?: File[];
   metadata: Record<string, any> | null; // null on a deleted message, and on a removed one for everyone but its author
   parentMessageId: string | null;
@@ -40,7 +40,9 @@ export interface ChatMessage {
   updatedAt: string;
 
   // Populated fields
-  user: UserSummary | null; // null alongside a null `userId`
+  // A user summary (its `avatarFile` with include "files", and always on
+  // `message:created`); null alongside a null `userId`
+  user: UserSummary | null;
   quotedMessage: QuotedChatMessage | null; // null when the message quotes nothing
 }
 
@@ -51,7 +53,7 @@ export interface ChatMessage {
  */
 export type QuotedChatMessage = Omit<
   ChatMessage,
-  "files" | "reactionCounts" | "userReactions" | "grants" | "quotedMessage"
+  "reactionCounts" | "userReactions" | "grants" | "quotedMessage"
 >;
 
 /**
@@ -70,8 +72,8 @@ export type ChatMessageListIncludeParam =
   | ChatMessageListInclude
   | ChatMessageListIncludeArray;
 
-/** `include` values the single-message fetch accepts (its files always come back). */
-export type ChatMessageInclude = "grants";
+/** `include` values the single-message fetch accepts. */
+export type ChatMessageInclude = "files" | "grants";
 export type ChatMessageIncludeArray = ChatMessageInclude[];
 export type ChatMessageIncludeParam =
   | ChatMessageInclude

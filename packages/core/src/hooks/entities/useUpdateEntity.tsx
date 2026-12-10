@@ -54,9 +54,10 @@ export interface UpdateEntityProps {
   /** Files APPENDED to the entity's files, stored as uploaded. Sends multipart. */
   files?: FileListUpload;
   /**
-   * What the response adds: `"files"`, the entity's files as they now are.
-   * Defaults to `"files"` when the update uploads or removes files, so the
-   * copies the hook updates get the new list; otherwise none.
+   * What the response adds: `"files"`, the entity's files as they now are and
+   * its author's avatar. Defaults to `"files"` when the update uploads or
+   * removes files, so the copies the hook updates get the new list;
+   * otherwise none.
    */
   include?: EntityUpdateIncludeParam;
 }
@@ -69,7 +70,9 @@ export interface UpdateEntityProps {
  * update asked for it with `include: "files"`, which the hook sends whenever
  * the update uploads or removes files. Two fields it does carry are left out: its
  * `userReaction` is always null (the response isn't read as the viewer), and
- * its `user` has no avatar or banner files.
+ * its `user` (a user summary, its avatar only with `"files"`) is the same
+ * author the copy already holds, read with whatever the copy's own read
+ * asked for, so the held one is kept.
  */
 export function entityUpdateChanges(updated: Entity): Partial<Entity> {
   const { userReaction: _userReaction, user: _user, ...changes } = updated;

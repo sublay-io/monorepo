@@ -18,6 +18,7 @@ import {
   WithdrawRsvpResponse,
 } from "../../interfaces/models/Event";
 import { handleError } from "../../utils/handleError";
+import { keepHeldAvatar } from "../../utils/heldAvatar";
 
 // A short body (`{ id, status }`, `{ id, userRsvp }`) answers a caller who
 // can no longer see the event; a full event always carries its `shortId`.
@@ -27,14 +28,15 @@ function isFullEvent(
   return "shortId" in body;
 }
 
-// Mutation responses carry `user` and `userRsvp` of the includes, and an
-// update also `files` (with the owner's `avatarFile` / `bannerFile`) when it
-// asked with `include: "files"`, which useUpdateEvent does whenever it
-// changes the event's files. So they're merged onto the current event
-// rather than replacing it: what a response leaves out (`space`, and
-// `files` and the owner's files when not asked for) stays as the hook
-// fetched it, and what it carries replaces the old value (`user` is merged
-// one level deep).
+// Mutation responses carry `user` (a user summary) and `userRsvp`, and
+// `files` with the owner's `avatarFile` only when they asked with
+// `include: "files"`, which useUpdateEvent does whenever it changes the
+// event's files. So they're merged onto the current event rather than
+// replacing it: what a response leaves out (`space`, and `files` when not
+// asked for) stays as the hook fetched it, and what it carries replaces the
+// old value. `user` is merged one level deep (a `spaceReputation` the
+// response lacks is kept), and the owner's held `avatarFile` is kept only
+// while it is still their avatar (`keepHeldAvatar`).
 function mergeEventResponse(
   current: Event | null | undefined,
   response: Event
@@ -42,7 +44,10 @@ function mergeEventResponse(
   if (!current || current.id !== response.id) return response;
   const merged: Event = { ...current, ...response };
   if (current.user && response.user) {
-    merged.user = { ...current.user, ...response.user };
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { avatarFile: _held, ...heldRest } = current.user;
+    merged.user =
+      keepHeldAvatar({ ...heldRest, ...response.user }, current.user) ?? null;
   }
   return merged;
 }

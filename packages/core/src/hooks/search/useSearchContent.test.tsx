@@ -103,3 +103,14 @@ describe("useSearchContent", () => {
     expect(result.current.error).toBeNull();
   });
 });
+
+describe("useSearchContent include", () => {
+  it("sends `include` in the body", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useSearchContent());
+    axiosPrivate.mockResponse("post", []);
+    await act(async () => {
+      await result.current.search({ query: "hello", include: ["files"] });
+    });
+    expect(axiosPrivate.calls("post")[0].body).toMatchObject({ include: ["files"] });
+  });
+});

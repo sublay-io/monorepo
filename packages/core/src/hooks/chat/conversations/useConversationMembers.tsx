@@ -108,9 +108,12 @@ function useConversationMembers({
       setLoading(true);
       setError(null);
       try {
+        // Always with files: each member's `user.avatarFile`, as the live
+        // `member:joined` copy carries it.
         const params: Record<string, any> = {
           page,
           limit: MEMBERS_PAGE_SIZE,
+          include: "files",
           ...reputationParams,
         };
         const response = await axios.get(
@@ -181,7 +184,7 @@ function useConversationMembers({
       try {
         const response = await axios.post(
           `/${projectId}/chat/conversations/${conversationId}/members`,
-          { userId }
+          { userId, include: ["files"] }
         );
         const newMember = response.data as ConversationMember;
         setMembers((prev) => mergeMember(prev, newMember));
@@ -246,7 +249,7 @@ function useConversationMembers({
       try {
         const response = await axios.patch(
           `/${projectId}/chat/conversations/${conversationId}/members/${userId}/role`,
-          { role }
+          { role, include: ["files"] }
         );
         const updated = response.data as ConversationMember;
         setMembers((prev) =>

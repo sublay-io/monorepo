@@ -59,7 +59,7 @@ export interface UpdateEventProps {
   removeFileIds?: string[];
   /**
    * What the response adds: `"files"`, the event's files as they now are
-   * (cover first) and the host's avatar and banner files. Without it the
+   * (cover first) and its owner's `avatarFile`. Without it the
    * response has no `files`, even after an upload or removal.
    */
   include?: EventUpdateIncludeParam;

@@ -1,3 +1,4 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import {
   Event,
@@ -16,6 +17,8 @@ import {
 } from "../../core/formData";
 
 export interface CreateEventProps {
+  /** `"files"` adds the file records to the response: the record's own files and the avatars of the people (and spaces) in it. */
+  include?: FilesIncludeParam;
   title: string;
   /** `null` (or an empty string) for none. */
   description?: string | null;

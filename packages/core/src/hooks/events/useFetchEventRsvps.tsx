@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
+import { includeParam } from "../../utils/includeParam";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import useProject from "../projects/useProject";
 import { EventRsvp, RsvpStatus } from "../../interfaces/models/Event";
@@ -11,6 +13,8 @@ export interface FetchEventRsvpsProps {
   limit?: number | null;
   /** RSVP statuses to filter by, e.g. ["going","maybe"]. Omit for all. */
   status?: RsvpStatus | RsvpStatus[] | null;
+  /** `"files"` adds each person's `avatarFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
 }
 
 /**
@@ -27,7 +31,7 @@ function useFetchEventRsvps(): (
   const { projectId } = useProject();
 
   const fetchEventRsvps = useCallback(
-    async ({ eventId, page, limit, status }: FetchEventRsvpsProps) => {
+    async ({ eventId, page, limit, status, include }: FetchEventRsvpsProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
@@ -35,6 +39,8 @@ function useFetchEventRsvps(): (
       const params: Record<string, any> = {};
       if (page != null) params.page = page;
       if (limit != null) params.limit = limit;
+      const includeValue = includeParam(include);
+      if (includeValue !== undefined) params.include = includeValue;
       if (status) {
         params.status = Array.isArray(status) ? status.join(",") : status;
       }

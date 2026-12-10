@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import { includeConfig } from "../../../utils/includeParam";
+import type { FilesIncludeParam } from "../../../interfaces/models/File";
 import useAxiosPrivate from "../../../config/useAxiosPrivate";
 import useProject from "../../projects/useProject";
 import { useUser } from "../../user";
@@ -7,6 +9,8 @@ import { SublayError } from "../../../errors/SublayError";
 
 export interface FetchBlockStatusProps {
   userId: string;
+  /** `"files"` adds each person's `avatarFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
 }
 
 function useFetchBlockStatus(): (props: FetchBlockStatusProps) => Promise<BlockStatus> {
@@ -16,7 +20,7 @@ function useFetchBlockStatus(): (props: FetchBlockStatusProps) => Promise<BlockS
 
   const fetchBlockStatus = useCallback(
     async (props: FetchBlockStatusProps) => {
-      const { userId } = props;
+      const { userId, include } = props;
       if (!projectId) {
         throw new SublayError("No project specified");
       }
@@ -36,7 +40,8 @@ function useFetchBlockStatus(): (props: FetchBlockStatusProps) => Promise<BlockS
       // The acting user's OUTBOUND state only — do *I* block `:userId`. It
       // never reveals whether `:userId` blocked me.
       const response = await axios.get<BlockStatus>(
-        `/${projectId}/users/${userId}/block`
+        `/${projectId}/users/${userId}/block`,
+        includeConfig(include)
       );
       return response.data;
     },

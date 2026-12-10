@@ -55,6 +55,7 @@ export type {
 export { default as useResendWorkspaceInvite } from "./useResendWorkspaceInvite";
 export type { ResendWorkspaceInviteProps } from "./useResendWorkspaceInvite";
 export { default as useFetchMyWorkspaceInvites } from "./useFetchMyWorkspaceInvites";
+export type { FetchMyWorkspaceInvitesProps } from "./useFetchMyWorkspaceInvites";
 export { default as useAcceptWorkspaceInvite } from "./useAcceptWorkspaceInvite";
 export type {
   AcceptWorkspaceInviteProps,

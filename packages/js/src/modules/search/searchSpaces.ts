@@ -1,8 +1,11 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { Space } from "../../interfaces/Space";
 
 export interface SearchSpacesProps {
   query: string;
+  /** `"files"` adds the file records to the response: each space's `avatarFile` and `bannerFile`. */
+  include?: FilesIncludeParam;
   limit?: number;
 }
 

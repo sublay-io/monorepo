@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { act } from "@testing-library/react";
 
-import { renderHookWithAxios, resetAxiosMocks } from "../../test-utils";
+import { renderHookWithAxios, resetAxiosMocks, makeSpaceSummary } from "../../test-utils";
 import useFetchSpaceBreadcrumb from "./useFetchSpaceBreadcrumb";
 import type {
   SpaceBreadcrumb,
@@ -21,14 +21,13 @@ describe("useFetchSpaceBreadcrumb", () => {
     const breadcrumb: SpaceBreadcrumbEntry[] = [
         { hidden: true },
         {
-          id: "space-1",
-          shortId: "child",
-          name: "Child",
-          slug: "child",
-          avatarFileId: null,
-          visibility: "public",
-          parentSpaceId: "root-space",
-          depth: 1,
+          ...makeSpaceSummary({
+            id: "space-1",
+            shortId: "child",
+            name: "Child",
+            slug: "child",
+            parentSpaceId: "root-space",
+          }),
           hidden: false,
         },
     ];

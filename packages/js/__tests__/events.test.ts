@@ -310,10 +310,12 @@ describe("js-sdk events — request shaping", () => {
     expect(body).toEqual({ title: "still json" });
   });
 
-  it("cancelEvent posts the cancel route with no body", async () => {
+  it("cancelEvent posts the cancel route with only `include` in the body", async () => {
     const { client, projectInstance } = makeClient();
-    await cancelEvent(client, { eventId: "ev1" });
-    expect(projectInstance.post).toHaveBeenCalledWith("/events/ev1/cancel");
+    await cancelEvent(client, { eventId: "ev1", include: ["files"] });
+    expect(projectInstance.post).toHaveBeenCalledWith("/events/ev1/cancel", {
+      include: ["files"],
+    });
   });
 
   it("deleteEvent deletes /events/:eventId", async () => {
@@ -330,10 +332,10 @@ describe("js-sdk events — request shaping", () => {
     });
   });
 
-  it("withdrawRsvp deletes /events/:eventId/rsvp with no body/params", async () => {
+  it("withdrawRsvp deletes /events/:eventId/rsvp with only `include` as a query param", async () => {
     const { client, projectInstance } = makeClient();
-    await withdrawRsvp(client, { eventId: "ev1" });
-    expect(projectInstance.delete).toHaveBeenCalledWith("/events/ev1/rsvp");
+    await withdrawRsvp(client, { eventId: "ev1", include: ["files"] });
+    expect(projectInstance.delete).toHaveBeenCalledWith("/events/ev1/rsvp", { params: { include: "files" } });
   });
 
   it("addHost posts userId (the host target) to /events/:eventId/hosts", async () => {
@@ -344,10 +346,10 @@ describe("js-sdk events — request shaping", () => {
     });
   });
 
-  it("removeHost puts userId (the host target) in the path, no body", async () => {
+  it("removeHost puts userId (the host target) in the path, `include` as a query param", async () => {
     const { client, projectInstance } = makeClient();
-    await removeHost(client, { eventId: "ev1", userId: "u1" });
-    expect(projectInstance.delete).toHaveBeenCalledWith("/events/ev1/hosts/u1");
+    await removeHost(client, { eventId: "ev1", userId: "u1", include: "files" });
+    expect(projectInstance.delete).toHaveBeenCalledWith("/events/ev1/hosts/u1", { params: { include: "files" } });
   });
 
   it("addInvite posts userId (the invitee target) to /events/:eventId/invites", async () => {
@@ -358,10 +360,10 @@ describe("js-sdk events — request shaping", () => {
     });
   });
 
-  it("removeInvite puts userId (the invitee target) in the path, no body", async () => {
+  it("removeInvite puts userId (the invitee target) in the path, `include` as a query param", async () => {
     const { client, projectInstance } = makeClient();
-    await removeInvite(client, { eventId: "ev1", userId: "u1" });
-    expect(projectInstance.delete).toHaveBeenCalledWith("/events/ev1/invites/u1");
+    await removeInvite(client, { eventId: "ev1", userId: "u1", include: "files" });
+    expect(projectInstance.delete).toHaveBeenCalledWith("/events/ev1/invites/u1", { params: { include: "files" } });
   });
 
   it("fetchInvitees strips eventId into the path and passes the rest as params", async () => {

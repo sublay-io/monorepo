@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { act } from "@testing-library/react";
 
-import { renderHookWithAxios, resetAxiosMocks, makeEntity, makeUser, makeSpace } from "../../test-utils";
+import { renderHookWithAxios, resetAxiosMocks, makeEntity, makeUser, makeSpaceSummary } from "../../test-utils";
 import { setEntityListEntities } from "../../store/slices/entityListsSlice";
 import useUpdateEntity, { applyEntityUpdate } from "./useUpdateEntity";
 
@@ -130,7 +130,7 @@ describe("useUpdateEntity", () => {
         title: "Old title",
         userReaction: "upvote",
         user: makeUser({ id: "author", avatarFileId: "file-1" }),
-        space: makeSpace({ id: "space-1" }),
+        space: makeSpaceSummary({ id: "space-1" }),
         saved: { isSaved: true, collections: [{ id: "c1", name: "Reading" }] },
       });
 

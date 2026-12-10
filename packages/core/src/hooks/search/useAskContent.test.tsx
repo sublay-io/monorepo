@@ -437,3 +437,26 @@ describe("useAskContent", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("useAskContent include", () => {
+  it("sends `include` in the request body; leaves it out when not given", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(makeStreamResponse([sse("done", {})]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHookWithAxios(() => useAskContent());
+
+    act(() => {
+      result.current.ask({ query: "hello", include: "files" });
+    });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ include: "files" });
+
+    fetchMock.mockResolvedValue(makeStreamResponse([sse("done", {})]));
+    act(() => {
+      result.current.ask({ query: "again" });
+    });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).not.toHaveProperty("include");
+  });
+});

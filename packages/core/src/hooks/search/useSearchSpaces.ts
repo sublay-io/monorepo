@@ -3,6 +3,7 @@ import useProject from "../projects/useProject";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import { handleError } from "../../utils/handleError";
 import { Space } from "../../interfaces/models/Space";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
 import { SublayError, toSublayError } from "../../errors/SublayError";
 
 export interface SpaceSearchResult {
@@ -13,6 +14,8 @@ export interface SpaceSearchResult {
 export interface UseSearchSpacesProps {
   query: string;
   limit?: number;
+  /** `"files"` adds each space's `avatarFile` and `bannerFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
 }
 
 export interface UseSearchSpacesValues {
@@ -32,7 +35,7 @@ export default function useSearchSpaces(): UseSearchSpacesValues {
   const [error, setError] = useState<SublayError | null>(null);
 
   const search = useCallback(
-    async ({ query, limit }: UseSearchSpacesProps) => {
+    async ({ query, limit, include }: UseSearchSpacesProps) => {
       if (!projectId) return;
       if (!query.trim()) return;
 
@@ -41,7 +44,7 @@ export default function useSearchSpaces(): UseSearchSpacesValues {
       try {
         const response = await axios.post<SpaceSearchResult[]>(
           `/${projectId}/search/spaces`,
-          { query, limit }
+          { query, limit, include }
         );
         setResults(response.data);
       } catch (err) {

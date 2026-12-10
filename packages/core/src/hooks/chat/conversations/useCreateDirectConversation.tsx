@@ -39,7 +39,7 @@ function useCreateDirectConversation(): (
       try {
         const response = await axios.post(
           `/${projectId}/chat/conversations/direct`,
-          { userId }
+          { userId, include: ["files"] }
         );
         const conversation = response.data as Conversation;
         dispatch(setConversation(conversation));

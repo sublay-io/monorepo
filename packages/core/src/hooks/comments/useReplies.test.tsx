@@ -87,7 +87,7 @@ describe("useReplies", () => {
       // again as the reply sort for the nested levels.
       sortBy: "createdAt",
       sortDir: "asc",
-      include: "user",
+      include: "user,files",
       replyDepth: 2,
       replyLimit: 3,
       replySortBy: "createdAt",

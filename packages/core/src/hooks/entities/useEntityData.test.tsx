@@ -14,6 +14,7 @@ import {
   makeSpace,
   makeSublayStore,
   mockAxiosPrivate,
+  makeSpaceSummary,
 } from "../../test-utils";
 import { SublayContext, type SublayContextValues } from "../../context/sublay-context";
 import { EntityProvider } from "../../context/entity-context";
@@ -299,7 +300,7 @@ describe("useEntityData — entity prop", () => {
         title: "Old",
         userReaction: "upvote",
         user: makeUser({ id: "author", avatarFileId: "file-1" }),
-        space: makeSpace({ id: "space-1" }),
+        space: makeSpaceSummary({ id: "space-1" }),
         saved: { isSaved: true, collections: [{ id: "c1", name: "Reading" }] },
       });
     // As the server answers an edit: no `saved` / `space`, a null

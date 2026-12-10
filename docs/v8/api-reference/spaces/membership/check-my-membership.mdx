@@ -4,7 +4,7 @@ api: "GET /v8/:projectId/spaces/:spaceId/members/me"
 description: "Get the current user's membership status and permissions in a space"
 ---
 
-Returns the acting user's membership status and resolved permissions in a space: the token's user, or the user a service key names in `actingUserId`. `me` in the path always means that user. A user with a membership gets it whatever its status (`pending`, `banned` or `rejected` included), so a banned user learns they're banned, even in a space they can no longer see. A user with no membership in a space they can't see (a private space, or one under it) gets `404 space/not-found`, like a space that doesn't exist; in a space they can see, the response has no `status`.
+Returns the acting user's standing and resolved permissions in a space: the token's user, or the user a service key names in `actingUserId`. `me` in the path always means that user. `isMember` and `status` are the user's standing, the same as the space's `isMember` and `userStatus`: a ban in this space or in any space above it counts. A user with a membership gets it whatever its status (`pending`, `banned` or `rejected` included), so a banned user learns they're banned, even in a space they can no longer see. A user with no membership in a space they can't see (a private space, or one under it) gets `404 space/not-found`, like a space that doesn't exist; in a space they can see, the response has no `status`.
 
 `role` and `permissions` describe the user's **effective** role: the highest of their role in this space and any admin or moderator role they hold in a space above it, unless a ban cancels it ([power from above](/v8/data-models/space-member#power-from-above)). This is the call to use when deciding whether to show admin or moderation tools in a space. Someone who is an admin or moderator of a space above, and isn't a member here, gets `isMember: false` with `isAdmin` or `isModerator`, and `canModerate`, `true`.
 
@@ -29,7 +29,7 @@ Returns the acting user's membership status and resolved permissions in a space:
 A flat object. `isMember` and `permissions` are always present; a field that describes a membership the user doesn't have is left out, not sent as `null`.
 
 <ResponseField name="isMember" type="boolean">
-  Whether the user has an active membership.
+  Whether the user has an active membership, with no ban in this space or in any space above it. The same as the space's `isMember`.
 </ResponseField>
 
 <ResponseField name="role" type="string">
@@ -37,7 +37,7 @@ A flat object. `isMember` and `permissions` are always present; a field that des
 </ResponseField>
 
 <ResponseField name="status" type="string">
-  `"pending"`, `"active"`, `"banned"` or `"rejected"`. Present only when the user has a membership record in the space.
+  `"pending"`, `"active"`, `"banned"` or `"rejected"`: the same as the space's `userStatus`. `"banned"` when the user is banned in this space or in any space above it, whatever their membership here (a user banned above with no membership here gets `"banned"` too); otherwise their membership's status. Present only when the user has a membership record in the space or a ban above it.
 </ResponseField>
 
 <ResponseField name="joinedAt" type="Date">
@@ -45,7 +45,7 @@ A flat object. `isMember` and `permissions` are always present; a field that des
 </ResponseField>
 
 <ResponseField name="permissions" type="object">
-  The same calculation as `memberPermissions` on a fetched space; see [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
+  The user's powers in the space, as the server works them out; see [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
   <Expandable title="properties">
     <ResponseField name="canPost" type="boolean">Whether the user can post entities: they can read the space, aren't banned in it or in any space above it, and its `postingPermission` lets them post.</ResponseField>
     <ResponseField name="canModerate" type="boolean">Whether the user can moderate: `isAdmin` or `isModerator`.</ResponseField>

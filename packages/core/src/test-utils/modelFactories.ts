@@ -125,8 +125,6 @@ export function makeMemberPermissions(
   return {
     isAdmin: false,
     isModerator: false,
-    isMember: false,
-    status: null,
     canPost: false,
     canModerate: false,
     canRead: true,
@@ -137,6 +135,8 @@ export function makeMemberPermissions(
 export function makeSpaceDetailed(overrides: Partial<SpaceDetailed> = {}): SpaceDetailed {
   return {
     ...makeSpace(),
+    isMember: false,
+    userStatus: null,
     memberPermissions: makeMemberPermissions(),
     parentSpace: null,
     childSpaces: [],

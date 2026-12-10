@@ -10,15 +10,13 @@ export type SpaceMemberRole = "admin" | "moderator" | "member";
 export type SpaceMemberStatus = "pending" | "active" | "banned" | "rejected";
 
 /**
- * The viewer's standing and powers in a space. A ban in this space or any
- * space above it counts: the viewer is then `isMember: false` with
- * `status: "banned"`.
+ * The viewer's powers in a space, from the same calculation the server's
+ * routes enforce. The viewer's standing (membership and bans) is on the space
+ * itself: `userStatus` and `isMember`.
  */
 export interface SpaceMemberPermissions {
   isAdmin: boolean;
   isModerator: boolean;
-  isMember: boolean;
-  status: "pending" | "active" | "banned" | "rejected" | null;
   canPost: boolean;
   canModerate: boolean;
   canRead: boolean;
@@ -91,9 +89,10 @@ export interface Space {
   // Computed fields
   membersCount: number;
   childSpacesCount: number;
-  // The viewer's membership, on space reads and the space lists (`false` /
+  // The viewer's standing, on space reads and the space lists (`false` /
   // `null` with no viewer). `userStatus` is `"banned"` when the viewer is
-  // banned here or in any space above, and a banned viewer is never a member.
+  // banned here or in any space above, and `isMember` is `userStatus ===
+  // "active"`, so a banned viewer is never a member.
   isMember?: boolean;
   userStatus?: SpaceMemberStatus | null;
 
@@ -112,6 +111,9 @@ export interface SpaceWithPermissions extends Space {
    * gets the anonymous view.
    */
   memberPermissions: SpaceMemberPermissions;
+  /** The viewer's standing; see {@link Space}. Always present here. */
+  isMember: boolean;
+  userStatus: SpaceMemberStatus | null;
 }
 
 // Extended space with detailed information (returned from single space fetch endpoints)
@@ -139,10 +141,15 @@ export interface MySpaceItem {
 export type MySpacesResponse = PaginatedResponse<MySpaceItem>;
 
 /**
- * `GET /spaces/:spaceId/members/me`. Fields that describe a membership the
- * caller doesn't have are left out, never sent as null: `status` is present
- * only when a membership row exists (whatever its status), `role` and
- * `joinedAt` only when `isMember` is true.
+ * `GET /spaces/:spaceId/members/me`: the caller's standing and powers in a
+ * space. `isMember` and `status` mean what the space's `isMember` and
+ * `userStatus` mean: `status` is `"banned"` for a ban in this space or any
+ * space above it (also with no membership here), and a banned caller is never
+ * `isMember`. `permissions` holds the powers. Fields that describe a
+ * relationship the caller doesn't have are left out, never sent as null:
+ * `status` only when a membership row exists (whatever its status) or the
+ * caller is banned in a space above, `role` and `joinedAt` only when
+ * `isMember` is true.
  */
 export interface CheckMyMembershipResponse {
   isMember: boolean;

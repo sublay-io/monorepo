@@ -37,10 +37,23 @@ export function includeConfig(
 }
 
 /**
+ * Whether an `include` (one value, a comma string or an array) asks for
+ * `"files"`.
+ */
+export function includesFiles(
+  include: string | readonly string[] | null | undefined,
+): boolean {
+  if (include === undefined || include === null) return false;
+  const values = Array.isArray(include) ? include : [include as string];
+  return values
+    .flatMap((value) => value.split(","))
+    .some((value) => value.trim().toLowerCase() === "files");
+}
+
+/**
  * `include` with `"files"` in it: the caller's values (a comma string or an
- * array) plus `"files"` when it isn't there yet. For hooks whose results
- * always show files and avatars (chat, comment sections, the moderation
- * queue), so they never hold a record without them.
+ * array) plus `"files"` when it isn't there yet. `useLiveChatMessages` uses it
+ * so the messages it holds always come with their files and avatars.
  */
 export function withFiles<T extends string>(
   include: T | readonly T[] | null | undefined,

@@ -8,7 +8,7 @@ icon: "cube"
 
 `useSpace` returns the current space state and all operations from the nearest `SpaceProvider`. It is the primary way to interact with a space in your component tree.
 
-The permission flags (`isMember`, `canPost`, `canRead`, …) come from the space's [`memberPermissions`](/v8/data-models/space#spacememberpermissions), which the server always returns. After `joinSpace` or `leaveSpace` the hook fetches the space again to pick up the new ones (a repeat join succeeds with the existing membership and reloads it the same way; a leave by a user shown as an active member that answers `space/membership-required` means an earlier leave already went through, and also reloads it), and an update returns them. They are all `false` until the space has loaded.
+The standing flags (`isMember`, `membershipStatus`, `isPending`, `isBanned`) come from the space's `isMember` and `userStatus`, and the powers (`isAdmin`, `isModerator`, `canPost`, `canRead`, `canModerate`) from its [`memberPermissions`](/v8/data-models/space#spacememberpermissions), which the server always returns. After `joinSpace` or `leaveSpace` the hook fetches the space again to pick up the new ones (a repeat join succeeds with the existing membership and reloads it the same way; a leave by a user shown as an active member that answers `space/membership-required` means an earlier leave already went through, and also reloads it), and an update returns them (keeping the held `isMember` / `userStatus` if the response has none). They are all `false` until the space has loaded.
 
 <Note>This hook must be used inside a `SpaceProvider`.</Note>
 
@@ -60,7 +60,7 @@ function SpaceHeader() {
 </ResponseField>
 
 <ResponseField name="isMember" type="boolean">
-  `true` if the current user has an active membership, with no ban in this space or any space above it. A user banned in a space above is never a member.
+  `true` if the current user has an active membership, with no ban in this space or any space above it: the space's `isMember`. A user banned in a space above is never a member.
 </ResponseField>
 
 <ResponseField name="isAdmin" type="boolean">
@@ -84,7 +84,7 @@ function SpaceHeader() {
 </ResponseField>
 
 <ResponseField name="membershipStatus" type='"pending" | "active" | "banned" | "rejected" | null'>
-  Membership status. `null` if the user has no membership. `"banned"` when the user is banned in this space or any space above it.
+  The space's `userStatus`. `null` if the user has no membership. `"banned"` when the user is banned in this space or any space above it.
 </ResponseField>
 
 <ResponseField name="isPending" type="boolean">
@@ -108,11 +108,11 @@ function SpaceHeader() {
 </ResponseField>
 
 <ResponseField name="joinSpace" type="() => Promise<void>">
-  Join the space. Creates a `pending` membership when approval is required. The space is then fetched again, so its `memberPermissions` become the server's answer for the new membership.
+  Join the space. Creates a `pending` membership when approval is required. The space is then fetched again, so its `isMember`, `userStatus` and `memberPermissions` become the server's answer for the new membership.
 </ResponseField>
 
 <ResponseField name="leaveSpace" type="() => Promise<void>">
-  Leave the space only: memberships in the spaces below it stay (to leave those too, call [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space) with `includeChildSpaces: true`). The space is then fetched again, so its `memberPermissions` become the server's answer for the user as a non-member. A space the user can no longer see once they have left (a private space) becomes `null`.
+  Leave the space only: memberships in the spaces below it stay (to leave those too, call [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space) with `includeChildSpaces: true`). The space is then fetched again, so its `isMember`, `userStatus` and `memberPermissions` become the server's answer for the user as a non-member. A space the user can no longer see once they have left (a private space) becomes `null`.
 </ResponseField>
 
 <ResponseField name="updateSpace" type='(changes: Omit<UpdateSpaceProps, "spaceId">) => Promise<SpaceWithPermissions | undefined>'>

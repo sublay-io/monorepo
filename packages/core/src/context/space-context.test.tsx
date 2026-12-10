@@ -111,7 +111,9 @@ describe("SpaceProvider", () => {
     axiosPrivate.mockResponse("get", {
       ...space,
       membersCount: 2,
-      memberPermissions: makeMemberPermissions({ isMember: true, status: "active", canPost: true }),
+      isMember: true,
+      userStatus: "active",
+      memberPermissions: makeMemberPermissions({ canPost: true }),
     });
 
     await act(async () => {
@@ -119,10 +121,11 @@ describe("SpaceProvider", () => {
     });
 
     expect(result.current.space?.membersCount).toBe(2);
-    expect(result.current.space?.memberPermissions).toMatchObject({
+    expect(result.current.space).toMatchObject({
       isMember: true,
-      status: "active",
+      userStatus: "active",
     });
+    expect(result.current.space?.memberPermissions.canPost).toBe(true);
 
     const [call] = axiosPrivate.calls("post");
     expect(call.url).toBe("/test-project/spaces/space-1/join");

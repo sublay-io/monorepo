@@ -57,7 +57,8 @@ export interface UpdateSpaceProps {
 
 /**
  * A space update's response merged onto the space held: the response has no
- * `parentSpace` / `childSpaces` (and no viewer membership), so those are kept.
+ * `parentSpace` / `childSpaces`, so those are kept, and the viewer's standing
+ * (`userStatus`, `isMember`) is kept unless the response carries it.
  * A held `avatarFile` / `bannerFile` the response didn't bring (it didn't ask
  * for `files`) is kept only while it is still the space's image (its id
  * equals the response's `avatarFileId` / `bannerFileId`).
@@ -67,6 +68,11 @@ export function mergeSpaceUpdate<T extends Partial<SpaceWithPermissions>>(
   updated: Partial<SpaceWithPermissions>,
 ): T {
   const merged: Record<string, any> = { ...prev, ...updated };
+  // An update never changes the viewer's standing: a response without it
+  // keeps the one held.
+  for (const key of ["userStatus", "isMember"] as const) {
+    if (updated[key] === undefined && prev[key] !== undefined) merged[key] = prev[key];
+  }
   for (const [slot, idKey] of [
     ["avatarFile", "avatarFileId"],
     ["bannerFile", "bannerFileId"],
@@ -131,7 +137,7 @@ function useUpdateSpace(): (
         updatedSpace = response.data as SpaceWithPermissions;
       }
 
-      // The response carries the caller's server permissions but not
+      // The response carries the caller's standing and powers but not
       // `parentSpace` / `childSpaces`, so merge it onto the provider's space.
       setSpace?.((prev) =>
         prev && prev.id === updatedSpace.id

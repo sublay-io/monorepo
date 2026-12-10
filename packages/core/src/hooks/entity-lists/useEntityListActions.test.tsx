@@ -11,6 +11,7 @@ import {
 import { useEntityListActions } from "./useEntityListActions";
 import {
   initializeList,
+  updateFiltersAndSortConfig,
   selectEntityListEntities,
   selectEntityListLoading,
   selectEntityListHasMore,
@@ -161,6 +162,45 @@ describe("useEntityListActions", () => {
 
       expect(created?.id).toBe("e1");
       expect(selectEntityListEntities(store.getState(), "feed").map((e) => e.id)).toEqual(["e1"]);
+    });
+
+    it("asks for files when the list's own include has them", async () => {
+      fetchHandle.fetchMock.mockResolvedValueOnce(jsonResponse({ id: "e1", files: [] }, 201));
+      const { result, store } = renderHookWithStore(() => useEntityListActions(), {
+        projectId: "test-project",
+      });
+      act(() => {
+        store.dispatch(
+          updateFiltersAndSortConfig({ listId: "feed", filters: {}, config: { include: ["user", "files"] } }),
+        );
+      });
+
+      await act(async () => {
+        await result.current.createEntity({ listId: "feed", title: "Hello" });
+      });
+
+      const [call] = fetchHandle.calls();
+      expect(call.method).toBe("POST");
+      expect(JSON.parse(call.body as string)).toEqual({ title: "Hello", include: "files" });
+    });
+
+    it("sends no include when the list's include has no files", async () => {
+      fetchHandle.fetchMock.mockResolvedValueOnce(jsonResponse({ id: "e1" }, 201));
+      const { result, store } = renderHookWithStore(() => useEntityListActions(), {
+        projectId: "test-project",
+      });
+      act(() => {
+        store.dispatch(
+          updateFiltersAndSortConfig({ listId: "feed", filters: {}, config: { include: "topComments" } }),
+        );
+      });
+
+      await act(async () => {
+        await result.current.createEntity({ listId: "feed", title: "Hello" });
+      });
+
+      const [call] = fetchHandle.calls();
+      expect(JSON.parse(call.body as string)).toEqual({ title: "Hello" });
     });
 
     it("rejects a suspended user's create with a real SuspendedError (the RTK Query path)", async () => {

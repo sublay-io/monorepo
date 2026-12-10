@@ -128,10 +128,13 @@ function useSpaceData({
     return values.some((v) => v.trim() === "files") ? ("files" as const) : undefined;
   }, [stableInclude]);
 
-  // Compute permissions. The setting defaults only satisfy the props' types;
-  // the flags come from the server's `memberPermissions` alone.
+  // Compute permissions. The setting defaults only satisfy the props' types:
+  // the standing flags come from the space's `userStatus` / `isMember`, the
+  // powers from its `memberPermissions`, all from the server.
   const permissions = useSpacePermissions({
     memberPermissions: space?.memberPermissions,
+    userStatus: space?.userStatus,
+    isMember: space?.isMember,
     postingPermission: space?.postingPermission || "members",
     readingPermission: space?.readingPermission || "anyone",
   });
@@ -155,9 +158,10 @@ function useSpaceData({
           ...changes,
           spaceId: space.id,
         });
-        // The response is the space with the caller's server permissions, but
-        // without `parentSpace` / `childSpaces`: keep those from the current
-        // state (and a held image only while it is still the space's).
+        // The response is the space with the caller's standing and powers,
+        // but without `parentSpace` / `childSpaces`: keep those from the
+        // current state (and a held image only while it is still the
+        // space's).
         if (newSpace) applySpace(mergeSpaceUpdate(space, newSpace));
         return newSpace;
       } catch (err) {
@@ -182,8 +186,9 @@ function useSpaceData({
   }, [space, deleteSpaceHook]);
 
   // Load the space again after a membership change, the way the hook loads it
-  // by id: the server's `memberPermissions` (never guessed from the
-  // membership), the member count and the hierarchy, all as they are now.
+  // by id: the viewer's standing and powers from the server (never guessed
+  // from the membership), the member count and the hierarchy, all as they
+  // are now.
   const refreshSpace = useCallback(
     async (id: string) => {
       try {
@@ -239,7 +244,7 @@ function useSpaceData({
       // refusal, so it stays an error.
       if (
         errorCode(err) === "space/membership-required" &&
-        space.memberPermissions?.status === "active"
+        space.userStatus === "active"
       ) {
         await refreshSpace(space.id);
         return;
@@ -359,7 +364,7 @@ function useSpaceData({
     canPost: permissions.canPost,
     canModerate: permissions.canModerate,
     canRead: permissions.canRead,
-    membershipStatus: space?.memberPermissions?.status || null,
+    membershipStatus: space?.userStatus ?? null,
     isPending: permissions.isPending,
     isBanned: permissions.isBanned,
 

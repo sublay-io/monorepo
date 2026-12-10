@@ -34,7 +34,7 @@ function MembershipBadge({ spaceId }: { spaceId: string }) {
 ## Returns
 
 <ResponseField name="isMember" type="boolean">
-  Whether the user has an active membership.
+  Whether the user has an active membership, with no ban in this space or in any space above it. The same as the space's `isMember`.
 </ResponseField>
 
 <ResponseField name="role" type='"admin" | "moderator" | "member" | undefined'>
@@ -42,7 +42,7 @@ function MembershipBadge({ spaceId }: { spaceId: string }) {
 </ResponseField>
 
 <ResponseField name="status" type='"pending" | "active" | "banned" | "rejected" | undefined'>
-  The user's membership status. Present only when a membership record exists, whatever its status.
+  The user's standing, the same as the space's `userStatus`: `"banned"` when the user is banned in this space or in any space above it (also with no membership here), otherwise their membership's status. Present only when a membership record exists, whatever its status, or the user is banned in a space above.
 </ResponseField>
 
 <ResponseField name="joinedAt" type="string | undefined">
@@ -50,5 +50,5 @@ function MembershipBadge({ spaceId }: { spaceId: string }) {
 </ResponseField>
 
 <ResponseField name="permissions" type="object">
-  Resolved permissions: `canPost`, `canModerate`, `canRead`, `isAdmin`, `isModerator`, from the same calculation as a fetched space's `memberPermissions` (see [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated)). Present for a user with no membership too: an admin or moderator of a space above who isn't a member here gets `isMember: false` with `isAdmin` or `isModerator`, and `canModerate`, `true`. Use these, not a stored `role`, to decide whether to show admin or moderation tools.
+  The user's powers: `canPost`, `canModerate`, `canRead`, `isAdmin`, `isModerator`, as the server works them out (see [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated)). Present for a user with no membership too: an admin or moderator of a space above who isn't a member here gets `isMember: false` with `isAdmin` or `isModerator`, and `canModerate`, `true`. Use these, not a stored `role`, to decide whether to show admin or moderation tools.
 </ResponseField>

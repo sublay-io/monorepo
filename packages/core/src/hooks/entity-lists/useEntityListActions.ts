@@ -1,12 +1,16 @@
 import { useCallback } from "react";
+import { useStore } from "react-redux";
 import { useSublayDispatch } from "../../store/hooks";
+import type { SublayState } from "../../store/sublayReducers";
 import {
   setEntityListLoading,
   setEntityListEntities,
   setEntityListHasMore,
   addEntity,
   removeEntity,
+  selectEntityList,
 } from "../../store/slices/entityListsSlice";
+import { includesFiles } from "../../utils/includeParam";
 import {
   useLazyFetchEntitiesQuery,
   useCreateEntityMutation,
@@ -112,6 +116,7 @@ export interface UseEntityListActionsValues {
  */
 export function useEntityListActionsWithGuard() {
   const dispatch = useSublayDispatch();
+  const store = useStore<{ sublay: SublayState }>();
 
   // Get project and user context
   const { projectId } = useProject();
@@ -213,6 +218,10 @@ export function useEntityListActionsWithGuard() {
         throw new SublayError("No project ID available");
       }
 
+      // The list shows the new entity beside fetched ones, so it comes back
+      // with the same files when the list reads them.
+      const listInclude = selectEntityList(store.getState(), listId)?.include;
+
       try {
         const newEntity = await createEntityMutation({
           projectId,
@@ -225,6 +234,7 @@ export function useEntityListActionsWithGuard() {
           metadata: options.metadata,
           sourceId: options.sourceId,
           spaceId: options.spaceId,
+          ...(includesFiles(listInclude) ? { include: "files" as const } : {}),
         }).unwrap().catch(rethrowAsSublayError);
 
         // Add to the list
@@ -242,7 +252,7 @@ export function useEntityListActionsWithGuard() {
         throw toSublayError(err);
       }
     },
-    [dispatch, projectId, createEntityMutation]
+    [dispatch, store, projectId, createEntityMutation]
   );
 
   // Delete entity action

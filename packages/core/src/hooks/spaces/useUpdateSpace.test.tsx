@@ -11,7 +11,7 @@ import {
 } from "../../test-utils";
 import { makeProvidersWrapper } from "../../context/testHelpers";
 import { SpaceProvider, SpaceContext } from "../../context/space-context";
-import useUpdateSpace from "./useUpdateSpace";
+import useUpdateSpace, { mergeSpaceUpdate } from "./useUpdateSpace";
 
 afterEach(() => {
   resetAxiosMocks();
@@ -66,9 +66,7 @@ describe("useUpdateSpace", () => {
     // parentSpace / childSpaces.
     const { parentSpace: _p, childSpaces: _c, ...base } = space;
     const memberPermissions = makeMemberPermissions({
-      isMember: true,
       isAdmin: true,
-      status: "active",
       canPost: true,
       canModerate: true,
     });
@@ -273,5 +271,23 @@ describe("useUpdateSpace input shape", () => {
     const formData = axiosPrivate.calls("patch")[0].body as FormData;
     expect(formData.get("name")).toBe("New name");
     expect(formData.has("spaceId")).toBe(false);
+  });
+});
+
+describe("mergeSpaceUpdate", () => {
+  it("takes the response's standing when it has one", () => {
+    const held = makeSpaceDetailed({ id: "space-1", isMember: true, userStatus: "active" });
+    const merged = mergeSpaceUpdate(held, { ...held, isMember: false, userStatus: "banned" });
+    expect(merged.userStatus).toBe("banned");
+    expect(merged.isMember).toBe(false);
+  });
+
+  it("keeps the held standing when the response has none", () => {
+    const held = makeSpaceDetailed({ id: "space-1", isMember: true, userStatus: "active" });
+    const { isMember: _m, userStatus: _s, ...response } = held;
+    const merged = mergeSpaceUpdate(held, { ...response, name: "New" });
+    expect(merged.name).toBe("New");
+    expect(merged.userStatus).toBe("active");
+    expect(merged.isMember).toBe(true);
   });
 });

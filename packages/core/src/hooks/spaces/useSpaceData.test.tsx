@@ -72,14 +72,14 @@ describe("useSpaceData", () => {
     );
   });
 
-  it("computes permission flags from the resolved space's memberPermissions", async () => {
+  it("takes the standing from the space and the powers from its memberPermissions", async () => {
     const space = makeSpaceDetailed({
       id: "space-1",
+      isMember: true,
+      userStatus: "active",
       memberPermissions: {
         isAdmin: true,
         isModerator: false,
-        isMember: true,
-        status: "active",
         canPost: true,
         canModerate: true,
         canRead: true,
@@ -93,6 +93,7 @@ describe("useSpaceData", () => {
 
     expect(result.current.isAdmin).toBe(true);
     expect(result.current.canModerate).toBe(true);
+    expect(result.current.isMember).toBe(true);
     expect(result.current.membershipStatus).toBe("active");
   });
 
@@ -102,10 +103,7 @@ describe("useSpaceData", () => {
       parentSpaceId: "parent-1",
       isMember: false,
       userStatus: "banned",
-      memberPermissions: makeMemberPermissions({
-        isMember: false,
-        status: "banned",
-      }),
+      memberPermissions: makeMemberPermissions({ canRead: true }),
     });
 
     const { result } = renderHookWithAxios(
@@ -180,13 +178,15 @@ describe("useSpaceData", () => {
 
     // An active member who still can't post (e.g. a "team" space): the hook
     // must not guess `canPost` from the membership status.
-    const memberPermissions = makeMemberPermissions({
-      isMember: true,
-      status: "active",
-      canPost: false,
-    });
+    const memberPermissions = makeMemberPermissions({ canPost: false });
     axiosPrivate.mockResponse("post", membershipRecord("active"), 201);
-    axiosPrivate.mockResponse("get", { ...space, membersCount: 6, memberPermissions });
+    axiosPrivate.mockResponse("get", {
+      ...space,
+      membersCount: 6,
+      isMember: true,
+      userStatus: "active",
+      memberPermissions,
+    });
 
     await act(async () => {
       await result.current.joinSpace();
@@ -214,9 +214,9 @@ describe("useSpaceData", () => {
     );
     await waitFor(() => expect(axiosPrivate.calls("get")).toHaveLength(1));
 
-    const memberPermissions = makeMemberPermissions({ status: "pending", canRead: true });
+    const memberPermissions = makeMemberPermissions({ canRead: true });
     axiosPrivate.mockResponse("post", membershipRecord("pending"), 201);
-    axiosPrivate.mockResponse("get", { ...space, memberPermissions });
+    axiosPrivate.mockResponse("get", { ...space, userStatus: "pending", memberPermissions });
 
     await act(async () => {
       await result.current.joinSpace();
@@ -259,7 +259,9 @@ describe("useSpaceData", () => {
     });
     const fresh = makeSpaceDetailed({
       id: "space-1",
-      memberPermissions: makeMemberPermissions({ isMember: true, status: "active", canRead: true }),
+      isMember: true,
+      userStatus: "active",
+      memberPermissions: makeMemberPermissions({ canRead: true }),
     });
 
     const { result, axiosPrivate } = renderHookWithAxios(
@@ -284,7 +286,9 @@ describe("useSpaceData", () => {
     // Shown as an active member: an earlier leave landed but its reload failed.
     const space = makeSpaceDetailed({
       id: "space-1",
-      memberPermissions: makeMemberPermissions({ isMember: true, status: "active", canRead: true }),
+      isMember: true,
+      userStatus: "active",
+      memberPermissions: makeMemberPermissions({ canRead: true }),
     });
     const fresh = makeSpaceDetailed({
       id: "space-1",
@@ -312,7 +316,9 @@ describe("useSpaceData", () => {
   it("a pending member's refused leave stays an error and loads nothing", async () => {
     const space = makeSpaceDetailed({
       id: "space-1",
-      memberPermissions: makeMemberPermissions({ isMember: true, status: "pending" }),
+      isMember: false,
+      userStatus: "pending",
+      memberPermissions: makeMemberPermissions(),
     });
 
     const { result, axiosPrivate } = renderHookWithAxios(
@@ -337,7 +343,9 @@ describe("useSpaceData", () => {
     const space = makeSpaceDetailed({ id: "space-1" });
     const fresh = makeSpaceDetailed({
       id: "space-1",
-      memberPermissions: makeMemberPermissions({ isMember: true, status: "active", canRead: true }),
+      isMember: true,
+      userStatus: "active",
+      memberPermissions: makeMemberPermissions({ canRead: true }),
     });
 
     const { result, axiosPrivate } = renderHookWithAxios(
@@ -367,11 +375,11 @@ describe("useSpaceData", () => {
     const space = makeSpaceDetailed({
       id: "space-1",
       membersCount: 5,
+      isMember: true,
+      userStatus: "active",
       memberPermissions: {
         isAdmin: false,
         isModerator: false,
-        isMember: true,
-        status: "active",
         canPost: true,
         canModerate: false,
         canRead: true,
@@ -387,7 +395,13 @@ describe("useSpaceData", () => {
     // Now a non-member of an open space: still reads, no longer posts.
     const memberPermissions = makeMemberPermissions({ canRead: true });
     axiosPrivate.mockResponse("delete", "", 204);
-    axiosPrivate.mockResponse("get", { ...space, membersCount: 4, memberPermissions });
+    axiosPrivate.mockResponse("get", {
+      ...space,
+      membersCount: 4,
+      isMember: false,
+      userStatus: null,
+      memberPermissions,
+    });
 
     await act(async () => {
       await result.current.leaveSpace();
@@ -407,7 +421,9 @@ describe("useSpaceData", () => {
   it("drops a space the user can no longer see after leaving it", async () => {
     const space = makeSpaceDetailed({
       id: "space-1",
-      memberPermissions: makeMemberPermissions({ isMember: true, status: "active", canRead: true }),
+      isMember: true,
+      userStatus: "active",
+      memberPermissions: makeMemberPermissions({ canRead: true }),
     });
 
     const { result, axiosPrivate } = renderHookWithAxios(
@@ -431,7 +447,9 @@ describe("useSpaceData", () => {
   it("drops a space loaded by id once the user can no longer see it, without loading it again", async () => {
     const space = makeSpaceDetailed({
       id: "space-1",
-      memberPermissions: makeMemberPermissions({ isMember: true, status: "active", canRead: true }),
+      isMember: true,
+      userStatus: "active",
+      memberPermissions: makeMemberPermissions({ canRead: true }),
     });
 
     const { result, axiosPrivate } = renderHookWithAxios(
@@ -482,7 +500,13 @@ describe("useSpaceData", () => {
 
   it("updates the space via updateSpace, keeping the server's permissions and the hierarchy", async () => {
     const parentSpace = makeSpaceSummary({ id: "parent-1", shortId: "p1", name: "Parent", slug: null });
-    const space = makeSpaceDetailed({ id: "space-1", name: "Old", parentSpace });
+    const space = makeSpaceDetailed({
+      id: "space-1",
+      name: "Old",
+      parentSpace,
+      isMember: true,
+      userStatus: "active",
+    });
 
     const { result, axiosPrivate } = renderHookWithAxios(
       () => useSpaceData({ space }),
@@ -490,13 +514,17 @@ describe("useSpaceData", () => {
     );
     await waitFor(() => expect(axiosPrivate.calls("get")).toHaveLength(1));
 
-    // The update response: the space plus memberPermissions, without
-    // parentSpace / childSpaces.
-    const { parentSpace: _p, childSpaces: _c, ...base } = space;
+    // An update response without parentSpace / childSpaces, and here without
+    // the viewer's standing either: the held one stays.
+    const {
+      parentSpace: _p,
+      childSpaces: _c,
+      isMember: _m,
+      userStatus: _s,
+      ...base
+    } = space;
     const memberPermissions = makeMemberPermissions({
-      isMember: true,
       isAdmin: true,
-      status: "active",
       canPost: true,
       canModerate: true,
     });
@@ -513,13 +541,19 @@ describe("useSpaceData", () => {
     expect(result.current.space?.memberPermissions).toEqual(memberPermissions);
     expect(result.current.isAdmin).toBe(true);
     expect(result.current.parentSpace).toEqual(parentSpace);
+    // The standing the update response doesn't carry is kept.
+    expect(result.current.space?.userStatus).toBe("active");
+    expect(result.current.isMember).toBe(true);
+    expect(result.current.membershipStatus).toBe("active");
   });
 
   it("shows the left space's new permissions after switching to another space and back", async () => {
     const spaceA = makeSpaceDetailed({
       id: "space-a",
       membersCount: 5,
-      memberPermissions: makeMemberPermissions({ isMember: true, status: "active", canPost: true }),
+      isMember: true,
+      userStatus: "active",
+      memberPermissions: makeMemberPermissions({ canPost: true }),
     });
     const spaceB = makeSpaceDetailed({ id: "space-b" });
 
@@ -538,7 +572,13 @@ describe("useSpaceData", () => {
 
     const left = makeMemberPermissions({ canRead: true });
     axiosPrivate.mockResponse("delete", "", 204);
-    axiosPrivate.mockResponse("get", { ...spaceA, membersCount: 4, memberPermissions: left });
+    axiosPrivate.mockResponse("get", {
+      ...spaceA,
+      membersCount: 4,
+      isMember: false,
+      userStatus: null,
+      memberPermissions: left,
+    });
     await act(async () => {
       await result.current.leaveSpace();
     });

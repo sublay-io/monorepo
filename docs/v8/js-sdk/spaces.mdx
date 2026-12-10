@@ -3,7 +3,7 @@ title: "Spaces"
 description: "Create, fetch, update, and navigate spaces from the browser"
 ---
 
-Spaces are containers — communities for organizing content. The `spaces` module covers the space lifecycle and navigation: creating spaces, looking them up by ID, slug, or short ID, updating settings, and traversing parent-child hierarchies.
+Spaces are containers for organizing entities and members. The `spaces` module covers the space lifecycle and navigation: creating spaces, looking them up by ID, slug, or short ID, updating settings, and traversing parent-child hierarchies.
 
 For membership management see [Space Members](/v8/js-sdk/spaces-members), and for moderation and rules see [Space Moderation](/v8/js-sdk/spaces-moderation).
 
@@ -17,7 +17,7 @@ Creates a new space.
 const space = await sublay.spaces.createSpace({
   name: "Photography",
   slug: "photography",
-  description: "A community for photographers",
+  description: "Photos and gear reviews",
   postingPermission: "members",
 });
 ```
@@ -101,7 +101,7 @@ const space = await sublay.spaces.fetchSpace({ spaceId: "spc_abc123" });
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">
-  A single value or an array. The only value is `"files"`, which populates the avatar and banner file objects.
+  A single value or an array. The only value is `"files"`, which adds the space's `avatarFile` and `bannerFile`, and the `avatarFile` of `parentSpace` and each of `childSpaces` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
 **Returns** — `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (the space's `isMember` is then `false` and its `userStatus` `null`); a signed-out user gets the anonymous view. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
@@ -153,7 +153,7 @@ const { data, pagination } = await sublay.spaces.fetchManySpaces({
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">
-  A single value or an array. The only value is `"files"`, which populates the avatar and banner file objects.
+  A single value or an array. The only value is `"files"`, which adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
 **Returns** — `Promise<PaginatedResponse<Space>>`
@@ -173,7 +173,7 @@ const space = await sublay.spaces.fetchSpaceBySlug({ slug: "photography" });
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">
-  A single value or an array. The only value is `"files"`, which populates the avatar and banner file objects.
+  A single value or an array. The only value is `"files"`, which adds the space's `avatarFile` and `bannerFile`, and the `avatarFile` of `parentSpace` and each of `childSpaces` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
 **Returns** — `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (the space's `isMember` is then `false` and its `userStatus` `null`); a signed-out user gets the anonymous view. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
@@ -193,7 +193,7 @@ const space = await sublay.spaces.fetchSpaceByShortId({ shortId: "a1b2c3" });
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">
-  A single value or an array. The only value is `"files"`, which populates the avatar and banner file objects.
+  A single value or an array. The only value is `"files"`, which adds the space's `avatarFile` and `bannerFile`, and the `avatarFile` of `parentSpace` and each of `childSpaces` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
 **Returns** — `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (the space's `isMember` is then `false` and its `userStatus` `null`); a signed-out user gets the anonymous view. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
@@ -243,7 +243,7 @@ const mySpaces = await sublay.spaces.fetchMySpaces({
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">
-  A single value or an array. The only value is `"files"`, which populates the avatar and banner file objects.
+  A single value or an array. The only value is `"files"`, which adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
 <ParamField body="role" type="string">
@@ -302,7 +302,7 @@ const mutual = await sublay.spaces.fetchMutualSpaces({
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">
-  A single value or an array. The only value is `"files"`, which populates the avatar and banner file objects.
+  A single value or an array. The only value is `"files"`, which adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
 **Returns** — `Promise<PaginatedResponse<Space>>`

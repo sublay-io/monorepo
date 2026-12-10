@@ -1,3 +1,5 @@
+import { serializeInclude } from "../../core/includeParam";
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { ConnectionStatus } from "../../interfaces/Connection";
 
@@ -7,6 +9,8 @@ export interface FetchConnectionStatusProps {
    * perspective of the token holder.
    */
   userId: string;
+  /** `"files"` adds the file records to the response: each person's `avatarFile`. */
+  include?: FilesIncludeParam;
 }
 
 /**
@@ -19,10 +23,11 @@ export async function fetchConnectionStatus(
   client: SublayHttpClient,
   data: FetchConnectionStatusProps
 ): Promise<ConnectionStatus> {
-  const { userId } = data;
+  const { userId, include } = data;
   const response =
     await client.projectInstance.get<ConnectionStatus>(
-      `/users/${userId}/connection`
+      `/users/${userId}/connection`,
+      { params: { include: serializeInclude(include) } }
     );
   return response.data;
 }

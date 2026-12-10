@@ -285,11 +285,12 @@ describe("js-sdk entities — request shaping", () => {
     expect(config.params).not.toHaveProperty("userId");
   });
 
-  it("publishDraft posts the publish route with no body", async () => {
+  it("publishDraft posts the publish route with only `include` in the body", async () => {
     const { client, projectInstance } = makeClient();
-    await publishDraft(client, { entityId: "e1" });
+    await publishDraft(client, { entityId: "e1", include: ["files"] });
     expect(projectInstance.post).toHaveBeenCalledWith(
-      "/entities/e1/publish"
+      "/entities/e1/publish",
+      { include: ["files"] }
     );
   });
 
@@ -321,11 +322,12 @@ describe("js-sdk entities — request shaping", () => {
     );
   });
 
-  it("removeReaction deletes /entities/:entityId/reactions with no body/params", async () => {
+  it("removeReaction deletes /entities/:entityId/reactions with only `include` as a query param", async () => {
     const { client, projectInstance } = makeClient();
-    await removeReaction(client, { entityId: "e1" });
+    await removeReaction(client, { entityId: "e1", include: ["files"] });
     expect(projectInstance.delete).toHaveBeenCalledWith(
-      "/entities/e1/reactions"
+      "/entities/e1/reactions",
+      { params: { include: "files" } }
     );
   });
 

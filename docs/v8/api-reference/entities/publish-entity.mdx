@@ -22,13 +22,17 @@ A draft in a space is checked again at publish, since rights can change after th
 
 ## Body Parameters
 
+<ParamField body="include" type="string | string[]">
+  `files` — adds the entity's `files` and its author's `user.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. In the body, as a string or an array; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField body="actingUserId" type="string">
   Service key only, and required with one: the user this publish acts as. Name the draft's author, and the request runs exactly as their own access token's (naming anyone else gets what their token gets, `403`). A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 entity/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns the published [Entity](/v8/data-models/entity) object with `isDraft: false`.
+Returns the published [Entity](/v8/data-models/entity) object with `isDraft: false`, with its author (`user`) as a [user summary](/v8/data-models/user#user-summary). `files` and the author's `avatarFile` come only with `include=files`.
 
 <Note>
   Publishing resets `createdAt` to the current time, so the entity appears as "new" in chronological feeds regardless of when the draft was created.

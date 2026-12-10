@@ -162,7 +162,6 @@ export type {
   Entity,
   EntityRecord,
   EntitySaved,
-  SpaceWithViewer,
   EntityInclude,
   EntityIncludeArray,
   EntityIncludeParam,
@@ -258,8 +257,7 @@ export type {
   Space,
   SpaceDetailed,
   SpaceWithPermissions,
-  SpacePreview,
-  ChildSpacePreview,
+  SpaceSummary,
   SpaceBreadcrumb,
   SpaceBreadcrumbEntry,
   VisibleSpaceBreadcrumbEntry,
@@ -380,7 +378,14 @@ export type {
   FetchManyReputationGrantsFilter,
   FetchManyReputationGrantsResponse,
 } from "./modules/reputation/fetchManyReputationGrants";
-export type { File, FileImage, FileImageVariant } from "./interfaces/File";
+export type {
+  File,
+  FileImage,
+  FileImageVariant,
+  FilesInclude,
+  FilesIncludeArray,
+  FilesIncludeParam,
+} from "./interfaces/File";
 export type {
   UploadFile,
   ImageSlotUpload,

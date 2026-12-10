@@ -24,6 +24,10 @@ Returns a paginated list of the users the acting user has blocked (their **outbo
   Results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value returns `400 block/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds each user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as. Their own block list (as the blocker) is returned. A user token always acts as its own user and must not send it (`400 block/acting-user-not-allowed`).
 </ParamField>
@@ -39,7 +43,7 @@ On success, returns HTTP `200` with a paginated response:
       ID of the block record.
     </ResponseField>
     <ResponseField name="user" type="object">
-      Public profile of the blocked user. Sensitive fields (email, hash, salt, secureMetadata, etc.) are excluded. May be `null` if the user is unavailable.
+      A [user summary](/v8/data-models/user#user-summary) of the blocked user; its `avatarFile` comes with `include=files`. May be `null` if the user is unavailable.
     </ResponseField>
     <ResponseField name="createdAt" type="string">
       ISO timestamp of when the block was created.

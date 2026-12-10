@@ -114,6 +114,19 @@ describe("useFileLinks", () => {
     expect(JSON.parse(calls[0].body as string).fileIds.sort()).toEqual([ID, ID2].sort());
   });
 
+  it("a held avatar whose links expired (a chat sender's, kept in the store) is refreshed", async () => {
+    // A user summary held in a long-lived cache (the chat store, a comment
+    // section) keeps the avatar File it was read with; rendering it through
+    // useFileLinks (as the registry's UserAvatar does) gets fresh links.
+    const stale = file(ID, Date.now() - HOUR);
+    const fresh = file(ID, Date.now() + 30 * HOUR);
+    fetch.fetchMock.mockResolvedValue(jsonResponse({ files: [fresh] }));
+    const heldSender = { id: "user-1", avatarFileId: ID, avatarFile: stale };
+    const { result } = renderHookWithStore(() => useFileLinks(heldSender.avatarFile));
+    await waitFor(() => expect(result.current.originalPath).toBe(fresh.originalPath));
+    expect(JSON.parse(fetch.calls()[0].body as string).fileIds).toEqual([ID]);
+  });
+
   it("a bare link (a notification's spaceAvatar) is refreshed by the id it names", async () => {
     const fresh = file(ID, Date.now() + 30 * HOUR);
     fetch.fetchMock.mockResolvedValue(jsonResponse({ files: [fresh] }));

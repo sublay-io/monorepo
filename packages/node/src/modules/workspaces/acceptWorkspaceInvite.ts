@@ -1,8 +1,11 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { WorkspaceMemberStanding } from "../../interfaces/Workspace";
 
 export interface AcceptWorkspaceInviteProps {
   inviteId: string;
+  /** `"files"` adds the file records to the response: the person's `avatarFile`. */
+  include?: FilesIncludeParam;
   // The accepting user (must BE the invite's target; must have a verified
   // email). Required for the service key (act-as-user).
   actingUserId: string;
@@ -22,10 +25,10 @@ export async function acceptWorkspaceInvite(
   client: SublayHttpClient,
   data: AcceptWorkspaceInviteProps
 ): Promise<WorkspaceMemberStanding> {
-  const { inviteId, actingUserId } = data;
+  const { inviteId, actingUserId, include } = data;
   const response = await client.projectInstance.post<WorkspaceMemberStanding>(
     `/workspace-invites/${inviteId}/accept`,
-    { actingUserId }
+    { actingUserId, include }
   );
   return response.data;
 }

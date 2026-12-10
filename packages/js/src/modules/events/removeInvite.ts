@@ -1,8 +1,12 @@
+import { serializeInclude } from "../../core/includeParam";
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { Event } from "../../interfaces/Event";
 
 export interface RemoveInviteProps {
   eventId: string;
+  /** `"files"` adds the file records to the response: the record's own files and the avatars of the people (and spaces) in it. */
+  include?: FilesIncludeParam;
   /**
    * The invitee to remove. Their RSVP is dropped only on an `invite` event,
    * when an invite was removed and they can no longer RSVP to it.
@@ -20,9 +24,10 @@ export async function removeInvite(
   client: SublayHttpClient,
   data: RemoveInviteProps
 ): Promise<Event> {
-  const { eventId, userId } = data;
+  const { eventId, userId, include } = data;
   const response = await client.projectInstance.delete<Event>(
-    `/events/${eventId}/invites/${userId}`
+    `/events/${eventId}/invites/${userId}`,
+    { params: { include: serializeInclude(include) } }
   );
   return response.data;
 }

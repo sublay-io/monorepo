@@ -23,7 +23,7 @@ Returns the roster as a **single unified array, one entry per distinct user**, e
 ## Query Parameters
 
 <ParamField query="include" type="string">
-  Add-on buckets, as a comma-separated value or repeated params. Default returns `owner` + direct `member`s. Values: `ancestorOwners`, `reachHolders`, `descendants`. Matching ignores case; an unknown value returns `400 workspace/invalid-query`.
+  Add-on buckets, as a comma-separated value or repeated params. Default returns `owner` + direct `member`s. Values: `ancestorOwners`, `reachHolders`, `descendants`, and `files`, which adds each entry's `user.avatarFile` (`null` without one or without the `files-images` bundle; see [`include` and files](/v8/api-reference/getting-started#include-and-files)). Matching ignores case; an unknown value returns `400 workspace/invalid-query`.
 </ParamField>
 
 <ParamField query="countOnly" type="boolean">
@@ -117,6 +117,8 @@ The same roster read by a caller who cannot manage people here — the `member` 
 }
 ```
 
+Each entry's `user` is a [user summary](/v8/data-models/user#user-summary), or `{ id }` alone when the user record no longer exists; the examples show `{ id }` for brevity.
+
 ## Response (`countOnly=true`)
 
 ```json
@@ -146,9 +148,9 @@ The same roster read by a caller who cannot manage people here — the `member` 
   </Accordion>
   <Accordion title="Unknown Include — 400">
     ```json
-    { "error": "include: Unknown include `members`. Allowed: ancestorOwners, reachHolders, descendants.", "code": "workspace/invalid-query" }
+    { "error": "include: Unknown include `members`. Allowed: ancestorOwners, reachHolders, descendants, files.", "code": "workspace/invalid-query" }
     ```
-    An `include` value outside `ancestorOwners`, `reachHolders`, `descendants`. Matching ignores case.
+    An `include` value outside `ancestorOwners`, `reachHolders`, `descendants`, `files`. Matching ignores case.
   </Accordion>
   <Accordion title="Missing Acting User — 400">
     ```json

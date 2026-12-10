@@ -63,6 +63,10 @@ This hook returns an object. Call `search` with:
 
 <SpaceReputationParams variant="context" field="path" />
 
+<ParamField path="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each hit's own `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+</ParamField>
+
 ## Returns
 
 <ResponseField name="results" type="ContentSearchResult[]">
@@ -75,7 +79,7 @@ This hook returns an object. Call `search` with:
       Cosine similarity score (0–1).
     </ResponseField>
     <ResponseField name="record" type="Entity | Comment | ContentSearchChatMessage">
-      The matched record; its type follows `sourceType` (`ContentSearchResult` is a union discriminated by it). A message comes as `ContentSearchChatMessage`: the stored [chat message](/v8/data-models/chat-message) and its sender (`user: User | null`, `null` when the sender's account has been deleted), without `quotedMessage`, `reactionCounts`, `userReactions`, `files` or `grants`. When `spaceReputation` is requested, its embedded author carries an added `spaceReputation` number. See [Reputation](/v8/data-models/reputation).
+      The matched record; its type follows `sourceType` (`ContentSearchResult` is a union discriminated by it). A message comes as `ContentSearchChatMessage`: the stored [chat message](/v8/data-models/chat-message) and its sender (`user`, a [user summary](/v8/data-models/user#user-summary), or `null` when the sender's account has been deleted), without `quotedMessage`, `reactionCounts`, `userReactions` or `grants`. With `include: "files"` every record carries its own `files` and its author's `avatarFile`. When `spaceReputation` is requested, its embedded author carries an added `spaceReputation` number. See [Reputation](/v8/data-models/reputation).
     </ResponseField>
   </Expandable>
 </ResponseField>

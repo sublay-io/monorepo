@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
+import { includeParam } from "../../utils/includeParam";
 import useProject from "../projects/useProject";
 import {
   SpaceMemberWithUser,
@@ -11,6 +13,8 @@ import { SublayError } from "../../errors/SublayError";
 
 export interface FetchSpaceTeamProps extends SpaceReputationContextParams {
   spaceId: string;
+  /** `"files"` adds each person's `avatarFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
 }
 
 // Fetches all admins and moderators of a space (no pagination)
@@ -19,7 +23,7 @@ function useFetchSpaceTeam(): (props: FetchSpaceTeamProps) => Promise<SpaceMembe
   const axios = useAxiosPrivate();
 
   const fetchSpaceTeam = useCallback(
-    async ({ spaceId, spaceReputation }: FetchSpaceTeamProps) => {
+    async ({ spaceId, spaceReputation, include }: FetchSpaceTeamProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
@@ -33,6 +37,8 @@ function useFetchSpaceTeam(): (props: FetchSpaceTeamProps) => Promise<SpaceMembe
       const params: Record<string, any> = {
         ...buildSpaceReputationParams({ spaceReputation }),
       };
+      const includeValue = includeParam(include);
+      if (includeValue !== undefined) params.include = includeValue;
 
       const response = await axios.get<SpaceTeamResponse>(url, {
         params,

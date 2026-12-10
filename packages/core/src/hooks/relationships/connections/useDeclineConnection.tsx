@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import { withInclude } from "../../../utils/includeParam";
+import type { FilesIncludeParam } from "../../../interfaces/models/File";
 import useAxiosPrivate from "../../../config/useAxiosPrivate";
 import useProject from "../../projects/useProject";
 import { useUser } from "../../user";
@@ -7,6 +9,8 @@ import { SublayError } from "../../../errors/SublayError";
 
 export interface DeclineConnectionProps {
   connectionId: string;
+  /** `"files"` adds each person's `avatarFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
 }
 
 function useDeclineConnection(): (props: DeclineConnectionProps) => Promise<ConnectionRow> {
@@ -16,7 +20,7 @@ function useDeclineConnection(): (props: DeclineConnectionProps) => Promise<Conn
 
   const declineConnection = useCallback(
     async (props: DeclineConnectionProps): Promise<ConnectionRow> => {
-      const { connectionId } = props;
+      const { connectionId, include } = props;
       if (!projectId) {
         throw new SublayError("No project specified");
       }
@@ -32,7 +36,7 @@ function useDeclineConnection(): (props: DeclineConnectionProps) => Promise<Conn
       // The row from the receiver's (caller's) side: `user` is the requester.
       const response = await axios.post<ConnectionRow>(
         `/${projectId}/connections/${connectionId}/decline`,
-        {}
+        withInclude({}, include)
       );
 
       return response.data;

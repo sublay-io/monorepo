@@ -17,7 +17,7 @@ A `Conversation` represents a messaging thread between two or more participants.
 | `directKey` | `string \| null` | Identifies the pair of members of a `direct` conversation. Set on direct conversations only; `null` for group and space conversations. |
 | `createdById` | `string \| null` | ID of the user who created the conversation. `null` for auto-created space conversations. |
 | `avatarFileId` | `string \| null` | ID of the conversation's avatar file: uploaded as `avatarFile` on [Create Group Conversation](/v8/api-reference/chat/conversations/create-group) or [Update Conversation](/v8/api-reference/chat/conversations/update-conversation), and removed with `removeFileIds` on the update. |
-| `avatarFile` | `File \| null \| undefined` | Populated avatar file object. Returned by [Create Group Conversation](/v8/api-reference/chat/conversations/create-group) and [Update Conversation](/v8/api-reference/chat/conversations/update-conversation) when the `files-images` bundle is installed, and sent to members in the [`conversation:updated`](/v8/sdk/chat/real-time) event when the avatar changes; `null` when the conversation has no avatar. |
+| `avatarFile` | `File \| null \| undefined` | Present only when the request's `include` contains `"files"`, on every conversation read and write (previews included): the avatar [File](/v8/data-models/file), or `null` when the conversation has none or the `files-images` bundle isn't installed. Always sent to members in the [`conversation:updated`](/v8/sdk/chat/real-time) event when the avatar changes. |
 | `lastMessageAt` | `Date \| null` | Timestamp of the most recent message. Used for conversation list sorting. `null` if no messages have been sent. |
 | `postingPermission` | `"members" \| "team" \| null` | Who can post in the conversation: any active member (`"members"`), or only the space's admins and moderators, including those of the spaces above it (`"team"`). Only set for `space` conversations. `null` for direct and group conversations. |
 | `metadata` | `Record<string, any>` | Custom key-value data. Limited to 64 KB. |
@@ -28,7 +28,7 @@ A `Conversation` represents a messaging thread between two or more participants.
 
 ## ConversationPreview
 
-When listing conversations (e.g. in an inbox), the API returns `ConversationPreview` objects, which carry the `Conversation` fields except `currentMember` and `avatarFile`, plus these:
+When listing conversations (e.g. in an inbox), the API returns `ConversationPreview` objects, which carry the `Conversation` fields except `currentMember` (`avatarFile` only with `include=files`), plus these:
 
 | Property | Type | Description |
 |----------|------|-------------|
@@ -37,7 +37,7 @@ When listing conversations (e.g. in an inbox), the API returns `ConversationPrev
 | `mutedUntil` | `string \| null` | When the current user's timed mute of the conversation ends (ISO timestamp). `null` when they haven't muted it, or muted it with no end (see `mutedForever`). |
 | `mutedForever` | `boolean` | `true` when the current user muted the conversation with no end. |
 | `lastMessage` | `ConversationPreviewLastMessage \| null` | The most recent top-level message in the conversation (thread replies are never the last message), as a preview subset — see [ConversationPreviewLastMessage](#conversationpreviewlastmessage). `null` if there is no top-level message. A [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages) last message is shown as its placeholder. |
-| `otherMembers` | `{ id, name, username, avatar }[]` | Up to 5 active members other than the current user. Populated for `direct` and `group` conversations (a DM/group has no `name`, so the counterparty supplies the title/avatar); capped at 5 (use `memberCount` for the group total); empty for `space` conversations. |
+| `otherMembers` | `UserSummary[]` | Up to 5 active members other than the current user, as [user summaries](/v8/data-models/user#user-summary) (each with `avatarFile` when `include` contains `"files"`). Populated for `direct` and `group` conversations (a DM/group has no `name`, so the counterparty supplies the title/avatar); capped at 5 (use `memberCount` for the group total); empty for `space` conversations. |
 
 ### ConversationPreviewLastMessage
 
@@ -51,8 +51,8 @@ When listing conversations (e.g. in an inbox), the API returns `ConversationPrev
 | `moderationStatus` | `"removed" \| null` | The message's moderation status. |
 | `userDeletedAt` | `Date \| null` | Set when the sender deleted the message, or their account was deleted. |
 | `createdAt` | `Date` | When the message was sent. |
-| `files` | `File[]` | The message's files. `[]` on a placeholder and without the `files-images` bundle. |
-| `user` | `{ id, name, username, avatar, reputation } \| null` | The sender, on `group` and `space` conversations only (a DM's counterparty is in `otherMembers`). `null` on `direct` conversations and whenever `userId` is `null`. |
+| `files` | `File[] \| undefined` | The message's files. Present only when `include` contains `"files"`; `[]` on a placeholder and without the `files-images` bundle. |
+| `user` | `UserSummary \| null` | The sender as a user summary (its `avatarFile` with `include=files`), on `group` and `space` conversations only (a DM's counterparty is in `otherMembers`). `null` on `direct` conversations and whenever `userId` is `null`. |
 
 The preview carries no mentions, quotes or reactions.
 

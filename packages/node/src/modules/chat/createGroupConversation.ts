@@ -1,3 +1,4 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { Conversation } from "../../interfaces/Conversation";
 import {
@@ -8,6 +9,8 @@ import {
 } from "../../core/formData";
 
 export interface CreateGroupConversationProps {
+  /** `"files"` adds the file records to the response: the conversation's `avatarFile`. */
+  include?: FilesIncludeParam;
   /** The acting user (becomes the group admin). Service key required to name a user. */
   actingUserId: string;
   /** `null` (or an empty string) for none. */

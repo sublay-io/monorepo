@@ -5,21 +5,23 @@ import { handleError } from "../../utils/handleError";
 import { Entity } from "../../interfaces/models/Entity";
 import { Comment } from "../../interfaces/models/Comment";
 import { ChatMessage } from "../../interfaces/models/ChatMessage";
-import { User } from "../../interfaces/models/User";
+import { UserSummary } from "../../interfaces/models/User";
+import type { File, FilesIncludeParam } from "../../interfaces/models/File";
 import { SpaceReputationContextParams } from "../../interfaces/SpaceReputation";
 import { buildSpaceReputationParams } from "../../utils/spaceReputationParams";
 import { SublayError, toSublayError } from "../../errors/SublayError";
 
 /**
- * A chat message as content search returns it: the stored message and its
- * sender, without the reactions, files, grants and quoted message the chat
- * reads attach.
+ * A chat message as content search returns it: the stored message, its own
+ * `files` with include "files", and its sender as a user summary, without the
+ * reactions, grants and quoted message the chat reads attach.
  */
 export type ContentSearchChatMessage = Omit<
   ChatMessage,
   "user" | "quotedMessage" | "reactionCounts" | "userReactions" | "files" | "grants"
 > & {
-  user: User | null; // null when the sender's account has been deleted
+  files?: File[]; // Present only when include contains "files"
+  user: UserSummary | null; // null when the sender's account has been deleted
 };
 
 /** One search hit, most similar first. `record`'s type follows `sourceType`. */
@@ -40,6 +42,11 @@ export interface UseSearchContentProps extends SpaceReputationContextParams {
   includeChildSpaces?: boolean;
   conversationId?: string;
   limit?: number;
+  /**
+   * `"files"` adds each hit's own `files` and its author's `avatarFile`
+   * (`[]` / `null` without the files-images bundle).
+   */
+  include?: FilesIncludeParam;
 }
 
 export interface UseSearchContentValues {
@@ -59,7 +66,7 @@ export default function useSearchContent(): UseSearchContentValues {
   const [error, setError] = useState<SublayError | null>(null);
 
   const search = useCallback(
-    async ({ query, sourceTypes, spaceId, includeChildSpaces, conversationId, limit, spaceReputation }: UseSearchContentProps) => {
+    async ({ query, sourceTypes, spaceId, includeChildSpaces, conversationId, limit, spaceReputation, include }: UseSearchContentProps) => {
       if (!projectId) return;
       if (!query.trim()) return;
 
@@ -76,6 +83,7 @@ export default function useSearchContent(): UseSearchContentValues {
             includeChildSpaces,
             conversationId,
             limit,
+            include,
             ...buildSpaceReputationParams({ spaceReputation }),
           }
         );

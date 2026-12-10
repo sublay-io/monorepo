@@ -19,6 +19,10 @@ How to render hidden entries is up to the app: skip them, show a placeholder suc
 
 ## Query Parameters
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds each visible entry's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Service key only: the user to read as. The response is exactly what that user's own access token would get. Leave it out for the anonymous view. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 space/acting-user-not-allowed`).
 </ParamField>
@@ -29,14 +33,19 @@ How to render hidden entries is up to the app: skip them, show a placeholder suc
   The path from the top-level space down to the requested space, root first. For a top-level space it holds only that space. Each entry is one of:
 
   <Expandable title="a space the viewer can see">
+    A [space summary](/v8/data-models/space#space-summary), with `hidden: false`. Entries are in path order and carry no depth of their own.
     <ResponseField name="id" type="string">Space UUID.</ResponseField>
     <ResponseField name="shortId" type="string">Short identifier.</ResponseField>
     <ResponseField name="name" type="string">Display name.</ResponseField>
     <ResponseField name="slug" type="string | null">URL slug.</ResponseField>
-    <ResponseField name="avatarFileId" type="string | null">Avatar file ID.</ResponseField>
-    <ResponseField name="visibility" type="'public' | 'unlisted' | 'private'">The space's visibility.</ResponseField>
     <ResponseField name="parentSpaceId" type="string | null">Parent space ID; `null` for the top-level space.</ResponseField>
-    <ResponseField name="depth" type="number">Nesting depth, `0` for the top-level space.</ResponseField>
+    <ResponseField name="visibility" type="'public' | 'unlisted' | 'private'">The space's visibility.</ResponseField>
+    <ResponseField name="metadata" type="object">The space's metadata.</ResponseField>
+    <ResponseField name="avatarFileId" type="string | null">Avatar file ID.</ResponseField>
+    <ResponseField name="requireJoinApproval" type="boolean">Whether joining needs approval.</ResponseField>
+    <ResponseField name="isMember" type="boolean">Whether the viewer is an active member, with no ban here or above. `false` with no viewer.</ResponseField>
+    <ResponseField name="userStatus" type="string | null">The viewer's membership status; `"banned"` when banned here or in any space above; `null` with no membership.</ResponseField>
+    <ResponseField name="avatarFile" type="File | null">Only with `include=files`: the avatar [File](/v8/data-models/file), or `null` when there is none or without the `files-images` bundle.</ResponseField>
     <ResponseField name="hidden" type="false">Always `false`.</ResponseField>
   </Expandable>
 
@@ -52,11 +61,11 @@ How to render hidden entries is up to the app: skip them, show a placeholder suc
 ```json Example: the viewer is a member of Archive, under a private Design they aren't in
 {
   "breadcrumb": [
-    { "id": "…", "shortId": "…", "name": "Acme", "slug": "acme", "avatarFileId": null, "visibility": "public", "parentSpaceId": null, "depth": 0, "hidden": false },
+    { "id": "…", "shortId": "…", "name": "Acme", "slug": "acme", "parentSpaceId": null, "visibility": "public", "metadata": {}, "avatarFileId": null, "requireJoinApproval": false, "isMember": false, "userStatus": null, "hidden": false },
     { "hidden": true },
     { "hidden": true },
-    { "id": "…", "shortId": "…", "name": "Archive", "slug": "archive", "avatarFileId": null, "visibility": "private", "parentSpaceId": "…", "depth": 3, "hidden": false },
-    { "id": "…", "shortId": "…", "name": "Old", "slug": "old", "avatarFileId": null, "visibility": "public", "parentSpaceId": "…", "depth": 4, "hidden": false }
+    { "id": "…", "shortId": "…", "name": "Archive", "slug": "archive", "parentSpaceId": "…", "visibility": "private", "metadata": {}, "avatarFileId": null, "requireJoinApproval": true, "isMember": true, "userStatus": "active", "hidden": false },
+    { "id": "…", "shortId": "…", "name": "Old", "slug": "old", "parentSpaceId": "…", "visibility": "public", "metadata": {}, "avatarFileId": null, "requireJoinApproval": false, "isMember": false, "userStatus": null, "hidden": false }
   ],
   "depth": 4
 }

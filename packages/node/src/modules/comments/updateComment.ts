@@ -1,7 +1,10 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { Comment } from "../../interfaces/Comment";
 
 export interface UpdateCommentProps {
+  /** `"files"` adds the file records to the response: the comment's own files. */
+  include?: FilesIncludeParam;
   commentId: string;
   /**
    * New text content. Omit to leave the content untouched. `null` or a blank

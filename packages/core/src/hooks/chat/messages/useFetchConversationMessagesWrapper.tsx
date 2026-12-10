@@ -25,8 +25,10 @@ export interface UseFetchConversationMessagesWrapperProps extends SpaceReputatio
    */
   sortDir?: "asc" | "desc";
   /**
-   * Opt-in fields on each message, one value or an array: `"files"` populates
-   * `files`, `"grants"` the `grants` reputation-grant summary.
+   * Opt-in fields on each message, one value or an array: `"files"` brings
+   * each message's `files`, its sender's `avatarFile` and the quoted message's
+   * `files` and sender `avatarFile`; `"grants"` the `grants` reputation-grant
+   * summary.
    */
   include?: ChatMessageListIncludeParam;
   filters?: MessageFilters;

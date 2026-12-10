@@ -1,4 +1,4 @@
-import { User } from "./User";
+import { UserSummary } from "./User";
 
 /**
  * Workspaces bundle interfaces (client subset). Mirrors the server's
@@ -122,13 +122,8 @@ export interface WorkspaceInvitation {
   updatedAt: string;
 }
 
-export interface WorkspaceInvitationInviter {
-  id: string;
-  name: string | null;
-  username: string | null;
-  avatar: string | null;
-  reputation: number;
-}
+/** The inviter on `GET /workspace-invites`: a user summary (its `avatarFile` with include "files"). */
+export type WorkspaceInvitationInviter = UserSummary;
 
 // The shape returned specifically by `GET /workspace-invites` — unlike
 // every other workspace-invite read, the invitee has no other reach on the
@@ -236,13 +231,14 @@ export interface WorkspaceRosterCountsResponse {
 
 // The per-user standing read (`GET /workspaces/:workspaceId/members/:userId`).
 /**
- * The `user` carried by a standing read. Normally the full user record, but the
- * server falls back to `{ id }` alone when the user row is gone (a deleted user
- * with a lingering membership row is a reachable case), so every field except
- * `id` may be absent.
+ * The `user` carried by a standing read and a roster entry. Normally a user
+ * summary (its `avatarFile` with include "files"), but the server falls back
+ * to `{ id }` alone when the user row is gone (a deleted user with a lingering
+ * membership row is a reachable case), so every field except `id` may be
+ * absent.
  */
-export type WorkspaceStandingUser = Pick<User, "id"> &
-  Partial<Omit<User, "id">>;
+export type WorkspaceStandingUser = Pick<UserSummary, "id"> &
+  Partial<Omit<UserSummary, "id">>;
 
 export interface WorkspaceMemberStanding {
   user: WorkspaceStandingUser;
@@ -331,7 +327,8 @@ export type WorkspaceIncludeParam = WorkspaceInclude | WorkspaceIncludeArray;
 export type WorkspaceMemberInclude =
   | "ancestorOwners"
   | "reachHolders"
-  | "descendants";
+  | "descendants"
+  | "files";
 export type WorkspaceMemberIncludeArray = WorkspaceMemberInclude[];
 export type WorkspaceMemberIncludeParam =
   | WorkspaceMemberInclude

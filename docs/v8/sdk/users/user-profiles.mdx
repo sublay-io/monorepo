@@ -5,7 +5,7 @@ description: "Fetch and search public profiles of other users in your project"
 
 User Profiles covers fetching and searching for other users' public profiles. This is distinct from [Current User](/v8/sdk/users/current-user), which covers the authenticated user's own data.
 
-All hooks in this section return `User` objects — the public-facing profile type. Unlike `AuthUser`, `User` omits private fields such as `email`, `isVerified`, `isActive`, and `lastActive`. Neither type includes `secureMetadata`: no API response returns it.
+The profile reads (`useFetchUser`, `useFetchUserByForeignId`, `useFetchUserByUsername`) return `User` objects — the public-facing profile type. `useFetchUserSuggestions` and `useUserMentions` return [user summaries](/v8/data-models/user#user-summary), the shorter shape used wherever a person appears in a list. Unlike `AuthUser`, `User` omits private fields such as `email`, `isVerified`, `isActive`, and `lastActive`. Neither type includes `secureMetadata`: no API response returns it.
 
 ## Hooks
 
@@ -32,7 +32,7 @@ All hooks in this section return `User` objects — the public-facing profile ty
 
 ## The `include` Parameter
 
-Several hooks accept an optional `include` parameter. Passing `"files"` (or `["files"]`) instructs the server to populate the user's `avatarFile` and `bannerFile` fields with full `File` objects instead of returning only the IDs.
+Several hooks accept an optional `include` parameter. Passing `"files"` (or `["files"]`) adds the user's `avatarFile` and `bannerFile` as full `File` objects on the profile reads (`null` when there is none or the files-images bundle isn't installed), and each suggested user's `avatarFile` on `useFetchUserSuggestions`. Without it those keys are absent and only the ids (`avatarFileId`, `bannerFileId`) come back.
 
 ```tsx
 const user = await fetchUser({ userId, include: "files" });

@@ -22,6 +22,10 @@ Returns a paginated list of connection requests that the authenticated user has 
   Results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value returns `400 connection/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds each user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as. The pending requests they sent are listed. A user token always acts as its own user and must not send it (`400 connection/acting-user-not-allowed`).
 </ParamField>
@@ -37,7 +41,7 @@ On success, returns HTTP `200` with a paginated response:
       ID of the connection record. Pass it to [Remove Connection](/v8/api-reference/connections/remove-connection) to withdraw the request.
     </ResponseField>
     <ResponseField name="user" type="object">
-      Public profile of the user who received the request. Sensitive fields (email, hash, secureMetadata, etc.) are excluded.
+      A [user summary](/v8/data-models/user#user-summary) of the user who received the request; its `avatarFile` comes with `include=files`.
     </ResponseField>
     <ResponseField name="type" type="string">
       Always `"sent"` for this endpoint.

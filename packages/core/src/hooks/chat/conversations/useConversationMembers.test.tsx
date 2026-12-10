@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { act, waitFor } from "@testing-library/react";
 
-import { renderHookWithAxios, resetAxiosMocks, makeConversationMember } from "../../../test-utils";
+import { renderHookWithAxios, resetAxiosMocks, makeConversationMember, makeUserSummary } from "../../../test-utils";
 import useConversationMembers from "./useConversationMembers";
 
 afterEach(() => {
@@ -266,7 +266,7 @@ describe("useConversationMembers", () => {
     expect(result.current.members).toEqual([newMember]);
     const [call] = axiosPrivate.calls("post");
     expect(call.url).toBe("/test-project/chat/conversations/conversation-1/members");
-    expect(call.body).toEqual({ userId: "user-2" });
+    expect(call.body).toEqual({ userId: "user-2", include: ["files"] });
   });
 
   it("removes a member", async () => {
@@ -362,14 +362,7 @@ describe("useConversationMembers", () => {
   });
 
   it("keeps a listed member's user when the add, role change or member:joined row has none", async () => {
-    const user = {
-      id: "user-2",
-      name: "Sam",
-      username: "sam",
-      avatar: null,
-      metadata: {},
-      reputation: 0,
-    };
+    const user = makeUserSummary({ id: "user-2", name: "Sam", username: "sam" });
     const listed = makeConversationMember({ userId: "user-2", role: "member", isActive: false, user });
 
     const { result, axiosPrivate } = renderHookWithAxios(
@@ -400,6 +393,52 @@ describe("useConversationMembers", () => {
       result.current.upsertMember(joined);
     });
     expect(result.current.members).toEqual([{ ...listed, isActive: true, role: "member" }]);
+  });
+
+  it("keeps the listed spaceReputation when a member:joined user summary has none", async () => {
+    const listedUser = makeUserSummary({ id: "user-2", name: "Sam", spaceReputation: 42 });
+    const listed = makeConversationMember({ userId: "user-2", isActive: false, user: listedUser });
+
+    const { result } = renderHookWithAxios(
+      () => useConversationMembers({ conversationId: "conversation-1" }),
+      {
+        beforeRender: ({ axiosPrivate }) =>
+          axiosPrivate.mockResponse("get", { data: [listed] }),
+      },
+    );
+    await waitFor(() => expect(result.current.members).toEqual([listed]));
+
+    // The live row's user: a fresh summary (new name, an avatarFile), no reputation.
+    const { spaceReputation: _r, ...freshUser } = { ...listedUser, name: "Samuel", avatarFile: null };
+    const { mutedUntil: _m, mutedForever: _f, ...joined } = { ...listed, isActive: true, user: freshUser };
+    act(() => {
+      result.current.upsertMember(joined);
+    });
+    expect(result.current.members[0].user).toEqual({ ...freshUser, spaceReputation: 42 });
+    expect(result.current.members[0].isActive).toBe(true);
+  });
+
+  it("takes the incoming spaceReputation when the incoming user has one", async () => {
+    const listed = makeConversationMember({
+      userId: "user-2",
+      user: makeUserSummary({ id: "user-2", spaceReputation: 42 }),
+    });
+    const { result } = renderHookWithAxios(
+      () => useConversationMembers({ conversationId: "conversation-1" }),
+      {
+        beforeRender: ({ axiosPrivate }) =>
+          axiosPrivate.mockResponse("get", { data: [listed] }),
+      },
+    );
+    await waitFor(() => expect(result.current.members).toEqual([listed]));
+
+    act(() => {
+      result.current.upsertMember({
+        ...listed,
+        user: makeUserSummary({ id: "user-2", spaceReputation: 7 }),
+      });
+    });
+    expect(result.current.members[0].user?.spaceReputation).toBe(7);
   });
 
   it("rejects and rethrows when adding a member fails", async () => {

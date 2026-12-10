@@ -29,6 +29,10 @@ export interface UpdateConversationParams {
   postingPermission?: "members" | "team";
 }
 
+/**
+ * Updates a conversation. The hook always asks for `files`, so the updated
+ * conversation carries its `avatarFile` as it now is (`null` once removed).
+ */
 function useUpdateConversation(): (
   params: UpdateConversationParams
 ) => Promise<Conversation> {
@@ -51,6 +55,7 @@ function useUpdateConversation(): (
         // which the server reads as "no value", the same as `null`.
         const formData = new FormData();
         appendFields(formData, nullsAsBlank(rest));
+        formData.append("include", "files");
         appendImageSlot(formData, "avatarFile", avatarFile);
 
         const response = await axios.patch(path, formData, {
@@ -59,7 +64,7 @@ function useUpdateConversation(): (
         return response.data as Conversation;
       }
 
-      const response = await axios.patch(path, rest);
+      const response = await axios.patch(path, { ...rest, include: ["files"] });
       return response.data as Conversation;
     },
     [projectId, axios]

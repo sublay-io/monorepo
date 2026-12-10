@@ -1,9 +1,13 @@
+import { serializeInclude } from "../../core/includeParam";
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { EventInvite } from "../../interfaces/Event";
 import { PaginatedResponse } from "../../interfaces/IPaginatedResponse";
 
 export interface FetchInviteesProps {
   eventId: string;
+  /** `"files"` adds the file records to the response: the record's own files and the avatars of the people (and spaces) in it. */
+  include?: FilesIncludeParam;
   page?: number;
   limit?: number; // 1 to 100; over 100 is a 400, never clamped
   /**
@@ -25,7 +29,8 @@ export async function fetchInvitees(
   client: SublayHttpClient,
   data: FetchInviteesProps
 ): Promise<PaginatedResponse<EventInvite>> {
-  const { eventId, ...params } = data;
+  const { eventId, ...rest } = data;
+  const params = { ...rest, include: serializeInclude(rest.include) };
   const response = await client.projectInstance.get<
     PaginatedResponse<EventInvite>
   >(`/events/${eventId}/invites`, { params });

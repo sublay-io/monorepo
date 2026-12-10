@@ -8,11 +8,14 @@ import {
   appendFileList,
   appendImageList,
   hasListFiles,
+  includeField,
+  updateIncludeFor,
   withoutNulls,
   type FileListUpload,
   type ImageListUpload,
 } from "../../utils/uploads";
 import { SublayError } from "../../errors/SublayError";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
 
 export interface CreateEntityProps {
   /** `null` (or an empty string) is the same as leaving it out. */
@@ -53,6 +56,12 @@ export interface CreateEntityProps {
    * Requires the files-images bundle.
    */
   files?: FileListUpload;
+  /**
+   * `"files"` returns the entity's files and its author's avatar. Sent
+   * automatically when the create uploads images or files, so the response
+   * carries what was uploaded.
+   */
+  include?: FilesIncludeParam;
 }
 
 function useCreateEntity(): (props: CreateEntityProps) => Promise<Entity> {
@@ -76,6 +85,7 @@ function useCreateEntity(): (props: CreateEntityProps) => Promise<Entity> {
         isDraft,
         images,
         files,
+        include: includeProp,
       } = props;
 
       if (!projectId) {
@@ -84,6 +94,7 @@ function useCreateEntity(): (props: CreateEntityProps) => Promise<Entity> {
 
       const hasImages = hasListFiles(images);
       const hasFiles = hasListFiles(files);
+      const include = updateIncludeFor(includeProp, hasImages || hasFiles);
 
       // On a create a `null` field means the same as leaving it out.
       const fields = withoutNulls({
@@ -107,6 +118,7 @@ function useCreateEntity(): (props: CreateEntityProps) => Promise<Entity> {
         // (objects and arrays as JSON).
         const formData = new FormData();
         appendFields(formData, fields);
+        if (include !== undefined) formData.append("include", includeField(include));
 
         if (hasImages) appendImageList(formData, images!);
         if (hasFiles) appendFileList(formData, files!);
@@ -122,7 +134,10 @@ function useCreateEntity(): (props: CreateEntityProps) => Promise<Entity> {
         return response.data as Entity;
       }
 
-      const response = await axios.post<Entity>(`/${projectId}/entities`, fields);
+      const response = await axios.post<Entity>(
+        `/${projectId}/entities`,
+        include !== undefined ? { ...fields, include } : fields
+      );
       return response.data as Entity;
     },
     [projectId, axios]

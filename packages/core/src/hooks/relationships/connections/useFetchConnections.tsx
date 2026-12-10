@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import { includeParam } from "../../../utils/includeParam";
+import type { FilesIncludeParam } from "../../../interfaces/models/File";
 import { buildSearchParams } from "../../../utils/searchParams";
 import useAxiosPrivate from "../../../config/useAxiosPrivate";
 import useProject from "../../projects/useProject";
@@ -16,6 +18,8 @@ export interface FetchConnectionsParams
     UserSearchParams {
   page?: number | null;
   limit?: number | null;
+  /** `"files"` adds each person's `avatarFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
 }
 
 function useFetchConnections(): (props?: FetchConnectionsParams) => Promise<PaginatedResponse<AcceptedConnectionRow>> {
@@ -27,7 +31,7 @@ function useFetchConnections(): (props?: FetchConnectionsParams) => Promise<Pagi
     async (
       props: FetchConnectionsParams = {}
     ): Promise<PaginatedResponse<AcceptedConnectionRow>> => {
-      const { page, limit, query, searchFields, spaceReputation } = props;
+      const { page, limit, query, searchFields, spaceReputation, include } = props;
       if (!projectId) {
         throw new SublayError("No project specified");
       }
@@ -42,6 +46,7 @@ function useFetchConnections(): (props?: FetchConnectionsParams) => Promise<Pagi
           params: withoutUnset({
             page,
             limit,
+            include: includeParam(include),
             ...buildSearchParams(query, searchFields),
             ...buildSpaceReputationParams({ spaceReputation }),
           }),

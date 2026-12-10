@@ -334,13 +334,13 @@ describe("js-sdk users — graph actions (arbitrary target user) — request sha
     expect(projectInstance.delete.mock.calls[0]).toHaveLength(1);
   });
 
-  it("fetchFollowStatus gets /users/:userId/follow with no params", async () => {
+  it("fetchFollowStatus gets /users/:userId/follow with only `include` as a param", async () => {
     const { client, projectInstance } = makeClient();
-    await fetchFollowStatus(client, { userId: "target1" });
+    await fetchFollowStatus(client, { userId: "target1", include: "files" });
     expect(projectInstance.get).toHaveBeenCalledWith(
-      "/users/target1/follow"
+      "/users/target1/follow",
+      { params: { include: "files" } }
     );
-    expect(projectInstance.get.mock.calls[0]).toHaveLength(1);
   });
 
   it("requestConnection posts only the rest of the body (e.g. message) to /users/:userId/connection, no actingUserId", async () => {
@@ -361,13 +361,13 @@ describe("js-sdk users — graph actions (arbitrary target user) — request sha
     );
   });
 
-  it("fetchConnectionStatus gets /users/:userId/connection with no params", async () => {
+  it("fetchConnectionStatus gets /users/:userId/connection with only `include` as a param", async () => {
     const { client, projectInstance } = makeClient();
-    await fetchConnectionStatus(client, { userId: "target1" });
+    await fetchConnectionStatus(client, { userId: "target1", include: "files" });
     expect(projectInstance.get).toHaveBeenCalledWith(
-      "/users/target1/connection"
+      "/users/target1/connection",
+      { params: { include: "files" } }
     );
-    expect(projectInstance.get.mock.calls[0]).toHaveLength(1);
   });
 
   it("removeConnectionByUserId deletes /users/:userId/connection with no body/params", async () => {
@@ -397,11 +397,10 @@ describe("js-sdk users — graph actions (arbitrary target user) — request sha
     expect(projectInstance.delete.mock.calls[0]).toHaveLength(1);
   });
 
-  it("fetchBlockStatus gets /users/:userId/block with no params (outbound-only)", async () => {
+  it("fetchBlockStatus gets /users/:userId/block with only `include` as a param (outbound-only)", async () => {
     const { client, projectInstance } = makeClient();
-    await fetchBlockStatus(client, { userId: "target1" });
-    expect(projectInstance.get).toHaveBeenCalledWith("/users/target1/block");
-    expect(projectInstance.get.mock.calls[0]).toHaveLength(1);
+    await fetchBlockStatus(client, { userId: "target1", include: "files" });
+    expect(projectInstance.get).toHaveBeenCalledWith("/users/target1/block", { params: { include: "files" } });
   });
 
   it("fetchBlockedUsers gets /blocks (own list — no userId in path/params) with pagination", async () => {

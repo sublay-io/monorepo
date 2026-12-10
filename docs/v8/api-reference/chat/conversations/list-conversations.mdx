@@ -26,6 +26,10 @@ To fetch a single conversation in this same shape — one that was paginated out
   Number of conversations to return per page. Defaults to `20`. Maximum `50`.
 </ParamField>
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds to each row the conversation's `avatarFile`, each of `otherMembers`' `avatarFile`, and the last message's `files` and its sender's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as. Their conversations are listed. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
@@ -81,16 +85,16 @@ To fetch a single conversation in this same shape — one that was paginated out
           ISO timestamp of when the message was sent.
         </ResponseField>
         <ResponseField name="files" type="File[]">
-          Attached [files](/v8/data-models/file), with signed links and image variants resolved. Empty array when the message has no attachments.
+          Attached [files](/v8/data-models/file), with signed links and image variants resolved. Present only with `include=files`; empty array when the message has no attachments, on a placeholder, and without the `files-images` bundle.
         </ResponseField>
         <ResponseField name="user" type="object | null">
-          Sender identity (`id`, `name`, `username`, `avatar`, `reputation`) — populated for `group` and `space` conversations only. Always `null` for `direct` conversations, where the counterparty is already in `otherMembers`.
+          The sender as a [user summary](/v8/data-models/user#user-summary) (its `avatarFile` with `include=files`) — populated for `group` and `space` conversations only. Always `null` for `direct` conversations, where the counterparty is already in `otherMembers`.
         </ResponseField>
       </Expandable>
     </ResponseField>
 
     <ResponseField name="otherMembers" type="object[]">
-      Up to 5 active members of the conversation other than the acting user, each with public user fields (`id`, `name`, `username`, `avatar`). Populated for `direct` and `group` conversations only — a DM/group has no `name`, so the counterparty is how a client renders the title and avatar. Capped at 5 (a preview avatar stack needs a few, not all — use `memberCount` for the full group total). Always an empty array (`[]`) for `space` conversations, whose membership can be large and which carry their own `name`. Ordered by member join time.
+      Up to 5 active members of the conversation other than the acting user, each as a [user summary](/v8/data-models/user#user-summary) (with `avatarFile` when `include` contains `files`). Populated for `direct` and `group` conversations only — a DM/group has no `name`, so the counterparty is how a client renders the title and avatar. Capped at 5 (a preview avatar stack needs a few, not all — use `memberCount` for the full group total). Always an empty array (`[]`) for `space` conversations, whose membership can be large and which carry their own `name`. Ordered by member join time.
     </ResponseField>
   </Expandable>
 </ResponseField>

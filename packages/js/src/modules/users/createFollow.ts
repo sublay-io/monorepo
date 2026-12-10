@@ -1,9 +1,12 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { FollowRow } from "../../interfaces/Follow";
 
 export interface CreateFollowProps {
   /** The user being followed (the target). The follower is the token holder. */
   userId: string;
+  /** `"files"` adds the file records to the response: each person's `avatarFile`. */
+  include?: FilesIncludeParam;
 }
 
 /**
@@ -15,10 +18,10 @@ export async function createFollow(
   client: SublayHttpClient,
   data: CreateFollowProps
 ): Promise<FollowRow> {
-  const { userId } = data;
+  const { userId, include } = data;
   const response = await client.projectInstance.post<FollowRow>(
     `/users/${userId}/follow`,
-    {}
+    { include }
   );
   return response.data;
 }

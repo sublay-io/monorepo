@@ -28,6 +28,7 @@ import {
   ChatMessageListInclude,
   ChatMessageListIncludeParam,
 } from "../../../interfaces/models/ChatMessage";
+import { withFiles } from "../../../utils/includeParam";
 import useProject from "../../projects/useProject";
 import { handleError } from "../../../utils/handleError";
 import { useChatContext } from "../../../context/chat-context";
@@ -41,9 +42,11 @@ export interface UseLiveChatMessagesProps {
   parentMessageId?: string | null;
   limit?: number;
   /**
-   * Opt-in fields on each message, one value or an array: `"files"` populates
-   * `files`, `"grants"` the `grants` reputation-grant summary. Ask for
-   * `"grants"` to keep grants across a reload or a scroll into history — the
+   * Opt-in fields on each message, one value or an array. `"files"` is always
+   * sent (each message's `files`, and the avatars of its sender and of the
+   * message it quotes), so live messages and loaded ones look the same; add
+   * `"grants"` for the `grants` reputation-grant summary. Ask for `"grants"`
+   * to keep grants across a reload or a scroll into history — the
    * `message:grant` socket event only covers grants issued while the
    * conversation is open.
    */
@@ -100,12 +103,11 @@ function useLiveChatMessages({
   const isThread = Boolean(parentMessageId);
 
   // A primitive key, so a fresh array each render doesn't re-run the fetches.
-  const includeKey = Array.isArray(includeProp)
-    ? includeProp.join(",")
-    : includeProp ?? "";
+  // Always with "files": the live copies (`message:created`) carry files and
+  // avatars, so loaded pages do too.
+  const includeKey = withFiles(includeProp).join(",");
   const include = useMemo(
-    () =>
-      includeKey ? (includeKey.split(",") as ChatMessageListInclude[]) : undefined,
+    () => includeKey.split(",") as ChatMessageListInclude[],
     [includeKey]
   );
 

@@ -19,8 +19,10 @@ function useFetchConversation(): (
       if (!projectId) throw new SublayError("No projectId available.");
       if (!conversationId) throw new SublayError("Please pass a conversationId.");
 
+      // Always with files: the conversation's `avatarFile`.
       const response = await axios.get(
-        `/${projectId}/chat/conversations/${conversationId}`
+        `/${projectId}/chat/conversations/${conversationId}`,
+        { params: { include: "files" } }
       );
       return response.data as Conversation;
     },

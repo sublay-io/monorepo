@@ -22,6 +22,11 @@ export interface EditMessageParams {
   metadata?: Record<string, any>;
 }
 
+/**
+ * Edits a message. The hook always asks for `files`, so the updated message
+ * comes back with its files and the avatars of its sender and of the message
+ * it quotes, like the loaded copy it replaces.
+ */
 function useEditMessage(): (params: EditMessageParams) => Promise<SentChatMessage> {
   const dispatch = useSublayDispatch();
   const { projectId } = useProject();
@@ -41,7 +46,7 @@ function useEditMessage(): (params: EditMessageParams) => Promise<SentChatMessag
       try {
         const response = await axios.patch(
           `/${projectId}/chat/conversations/${conversationId}/messages/${messageId}`,
-          { content, gif, mentions, metadata }
+          { content, gif, mentions, metadata, include: ["files"] }
         );
         const updated = response.data as SentChatMessage;
         dispatch(upsertMessage(updated));

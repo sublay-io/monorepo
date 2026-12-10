@@ -1,3 +1,5 @@
+import { serializeInclude } from "../../core/includeParam";
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import {
   ConversationPreview,
@@ -6,6 +8,8 @@ import {
 import { CursorPaginatedResponse } from "../../interfaces/IPaginatedResponse";
 
 export interface FetchConversationsProps {
+  /** `"files"` adds the file records to the response: each conversation's, member's and last-message sender's `avatarFile`, and the last message's `files`. */
+  include?: FilesIncludeParam;
   /** The user whose conversations are listed. Service key required to name a user. */
   actingUserId: string;
   /** Only conversations of these types, e.g. `["direct", "group"]`. Left out, every type is listed. */
@@ -23,12 +27,13 @@ export type FetchConversationsResponse =
   CursorPaginatedResponse<ConversationPreview>;
 
 function buildParams<T extends FetchConversationsProps>(data: T) {
-  const { cursor, types, ...rest } = data;
+  const { cursor, types, include, ...rest } = data;
   return {
     ...rest,
     // A `null` cursor (the last page's `nextCursor`) is not sent.
     ...(cursor != null ? { cursor } : {}),
     types: Array.isArray(types) ? types.join(",") : types,
+    include: serializeInclude(include),
   };
 }
 

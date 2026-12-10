@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
+import { includeParam } from "../../utils/includeParam";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import useProject from "../projects/useProject";
 import { EventInvite } from "../../interfaces/models/Event";
@@ -9,6 +11,8 @@ export interface FetchInviteesProps {
   eventId: string;
   page?: number | null;
   limit?: number | null;
+  /** `"files"` adds each person's `avatarFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
 }
 
 /**
@@ -25,7 +29,7 @@ function useFetchInvitees(): (
   const { projectId } = useProject();
 
   const fetchInvitees = useCallback(
-    async ({ eventId, page, limit }: FetchInviteesProps) => {
+    async ({ eventId, page, limit, include }: FetchInviteesProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
@@ -33,6 +37,8 @@ function useFetchInvitees(): (
       const params: Record<string, any> = {};
       if (page != null) params.page = page;
       if (limit != null) params.limit = limit;
+      const includeValue = includeParam(include);
+      if (includeValue !== undefined) params.include = includeValue;
 
       const response = await axios.get<PaginatedResponse<EventInvite>>(
         `/${projectId}/events/${eventId}/invites`,

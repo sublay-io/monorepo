@@ -81,12 +81,12 @@ An unknown `userId` returns an empty page.
 
 <ParamField query="include" type="string">
   Associations to include in each comment, as a comma-separated value (`include=user,entity`) or repeated params. Values:
-  - `user` — the comment author, with the avatar file URLs
+  - `user` — the comment author, as a [user summary](/v8/data-models/user#user-summary) (its `avatarFile` with `files`)
   - `entity` — the entity the comment is on, as its stored record: the fields an entity fetch computes or joins (such as `commentsCount`, `userReaction` and `nsfwEffective`) are not included — see [The included entity](/v8/data-models/comment#the-included-entity); `null` when the entity isn't available to the caller (for example, removed by a moderator) — the comment is still returned
-  - `space` — the entity's space, as `entity.space` (also includes `entity`); when `entity` is `null` there is no space
+  - `space` — the entity's space, as `entity.space`, a [space summary](/v8/data-models/space#space-summary) (also includes `entity`); when `entity` is `null` there is no space
   - `parent` — `parentComment`, for replies; `null` when the parent no longer exists or is on another entity
   - `grants` — the [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary)
-  - `files` — the comment's images and files, in upload order, images with their variants. A placeholder (a deleted, removed or unavailable comment) has `files: []`. Requires the `files-images` bundle
+  - `files` — every file record in the response: the comment's images and files, in upload order, images with their variants (a placeholder — a deleted, removed or unavailable comment — has `files: []`); the author's and the space's `avatarFile`; and the own `files` of `parentComment` and `entity`. Without the `files-images` bundle, `files: []` and `avatarFile: null`
 
   `include` never changes which comments are returned. Matching ignores case; an unknown value returns `400 comment/invalid-query`.
 </ParamField>

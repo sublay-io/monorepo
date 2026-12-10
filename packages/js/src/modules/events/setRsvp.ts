@@ -1,9 +1,12 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { Event, RsvpStatus } from "../../interfaces/Event";
 
 export interface SetRsvpProps {
   eventId: string;
   status: RsvpStatus;
+  /** `"files"` adds the file records to the response: the record's own files and the avatars of the people (and spaces) in it. */
+  include?: FilesIncludeParam;
 }
 
 /**
@@ -17,10 +20,10 @@ export async function setRsvp(
   client: SublayHttpClient,
   data: SetRsvpProps
 ): Promise<Event> {
-  const { eventId, status } = data;
+  const { eventId, status, include } = data;
   const response = await client.projectInstance.post<Event>(
     `/events/${eventId}/rsvp`,
-    { status }
+    { status, include }
   );
   return response.data;
 }

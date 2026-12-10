@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import { includeParam } from "../../../utils/includeParam";
+import type { FilesIncludeParam } from "../../../interfaces/models/File";
 import { buildSearchParams } from "../../../utils/searchParams";
 import useAxiosPrivate from "../../../config/useAxiosPrivate";
 import useProject from "../../projects/useProject";
@@ -16,6 +18,8 @@ export interface FetchFollowingParams
     UserSearchParams {
   page?: number | null;
   limit?: number | null;
+  /** `"files"` adds each person's `avatarFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
 }
 
 function useFetchFollowing(): (params?: FetchFollowingParams) => Promise<PaginatedResponse<FollowRow>> {
@@ -24,7 +28,7 @@ function useFetchFollowing(): (params?: FetchFollowingParams) => Promise<Paginat
   const { user } = useUser();
 
   const fetchFollowing = useCallback(
-    async ({ page, limit, query, searchFields, spaceReputation }: FetchFollowingParams = {}) => {
+    async ({ page, limit, query, searchFields, spaceReputation, include }: FetchFollowingParams = {}) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
@@ -39,6 +43,7 @@ function useFetchFollowing(): (params?: FetchFollowingParams) => Promise<Paginat
           params: withoutUnset({
             page,
             limit,
+            include: includeParam(include),
             ...buildSearchParams(query, searchFields),
             ...buildSpaceReputationParams({ spaceReputation }),
           }),

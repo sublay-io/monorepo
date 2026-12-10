@@ -3,9 +3,12 @@ import useAxiosPrivate from "../../config/useAxiosPrivate";
 import useProject from "../projects/useProject";
 import { Entity } from "../../interfaces/models/Entity";
 import { SublayError } from "../../errors/SublayError";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
 
 export interface PublishDraftProps {
   entityId: string;
+  /** `"files"` returns the entity's files and its author's avatar. */
+  include?: FilesIncludeParam;
 }
 
 function usePublishDraft(): (props: PublishDraftProps) => Promise<Entity> {
@@ -13,7 +16,7 @@ function usePublishDraft(): (props: PublishDraftProps) => Promise<Entity> {
   const { projectId } = useProject();
 
   const publishDraft = useCallback(
-    async ({ entityId }: PublishDraftProps) => {
+    async ({ entityId, include }: PublishDraftProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
@@ -24,7 +27,7 @@ function usePublishDraft(): (props: PublishDraftProps) => Promise<Entity> {
 
       const response = await axios.post<Entity>(
         `/${projectId}/entities/${entityId}/publish`,
-        {}
+        include !== undefined ? { include } : {}
       );
 
       return response.data;

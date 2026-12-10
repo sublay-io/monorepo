@@ -102,13 +102,13 @@ describe("js-sdk chat conversations — request shaping", () => {
     expect(body).not.toHaveProperty("actingUserId");
   });
 
-  it("fetchConversation gets /chat/conversations/:conversationId with no params", async () => {
+  it("fetchConversation gets /chat/conversations/:conversationId with only `include` as a param", async () => {
     const { client, projectInstance } = makeClient();
-    await fetchConversation(client, { conversationId: "c1" });
+    await fetchConversation(client, { conversationId: "c1", include: "files" });
     expect(projectInstance.get).toHaveBeenCalledWith(
-      "/chat/conversations/c1"
+      "/chat/conversations/c1",
+      { params: { include: "files" } }
     );
-    expect(projectInstance.get.mock.calls[0]).toHaveLength(1);
   });
 
   it("updateConversation strips conversationId into the path and patches the rest as JSON", async () => {

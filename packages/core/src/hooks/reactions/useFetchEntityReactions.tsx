@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
+import { includeParam } from "../../utils/includeParam";
 import { Reaction, ReactionType } from "../../interfaces/models/Reaction";
 import { PaginatedResponse } from "../../interfaces/PaginatedResponse";
 import useProject from "../projects/useProject";
@@ -17,6 +19,8 @@ export interface FetchEntityReactionsProps extends SpaceReputationContextParams 
   reactionType?: ReactionType | null;
   /** Left out or `null`: `"desc"` (newest first). */
   sortDir?: "asc" | "desc" | null;
+  /** `"files"` adds each reacting user's `avatarFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
 }
 
 function useFetchEntityReactions(): (props: FetchEntityReactionsProps) => Promise<PaginatedResponse<Reaction>> {
@@ -25,7 +29,7 @@ function useFetchEntityReactions(): (props: FetchEntityReactionsProps) => Promis
 
   const fetchEntityReactions = useCallback(
     async (props: FetchEntityReactionsProps): Promise<PaginatedResponse<Reaction>> => {
-      const { entityId, page, limit, reactionType, sortDir, spaceReputation } = props;
+      const { entityId, page, limit, reactionType, sortDir, spaceReputation, include } = props;
 
       if (page === 0) {
         throw new SublayError("Can't fetch reactions with page 0");
@@ -48,6 +52,7 @@ function useFetchEntityReactions(): (props: FetchEntityReactionsProps) => Promis
         limit,
         reactionType,
         sortDir,
+        include: includeParam(include),
         ...buildSpaceReputationParams({ spaceReputation }),
       });
 

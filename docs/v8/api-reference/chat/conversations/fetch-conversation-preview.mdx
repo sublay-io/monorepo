@@ -26,6 +26,10 @@ Membership is enforced by the query itself. A conversation the caller is not a m
 
 ## Query Parameters
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds the conversation's `avatarFile`, each of `otherMembers`' `avatarFile`, and the last message's `files` and its sender's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as. Must be an active member of the conversation; the preview shows their view of it. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
@@ -43,7 +47,7 @@ Returns a [Conversation](/v8/data-models/conversation) extended with the followi
 </ResponseField>
 
 <ResponseField name="lastMessage" type="ChatMessage | null">
-  The most recent top-level [message](/v8/data-models/chat-message) in the conversation (thread replies are never the last message), with its `content` truncated to 100 characters and its `files` populated (images with their variants); `null` when the conversation has none. A [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages) last message is its placeholder: `content`, `gif` and `files` empty, and a removed one's sender (`userId`, `user`) `null` unless it's the viewer's own.
+  The most recent top-level [message](/v8/data-models/chat-message) in the conversation (thread replies are never the last message), with its `content` truncated to 100 characters, its sender (`user`) as a [user summary](/v8/data-models/user#user-summary) on `group` and `space` conversations, and its `files` (images with their variants) only with `include=files`; `null` when the conversation has none. A [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages) last message is its placeholder: `content`, `gif` and `files` empty, and a removed one's sender (`userId`, `user`) `null` unless it's the viewer's own.
 </ResponseField>
 
 <ResponseField name="mutedUntil" type="string | null">
@@ -55,7 +59,7 @@ Returns a [Conversation](/v8/data-models/conversation) extended with the followi
 </ResponseField>
 
 <ResponseField name="otherMembers" type="object[]">
-  Up to 5 active members other than the acting user, each with public user fields (`id`, `name`, `username`, `avatar`). Populated for `direct` and `group` conversations only — a DM or group has no `name`, so the counterparty is how a client renders the title and avatar. Capped at 5; use `memberCount` for the full group total. Always an empty array (`[]`) for `space` conversations, which carry their own `name`. Ordered by member join time.
+  Up to 5 active members other than the acting user, each as a [user summary](/v8/data-models/user#user-summary) (with `avatarFile` when `include` contains `files`). Populated for `direct` and `group` conversations only — a DM or group has no `name`, so the counterparty is how a client renders the title and avatar. Capped at 5; use `memberCount` for the full group total. Always an empty array (`[]`) for `space` conversations, which carry their own `name`. Ordered by member join time.
 </ResponseField>
 
 ## Error Responses

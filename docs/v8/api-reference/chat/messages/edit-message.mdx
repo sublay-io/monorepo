@@ -44,13 +44,17 @@ All fields are optional. Only provided fields are updated.
   Replaces the message's metadata, up to 64 KB as JSON. Send `{}` to clear it. `null` and a larger object are refused with `400 chat/invalid-body`.
 </ParamField>
 
+<ParamField body="include" type="string | string[]">
+  `files` — adds the message's `files`, its sender's `avatarFile`, and the quoted message's `files` and sender's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. In the body, as a string or an array; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField body="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as. Must be the message author. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns the updated [ChatMessage](/v8/data-models/chat-message), with `editedAt` set to the current time when something changed.
+Returns the updated [ChatMessage](/v8/data-models/chat-message), with `editedAt` set to the current time when something changed. Its sender is a [user summary](/v8/data-models/user#user-summary); `files` and avatars come only with `include=files`.
 
 ## Error Responses
 

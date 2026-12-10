@@ -1,4 +1,4 @@
-import { User } from "./User";
+import { UserSummary } from "./User";
 
 /**
  * A follow, seen from the caller: `{ id, user, createdAt }`. The same shape on
@@ -12,7 +12,7 @@ import { User } from "./User";
  */
 export interface FollowRow {
   id: string;
-  user: User;
+  user: UserSummary; // A user summary; its `avatarFile` with include "files"
   createdAt: string;
 }
 

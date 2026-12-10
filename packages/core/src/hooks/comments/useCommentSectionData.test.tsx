@@ -49,7 +49,7 @@ describe("useCommentSectionData", () => {
       limit: 10,
       sortBy: "createdAt",
       sortDir: "desc",
-      include: "user",
+      include: "user,files",
     });
   });
 
@@ -337,8 +337,8 @@ describe("useCommentSectionData", () => {
 
     const [call] = axiosPrivate.calls("get");
     expect(call.url).toBe("/test-project/comments/comment-1");
-    // Default section include ("user") plus `parent`.
-    expect(call.config?.params).toMatchObject({ include: "user,parent" });
+    // Default section include (`user`, `files`) plus `parent`.
+    expect(call.config?.params).toMatchObject({ include: "user,files,parent" });
   });
 
   it("fetches the highlighted comment with the section's include plus parent, de-duplicated", async () => {

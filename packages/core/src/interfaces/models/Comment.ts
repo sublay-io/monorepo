@@ -1,7 +1,8 @@
 import { File } from "./File";
-import { EntityRecord, SpaceWithViewer } from "./Entity";
+import { EntityRecord } from "./Entity";
+import { SpaceSummary } from "./Space";
 import { Mention } from "./Mention";
-import { User } from "./User";
+import { UserSummary } from "./User";
 import { ReactionCounts, ReactionType } from "./Reaction";
 import { GrantSummary } from "./ReputationGrant";
 import { CursorPaginatedResponse } from "../PaginatedResponse";
@@ -19,15 +20,17 @@ export interface GifData {
 
 /**
  * The entity attached to a comment by `include=entity` / `include=space`: the
- * stored entity record only. The computed and associated fields an entity
- * fetch adds (`commentsCount`, `userReaction`, `nsfwEffective`, `user`,
- * `files`, `topComments`, `saved`, `grants`) are not included.
+ * stored entity record, plus its own `files` when the include also contains
+ * `"files"`. The other computed and associated fields an entity fetch adds
+ * (`commentsCount`, `userReaction`, `nsfwEffective`, `user`, `topComments`,
+ * `saved`, `grants`) are not included.
  */
 export type CommentEntity = EntityRecord & {
-  // Present only when include contains "space". `null` when the entity isn't
-  // in a space. Carries no avatar/banner file objects; with a viewer it also
-  // carries the viewer's membership (`isMember`, `userRole`, `userStatus`).
-  space?: Omit<SpaceWithViewer, "avatarFile" | "bannerFile"> | null;
+  // Present only when include contains "space": a space summary (its avatar
+  // with "files"). `null` when the entity isn't in a space.
+  space?: SpaceSummary | null;
+  // Present only when include contains "files".
+  files?: File[];
 };
 
 export interface Comment {
@@ -40,7 +43,7 @@ export interface Comment {
   entity?: CommentEntity | null;
   // `null` on placeholders (user-deleted, removed for others, unavailable).
   userId: string | null;
-  user?: User | null; // Optional - included when include contains "user"; `null` on placeholders
+  user?: UserSummary | null; // Optional - a user summary, included when include contains "user" (its `avatarFile` with "files"); `null` on placeholders
   parentCommentId: string | null; // The comment this one replies to, if it is a reply
   // Optional - included when include contains "parent". `null` when the
   // comment has no parent, or the parent can't be shown to you.
@@ -51,9 +54,8 @@ export interface Comment {
   mentions: Mention[];
   attachments: Record<string, any>[]; // `[]` on placeholders
   // The comment's images and files, in upload order, images with their
-  // variants. Present when the read's include contains "files", and on the
-  // created comment whenever files-images is installed (`[]` for none).
-  // `[]` on placeholders.
+  // variants. Present only when the request's include contains "files"
+  // (`[]` for none and without the files-images bundle). `[]` on placeholders.
   files?: File[];
   upvotes: string[]; // Array of user IDs (v6 legacy - v7 uses reactionCounts)
   downvotes: string[]; // Array of user IDs (v6 legacy - v7 uses reactionCounts)

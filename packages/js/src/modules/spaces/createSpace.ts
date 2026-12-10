@@ -1,9 +1,12 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { SpaceWithPermissions, ReadingPermission, PostingPermission, SpaceVisibility } from "../../interfaces/Space";
 import type { ImageSlotUpload } from "../../interfaces/ImageProcessing";
 import { appendField, appendFields, appendFile, withoutNulls } from "../../core/multipart";
 
 export interface CreateSpaceProps {
+  /** `"files"` adds the file records to the response: the space's `avatarFile` and `bannerFile`. */
+  include?: FilesIncludeParam;
   /** Required: 3–100 characters after trimming. Every space has a name. */
   name: string;
   /** `null` (or an empty string) for none. */

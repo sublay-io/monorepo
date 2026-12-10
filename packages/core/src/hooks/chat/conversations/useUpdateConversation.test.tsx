@@ -24,7 +24,7 @@ describe("useUpdateConversation", () => {
 
     const [call] = axiosPrivate.calls("patch");
     expect(call.url).toBe("/test-project/chat/conversations/conversation-1");
-    expect(call.body).toEqual({ name: "New name" });
+    expect(call.body).toEqual({ name: "New name", include: ["files"] });
   });
 
   it("sends a new avatar as multipart avatarFile + avatarFile.options", async () => {
@@ -58,7 +58,7 @@ describe("useUpdateConversation", () => {
 
     const [call] = axiosPrivate.calls("patch");
     expect(call.body instanceof FormData).toBe(false);
-    expect(call.body).toEqual({ removeFileIds: ["file-1"] });
+    expect(call.body).toEqual({ removeFileIds: ["file-1"], include: ["files"] });
   });
 
   it("sends removeFileIds as a JSON string next to a new avatar", async () => {

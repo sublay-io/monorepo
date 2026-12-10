@@ -26,6 +26,10 @@ Updates a comment's content, its metadata, or both. Only the comment's author ma
   Arbitrary JSON metadata, up to 64 KB as JSON. **Replaces** the stored metadata wholesale rather than merging into it.
 </ParamField>
 
+<ParamField body="include" type="string | string[]">
+  `files` — adds the comment's own `files`. Without it those keys aren't returned; without the `files-images` bundle they're `files: []`. The only value. In the body, as a string or an array; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField body="actingUserId" type="string">
   Service key only: the user this edit acts as. Required when the comment has an author: name the author, and the request runs exactly as their own access token's (naming anyone else gets what their token gets). Leave it out only for an app-owned comment (no author). A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 comment/acting-user-not-allowed`).
 </ParamField>
@@ -46,7 +50,7 @@ A comment on an entity whose author has blocked the caller is hidden from them, 
 
 ## Response
 
-Returns the updated [Comment](/v8/data-models/comment) object in full, as the caller sees it.
+Returns the updated [Comment](/v8/data-models/comment) object in full, as the caller sees it, without `user`. Its `files` come only with `include=files`.
 
 ## Error Responses
 

@@ -1,3 +1,5 @@
+import { serializeInclude } from "../../core/includeParam";
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { Report, ReportStatus, ReportTargetType } from "../../interfaces/Report";
 import { PaginatedResponse } from "../../interfaces/IPaginatedResponse";
@@ -6,6 +8,8 @@ import { buildSpaceReputationParams } from "../../core/spaceReputationParams";
 
 export interface FetchModeratedReportsProps
   extends SpaceReputationContextParams {
+  /** `"files"` adds the file records to the response: each report target's own `files` and the avatars of the people and spaces in each report. */
+  include?: FilesIncludeParam;
   spaceId?: string;
   targetType?: ReportTargetType;
   status?: ReportStatus;
@@ -29,6 +33,7 @@ export async function fetchModeratedReports(
     {
       params: {
         ...rest,
+        include: serializeInclude(rest.include),
         ...buildSpaceReputationParams({ spaceReputation }),
       },
     }

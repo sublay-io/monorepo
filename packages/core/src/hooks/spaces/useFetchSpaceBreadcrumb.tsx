@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
+import { includeConfig } from "../../utils/includeParam";
 import useProject from "../projects/useProject";
 import { SpaceBreadcrumb } from "../../interfaces/SpaceBreadcrumb";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
@@ -6,6 +8,8 @@ import { SublayError } from "../../errors/SublayError";
 
 export interface FetchSpaceBreadcrumbProps {
   spaceId: string;
+  /** `"files"` adds each visible space's `avatarFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
 }
 
 /**
@@ -21,7 +25,7 @@ function useFetchSpaceBreadcrumb(): (
   const axios = useAxiosPrivate();
 
   const fetchSpaceBreadcrumb = useCallback(
-    async ({ spaceId }: FetchSpaceBreadcrumbProps) => {
+    async ({ spaceId, include }: FetchSpaceBreadcrumbProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
@@ -31,7 +35,8 @@ function useFetchSpaceBreadcrumb(): (
       }
 
       const response = await axios.get<SpaceBreadcrumb>(
-        `/${projectId}/spaces/${spaceId}/breadcrumb`
+        `/${projectId}/spaces/${spaceId}/breadcrumb`,
+        includeConfig(include)
       );
 
       return response.data;

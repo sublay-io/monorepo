@@ -18,13 +18,17 @@ The caller can always withdraw their own RSVP, also from an event they can no lo
 
 A DELETE takes no body: every field besides the path goes in the query string.
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds the event's `files` (the cover first, then its images and files) and, when the event carries its owner, the owner's `user.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as, whose RSVP is withdrawn. The request is held to that user's own RSVP and event visibility. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 event/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts`. When the caller can't see the event, the response is only:
+Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts`. Its owner (`user`) is a [user summary](/v8/data-models/user#user-summary); `files` and the owner's `avatarFile` come only with `include=files`. When the caller can't see the event, the response is only:
 
 ```json
 { "id": "<eventId>", "userRsvp": null }

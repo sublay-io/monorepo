@@ -18,6 +18,10 @@ Returns the follow status between the authenticated user and the specified user.
 
 ## Query Parameters
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds the user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as, whose follow of the user in the path is checked. A user token always acts as its own user and must not send it (`400 follow/acting-user-not-allowed`).
 </ParamField>
@@ -37,7 +41,7 @@ On success, returns HTTP `200`:
       ID of the follow record. Pass it to [Delete Follow](/v8/api-reference/follows/delete-follow) to remove the follow.
     </ResponseField>
     <ResponseField name="user" type="object">
-      Public profile of the followed user (the user in the path).
+      A [user summary](/v8/data-models/user#user-summary) of the followed user (the user in the path); its `avatarFile` comes with `include=files`.
     </ResponseField>
     <ResponseField name="createdAt" type="string">
       ISO timestamp of when the follow was created.

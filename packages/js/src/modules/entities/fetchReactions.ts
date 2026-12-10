@@ -1,3 +1,5 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
+import { serializeInclude } from "../../core/includeParam";
 import { SublayHttpClient } from "../../core/client";
 import { Reaction, ReactionType } from "../../interfaces/Reaction";
 import { PaginationMetadata } from "../../interfaces/IPaginatedResponse";
@@ -7,6 +9,8 @@ import { buildSpaceReputationParams } from "../../core/spaceReputationParams";
 export interface FetchEntityReactionsProps
   extends SpaceReputationContextParams {
   entityId: string;
+  /** `"files"` adds the file records to the response: the record's own files and the avatars of the people (and spaces) in it. */
+  include?: FilesIncludeParam;
   reactionType?: ReactionType;
   page?: number;
   limit?: number;
@@ -29,6 +33,7 @@ export async function fetchReactions(
   } = data;
   const params = {
     ...rest,
+    include: serializeInclude(rest.include),
     ...buildSpaceReputationParams({ spaceReputation }),
   };
   const response =

@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { Comment } from "../../interfaces/models/Comment";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import useProject from "../projects/useProject";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
 import { SublayError } from "../../errors/SublayError";
 
 export interface UpdateCommentProps {
@@ -12,6 +13,8 @@ export interface UpdateCommentProps {
    */
   content?: string | null;
   metadata?: Record<string, any>;
+  /** `"files"` returns the comment's files with the updated comment. */
+  include?: FilesIncludeParam;
 }
 
 function useUpdateComment(): (props: UpdateCommentProps) => Promise<Comment> {
@@ -19,7 +22,7 @@ function useUpdateComment(): (props: UpdateCommentProps) => Promise<Comment> {
   const { projectId } = useProject();
 
   const updateComment = useCallback(
-    async ({ commentId, content, metadata }: UpdateCommentProps) => {
+    async ({ commentId, content, metadata, include }: UpdateCommentProps) => {
       if (!projectId) {
         throw new SublayError("No project specified");
       }
@@ -43,12 +46,16 @@ function useUpdateComment(): (props: UpdateCommentProps) => Promise<Comment> {
       const requestBody: {
         content?: string | null;
         metadata?: Record<string, any>;
+        include?: FilesIncludeParam;
       } = {};
       if (content !== undefined) {
         requestBody.content = content;
       }
       if (metadata !== undefined) {
         requestBody.metadata = metadata;
+      }
+      if (include !== undefined) {
+        requestBody.include = include;
       }
 
       const response = await axios.patch(

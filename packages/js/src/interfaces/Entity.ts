@@ -1,7 +1,7 @@
 import { GrantSummary } from "./ReputationGrant";
 import { Mention } from "./Mention";
-import { User } from "./User";
-import { Space, SpaceMemberRole, SpaceMemberStatus } from "./Space";
+import { UserSummary } from "./User";
+import { SpaceSummary } from "./Space";
 import { ReactionCounts, ReactionType } from "./Reaction";
 import { File } from "./File";
 import { Comment } from "./Comment";
@@ -17,33 +17,23 @@ export interface EntitySaved {
   collections: Array<{ id: string; name: string }>;
 }
 
-/**
- * The space attached by `include=space`. With a viewer it also carries the
- * viewer's membership in it: `isMember`, `userRole` and `userStatus` (`null`
- * when the viewer has no membership row).
- */
-export type SpaceWithViewer = Space & {
-  userRole?: SpaceMemberRole | null;
-  userStatus?: SpaceMemberStatus | null;
-};
-
 export interface Entity {
   id: string;
   foreignId: string | null;
   shortId: string;
   sourceId: string | null;
   spaceId: string | null;
-  space?: SpaceWithViewer | null; // Populated when include contains "space"; null with no space or one the viewer can't see
+  space?: SpaceSummary | null; // Populated when include contains "space" (a space summary); null with no space or one the viewer can't see
   // `userId`, `user`, `title`, `content`, `location`, `metadata` are `null`,
   // and `mentions`, `attachments`, `files`, `keywords` are `[]`, on
   // a moderator-removed entity, for everyone but its author (the placeholder).
   userId: string | null;
-  user?: User | null;
+  user?: UserSummary | null; // Populated when include contains "user" (a user summary)
   title: string | null;
   content: string | null;
   mentions: Mention[];
   attachments: Record<string, any>[];
-  files?: File[]; // Populated when include contains "files"
+  files?: File[]; // Present only when include contains "files" (`[]` without the files-images bundle)
   keywords: string[];
   upvotes: string[];   // Legacy v6 — v7 uses reactionCounts
   downvotes: string[]; // Legacy v6 — v7 uses reactionCounts
@@ -125,7 +115,7 @@ export type DraftIncludeParam = DraftInclude | DraftIncludeArray;
 
 /**
  * `include` values the entity update accepts (in its body): `"files"` adds
- * the entity's files to the response.
+ * the entity's files and its author's avatar to the response.
  */
 export type EntityUpdateInclude = "files";
 export type EntityUpdateIncludeArray = EntityUpdateInclude[];

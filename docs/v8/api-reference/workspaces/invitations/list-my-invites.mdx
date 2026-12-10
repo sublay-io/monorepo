@@ -12,6 +12,10 @@ Returns the authenticated user's **live** pending invites (`status = 'pending' A
 
 ## Query Parameters
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds each inviter's `invitedBy.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string" required>
   Service keys only — the user to act as, whose invites are read. **Required for a key:** this is an *inbox* read, so a key that names nobody is refused with `400 workspace/missing-user-id`.
 
@@ -24,7 +28,7 @@ Returns the authenticated user's **live** pending invites (`status = 'pending' A
 { "data": [ /* MyWorkspaceInvitation[] — see below */ ] }
 ```
 
-Each item is a `MyWorkspaceInvitation`: a [WorkspaceInvitation](/v8/data-models/workspace-invitation) object with two additions no other invite read has: `invitedBy`, the inviter as a populated `{ id, name, username, avatar, reputation }` object, or `null` when the inviter's user record no longer exists (alongside the bare `invitedById`), and a sibling `workspace: { id, name }`. The invitee has no other reach on the workspace they're invited to or on the inviter, so both are embedded here to make this endpoint self-sufficient for rendering an invite — see the [note on the data model page](/v8/data-models/workspace-invitation#properties) for the full enriched shape.
+Each item is a `MyWorkspaceInvitation`: a [WorkspaceInvitation](/v8/data-models/workspace-invitation) object with two additions no other invite read has: `invitedBy`, the inviter as a [user summary](/v8/data-models/user#user-summary) (its `avatarFile` with `include=files`), or `null` when the inviter's user record no longer exists (alongside the bare `invitedById`), and a sibling `workspace: { id, name }`. The invitee has no other reach on the workspace they're invited to or on the inviter, so both are embedded here to make this endpoint self-sufficient for rendering an invite — see the [note on the data model page](/v8/data-models/workspace-invitation#properties) for the full enriched shape.
 
 ## Error Responses
 

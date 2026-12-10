@@ -6,7 +6,7 @@ description: "List the active members of a conversation"
 
 import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
 
-Returns a paginated list of active [ConversationMember](/v8/data-models/conversation-member) objects, each with the member's user profile included. The caller must be an active member: a former member of a group (who left or was removed), or an active member of the space who hasn't opened its chat yet or left it while staying in the space, gets `403 chat/not-a-member`.
+Returns a paginated list of active [ConversationMember](/v8/data-models/conversation-member) objects, each with the member's user summary included. The caller must be an active member: a former member of a group (who left or was removed), or an active member of the space who hasn't opened its chat yet or left it while staying in the space, gets `403 chat/not-a-member`.
 
 A conversation the caller can't see answers `404 chat/not-found`, exactly like one that doesn't exist: a direct or group conversation they were never in, or a space chat whose space they aren't an active member of or can't see ([visibility](/v8/data-models/space#visibility)), including a pending, rejected or banned member and someone who left or was removed from the space, even while they still hold a conversation membership. See [who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation).
 
@@ -30,6 +30,10 @@ A conversation the caller can't see answers `404 chat/not-found`, exactly like o
   Filter by role. Accepted values: `admin`, `member`. If omitted, all roles are returned.
 </ParamField>
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds each member's `user.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as. Must be an active member of the conversation. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
@@ -43,7 +47,7 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
 ## Response
 
 <ResponseField name="data" type="ConversationMember[]">
-  Array of active membership records. Each includes a `user` field with `id`, `name`, `username`, `avatar`, and `metadata`.
+  Array of active membership records. Each includes a `user` field: a [user summary](/v8/data-models/user#user-summary) (`avatarFile` with `include=files`).
 </ResponseField>
 
 <ResponseField name="pagination" type="object">

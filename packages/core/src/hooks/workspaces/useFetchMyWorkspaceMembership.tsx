@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
+import { includeConfig } from "../../utils/includeParam";
 import useProject from "../projects/useProject";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import { WorkspaceMemberStanding } from "../../interfaces/models/Workspace";
@@ -6,6 +8,8 @@ import { SublayError } from "../../errors/SublayError";
 
 export interface FetchMyWorkspaceMembershipProps {
   workspaceId: string;
+  /** `"files"` adds the user's `avatarFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
 }
 
 /**
@@ -25,7 +29,7 @@ function useFetchMyWorkspaceMembership(): (
   const axios = useAxiosPrivate();
 
   const fetchMyWorkspaceMembership = useCallback(
-    async ({ workspaceId }: FetchMyWorkspaceMembershipProps) => {
+    async ({ workspaceId, include }: FetchMyWorkspaceMembershipProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
@@ -34,7 +38,8 @@ function useFetchMyWorkspaceMembership(): (
       }
 
       const response = await axios.get<WorkspaceMemberStanding>(
-        `/${projectId}/workspaces/${workspaceId}/members/me`
+        `/${projectId}/workspaces/${workspaceId}/members/me`,
+        includeConfig(include)
       );
 
       return response.data;

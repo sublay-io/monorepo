@@ -33,7 +33,7 @@ describe("useCreateDirectConversation", () => {
 
     const [call] = axiosPrivate.calls("post");
     expect(call.url).toBe("/test-project/chat/conversations/direct");
-    expect(call.body).toEqual({ userId: "user-2" });
+    expect(call.body).toEqual({ userId: "user-2", include: ["files"] });
   });
 
   it("merges into a loaded copy, keeping its currentMember and memberCount", async () => {

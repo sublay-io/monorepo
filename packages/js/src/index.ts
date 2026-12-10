@@ -143,7 +143,6 @@ export type {
   Entity,
   EntityRecord,
   EntitySaved,
-  SpaceWithViewer,
   EntityInclude,
   EntityIncludeArray,
   EntityIncludeParam,
@@ -227,8 +226,7 @@ export type {
   Space,
   SpaceDetailed,
   SpaceWithPermissions,
-  SpacePreview,
-  ChildSpacePreview,
+  SpaceSummary,
   SpaceInclude,
   SpaceIncludeArray,
   SpaceIncludeParam,
@@ -280,7 +278,14 @@ export type {
   ReportMessageTarget,
   ReportSpace,
 } from "./interfaces/Report";
-export type { File, FileImage, FileImageVariant } from "./interfaces/File";
+export type {
+  File,
+  FileImage,
+  FileImageVariant,
+  FilesInclude,
+  FilesIncludeArray,
+  FilesIncludeParam,
+} from "./interfaces/File";
 export type { ContentSearchResult, ContentSearchChatMessage } from "./modules/search/searchContent";
 export type { UserSearchResult } from "./modules/search/searchUsers";
 export type { SpaceSearchResult } from "./modules/search/searchSpaces";
@@ -992,6 +997,7 @@ export type {
   DeclineWorkspaceInviteProps,
 } from "./modules/workspaces/declineWorkspaceInvite";
 export type {
+  FetchMyWorkspaceInvitesProps,
   FetchMyWorkspaceInvitesResponse,
 } from "./modules/workspaces/fetchMyWorkspaceInvites";
 export type {

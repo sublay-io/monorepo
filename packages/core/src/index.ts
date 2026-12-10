@@ -532,6 +532,7 @@ export {
   type RevokeWorkspaceInviteProps,
   type ResendWorkspaceInviteProps,
   type AcceptWorkspaceInviteProps,
+  type FetchMyWorkspaceInvitesProps,
   type DeclineWorkspaceInviteProps,
   type FetchWorkspaceAuthorityProps,
 } from "./hooks/workspaces";
@@ -824,7 +825,7 @@ export * as AppNotification from "./interfaces/models/AppNotification";
 export type {
   Entity,
   EntityRecord,
-  SpaceWithViewer,
+
   EntitySaved,
   EntityInclude,
   EntityIncludeArray,
@@ -905,8 +906,7 @@ export type {
   Space,
   SpaceDetailed,
   SpaceWithPermissions,
-  SpacePreview,
-  ChildSpacePreview,
+  SpaceSummary,
   SpaceMemberPermissions,
   ReadingPermission,
   PostingPermission,
@@ -1018,7 +1018,14 @@ export type {
   UploadFileInput,
   NativeUploadFile,
 } from "./utils/uploads";
-export type { File, FileImage, FileImageVariant } from "./interfaces/models/File";
+export type {
+  File,
+  FileImage,
+  FileImageVariant,
+  FilesInclude,
+  FilesIncludeArray,
+  FilesIncludeParam,
+} from "./interfaces/models/File";
 
 // -- chat hooks
 export {

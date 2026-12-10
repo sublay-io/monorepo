@@ -58,8 +58,10 @@ function useSpaceConversation({
     const fetch = async () => {
       setLoading(true);
       try {
+        // Always with files: the conversation's `avatarFile`.
         const response = await axios.get(
-          `/${projectId}/spaces/${spaceId}/conversation`
+          `/${projectId}/spaces/${spaceId}/conversation`,
+          { params: { include: "files" } }
         );
         const data = response.data as Conversation | null;
         if (cancelled) return;

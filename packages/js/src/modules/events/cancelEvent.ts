@@ -1,8 +1,11 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { CancelEventResponse } from "../../interfaces/Event";
 
 export interface CancelEventProps {
   eventId: string;
+  /** `"files"` adds the file records to the response: the record's own files and the avatars of the people (and spaces) in it. */
+  include?: FilesIncludeParam;
 }
 
 /**
@@ -22,7 +25,8 @@ export async function cancelEvent(
   data: CancelEventProps
 ): Promise<CancelEventResponse> {
   const response = await client.projectInstance.post<CancelEventResponse>(
-    `/events/${data.eventId}/cancel`
+    `/events/${data.eventId}/cancel`,
+    { include: data.include }
   );
   return response.data;
 }

@@ -20,6 +20,10 @@ Adds a reaction of the specified type to a comment. If the user already has a re
   The type of reaction to add. One of: `upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry`, `funny`.
 </ParamField>
 
+<ParamField body="include" type="string | string[]">
+  `files` — adds the comment's own `files`. Without it those keys aren't returned; without the `files-images` bundle they're `files: []`. The only value. In the body, as a string or an array; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField body="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as, who the reaction is attributed to. A key has no user of its own, so leaving it out returns `400 comment/missing-user-id`. A user token always acts as its own user and must not send it (`400 comment/acting-user-not-allowed`).
 
@@ -50,7 +54,7 @@ Reactions already on a deleted or removed comment can still be taken off with [R
 
 ## Response
 
-Returns the updated [Comment](/v8/data-models/comment) object with the new `reactionCounts` map, shaped for the reacting user (with `isAuthorBlocked` and `isUnavailable` flags), the same way [Fetch Comment](/v8/api-reference/comments/fetch-comment) returns it.
+Returns the updated [Comment](/v8/data-models/comment) object with the new `reactionCounts` map, shaped for the reacting user (with `isAuthorBlocked` and `isUnavailable` flags), the same way [Fetch Comment](/v8/api-reference/comments/fetch-comment) returns it, without `user`. Its `files` come only with `include=files`.
 
 ## Error Responses
 

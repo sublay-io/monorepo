@@ -26,6 +26,10 @@ Reacting to an entity in a space takes part in it (see [Who can post and take pa
   The type of reaction to add. One of: `upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry`, `funny`.
 </ParamField>
 
+<ParamField body="include" type="string | string[]">
+  `files` — adds the entity's `files` and its author's `user.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. In the body, as a string or an array; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField body="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as, who the reaction is attributed to. Useful for backfilling reactions from an external system. A user token always acts as its own user and must not send it (`400 entity/acting-user-not-allowed`).
 </ParamField>
@@ -41,7 +45,7 @@ Milestone notifications never list someone who has a block with the author, in e
 
 ## Response
 
-Returns the updated [Entity](/v8/data-models/entity) object with the new `reactionCounts` map.
+Returns the updated [Entity](/v8/data-models/entity) object with the new `reactionCounts` map, with its author (`user`) as a [user summary](/v8/data-models/user#user-summary). `files` and the author's `avatarFile` come only with `include=files`.
 
 <Note>
   The entity owner receives an in-app notification when someone reacts to their entity. Milestone notifications are also sent at reaction count thresholds (e.g., 10, 50, 100 reactions).

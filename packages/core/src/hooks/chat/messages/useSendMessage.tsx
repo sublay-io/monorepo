@@ -29,6 +29,7 @@ import {
   type ImageListUpload,
 } from "../../../utils/uploads";
 import { SublayError, toSublayError } from "../../../errors/SublayError";
+import { authUserToSummary } from "../../../utils/userSummary";
 
 export interface SendMessageParams extends SpaceReputationContextParams {
   /**
@@ -61,7 +62,11 @@ export interface SendMessageParams extends SpaceReputationContextParams {
   files?: FileListUpload;
 }
 
-/** The created message; `localId` is the one this send generated. */
+/**
+ * The created message, with its `files` and the avatars of its sender and of
+ * the message it quotes (the hook always asks for `files`); `localId` is the
+ * one this send generated.
+ */
 export type SendMessageResult = SentChatMessage & { localId?: string };
 
 export interface UseSendMessageProps {
@@ -133,7 +138,7 @@ function useSendMessage({
         moderationReason: null,
         createdAt: now,
         updatedAt: now,
-        user: currentUser ?? null,
+        user: currentUser ? authUserToSummary(currentUser) : null,
         quotedMessage: null,
       };
       dispatch(addOptimisticMessage(optimisticMsg));
@@ -162,6 +167,7 @@ function useSendMessage({
           // as text (objects and arrays as JSON).
           const formData = new FormData();
           appendFields(formData, fields);
+          formData.append("include", "files");
           if (hasImages) appendImageList(formData, images!);
           if (hasFiles) appendFileList(formData, files!);
           response = await axios.post(
@@ -173,7 +179,7 @@ function useSendMessage({
           // JSON body for text/gif-only messages
           response = await axios.post(
             `/${projectId}/chat/conversations/${conversationId}/messages`,
-            fields
+            { ...fields, include: ["files"] }
           );
         }
 

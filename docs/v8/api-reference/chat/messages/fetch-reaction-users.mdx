@@ -38,6 +38,10 @@ A conversation the caller can't see answers `404 chat/not-found`, exactly like o
   By when each reaction was added: `desc` (newest first, the default) or `asc` (oldest first), in either case. Any other value returns `400 chat/invalid-query`. Reactions added at the same moment are ordered by their id, so pages neither repeat nor skip one.
 </ParamField>
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds each reacting user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as. Must be a member of the conversation. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
@@ -55,7 +59,7 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
 
   <Expandable title="properties">
     <ResponseField name="user" type="object">
-      User who reacted. Includes `id`, `name`, `username`, `avatar`.
+      The user who reacted, as a [user summary](/v8/data-models/user#user-summary) (`id`, `foreignId`, `role`, `name`, `username`, `avatar`, `avatarFileId`, `reputation`, `metadata`); `avatarFile` with `include=files`.
     </ResponseField>
     <ResponseField name="emoji" type="string">
       The emoji for this reaction.

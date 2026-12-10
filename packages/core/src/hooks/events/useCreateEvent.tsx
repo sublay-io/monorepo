@@ -9,12 +9,15 @@ import {
   appendImageList,
   appendImageSlot,
   hasListFiles,
+  includeField,
+  updateIncludeFor,
   withoutNulls,
   type FileListUpload,
   type ImageListUpload,
   type ImageSlotUpload,
 } from "../../utils/uploads";
 import { SublayError } from "../../errors/SublayError";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
 
 export interface CreateEventProps {
   title: string;
@@ -68,6 +71,12 @@ export interface CreateEventProps {
   images?: ImageListUpload;
   /** Files in the event's files, stored as uploaded. Requires the files-images bundle. */
   files?: FileListUpload;
+  /**
+   * `"files"` adds the event's own `files` and its owner's `avatarFile` to
+   * the response. Always sent when the create uploads a cover, images or
+   * files, so the created event comes back with them.
+   */
+  include?: FilesIncludeParam;
 }
 
 function useCreateEvent(): (props: CreateEventProps) => Promise<Event> {
@@ -97,6 +106,7 @@ function useCreateEvent(): (props: CreateEventProps) => Promise<Event> {
         coverFile,
         images,
         files,
+        include: includeProp,
       } = props;
 
       if (!projectId) {
@@ -106,6 +116,7 @@ function useCreateEvent(): (props: CreateEventProps) => Promise<Event> {
       const hasCover = !!coverFile && !!coverFile.file;
       const hasImages = hasListFiles(images);
       const hasFiles = hasListFiles(files);
+      const include = updateIncludeFor(includeProp, hasCover || hasImages || hasFiles);
 
       // On a create a `null` field means the same as leaving it out.
       const fields = withoutNulls({
@@ -140,6 +151,7 @@ function useCreateEvent(): (props: CreateEventProps) => Promise<Event> {
 
         if (hasImages) appendImageList(formData, images!);
         if (hasFiles) appendFileList(formData, files!);
+        if (include !== undefined) formData.append("include", includeField(include));
 
         const response = await axios.post<Event>(
           `/${projectId}/events`,
@@ -151,7 +163,10 @@ function useCreateEvent(): (props: CreateEventProps) => Promise<Event> {
       }
 
       // JSON path.
-      const response = await axios.post<Event>(`/${projectId}/events`, fields);
+      const response = await axios.post<Event>(
+        `/${projectId}/events`,
+        include === undefined ? fields : { ...fields, include }
+      );
 
       return response.data as Event;
     },

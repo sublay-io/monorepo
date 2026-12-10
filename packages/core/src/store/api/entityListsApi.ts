@@ -104,6 +104,8 @@ interface CreateEntityParams {
    * string is refused.
    */
   spaceId?: string | null;
+  /** `"files"` returns the new entity's `files` and its author's `avatarFile`. */
+  include?: "files";
 }
 
 interface UpdateEntityParams {

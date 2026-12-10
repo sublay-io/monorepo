@@ -1,15 +1,10 @@
-import { SpaceVisibility } from "./models/Space";
+import { SpaceSummary } from "./models/Space";
 
-/** A space on the path that the viewer can see. */
-export interface VisibleSpaceBreadcrumbEntry {
-  id: string;
-  shortId: string;
-  name: string;
-  slug: string | null;
-  avatarFileId: string | null;
-  visibility: SpaceVisibility;
-  parentSpaceId: string | null;
-  depth: number;
+/**
+ * A space on the path that the viewer can see: a space summary (its
+ * `avatarFile` with include "files") with `hidden: false`.
+ */
+export interface VisibleSpaceBreadcrumbEntry extends SpaceSummary {
   hidden: false;
 }
 
@@ -28,5 +23,6 @@ export type SpaceBreadcrumbEntry =
 export interface SpaceBreadcrumb {
   /** The path from the top-level space down to the requested one, root first. */
   breadcrumb: SpaceBreadcrumbEntry[];
+  /** The requested space's depth (0 for a top-level space). */
   depth: number;
 }

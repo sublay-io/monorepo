@@ -6,7 +6,7 @@ import useFetchSpaceByShortId from "./useFetchSpaceByShortId";
 import useFetchSpaceBySlug from "./useFetchSpaceBySlug";
 import useFetchSpaceBreadcrumb from "./useFetchSpaceBreadcrumb";
 import type { SpaceBreadcrumbEntry } from "../../interfaces/SpaceBreadcrumb";
-import useUpdateSpace, { UpdateSpaceProps } from "./useUpdateSpace";
+import useUpdateSpace, { UpdateSpaceProps, mergeSpaceUpdate } from "./useUpdateSpace";
 import { refuseUpdateWrapper } from "../../utils/refuseUpdateWrapper";
 import useDeleteSpace from "./useDeleteSpace";
 import useJoinSpace from "./useJoinSpace";
@@ -16,8 +16,7 @@ import useSpacePermissions from "./useSpacePermissions";
 import {
   SpaceDetailed,
   SpaceIncludeParam,
-  SpacePreview,
-  ChildSpacePreview,
+  SpaceSummary,
   SpaceWithPermissions,
 } from "../../interfaces/models/Space";
 import { SpaceMemberStatus } from "../../interfaces/models/SpaceMember";
@@ -25,10 +24,20 @@ import { handleError } from "../../utils/handleError";
 import { SublayError, toSublayError } from "../../errors/SublayError";
 
 export interface UseSpaceDataProps {
+  /**
+   * A space already fetched with a single-space read. A space summary (a
+   * space nested in an entity, an event or a report) is not one: it lacks
+   * the permissions and settings the provider reads, so pass its `spaceId`.
+   */
   space?: SpaceDetailed;
   spaceId?: string | undefined | null;
   shortId?: string | undefined | null;
   slug?: string | undefined | null;
+  /**
+   * `"files"` brings the space's `avatarFile` and `bannerFile`, the
+   * `avatarFile` of its `parentSpace` and `childSpaces`, and the `avatarFile`
+   * of each visible breadcrumb entry.
+   */
   include?: SpaceIncludeParam;
 }
 
@@ -50,8 +59,8 @@ export interface UseSpaceDataValues {
   // Hierarchy
   // Root first. A space above that the viewer can't see is `{ hidden: true }`.
   breadcrumb: SpaceBreadcrumbEntry[];
-  parentSpace: SpacePreview | null;
-  childSpaces: ChildSpacePreview[];
+  parentSpace: SpaceSummary | null;
+  childSpaces: SpaceSummary[];
 
   // Operations
   /** The changes alone: the space is the one this provider holds. */
@@ -109,10 +118,23 @@ function useSpaceData({
     [JSON.stringify(include)]
   );
 
-  // Compute permissions. The setting defaults only satisfy the props' types;
-  // the flags come from the server's `memberPermissions` alone.
+  // The breadcrumb accepts only `"files"`: pass it when the provider's
+  // include has it, so the breadcrumb's spaces carry their `avatarFile` too.
+  const breadcrumbInclude = useMemo(() => {
+    if (!stableInclude) return undefined;
+    const values = Array.isArray(stableInclude)
+      ? stableInclude
+      : String(stableInclude).split(",");
+    return values.some((v) => v.trim() === "files") ? ("files" as const) : undefined;
+  }, [stableInclude]);
+
+  // Compute permissions. The setting defaults only satisfy the props' types:
+  // the standing flags come from the space's `userStatus` / `isMember`, the
+  // powers from its `memberPermissions`, all from the server.
   const permissions = useSpacePermissions({
     memberPermissions: space?.memberPermissions,
+    userStatus: space?.userStatus,
+    isMember: space?.isMember,
     postingPermission: space?.postingPermission || "members",
     readingPermission: space?.readingPermission || "anyone",
   });
@@ -136,10 +158,11 @@ function useSpaceData({
           ...changes,
           spaceId: space.id,
         });
-        // The response is the space with the caller's server permissions, but
-        // without `parentSpace` / `childSpaces`: keep those from the current
-        // state.
-        if (newSpace) applySpace({ ...space, ...newSpace });
+        // The response is the space with the caller's standing and powers,
+        // but without `parentSpace` / `childSpaces`: keep those from the
+        // current state (and a held image only while it is still the
+        // space's).
+        if (newSpace) applySpace(mergeSpaceUpdate(space, newSpace));
         return newSpace;
       } catch (err) {
         handleError(err, "Failed to update space");
@@ -163,8 +186,9 @@ function useSpaceData({
   }, [space, deleteSpaceHook]);
 
   // Load the space again after a membership change, the way the hook loads it
-  // by id: the server's `memberPermissions` (never guessed from the
-  // membership), the member count and the hierarchy, all as they are now.
+  // by id: the viewer's standing and powers from the server (never guessed
+  // from the membership), the member count and the hierarchy, all as they
+  // are now.
   const refreshSpace = useCallback(
     async (id: string) => {
       try {
@@ -220,7 +244,7 @@ function useSpaceData({
       // refusal, so it stays an error.
       if (
         errorCode(err) === "space/membership-required" &&
-        space.memberPermissions?.status === "active"
+        space.userStatus === "active"
       ) {
         await refreshSpace(space.id);
         return;
@@ -308,6 +332,7 @@ function useSpaceData({
       try {
         const { breadcrumb: breadcrumbEntries } = await fetchSpaceBreadcrumb({
           spaceId: space.id,
+          include: breadcrumbInclude,
         });
         setBreadcrumb(breadcrumbEntries);
       } catch (err) {
@@ -318,7 +343,7 @@ function useSpaceData({
     };
 
     handleFetchBreadcrumb();
-  }, [space?.id, fetchSpaceBreadcrumb]);
+  }, [space?.id, fetchSpaceBreadcrumb, breadcrumbInclude]);
 
   // Update space when prop changes
   // Stable while its content is the same, so an object created again on every
@@ -339,7 +364,7 @@ function useSpaceData({
     canPost: permissions.canPost,
     canModerate: permissions.canModerate,
     canRead: permissions.canRead,
-    membershipStatus: space?.memberPermissions?.status || null,
+    membershipStatus: space?.userStatus ?? null,
     isPending: permissions.isPending,
     isBanned: permissions.isBanned,
 

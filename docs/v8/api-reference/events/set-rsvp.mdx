@@ -29,13 +29,17 @@ Transitions into `going` are capacity-checked under a row-level lock, so an even
   `"going"`, `"maybe"`, or `"not-going"`. The spelling `"not_going"` returns `400 event/unsupported-param`.
 </ParamField>
 
+<ParamField body="include" type="string | string[]">
+  `files` — adds the event's `files` (the cover first, then its images and files) and, when the event carries its owner, the owner's `user.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. In the body, as a string or an array; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField body="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as, whose RSVP is set. The request is held to that user's own event visibility: an event they can't see (an `invite` event they weren't invited to, a `members` event of a space they aren't in) returns `404`. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 event/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the caller's `userRsvp`.
+Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the caller's `userRsvp`. Its owner (`user`) is a [user summary](/v8/data-models/user#user-summary); `files` and the owner's `avatarFile` come only with `include=files`.
 
 ## Error Responses
 

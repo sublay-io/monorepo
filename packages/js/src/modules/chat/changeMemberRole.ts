@@ -1,3 +1,4 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import {
   ConversationMember,
@@ -6,6 +7,8 @@ import {
 
 export interface ChangeMemberRoleProps {
   conversationId: string;
+  /** `"files"` adds the file records to the response: the member's `user.avatarFile`. */
+  include?: FilesIncludeParam;
   /** The member whose role changes (the target). */
   userId: string;
   role: ConversationMemberRole;
@@ -15,10 +18,10 @@ export async function changeMemberRole(
   client: SublayHttpClient,
   data: ChangeMemberRoleProps
 ): Promise<ConversationMember> {
-  const { conversationId, userId, role } = data;
+  const { conversationId, userId, role, include } = data;
   const response = await client.projectInstance.patch<ConversationMember>(
     `/chat/conversations/${conversationId}/members/${userId}/role`,
-    { role }
+    { role, include }
   );
   return response.data;
 }

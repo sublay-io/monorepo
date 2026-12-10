@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import { withInclude } from "../../../utils/includeParam";
+import type { FilesIncludeParam } from "../../../interfaces/models/File";
 import useAxiosPrivate from "../../../config/useAxiosPrivate";
 import useProject from "../../projects/useProject";
 import { useUser } from "../../user";
@@ -7,6 +9,8 @@ import { SublayError } from "../../../errors/SublayError";
 
 export interface AcceptConnectionProps {
   connectionId: string;
+  /** `"files"` adds each person's `avatarFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
 }
 
 function useAcceptConnection(): (props: AcceptConnectionProps) => Promise<ConnectionRow> {
@@ -16,7 +20,7 @@ function useAcceptConnection(): (props: AcceptConnectionProps) => Promise<Connec
 
   const acceptConnection = useCallback(
     async (props: AcceptConnectionProps): Promise<ConnectionRow> => {
-      const { connectionId } = props;
+      const { connectionId, include } = props;
       if (!projectId) {
         throw new SublayError("No project specified");
       }
@@ -32,7 +36,7 @@ function useAcceptConnection(): (props: AcceptConnectionProps) => Promise<Connec
       // The row from the receiver's (caller's) side: `user` is the requester.
       const response = await axios.post<ConnectionRow>(
         `/${projectId}/connections/${connectionId}/accept`,
-        {}
+        withInclude({}, include)
       );
 
       return response.data;

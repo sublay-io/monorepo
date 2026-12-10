@@ -8,8 +8,6 @@ function makePermissions(overrides: Partial<SpaceMemberPermissions> = {}): Space
   return {
     isAdmin: false,
     isModerator: false,
-    isMember: true,
-    status: "active",
     canPost: true,
     canModerate: false,
     canRead: true,
@@ -18,7 +16,7 @@ function makePermissions(overrides: Partial<SpaceMemberPermissions> = {}): Space
 }
 
 describe("useSpacePermissions", () => {
-  it("allows nothing when there are no memberPermissions, whatever the space's settings", () => {
+  it("allows nothing without memberPermissions or a userStatus, whatever the space's settings", () => {
     const allFalse = {
       isMember: false,
       isAdmin: false,
@@ -53,12 +51,9 @@ describe("useSpacePermissions", () => {
     // ancestor, or reading inherited from a members-only parent).
     const { result } = renderHook(() =>
       useSpacePermissions({
-        memberPermissions: makePermissions({
-          isMember: false,
-          status: null,
-          canPost: false,
-          canRead: false,
-        }),
+        memberPermissions: makePermissions({ canPost: false, canRead: false }),
+        userStatus: null,
+        isMember: false,
         postingPermission: "anyone",
         readingPermission: "anyone",
       }),
@@ -73,6 +68,8 @@ describe("useSpacePermissions", () => {
     const { result } = renderHook(() =>
       useSpacePermissions({
         memberPermissions: makePermissions({ isAdmin: true, isModerator: true, canModerate: true }),
+        userStatus: "active",
+        isMember: true,
         postingPermission: "team",
       }),
     );
@@ -87,22 +84,49 @@ describe("useSpacePermissions", () => {
     });
   });
 
-  it("derives isPending/isBanned from the membership status", () => {
+  it("derives isPending/isBanned from the space's userStatus", () => {
     const { result: pendingResult } = renderHook(() =>
       useSpacePermissions({
-        memberPermissions: makePermissions({ status: "pending", isMember: false, canPost: false, canRead: false }),
+        memberPermissions: makePermissions({ canPost: false, canRead: false }),
+        userStatus: "pending",
+        isMember: false,
         postingPermission: "members",
       }),
     );
     expect(pendingResult.current.isPending).toBe(true);
     expect(pendingResult.current.isBanned).toBe(false);
+    expect(pendingResult.current.isMember).toBe(false);
 
+    // A ban in a space above shows here as `userStatus: "banned"`.
     const { result: bannedResult } = renderHook(() =>
       useSpacePermissions({
-        memberPermissions: makePermissions({ status: "banned", isMember: false, canPost: false, canRead: false }),
+        memberPermissions: makePermissions({ canPost: false, canRead: false }),
+        userStatus: "banned",
+        isMember: false,
         postingPermission: "members",
       }),
     );
     expect(bannedResult.current.isBanned).toBe(true);
+    expect(bannedResult.current.isMember).toBe(false);
+  });
+
+  it("takes isMember from userStatus when the space has no isMember", () => {
+    const { result: active } = renderHook(() =>
+      useSpacePermissions({
+        memberPermissions: makePermissions(),
+        userStatus: "active",
+        postingPermission: "members",
+      }),
+    );
+    expect(active.current.isMember).toBe(true);
+
+    const { result: banned } = renderHook(() =>
+      useSpacePermissions({
+        memberPermissions: makePermissions(),
+        userStatus: "banned",
+        postingPermission: "members",
+      }),
+    );
+    expect(banned.current.isMember).toBe(false);
   });
 });

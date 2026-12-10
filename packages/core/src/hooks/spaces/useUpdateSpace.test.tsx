@@ -7,10 +7,11 @@ import {
   resetAxiosMocks,
   makeSpaceDetailed,
   makeMemberPermissions,
+  makeSpaceSummary,
 } from "../../test-utils";
 import { makeProvidersWrapper } from "../../context/testHelpers";
 import { SpaceProvider, SpaceContext } from "../../context/space-context";
-import useUpdateSpace from "./useUpdateSpace";
+import useUpdateSpace, { mergeSpaceUpdate } from "./useUpdateSpace";
 
 afterEach(() => {
   resetAxiosMocks();
@@ -39,9 +40,9 @@ describe("useUpdateSpace", () => {
   });
 
   it("merges a JSON update onto the SpaceProvider's space, keeping its hierarchy", async () => {
-    const parentSpace = { id: "parent-1", shortId: "p1", name: "Parent", slug: null, avatarFileId: null, visibility: "public" as const };
+    const parentSpace = makeSpaceSummary({ id: "parent-1", shortId: "p1", name: "Parent", slug: null });
     const childSpaces = [
-      { id: "child-1", shortId: "c1", name: "Child", slug: null, avatarFileId: null, visibility: "public" as const, readingPermission: "anyone" as const },
+      makeSpaceSummary({ id: "child-1", shortId: "c1", name: "Child", slug: null, parentSpaceId: "space-1" }),
     ];
     const space = makeSpaceDetailed({ id: "space-1", name: "Old", parentSpace, childSpaces });
 
@@ -65,9 +66,7 @@ describe("useUpdateSpace", () => {
     // parentSpace / childSpaces.
     const { parentSpace: _p, childSpaces: _c, ...base } = space;
     const memberPermissions = makeMemberPermissions({
-      isMember: true,
       isAdmin: true,
-      status: "active",
       canPost: true,
       canModerate: true,
     });
@@ -135,7 +134,7 @@ describe("useUpdateSpace", () => {
     expect(call.body instanceof FormData).toBe(true);
     const formData = call.body as FormData;
     expect([...formData.keys()].sort()).toEqual(
-      ["bannerFile", "bannerFile.options", "name", "removeFileIds"],
+      ["bannerFile", "bannerFile.options", "include", "name", "removeFileIds"],
     );
     expect(formData.get("name")).toBe("New name");
     expect(formData.get("bannerFile")).toBeInstanceOf(File);
@@ -158,7 +157,7 @@ describe("useUpdateSpace", () => {
     });
 
     const formData = axiosPrivate.calls("patch")[0].body as FormData;
-    expect([...formData.keys()].sort()).toEqual(["avatarFile", "avatarFile.options"]);
+    expect([...formData.keys()].sort()).toEqual(["avatarFile", "avatarFile.options", "include"]);
     expect((formData.get("avatarFile") as File).name).toBe("avatar.png");
     expect(formData.get("avatarFile.options")).toBe(JSON.stringify(options));
   });
@@ -209,7 +208,8 @@ describe("useUpdateSpace", () => {
     });
 
     const [call] = axiosPrivate.calls("patch");
-    expect(call.body).toEqual({ removeFileIds: [id] });
+    // A removal asks for the files back, so the removed image comes back `null`.
+    expect(call.body).toEqual({ removeFileIds: [id], include: "files" });
   });
 
   it("rejects when the server returns an error response", async () => {
@@ -271,5 +271,23 @@ describe("useUpdateSpace input shape", () => {
     const formData = axiosPrivate.calls("patch")[0].body as FormData;
     expect(formData.get("name")).toBe("New name");
     expect(formData.has("spaceId")).toBe(false);
+  });
+});
+
+describe("mergeSpaceUpdate", () => {
+  it("takes the response's standing when it has one", () => {
+    const held = makeSpaceDetailed({ id: "space-1", isMember: true, userStatus: "active" });
+    const merged = mergeSpaceUpdate(held, { ...held, isMember: false, userStatus: "banned" });
+    expect(merged.userStatus).toBe("banned");
+    expect(merged.isMember).toBe(false);
+  });
+
+  it("keeps the held standing when the response has none", () => {
+    const held = makeSpaceDetailed({ id: "space-1", isMember: true, userStatus: "active" });
+    const { isMember: _m, userStatus: _s, ...response } = held;
+    const merged = mergeSpaceUpdate(held, { ...response, name: "New" });
+    expect(merged.name).toBe("New");
+    expect(merged.userStatus).toBe("active");
+    expect(merged.isMember).toBe(true);
   });
 });

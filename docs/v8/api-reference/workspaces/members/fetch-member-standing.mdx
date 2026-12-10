@@ -39,6 +39,10 @@ This route reads **another** member. Your own id is refused with `400 workspace/
 
 ## Query Parameters
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds the `user`'s `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string" required>
   Service keys only — the user to act as. **Required with a service key:** a key that names nobody is refused with `400 workspace/missing-user-id`. Enforced: roster visibility **and** the authority-field fence above both evaluate against the named user, so a key acting as a plain member receives the fenced standing. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
 </ParamField>
@@ -83,6 +87,7 @@ Caller with a plain relation, reading **someone else's** standing — the four a
 - `rank` is the direct-membership rank, or `null` for owners / ancestor-owners / reach-only holders (they sit outside the numbered ladder).
 - `title` / `metadata` come from the target's direct member row on this workspace. For the workspace's owner they are the title and metadata the owner set with [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership); `null` / `{}` when there are none.
 - `relativeRank` is that same position expressed as an **offset from the caller** — `2` above means the target sits two rungs below you; a negative value means they are *senior* to you, and `0` means they are your peer. `null` exactly when `rank` is `null`. The caller's own anchor is their member row on this workspace if they hold one, and apex (one step above rank 0) otherwise — so an owner reads a rank-0 member back as `1`. See [rank semantics](/v8/data-models/workspace-member#two-coordinates-rank-and-relativerank).
+- `user` — the user as a [user summary](/v8/data-models/user#user-summary) (its `avatarFile` with `include=files`), or `{ id }` alone when the user record no longer exists. The examples show `{ id }` for brevity.
 
 ## Error Responses
 

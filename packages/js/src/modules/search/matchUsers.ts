@@ -1,7 +1,10 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { User } from "../../interfaces/User";
 
 export interface MatchUsersCommonProps {
+  /** `"files"` adds the file records to the response: each user's `avatarFile` and `bannerFile`. */
+  include?: FilesIncludeParam;
   /** 1–50. Defaults to 20. */
   limit?: number;
   spaceId?: string;

@@ -9,9 +9,12 @@ import {
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import {
   appendImageSlot,
+  includeField,
+  updateIncludeFor,
   withoutNulls,
   type ImageSlotUpload,
 } from "../../utils/uploads";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
 import { SublayError } from "../../errors/SublayError";
 
 export interface CreateSpaceProps {
@@ -35,6 +38,11 @@ export interface CreateSpaceProps {
    * space); an empty string is refused.
    */
   parentSpaceId?: string | null;
+  /**
+   * `"files"` returns the space's `avatarFile` and `bannerFile`. Sent
+   * automatically when the create uploads an avatar or a banner.
+   */
+  include?: FilesIncludeParam;
 }
 
 function useCreateSpace(): (
@@ -51,6 +59,7 @@ function useCreateSpace(): (
 
       // Build FormData if files are present, otherwise use JSON
       const hasFiles = props.avatarFile || props.bannerFile;
+      const include = updateIncludeFor(props.include, !!hasFiles);
 
       if (hasFiles) {
         const formData = new FormData();
@@ -77,6 +86,7 @@ function useCreateSpace(): (
           );
         }
 
+        if (include !== undefined) formData.append("include", includeField(include));
         if (props.avatarFile) {
           appendImageSlot(formData, "avatarFile", props.avatarFile);
         }
@@ -103,6 +113,7 @@ function useCreateSpace(): (
           metadata: props.metadata,
           nsfw: props.nsfw,
           parentSpaceId: props.parentSpaceId,
+          include,
         }));
 
         return response.data as SpaceWithPermissions;

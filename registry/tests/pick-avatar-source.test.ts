@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { pickAvatarSource as pickWeb } from "../shared/react/pick-avatar-source";
 import { pickAvatarSource as pickNative } from "../shared/react-native/pick-avatar-source";
+import type { UserSummary } from "@sublay/react-js";
 
 /**
  * The avatar shown for a user is, in order: the avatar file the user uploaded,
@@ -273,6 +274,34 @@ describe.each(implementations)("pickAvatarSource (%s)", (_platform, pick) => {
         );
       }
     }
+  });
+
+  it("reads the avatar off a user summary, as a comment's author or a mention suggestion carries it", () => {
+    // A user summary (`include: "files"`): the summary fields plus its
+    // `avatarFile`, typed by the SDK.
+    const summary: UserSummary = {
+      id: "user-1",
+      foreignId: null,
+      role: "visitor",
+      name: "Ada",
+      username: "ada",
+      avatar: AVATAR,
+      avatarFileId: "file-1",
+      reputation: 0,
+      metadata: {},
+      avatarFile: squares() as never,
+    };
+    expect(pick(summary, 96, 1)).toBe(pick({ avatarFile: squares() } as never, 96, 1));
+    expect(pick(summary, 96, 1)).not.toBe(AVATAR);
+
+    // Read without `files`: no `avatarFile` key, so the `avatar` URL, then
+    // nothing (the generated avatar).
+    const { avatarFile: _file, ...withoutFiles } = summary;
+    expect(pick(withoutFiles, 96, 1)).toBe(AVATAR);
+    expect(pick({ ...withoutFiles, avatar: null }, 96, 1)).toBeNull();
+    // `include: "files"` without an uploaded avatar (or without the
+    // files-images bundle): `avatarFile: null`.
+    expect(pick({ ...summary, avatarFile: null }, 96, 1)).toBe(AVATAR);
   });
 
   it("never throws on a malformed user", () => {

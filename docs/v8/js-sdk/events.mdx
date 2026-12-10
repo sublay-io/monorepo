@@ -59,7 +59,11 @@ const event = await sublay.events.createEvent({
   Files in the event's files, stored as uploaded. Each file's `type` comes from its MIME type; an image sent here isn't processed, so it has no `image` data. Requires the `files-images` bundle.
 </ParamField>
 
-**Returns** — `Promise<Event>`: the created event, with `files` (`[]` for none, the cover first) and the host's `user.avatarFile` / `user.bannerFile` whenever the `files-images` bundle is installed; without the bundle, no `files`.
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent. Send `"files"` with an upload to get the uploaded files back.
+</ParamField>
+
+**Returns** — `Promise<Event>`: the created event. With `include: "files"` it carries `files` (the cover first; `[]` for none or without the files-images bundle) and its owner's `user.avatarFile`; without it, no `files` key.
 
 ---
 
@@ -164,7 +168,7 @@ const event = await sublay.events.updateEvent({
   At most 100.
 </ParamField>
 <ParamField body="include" type='"files" | "files"[]'>
-  What the response adds: `"files"`, the event's files as they now are (cover first) and the host's avatar and banner files. Without it the response has no `files`, even after an upload or removal.
+  What the response adds: `"files"`, the event's files as they now are (cover first) and its owner's `avatarFile`. Without it the response has no `files`, even after an upload or removal.
 </ParamField>
 
 Pass `null` to clear a field, with or without a file. With a file, the SDK sends a cleared field as an empty value; the result is the same.
@@ -182,6 +186,10 @@ const event = await sublay.events.cancelEvent({ eventId: "evt_abc123" });
 ```
 
 <ParamField body="eventId" type="string" required>The event ID.</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+</ParamField>
 
 **Returns** — `Promise<Event | { id: string; status: "cancelled" }>`: the cancelled event, or only `{ id, status }` when the logged-in user can't see the event (for example its owner who is no longer an active member of its space).
 
@@ -215,6 +223,10 @@ const event = await sublay.events.setRsvp({
 <ParamField body="eventId" type="string" required>The event ID.</ParamField>
 <ParamField body="status" type='"going" | "maybe" | "not-going"' required>The RSVP response.</ParamField>
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+</ParamField>
+
 **Returns** — `Promise<Event>` (with refreshed `rsvpCounts`)
 
 ---
@@ -228,6 +240,10 @@ const event = await sublay.events.withdrawRsvp({ eventId: "evt_abc123" });
 ```
 
 <ParamField body="eventId" type="string" required>The event ID.</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+</ParamField>
 
 **Returns** — `Promise<Event | { id: string; userRsvp: null }>`: the event, or only `{ id, userRsvp: null }` when the logged-in user can no longer see it.
 
@@ -247,6 +263,10 @@ const event = await sublay.events.addHost({
 <ParamField body="eventId" type="string" required>The event ID.</ParamField>
 <ParamField body="userId" type="string" required>The user to make a host.</ParamField>
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+</ParamField>
+
 **Returns** — `Promise<Event>`
 
 ---
@@ -264,6 +284,10 @@ const event = await sublay.events.removeHost({
 
 <ParamField body="eventId" type="string" required>The event ID.</ParamField>
 <ParamField body="userId" type="string" required>The host to remove, or the logged-in user to step down.</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+</ParamField>
 
 **Returns** — `Promise<Event | { id: string }>`: the event, or only `{ id }` after stepping down from an event the logged-in user can no longer see.
 
@@ -283,6 +307,10 @@ const event = await sublay.events.addInvite({
 <ParamField body="eventId" type="string" required>The event ID.</ParamField>
 <ParamField body="userId" type="string" required>The user to invite (userId only — never a foreign ID).</ParamField>
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+</ParamField>
+
 **Returns** — `Promise<Event>`
 
 ---
@@ -300,6 +328,10 @@ const event = await sublay.events.removeInvite({
 
 <ParamField body="eventId" type="string" required>The event ID.</ParamField>
 <ParamField body="userId" type="string" required>The invitee to remove.</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+</ParamField>
 
 **Returns** — `Promise<Event>`
 
@@ -321,6 +353,10 @@ const { data, pagination } = await sublay.events.fetchInvitees({
 <ParamField body="page" type="number">Page number (1-indexed).</ParamField>
 <ParamField body="limit" type="number">
   Results per page: a whole number from `1` to `100`. Defaults to `10`. A larger value is rejected with `400 event/invalid-query`, never lowered to `100`.
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
 **Returns** — `Promise<PaginatedResponse<EventInvite>>`
@@ -345,6 +381,10 @@ const { data, pagination } = await sublay.events.fetchEventRsvps({
 <ParamField body="page" type="number">Page number (1-indexed).</ParamField>
 <ParamField body="limit" type="number">
   Results per page: a whole number from `1` to `100`. Defaults to `10`. A larger value is rejected with `400 event/invalid-query`, never lowered to `100`.
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
 **Returns** — `Promise<PaginatedResponse<EventRsvp>>`

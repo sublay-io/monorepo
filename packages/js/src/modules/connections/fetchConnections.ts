@@ -1,3 +1,5 @@
+import { serializeInclude } from "../../core/includeParam";
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { AcceptedConnectionRow } from "../../interfaces/Connection";
 import { PaginatedResponse } from "../../interfaces/IPaginatedResponse";
@@ -8,6 +10,8 @@ import { buildSpaceReputationParams } from "../../core/spaceReputationParams";
 export interface FetchConnectionsProps
   extends SpaceReputationUserParams,
     UserSearchParams {
+  /** `"files"` adds the file records to the response: each person's `avatarFile`. */
+  include?: FilesIncludeParam;
   page?: number;
   limit?: number;
 }
@@ -26,6 +30,7 @@ export async function fetchConnections(
   } = data;
   const params = {
     ...rest,
+    include: serializeInclude(rest.include),
     ...buildSpaceReputationParams({ spaceReputation }),
   };
   const response = await client.projectInstance.get<

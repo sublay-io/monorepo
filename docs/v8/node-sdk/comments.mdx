@@ -81,7 +81,11 @@ const comment = await sublay.comments.createComment({
   Files on the comment, stored as uploaded (JPEG, PNG, WebP or PDF: pass `mimeType` with a `Uint8Array`). Each file's `type` comes from its MIME type; an image sent here isn't processed, so it has no `image` data. Requires the `files-images` bundle.
 </ParamField>
 
-**Returns** — `Promise<Comment>`. With the `files-images` bundle installed, the created comment carries `files` (`[]` for none).
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the comment's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent. Send `"files"` with an upload to get the uploaded files back.
+</ParamField>
+
+**Returns** — `Promise<Comment>`, its author a [user summary](/v8/data-models/user#user-summary). With `include: "files"` the created comment carries `files` (`[]` for none or without the `files-images` bundle) and the author's `avatarFile`.
 
 When the server refuses the comment, the call rejects with its error — among them `403 comment/parent-deleted` and `403 comment/parent-removed` for a reply to a deleted or removed comment, `403 comment/referenced-deleted` and `403 comment/referenced-removed` for a quote of one, and `409 comment/foreign-id-taken` for a `foreignId` already in use. See [Create Comment → Error Responses](/v8/api-reference/comments/create-comment#error-responses) for the full list.
 
@@ -104,7 +108,7 @@ const comment = await sublay.comments.fetchComment({ commentId: "cmt_abc123" });
 </ParamField>
 
 <ParamField body="include" type="CommentIncludeParam">
-  Associations to populate, as a single value or an array: `"user"`, `"entity"`, `"space"`, `"parent"`, `"grants"`, `"files"` (the comment's images and files; requires the `files-images` bundle).
+  Associations to populate, as a single value or an array: `"user"`, `"entity"`, `"space"`, `"parent"`, `"grants"`, `"files"` (every file record in the response: the comment's images and files, the `avatarFile` of its author and of `entity.space`, and the own files of the parent comment and the entity when those are included; empty values without the `files-images` bundle).
 </ParamField>
 
 <SpaceReputationParams variant="context" field="body" />
@@ -132,7 +136,7 @@ const comment = await sublay.comments.fetchCommentByForeignId({
 </ParamField>
 
 <ParamField body="include" type="CommentIncludeParam">
-  Associations to populate, as a single value or an array: `"user"`, `"entity"`, `"space"`, `"parent"`, `"grants"`, `"files"` (the comment's images and files; requires the `files-images` bundle).
+  Associations to populate, as a single value or an array: `"user"`, `"entity"`, `"space"`, `"parent"`, `"grants"`, `"files"` (every file record in the response: the comment's images and files, the `avatarFile` of its author and of `entity.space`, and the own files of the parent comment and the entity when those are included; empty values without the `files-images` bundle).
 </ParamField>
 
 <SpaceReputationParams variant="context" field="body" />
@@ -167,6 +171,10 @@ const comment = await sublay.comments.updateComment({
 
 <ParamField body="actingUserId" type="string">
   The user this edit acts as. Required when the comment has an author: pass the author, and the request runs exactly as their own (`400 comment/missing-user-id` without it). Anyone else gets what their own token gets: `403`, or `404 comment/not-found` when the author of the comment's entity has blocked them. Omit it only for an app-owned comment.
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the comment's `files` (`[]` without the files-images bundle). Without it there is no `files` key.
 </ParamField>
 
 **Returns** — `Promise<Comment>`
@@ -275,7 +283,7 @@ For a user's comments across entities, use [`users.fetchCommentsByUserId`](/v8/n
 </ParamField>
 
 <ParamField body="include" type='"user" | "grants" | "files" | ("user" | "grants" | "files")[]'>
-  Related data to populate, at every level. `"files"` adds the comment's images and files (requires the `files-images` bundle).
+  Related data to populate, at every level. `"files"` adds every file record in the response: each comment's images and files, and its author's `avatarFile` (with `"user"`); empty without the `files-images` bundle (`files: []`, `avatarFile: null`). The author is a [user summary](/v8/data-models/user#user-summary).
 </ParamField>
 
 <SpaceReputationParams variant="context" field="body" />
@@ -308,6 +316,10 @@ const comment = await sublay.comments.addReaction({
   One of: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"`, `"funny"`.
 </ParamField>
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the comment's `files` (`[]` without the files-images bundle). Without it there is no `files` key.
+</ParamField>
+
 **Returns** — `Promise<Comment>` — the updated comment, as the reacting user sees it: `userReaction` and `reactionCounts` reflect the new reaction.
 
 ---
@@ -329,6 +341,10 @@ const comment = await sublay.comments.removeReaction({
 
 <ParamField body="actingUserId" type="string" required>
   The user the service key acts as, whose reaction to remove.
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the comment's `files` (`[]` without the files-images bundle). Without it there is no `files` key.
 </ParamField>
 
 **Returns** — `Promise<Comment>` — the updated comment, as that user sees it. When the user has no reaction on the comment, the comment comes back unchanged.
@@ -373,6 +389,10 @@ const { data, pagination } = await sublay.comments.fetchReactions({
 </ParamField>
 
 <SpaceReputationParams variant="context" field="body" />
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
 
 **Returns** — `Promise<PaginatedResponse<Reaction>>`
 

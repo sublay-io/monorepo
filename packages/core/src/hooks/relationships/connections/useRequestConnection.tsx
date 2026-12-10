@@ -1,9 +1,11 @@
 import { useCallback } from "react";
+import type { FilesIncludeParam } from "../../../interfaces/models/File";
 import useAxiosPrivate from "../../../config/useAxiosPrivate";
 import useProject from "../../projects/useProject";
 import type { ConnectionRequestParams, ConnectionRow } from "../../../interfaces/models/Connection";
 import { SublayError } from "../../../errors/SublayError";
 import { withoutNulls } from "../../../utils/uploads";
+import { withInclude } from "../../../utils/includeParam";
 
 /**
  * Request a connection with `userId`. Answers 201 with the new pending row,
@@ -13,13 +15,18 @@ import { withoutNulls } from "../../../utils/uploads";
  * signed-in user, pending or declined by them, is a 409
  * `connection/request-received` whose body carries that row as `connection`.
  */
-function useRequestConnection(): (props: ConnectionRequestParams) => Promise<ConnectionRow> {
+export type RequestConnectionProps = ConnectionRequestParams & {
+  /** `"files"` adds each person's `avatarFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
+};
+
+function useRequestConnection(): (props: RequestConnectionProps) => Promise<ConnectionRow> {
   const axios = useAxiosPrivate();
   const { projectId } = useProject();
 
   const requestConnection = useCallback(
-    async (props: ConnectionRequestParams): Promise<ConnectionRow> => {
-      const { userId, message } = props;
+    async (props: RequestConnectionProps): Promise<ConnectionRow> => {
+      const { userId, message, include } = props;
       if (!projectId) {
         throw new SublayError("No project specified");
       }
@@ -32,7 +39,7 @@ function useRequestConnection(): (props: ConnectionRequestParams) => Promise<Con
       const response = await axios.post<ConnectionRow>(
         `/${projectId}/users/${userId}/connection`,
         // On a create a `null` field means the same as leaving it out.
-        withoutNulls({ message })
+        withInclude(withoutNulls({ message }), include)
       );
 
       return response.data;

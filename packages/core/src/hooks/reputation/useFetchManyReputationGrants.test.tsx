@@ -235,3 +235,16 @@ describe("useFetchManyReputationGrants", () => {
     );
   });
 });
+
+describe("useFetchManyReputationGrants include", () => {
+  it("passes `user` and `files` through as one comma string", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() =>
+      useFetchManyReputationGrants()
+    );
+    axiosPrivate.mockResponse("get", makePage([]));
+    await act(async () => {
+      await result.current({ recipientId: "user-2", include: ["user", "files"] });
+    });
+    expect(axiosPrivate.calls("get")[0].config?.params?.include).toBe("user,files");
+  });
+});

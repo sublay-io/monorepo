@@ -1,4 +1,4 @@
-import { User } from "./User";
+import { UserSummary } from "./User";
 
 /**
  * One follow, as every follow route returns it (create, status check,
@@ -12,7 +12,7 @@ import { User } from "./User";
  */
 export interface FollowRow {
   id: string;
-  user: User;
+  user: UserSummary; // A user summary; its `avatarFile` with include "files"
   createdAt: string;
 }
 

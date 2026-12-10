@@ -48,8 +48,11 @@ import type {
 
 /**
  * A live message as the inbox row's `lastMessage`, in the shape the
- * conversation list returns: `content` cut to 100 characters, the sender on
- * `group` and `space` rows only (a DM's counterparty is in `otherMembers`).
+ * conversation list returns: `content` cut to 100 characters, the sender (its
+ * user summary, avatar included, without `spaceReputation`) on `group` and
+ * `space` rows only (a DM's counterparty is in `otherMembers`). `files` is
+ * carried over as the message has it (a live message always has it), and
+ * left out when the message has none.
  */
 export function toPreviewLastMessage(
   message: SocketChatMessage,
@@ -57,8 +60,9 @@ export function toPreviewLastMessage(
 ): ConversationPreviewLastMessage {
   let user: ConversationPreviewLastMessage["user"] = null;
   if (conversationType !== "direct" && message.user) {
-    const { id, name, username, avatar, reputation } = message.user;
-    user = { id, name, username, avatar, reputation };
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { spaceReputation, ...summary } = message.user;
+    user = summary;
   }
   return {
     id: message.id,
@@ -69,7 +73,7 @@ export function toPreviewLastMessage(
     moderationStatus: message.moderationStatus,
     userDeletedAt: message.userDeletedAt,
     createdAt: message.createdAt,
-    files: message.files ?? [],
+    ...(message.files !== undefined ? { files: message.files } : {}),
     user,
   };
 }

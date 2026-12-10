@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { User, useCommentSection } from "@sublay/react-js";
+import { UserSummary, useCommentSection } from "@sublay/react-js";
 import UserAvatar from "~shared/react/user-avatar";
 import { UserMentionSkeleton } from "~shared/react/skeleton";
 import { cn } from "~shared/react/cn";
@@ -8,8 +8,8 @@ import strings from "../utils/strings";
 interface MentionSuggestionsProps {
   isMentionActive: boolean;
   isLoadingMentions: boolean;
-  mentionSuggestions: User[];
-  handleMentionClick: (user: User) => void;
+  mentionSuggestions: UserSummary[];
+  handleMentionClick: (user: UserSummary) => void;
   // Which side of the form the list opens on. "above" suits a form at the
   // bottom of the section; "below" suits one with content right above it,
   // like the reply form under the comment it replies to.

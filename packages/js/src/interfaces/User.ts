@@ -74,7 +74,13 @@ export type AuthUser = Pick<
   authMethods: string[]; // e.g. ["password", "google", "github"]
 };
 
-// Returned in public contexts (e.g. nested on entities/comments)
+/**
+ * The full public user, as a profile read (`GET /users/:userId`, by username,
+ * by foreign id), user search and user matching return it. `avatarFile` and
+ * `bannerFile` are present only when the request's `include` contains
+ * `"files"` (`null` when there is none or the files-images bundle isn't
+ * installed). A person nested in another record is a {@link UserSummary}.
+ */
 export type User = Omit<
   UserFull,
   "email" | "secureMetadata" | "isVerified" | "isActive" | "lastActive"
@@ -85,13 +91,28 @@ export type UserInclude = "files";
 export type UserIncludeArray = UserInclude[];
 export type UserIncludeParam = UserInclude | UserIncludeArray;
 
-// The short user attached to chat messages, reactions and conversation
-// previews: only these attributes, plus `spaceReputation` when requested.
+/**
+ * The user summary: the short form of a person wherever one appears inside
+ * another record (an entity's or comment's author, a chat message's sender, a
+ * reaction, a follow, a space member, …) or in a list of people. A profile
+ * read, user search and user matching return the full {@link User}.
+ *
+ * `avatarFile` is present only when the request's `include` contains
+ * `"files"` (and on live updates): the avatar File, or `null` when the user
+ * has none or the files-images bundle isn't installed. A summary never
+ * carries a banner. `spaceReputation` is present only when the request opted
+ * in with `spaceReputationId`.
+ */
 export type UserSummary = {
   id: string;
+  foreignId: string | null;
+  role: UserRole;
   name: string | null;
   username: string | null;
   avatar: string | null;
+  avatarFileId: string | null;
   reputation: number;
+  metadata: Record<string, any>;
+  avatarFile?: File | null;
   spaceReputation?: number;
 };

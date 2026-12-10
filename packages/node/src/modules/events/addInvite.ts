@@ -1,8 +1,11 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { Event } from "../../interfaces/Event";
 
 export interface AddInviteProps {
   eventId: string;
+  /** `"files"` adds the file records to the response: the record's own files and the avatars of the people (and spaces) in it. */
+  include?: FilesIncludeParam;
   /** The user to invite (userId only — never a foreignId). Re-inviting is a no-op. */
   userId: string;
   /**
@@ -25,10 +28,10 @@ export async function addInvite(
   client: SublayHttpClient,
   data: AddInviteProps
 ): Promise<Event> {
-  const { eventId, userId, actingUserId } = data;
+  const { eventId, userId, actingUserId, include } = data;
   const response = await client.projectInstance.post<Event>(
     `/events/${eventId}/invites`,
-    { userId, actingUserId }
+    { userId, actingUserId, include }
   );
   return response.data;
 }

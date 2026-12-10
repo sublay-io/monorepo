@@ -20,8 +20,9 @@ const MEMBERS_PAGE_SIZE = 50;
 
 /**
  * `incoming` merged into the listed copy of the same member, or appended.
- * A `member:joined` row carries no `user`, so a merge keeps the one the list
- * loaded.
+ * A `member:joined` row carries the member's `user` as a user summary with its
+ * `avatarFile` but never a `spaceReputation`, so a merge keeps the
+ * `spaceReputation` the list loaded when the incoming `user` lacks one.
  */
 function mergeMember(
   prev: ConversationMember[],
@@ -29,8 +30,19 @@ function mergeMember(
 ): ConversationMember[] {
   const idx = prev.findIndex((m) => m.userId === incoming.userId);
   if (idx === -1) return [...prev, incoming];
+  const held = prev[idx];
+  const merged: ConversationMember = { ...held, ...incoming };
+  if (
+    merged.user &&
+    held.user &&
+    merged.user !== held.user &&
+    merged.user.spaceReputation === undefined &&
+    held.user.spaceReputation !== undefined
+  ) {
+    merged.user = { ...merged.user, spaceReputation: held.user.spaceReputation };
+  }
   const next = [...prev];
-  next[idx] = { ...prev[idx], ...incoming };
+  next[idx] = merged;
   return next;
 }
 
@@ -108,9 +120,12 @@ function useConversationMembers({
       setLoading(true);
       setError(null);
       try {
+        // Always with files: each member's `user.avatarFile`, as the live
+        // `member:joined` copy carries it.
         const params: Record<string, any> = {
           page,
           limit: MEMBERS_PAGE_SIZE,
+          include: "files",
           ...reputationParams,
         };
         const response = await axios.get(
@@ -181,7 +196,7 @@ function useConversationMembers({
       try {
         const response = await axios.post(
           `/${projectId}/chat/conversations/${conversationId}/members`,
-          { userId }
+          { userId, include: ["files"] }
         );
         const newMember = response.data as ConversationMember;
         setMembers((prev) => mergeMember(prev, newMember));
@@ -246,7 +261,7 @@ function useConversationMembers({
       try {
         const response = await axios.patch(
           `/${projectId}/chat/conversations/${conversationId}/members/${userId}/role`,
-          { role }
+          { role, include: ["files"] }
         );
         const updated = response.data as ConversationMember;
         setMembers((prev) =>

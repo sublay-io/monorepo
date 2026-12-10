@@ -90,10 +90,14 @@ function PostComment({ entityId }: { entityId: string }) {
 
 A comment's files are set when it is created: editing changes its text only, and deleting it deletes its files.
 
+<ParamField path="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the comment's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent. Sent automatically when the call uploads files, so the response carries them.
+</ParamField>
+
 ## Returns
 
 <ResponseField name="Comment" type="Comment">
-  The newly created comment. With the `files-images` bundle installed it carries `files` (`[]` for none). See [Comment data model](/v8/data-models/comment).
+  The newly created comment, its author a [user summary](/v8/data-models/user#user-summary). With `include: "files"` (sent automatically on an upload) it carries `files` (`[]` for none or without the `files-images` bundle) and the author's `avatarFile`. See [Comment data model](/v8/data-models/comment).
 </ResponseField>
 
 When the server refuses the comment, the call rejects with its error — among them `403 comment/parent-deleted` and `403 comment/parent-removed` for a reply to a deleted or removed comment, `403 comment/referenced-deleted` and `403 comment/referenced-removed` for a quote of one, and `409 comment/foreign-id-taken` for a `foreignId` already in use. See [Create Comment → Error Responses](/v8/api-reference/comments/create-comment#error-responses) for the full list.

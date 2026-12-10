@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import { includeConfig } from "../../../utils/includeParam";
+import type { FilesIncludeParam } from "../../../interfaces/models/File";
 import useAxiosPrivate from "../../../config/useAxiosPrivate";
 import useProject from "../../projects/useProject";
 import { useUser } from "../../user";
@@ -7,6 +9,8 @@ import { SublayError } from "../../../errors/SublayError";
 
 export interface FetchFollowStatusProps {
   userId: string;
+  /** `"files"` adds each person's `avatarFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
 }
 
 function useFetchFollowStatus(): (props: FetchFollowStatusProps) => Promise<FollowStatus> {
@@ -16,7 +20,7 @@ function useFetchFollowStatus(): (props: FetchFollowStatusProps) => Promise<Foll
 
   const fetchFollowStatus = useCallback(
     async (props: FetchFollowStatusProps) => {
-      const { userId } = props;
+      const { userId, include } = props;
       if (!projectId) {
         throw new SublayError("No project specified");
       }
@@ -34,7 +38,8 @@ function useFetchFollowStatus(): (props: FetchFollowStatusProps) => Promise<Foll
       }
 
       const response = await axios.get<FollowStatus>(
-        `/${projectId}/users/${userId}/follow`
+        `/${projectId}/users/${userId}/follow`,
+        includeConfig(include)
       );
       return response.data;
     },

@@ -159,7 +159,7 @@ describe("useEventData", () => {
       status: "active",
       space: { id: "space-1" } as any,
       files: [{ id: "file-1" }] as any,
-      user: makeUser({ id: "user-1", avatarFile: { id: "avatar-1" } as any }),
+      user: makeUser({ id: "user-1", avatarFileId: "avatar-1", avatarFile: { id: "avatar-1" } as any }),
     });
     const { result, axiosPrivate } = renderHookWithAxios(() => useEventData({ event }));
 
@@ -168,7 +168,7 @@ describe("useEventData", () => {
     const response = {
       ...base,
       status: "cancelled" as const,
-      user: makeUser({ id: "user-1", name: "Renamed" }),
+      user: makeUser({ id: "user-1", name: "Renamed", avatarFileId: "avatar-1" }),
     };
     delete (response.user as any).avatarFile;
     axiosPrivate.mockResponse("post", response);
@@ -182,6 +182,30 @@ describe("useEventData", () => {
     expect(result.current.event?.files).toEqual([{ id: "file-1" }]);
     expect(result.current.event?.user?.name).toBe("Renamed");
     expect(result.current.event?.user?.avatarFile).toEqual({ id: "avatar-1" });
+  });
+
+  it("drops the owner's held avatar when a mutation response names another avatar without sending it", async () => {
+    const event = makeEvent({
+      id: "event-1",
+      status: "active",
+      user: makeUser({ id: "user-1", avatarFileId: "avatar-1", avatarFile: { id: "avatar-1" } as any }),
+    });
+    const { result, axiosPrivate } = renderHookWithAxios(() => useEventData({ event }));
+
+    const response = {
+      ...event,
+      status: "cancelled" as const,
+      user: makeUser({ id: "user-1", avatarFileId: "avatar-2" }),
+    };
+    delete (response.user as any).avatarFile;
+    axiosPrivate.mockResponse("post", response);
+
+    await act(async () => {
+      await result.current.cancelEvent();
+    });
+
+    expect(result.current.event?.user?.avatarFileId).toBe("avatar-2");
+    expect(result.current.event?.user).not.toHaveProperty("avatarFile");
   });
 
   describe("an event that is gone for the caller (opened by eventId)", () => {

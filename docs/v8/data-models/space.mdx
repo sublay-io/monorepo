@@ -3,13 +3,13 @@ title: "Space"
 description: "The shape of a Space object returned by the Spaces API and SDK"
 ---
 
-A Space is a community container — a named area where users can post entities, discuss in threads, and interact under configurable membership and permission rules. Spaces support hierarchical nesting, customizable read/post permissions, and avatar and banner images.
+A space groups entities and members under one named container, with its own membership and permission rules. Spaces can nest inside other spaces, have configurable reading and posting permissions, and carry avatar and banner images.
 
 The API returns three space shapes depending on context:
 
-- **`Space`** — the standard shape, returned when fetching a list of spaces.
+- **`Space`** (the full space) — returned by the space lists, space search, and (with `memberPermissions`) space create and update.
 - **`SpaceDetailed`** — returned when fetching a single space by ID, shortId, or slug. A superset of `Space` with added permission and hierarchy context.
-- **`SpacePreview`** — a minimal snapshot, never returned as a standalone response. Only appears embedded inside `SpaceDetailed` as the shape of `parentSpace`, and, with `readingPermission` added, of each item in `childSpaces[]`.
+- **`SpaceSummary`** — the short form of a space wherever one appears inside another record: an entity's or event's `space`, a comment's `entity.space`, a report's `space`, a breadcrumb entry, and a single space read's `parentSpace` and `childSpaces`.
 
 ## Space
 
@@ -22,9 +22,9 @@ The API returns three space shapes depending on context:
 | `description` | `string \| null` | Optional description (up to 1,000 characters). |
 | `userId` | `string \| null` | ID of the space's owner: for a top-level space its creator, for a child space its root space's creator. Every rule that names the space's owner means this user. `null` once the owner's account is deleted: such a space has no owner, so no user can delete it through the API, and a child space created under it is owned by the user who creates that child, who also owns every space later created under it. |
 | `avatarFileId` | `string \| null` | ID of the space's avatar image file. Set by uploading `avatarFile` on create or update; cleared by listing it in `removeFileIds` on [Update Space](/v8/api-reference/spaces/update-space). |
-| `avatarFile` | `File \| null \| undefined` | Populated avatar file object. Only present when `include: "files"` is requested; `null` when the space has no avatar. |
+| `avatarFile` | `File \| null \| undefined` | Present only when `include` contains `"files"`: the avatar [File](/v8/data-models/file), or `null` when the space has none or the `files-images` bundle isn't installed. |
 | `bannerFileId` | `string \| null` | ID of the space's banner image file. Set and cleared like `avatarFileId`, with `bannerFile`. |
-| `bannerFile` | `File \| null \| undefined` | Populated banner file object. Only present when `include: "files"` is requested; `null` when the space has no banner. |
+| `bannerFile` | `File \| null \| undefined` | Present only when `include` contains `"files"`; same as `avatarFile`, for the banner. |
 | `readingPermission` | `"anyone" \| "members"` | Who can read content in the space: `"anyone"` who can read the space above it, or only its active members and the admins and moderators of the spaces above it (`"members"`). Inherited by sub-spaces; see [Who can read content](#who-can-read-content). |
 | `postingPermission` | `"anyone" \| "members" \| "team"` | Who can post entities in the space: `"anyone"`, its active members (`"members"`), or only its active admins and moderators (`"team"`), counting [power from above](/v8/data-models/space-member#power-from-above). Commenting and reacting don't follow it; see [Who can post and take part](#who-can-post-and-take-part). Creating an event in the space always needs active membership of it, or admin or moderator power there from a space above: anyone else, or anyone banned in the space itself, gets `403 event/not-space-member`; an active member banned in a space above it, or without the admin or moderator role in a `"team"` space, gets `403 space/posting-not-allowed`. |
 | `visibility` | `"public" \| "unlisted" \| "private"` | Who can find and see the space — independent of `readingPermission`, which controls who can read the content. `public` (the default) is listed in the directory and search; `unlisted` isn't listed but is reachable by id, short id or slug; `private` is seen only by its active members and by the admins and moderators of the spaces above it, and answers `404` to everyone else. See [Visibility](#visibility) below. |
@@ -34,7 +34,8 @@ The API returns three space shapes depending on context:
 | `parentSpaceId` | `string \| null` | ID of the parent space, if this is a sub-space. |
 | `depth` | `number` | Nesting depth (0 for root spaces, incremented for each sub-level). Maximum depth is 10. |
 | `metadata` | `Record<string, any>` | Arbitrary key-value data attached to the space. Up to 64 KB. |
-| `isMember` | `boolean \| undefined` | Whether the viewer is a member of this space. Only present when there is a viewer: the signed-in user, or the user a service key names in `actingUserId`. |
+| `isMember` | `boolean \| undefined` | The viewer's standing, with `userStatus`: whether the viewer (the signed-in user, or the user a service key names in `actingUserId`) is an active member of this space, with no ban in it or in any space above it (`userStatus` is `"active"`). On single space reads, [Create Space](/v8/api-reference/spaces/create-space), [Update Space](/v8/api-reference/spaces/update-space) and the space lists (all, mine, mutual); `false` with no viewer. Not on space search. |
+| `userStatus` | `"pending" \| "active" \| "banned" \| "rejected" \| null \| undefined` | The viewer's membership status in this space, on the same reads as `isMember`: `"banned"` when the viewer is banned here **or in any space above** (whatever their membership here, or with none), otherwise their own membership's status, or `null` with no membership (and with no viewer). |
 | `membersCount` | `number` | Computed count of active members. |
 | `childSpacesCount` | `number` | Computed count of the direct sub-spaces the viewer can see that are `public`, that the viewer is an active member of, or that the viewer has [power](/v8/data-models/space-member#power-from-above) in from a space above — the same sub-spaces `childSpaces` and `parentSpaceId=<id>` list (see [Visibility](#visibility)). |
 | `createdAt` | `Date` | Timestamp when the space was created. |
@@ -46,13 +47,15 @@ Returned when fetching a single space by ID, shortId, or slug. Includes all `Spa
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `memberPermissions` | `SpaceMemberPermissions` | What the viewer may do in this space (the signed-in user, or the user a service key names in `actingUserId`). Always present: a user with no membership gets it with `isMember: false` and `status: null`, and a pending, banned or rejected user with `isMember: false` and their `status`. A signed-out caller, and a service key naming nobody, get the anonymous view. See [How permissions are calculated](#how-permissions-are-calculated). |
-| `parentSpace` | `SpacePreview \| null` | Preview of the parent space. `null` for root-level spaces, and when the viewer can't see the parent (`parentSpaceId` still names it). |
-| `childSpaces` | `(SpacePreview & { readingPermission })[]` | Preview of up to 10 immediate child spaces, A–Z by name: the direct sub-spaces the viewer can see that are `public`, that the viewer is an active member of, or that the viewer has power in from a space above. |
+| `memberPermissions` | `SpaceMemberPermissions` | What the viewer may do in this space (the signed-in user, or the user a service key names in `actingUserId`): their powers. Always present, also for a user with no membership. A signed-out caller, and a service key naming nobody, get the anonymous view. The viewer's standing (membership and bans) is the space's `isMember` and `userStatus`. See [How permissions are calculated](#how-permissions-are-calculated). |
+| `parentSpace` | `SpaceSummary \| null` | The parent space as a [space summary](#space-summary). `null` for root-level spaces, and when the viewer can't see the parent (`parentSpaceId` still names it). |
+| `childSpaces` | `SpaceSummary[]` | Up to 10 immediate child spaces as [space summaries](#space-summary), A–Z by name: the direct sub-spaces the viewer can see that are `public`, that the viewer is an active member of, or that the viewer has power in from a space above. |
 
-## SpacePreview
+With `include=files`, the space itself carries `avatarFile` and `bannerFile`, and `parentSpace` and each of `childSpaces` carry their `avatarFile`.
 
-A minimal space shape used only as an embedded reference — never returned directly by any endpoint. Appears as `SpaceDetailed.parentSpace` (the space one level up) and inside `SpaceDetailed.childSpaces[]` (spaces one level down), where each item also carries `readingPermission`.
+## Space summary
+
+The short form of a space, used wherever a space appears inside another record. It never carries a banner, counts, permissions, the description or timestamps.
 
 | Property | Type | Description |
 |----------|------|-------------|
@@ -60,11 +63,34 @@ A minimal space shape used only as an embedded reference — never returned dire
 | `shortId` | `string` | Short identifier. |
 | `name` | `string` | Display name. |
 | `slug` | `string \| null` | URL slug. |
-| `avatarFileId` | `string \| null` | Avatar file ID. |
+| `parentSpaceId` | `string \| null` | ID of the parent space, if any. |
 | `visibility` | `"public" \| "unlisted" \| "private"` | Listing/discoverability level. |
-| `readingPermission` | `"anyone" \| "members"` | Reading permission level. Only on `childSpaces[]` items, not on `parentSpace`. |
+| `metadata` | `Record<string, any>` | The space's metadata. |
+| `avatarFileId` | `string \| null` | Avatar file ID. |
+| `requireJoinApproval` | `boolean` | Whether joining needs approval, so a feed card can show the right join action. |
+| `isMember` | `boolean` | Whether the viewer is an active member, with no ban here or in any space above. `false` with no viewer. |
+| `userStatus` | `"pending" \| "active" \| "banned" \| "rejected" \| null` | The viewer's membership status: `"banned"` when the viewer is banned here or in any space above, otherwise their own membership's status, or `null` with no membership (and with no viewer). |
+| `avatarFile` | `File \| null` | Present only when the request's `include` contains `"files"`: the avatar [File](/v8/data-models/file), or `null` when there is none or the `files-images` bundle isn't installed. |
+
+```json
+{
+  "id": "1b2c…",
+  "shortId": "k3v9qz",
+  "name": "Design",
+  "slug": "design",
+  "parentSpaceId": null,
+  "visibility": "public",
+  "metadata": {},
+  "avatarFileId": null,
+  "requireJoinApproval": false,
+  "isMember": true,
+  "userStatus": "active"
+}
+```
 
 ## SpaceMemberPermissions
+
+The viewer's powers in a space. Their standing (membership and bans) isn't part of it: read the space's `isMember` and `userStatus`.
 
 Always included in `SpaceDetailed.memberPermissions`, and returned as `memberPermissions` by [Create Space](/v8/api-reference/spaces/create-space) and [Update Space](/v8/api-reference/spaces/update-space). [Join Space](/v8/api-reference/spaces/membership/join-space) and [Leave Space](/v8/api-reference/spaces/membership/leave-space) don't return it: fetch the space again after either to read the new values. [Check My Membership](/v8/api-reference/spaces/membership/check-my-membership) returns the same values as `permissions`. Lists of spaces don't carry it.
 
@@ -72,8 +98,6 @@ Always included in `SpaceDetailed.memberPermissions`, and returned as `memberPer
 |----------|------|-------------|
 | `isAdmin` | `boolean` | Whether the user's effective role here is admin: an active admin of this space, or of a space above it. |
 | `isModerator` | `boolean` | Whether the user's effective role here is moderator (and not admin): an active moderator of this space or of a space above it. Never `true` together with `isAdmin`. |
-| `isMember` | `boolean` | Whether the user has an active membership. |
-| `status` | `"pending" \| "active" \| "banned" \| "rejected" \| null` | The user's membership status. |
 | `canPost` | `boolean` | Whether the user can post entities in this space: they can read it, aren't banned in it or in any space above it, and its `postingPermission` lets them post. |
 | `canModerate` | `boolean` | Whether the user can perform moderation actions: `isAdmin` or `isModerator`. |
 | `canRead` | `boolean` | Whether the user can read content in this space, following the reading rules of the spaces above it. |
@@ -83,8 +107,7 @@ Always included in `SpaceDetailed.memberPermissions`, and returned as `memberPer
 - **`canRead`** — the user can see the space (see [Who sees a space](#who-sees-a-space)), and either is an active member of it, has admin or moderator power in it from a space above, or its `readingPermission` is `"anyone"` and they can read the space above it. A top-level `"anyone"` space can be read by anyone who can see it. Reading is inherited: below a `"members"` space, every space is members-only too, even one set to `"anyone"`. Such a sub-space can be read by active members of the sub-space itself, of the `"members"` space above it, or of any space in between. A pending, banned or rejected user isn't an active member, so they read a space only where `"anyone"` reading reaches it.
 - **`canPost`** — `canRead`, no ban in this space or in any space above it, and the space's `postingPermission`: `"anyone"` lets every user who can read the space post, `"members"` its active members and its admins and moderators, and `"team"` its admins and moderators — power from a space above counts for both. A ban in a space above counts even when the user has no membership, or a pending one, in this space.
 - **`canPost` for the anonymous view** — a signed-out caller, or a service key naming nobody: `true` only when the project's **Who can create entities without an author** setting is **Everyone**, the space's `postingPermission` is `"anyone"`, and anyone can read the space. Otherwise `false`.
-- **`isMember` and `status`** — come from the user's membership of this space only. With no membership (and for the anonymous view) `isMember` is `false` and `status` is `null`.
-- **`isAdmin`, `isModerator`, `canModerate`** — come from the user's [effective role](/v8/data-models/space-member#stored-role-and-effective-role): the highest of their role on an active membership here and any admin or moderator role they hold in a space above, unless a ban here or in between cancels it. So someone who runs this space from above gets `isAdmin` (or `isModerator`) and `canModerate` true with `isMember: false`, and with a `"pending"` or `"rejected"` `status` if they have such a membership here. For the anonymous view they are `false`.
+- **`isAdmin`, `isModerator`, `canModerate`** — come from the user's [effective role](/v8/data-models/space-member#stored-role-and-effective-role): the highest of their role on an active membership here and any admin or moderator role they hold in a space above, unless a ban here or in between cancels it. So someone who runs this space from above gets `isAdmin` (or `isModerator`) and `canModerate` true while the space's `isMember` is `false` (and its `userStatus` is `"pending"` or `"rejected"` if they have such a membership here). For the anonymous view they are `false`.
 
 `memberPermissions` describes a viewer, not what your backend may write. A service key naming nobody gets the anonymous view, so it can report `canPost: false` (or `canRead: false`) for a space where that key may still create entities without an author (see [Acting as a user](/v8/authentication#acting-as-a-user)). To learn what a user may do, name them in `actingUserId`.
 

@@ -29,6 +29,17 @@ description: "Typing indicators, unread counts, and marking conversations as rea
 
 No event carries a message's `moderationReason`, `moderatedById` or `moderatedByType`, even to moderators. A message the SDK adds from `message:created` has them `null`, on it and on its `quotedMessage`; a message it already holds keeps what it had, and the other events leave them unchanged. Moderators fetch the message to read them. See [Moderation fields](/v8/data-models/chat-message#moderation-fields).
 
+### Files and avatars in live updates
+
+Live updates have no `include`: they always carry the files and avatars of what they send, whatever the requests that loaded your data asked for. With the `files-images` bundle installed, files come as [File](/v8/data-models/file) records with signed links; without it they're empty (`files: []`, `avatarFile: null`).
+
+- `message:created`: the message's `files`, its sender's `avatarFile`, and its `quotedMessage`'s `files` and sender's `avatarFile`. Senders are [user summaries](/v8/data-models/user#user-summary).
+- `conversation:created`: the preview's `avatarFile`, each of `otherMembers`' `avatarFile`, and its `lastMessage`'s `files` and sender's `avatarFile`.
+- `conversation:updated`: `avatarFile` whenever `avatarFileId` changed.
+- `member:joined`: `{ conversationId, member }`, where `member.user` is the new member as a user summary with its `avatarFile` (`null` when the user no longer exists).
+
+A REST response read without `include=files` carries no file keys, so the SDK keeps an avatar it already holds when a later copy of the same person arrives without `avatarFile`, as long as `avatarFileId` hasn't changed; when it has changed, the held avatar is dropped. A copy that carries `avatarFile` (a File, or `null` once removed) always replaces it.
+
 ## Live Conversation List
 
 The conversation list returned by `useConversations` is fully live — you do not need to refetch it manually:

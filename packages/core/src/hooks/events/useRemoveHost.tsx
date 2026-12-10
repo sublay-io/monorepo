@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
+import { includeConfig } from "../../utils/includeParam";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import useProject from "../projects/useProject";
 import { RemoveHostResponse } from "../../interfaces/models/Event";
@@ -8,6 +10,8 @@ export interface RemoveHostProps {
   eventId: string;
   /** The host to remove, or the logged-in user to step down. */
   userId: string;
+  /** `"files"` adds the event's own `files` and its owner's `avatarFile` to the returned event. */
+  include?: FilesIncludeParam;
 }
 
 /**
@@ -30,13 +34,14 @@ function useRemoveHost(): (
   const { projectId } = useProject();
 
   const removeHost = useCallback(
-    async ({ eventId, userId }: RemoveHostProps) => {
+    async ({ eventId, userId, include }: RemoveHostProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
 
       const response = await axios.delete(
-        `/${projectId}/events/${eventId}/hosts/${userId}`
+        `/${projectId}/events/${eventId}/hosts/${userId}`,
+        includeConfig(include)
       );
 
       return response.data as RemoveHostResponse;

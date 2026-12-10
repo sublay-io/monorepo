@@ -1,3 +1,4 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import {
   SpaceWithPermissions,
@@ -13,6 +14,8 @@ import {
 } from "../../core/formData";
 
 export interface CreateSpaceProps {
+  /** `"files"` adds the file records to the response: the space's `avatarFile` and `bannerFile`. */
+  include?: FilesIncludeParam;
   /**
    * The user the service key creates the space as: its creator and first
    * admin, held to that user's own permissions (a child space needs them to

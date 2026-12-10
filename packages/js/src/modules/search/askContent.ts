@@ -1,3 +1,4 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { ContentSearchResult } from "./searchContent";
 import { SpaceReputationContextParams } from "../../interfaces/SpaceReputation";
@@ -5,6 +6,8 @@ import { buildSpaceReputationParams } from "../../core/spaceReputationParams";
 
 export interface AskContentProps extends SpaceReputationContextParams {
   query: string;
+  /** `"files"` adds the file records to the response: each result's own `files` and its author's `avatarFile`. */
+  include?: FilesIncludeParam;
   sourceTypes?: ("entity" | "comment" | "message")[];
   spaceId?: string;
   /**

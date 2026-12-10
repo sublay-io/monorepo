@@ -72,7 +72,7 @@ Files can be changed in the same request: `images` and `files` are **appended** 
 </ParamField>
 
 <ParamField body="include" type="string | string[]">
-  What the response adds: `files`, the entity's images and files as they now are, in order, images with their variants. A comma-separated value or an array; in a multipart body also a JSON-string array such as `'["files"]'`. Matching ignores case. In the body like every other field (JSON, or a multipart field such as `include=files`), never the query. Without it the response has no `files`, even when the update uploaded or removed files. Without the files-images bundle it adds nothing.
+  What the response adds: `files`, the entity's images and files as they now are, in order, images with their variants, and the author's `user.avatarFile` (empty values without the `files-images` bundle; see [`include` and files](/v8/api-reference/getting-started#include-and-files)). A comma-separated value or an array; in a multipart body also a JSON-string array such as `'["files"]'`. Matching ignores case. In the body like every other field (JSON, or a multipart field such as `include=files`), never the query. Without it the response has no `files`, even when the update uploaded or removed files. Without the files-images bundle it adds `files: []` and `avatarFile: null`.
 </ParamField>
 
 ### File Uploads (multipart/form-data)
@@ -99,7 +99,7 @@ New files come after the entity's existing ones, images first and then files, ea
 
 ## Response
 
-Returns the updated [Entity](/v8/data-models/entity) object, populated with the author's user profile. With `include: "files"` it also carries `files`: the entity's files as they now are, images with their variants. To show a file change without fetching the entity again, send `include: "files"` with it.
+Returns the updated [Entity](/v8/data-models/entity) object, with its author (`user`) as a [user summary](/v8/data-models/user#user-summary). With `include: "files"` it also carries `files`, the entity's files as they now are, images with their variants, and the author's `avatarFile`. To show a file change without fetching the entity again, send `include: "files"` with it.
 
 <Note>
   If `title` or `content` changed, the entity's semantic search embeddings are automatically re-queued for projects with AI search enabled.

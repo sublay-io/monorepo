@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import { includeParam } from "../../../utils/includeParam";
+import type { FilesIncludeParam } from "../../../interfaces/models/File";
 import { buildSearchParams } from "../../../utils/searchParams";
 import useProject from "../../projects/useProject";
 import type { FollowRow } from "../../../interfaces/models/Follow";
@@ -16,6 +18,8 @@ export interface FetchFollowingByUserIdParams
   userId: string;
   page?: number | null;
   limit?: number | null;
+  /** `"files"` adds each person's `avatarFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
 }
 
 function useFetchFollowingByUserId(): (params: FetchFollowingByUserIdParams) => Promise<PaginatedResponse<FollowRow>> {
@@ -23,7 +27,7 @@ function useFetchFollowingByUserId(): (params: FetchFollowingByUserIdParams) => 
   const axios = useAxiosPrivate();
 
   const fetchFollowingByUserId = useCallback(
-    async ({ userId, page, limit, query, searchFields, spaceReputation }: FetchFollowingByUserIdParams) => {
+    async ({ userId, page, limit, query, searchFields, spaceReputation, include }: FetchFollowingByUserIdParams) => {
       if (!userId) {
         throw new SublayError("No userId provided.");
       }
@@ -35,6 +39,7 @@ function useFetchFollowingByUserId(): (params: FetchFollowingByUserIdParams) => 
       const params: Record<string, any> = withoutUnset({
         page,
         limit,
+        include: includeParam(include),
         ...buildSearchParams(query, searchFields),
         ...buildSpaceReputationParams({ spaceReputation }),
       });

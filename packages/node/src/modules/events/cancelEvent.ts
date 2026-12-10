@@ -1,8 +1,11 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { CancelEventResponse } from "../../interfaces/Event";
 
 export interface CancelEventProps {
   eventId: string;
+  /** `"files"` adds the file records to the response: the record's own files and the avatars of the people (and spaces) in it. */
+  include?: FilesIncludeParam;
   /**
    * The user this request acts as: the event's owner, an admin or moderator
    * of its space, or (on an event whose owner's account was deleted) one of
@@ -30,7 +33,7 @@ export async function cancelEvent(
 ): Promise<CancelEventResponse> {
   const response = await client.projectInstance.post<CancelEventResponse>(
     `/events/${data.eventId}/cancel`,
-    { actingUserId: data.actingUserId }
+    { actingUserId: data.actingUserId, include: data.include }
   );
   return response.data;
 }

@@ -178,6 +178,7 @@ describe("MessageThreadProvider", () => {
       expect(calls[0].url).toBe(MESSAGES_URL);
       expect(calls[0].config.params).toEqual({
         parentMessageId: "message-1",
+        include: "files",
         after: "reply-1",
         limit: 100,
         sortDir: "asc",
@@ -204,6 +205,7 @@ describe("MessageThreadProvider", () => {
       expect(calls[0].url).toBe(MESSAGES_URL);
       expect(calls[0].config.params).toEqual({
         parentMessageId: "message-1",
+        include: "files",
         limit: 50,
         sortDir: "asc",
       });
@@ -264,6 +266,7 @@ describe("MessageThreadProvider", () => {
       expect(calls[0].config.params.after).toBe("reply-2");
       expect(calls[1].config.params).toEqual({
         parentMessageId: "message-1",
+        include: "files",
         limit: 50,
         sortDir: "asc",
       });

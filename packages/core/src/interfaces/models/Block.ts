@@ -1,4 +1,4 @@
-import { User } from "./User";
+import { UserSummary } from "./User";
 
 /**
  * One block, as every block route returns it (create, status check, the
@@ -7,7 +7,7 @@ import { User } from "./User";
  */
 export interface BlockRow {
   id: string;
-  user: User;
+  user: UserSummary; // A user summary; its `avatarFile` with include "files"
   createdAt: string;
 }
 

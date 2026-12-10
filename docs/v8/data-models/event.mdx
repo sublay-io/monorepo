@@ -14,7 +14,7 @@ Events belong to the `events` bundle. They work standalone, but some behaviors d
 | `id` | `string` | Unique event identifier (UUID). |
 | `shortId` | `string` | Short, URL-safe identifier generated automatically. |
 | `userId` | `string \| null` | ID of the event's **owner**: the user who created it. Set to `null` if the owner's account is deleted (the event survives, with no owner). See [Owner and hosts](#owner-and-hosts). |
-| `user` | `User \| null` | Populated creator object. Only present when `include` contains `"user"`. |
+| `user` | `UserSummary \| null` | The owner as a [`UserSummary`](/v8/data-models/user#user-summary). Present when `include` contains `"user"` on reads, and always on Create Event, Update Event and the event actions (cancel, RSVP, hosts, invites); its `avatarFile` comes with `"files"`. |
 | `title` | `string` | Event title (1–300 characters). |
 | `description` | `string \| null` | Optional description. Empty strings are normalized to `null`. |
 | `startTime` | `string` | ISO datetime when the event starts. RSVPs close at this moment. |
@@ -26,7 +26,7 @@ Events belong to the `events` bundle. They work standalone, but some behaviors d
 | `address` | `string \| null` | Street address. Required (with or instead of `location`) for `physical` and `hybrid` events. |
 | `location` | `{ type: "Point"; coordinates: [number, number] } \| null` | GeoJSON point as `[longitude, latitude]` (PostGIS). Set from the `latitude`/`longitude` you pass on create/update. Powers proximity search. |
 | `spaceId` | `string \| null` | Optional soft reference to a Space. Required when `visibility` is `"members"`. No enforced cross-bundle FK. |
-| `space` | `Space \| null` | Populated space object. Only present when `include` contains `"space"`; `null` when the event has no space. With a viewer it also carries the viewer's membership: `isMember`, plus `userRole` and `userStatus` (`null` when the viewer has no membership row). `userRole` is the [stored role](/v8/data-models/space-member#stored-role-and-effective-role) on that row. An event in a space the viewer can't read isn't returned at all (see [Visibility](#visibility)), so it's never hidden here. |
+| `space` | `SpaceSummary \| null` | The event's space as a [`SpaceSummary`](/v8/data-models/space#space-summary) (with the viewer's `isMember` and `userStatus`). Only present when `include` contains `"space"`; its `avatarFile` comes with `"files"`. `null` when the event has no space. An event in a space the viewer can't read isn't returned at all (see [Visibility](#visibility)), so it's never hidden here. |
 | `visibility` | `"public" \| "members" \| "invite"` | Who can see the event. See [Visibility](#visibility) below. Defaults to `"public"`. |
 | `status` | `"active" \| "cancelled"` | Lifecycle status. A cancelled event stays fetchable but rejects new RSVPs. Defaults to `"active"`. |
 | `allowMaybe` | `boolean` | Whether a `"maybe"` RSVP is permitted. Defaults to `true`. |
@@ -34,7 +34,7 @@ Events belong to the `events` bundle. They work standalone, but some behaviors d
 | `capacity` | `number \| null` | Maximum number of `going` RSVPs. `null` means unlimited. Enforced under a row lock so it can't be oversold. |
 | `hostIds` | `string[]` | UUIDs of the event's hosts. Always includes the owner (`userId`) when the event has one, and always has at least one entry. |
 | `coverImageId` | `string \| null` | File ID of the cover image, which is one of the event's `files`. Requires the `files-images` bundle. See [Cover and files](#cover-and-files). |
-| `files` | `File[]` | The event's files: the cover, then its images and files in upload order. Find the cover by `coverImageId`. Present when `include` contains `"files"` (on the reads, and in the body of [Update Event](/v8/api-reference/events/update-event)), and on the created event whenever the `files-images` bundle is installed (`[]` for none). |
+| `files` | `File[]` | The event's files: the cover, then its images and files in upload order. Find the cover by `coverImageId`. Present only when the request's `include` contains `"files"`, on reads, the create, the update and the event actions alike (`[]` for none and without the `files-images` bundle). |
 | `rsvpCounts` | `{ going: number; maybe: number; "not-going": number }` | Denormalized RSVP totals, always returned. |
 | `userRsvp` | `"going" \| "maybe" \| "not-going" \| null` | The requesting user's own RSVP status. Only populated when `include` contains `"userRsvp"` and the caller is authenticated; otherwise `null`. |
 | `metadata` | `Record<string, any>` | Arbitrary key-value data. Up to 64 KB. Use this for ticketing, tags, or any custom fields. |

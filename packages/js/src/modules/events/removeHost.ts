@@ -1,8 +1,12 @@
+import { serializeInclude } from "../../core/includeParam";
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { RemoveHostResponse } from "../../interfaces/Event";
 
 export interface RemoveHostProps {
   eventId: string;
+  /** `"files"` adds the file records to the response: the record's own files and the avatars of the people (and spaces) in it. */
+  include?: FilesIncludeParam;
   /** The host to remove, or the caller to step down. */
   userId: string;
 }
@@ -25,9 +29,10 @@ export async function removeHost(
   client: SublayHttpClient,
   data: RemoveHostProps
 ): Promise<RemoveHostResponse> {
-  const { eventId, userId } = data;
+  const { eventId, userId, include } = data;
   const response = await client.projectInstance.delete<RemoveHostResponse>(
-    `/events/${eventId}/hosts/${userId}`
+    `/events/${eventId}/hosts/${userId}`,
+    { params: { include: serializeInclude(include) } }
   );
   return response.data;
 }

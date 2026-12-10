@@ -1,8 +1,11 @@
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { Event } from "../../interfaces/Event";
 
 export interface AddHostProps {
   eventId: string;
+  /** `"files"` adds the file records to the response: the record's own files and the avatars of the people (and spaces) in it. */
+  include?: FilesIncludeParam;
   /** The user to make a host. For an event in a space, an active member of it. */
   userId: string;
   /**
@@ -23,10 +26,10 @@ export async function addHost(
   client: SublayHttpClient,
   data: AddHostProps
 ): Promise<Event> {
-  const { eventId, userId, actingUserId } = data;
+  const { eventId, userId, actingUserId, include } = data;
   const response = await client.projectInstance.post<Event>(
     `/events/${eventId}/hosts`,
-    { userId, actingUserId }
+    { userId, actingUserId, include }
   );
   return response.data;
 }

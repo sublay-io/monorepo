@@ -72,13 +72,17 @@ All fields are optional. Only provided fields are updated.
   Files to remove from the space: its `avatarFileId` and/or `bannerFileId`, nothing else. Removing one clears that image (the pointer becomes `null` and the file is deleted). Works alone or with uploads in the same request; uploading a new avatar while listing the old one is a plain replace. On a multipart request, send it as a JSON string (`'["<fileId>"]'`). Any other id, including a file that only carries this space's `spaceId`, refuses the whole request with `400 space/invalid-remove-file-ids`. At most 100 items: more refuses the request with `400 space/invalid-body`.
 </ParamField>
 
+<ParamField body="include" type="string | string[]">
+  `files` — adds the space's `avatarFile` and `bannerFile` (`null` when there is none). Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null` and `bannerFile: null`. The only value. In the body, as a string or an array (in a multipart body also a JSON-string array such as `'["files"]'` or a repeated field); matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField body="actingUserId" type="string">
   Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are an admin of the space or of a space above it, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns the updated [Space](/v8/data-models/space) object with `memberPermissions`: what the caller (or the user named by `actingUserId`) may do in the space after the update, as a [SpaceMemberPermissions](/v8/data-models/space#spacememberpermissions) object.
+Returns the updated [Space](/v8/data-models/space) object, with `avatarFile` and `bannerFile` when `include` contains `files` (send it when uploading or removing an image to show the change without fetching the space again), that user's `isMember` and `userStatus`, and `memberPermissions`: what the caller (or the user named by `actingUserId`) may do in the space after the update, as a [SpaceMemberPermissions](/v8/data-models/space#spacememberpermissions) object.
 
 ## Error Responses
 

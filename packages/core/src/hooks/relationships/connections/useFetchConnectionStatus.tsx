@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import { includeConfig } from "../../../utils/includeParam";
+import type { FilesIncludeParam } from "../../../interfaces/models/File";
 import useAxiosPrivate from "../../../config/useAxiosPrivate";
 import useProject from "../../projects/useProject";
 import { useUser } from "../../user";
@@ -7,6 +9,8 @@ import { SublayError } from "../../../errors/SublayError";
 
 export interface FetchConnectionStatusProps {
   userId: string;
+  /** `"files"` adds each person's `avatarFile` (`null` when none or without the files-images bundle). */
+  include?: FilesIncludeParam;
 }
 
 function useFetchConnectionStatus(): (props: FetchConnectionStatusProps) => Promise<ConnectionStatus> {
@@ -16,7 +20,7 @@ function useFetchConnectionStatus(): (props: FetchConnectionStatusProps) => Prom
 
   const getConnectionStatus = useCallback(
     async (props: FetchConnectionStatusProps): Promise<ConnectionStatus> => {
-      const { userId } = props;
+      const { userId, include } = props;
       if (!projectId) {
         throw new SublayError("No project specified");
       }
@@ -34,7 +38,8 @@ function useFetchConnectionStatus(): (props: FetchConnectionStatusProps) => Prom
       }
 
       const response = await axios.get<ConnectionStatus>(
-        `/${projectId}/users/${userId}/connection`
+        `/${projectId}/users/${userId}/connection`,
+        includeConfig(include)
       );
 
       return response.data;

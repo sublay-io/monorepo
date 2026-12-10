@@ -1,3 +1,5 @@
+import { serializeInclude } from "../../core/includeParam";
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { FollowStatus } from "../../interfaces/Follow";
 
@@ -7,6 +9,8 @@ export interface FetchFollowStatusProps {
    * status is from the perspective of the token holder.
    */
   userId: string;
+  /** `"files"` adds the file records to the response: each person's `avatarFile`. */
+  include?: FilesIncludeParam;
 }
 
 /**
@@ -17,9 +21,10 @@ export async function fetchFollowStatus(
   client: SublayHttpClient,
   data: FetchFollowStatusProps
 ): Promise<FollowStatus> {
-  const { userId } = data;
+  const { userId, include } = data;
   const response = await client.projectInstance.get<FollowStatus>(
-    `/users/${userId}/follow`
+    `/users/${userId}/follow`,
+    { params: { include: serializeInclude(include) } }
   );
   return response.data;
 }

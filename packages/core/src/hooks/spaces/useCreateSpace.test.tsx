@@ -45,7 +45,9 @@ describe("useCreateSpace", () => {
     const [call] = axiosPrivate.calls("post");
     expect(call.body instanceof FormData).toBe(true);
     const formData = call.body as FormData;
-    expect([...formData.keys()].sort()).toEqual(["avatarFile", "avatarFile.options", "name"]);
+    expect([...formData.keys()].sort()).toEqual(["avatarFile", "avatarFile.options", "include", "name"]);
+    // An upload asks for the files back.
+    expect(formData.get("include")).toBe("files");
     expect(formData.get("name")).toBe("Design");
     expect(formData.get("avatarFile")).toBeInstanceOf(File);
     expect(formData.get("avatarFile.options")).toBe(
@@ -116,6 +118,7 @@ describe("useCreateSpace", () => {
     expect([...formData.keys()].sort()).toEqual([
       "avatarFile",
       "avatarFile.options",
+      "include",
       "metadata",
       "name",
       "nsfw",

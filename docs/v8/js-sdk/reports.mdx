@@ -111,7 +111,11 @@ const { data, pagination } = await sublay.reports.fetchModeratedReports({
 
 <SpaceReputationParams variant="context" field="body" />
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each report target's own `files` and the `avatarFile` of every person and space in the report. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+</ParamField>
+
 **Returns** — `Promise<PaginatedResponse<Report>>`. Each report carries `id`, `spaceId`, `targetId`, `targetType`, `status`, `reporterCount`, timestamps, every user's individual report in `userReports` (`{ id, reportId, userId, reason, details, createdAt, updatedAt }`), the moderator's `actionTaken` (or `null`), and:
 
-- `target` — the reported content, typed by `targetType`: the stored entity, comment or chat message record with its author as `user` (`User | null`), without the computed fields and associations a regular fetch adds. `null` when the content can no longer be found.
-- `space` — the stored record of the space the report was filed in, or `null`.
+- `target` — the reported content, typed by `targetType`: the stored entity, comment or chat message record with its author as `user` (a [user summary](/v8/data-models/user#user-summary), or `null`), without the computed fields and associations a regular fetch adds. With `include: "files"` it also carries its own `files`. `null` when the content can no longer be found.
+- `space` — the space the report was filed in, as a [space summary](/v8/data-models/space#space-summary), or `null`.

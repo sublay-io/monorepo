@@ -6,7 +6,7 @@ description: "Get a paginated list of the authenticated user's accepted connecti
 
 import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
 
-Returns a paginated list of accepted connections for the authenticated user. Each entry includes the connected user's public profile. Unlike the [user-scoped endpoint](/v8/api-reference/users/connections/get-connections), this route always returns data for the current authenticated user.
+Returns a paginated list of accepted connections for the authenticated user. Each entry includes the connected user as a [user summary](/v8/data-models/user#user-summary). Unlike the [user-scoped endpoint](/v8/api-reference/users/connections/get-connections), this route always returns data for the current authenticated user.
 
 <Note>
   Users with a block between them and the acting user (the signed-in user, or the
@@ -32,6 +32,10 @@ Returns a paginated list of accepted connections for the authenticated user. Eac
   Restricts which field `query` matches against — `username` or `name`. When omitted, `query` matches either field.
 </ParamField>
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds each user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as. Their accepted connections are listed. A user token always acts as its own user and must not send it (`400 connection/acting-user-not-allowed`).
 </ParamField>
@@ -53,7 +57,7 @@ On success, returns HTTP `200` with a paginated response:
       ID of the connection record. Pass it to [Remove Connection](/v8/api-reference/connections/remove-connection) to disconnect.
     </ResponseField>
     <ResponseField name="user" type="object">
-      Public profile of the connected user (the other party). Sensitive fields (email, hash, secureMetadata, etc.) are excluded.
+      A [user summary](/v8/data-models/user#user-summary) of the connected user (the other party); its `avatarFile` comes with `include=files`.
     </ResponseField>
     <ResponseField name="status" type="string">
       Always `"accepted"` for this endpoint.

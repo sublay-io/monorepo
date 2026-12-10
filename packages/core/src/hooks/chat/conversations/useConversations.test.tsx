@@ -6,6 +6,7 @@ import {
   resetAxiosMocks,
   makeConversation,
   makeConversationPreview,
+  makeUserSummary,
 } from "../../../test-utils";
 import { makeProvidersWrapper } from "../../../context/testHelpers";
 import { setSocketConnected } from "../../../store/slices/chatSlice";
@@ -65,7 +66,7 @@ describe("useConversations", () => {
     expect(result.current.hasMore).toBe(false);
 
     const calls = axiosPrivate.calls("get");
-    expect(calls[1].config?.params).toEqual({ limit: "20", cursor: "cursor-2" });
+    expect(calls[1].config?.params).toEqual({ limit: "20", include: "files", cursor: "cursor-2" });
   });
 
   it("pages through with each page's nextCursor and stops when it is null", async () => {
@@ -149,7 +150,7 @@ describe("useConversations", () => {
       name: "Team",
       description: "Planning",
       memberCount: 2,
-      otherMembers: [{ id: "user-2", name: null, username: "sam", avatar: null }],
+      otherMembers: [makeUserSummary({ id: "user-2", name: null, username: "sam" })],
     });
     axiosPrivate.mockResponse("post", group, 201);
     axiosPrivate.mockResponse("get", preview);
@@ -174,6 +175,7 @@ describe("useConversations", () => {
       name: "Team",
       description: "Planning",
       memberIds: ["user-2"],
+      include: ["files"],
     });
     const gets = axiosPrivate.calls("get");
     expect(gets[gets.length - 1].url).toBe("/test-project/chat/conversations/group-1/preview");
@@ -323,7 +325,7 @@ describe("useConversations", () => {
       const refreshCall = axiosPrivate.calls("get")[2];
       expect(refreshCall.url).toBe("/test-project/chat/conversations");
       // First page: no cursor, and the `types` filter is kept.
-      expect(refreshCall.config?.params).toEqual({ limit: "20", types: "group" });
+      expect(refreshCall.config?.params).toEqual({ limit: "20", include: "files", types: "group" });
     });
 
     // ChatProvider at the app root, inbox screen opened later: the socket is
@@ -362,7 +364,7 @@ describe("useConversations", () => {
           store.dispatch(setSocketConnected(true));
         });
         await waitFor(() => expect(axiosPrivate.calls("get")).toHaveLength(n));
-        expect(axiosPrivate.calls("get")[n - 1].config?.params).toEqual({ limit: "20" });
+        expect(axiosPrivate.calls("get")[n - 1].config?.params).toEqual({ limit: "20", include: "files" });
       }
     });
   });
@@ -387,7 +389,7 @@ describe("useConversations — the list contract", () => {
     expect(result.current.conversations.map((c) => c.id)).toEqual(["conversation-1"]);
     const calls = axiosPrivate.calls("get");
     expect(calls).toHaveLength(2);
-    expect(calls[1].config?.params).toEqual({ limit: "20" });
+    expect(calls[1].config?.params).toEqual({ limit: "20", include: "files" });
     vi.restoreAllMocks();
   });
 
@@ -437,7 +439,7 @@ describe("useConversations createGroup `null` fields", () => {
     });
 
     const [json, multipart] = axiosPrivate.calls("post");
-    expect(json.body).toEqual({ type: "group" });
+    expect(json.body).toEqual({ type: "group", include: ["files"] });
     expect(json.body).not.toHaveProperty("name");
     expect(json.body).not.toHaveProperty("description");
     const form = multipart.body as FormData;

@@ -9,30 +9,47 @@ export type SpaceVisibility = "public" | "unlisted" | "private";
 export type SpaceMemberRole = "admin" | "moderator" | "member";
 export type SpaceMemberStatus = "pending" | "active" | "banned" | "rejected";
 
+/**
+ * The viewer's powers in a space, from the same calculation the server's
+ * routes enforce. The viewer's standing (membership and bans) is on the space
+ * itself: `userStatus` and `isMember`.
+ */
 export interface SpaceMemberPermissions {
   isAdmin: boolean;
   isModerator: boolean;
-  isMember: boolean;
-  status: "pending" | "active" | "banned" | "rejected" | null;
   canPost: boolean;
   canModerate: boolean;
   canRead: boolean;
 }
 export type PaginationMeta = PaginationMetadata;
 
-// The parent space carried by a single-space read
-export interface SpacePreview {
+/**
+ * The space summary: the short form of a space wherever one appears inside
+ * another record (an entity's or event's `space`, a comment's `entity.space`,
+ * a report's space, a breadcrumb entry, a space read's `parentSpace` and
+ * `childSpaces`). A space's own read and the space lists return the full
+ * {@link Space}.
+ *
+ * `isMember` / `userStatus` describe the viewer (`false` / `null` with no
+ * viewer). `userStatus` is `"banned"` when the viewer is banned in this space
+ * or any space above it, and a banned viewer is never `isMember`.
+ * `avatarFile` is present only when the request's `include` contains
+ * `"files"`: the avatar File, or `null` when there is none or the
+ * files-images bundle isn't installed. A summary never carries a banner.
+ */
+export interface SpaceSummary {
   id: string;
   shortId: string;
   name: string;
   slug: string | null;
-  avatarFileId: string | null;
+  parentSpaceId: string | null;
   visibility: SpaceVisibility;
-}
-
-// A sub-space in a single-space read's `childSpaces` preview
-export interface ChildSpacePreview extends SpacePreview {
-  readingPermission: ReadingPermission;
+  metadata: Record<string, any>;
+  avatarFileId: string | null;
+  requireJoinApproval: boolean;
+  isMember: boolean;
+  userStatus: SpaceMemberStatus | null;
+  avatarFile?: File | null;
 }
 
 export interface Space {
@@ -72,9 +89,15 @@ export interface Space {
   // Computed fields
   membersCount: number;
   childSpacesCount: number;
-  isMember?: boolean; // Optional: only present when user is authenticated
+  // The viewer's standing, on space reads and the space lists (`false` /
+  // `null` with no viewer). `userStatus` is `"banned"` when the viewer is
+  // banned here or in any space above, and `isMember` is `userStatus ===
+  // "active"`, so a banned viewer is never a member.
+  isMember?: boolean;
+  userStatus?: SpaceMemberStatus | null;
 
-  // File associations (populated via joins)
+  // Present only when the request's `include` contains "files": the File, or
+  // `null` when there is none or the files-images bundle isn't installed.
   avatarFile?: File | null;
   bannerFile?: File | null;
 }
@@ -88,15 +111,20 @@ export interface SpaceWithPermissions extends Space {
    * gets the anonymous view.
    */
   memberPermissions: SpaceMemberPermissions;
+  /** The viewer's standing; see {@link Space}. Always present here. */
+  isMember: boolean;
+  userStatus: SpaceMemberStatus | null;
 }
 
 // Extended space with detailed information (returned from single space fetch endpoints)
 export interface SpaceDetailed extends SpaceWithPermissions {
-  // Parent space information (always included, null if root space)
-  parentSpace: SpacePreview | null;
+  // The parent space (always included; null for a top-level space or a
+  // parent the viewer can't see)
+  parentSpace: SpaceSummary | null;
 
-  // Child spaces preview (always included, empty array if no children)
-  childSpaces: ChildSpacePreview[];
+  // Up to 10 sub-spaces the viewer can see that are public or that they're an
+  // active member of (always included, empty array if none)
+  childSpaces: SpaceSummary[];
 }
 
 // My Spaces response types
@@ -113,10 +141,15 @@ export interface MySpaceItem {
 export type MySpacesResponse = PaginatedResponse<MySpaceItem>;
 
 /**
- * `GET /spaces/:spaceId/members/me`. Fields that describe a membership the
- * caller doesn't have are left out, never sent as null: `status` is present
- * only when a membership row exists (whatever its status), `role` and
- * `joinedAt` only when `isMember` is true.
+ * `GET /spaces/:spaceId/members/me`: the caller's standing and powers in a
+ * space. `isMember` and `status` mean what the space's `isMember` and
+ * `userStatus` mean: `status` is `"banned"` for a ban in this space or any
+ * space above it (also with no membership here), and a banned caller is never
+ * `isMember`. `permissions` holds the powers. Fields that describe a
+ * relationship the caller doesn't have are left out, never sent as null:
+ * `status` only when a membership row exists (whatever its status) or the
+ * caller is banned in a space above, `role` and `joinedAt` only when
+ * `isMember` is true.
  */
 export interface CheckMyMembershipResponse {
   isMember: boolean;

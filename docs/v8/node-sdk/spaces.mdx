@@ -18,7 +18,7 @@ const space = await sublay.spaces.createSpace({
   actingUserId: "usr_abc123",
   name: "Photography",
   slug: "photography",
-  description: "A community for photographers",
+  description: "Photos and gear reviews",
   postingPermission: "members",
 });
 ```
@@ -90,7 +90,11 @@ const space = await sublay.spaces.createSpace({
 });
 ```
 
-**Returns** — `Promise<SpaceWithPermissions>`: the created space plus [`memberPermissions`](/v8/data-models/space#spacememberpermissions), what the creator may do in it.
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Send it with an upload to get the new images back.
+</ParamField>
+
+**Returns** — `Promise<SpaceWithPermissions>`: the created space, with the creator's `isMember` and `userStatus`, plus [`memberPermissions`](/v8/data-models/space#spacememberpermissions), what the creator may do in it.
 
 ---
 
@@ -107,14 +111,14 @@ const space = await sublay.spaces.fetchSpace({ spaceId: "spc_abc123" });
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">
-  A single value or an array. The only value is `"files"`, which populates the avatar and banner file objects.
+  A single value or an array. The only value is `"files"`, which adds the space's `avatarFile` and `bannerFile`, and the `avatarFile` of `parentSpace` and each of `childSpaces` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
   The user to read as: exactly what their own access token would get (their role, `memberPermissions` and membership). Omit it for the anonymous view.
 </ParamField>
 
-**Returns** — `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (`isMember: false`, `status: null`); without `actingUserId` the service key gets the anonymous view, which describes a viewer, not what your backend may write. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
+**Returns** — `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (the space's `isMember` is then `false` and its `userStatus` `null`); without `actingUserId` the service key gets the anonymous view, which describes a viewer, not what your backend may write. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
 
 ---
 
@@ -165,7 +169,7 @@ const { data, pagination } = await sublay.spaces.fetchManySpaces({
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">
-  A single value or an array. The only value is `"files"`, which populates the avatar and banner file objects.
+  A single value or an array. The only value is `"files"`, which adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
@@ -189,14 +193,14 @@ const space = await sublay.spaces.fetchSpaceBySlug({ slug: "photography" });
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">
-  A single value or an array. The only value is `"files"`, which populates the avatar and banner file objects.
+  A single value or an array. The only value is `"files"`, which adds the space's `avatarFile` and `bannerFile`, and the `avatarFile` of `parentSpace` and each of `childSpaces` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
   The user to read as: exactly what their own access token would get (their role, `memberPermissions` and membership). Omit it for the anonymous view.
 </ParamField>
 
-**Returns** — `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (`isMember: false`, `status: null`); without `actingUserId` the service key gets the anonymous view, which describes a viewer, not what your backend may write. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
+**Returns** — `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (the space's `isMember` is then `false` and its `userStatus` `null`); without `actingUserId` the service key gets the anonymous view, which describes a viewer, not what your backend may write. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
 
 ---
 
@@ -213,14 +217,14 @@ const space = await sublay.spaces.fetchSpaceByShortId({ shortId: "ph3x9" });
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">
-  A single value or an array. The only value is `"files"`, which populates the avatar and banner file objects.
+  A single value or an array. The only value is `"files"`, which adds the space's `avatarFile` and `bannerFile`, and the `avatarFile` of `parentSpace` and each of `childSpaces` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
   The user to read as: exactly what their own access token would get (their role, `memberPermissions` and membership). Omit it for the anonymous view.
 </ParamField>
 
-**Returns** — `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (`isMember: false`, `status: null`); without `actingUserId` the service key gets the anonymous view, which describes a viewer, not what your backend may write. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
+**Returns** — `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (the space's `isMember` is then `false` and its `userStatus` `null`); without `actingUserId` the service key gets the anonymous view, which describes a viewer, not what your backend may write. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
 
 ---
 
@@ -281,7 +285,7 @@ const result = await sublay.spaces.fetchMySpaces({
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">
-  A single value or an array. The only value is `"files"`, which populates the avatar and banner file objects.
+  A single value or an array. The only value is `"files"`, which adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
 **Returns** — `Promise<MySpacesResponse>`
@@ -342,7 +346,7 @@ const result = await sublay.spaces.fetchMutualSpaces({
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">
-  A single value or an array. The only value is `"files"`, which populates the avatar and banner file objects.
+  A single value or an array. The only value is `"files"`, which adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
 **Returns** — `Promise<PaginatedResponse<Space>>`
@@ -357,7 +361,7 @@ Updates settings on an existing space.
 const space = await sublay.spaces.updateSpace({
   spaceId: "spc_abc123",
   actingUserId: "usr_admin123",
-  name: "Photography Community",
+  name: "Photography Club",
   postingPermission: "team",
   requireJoinApproval: true,
 });
@@ -425,7 +429,11 @@ const space = await sublay.spaces.updateSpace({
   At most 100.
 </ParamField>
 
-**Returns** — `Promise<SpaceWithPermissions>`: the updated space plus [`memberPermissions`](/v8/data-models/space#spacememberpermissions), what the acting user may do in it after the update (no `parentSpace` or `childSpaces`).
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Send it when you upload or remove an image, so a removed one comes back as `null`.
+</ParamField>
+
+**Returns** — `Promise<SpaceWithPermissions>`: the updated space, with the acting user's `isMember` and `userStatus`, plus [`memberPermissions`](/v8/data-models/space#spacememberpermissions), what the acting user may do in it after the update (no `parentSpace` or `childSpaces`).
 
 ---
 
@@ -490,4 +498,8 @@ const { breadcrumb, depth } = await sublay.spaces.fetchSpaceBreadcrumb({
   Read as this user: exactly what their own access token would get. Omit it for the anonymous view.
 </ParamField>
 
-**Returns** — `Promise<SpaceBreadcrumb>`: `{ breadcrumb, depth }`, where each `breadcrumb` entry is either a visible space (`id`, `shortId`, `name`, `slug`, `avatarFileId`, `visibility`, `parentSpaceId`, `depth`, `hidden: false`) or `{ hidden: true }`.
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each visible space's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
+
+**Returns** — `Promise<SpaceBreadcrumb>`: `{ breadcrumb, depth }`, where each `breadcrumb` entry is either a visible space — a [space summary](/v8/data-models/space#space-summary) with `hidden: false` (its `avatarFile` with `include: "files"`) — or `{ hidden: true }`. `depth` is the requested space's depth.

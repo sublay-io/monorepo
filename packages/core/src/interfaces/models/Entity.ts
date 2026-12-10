@@ -1,6 +1,6 @@
 import { Mention } from "./Mention";
-import { User } from "./User";
-import { Space, SpaceMemberRole, SpaceMemberStatus } from "./Space";
+import { UserSummary } from "./User";
+import { SpaceSummary } from "./Space";
 import { ReactionCounts, ReactionType } from "./Reaction";
 import { File } from "./File";
 import { GrantSummary } from "./ReputationGrant";
@@ -17,33 +17,23 @@ export interface EntitySaved {
   collections: Array<{ id: string; name: string }>;
 }
 
-/**
- * The space attached by `include=space`. With a viewer it also carries the
- * viewer's membership in it: `isMember`, `userRole` and `userStatus` (`null`
- * when the viewer has no membership row).
- */
-export type SpaceWithViewer = Space & {
-  userRole?: SpaceMemberRole | null;
-  userStatus?: SpaceMemberStatus | null;
-};
-
 export interface Entity {
   id: string; // Unique entity ID
   foreignId: string | null; // If integrated on top of existing data, this would be the id of the item in your system. Could also accept static values such as "about-page"
   shortId: string; // Automatically generated - also unique - could be used to generate sharing links
   sourceId: string | null;
   spaceId: string | null; // Optional space association - entities can be organized into spaces
-  space?: SpaceWithViewer | null; // Populated when include contains "space"; null with no space or one the viewer can't see
+  space?: SpaceSummary | null; // Populated when include contains "space" (a space summary); null with no space or one the viewer can't see
   // `userId`, `user`, `title`, `content`, `location`, `metadata` are `null`,
   // and `mentions`, `attachments`, `files`, `keywords` are `[]`, on
   // a moderator-removed entity, for everyone but its author (the placeholder).
   userId: string | null;
-  user?: User | null;
+  user?: UserSummary | null; // Populated when include contains "user" (a user summary)
   title: string | null;
   content: string | null;
   mentions: Mention[]; // Array of mentions of other users
   attachments: Record<string, any>[]; // Array of JSON objects representing information about media items (e.g. url, size, format etc). Flexible structure.
-  files?: File[]; // Populated when include contains "files"
+  files?: File[]; // Present only when include contains "files" (`[]` without the files-images bundle)
   keywords: string[]; // An array of keywords/tags. These could be used to filter the feed
   upvotes: string[]; // An array of ids of users that upvoted the entity (v6 legacy - v7 uses reactionCounts)
   downvotes: string[]; // An array of ids of users that downvoted the entity (v6 legacy - v7 uses reactionCounts)
@@ -120,7 +110,7 @@ export type DraftIncludeParam = DraftInclude | DraftIncludeArray;
 
 /**
  * `include` values the entity update accepts (in its body): `"files"` adds
- * the entity's files to the response.
+ * the entity's files and its author's avatar to the response.
  */
 export type EntityUpdateInclude = "files";
 export type EntityUpdateIncludeArray = EntityUpdateInclude[];

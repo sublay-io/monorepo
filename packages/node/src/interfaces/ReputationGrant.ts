@@ -1,4 +1,4 @@
-import { User } from "./User";
+import { UserSummary } from "./User";
 
 /** The three grantable target kinds. Polymorphic — `targetId` carries no FK. */
 export type ReputationGrantTargetType = "entity" | "comment" | "message";
@@ -125,11 +125,11 @@ export interface ReputationGrant {
   sourceType: ReputationGrantSourceType;
   /** Null for an app mint, and for a transfer whose sender was deleted. */
   senderId: string | null;
-  /** Populated when the list is called with `include: "user"`. */
-  sender?: User | null;
+  /** A user summary, when the list is called with `include: "user"` (its `avatarFile` with `"files"` too). */
+  sender?: UserSummary | null;
   recipientId: string;
-  /** Populated when the list is called with `include: "user"`. */
-  recipient?: User | null;
+  /** A user summary, when the list is called with `include: "user"` (its `avatarFile` with `"files"` too). */
+  recipient?: UserSummary | null;
   /** Non-zero. Negative only when `sourceType` is `"app"`. */
   amount: number;
   /** The bucket both legs moved in; null = the project-general bucket. */
@@ -147,7 +147,7 @@ export interface ReputationGrant {
 }
 
 /** `include` values the reputation-grant list accepts. */
-export type ReputationGrantInclude = "user";
+export type ReputationGrantInclude = "user" | "files";
 export type ReputationGrantIncludeArray = ReputationGrantInclude[];
 export type ReputationGrantIncludeParam =
   | ReputationGrantInclude

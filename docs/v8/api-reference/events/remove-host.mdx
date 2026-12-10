@@ -24,13 +24,17 @@ Removes a user from the event's `hostIds`. A service key acts as the user it nam
 
 A DELETE takes no body: every field besides the path goes in the query string.
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds the event's `files` (the cover first, then its images and files) and, when the event carries its owner, the owner's `user.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Required with a service key: the user this request acts as. It has exactly that user's powers, so it is refused unless they are the event's owner (or, when stepping down, a host), and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 event/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns the updated [Event](/v8/data-models/event) with the new `hostIds`. A host who stepped down from an event they can no longer [see](/v8/data-models/event#visibility) gets only:
+Returns the updated [Event](/v8/data-models/event) with the new `hostIds`. Its owner (`user`) is a [user summary](/v8/data-models/user#user-summary); `files` and the owner's `avatarFile` come only with `include=files`. A host who stepped down from an event they can no longer [see](/v8/data-models/event#visibility) gets only:
 
 ```json
 { "id": "<eventId>" }

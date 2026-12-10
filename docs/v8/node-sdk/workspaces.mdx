@@ -259,7 +259,7 @@ const workspace = await sublay.workspaces.transferWorkspaceOwnership({
 
 Returns the [unified roster](/v8/api-reference/workspaces/members/list-members) (`WorkspaceRosterResponse`), or `WorkspaceRosterCountsResponse` when `countOnly` is set.
 
-Each entry's `user` is a `WorkspaceStandingUser`: the full public user record, or `{ id }` alone when the user row no longer exists, so only `id` is guaranteed.
+Each entry's `user` is a `WorkspaceStandingUser`: a [user summary](/v8/data-models/user#user-summary) (its `avatarFile` with `include: "files"`), or `{ id }` alone when the user row no longer exists, so only `id` is guaranteed.
 
 <Note>
   The roster fences the authority-bearing reason fields (`rank`, `relativeRank`, `capabilities`, `permissions`) from callers who cannot manage people on the workspace — **per node**, so with `include=descendants` each `descendant-member` reason is judged against the acting user's resolved standing on *that* descendant, and authority over the parent does not unfence a **sealed** child. The fence evaluates against the `actingUserId` you pass, so a key acting as a plain member receives the same partial roster that member would. The SDK types mark the four fields optional for that reason.
@@ -282,7 +282,7 @@ const counts = await sublay.workspaces.fetchWorkspaceMembers({
 ```
 
 <ParamField body="workspaceId" type="string" required />
-<ParamField body="include" type="WorkspaceMemberIncludeParam">A single value or an array of `"ancestorOwners"`, `"reachHolders"`, `"descendants"`.</ParamField>
+<ParamField body="include" type="WorkspaceMemberIncludeParam">A single value or an array of `"ancestorOwners"`, `"reachHolders"`, `"descendants"` (add-on buckets) and `"files"` (each person's `user.avatarFile`, `null` when there is none or the files-images bundle isn't installed).</ParamField>
 <ParamField body="countOnly" type="boolean" />
 <ParamField body="actingUserId" type="string" required>The user to act as. Sent as a query param. Roster visibility and the authority-field fence both evaluate against them.</ParamField>
 
@@ -299,6 +299,10 @@ const me = await sublay.workspaces.fetchMyWorkspaceMembership({
 
 <ParamField body="workspaceId" type="string" required />
 <ParamField body="actingUserId" type="string" required>The user whose standing to read: the request acts as them. Sent as a query param. Omitting it is a `400 workspace/missing-user-id`.</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
 
 Returns `WorkspaceMemberStanding`.
 
@@ -318,7 +322,11 @@ const standing = await sublay.workspaces.fetchWorkspaceMemberStanding({
 <ParamField body="targetUserId" type="string" required>The user whose standing to read.</ParamField>
 <ParamField body="actingUserId" type="string" required>The user to act as. Sent as a query param. Roster visibility and the authority-field fence both evaluate against them.</ParamField>
 
-Returns `WorkspaceMemberStanding`. On its `user` field **only `id` is guaranteed** (`WorkspaceStandingUser`): the server returns the full user record when the user row still exists and falls back to `{ id }` alone when it does not — a deleted user with a lingering membership row is a reachable case. Read the rest defensively (`standing.user.username ?? "Deleted user"`).
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
+
+Returns `WorkspaceMemberStanding`. On its `user` field **only `id` is guaranteed** (`WorkspaceStandingUser`): the server returns a [user summary](/v8/data-models/user#user-summary) (its `avatarFile` with `include: "files"`) when the user row still exists and falls back to `{ id }` alone when it does not — a deleted user with a lingering membership row is a reachable case. Read the rest defensively (`standing.user.username ?? "Deleted user"`).
 
 `reasons` is an array of structured `{ type, viaWorkspaceId? }` entries — the same shape a roster entry's `reasons` carries — so you learn not just the kind of standing but which ancestor grants it. `capabilities` / `permissions` / `rank` / `relativeRank` are typed **optional** because the server omits them for callers who cannot manage people (`relativeRank` is fenced with `rank` — it is `rank` minus an anchor the caller already knows). The fence evaluates against the `actingUserId` you pass, who may well not see them.
 
@@ -524,6 +532,10 @@ Identity-matched + verified-email. Returns the accepting user's standing, a `Wor
 <ParamField body="inviteId" type="string" required />
 <ParamField body="actingUserId" type="string" required>The accepting user (must be the target and verified).</ParamField>
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
+
 ### declineWorkspaceInvite
 
 ```typescript
@@ -544,6 +556,10 @@ const { data } = await sublay.workspaces.fetchMyWorkspaceInvites({ actingUserId:
 The user's **inbox** — their live pending invites addressed *to them* across every workspace (matched by `userId`). The per-workspace **outbox** counterpart is [`fetchWorkspaceInvites`](#fetchworkspaceinvites).
 
 <ParamField body="actingUserId" type="string" required>The user whose inbox to read. Sent as a query param.</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the inviter's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
 
 ---
 

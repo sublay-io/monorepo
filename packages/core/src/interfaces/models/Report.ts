@@ -1,8 +1,9 @@
 import { EntityRecord } from "./Entity";
 import { Comment } from "./Comment";
 import { ChatMessage } from "./ChatMessage";
-import { Space } from "./Space";
-import { User } from "./User";
+import { SpaceSummary } from "./Space";
+import { UserSummary } from "./User";
+import { File } from "./File";
 import { ReportReasonKey } from "../../constants/reportReasons";
 
 export type ReportTargetType = "comment" | "entity" | "message";
@@ -34,10 +35,21 @@ export interface UserReport {
   updatedAt: string;
 }
 
-/** A reported entity as the moderation queue returns it: the stored record and its author. */
-export type ReportEntityTarget = EntityRecord & { user: User | null };
+/**
+ * A reported entity as the moderation queue returns it: the stored record and
+ * its author (a user summary). With include "files": its own `files` and the
+ * author's `avatarFile`.
+ */
+export type ReportEntityTarget = EntityRecord & {
+  user: UserSummary | null;
+  files?: File[];
+};
 
-/** A reported comment as the moderation queue returns it: the stored record and its author. */
+/**
+ * A reported comment as the moderation queue returns it: the stored record and
+ * its author (a user summary). With include "files": its own `files` and the
+ * author's `avatarFile`.
+ */
 export type ReportCommentTarget = Omit<
   Comment,
   | "entity"
@@ -52,13 +64,16 @@ export type ReportCommentTarget = Omit<
   | "metadata"
 > & {
   metadata: Record<string, any>;
-  user: User | null;
+  user: UserSummary | null;
 };
 
-/** A reported chat message as the moderation queue returns it: the stored record and its sender. */
+/**
+ * A reported chat message as the moderation queue returns it: the stored
+ * record and its sender (a user summary). With include "files": its own
+ * `files` and the sender's `avatarFile`.
+ */
 export type ReportMessageTarget = Omit<
   ChatMessage,
-  | "files"
   | "reactionCounts"
   | "userReactions"
   | "grants"
@@ -69,14 +84,14 @@ export type ReportMessageTarget = Omit<
   | "sendFailed"
 > & {
   metadata: Record<string, any>;
-  user: User | null;
+  user: UserSummary | null;
 };
 
-/** The space a report was filed in, as the moderation queue returns it: the stored record. */
-export type ReportSpace = Omit<
-  Space,
-  "membersCount" | "childSpacesCount" | "isMember" | "avatarFile" | "bannerFile"
->;
+/**
+ * The space a report was filed in, as the moderation queue returns it: a
+ * space summary (its `avatarFile` with include "files").
+ */
+export type ReportSpace = SpaceSummary;
 
 interface ReportBase {
   id: string;

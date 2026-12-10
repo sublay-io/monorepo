@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import type { FilesIncludeParam } from "../../interfaces/models/File";
+import { withInclude } from "../../utils/includeParam";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import useProject from "../projects/useProject";
 import { useSublayDispatch } from "../../store/hooks";
@@ -12,6 +14,8 @@ export interface AddReactionProps {
   targetType: "entity" | "comment";
   targetId: string;
   reactionType: ReactionType;
+  /** `"files"` adds the target's own `files` and, on an entity, its author's `avatarFile`. */
+  include?: FilesIncludeParam;
 }
 
 function useAddReaction(): (props: AddReactionProps) => Promise<Entity | Comment> {
@@ -21,7 +25,7 @@ function useAddReaction(): (props: AddReactionProps) => Promise<Entity | Comment
 
   const addReaction = useCallback(
     async (props: AddReactionProps): Promise<Entity | Comment> => {
-      const { targetType, targetId, reactionType } = props;
+      const { targetType, targetId, reactionType, include } = props;
 
       if (!targetId) {
         throw new SublayError("No target ID provided");
@@ -41,7 +45,7 @@ function useAddReaction(): (props: AddReactionProps) => Promise<Entity | Comment
           ? `/${projectId}/entities/${targetId}/reactions`
           : `/${projectId}/comments/${targetId}/reactions`;
 
-      const response = await axios.post(endpoint, { reactionType });
+      const response = await axios.post(endpoint, withInclude({ reactionType }, include));
 
       // Loaded entity lists show the viewer's reaction and the counts too.
       if (targetType === "entity") {

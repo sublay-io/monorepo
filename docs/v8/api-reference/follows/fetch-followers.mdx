@@ -32,6 +32,10 @@ Returns a paginated list of users who follow the authenticated user. Unlike the 
   Restricts which field `query` matches against — `username` or `name`. When omitted, `query` matches either field.
 </ParamField>
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds each user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as. Their followers are listed. A user token always acts as its own user and must not send it (`400 follow/acting-user-not-allowed`).
 </ParamField>
@@ -53,7 +57,7 @@ On success, returns HTTP `200` with a paginated response:
       ID of the follow record. Pass it to [Delete Follow](/v8/api-reference/follows/delete-follow) to remove the follow.
     </ResponseField>
     <ResponseField name="user" type="object">
-      Public profile of the follower user. Sensitive fields (email, hash, secureMetadata, etc.) are excluded.
+      A [user summary](/v8/data-models/user#user-summary) of the follower user; its `avatarFile` comes with `include=files`.
     </ResponseField>
     <ResponseField name="createdAt" type="string">
       ISO timestamp of when the follow was created.

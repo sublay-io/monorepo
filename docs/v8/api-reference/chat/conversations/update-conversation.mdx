@@ -46,13 +46,17 @@ All fields are optional. Only provided fields are updated.
   Who can post messages. Only valid for `space` conversations. Accepted values: `"members"` (any active member), `"team"` (only the space's admins and moderators, including those of the spaces above it). Any other value, `"admins"` included, is refused with `400 chat/invalid-body`.
 </ParamField>
 
+<ParamField body="include" type="string | string[]">
+  `files` — adds the conversation's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. In the body, as a string or an array (in a multipart body also a JSON-string array such as `'["files"]'` or a repeated field); matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField body="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as. Must be allowed to update the conversation (see **Authorization** above). A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns the updated [Conversation](/v8/data-models/conversation) object, with `avatarFile` populated if set, and the same two fields as [Fetch Conversation](/v8/api-reference/chat/conversations/fetch-conversation):
+Returns the updated [Conversation](/v8/data-models/conversation) object (with `avatarFile` when `include` contains `files`: the File, or `null` when there is none or without the `files-images` bundle), and the same two fields as [Fetch Conversation](/v8/api-reference/chat/conversations/fetch-conversation):
 
 <ResponseField name="currentMember" type="ConversationMember | null">
   The calling user's membership row for this conversation. `null` if the user has no membership record.
@@ -77,7 +81,7 @@ When the request sets at least one field, every active member of the conversatio
 }
 ```
 
-`avatarFileId` and `avatarFile` are there only when the avatar changed: `avatarFile` is the new avatar's [File](/v8/data-models/file), the same as this response's, or `null` when the avatar was removed. Its links are signed and expire like any File's ([File links](/v8/data-models/file#file-links)). The SDK's `ChatProvider` applies the event for you ([Real-time Features](/v8/sdk/chat/real-time)).
+`avatarFileId` and `avatarFile` are there only when the avatar changed: `avatarFile` is the new avatar's [File](/v8/data-models/file), or `null` when the avatar was removed or without the `files-images` bundle. The event carries it whatever the request's `include`. Its links are signed and expire like any File's ([File links](/v8/data-models/file#file-links)). The SDK's `ChatProvider` applies the event for you ([Real-time Features](/v8/sdk/chat/real-time)).
 
 ## Error Responses
 

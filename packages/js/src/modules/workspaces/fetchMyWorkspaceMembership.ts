@@ -1,8 +1,12 @@
+import { serializeInclude } from "../../core/includeParam";
+import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { WorkspaceMemberStanding } from "../../interfaces/Workspace";
 
 export interface FetchMyWorkspaceMembershipProps {
   workspaceId: string;
+  /** `"files"` adds the file records to the response: the person's `avatarFile`. */
+  include?: FilesIncludeParam;
 }
 
 /**
@@ -16,9 +20,10 @@ export async function fetchMyWorkspaceMembership(
   client: SublayHttpClient,
   data: FetchMyWorkspaceMembershipProps
 ): Promise<WorkspaceMemberStanding> {
-  const { workspaceId } = data;
+  const { workspaceId, include } = data;
   const response = await client.projectInstance.get<WorkspaceMemberStanding>(
-    `/workspaces/${workspaceId}/members/me`
+    `/workspaces/${workspaceId}/members/me`,
+    { params: { include: serializeInclude(include) } }
   );
   return response.data;
 }

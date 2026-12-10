@@ -20,13 +20,17 @@ Removes a user's [EventInvite](/v8/data-models/event-invite). **Host-only**: the
 
 A DELETE takes no body: every field besides the path goes in the query string.
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds the event's `files` (the cover first, then its images and files) and, when the event carries its owner, the owner's `user.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Required with a service key: the user this request acts as. It has exactly that user's powers, so it is refused unless they are a host of the event, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 event/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns the updated [Event](/v8/data-models/event) with refreshed `rsvpCounts`.
+Returns the updated [Event](/v8/data-models/event) with refreshed `rsvpCounts`. Its owner (`user`) is a [user summary](/v8/data-models/user#user-summary); `files` and the owner's `avatarFile` come only with `include=files`.
 
 ## Error Responses
 

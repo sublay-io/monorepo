@@ -14,13 +14,17 @@ Returns `201` when a new conversation was created, `200` when an existing one wa
   The ID of the user to start a direct conversation with. Must belong to the same project.
 </ParamField>
 
+<ParamField body="include" type="string | string[]">
+  `files` — adds the conversation's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. In the body, as a string or an array (in a multipart body also a JSON-string array such as `'["files"]'` or a repeated field); matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField body="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as. One side of the conversation; `userId` is the other. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns a [Conversation](/v8/data-models/conversation) object with `type: "direct"`.
+Returns a [Conversation](/v8/data-models/conversation) object with `type: "direct"`; `avatarFile` only with `include=files`.
 
 <Note>
   Direct conversations cannot be updated or deleted, and members cannot leave them. They persist as long as either user's account exists.

@@ -93,7 +93,11 @@ const { data: users } = await sublay.users.fetchUserSuggestions({ query: "ali" }
 
 <SpaceReputationParams variant="user" field="body" />
 
-**Returns** — `Promise<{ data: User[] }>`
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
+
+**Returns** — `Promise<{ data: UserSummary[] }>`: [user summaries](/v8/data-models/user#user-summary)
 
 ---
 
@@ -311,6 +315,10 @@ const { data, pagination } = await sublay.users.fetchFollowersByUserId({
 
 <SpaceReputationParams variant="user" field="body" />
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
+
 **Returns** — `Promise<PaginatedResponse<FollowRow>>` — each [`FollowRow`](/v8/data-models/follow#followrow) is `{ id, user, createdAt }`, where `user` is the follower.
 
 ---
@@ -366,6 +374,10 @@ const { data, pagination } = await sublay.users.fetchFollowingByUserId({
 </ParamField>
 
 <SpaceReputationParams variant="user" field="body" />
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
 
 **Returns** — `Promise<PaginatedResponse<FollowRow>>` — each [`FollowRow`](/v8/data-models/follow#followrow) is `{ id, user, createdAt }`, where `user` is the followed user.
 
@@ -423,6 +435,10 @@ const { data, pagination } = await sublay.users.fetchConnectionsByUserId({
 
 <SpaceReputationParams variant="user" field="body" />
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
+
 **Returns** — `Promise<PaginatedResponse<AcceptedConnectionRow>>` — each [`AcceptedConnectionRow`](/v8/data-models/connection#acceptedconnectionrow) is `{ id, user, status, createdAt, respondedAt }`, where `user` is the target user's connection.
 
 ---
@@ -455,6 +471,10 @@ const follow = await sublay.users.createFollow({ userId: "usr_target" });
 
 <ParamField body="userId" type="string" required>
   The user being followed (the target).
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
 **Returns** — `Promise<FollowRow>` — `{ id, user, createdAt }`, where `user` is the followed user. Following a user the logged-in user already follows is not an error: it resolves with the existing follow, the same record a new follow gives, so a repeat is safe.
@@ -498,6 +518,10 @@ if (status.isFollowing) {
   The user whose follow relationship is being checked (the target).
 </ParamField>
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
+
 **Returns** — `Promise<FollowStatus>`
 
 ```typescript
@@ -529,6 +553,10 @@ const connection = await sublay.users.requestConnection({
   Optional message to include with the request. `null` or an empty string for none.
 </ParamField>
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
+
 **Returns** — `Promise<ConnectionRow>` — the pending request, with `type: "sent"` and `user` = the target. See [ConnectionRow](/v8/data-models/connection#connectionrow).
 
 When a connection already exists, a request the logged-in user sent, or an accepted connection, resolves to that row, so a repeat is safe (the stored message is kept, and the target is not notified again). A decline is silent: a request the target declined resolves as pending, like any other sent request. A request the target already sent the logged-in user, pending or declined by the logged-in user, rejects with `409 connection/request-received`; the error body carries that request as `connection`, so you can accept it instead.
@@ -547,6 +575,10 @@ const status = await sublay.users.fetchConnectionStatus({
 
 <ParamField body="userId" type="string" required>
   The other user in the connection (the target).
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
 **Returns** — `Promise<ConnectionStatus>`
@@ -603,6 +635,10 @@ const block = await sublay.users.createBlock({ userId: "usr_target" });
   The user being blocked (the target). The blocker is the token holder.
 </ParamField>
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
+
 **Returns** — `Promise<BlockRow>` — `{ id, user, createdAt }`, where `user` is the blocked user. Re-blocking returns the existing block. See [BlockRow](/v8/data-models/block#blockrow).
 
 ---
@@ -637,6 +673,10 @@ const { isBlocking } = await sublay.users.fetchBlockStatus({
   The user whose block relationship is being checked (the target).
 </ParamField>
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
+
 **Returns** — `Promise<BlockStatus>`
 
 ```typescript
@@ -666,6 +706,10 @@ const { data, pagination } = await sublay.users.fetchBlockedUsers({
 
 <ParamField body="limit" type="number">
   Results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 block/invalid-query`, never lowered to `100`.
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
 **Returns** — `Promise<PaginatedResponse<BlockRow>>`, where each [`BlockRow`](/v8/data-models/block#blockrow) is `{ id, user, createdAt }` and `user` is the blocked user.

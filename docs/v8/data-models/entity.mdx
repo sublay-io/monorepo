@@ -18,14 +18,14 @@ An entity is the central content unit in Sublay — it can represent a post, art
 | `shortId` | `string` | Auto-generated short identifier, useful for sharing links. |
 | `sourceId` | `string \| null` | Groups entities by content type within a project. Useful when one project hosts multiple distinct categories of content (e.g. `"user-post"` vs `"blog-post"`), allowing you to filter and separate them without creating separate projects. Up to 255 characters; `null` means no source. The strings `"none"`, `"null"` and `"undefined"` are reserved and can't be stored. |
 | `spaceId` | `string \| null` | The space this entity belongs to, if any. |
-| `space` | `Space \| null` | Populated space object when `include` contains `"space"`; `null` when the entity has no space. With a viewer (the signed-in user, or the user a service key names in `actingUserId`) it also carries the viewer's membership: `isMember`, plus `userRole` and `userStatus` (`null` when the viewer has no membership row). `userRole` is the stored role on that row; to decide what the viewer can do in the space, use its `memberPermissions` (see [Stored role and effective role](/v8/data-models/space-member#stored-role-and-effective-role)). An entity in a space the viewer can't read isn't returned at all (see [Who can read content](/v8/data-models/space#who-can-read-content)); the one exception is your own drafts in [Fetch Drafts](/v8/api-reference/entities/fetch-drafts), where `space` is `null` when you can't see the space (`spaceId` still names it). |
+| `space` | `SpaceSummary \| null` | The entity's space as a [`SpaceSummary`](/v8/data-models/space#space-summary) when `include` contains `"space"` (its `avatarFile` with `"files"` too); `null` when the entity has no space. It carries the viewer's `isMember` and `userStatus`; to decide what the viewer can do in the space, read the space's `memberPermissions`. An entity in a space the viewer can't read isn't returned at all (see [Who can read content](/v8/data-models/space#who-can-read-content)); the one exception is your own drafts in [Fetch Drafts](/v8/api-reference/entities/fetch-drafts), where `space` is `null` when you can't see the space (`spaceId` still names it). |
 | `userId` | `string \| null` | The author: the user whose token created it, or the user a service key named in `actingUserId`. `null` for an app-owned entity — created by a service key naming nobody, by a request with no credentials, or by [`createIfNotFound`](/v8/api-reference/entities/fetch-entity-by-foreign-id) (who may create one is the project's **Who can create entities without an author** setting) — and for a published entity whose author was deleted; only a service key naming nobody may edit or delete it. |
-| `user` | `User \| null` | The author. Populated when `include` contains `"user"`. |
+| `user` | `UserSummary \| null` | The author as a [`UserSummary`](/v8/data-models/user#user-summary). Populated when `include` contains `"user"`; its `avatarFile` comes with `"files"`. |
 | `title` | `string \| null` | Optional title, up to 300 characters. |
 | `content` | `string \| null` | Optional text content, up to 100,000 characters. |
 | `mentions` | `Mention[]` | Array of user mentions embedded in the content. |
 | `attachments` | `Record<string, any>[]` | Flexible array of media/attachment metadata objects. |
-| `files` | `File[]` | The entity's images and files ([File](/v8/data-models/file) records with its `entityId`), in upload order, images with their variants. Uploaded with [Create Entity](/v8/api-reference/entities/create-entity) and added or removed with [Update Entity](/v8/api-reference/entities/update-entity) (`images`, `files`, `removeFileIds`). Populated when `include` contains `"files"` (on the reads, and in the body of [Update Entity](/v8/api-reference/entities/update-entity)), and on a create whenever the files-images bundle is installed (`[]` for none). |
+| `files` | `File[]` | The entity's images and files ([File](/v8/data-models/file) records with its `entityId`), in upload order, images with their variants. Uploaded with [Create Entity](/v8/api-reference/entities/create-entity) and added or removed with [Update Entity](/v8/api-reference/entities/update-entity) (`images`, `files`, `removeFileIds`). Present only when the request's `include` contains `"files"`, on reads and writes alike (`[]` for none and without the `files-images` bundle). |
 | `keywords` | `string[]` | Tags used for filtering and discovery. |
 | `upvotes` | `string[]` | Legacy v6 field — array of user IDs that upvoted. Use `reactionCounts` instead. |
 | `downvotes` | `string[]` | Legacy v6 field — array of user IDs that downvoted. Use `reactionCounts` instead. |
@@ -138,7 +138,7 @@ In the React and React Native SDKs, adding an entity to a collection or removing
 
 `include=topComments` adds a preview of the entity's best comments — for example, the top comment under each entity in a feed, or a few rotating ones.
 
-- Each item is a full [Comment](/v8/data-models/comment), with its author (`user`) always included.
+- Each item is a full [Comment](/v8/data-models/comment), with its author (`user`, a user summary) always included. The comments' own `files` and their authors' `avatarFile` come only when the entity read's `include` also contains `"files"`.
 - Only **top-level** comments, ranked by the raw count of one reaction (`topCommentsSortByReaction`, default `upvote`), ties newest first.
 - `topCommentsLimit` sets how many per entity: a whole number of at least `1`, default `1`, maximum `5` (larger values are treated as `5`). `0`, a negative number or a non-integer value returns `400`.
 - **Real content only:** deleted and moderator-removed comments are left out (for everyone, the author included), and so are comments whose author is block-edged with the requesting user, in either direction. So `isAuthorBlocked` and `isUnavailable` are always `false` here.
@@ -158,7 +158,7 @@ Pass `include` to populate optional fields. Each endpoint accepts its own list; 
 | `"space"` | `space` — the associated space | ✓ | ✓ | ✓ |
 | `"topComments"` | `topComments` — the best top-level comments | ✓ | ✓ | |
 | `"saved"` | `saved` — whether the current user saved this entity, and in which collections | ✓ | | |
-| `"files"` | `files` — managed file records | ✓ | ✓ | ✓ |
+| `"files"` | `files` — managed file records, plus the `avatarFile` of the author, the space and the top comments' authors, and the top comments' own `files` | ✓ | ✓ | ✓ |
 | `"grants"` | `grants` — the reputation-grant summary | ✓ | ✓ | ✓ |
 
 "Entity fetches and lists" are [Fetch Entity](/v8/api-reference/entities/fetch-entity), [by foreign ID](/v8/api-reference/entities/fetch-entity-by-foreign-id), [by short ID](/v8/api-reference/entities/fetch-entity-by-short-id) and [Fetch Many Entities](/v8/api-reference/entities/fetch-many-entities). Collection entities don't take `"saved"`: every entity listed there is in that collection.

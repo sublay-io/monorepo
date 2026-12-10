@@ -22,6 +22,10 @@ Aggregate RSVP **counts** are always public via the event's `rsvpCounts` — thi
 
 ## Query Parameters
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds each guest's `user.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Service key only: the user to read as, exactly as their own access token: their event visibility, whether they host it and whether they're on the event's space team (an admin or moderator of the event's space or of a space above it). Leave it out for the anonymous view (a `public` event's list, and only when `guestListVisible` is `true`). A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 event/acting-user-not-allowed`).
 </ParamField>
@@ -40,7 +44,7 @@ Aggregate RSVP **counts** are always public via the event's `rsvpCounts` — thi
 
 ## Response
 
-Returns a paginated response: `{ data: EventRsvp[], pagination: {...} }`.
+Returns a paginated response: `{ data: EventRsvp[], pagination: {...} }`. Each row's `user` is a [user summary](/v8/data-models/user#user-summary), with its `avatarFile` when `include` contains `files`.
 
 ## Error Responses
 

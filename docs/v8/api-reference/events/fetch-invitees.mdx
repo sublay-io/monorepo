@@ -22,13 +22,17 @@ Returns a paginated list of [EventInvite](/v8/data-models/event-invite) records,
   Results per page: a whole number from `1` to `100`. Defaults to `10`. A larger value returns `400 event/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds each invitee's `user.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Required with a service key: the user this request acts as. It has exactly that user's powers, so it is refused unless they are a host of the event or an admin or moderator of its space or of a space above it, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 event/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns a paginated response: `{ data: EventInvite[], pagination: {...} }`.
+Returns a paginated response: `{ data: EventInvite[], pagination: {...} }`. Each row's `user` is a [user summary](/v8/data-models/user#user-summary), with its `avatarFile` when `include` contains `files`.
 
 ## Error Responses
 

@@ -24,6 +24,10 @@ Authentication is optional — the endpoint works without a token. When there is
 
 ## Query Parameters
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds each reacting user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Service key only: the user to list as, exactly as their own access token: their block filtering, and `404` for an entity whose author blocked them. Leave it out for the anonymous view (no block filtering). A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 entity/acting-user-not-allowed`).
 </ParamField>
@@ -52,6 +56,8 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
 
 ## Response
 
+Each `user` is a [user summary](/v8/data-models/user#user-summary); with `include=files` it also carries `avatarFile`.
+
 ```json
 {
   "data": [
@@ -63,10 +69,14 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
       "targetType": "entity",
       "user": {
         "id": "uuid",
+        "foreignId": null,
+        "role": "visitor",
         "name": "Alice",
         "username": "alice",
         "avatar": "https://...",
-        "reputation": 120
+        "avatarFileId": null,
+        "reputation": 120,
+        "metadata": {}
       },
       "createdAt": "2025-01-01T00:00:00Z",
       "updatedAt": "2025-01-01T00:00:00Z"

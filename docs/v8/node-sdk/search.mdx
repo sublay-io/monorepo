@@ -52,7 +52,11 @@ const results = await sublay.search.searchContent({
 
 <SpaceReputationParams variant="context" field="body" />
 
-**Returns** — `Promise<ContentSearchResult[]>`, most similar first. Each result is `{ sourceType, similarity, record }`, where `record`'s type follows `sourceType`: an [`Entity`](/v8/data-models/entity) for `"entity"`, a [`Comment`](/v8/data-models/comment) for `"comment"`, and for `"message"` a `ContentSearchChatMessage` — the stored [chat message](/v8/data-models/chat-message) with its sender as `user` (a [`User`](/v8/data-models/user), or `null`), without reactions, files, grants or the quoted message.
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each hit's own `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+</ParamField>
+
+**Returns** — `Promise<ContentSearchResult[]>`, most similar first. Each result is `{ sourceType, similarity, record }`, where `record`'s type follows `sourceType`: an [`Entity`](/v8/data-models/entity) for `"entity"`, a [`Comment`](/v8/data-models/comment) for `"comment"`, and for `"message"` a `ContentSearchChatMessage` — the stored [chat message](/v8/data-models/chat-message) with its sender as `user` (a [user summary](/v8/data-models/user#user-summary), or `null`), without reactions, grants or the quoted message. Every record's author is a user summary; with `include: "files"` each record carries its own `files` and its author's `avatarFile`.
 
 ```typescript
 for (const result of results) {
@@ -85,6 +89,10 @@ const results = await sublay.search.searchUsers({
   The user to search as: the results are exactly what their own access token would get, so users block-edged with them are left out. Omit to search with no viewer.
 </ParamField>
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
+</ParamField>
+
 **Returns** — `Promise<UserSearchResult[]>`, most similar first: each is `{ similarity: number; record: User }`.
 
 ---
@@ -106,6 +114,10 @@ const results = await sublay.search.searchSpaces({
 
 <ParamField body="limit" type="number">
   Maximum number of results to return.
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
 **Returns** — `Promise<SpaceSearchResult[]>`, most similar first: each is `{ similarity: number; record: Space }`. Only public spaces are returned.
@@ -165,6 +177,10 @@ for await (const event of sublay.search.askContent({
 </ParamField>
 
 <SpaceReputationParams variant="context" field="body" />
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each hit's own `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+</ParamField>
 
 **Returns** — `AsyncGenerator<AskContentEvent>`. The events, in order:
 
@@ -232,6 +248,10 @@ const { results } = await sublay.search.matchUsers({
 
 <ParamField body="excludeSelf" type="boolean" default="true">
   Exclude the asker from results.
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
 **Returns** — `Promise<{ results: UserMatchResult[] }>` (the `{ results }` envelope, ordered by descending `score`).

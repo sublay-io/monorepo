@@ -17,6 +17,10 @@ Returns up to 5 users whose usernames contain the provided query string, ranked 
 
 ### Acting user
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds each suggested user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Service key only: the user to read as. The response is exactly what that user's own access token would get — users block-edged with them are left out. Leave it out for the anonymous view. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 user/acting-user-not-allowed`).
 </ParamField>
@@ -35,17 +39,21 @@ This endpoint has no space in context, so the opt-in `spaceReputationId` accepts
 
 ## Response
 
-On success, returns HTTP `200` with up to 5 user objects under `data`:
+On success, returns HTTP `200` with up to 5 user summaries under `data`:
 
-<ResponseField name="data" type="User[]">
-  The suggested users.
-  <Expandable title="User properties">
+<ResponseField name="data" type="UserSummary[]">
+  The suggested users, as [user summaries](/v8/data-models/user#user-summary).
+  <Expandable title="UserSummary properties">
     <ResponseField name="id" type="string">
       Unique user ID (UUID).
     </ResponseField>
 
     <ResponseField name="foreignId" type="string | null">
       External identifier from your system.
+    </ResponseField>
+
+    <ResponseField name="role" type="string">
+      The user's role in the project: `admin`, `moderator` or `visitor`.
     </ResponseField>
 
     <ResponseField name="name" type="string | null">
@@ -60,20 +68,20 @@ On success, returns HTTP `200` with up to 5 user objects under `data`:
       Avatar image URL.
     </ResponseField>
 
-    <ResponseField name="bio" type="string | null">
-      Short bio text.
-    </ResponseField>
-
-    <ResponseField name="metadata" type="object | null">
-      Public custom key-value data.
+    <ResponseField name="avatarFileId" type="string | null">
+      ID of the managed avatar file.
     </ResponseField>
 
     <ResponseField name="reputation" type="number">
       Reputation score.
     </ResponseField>
 
-    <ResponseField name="createdAt" type="string">
-      ISO timestamp of account creation.
+    <ResponseField name="metadata" type="object">
+      Public custom key-value data.
+    </ResponseField>
+
+    <ResponseField name="avatarFile" type="File | null">
+      Only with `include=files`: the avatar [File](/v8/data-models/file), or `null` when there is none or the `files-images` bundle isn't installed.
     </ResponseField>
   </Expandable>
 </ResponseField>

@@ -190,10 +190,10 @@ const counts = await sublay.workspaces.fetchWorkspaceMembers({ workspaceId: "ws_
 ```
 
 <ParamField body="workspaceId" type="string" required />
-<ParamField body="include" type="WorkspaceMemberIncludeParam">A single value or an array of `"ancestorOwners"`, `"reachHolders"`, `"descendants"`.</ParamField>
+<ParamField body="include" type="WorkspaceMemberIncludeParam">A single value or an array of `"ancestorOwners"`, `"reachHolders"`, `"descendants"` (add-on buckets) and `"files"` (each person's `user.avatarFile`, `null` when there is none or the files-images bundle isn't installed).</ParamField>
 <ParamField body="countOnly" type="boolean" />
 
-On each roster entry's `user` field **only `id` is guaranteed** (`WorkspaceStandingUser`): the full user record when the user row still exists, `{ id }` alone when it does not. Read the rest defensively (`entry.user.username ?? "Deleted user"`).
+On each roster entry's `user` field **only `id` is guaranteed** (`WorkspaceStandingUser`): a [user summary](/v8/data-models/user#user-summary) when the user row still exists, `{ id }` alone when it does not. Read the rest defensively (`entry.user.username ?? "Deleted user"`).
 
 ### fetchMyWorkspaceMembership
 
@@ -206,6 +206,10 @@ const me = await sublay.workspaces.fetchMyWorkspaceMembership({
 ```
 
 <ParamField body="workspaceId" type="string" required />
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
 
 Returns `WorkspaceMemberStanding`.
 
@@ -227,7 +231,11 @@ const standing = await sublay.workspaces.fetchWorkspaceMemberStanding({
 <ParamField body="workspaceId" type="string" required />
 <ParamField body="targetUserId" type="string" required>The **target** whose standing to read (path param, not an actor).</ParamField>
 
-Returns `WorkspaceMemberStanding`. On its `user` field **only `id` is guaranteed** (`WorkspaceStandingUser`): the server returns the full user record when the user row still exists and falls back to `{ id }` alone when it does not — a deleted user with a lingering membership row is a reachable case. Read the rest defensively (`standing.user.username ?? "Deleted user"`).
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
+
+Returns `WorkspaceMemberStanding`. On its `user` field **only `id` is guaranteed** (`WorkspaceStandingUser`): the server returns a [user summary](/v8/data-models/user#user-summary) (its `avatarFile` with `include: "files"`) when the user row still exists and falls back to `{ id }` alone when it does not — a deleted user with a lingering membership row is a reachable case. Read the rest defensively (`standing.user.username ?? "Deleted user"`).
 
 `reasons` is an array of structured `{ type, viaWorkspaceId? }` entries — the same shape a roster entry's `reasons` carries — so you learn which ancestor grants an `ancestor-owner` / `reach-holder` standing.
 
@@ -399,6 +407,10 @@ The caller's **inbox** — the bearer-token user's live pending invites across e
 const { data } = await sublay.workspaces.fetchMyWorkspaceInvites();
 ```
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the inviter's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
+
 ### acceptWorkspaceInvite
 
 **Self-service** — identity-matched to the bearer-token user, and a **verified email is required**. The `inviteId` is non-secret.
@@ -410,6 +422,10 @@ const standing = await sublay.workspaces.acceptWorkspaceInvite({ inviteId: "inv_
 Returns your standing, a `WorkspaceMemberStanding` — the same record [`fetchMyWorkspaceMembership`](#fetchmyworkspacemembership) returns, every field present. It resolves with the same record whether the accept just made you a member or you already were one (or own the workspace), so accepting again an invite you already accepted, while still a member, is safe. An invite declined, revoked, accepted by another user, accepted before you left the workspace, or expired → `409 workspace/not-pending`.
 
 <ParamField body="inviteId" type="string" required />
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
 
 ### declineWorkspaceInvite
 

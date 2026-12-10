@@ -63,9 +63,13 @@ function CreateEvent() {
   Files in the event's files, stored as uploaded. Each file's `type` comes from its MIME type; an image sent here isn't processed, so it has no `image` data. Sends multipart. Requires the `files-images` bundle.
 </ParamField>
 
+<ParamField path="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent. Sent automatically when the call uploads files, so the response carries them.
+</ParamField>
+
 ## Returns
 
-Returns a `Promise<Event>` — the created [Event](/v8/data-models/event) with inline `rsvpCounts`. With the `files-images` bundle installed it carries `files` (`[]` for none; the cover first) and the host's avatar and banner files; without it there is no `files` key.
+Returns a `Promise<Event>` — the created [Event](/v8/data-models/event) with inline `rsvpCounts`. With `include: "files"` (sent automatically on an upload) it carries `files` (the cover first; `[]` for none or without the `files-images` bundle) and its owner's `avatarFile`; otherwise there is no `files` key.
 
 ## See Also
 

@@ -52,6 +52,33 @@ Content-Type: application/json
 
 A `multipart/form-data` body sends every field as text, so it can't carry JSON `null`. An empty field (`""` or only whitespace) means "no value" instead: on an update it clears an optional field, on a create it is the same as leaving the field out, and on a required or defaulted field it is a `400`, exactly as `null` would be in a JSON body. A placement or parent id, such as `spaceId` on a create, refuses an empty field: leave it out for none. Fields sent as JSON text (`location`, `gif`, `metadata`, lists such as `keywords`) also read the text `null` as JSON `null`, so `location` and `gif` clear either way, while lists and `metadata` refuse both and take `[]` or `{}` to empty them. In a plain text field, the text `null` is the four letters. The SDKs handle this for you: pass `null` to clear a field, with or without a file. On an update with a file the SDK sends each `null` field as an empty field, and on a create it leaves `null` fields out. Request inputs such as `actingUserId` and `include` are never left out: a `null` there reaches the server, which refuses it. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set) for each kind of field.
 
+## `include` and files
+
+Every endpoint that returns files, people or spaces takes `include`: a fixed list of extras that endpoint can add to its response. Each endpoint's page lists its values. It goes in the **query** on GET and DELETE, and in the **body** on POST, PATCH and PUT. In a `multipart/form-data` body it is a form field: a JSON array as text (`["files"]`), a comma string (`files,user`) or the field repeated. An unknown value is a `400` naming the allowed ones.
+
+**File records come back only when `include` contains `files`.** `files` brings every file record in the response:
+
+- the record's own files (`files`, an entity's or event's images and documents, a chat message's attachments);
+- the avatar of every person and space nested in it (`avatarFile` on an author, a member, a reacting user, an entity's `space`, …);
+- the own files of records nested in it: a comment's `parentComment` and `entity`, a chat message's `quotedMessage`, and a report's target.
+
+People and spaces nested in another record carry their avatar only, never a banner. A user's or a space's own read (a profile read, a space read, the space lists, user and space search, user matching, and a space create or update) carries `avatarFile` and `bannerFile`.
+
+| `include` | files-images bundle | Result |
+|---|---|---|
+| no `files` | either | No `files`, `avatarFile` or `bannerFile` keys. |
+| `files` | installed | The [File](/v8/data-models/file) records, with signed links; `avatarFile` / `bannerFile` are `null` when there is none. |
+| `files` | not installed | Empty values: `files: []`, `avatarFile: null`, and `bannerFile: null` on a user's or space's own record. |
+
+Writes follow the same rule: an entity, comment or chat message you create comes back with its files only when the request's `include` contains `files`.
+
+Two responses don't take `include` and always carry files:
+
+- **The signed-in user's account record**, returned by sign-up, sign-in, token refresh, external-user verification and `PATCH /users/:userId`, always carries `avatarFile` and `bannerFile` (`null` when there is none or without the files-images bundle).
+- **Live updates** (socket events) have no `include`: they always carry the files and avatars of what they send, `null` / `[]` without the bundle. See [Real-time](/v8/sdk/chat/real-time).
+
+People nested in a record are [user summaries](/v8/data-models/user#user-summary), and nested spaces are [space summaries](/v8/data-models/space#space-summary).
+
 ## Ids
 
 Every Sublay record id (`spaceId`, `entityId`, `userId`, …) is a UUID. Ids are accepted in either case and the server lowercases them; record ids in responses are lowercase.

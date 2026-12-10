@@ -30,6 +30,10 @@ A key acting as a user gets exactly the matches that user's own token would get.
 
 ## Body Parameters
 
+<ParamField body="include" type="string | string[]">
+  `files` — adds each matched user's `avatarFile` and `bannerFile` (`null` when there is none). Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. In the body, as a string or an array (in a multipart body also a JSON-string array such as `'["files"]'` or a repeated field); matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField body="actingUserId" type="string">
   Service key only, and required with one: the user to find matches for. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 match/acting-user-not-allowed`).
 </ParamField>
@@ -91,6 +95,8 @@ Returns the `{ results: [...] }` envelope (a deliberate divergence from `search/
   ]
 }
 ```
+
+Each `user` is a full [User](/v8/data-models/user), with `avatarFile` and `bannerFile` only when `include` contains `files`.
 
 **Breakdown fields**
 

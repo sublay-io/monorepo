@@ -101,6 +101,10 @@ const entity = await sublay.entities.createEntity({
   Files to attach, stored as uploaded (JPEG, PNG, WebP or PDF: pass `mimeType` with a `Uint8Array`), up to 50 MB each. Each file's `type` comes from its MIME type; an image sent here isn't processed, so it has no `image` data. A part without a `filename` is named `file`. Requires the `files-images` bundle.
 </ParamField>
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the entity's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent. Send `"files"` with an upload to get the uploaded files back.
+</ParamField>
+
 **Returns** — `Promise<Entity>`
 
 ---
@@ -438,7 +442,7 @@ const entity = await sublay.entities.updateEntity({
 
 Pass `null` to clear a field, with or without `images` or `files`. With a file, the SDK sends a cleared field as an empty value; the result is the same.
 
-**Returns** — `Promise<Entity>`. With `include: "files"`, the entity carries its `files` as they now are.
+**Returns** — `Promise<Entity>`. With `include: "files"`, the entity carries its `files` as they now are and its author's `avatarFile`.
 
 ---
 
@@ -481,7 +485,11 @@ const entity = await sublay.entities.incrementEntityViews({
   Number to add to the view counter: an integer of at least `1`. Defaults to `1`. Sent as a JSON number in the request body.
 </ParamField>
 
-**Returns** — `Promise<EntityRecord>`: the stored entity record only, without the computed fields (`commentsCount`, `userReaction`, `nsfwEffective`) or any included associations (`user`, `space`, `files`, `topComments`, `saved`, `grants`). Moderation details (`moderationReason`, `moderatedById`, `moderatedByType`) read as `null`.
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the entity's `files` (`[]` without the files-images bundle). Without it there is no `files` key.
+</ParamField>
+
+**Returns** — `Promise<EntityRecord & { files?: File[] }>`: the stored entity record, without the computed fields (`commentsCount`, `userReaction`, `nsfwEffective`) or the other associations (`user`, `space`, `topComments`, `saved`, `grants`); with `include: "files"`, its `files`. Moderation details (`moderationReason`, `moderatedById`, `moderatedByType`) read as `null`.
 
 ---
 
@@ -541,6 +549,10 @@ const entity = await sublay.entities.publishDraft({ entityId: "ent_xyz789", acti
   The user this publish acts as: the draft's author, and the request runs exactly as their own (`400 entity/missing-user-id` without it; anyone else gets `403`). A draft with no author, which this API never creates, is answered as not found (`404 entity/not-found`).
 </ParamField>
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the entity's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+</ParamField>
+
 **Returns** — `Promise<Entity>`
 
 ---
@@ -569,6 +581,10 @@ const entity = await sublay.entities.addReaction({
   One of: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"`, `"funny"`.
 </ParamField>
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the entity's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+</ParamField>
+
 **Returns** — `Promise<Entity>` — the updated entity, as the reacting user sees it: `userReaction` and `reactionCounts` reflect the new reaction.
 
 ---
@@ -590,6 +606,10 @@ const entity = await sublay.entities.removeReaction({
 
 <ParamField body="actingUserId" type="string" required>
   The user the service key acts as, whose reaction to remove.
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the entity's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
 **Returns** — `Promise<Entity>` — the updated entity, as that user sees it. When the user has no reaction on the entity, the entity comes back unchanged.
@@ -636,6 +656,10 @@ const { data, pagination } = await sublay.entities.fetchReactions({
 </ParamField>
 
 <SpaceReputationParams variant="context" field="body" />
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
 
 **Returns** — `Promise<PaginatedResponse<Reaction>>`
 

@@ -62,6 +62,10 @@ if (pagination.hasMore) {
   Page size, 1–50. Defaults to `20`.
 </ParamField>
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each conversation's `avatarFile`, the members' and last sender's `avatarFile`, and the last message's `files`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+</ParamField>
+
 **Returns** — `Promise<CursorPaginatedResponse<ConversationPreview>>`: `{ data: ConversationPreview[]; pagination: { nextCursor: string | null; hasMore: boolean } }`. `nextCursor` is `null` when `hasMore` is `false`.
 
 A `ConversationPreview` is the conversation's own fields plus:
@@ -69,7 +73,7 @@ A `ConversationPreview` is the conversation's own fields plus:
 - `unreadCount` and `memberCount` (active members).
 - `mutedUntil` and `mutedForever`: the acting user's mute on the conversation (see [muteConversation](#muteconversation)).
 - `otherMembers` — up to 5 active members other than the acting user (`id`, `name`, `username`, `avatar`) for `direct`/`group` conversations, so a DM/group can render the counterparty without a separate members fetch. Capped at 5 (use `memberCount` for the group total); empty for `space` conversations.
-- `lastMessage` (`ConversationPreviewLastMessage | null`): a preview of the newest top-level message — `id`, `conversationId`, `content` (cut to 100 characters), `gif`, `userId`, `moderationStatus`, `userDeletedAt`, `createdAt`, `files`, and `user` (`{ id, name, username, avatar, reputation }`, on `group` and `space` rows only; `null` on `direct` rows). It has no mentions, quotes or reactions. A deleted or removed last message is its [placeholder](/v8/data-models/chat-message#deleted-and-removed-messages).
+- `lastMessage` (`ConversationPreviewLastMessage | null`): a preview of the newest top-level message — `id`, `conversationId`, `content` (cut to 100 characters), `gif`, `userId`, `moderationStatus`, `userDeletedAt`, `createdAt`, `files` (only with `include: "files"`), and `user` (a [user summary](/v8/data-models/user#user-summary), on `group` and `space` rows only; `null` on `direct` rows). It has no mentions, quotes or reactions. A deleted or removed last message is its [placeholder](/v8/data-models/chat-message#deleted-and-removed-messages).
 
 ---
 
@@ -89,6 +93,10 @@ const { conversation, created } = await sublay.chat.createDirectConversation({
 </ParamField>
 <ParamField body="actingUserId" type="string" required>
   The user initiating the DM.
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the conversation's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
 **Returns** — `Promise<CreateDirectConversationResult>`: `{ conversation: Conversation; created: boolean }`. `created` is `true` when this call created the conversation (HTTP `201`) and `false` when it already existed (HTTP `200`).
@@ -133,6 +141,10 @@ const group = await sublay.chat.createGroupConversation({
 });
 ```
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the conversation's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
+
 **Returns** — `Promise<Conversation>`
 
 ---
@@ -150,6 +162,10 @@ const conversation = await sublay.chat.fetchConversation({
 
 <ParamField body="conversationId" type="string" required />
 <ParamField body="actingUserId" type="string" required>The acting user (must be a member).</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the conversation's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
 
 **Returns** — `Promise<Conversation>`, with `memberCount` (active members) and `currentMember` (the acting user's own [member row](/v8/data-models/conversation-member), or `null` when they have none).
 
@@ -183,6 +199,10 @@ const conversation = await sublay.chat.updateConversation({
 <ParamField body="postingPermission" type='"members" | "team"'>Space conversations only: who may post — any active member (`"members"`) or only the space's admins and moderators, including those of the spaces above it (`"team"`).</ParamField>
 
 Pass `null` to clear a field, with or without a file. With a file, the SDK sends a cleared field as an empty value; the result is the same.
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the conversation's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key. Send it when you upload or remove the avatar, so a removed avatar comes back as `null`.
+</ParamField>
 
 **Returns** — `Promise<Conversation>`, with `memberCount` (active members) and `currentMember` (the acting user's own [member row](/v8/data-models/conversation-member), or `null` when they have none).
 
@@ -243,6 +263,10 @@ const { data, pagination } = await sublay.chat.fetchConversationMembers({
 <ParamField body="role" type='"admin" | "member"'>Filter by role.</ParamField>
 <SpaceReputationParams variant="context" field="body" />
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each member's `user.avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
+
 **Returns** — `Promise<PaginatedResponse<ConversationMember>>`
 
 ---
@@ -263,7 +287,11 @@ await sublay.chat.addMember({
 <ParamField body="userId" type="string" required>The member to add (the target).</ParamField>
 <ParamField body="actingUserId" type="string" required>The caller (must be a group admin).</ParamField>
 
-**Returns** — `Promise<ConversationMember>`, with the member's `user`.
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the member's `user.avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
+
+**Returns** — `Promise<ConversationMember>`, with the member's `user` as a [user summary](/v8/data-models/user#user-summary).
 
 ---
 
@@ -305,7 +333,11 @@ await sublay.chat.changeMemberRole({
 <ParamField body="role" type='"admin" | "member"' required />
 <ParamField body="actingUserId" type="string" required>The caller (must be a group admin).</ParamField>
 
-**Returns** — `Promise<ConversationMember>`, with the member's `user`.
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the member's `user.avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
+
+**Returns** — `Promise<ConversationMember>`, with the member's `user` as a [user summary](/v8/data-models/user#user-summary).
 
 ---
 
@@ -388,7 +420,7 @@ const withReplies = await sublay.chat.fetchConversationMessages({
 <ParamField body="after" type="string">A message id: the `limit` messages just after it. Pass the newest message you hold to load newer ones. Same rules as `before`. Mutually exclusive with `before`.</ParamField>
 <ParamField body="limit" type="number">1–100, defaults to `50`.</ParamField>
 <ParamField body="sortDir" type='"asc" | "desc"'>The order of the page by creation time. Defaults to `"desc"` for the main stream and `"asc"` for a thread. With `before` or `after`, the anchor decides which messages are in the page; `sortDir` only orders them.</ParamField>
-<ParamField body="include" type="ChatMessageListIncludeParam">Associations to populate, as a single value or an array: `"files"` (the message's images and files) and `"grants"` (each message's [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary)). Pass `["files", "grants"]` for both.</ParamField>
+<ParamField body="include" type="ChatMessageListIncludeParam">Associations to populate, as a single value or an array: `"files"` (the message's images and files, its sender's `avatarFile`, and the quoted message's files and sender's `avatarFile`) and `"grants"` (each message's [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary)). Pass `["files", "grants"]` for both.</ParamField>
 <ParamField body="filters" type="MessageFilters">Optional filters. `filters.hasReplies` (boolean): when `true`, returns only messages that have thread replies (`threadReplyCount > 0`); when `false`, only messages with none. Filters by thread replies, not quotings. Threads are one level deep, so `hasReplies: true` together with `parentMessageId` always returns an empty list — the response's `notice` field explains why.</ParamField>
 <SpaceReputationParams variant="context" field="body" />
 
@@ -441,6 +473,10 @@ await sublay.chat.sendMessage({
 </ParamField>
 <SpaceReputationParams variant="context" field="body" />
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the message's `files` and the `avatarFile` of its sender, plus the quoted message's `files` and its sender's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+</ParamField>
+
 **Returns** — `Promise<SendMessageResponse>`: the created message as a `SentChatMessage` (a `ChatMessage` without `reactionCounts`, `userReactions` and `grants`), with `localId` when you passed one.
 
 ---
@@ -458,7 +494,7 @@ const message = await sublay.chat.fetchMessage({
 <ParamField body="conversationId" type="string" required />
 <ParamField body="messageId" type="string" required />
 <ParamField body="actingUserId" type="string" required>The acting user (must be a member).</ParamField>
-<ParamField body="include" type="ChatMessageIncludeParam">A single value or an array. The only value is `"grants"` — it attaches the message's [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary) at `message.grants`. The message's files are always returned.</ParamField>
+<ParamField body="include" type="ChatMessageIncludeParam">A single value or an array: `"files"` adds the message's `files`, its sender's `avatarFile`, and the quoted message's `files` and sender's `avatarFile`; `"grants"` attaches the message's [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary) at `message.grants`. Without `"files"` the message has no `files` key.</ParamField>
 <SpaceReputationParams variant="context" field="body" />
 
 **Returns** — `Promise<ChatMessage>`
@@ -486,6 +522,10 @@ const message = await sublay.chat.editMessage({
 <ParamField body="mentions" type="Mention[]">At most 50.</ParamField>
 <ParamField body="metadata" type="object">
   Replaces the message's metadata. Send `{}` to clear it; `null` isn't accepted (`400 chat/invalid-body`).
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the message's `files` and the `avatarFile` of its sender, plus the quoted message's `files` and its sender's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
 **Returns** — `Promise<SentChatMessage>`: the edited message, without `reactionCounts`, `userReactions` and `grants`.
@@ -584,7 +624,11 @@ const { data, pagination } = await sublay.chat.fetchReactions({
 </ParamField>
 <SpaceReputationParams variant="context" field="body" />
 
-**Returns** — `Promise<{ data: MessageReaction[]; pagination: { page; limit; total; hasMore } }>`, where `MessageReaction` is `{ emoji: string; user: UserSummary; createdAt: string }` and the user is `{ id, name, username, avatar, reputation }` (plus `spaceReputation` when requested).
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
+
+**Returns** — `Promise<{ data: MessageReaction[]; pagination: { page; limit; total; hasMore } }>`, where `MessageReaction` is `{ emoji: string; user: UserSummary; createdAt: string }` and the user is a [user summary](/v8/data-models/user#user-summary) (its `avatarFile` with `include: "files"`, plus `spaceReputation` when requested).
 
 ---
 
@@ -673,6 +717,10 @@ const conversation = await sublay.spaces.fetchSpaceConversation({
 
 <ParamField body="spaceId" type="string" required />
 <ParamField body="actingUserId" type="string" required>The acting user (must be an active member of the space).</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the conversation's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
 
 **Returns** — `Promise<Conversation>`, with `memberCount` and `currentMember` (the acting user's own member row).
 

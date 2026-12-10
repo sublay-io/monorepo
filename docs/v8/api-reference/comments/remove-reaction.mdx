@@ -18,6 +18,10 @@ Removes the authenticated user's reaction from a comment. The comment's `reactio
 
 A DELETE takes no body: every field besides the path goes in the query string.
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds the comment's own `files`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as, whose reaction is removed. A key has no user of its own, so leaving it out returns `400 comment/missing-user-id`. A user token always acts as its own user and must not send it (`400 comment/acting-user-not-allowed`).
 </ParamField>
@@ -34,7 +38,7 @@ A comment on an entity in a space you can no longer read (see [who can read cont
 
 ## Response
 
-Returns the [Comment](/v8/data-models/comment) as you'd see it after the change — in full, flagged with `isAuthorBlocked`, or as a [placeholder](/v8/data-models/comment#placeholders) — with the updated `reactionCounts`. If you had no reaction on the comment, the comment is returned unchanged.
+Returns the [Comment](/v8/data-models/comment) as you'd see it after the change — in full, flagged with `isAuthorBlocked`, or as a [placeholder](/v8/data-models/comment#placeholders) — with the updated `reactionCounts`, without `user`. Its `files` come only with `include=files`. If you had no reaction on the comment, the comment is returned unchanged.
 
 ## Error Responses
 

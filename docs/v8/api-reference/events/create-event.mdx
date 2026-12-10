@@ -82,6 +82,10 @@ On `description`, `timezone`, `url`, `venueName`, `address`, `location` and `cap
   Arbitrary key-value data. Up to 64 KB.
 </ParamField>
 
+<ParamField body="include" type="string | string[]">
+  `files` — adds the event's `files` (`[]` for none; the cover first, then its images and files, images with their variants) and its owner's `user.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. In the body, as a string or an array (in a multipart body also a JSON-string array such as `'["files"]'` or a repeated field); matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField body="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as, who becomes the creator and first host, held to their own permissions. A user that doesn't exist returns `404 event/user-not-found`. A user token always acts as its own user and must not send it (`400 event/acting-user-not-allowed`).
 </ParamField>
@@ -114,7 +118,7 @@ The event's files list the cover first, then the images, then the files, each in
 
 ## Response
 
-Returns `201` with the created [Event](/v8/data-models/event) object, including inline `rsvpCounts`. When the `files-images` bundle is installed it also carries `files` (`[]` for none; the cover first, then its images and files, images with their variants) and the host's `user.avatarFile` / `user.bannerFile`; without the bundle there is no `files` key.
+Returns `201` with the created [Event](/v8/data-models/event) object, including inline `rsvpCounts`. Its owner (`user`) is a [user summary](/v8/data-models/user#user-summary). With `include=files` it also carries `files` (`[]` for none, and without the `files-images` bundle; the cover first, then its images and files, images with their variants) and the owner's `user.avatarFile`; without `include=files` there is no `files` key.
 
 ## Error Responses
 

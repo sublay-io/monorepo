@@ -62,13 +62,17 @@ Creates a new space. Its creator — the signed-in user, or the user a service k
   Stringified JSON describing how to process the banner, as `avatarFile.options`. Not used when no `bannerFile` is sent, but still validated: invalid JSON or options get a `400`.
 </ParamField>
 
+<ParamField body="include" type="string | string[]">
+  `files` — adds the space's `avatarFile` and `bannerFile` (`null` when there is none). Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. In the body, as a string or an array (in a multipart body also a JSON-string array such as `'["files"]'` or a repeated field); matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField body="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as, who creates the space and becomes its admin, held to their own permissions. Leaving it out returns `400 space/missing-user-id`. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns the created [Space](/v8/data-models/space) object with `membersCount`, `childSpacesCount`, optional file associations, and `memberPermissions`: what the creator may do in the new space, as a [SpaceMemberPermissions](/v8/data-models/space#spacememberpermissions) object.
+Returns the created [Space](/v8/data-models/space) object with `membersCount`, `childSpacesCount`, `avatarFile` and `bannerFile` when `include` contains `files` (send it with an upload to show the images without fetching the space again), and `memberPermissions`: what the creator may do in the new space, as a [SpaceMemberPermissions](/v8/data-models/space#spacememberpermissions) object.
 
 ## Error Responses
 

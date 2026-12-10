@@ -16,6 +16,10 @@ Returns all admins and moderators of a space in a single non-paginated response:
 
 ## Query Parameters
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds each member's `user.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Service key only: the user to list as. The page is exactly what that user's own access token would get (their memberships, so the list of a members-only space, or of a space under one, is open to them only when they can read the space). Leave it out for the anonymous view: such a list returns `403`. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 space/acting-user-not-allowed`).
 </ParamField>
@@ -29,7 +33,7 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
 ## Response
 
 <ResponseField name="data" type="SpaceMemberWithUser[]">
-  Array of [SpaceMemberWithUser](/v8/data-models/space-member) objects with `role` of `"admin"` or `"moderator"` and `status` of `"active"`.
+  Array of [SpaceMemberWithUser](/v8/data-models/space-member#spacememberwithuser) objects (each `user` a [user summary](/v8/data-models/user#user-summary), with its `avatarFile` when `include` contains `files`) with `role` of `"admin"` or `"moderator"` and `status` of `"active"`.
 </ResponseField>
 
 ## Error Responses

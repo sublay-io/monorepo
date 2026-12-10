@@ -24,6 +24,10 @@ This works on an entity a moderator removed too (`moderationStatus: "removed"`):
 
 A DELETE takes no body: every field besides the path goes in the query string.
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds the entity's `files` and its author's `user.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as, whose reaction is removed. A user token always acts as its own user and must not send it (`400 entity/acting-user-not-allowed`).
 </ParamField>
@@ -38,7 +42,7 @@ An entity in a space the user can no longer read (see [who can read content](/v8
 
 ## Response
 
-Returns the updated [Entity](/v8/data-models/entity) object with the new `reactionCounts`. For an entity a moderator removed, that is its [placeholder](/v8/data-models/entity#removed-entities) unless the user is its author.
+Returns the updated [Entity](/v8/data-models/entity) object with the new `reactionCounts`, with its author (`user`) as a [user summary](/v8/data-models/user#user-summary); `files` and the author's `avatarFile` only with `include=files`. For an entity a moderator removed, that is its [placeholder](/v8/data-models/entity#removed-entities) unless the user is its author.
 
 ## Error Responses
 

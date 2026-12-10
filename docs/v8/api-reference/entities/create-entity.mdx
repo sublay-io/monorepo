@@ -33,6 +33,10 @@ On `foreignId`, `sourceId`, `title`, `content`, `location`, `createdAt` and `upd
   The ID of the space this entity belongs to. Set at creation only. Leave it out or send `null` for none; `""` is refused (`400 entity/invalid-body`), and so is the string `"none"` (`400 entity/unsupported-param`). See [Placement and parent ids](/v8/authentication#placement-and-parent-ids). The space must exist in the same project, and the author must be allowed to post in it (see [Who can post and take part](/v8/data-models/space#who-can-post-and-take-part)): they can read the space's content, aren't banned in it or any space above it, and its `postingPermission` lets them in (`"anyone"`; `"members"`: its active members; `"team"`: its active admins and moderators). The same applies to a draft. A request with no credentials may post only in an `"anyone"` space whose content signed-out callers can read. A service key naming nobody may create an app-owned entity in any space, private ones included.
 </ParamField>
 
+<ParamField body="include" type="string | string[]">
+  `files` — adds the entity's `files` (images first, then files, each in upload order, images with their variants) and its author's `user.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. In the body, as a string or an array (in a multipart body also a JSON-string array such as `'["files"]'` or a repeated field); matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField body="actingUserId" type="string">
   Service key only: the user this request acts as, who authors the entity. Leave it out to create an app-owned entity with no author. A user that doesn't exist returns `404 entity/user-not-found`. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 entity/acting-user-not-allowed`).
 </ParamField>
@@ -133,7 +137,7 @@ Images come first in the entity's `files`, then the files, each in upload order.
 
 ## Response
 
-Returns HTTP `201` with the created [Entity](/v8/data-models/entity) object. When the files-images bundle is installed, the entity includes `files` (`[]` for none), with a URL for each file, in order, images with their variants.
+Returns HTTP `201` with the created [Entity](/v8/data-models/entity) object, with its author as a [user summary](/v8/data-models/user#user-summary). With `include=files` it also carries `files` (`[]` for none, and without the `files-images` bundle), with a signed link for each file, in order, images with their variants, and the author's `avatarFile`. To show uploaded files without fetching the entity again, send `include=files` with the upload.
 
 <Note>
   Draft entities are invisible to everyone but their author until published. Use [Fetch Drafts](/v8/api-reference/entities/fetch-drafts) to list an author's unpublished drafts.

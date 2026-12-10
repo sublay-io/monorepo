@@ -67,6 +67,10 @@ A comment can carry images and files, uploaded with it as `multipart/form-data` 
   A free-form JSON object for any custom data your application needs alongside the comment. Up to 64 KB as JSON — a larger object returns `400 comment/invalid-body`.
 </ParamField>
 
+<ParamField body="include" type="string | string[]">
+  `files` — adds the comment's `files` (images with their variants, `[]` for none) and its author's `user.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. In the body, as a string or an array (in a multipart body also a JSON-string array such as `'["files"]'` or a repeated field); matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField body="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as, who authors the comment. A key has no user of its own, so leaving it out returns `400 comment/missing-user-id`. Useful for backfilling comments from external systems. A user token always acts as its own user and must not send it (`400 comment/acting-user-not-allowed`).
 
@@ -147,7 +151,7 @@ These responses are only returned for a comment the commenting user can see. A d
 
 ## Response
 
-Returns `201 Created` with the new [Comment](/v8/data-models/comment) object, populated with the author's user profile. When the `files-images` bundle is installed it also carries `files`: the comment's files, images with their variants (`[]` for none), so you can show an upload without fetching the comment again.
+Returns `201 Created` with the new [Comment](/v8/data-models/comment) object, with its author (`user`) as a [user summary](/v8/data-models/user#user-summary). With `include=files` it also carries `files`, the comment's files, images with their variants (`[]` for none, and without the `files-images` bundle), and the author's `avatarFile`, so you can show an upload without fetching the comment again.
 
 ## Error Responses
 

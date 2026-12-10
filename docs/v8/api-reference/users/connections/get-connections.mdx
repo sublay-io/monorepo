@@ -6,7 +6,7 @@ description: "Get a paginated list of a user's accepted connections"
 
 import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
 
-Returns a paginated list of accepted connections for the specified user. Each entry includes the connected user's public profile. Authentication is optional — the endpoint works without a token. When the request has a viewer — the signed-in user, or the user a service key names in `actingUserId` — any user with a block between them and the viewer, in either direction, is excluded from the results. Block filtering requires the `moderation` bundle.
+Returns a paginated list of accepted connections for the specified user. Each entry includes the connected user as a [user summary](/v8/data-models/user#user-summary). Authentication is optional — the endpoint works without a token. When the request has a viewer — the signed-in user, or the user a service key names in `actingUserId` — any user with a block between them and the viewer, in either direction, is excluded from the results. Block filtering requires the `moderation` bundle.
 
 <Note>
   **Requires the `connections` bundle.** A project without the connections bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
@@ -21,6 +21,10 @@ Returns a paginated list of accepted connections for the specified user. Each en
 ## Query Parameters
 
 ### Acting user
+
+<ParamField query="include" type="string | string[]">
+  `files` — adds each user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
 
 <ParamField query="actingUserId" type="string">
   Service key only: the user to read as. The response is exactly what that user's own access token would get — users block-edged with them are left out. Leave it out for the anonymous view. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 connection/acting-user-not-allowed`).
@@ -59,7 +63,7 @@ On success, returns HTTP `200` with a paginated response:
       ID of the connection record.
     </ResponseField>
     <ResponseField name="user" type="object">
-      Public profile of the connected user (the user who is not `:userId`). Sensitive fields (email, hash, secureMetadata, etc.) are excluded.
+      A [user summary](/v8/data-models/user#user-summary) of the connected user (the user who is not `:userId`); its `avatarFile` comes with `include=files`.
     </ResponseField>
     <ResponseField name="status" type="string">
       Always `"accepted"` for this endpoint.

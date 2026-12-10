@@ -61,7 +61,6 @@ A member's **stored role** is the `role` on their membership in a space: the rol
 | [Check My Membership](/v8/api-reference/spaces/membership/check-my-membership) (`role` and `permissions`) | [My Spaces](/v8/api-reference/spaces/fetch-my-spaces) items' `membership.role`, and its `role` filter |
 | `memberPermissions` on a single space read, [Create Space](/v8/api-reference/spaces/create-space) and [Update Space](/v8/api-reference/spaces/update-space) | [List Members](/v8/api-reference/spaces/membership/list-members) and [List Team](/v8/api-reference/spaces/membership/list-team) |
 | | This record, returned by the member actions |
-| | `userRole` on the `space` embedded in entity, comment and event responses |
 
 To decide what a user can do in a space, for example whether to show moderation tools, read `memberPermissions` or Check My Membership, not a stored role. Someone with power from above who isn't a member gets `isMember: false` there, with `isAdmin` or `isModerator` and `canModerate` true.
 
@@ -79,7 +78,7 @@ To decide what a user can do in a space, for example whether to show moderation 
 
 ## SpaceMemberWithUser
 
-Returned by the list members and list team endpoints. Includes embedded public user details.
+Returned by the list members and list team endpoints. Includes each member as a [user summary](/v8/data-models/user#user-summary).
 
 | Property | Type | Description |
 |----------|------|-------------|
@@ -87,7 +86,7 @@ Returned by the list members and list team endpoints. Includes embedded public u
 | `role` | `"admin" \| "moderator" \| "member"` | Member's stored role in this space. Power from a space above isn't shown. |
 | `status` | `"pending" \| "active" \| "banned" \| "rejected"` | Member's status. |
 | `joinedAt` | `Date` | When the user joined. |
-| `user` | [`User`](/v8/data-models/user) \| `null` | The member's public user record (with `spaceReputation` when requested). `null` when the user record no longer exists. |
+| `user` | [`UserSummary`](/v8/data-models/user#user-summary) \| `null` | The member as a user summary (with `spaceReputation` when requested, and `avatarFile` with `include=files`). `null` when the user record no longer exists. |
 
 <Note>Sensitive user fields (email, password hash, `secureMetadata`) are excluded from `SpaceMemberWithUser` responses.</Note>
 

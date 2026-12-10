@@ -43,6 +43,10 @@ Returns a paginated list of reports for the spaces the authenticated user modera
   Reports per page: a whole number from `1` to `100`. Defaults to `20`. A larger value returns `400 report/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
+<ParamField query="include" type="string | string[]">
+  `files` — adds every file record in each report: the target's own `files`, its author's `avatarFile`, and the space's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField query="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as. Reports are returned for the spaces this user moderates. A user token always acts as its own user and must not send it (`400 report/acting-user-not-allowed`).
 </ParamField>
@@ -66,7 +70,7 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
       "status": "pending",
       "reporterCount": 3,
       "target": { ...Comment object... },
-      "space": { ...Space object... },
+      "space": { ...SpaceSummary... },
       "userReports": [
         { "userId": "uuid", "reason": "spam", "details": "..." }
       ],
@@ -83,7 +87,7 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
 }
 ```
 
-Each report includes the full reported content (`target`), the space it belongs to, and all individual user reports (`userReports`). `target.user` is the author's public [User](/v8/data-models/user) — no email or other private fields. `target` is `null` when the content is no longer there, including an entity soft-deleted under the project's [entity deletion](/v8/api-reference/entities/delete-entity) setting: a soft delete keeps it for you, not for your app's space moderators.
+Each report includes the full reported content (`target`), the space it belongs to, and all individual user reports (`userReports`). `target.user` is the author as a [user summary](/v8/data-models/user#user-summary), and `space` is a [space summary](/v8/data-models/space#space-summary) (with the moderator's `isMember` and `userStatus`). The target's `files` and the avatars come only with `include=files`. `target` is `null` when the content is no longer there, including an entity soft-deleted under the project's [entity deletion](/v8/api-reference/entities/delete-entity) setting: a soft delete keeps it for you, not for your app's space moderators.
 
 A user who moderates no space gets an empty `data` array, with `pagination` built from the requested `page` and `limit` (`limit` defaults to `20`).
 

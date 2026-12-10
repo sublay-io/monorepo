@@ -20,6 +20,10 @@ On a **new** block, Sublay retroactively tears down the existing relationship be
 
 ## Body Parameters
 
+<ParamField body="include" type="string | string[]">
+  `files` — adds the user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. In the body, as a string or an array (in a multipart body also a JSON-string array such as `'["files"]'` or a repeated field); matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField body="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as, who performs the block (the blocker). A user token always acts as its own user and must not send it (`400 block/acting-user-not-allowed`).
 </ParamField>
@@ -33,7 +37,7 @@ On a **new** block, returns HTTP `201` with the created [block row](/v8/data-mod
 </ResponseField>
 
 <ResponseField name="user" type="object">
-  Public profile of the blocked user (the user in the path). Sensitive fields (email, hash, secureMetadata, etc.) are excluded.
+  A [user summary](/v8/data-models/user#user-summary) of the blocked user (the user in the path); its `avatarFile` comes with `include=files`.
 </ResponseField>
 
 <ResponseField name="createdAt" type="string">

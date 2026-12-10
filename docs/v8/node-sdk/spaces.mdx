@@ -90,6 +90,10 @@ const space = await sublay.spaces.createSpace({
 });
 ```
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Send it with an upload to get the new images back.
+</ParamField>
+
 **Returns** — `Promise<SpaceWithPermissions>`: the created space plus [`memberPermissions`](/v8/data-models/space#spacememberpermissions), what the creator may do in it.
 
 ---
@@ -425,6 +429,10 @@ const space = await sublay.spaces.updateSpace({
   At most 100.
 </ParamField>
 
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Send it when you upload or remove an image, so a removed one comes back as `null`.
+</ParamField>
+
 **Returns** — `Promise<SpaceWithPermissions>`: the updated space plus [`memberPermissions`](/v8/data-models/space#spacememberpermissions), what the acting user may do in it after the update (no `parentSpace` or `childSpaces`).
 
 ---
@@ -490,4 +498,8 @@ const { breadcrumb, depth } = await sublay.spaces.fetchSpaceBreadcrumb({
   Read as this user: exactly what their own access token would get. Omit it for the anonymous view.
 </ParamField>
 
-**Returns** — `Promise<SpaceBreadcrumb>`: `{ breadcrumb, depth }`, where each `breadcrumb` entry is either a visible space (`id`, `shortId`, `name`, `slug`, `avatarFileId`, `visibility`, `parentSpaceId`, `depth`, `hidden: false`) or `{ hidden: true }`.
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each visible space's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+</ParamField>
+
+**Returns** — `Promise<SpaceBreadcrumb>`: `{ breadcrumb, depth }`, where each `breadcrumb` entry is either a visible space — a [space summary](/v8/data-models/space#space-summary) with `hidden: false` (its `avatarFile` with `include: "files"`) — or `{ hidden: true }`. `depth` is the requested space's depth.

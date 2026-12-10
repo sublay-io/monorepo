@@ -38,13 +38,17 @@ Send a JSON body, or `multipart/form-data` when uploading the group's avatar wit
   JSON-encoded image-processing options for `avatarFile`: a `mode` and the fields it needs, for example `{ "mode": "original-aspect", "sizes": { "small": 64, "large": 256 } }`. See [Image Processing Modes](/v8/sdk/storage/overview#image-processing-modes). A key the options don't take, a key of another mode included (for example `sizes` with `exact-dimensions`), is refused with `400 chat/invalid-body`, `param` naming it.
 </ParamField>
 
+<ParamField body="include" type="string | string[]">
+  `files` — adds the conversation's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. In the body, as a string or an array (in a multipart body also a JSON-string array such as `'["files"]'` or a repeated field); matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
 <ParamField body="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as. They create the group and become its `admin`. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns the created [Conversation](/v8/data-models/conversation) object with HTTP `201`. When the `files-images` bundle is installed it includes `avatarFile`: the avatar's file, or `null` when the group was created without one.
+Returns the created [Conversation](/v8/data-models/conversation) object with HTTP `201`. With `include=files` it includes `avatarFile`: the avatar's file, or `null` when the group was created without one or the `files-images` bundle isn't installed. To show an uploaded avatar without fetching the conversation again, send `include=files` with the upload.
 
 ## Error Responses
 

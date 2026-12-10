@@ -3,11 +3,15 @@ title: "User"
 description: "The User and AuthUser interface shapes returned by the API and SDK"
 ---
 
-Sublay exposes two user type variants depending on context: `User` (public profile) and `AuthUser` (the authenticated user's own data). All SDK hooks and API endpoints return one of these two types.
+Sublay returns a user in one of three shapes:
+
+- **`User`** (the full user): a profile read ([Fetch User](/v8/api-reference/users/fetch-user), by username, by foreign id), user search and user matching.
+- **`UserSummary`**: every person that appears inside another record or in a list of people — an entity's, event's or comment's author, a chat message's sender, a reacting user, a follow, a connection, a block, a space or chat member, an RSVP, a report, a reputation grant, a workspace member or inviter.
+- **`AuthUser`**: the signed-in user's own account record.
 
 ## User
 
-The `User` type is returned when fetching another user's public profile. Sensitive and internal fields are excluded.
+The full user, returned by profile reads, user search and user matching. Sensitive and internal fields are excluded.
 
 | Property | Type | Description |
 |----------|------|-------------|
@@ -19,8 +23,8 @@ The `User` type is returned when fetching another user's public profile. Sensiti
 | `avatar` | `string \| null` | Avatar image URL. |
 | `avatarFileId` | `string \| null` | ID of the managed avatar file record. Set by uploading `avatarFile` at sign-up or on update; cleared by listing it in `removeFileIds` on [Update User](/v8/api-reference/users/update-user). |
 | `bannerFileId` | `string \| null` | ID of the managed banner file record. Set and cleared like `avatarFileId`, with `bannerFile`. |
-| `avatarFile` | `File \| null` | Populated avatar file object when `include` contains `"files"`. |
-| `bannerFile` | `File \| null` | Populated banner file object when `include` contains `"files"`. |
+| `avatarFile` | `File \| null` | Present only when `include` contains `"files"`: the avatar [File](/v8/data-models/file), or `null` when there is none or the `files-images` bundle isn't installed. |
+| `bannerFile` | `File \| null` | Present only when `include` contains `"files"`; same as `avatarFile`, for the banner. |
 | `bio` | `string \| null` | Short biography (max 300 characters). |
 | `birthdate` | `Date \| null` | User's date of birth. |
 | `location` | `GeoPoint \| null` | GeoJSON point representing the user's location. |
@@ -29,6 +33,38 @@ The `User` type is returned when fetching another user's public profile. Sensiti
 | `spaceReputation` | `number` | Opt-in. The user's reputation in a specific space, added only when an endpoint is called with the `spaceReputation` object (over REST, the `spaceReputationId` param). A space the viewer can't read reads `0`. See [Reputation](/v8/data-models/reputation#who-sees-space-reputation). |
 | `createdAt` | `Date` | Timestamp when the account was created. |
 | `updatedAt` | `Date` | Timestamp when the account was last modified. |
+
+## User summary
+
+The short form of a person, used wherever a person appears inside another record or in a list of people. It never carries a banner.
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `id` | `string` | Unique user identifier (UUID). |
+| `foreignId` | `string \| null` | Your system's user ID. |
+| `role` | `"admin" \| "moderator" \| "visitor"` | The user's role within the project. |
+| `name` | `string \| null` | Display name. |
+| `username` | `string \| null` | Unique username handle. |
+| `avatar` | `string \| null` | Avatar image URL. |
+| `avatarFileId` | `string \| null` | ID of the managed avatar file record. |
+| `reputation` | `number` | The user's overall reputation total. |
+| `metadata` | `Record<string, any>` | Custom key-value data for your project. |
+| `avatarFile` | `File \| null` | Present only when the request's `include` contains `"files"` (and always on live updates): the avatar [File](/v8/data-models/file), or `null` when there is none or the `files-images` bundle isn't installed. |
+| `spaceReputation` | `number` | Opt-in, as on `User`: present only when the request names a space with `spaceReputationId`. |
+
+```json
+{
+  "id": "7c1e…",
+  "foreignId": null,
+  "role": "visitor",
+  "name": "Ada",
+  "username": "ada",
+  "avatar": null,
+  "avatarFileId": "f3a9…",
+  "reputation": 42,
+  "metadata": {}
+}
+```
 
 ### GeoPoint
 
@@ -57,7 +93,7 @@ The `AuthUser` type is returned to the currently authenticated user about themse
 | `isActive` | `boolean` | Whether the account is currently active. |
 | `lastActive` | `Date` | Timestamp of the user's last activity. |
 | `suspensions` | `Suspension[]` | The user's active suspensions; empty when there are none (and when the `moderation` bundle isn't installed). See [Suspensions](/v8/sdk/moderation/suspensions). |
-| `avatarFile` | `File \| null` | The managed avatar [File](/v8/data-models/file), always present: `null` when there is none or the `files-images` bundle isn't installed. |
+| `avatarFile` | `File \| null` | The managed avatar [File](/v8/data-models/file), always present (the account record takes no `include`): `null` when there is none or the `files-images` bundle isn't installed. |
 | `bannerFile` | `File \| null` | The managed banner file; same as `avatarFile`. |
 | `authMethods` | `string[]` | Authentication methods linked to this account (e.g. `["password", "google"]`). |
 | `createdAt` | `Date` | Timestamp when the account was created. |
@@ -79,7 +115,7 @@ An active suspension is an enforced, platform-wide timeout: it blocks all partic
 
 ## Includes
 
-User fetches by ID, foreign ID and username accept an `include` parameter that populates additional fields. Its only value is `"files"`, which populates `avatarFile` and `bannerFile` with [File](/v8/data-models/file) objects.
+User fetches by ID, foreign ID and username, user search and user matching accept `include`. Its only value is `"files"`, which adds `avatarFile` and `bannerFile` (`null` without the `files-images` bundle). Without it neither key is present. Endpoints that return user summaries take `include=files` too, which adds each summary's `avatarFile`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 
 ## Reputation
 

@@ -96,6 +96,59 @@ describe("useSpaceData", () => {
     expect(result.current.membershipStatus).toBe("active");
   });
 
+  it("counts a ban in a space above: banned, not a member", async () => {
+    const space = makeSpaceDetailed({
+      id: "space-1",
+      parentSpaceId: "parent-1",
+      isMember: false,
+      userStatus: "banned",
+      memberPermissions: makeMemberPermissions({
+        isMember: false,
+        status: "banned",
+      }),
+    });
+
+    const { result } = renderHookWithAxios(
+      () => useSpaceData({ space }),
+      { beforeRender: ({ axiosPrivate }) => mockBreadcrumb(axiosPrivate) },
+    );
+
+    expect(result.current.isBanned).toBe(true);
+    expect(result.current.isMember).toBe(false);
+    expect(result.current.membershipStatus).toBe("banned");
+  });
+
+  it("asks the breadcrumb for files when the provider's include has them", async () => {
+    const space = makeSpaceDetailed({ id: "space-1" });
+
+    const { axiosPrivate } = renderHookWithAxios(
+      () => useSpaceData({ spaceId: "space-1", include: ["files"] }),
+      {
+        beforeRender: ({ axiosPrivate }) => {
+          axiosPrivate.mockResponse("get", space);
+          mockBreadcrumb(axiosPrivate);
+        },
+      },
+    );
+
+    await waitFor(() => expect(axiosPrivate.calls("get")).toHaveLength(2));
+    const [spaceCall, breadcrumbCall] = axiosPrivate.calls("get");
+    expect(breadcrumbCall.url).toBe("/test-project/spaces/space-1/breadcrumb");
+    expect(breadcrumbCall.config).toEqual({ params: { include: "files" } });
+  });
+
+  it("asks the breadcrumb for no include when the provider has none", async () => {
+    const space = makeSpaceDetailed({ id: "space-1" });
+
+    const { axiosPrivate } = renderHookWithAxios(
+      () => useSpaceData({ space }),
+      { beforeRender: ({ axiosPrivate }) => mockBreadcrumb(axiosPrivate) },
+    );
+
+    await waitFor(() => expect(axiosPrivate.calls("get")).toHaveLength(1));
+    expect(axiosPrivate.calls("get")[0].config).toBeUndefined();
+  });
+
   it("does not throw and leaves space unset when the fetch fails", async () => {
     // The effect re-runs once after the first failure (its deps include
     // `space`, which goes from undefined to null) before settling — so two

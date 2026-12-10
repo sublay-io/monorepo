@@ -47,7 +47,7 @@ Returned when fetching a single space by ID, shortId, or slug. Includes all `Spa
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `memberPermissions` | `SpaceMemberPermissions` | What the viewer may do in this space (the signed-in user, or the user a service key names in `actingUserId`). Always present: a user with no membership gets it with `isMember: false` and `status: null`, and a pending, banned or rejected user with `isMember: false` and their `status`. A signed-out caller, and a service key naming nobody, get the anonymous view. See [How permissions are calculated](#how-permissions-are-calculated). |
+| `memberPermissions` | `SpaceMemberPermissions` | What the viewer may do in this space (the signed-in user, or the user a service key names in `actingUserId`). Always present: a user with no membership gets it with `isMember: false` and `status: null`, and a pending, banned or rejected user with `isMember: false` and their `status` (a user banned in a space above gets `isMember: false` and `status: "banned"`). A signed-out caller, and a service key naming nobody, get the anonymous view. See [How permissions are calculated](#how-permissions-are-calculated). |
 | `parentSpace` | `SpaceSummary \| null` | The parent space as a [space summary](#space-summary). `null` for root-level spaces, and when the viewer can't see the parent (`parentSpaceId` still names it). |
 | `childSpaces` | `SpaceSummary[]` | Up to 10 immediate child spaces as [space summaries](#space-summary), A–Z by name: the direct sub-spaces the viewer can see that are `public`, that the viewer is an active member of, or that the viewer has power in from a space above. |
 
@@ -96,8 +96,8 @@ Always included in `SpaceDetailed.memberPermissions`, and returned as `memberPer
 |----------|------|-------------|
 | `isAdmin` | `boolean` | Whether the user's effective role here is admin: an active admin of this space, or of a space above it. |
 | `isModerator` | `boolean` | Whether the user's effective role here is moderator (and not admin): an active moderator of this space or of a space above it. Never `true` together with `isAdmin`. |
-| `isMember` | `boolean` | Whether the user has an active membership. |
-| `status` | `"pending" \| "active" \| "banned" \| "rejected" \| null` | The user's membership status. |
+| `isMember` | `boolean` | Whether the user has an active membership, with no ban in this space or in any space above it. A user banned in a space above is `false` here even with an active membership of this space. |
+| `status` | `"pending" \| "active" \| "banned" \| "rejected" \| null` | The user's membership status: `"banned"` when they're banned in this space **or in any space above**, otherwise their own membership's status, or `null` with no membership. Matches the space's `userStatus`. |
 | `canPost` | `boolean` | Whether the user can post entities in this space: they can read it, aren't banned in it or in any space above it, and its `postingPermission` lets them post. |
 | `canModerate` | `boolean` | Whether the user can perform moderation actions: `isAdmin` or `isModerator`. |
 | `canRead` | `boolean` | Whether the user can read content in this space, following the reading rules of the spaces above it. |

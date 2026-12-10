@@ -60,7 +60,7 @@ function SpaceHeader() {
 </ResponseField>
 
 <ResponseField name="isMember" type="boolean">
-  `true` if the current user has an active membership.
+  `true` if the current user has an active membership, with no ban in this space or any space above it. A user banned in a space above is never a member.
 </ResponseField>
 
 <ResponseField name="isAdmin" type="boolean">
@@ -84,7 +84,7 @@ function SpaceHeader() {
 </ResponseField>
 
 <ResponseField name="membershipStatus" type='"pending" | "active" | "banned" | "rejected" | null'>
-  Raw membership status. `null` if the user has no membership.
+  Membership status. `null` if the user has no membership. `"banned"` when the user is banned in this space or any space above it.
 </ResponseField>
 
 <ResponseField name="isPending" type="boolean">
@@ -92,11 +92,11 @@ function SpaceHeader() {
 </ResponseField>
 
 <ResponseField name="isBanned" type="boolean">
-  `true` if the user is banned from this space.
+  `true` if the user is banned from this space or from any space above it. `isMember` is then `false` and `membershipStatus` is `"banned"`.
 </ResponseField>
 
 <ResponseField name="breadcrumb" type="SpaceBreadcrumbEntry[]">
-  The path from the top-level space down to this space, root first. A space above that the user can't see is `{ hidden: true }`; see [useFetchSpaceBreadcrumb](/v8/hooks/spaces/use-fetch-space-breadcrumb).
+  The path from the top-level space down to this space, root first. A space above that the user can't see is `{ hidden: true }`. Each visible entry carries its `avatarFile` when `include` has `"files"`. See [useFetchSpaceBreadcrumb](/v8/hooks/spaces/use-fetch-space-breadcrumb).
 </ResponseField>
 
 <ResponseField name="parentSpace" type="SpaceSummary | null">
@@ -104,7 +104,7 @@ function SpaceHeader() {
 </ResponseField>
 
 <ResponseField name="childSpaces" type="SpaceSummary[]">
-  Direct child spaces (up to 10) as [space summaries](/v8/data-models/space#space-summary): the direct sub-spaces the viewer can see that are `public`, that the viewer is an active member of, or that the viewer is an admin or moderator of a space above.
+  Direct child spaces (up to 10) as [space summaries](/v8/data-models/space#space-summary) (each with its `avatarFile` when `include` has `"files"`): the direct sub-spaces the viewer can see that are `public`, that the viewer is an active member of, or that the viewer is an admin or moderator of a space above.
 </ResponseField>
 
 <ResponseField name="joinSpace" type="() => Promise<void>">

@@ -9,6 +9,11 @@ export type SpaceVisibility = "public" | "unlisted" | "private";
 export type SpaceMemberRole = "admin" | "moderator" | "member";
 export type SpaceMemberStatus = "pending" | "active" | "banned" | "rejected";
 
+/**
+ * The viewer's standing and powers in a space. A ban in this space or any
+ * space above it counts: the viewer is then `isMember: false` with
+ * `status: "banned"`.
+ */
 export interface SpaceMemberPermissions {
   isAdmin: boolean;
   isModerator: boolean;

@@ -52,7 +52,7 @@ import { SpaceProvider } from "@sublay/react-js";
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">
-  Optional. A single value or an array; the only value is `"files"`. Pass it to include avatar and banner file data in the fetched space.
+  Optional. A single value or an array; the only value is `"files"`. Pass it to include the space's `avatarFile` and `bannerFile`, the `avatarFile` of its `parentSpace` and `childSpaces`, and the `avatarFile` of each visible space in the `breadcrumb` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
 <Note>`SpaceProvider` renders `null` if none of `spaceId`, `shortId`, `slug`, or `space` is provided.</Note>
@@ -109,7 +109,7 @@ function SpaceContent() {
 These flags come from the space's [`memberPermissions`](/v8/data-models/space#spacememberpermissions), which the server always returns, for members and non-members alike. After `joinSpace` or `leaveSpace` the hook fetches the space again to pick up the new ones (a repeat join succeeds with the existing membership and reloads it the same way; a leave by a user shown as an active member that answers `space/membership-required` means an earlier leave already went through, and also reloads it), and an update returns them. Until the space has loaded they are all `false`; the SDK never works them out from the space's settings.
 
 <ResponseField name="isMember" type="boolean">
-  `true` if the current user has an active membership in this space.
+  `true` if the current user has an active membership in this space. A user banned in this space or any space above it is never a member: `isMember` is `false` even with an active membership here.
 </ResponseField>
 
 <ResponseField name="isAdmin" type="boolean">
@@ -133,7 +133,7 @@ These flags come from the space's [`memberPermissions`](/v8/data-models/space#sp
 </ResponseField>
 
 <ResponseField name="membershipStatus" type='"pending" | "active" | "banned" | "rejected" | null'>
-  The current user's raw membership status. `null` if they have no membership.
+  The current user's membership status. `null` if they have no membership. `"banned"` when the user is banned in this space or any space above it.
 </ResponseField>
 
 <ResponseField name="isPending" type="boolean">
@@ -141,7 +141,7 @@ These flags come from the space's [`memberPermissions`](/v8/data-models/space#sp
 </ResponseField>
 
 <ResponseField name="isBanned" type="boolean">
-  `true` if the user is banned from this space.
+  `true` if the user is banned from this space or from any space above it (a ban in a parent space counts here too). `isMember` is then `false` and `membershipStatus` is `"banned"`.
 </ResponseField>
 
 ### Hierarchy

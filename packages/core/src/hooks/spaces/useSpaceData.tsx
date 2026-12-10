@@ -33,6 +33,11 @@ export interface UseSpaceDataProps {
   spaceId?: string | undefined | null;
   shortId?: string | undefined | null;
   slug?: string | undefined | null;
+  /**
+   * `"files"` brings the space's `avatarFile` and `bannerFile`, the
+   * `avatarFile` of its `parentSpace` and `childSpaces`, and the `avatarFile`
+   * of each visible breadcrumb entry.
+   */
   include?: SpaceIncludeParam;
 }
 
@@ -112,6 +117,16 @@ function useSpaceData({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [JSON.stringify(include)]
   );
+
+  // The breadcrumb accepts only `"files"`: pass it when the provider's
+  // include has it, so the breadcrumb's spaces carry their `avatarFile` too.
+  const breadcrumbInclude = useMemo(() => {
+    if (!stableInclude) return undefined;
+    const values = Array.isArray(stableInclude)
+      ? stableInclude
+      : String(stableInclude).split(",");
+    return values.some((v) => v.trim() === "files") ? ("files" as const) : undefined;
+  }, [stableInclude]);
 
   // Compute permissions. The setting defaults only satisfy the props' types;
   // the flags come from the server's `memberPermissions` alone.
@@ -312,6 +327,7 @@ function useSpaceData({
       try {
         const { breadcrumb: breadcrumbEntries } = await fetchSpaceBreadcrumb({
           spaceId: space.id,
+          include: breadcrumbInclude,
         });
         setBreadcrumb(breadcrumbEntries);
       } catch (err) {
@@ -322,7 +338,7 @@ function useSpaceData({
     };
 
     handleFetchBreadcrumb();
-  }, [space?.id, fetchSpaceBreadcrumb]);
+  }, [space?.id, fetchSpaceBreadcrumb, breadcrumbInclude]);
 
   // Update space when prop changes
   // Stable while its content is the same, so an object created again on every

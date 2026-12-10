@@ -310,7 +310,6 @@ export function makeEvent(overrides: Partial<Event> = {}): Event {
     metadata: {},
     createdAt: "2024-01-01T00:00:00.000Z",
     updatedAt: "2024-01-01T00:00:00.000Z",
-    deletedAt: null,
     ...overrides,
   };
 }

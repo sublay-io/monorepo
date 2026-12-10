@@ -40,7 +40,6 @@ Events belong to the `events` bundle. They work standalone, but some behaviors d
 | `metadata` | `Record<string, any>` | Arbitrary key-value data. Up to 64 KB. Use this for ticketing, tags, or any custom fields. |
 | `createdAt` | `string` | ISO timestamp when the event was created. |
 | `updatedAt` | `string` | ISO timestamp when the event was last updated. |
-| `deletedAt` | `string \| null` | Soft-delete timestamp when `eventDeletion.softDelete` is enabled; otherwise `null`. |
 
 ## Cover and files
 
@@ -48,7 +47,7 @@ An event holds one cover image and a list of any number of images and files, all
 
 - **Upload** the cover as `coverFile` (with `coverFile.options`), images as `images` (with `images.options`; processed into sizes) and other files as `files` (optional `files.options`; stored as uploaded), on [Create Event](/v8/api-reference/events/create-event) or [Update Event](/v8/api-reference/events/update-event). Uploads need the `files-images` bundle.
 - **Replace** the cover by sending a new `coverFile` on update; the old cover file is deleted. Images and files sent on update are added after the existing ones.
-- **Remove** files with `removeFileIds` on update: list files and/or the cover (removing the cover sets `coverImageId` to `null`). [Delete File](/v8/api-reference/storage/delete-file) refuses the files of a live event; once the event is soft-deleted with its files kept, their owner can delete them there.
+- **Remove** files with `removeFileIds` on update: list files and/or the cover (removing the cover sets `coverImageId` to `null`). [Delete File](/v8/api-reference/storage/delete-file) refuses an event's files. [Deleting the event](/v8/api-reference/events/delete-event) deletes them all, its cover included.
 - **Order:** the list counts up from `0` in upload order, a request's images before its files. A cover uploaded through v8 has `position` `-1`, so it comes back first; a cover uploaded through the v7 API has `0`. Always find the cover by `coverImageId`.
 
 Uninstalling the `events` bundle deletes every event's files and their stored blobs. What deleting one event does to its files is described in [Delete Event](/v8/api-reference/events/delete-event).

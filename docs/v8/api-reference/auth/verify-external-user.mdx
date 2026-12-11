@@ -34,13 +34,19 @@ The `userJwt` must contain:
 |-------|------|-------------|
 | `email` | `string` | Email address, up to 255 characters |
 | `name` | `string` | Display name, up to 255 characters |
-| `username` | `string` | Username, up to 255 characters, stored lowercase |
+| `username` | `string` | Username, unique within the project, stored lowercase. The same rules as on [sign-up](/v8/api-reference/auth/sign-up) and [Update User](/v8/api-reference/users/update-user): 3 to 30 characters after trimming, only letters, numbers, underscores (`_`) and hyphens (`-`). See [the username rules](#the-username-rules). |
 | `avatar` | `string` | Avatar URL |
 | `bio` | `string` | Bio text, up to 300 characters |
 | `location` | object | `{ latitude, longitude }` |
 | `birthdate` | `string` | ISO 8601 date |
 | `metadata` | object | Public custom data, up to 64 KB as JSON |
 | `secureMetadata` | object | Private custom data, up to 64 KB as JSON |
+
+### The username rules
+
+The rules apply to a username this request would store: a new user's, or one that differs from the user's current username. A username that breaks them refuses the whole sign-in with `400 auth/invalid-body` naming `userData.username`, and nothing about the user is created or changed. Leaving `username` out, or sending `null` or an empty string, never breaks them.
+
+A token carrying the username the user already has (in any letter case) stores nothing, so it signs in whatever that username is. Usernames stored by earlier API versions may not follow the rules.
 
 ## Response
 
@@ -148,6 +154,19 @@ The `userJwt` must contain:
       "error": "userData.name can be at most 255 characters.",
       "code": "auth/invalid-body",
       "param": "userData.name"
+    }
+    ```
+
+    A `userData.username` that breaks [the username rules](#the-username-rules) gets the same code. `error` says which rule:
+    - `userData.username: Username must be at least 3 characters`
+    - `userData.username: Username cannot exceed 30 characters`
+    - `userData.username: Username can only contain letters, numbers, underscores, and hyphens`
+
+    ```json
+    {
+      "error": "userData.username: Username must be at least 3 characters",
+      "code": "auth/invalid-body",
+      "param": "userData.username"
     }
     ```
   </Accordion>

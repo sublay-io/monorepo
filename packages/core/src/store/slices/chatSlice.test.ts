@@ -1104,9 +1104,10 @@ describe("chatSlice — replaceMessages", () => {
     };
     // What the server blanks: files on a deleted message and on a removed one
     // shown to someone other than its author (sender blanked); grants on any
-    // removed message. The author sees their own removed message whole.
+    // removed or deleted message. The author sees their own removed message
+    // whole, but not its grants.
     const cases: Array<[string, Record<string, unknown>, { files: boolean; grants: boolean }]> = [
-      ["deleted", { userDeletedAt: "2024-01-02T00:00:00.000Z" }, { files: false, grants: true }],
+      ["deleted", { userDeletedAt: "2024-01-02T00:00:00.000Z" }, { files: false, grants: false }],
       ["removed, seen by others", { moderationStatus: "removed", userId: null, user: null }, { files: false, grants: false }],
       ["removed, seen by its author", { moderationStatus: "removed" }, { files: true, grants: false }],
     ];
@@ -1219,6 +1220,20 @@ describe("chatSlice — deleted and removed placeholders (S#227)", () => {
       }),
     );
     expect(first(state).userDeletedAt).toBe("2024-01-01T00:00:00.000Z");
+  });
+
+  it("message:deleted zeroes a held grants summary, as the server does (S#548)", () => {
+    const state0 = stateWith("user-1");
+    (state0.messages["conversation-1"].items[0] as any).grants = { total: 5, count: 1, viewerTotal: 0 };
+    const state = reducer(
+      state0,
+      markMessageDeleted({
+        conversationId: "conversation-1",
+        messageId: "message-1",
+        userDeletedAt: "2024-01-01T00:00:00.000Z",
+      }),
+    );
+    expect((first(state) as any).grants).toEqual({ total: 0, count: 0, viewerTotal: 0 });
   });
 });
 

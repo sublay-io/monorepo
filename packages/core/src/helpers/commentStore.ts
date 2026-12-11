@@ -397,6 +397,8 @@ export function markCommentDeleted(store: CommentStore, commentId: string): Comm
   return patchComment(store, commentId, (comment) => ({
     ...comment,
     userDeletedAt: new Date().toISOString(),
+    // A deleted comment's grants are hidden from everyone (the server's zero).
+    ...(comment.grants ? { grants: { total: 0, count: 0, viewerTotal: 0 } } : {}),
     userId: null,
     user: null,
     content: null,
@@ -418,11 +420,14 @@ export function markCommentRemoved(
   viewerId: string | null | undefined,
 ): CommentStore {
   return patchComment(store, commentId, (comment) => {
+    // A removed comment's grants are hidden from everyone, its author included.
+    const grants = comment.grants ? { grants: { total: 0, count: 0, viewerTotal: 0 } } : {};
     if (viewerId && comment.userId === viewerId) {
-      return { ...comment, moderationStatus: "removed" };
+      return { ...comment, ...grants, moderationStatus: "removed" };
     }
     return {
       ...comment,
+      ...grants,
       moderationStatus: "removed",
       userId: null,
       user: null,

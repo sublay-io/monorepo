@@ -46,7 +46,6 @@ export interface Event {
   metadata: Record<string, any>;
   createdAt: string;
   updatedAt: string;
-  deletedAt: string | null;
 }
 
 export interface EventRsvp {

@@ -239,6 +239,8 @@ function blankContent(message: LoadedCopy): void {
  */
 function toDeletedPlaceholder(message: LoadedCopy, userDeletedAt: string): void {
   message.userDeletedAt = message.userDeletedAt ?? userDeletedAt;
+  // A deleted message's grants are hidden from everyone, as a removed one's.
+  if ("grants" in message && message.grants) message.grants = { total: 0, count: 0, viewerTotal: 0 };
   blankContent(message);
 }
 
@@ -343,15 +345,15 @@ function carryHeldFiles<M extends ChatMessage | SocketChatMessage>(
  * - `files`: on a deleted message (for everyone), and on a removed message
  *   shown to someone other than its author (the server blanks its sender,
  *   `userId: null`); the author still sees their own removed message whole.
- * - `grants`: on any removed message (hidden from everyone, its author
- *   included).
+ * - `grants`: on any removed or deleted message (hidden from everyone, its
+ *   author included).
  */
 const dropsHeldField = (
   message: Partial<ChatMessage>,
   key: (typeof INCLUDE_ONLY_FIELDS)[number],
 ): boolean => {
   const removed = message.moderationStatus === "removed";
-  if (key === "grants") return removed;
+  if (key === "grants") return removed || !!message.userDeletedAt;
   return !!message.userDeletedAt || (removed && message.userId == null);
 };
 

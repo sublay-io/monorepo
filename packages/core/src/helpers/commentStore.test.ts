@@ -9,6 +9,7 @@ import {
   insertComments,
   insertHighlightedComment,
   markCommentDeleted,
+  markCommentRemoved,
   nodeRepliesHasMore,
   patchComment,
   removeComment,
@@ -236,6 +237,18 @@ describe("commentStore", () => {
     });
     expect(store.nodes.c1.comment.userDeletedAt).not.toBeNull();
     expect(markCommentDeleted(store, "missing")).toBe(store);
+  });
+
+  it("zeroes a held grants summary on a deleted or removed comment (S#548)", () => {
+    const grants = { total: 5, count: 1, viewerTotal: 2 };
+    const zero = { total: 0, count: 0, viewerTotal: 0 };
+    let store = insertComments(emptyCommentStore(), [makeComment({ id: "c1", userId: "u1", grants } as never)]);
+    expect((markCommentDeleted(store, "c1").nodes.c1.comment as any).grants).toEqual(zero);
+    expect((markCommentRemoved(store, "c1", "u1").nodes.c1.comment as any).grants).toEqual(zero);
+    expect((markCommentRemoved(store, "c1", "other").nodes.c1.comment as any).grants).toEqual(zero);
+    // No grants held (fetched without include=grants): nothing is added.
+    store = insertComments(emptyCommentStore(), [makeComment({ id: "c2" })]);
+    expect((markCommentDeleted(store, "c2").nodes.c2.comment as any).grants).toBeUndefined();
   });
 
   it("new top-level comments are listed newest-first, apart from fetched ones", () => {

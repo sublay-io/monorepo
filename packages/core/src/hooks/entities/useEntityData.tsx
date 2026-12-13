@@ -193,24 +193,60 @@ function useEntityData({
     [entity, updateEntity],
   );
 
+  // The identifier the provider targets now, read after an await.
+  const targetRef = useRef({ entityId, foreignId, shortId });
+  targetRef.current = { entityId, foreignId, shortId };
+  // The fetch options now, read after an await.
+  const fetchOptionsRef = useRef(fetchOptions);
+  fetchOptionsRef.current = fetchOptions;
+
   const handleDeleteEntity = useCallback(async () => {
     if (!entity) return;
 
-    const deletedId = entity.id;
+    const deleted = entity;
+    const deletedId = deleted.id;
     try {
       await deleteEntity({ entityId: deletedId });
-      // Only what was deleted: the provider may have moved on to another
-      // entity while the request was out.
-      for (const [idKey, byOptions] of Object.entries(entityCache.current)) {
-        if (Object.values(byOptions).some((cached) => cached.id === deletedId)) {
-          delete entityCache.current[idKey];
-        }
-      }
-      setEntity((current) => (current?.id === deletedId ? undefined : current));
     } catch (err) {
       handleError(err, "Failed to delete entity");
+      return;
     }
-  }, [entity, deleteEntity]);
+
+    // Only what was deleted: the provider may have moved on to another
+    // entity while the request was out.
+    for (const [idKey, byOptions] of Object.entries(entityCache.current)) {
+      if (Object.values(byOptions).some((cached) => cached.id === deletedId)) {
+        delete entityCache.current[idKey];
+      }
+    }
+    // Loading while the entity is read again (this also cancels a fetch of it
+    // still in flight).
+    setEntity((current) => (current?.id === deletedId ? undefined : current));
+
+    // The project's deletion mode decides what a delete did, and the delete
+    // answers the same in every mode: read the entity again. A ghost (the
+    // author deleted it in ghost mode) is still served, as "[deleted]" with
+    // `userDeletedAt` set; otherwise it's gone (404).
+    let after: Entity | null = null;
+    try {
+      after = await fetchEntity({ entityId: deletedId, ...fetchOptionsRef.current });
+    } catch (err) {
+      if ((err as { status?: number })?.status !== 404) {
+        handleError(err, "Failed to fetch entity after delete");
+      }
+    }
+
+    // Only while the provider still shows nothing and still targets the
+    // deleted entity (or holds it as a prop, with no identifier).
+    const target = targetRef.current;
+    const stillTargeted =
+      (!target.entityId && !target.foreignId && !target.shortId) ||
+      (!!target.entityId && target.entityId === deleted.id) ||
+      (!!target.foreignId && target.foreignId === deleted.foreignId) ||
+      (!!target.shortId && target.shortId === deleted.shortId);
+    if (!stillTargeted) return;
+    setEntity((current) => (current === undefined ? after : current));
+  }, [entity, deleteEntity, fetchEntity]);
 
   const showLoaded = (value: Entity | null, key: HeldKey) => {
     heldCacheKeyRef.current = key;

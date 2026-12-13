@@ -150,7 +150,7 @@ describe("useEntityData", () => {
     expect(axiosPrivate.calls("patch")).toHaveLength(0);
   });
 
-  it("deletes the entity via deleteEntity and clears local state", async () => {
+  it("deletes the entity via deleteEntity and holds null once it's gone (404)", async () => {
     const entity = makeEntity({ id: "entity-1" });
 
     const { result, axiosPrivate } = renderHookWithAxios(() =>
@@ -158,15 +158,65 @@ describe("useEntityData", () => {
     );
 
     axiosPrivate.mockResponse("delete", undefined, 204);
+    axiosPrivate.mockError("get", 404, { error: "Entity not found.", code: "entity/not-found" });
 
     await act(async () => {
       await result.current.deleteEntity();
     });
 
-    expect(result.current.entity).toBeUndefined();
+    expect(result.current.entity).toBeNull();
 
     const [call] = axiosPrivate.calls("delete");
     expect(call.url).toBe("/test-project/entities/entity-1");
+    const [refetch] = axiosPrivate.calls("get");
+    expect(refetch.url).toBe("/test-project/entities/entity-1");
+  });
+
+  it("holds the ghost when the entity is still served after the delete (ghost mode)", async () => {
+    const entity = makeEntity({ id: "entity-1", foreignId: "f-1" });
+    const ghost = makeEntity({
+      id: "entity-1",
+      foreignId: "f-1",
+      title: null,
+      content: null,
+      userId: null,
+      user: null,
+      userDeletedAt: "2026-01-01T00:00:00.000Z",
+    });
+
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () => useEntityData({ foreignId: "f-1", include: "user" }),
+      { beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", entity) },
+    );
+    await waitFor(() => expect(result.current.entity).toEqual(entity));
+
+    axiosPrivate.mockResponse("delete", undefined, 204);
+    axiosPrivate.mockResponse("get", ghost);
+
+    await act(async () => {
+      await result.current.deleteEntity();
+    });
+
+    expect(result.current.entity).toEqual(ghost);
+    const gets = axiosPrivate.calls("get");
+    expect(gets).toHaveLength(2);
+    // Read again by id, with the provider's own fetch options.
+    expect(gets[1].url).toBe("/test-project/entities/entity-1");
+    expect(gets[1].config?.params).toMatchObject({ include: "user" });
+  });
+
+  it("a failed read after the delete leaves null, not loading", async () => {
+    const entity = makeEntity({ id: "entity-1" });
+    const { result, axiosPrivate } = renderHookWithAxios(() => useEntityData({ entity }));
+
+    axiosPrivate.mockResponse("delete", undefined, 204);
+    axiosPrivate.mockError("get", 500, { message: "Internal error" });
+
+    await act(async () => {
+      await result.current.deleteEntity();
+    });
+
+    expect(result.current.entity).toBeNull();
   });
 
   it("does not throw when deleteEntity's request fails", async () => {
@@ -846,13 +896,15 @@ describe("useEntityData — requests superseded or undone", () => {
     await waitFor(() => expect(result.current.entity).toEqual(a));
 
     axiosPrivate.mockResponse("delete", undefined, 204);
+    axiosPrivate.mockError("get", 404, { code: "entity/not-found" });
     await act(async () => {
       await result.current.deleteEntity();
     });
     await waitABit();
 
-    expect(result.current.entity).toBeUndefined();
-    expect(axiosPrivate.calls("get")).toHaveLength(1);
+    expect(result.current.entity).toBeNull();
+    // The one read after the delete, not a cache hit.
+    expect(axiosPrivate.calls("get")).toHaveLength(2);
   });
 
   it("a delete that resolves after switching to another id leaves the new entity", async () => {
@@ -883,6 +935,8 @@ describe("useEntityData — requests superseded or undone", () => {
     rerender({ entityId: "Y" });
     await waitFor(() => expect(result.current.entity?.title).toBe("Y"));
 
+    // The read of X after its delete: X is gone.
+    axiosPrivate.mockError("get", 404, { code: "entity/not-found" });
     await act(async () => {
       releaseDelete();
       await deleting;
@@ -896,8 +950,66 @@ describe("useEntityData — requests superseded or undone", () => {
     await waitFor(() => expect(result.current.entity?.title).toBe("Z"));
     rerender({ entityId: "Y" });
     await waitFor(() => expect(result.current.entity?.title).toBe("Y"));
-    expect(axiosPrivate.calls("get")).toHaveLength(3);
+    expect(axiosPrivate.calls("get")).toHaveLength(4);
   });
+
+  it.each([
+    ["entityId", (id: string) => ({ entityId: id })],
+    ["shortId", (id: string) => ({ shortId: `short-${id}` })],
+  ] as const)(
+    "switching away (%s) while a delete is out: the deleted entity's re-read doesn't land on the new one",
+    async (_label, propsFor) => {
+      const x = makeEntity({ id: "X", shortId: "short-X", title: "X" });
+      const y = makeEntity({ id: "Y", shortId: "short-Y", title: "Y" });
+      const { result, rerender, axiosPrivate } = renderHookWithAxios(
+        (props: UseEntityDataProps) => useEntityData(props),
+        {
+          initialProps: propsFor("X") as UseEntityDataProps,
+          beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", x),
+        },
+      );
+      await waitFor(() => expect(result.current.entity?.title).toBe("X"));
+
+      let releaseDelete!: () => void;
+      vi.mocked(axiosPrivate.instance.delete as () => Promise<unknown>).mockImplementationOnce(
+        (() =>
+          new Promise((resolve) => {
+            releaseDelete = () => resolve({ data: undefined, status: 204 });
+          })) as never,
+      );
+      let deleting!: Promise<void>;
+      act(() => {
+        deleting = result.current.deleteEntity();
+      });
+
+      // Y's fetch is held; X's re-read (a ghost) answers first.
+      const releaseY = holdNextGet(axiosPrivate);
+      rerender(propsFor("Y") as UseEntityDataProps);
+      const ghost = makeEntity({
+        id: "X",
+        shortId: "short-X",
+        title: null,
+        content: null,
+        userId: null,
+        userDeletedAt: "2026-01-01T00:00:00.000Z",
+      });
+      axiosPrivate.mockResponse("get", ghost);
+
+      await act(async () => {
+        releaseDelete();
+        await deleting;
+      });
+      await waitABit();
+      // Still loading Y: neither X's ghost nor null.
+      expect(result.current.entity).toBeUndefined();
+      const gets = axiosPrivate.calls("get");
+      expect(gets[gets.length - 1].url).toBe("/test-project/entities/X");
+
+      await releaseY(y);
+      await waitABit();
+      expect(result.current.entity?.title).toBe("Y");
+    },
+  );
 
   it("clearing the entity while another id's fetch is in flight doesn't cancel that fetch", async () => {
     const x = makeEntity({ id: "X", title: "X" });
@@ -970,14 +1082,25 @@ describe("useEntityData — requests superseded or undone", () => {
     const releaseWithUser = holdNextGet(axiosPrivate);
     rerender({ entityId: "X", include: "user" });
     axiosPrivate.mockResponse("delete", undefined, 204);
+    const releaseAfterDelete = holdNextGet(axiosPrivate);
+    let deleting!: Promise<void>;
     await act(async () => {
-      await result.current.deleteEntity();
+      deleting = result.current.deleteEntity();
     });
-    expect(result.current.entity).toBeUndefined();
 
+    // The options-change fetch lands after the delete: it's dropped.
     await releaseWithUser({ ...x, user: makeUser() });
     await waitABit();
     expect(result.current.entity).toBeUndefined();
+
+    // The read after the delete: X is gone.
+    await releaseAfterDelete(null as never);
+
+    await act(async () => {
+      await deleting;
+    });
+    await waitABit();
+    expect(result.current.entity).toBeNull();
   });
 
   it("an entity with another id set locally isn't filed under the held identifier", async () => {

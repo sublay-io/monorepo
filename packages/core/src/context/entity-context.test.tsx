@@ -92,7 +92,7 @@ describe("EntityProvider", () => {
     expect(call.body).toMatchObject({ title: "New title" });
   });
 
-  it("clears the exposed entity when deleteEntity is called", async () => {
+  it("clears the exposed entity (null) when deleteEntity removes it", async () => {
     const entity = makeEntity({ id: "entity-1" });
     const { Wrapper, axiosPrivate } = makeProvidersWrapper();
 
@@ -105,12 +105,13 @@ describe("EntityProvider", () => {
     });
 
     axiosPrivate.mockResponse("delete", undefined, 204);
+    axiosPrivate.mockError("get", 404, { code: "entity/not-found" });
 
     await act(async () => {
       await result.current.deleteEntity!();
     });
 
-    expect(result.current.entity).toBeUndefined();
+    expect(result.current.entity).toBeNull();
 
     const [call] = axiosPrivate.calls("delete");
     expect(call.url).toBe("/test-project/entities/entity-1");

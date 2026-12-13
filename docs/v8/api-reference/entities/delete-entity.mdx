@@ -57,7 +57,7 @@ The entity stays where it was, shown as deleted (for example as "[deleted]"), so
 - **Reads.** [Fetch Many Entities](/v8/api-reference/entities/fetch-many-entities) leaves it out. Fetching it directly — by ID, short ID or foreign ID — returns it as deleted, and so do collections that already hold it, a comment's included `entity`, and the moderators' report list. Search and AI Ask leave it out.
 - **The discussion stays open.** Comments and replies on it work as on any entity. Its author gets no notification for new comments on it; replies to their own comments in that thread still notify them.
 - **Writes are refused** with `404 entity/not-found`: updating, publishing, counting a view and adding a reaction. A user can still remove their own existing reaction. It can't be reported (`404 report/target-not-found`), granted reputation (`404 reputation-grant/target-not-found`) or added to a collection (`404 entity/not-found`), and its reputation grants are hidden from everyone (its `grants` summary is zero). Space moderators can still remove it or set its NSFW flag.
-- **No undo.** Restore Entity answers `404 entity/not-found` for it, and deleting it again answers `404 entity/delete-failed`.
+- **No undo.** Restore Entity answers `404 entity/not-found` for it, and deleting it again answers `404 entity/delete-failed`, whatever the project's deletion mode at the time. Only deleting its space, or the dashboard's **Database** editor, erases it.
 
 A draft deleted in ghost mode is deleted permanently: it has no audience or discussion to keep.
 
@@ -69,7 +69,7 @@ Switching a project into soft or ghost mode needs a paid plan. A project that le
 
 The project's switch that turns off [space deletion](/v8/api-reference/spaces/delete-space) follows the same rule: turning it off needs a paid plan, and a project that leaves its paid plan stays with deletion turned off until it turns it back on.
 
-Deleting a space erases its entities permanently, soft-deleted ones included, whatever the mode. A deleted user account turns their published entities into deleted entities, as a ghost delete does (see [Delete User](/v8/api-reference/users/delete-user)).
+Deleting a space erases its entities permanently, soft-deleted ones included, whatever the mode. A deleted user account turns their published entities into deleted entities, as a ghost delete does (see [Delete User](/v8/api-reference/users/delete-user)), in every mode. They have no author, so they belong to your app: a service key naming nobody gets `404 entity/delete-failed`, and any other caller gets the usual refusal for an entity with no author (`403 entity/forbidden`, or `404 entity/not-found` without read access to its space). Only deleting their space, or the dashboard's **Database** editor, erases them.
 
 ## Path Parameters
 
@@ -103,7 +103,7 @@ Returns `204 No Content` on success. A permanent delete removes the entity's rep
     ```json
     { "error": "Entity not found or already deleted.", "code": "entity/delete-failed" }
     ```
-    Returned when the entity is already a ghost, or was deleted by another request at the same time.
+    Returned when the entity is already a [deleted entity](/v8/data-models/entity#deleted-entities) (deleted in ghost mode, or left by an account deletion and deleted with a service key naming nobody), or was deleted by another request at the same time.
   </Accordion>
   <Accordion title="Forbidden — 403">
     The caller isn't the author, and can read the entity.

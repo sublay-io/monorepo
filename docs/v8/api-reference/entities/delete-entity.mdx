@@ -8,15 +8,68 @@ description: "Delete an entity"
   **Requires the `entities` bundle.** A project without the entities bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
 </Note>
 
-Deletes an entity and its associated data. Only the entity's author may delete it: with their own access token, or with a service key naming them in `actingUserId` — the request then runs exactly as theirs. An entity with no author belongs to your app: only a service key naming nobody may delete it, and a user token gets `403`. A draft with no author is answered as not found (`404 entity/not-found`) for every caller. Deleting a published entity takes back the author's reputation for creating it, once: not for a draft, and not again for one already soft-deleted.
+Deletes an entity. What a delete does depends on the project's [deletion mode](#deletion-modes): permanent (the default), soft or ghost. Only the entity's author may delete it: with their own access token, or with a service key naming them in `actingUserId` — the request then runs exactly as theirs. An entity with no author belongs to your app: only a service key naming nobody may delete it, and a user token gets `403`. A draft with no author is answered as not found (`404 entity/not-found`) for every caller. Deleting a published entity takes back the author's reputation for creating it, once: not for a draft, and not again for an entity already deleted.
 
 **Authentication required.**
 
 The author may delete their own entity even after losing read access to its space, or while banned there. Anyone else gets `404 entity/not-found` for an entity in a space they can't read, the same as a missing entity, and `403` otherwise.
 
-Deletion behavior depends on your project's `entityDeletion` settings:
-- **Hard delete** (default): The entity and all its files are permanently removed, and so are its comments.
-- **Soft delete**: The entity is marked as deleted but retained in the database. Its comments stay as they are, readable and usable, but new comments on it answer `404 comment/entity-not-found`. File preservation is configurable separately. Files a soft-deleted entity keeps belong to nothing: their owner can delete them with [Delete File](/v8/api-reference/storage/delete-file).
+## Deletion modes
+
+The project's deletion mode decides every delete; no request option changes it. Choose it in the dashboard under **Settings → General → SDK**, in the **Entity Deletion** card.
+
+| Mode | What a delete does | Undo | Plans |
+|---|---|---|---|
+| **Permanent** (default) | Erases the entity and everything under it. | No | Every plan |
+| **Soft** | Hides the entity and its comments, and keeps everything else so it can be restored. | [Restore Entity](/v8/api-reference/entities/restore-entity) | Paid plans |
+| **Ghost** | Removes the entity's content and author, and keeps it in place as deleted, with its discussion still open. | No | Paid plans |
+
+### Permanent
+
+The entity is erased along with its comments, reactions, files, reports and collection entries. Its `foreignId` can be used again.
+
+### Soft
+
+The entity goes to the trash:
+
+- **Hidden.** Every read and write answers `404 entity/not-found`, as for a missing entity, and every list leaves it out. New comments on it answer `404 comment/entity-not-found`.
+- **Its comments are hidden too.** While the entity is soft-deleted, its comments answer as not found to everyone, their own authors included: they can't be read, listed, edited, deleted, reacted to, reported or granted reputation, and their reputation grants are left out of every list. The one exception is space moderators: the open reports on those comments stay open, and moderators can still see them in [Fetch Moderated Reports](/v8/api-reference/reports/fetch-moderated-reports), [handle them](/v8/api-reference/spaces/moderation/handle-report) and [moderate the comments](/v8/api-reference/spaces/moderation/moderate-comment). Everything comes back with a restore.
+- **Kept, so a restore brings it back:** the entity's content and author, its files, its comments and its reactions.
+- **Removed at delete:** the entity's collection entries, its [AI search](/v8/semantic-search-ai) entry, and the author's reputation for creating it. Its open report is [closed](/v8/api-reference/reports/create-report) (`status: "auto-closed"`).
+- **Its files stay with it.** They can't be deleted on their own: [Delete File](/v8/api-reference/storage/delete-file) answers `409 storage/file-attached` for them.
+- **Its `foreignId` stays taken.** Creating another entity with it answers `409 entity/foreign-id-taken`.
+
+[Restore Entity](/v8/api-reference/entities/restore-entity) brings back the entity, its comments, its files, the author's reputation for creating it, and its AI search entry (when the project's plan and its `ai-search` bundle allow it). It doesn't bring back collection entries or closed reports. [Fetch Deleted Entities](/v8/api-reference/entities/fetch-deleted-entities) lists the entities a caller may restore.
+
+A soft-deleted entity stays in the trash, restorable, until it's purged. Purging is done only from the dashboard: in the **Database** editor, open the Entities table, turn on **Show deleted**, and use **Delete permanently** on the row. That erases the entity as a permanent delete would, and frees its `foreignId`. Nothing is purged automatically, and the API and SDKs can't purge.
+
+Soft-deleted entities are still stored: they keep counting toward the project's stored records and file storage until they're purged.
+
+A draft deleted in soft mode is soft-deleted like a published entity, listed by Fetch Deleted Entities, and restored as a draft.
+
+### Ghost
+
+The entity stays where it was, shown as deleted (for example as "[deleted]"), so the discussion under it isn't lost:
+
+- **Removed for good:** its `title`, `content`, `metadata`, `keywords`, `location`, `mentions` and `attachments`, its files, and its AI search entry. The author's reputation for creating it is taken back, and its open report is closed (`status: "auto-closed"`).
+- **Author hidden.** `userId` and `user` are `null` on every read, for every viewer, the author included. The entity still belongs to its author, so who may act on it doesn't change.
+- **Kept:** `id`, `foreignId`, `shortId`, `sourceId`, its space, `createdAt`, its counts, its comments, its reactions and its collection entries. `userDeletedAt` is set to when it was deleted.
+- **Reads.** [Fetch Many Entities](/v8/api-reference/entities/fetch-many-entities) leaves it out. Fetching it directly — by ID, short ID or foreign ID — returns it as deleted, and so do collections that already hold it, a comment's included `entity`, and the moderators' report list. Search and AI Ask leave it out.
+- **The discussion stays open.** Comments and replies on it work as on any entity. Its author gets no notification for new comments on it; replies to their own comments in that thread still notify them.
+- **Writes are refused** with `404 entity/not-found`: updating, publishing, counting a view and adding a reaction. A user can still remove their own existing reaction. It can't be reported (`404 report/target-not-found`), granted reputation (`404 reputation-grant/target-not-found`) or added to a collection (`404 entity/not-found`), and its reputation grants are hidden from everyone (its `grants` summary is zero). Space moderators can still remove it or set its NSFW flag.
+- **No undo.** Restore Entity answers `404 entity/not-found` for it, and deleting it again answers `404 entity/delete-failed`.
+
+A draft deleted in ghost mode is deleted permanently: it has no audience or discussion to keep.
+
+See [Deleted entities](/v8/data-models/entity#deleted-entities) for how a deleted entity reads.
+
+### Changing modes and plans
+
+Switching a project into soft or ghost mode needs a paid plan. A project that leaves its paid plan keeps the mode it chose; it can switch back to permanent, but can't switch into soft or ghost again until it's on a paid plan. Restore Entity, Fetch Deleted Entities and purging from the dashboard work on every plan, whatever the current mode, so entities soft-deleted earlier stay restorable after a mode change.
+
+The project's switch that turns off [space deletion](/v8/api-reference/spaces/delete-space) follows the same rule: turning it off needs a paid plan, and a project that leaves its paid plan stays with deletion turned off until it turns it back on.
+
+Deleting a space erases its entities permanently, soft-deleted ones included, whatever the mode. A deleted user account turns their published entities into deleted entities, as a ghost delete does (see [Delete User](/v8/api-reference/users/delete-user)).
 
 ## Path Parameters
 
@@ -30,15 +83,17 @@ Deletion behavior depends on your project's `entityDeletion` settings:
   Service key only: the user this delete acts as. Required when the entity has an author: name the author, and the request runs exactly as their own access token's (naming anyone else gets what their token gets, `403`). Leave it out only for an app-owned entity (no author). A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 entity/acting-user-not-allowed`).
 </ParamField>
 
+No other query parameter is accepted: any other key, such as `force`, returns `400 entity/invalid-query`.
+
 ## Response
 
-Returns `204 No Content` on success. A hard delete removes the entity's reports with it; a soft delete keeps them and [closes](/v8/api-reference/reports/create-report) the open one (`status: "auto-closed"`).
+Returns `204 No Content` on success. A permanent delete removes the entity's reports with it; a soft or ghost delete keeps them and [closes](/v8/api-reference/reports/create-report) the open one (`status: "auto-closed"`).
 
 ## Error Responses
 
 <AccordionGroup>
   <Accordion title="Not Found — 404">
-    The entity doesn't exist, or the caller isn't its author and can't read its space.
+    The entity doesn't exist or is soft-deleted, or the caller isn't its author and can't read its space.
 
     ```json
     { "error": "Entity not found.", "code": "entity/not-found" }
@@ -48,13 +103,20 @@ Returns `204 No Content` on success. A hard delete removes the entity's reports 
     ```json
     { "error": "Entity not found or already deleted.", "code": "entity/delete-failed" }
     ```
-    Returned when the entity record exists but could not be deleted (e.g., it was already soft-deleted).
+    Returned when the entity is already a ghost, or was deleted by another request at the same time.
   </Accordion>
   <Accordion title="Forbidden — 403">
     The caller isn't the author, and can read the entity.
 
     ```json
     { "error": "Not authorized to delete this entity.", "code": "entity/forbidden" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Query — 400">
+    The query carries a key other than `actingUserId`, such as `force`. The project's deletion mode decides every delete.
+
+    ```json
+    { "error": "...", "code": "entity/invalid-query" }
     ```
   </Accordion>
   <Accordion title="Missing User ID — 400">

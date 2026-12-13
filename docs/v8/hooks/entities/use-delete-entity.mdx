@@ -10,7 +10,15 @@ icon: "plug"
 
 ## Overview
 
-`useDeleteEntity` returns a function that deletes an entity. If called from inside an `EntityProvider`, the provider's entity state is set to `undefined` after deletion. Deleting a published entity takes back the author's reputation for creating it, once: not for a draft, and not again for one already soft-deleted.
+`useDeleteEntity` returns a function that deletes an entity. If called from inside an `EntityProvider`, the provider's entity state is set to `undefined` after deletion. Deleting a published entity takes back the author's reputation for creating it, once: not for a draft, and not again for an entity already deleted.
+
+What the delete does follows the project's [deletion mode](/v8/api-reference/entities/delete-entity#deletion-modes), set in the dashboard:
+
+- **Permanent** (default): the entity and everything under it are erased.
+- **Soft**: the entity and its comments are hidden, and can be brought back with [`useRestoreEntity`](/v8/hooks/entities/use-restore-entity). [`useFetchDeletedEntitiesWrapper`](/v8/hooks/entities/use-fetch-deleted-entities-wrapper) lists them.
+- **Ghost**: the entity's content and author are removed, and it stays in place as deleted with its discussion open. There is no undo.
+
+The hook has no option to choose a mode: the project's mode decides every delete.
 
 ## Usage Example
 

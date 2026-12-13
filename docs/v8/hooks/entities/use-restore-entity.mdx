@@ -1,0 +1,55 @@
+---
+title: "Restore entity"
+description: "Bring back one of the signed-in user's soft-deleted entities"
+icon: "plug"
+---
+
+<Note>
+  **Requires the `entities` bundle.** A project without the entities bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
+</Note>
+
+## Overview
+
+`useRestoreEntity` returns a function that restores one of the signed-in user's soft-deleted entities (see [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes)). The entity, its comments, its files and the reputation for creating it come back; its collection entries and closed reports don't. A draft comes back as a draft.
+
+The restore is refused (`404 entity/not-found`) for an entity that isn't soft-deleted, was deleted in ghost mode, or isn't the user's own. It also follows the posting rules of the entity's space: a user who can no longer post there, or who is suspended, gets the refusal [Restore Entity](/v8/api-reference/entities/restore-entity#error-responses) describes, and the entity stays in the trash.
+
+To show a list of deleted entities with a restore button, [`useFetchDeletedEntitiesWrapper`](/v8/hooks/entities/use-fetch-deleted-entities-wrapper) also takes the restored entity out of its list.
+
+## Usage Example
+
+```tsx
+import { useRestoreEntity } from "@sublay/react-js";
+
+function RestoreButton({ entityId }: { entityId: string }) {
+  const restoreEntity = useRestoreEntity();
+
+  const handleRestore = async () => {
+    const entity = await restoreEntity({ entityId });
+    console.log("Restored:", entity.id);
+  };
+
+  return <button onClick={handleRestore}>Restore</button>;
+}
+```
+
+## Parameters
+
+<ParamField path="entityId" type="string" required>
+  The ID of the soft-deleted entity.
+</ParamField>
+
+<ParamField path="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the entity's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+</ParamField>
+
+## Returns
+
+<ResponseField name="Entity" type="Entity">
+  The restored entity, with its author as `user`. See [Entity data model](/v8/data-models/entity).
+</ResponseField>
+
+## See Also
+
+- [Restore Entity API](/v8/api-reference/entities/restore-entity)
+- [useFetchDeletedEntitiesWrapper](/v8/hooks/entities/use-fetch-deleted-entities-wrapper)

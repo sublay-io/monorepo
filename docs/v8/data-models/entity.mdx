@@ -14,12 +14,12 @@ An entity is the central content unit in Sublay — it can represent a post, art
 | Property | Type | Description |
 |----------|------|-------------|
 | `id` | `string` | Unique entity identifier (UUID). |
-| `foreignId` | `string \| null` | Your system's content ID, if this entity maps to existing data. Can also be a static identifier like `"about-page"`. Up to 255 characters. Unique within the project, including deleted entities: a deleted entity's `foreignId` can't be reused (`409 entity/foreign-id-taken`). |
+| `foreignId` | `string \| null` | Your system's content ID, if this entity maps to existing data. Can also be a static identifier like `"about-page"`. Up to 255 characters. Unique within the project, including soft-deleted entities: a soft-deleted entity's `foreignId` can't be reused (`409 entity/foreign-id-taken`) until the entity is purged from the dashboard. A [deleted entity](#deleted-entities) keeps its `foreignId`. |
 | `shortId` | `string` | Auto-generated short identifier, useful for sharing links. |
 | `sourceId` | `string \| null` | Groups entities by content type within a project. Useful when one project hosts multiple distinct categories of content (e.g. `"user-post"` vs `"blog-post"`), allowing you to filter and separate them without creating separate projects. Up to 255 characters; `null` means no source. The strings `"none"`, `"null"` and `"undefined"` are reserved and can't be stored. |
 | `spaceId` | `string \| null` | The space this entity belongs to, if any. |
 | `space` | `SpaceSummary \| null` | The entity's space as a [`SpaceSummary`](/v8/data-models/space#space-summary) when `include` contains `"space"` (its `avatarFile` with `"files"` too); `null` when the entity has no space. It carries the viewer's `isMember` and `userStatus`; to decide what the viewer can do in the space, read the space's `memberPermissions`. An entity in a space the viewer can't read isn't returned at all (see [Who can read content](/v8/data-models/space#who-can-read-content)); the one exception is your own drafts in [Fetch Drafts](/v8/api-reference/entities/fetch-drafts), where `space` is `null` when you can't see the space (`spaceId` still names it). |
-| `userId` | `string \| null` | The author: the user whose token created it, or the user a service key named in `actingUserId`. `null` for an app-owned entity — created by a service key naming nobody, by a request with no credentials, or by [`createIfNotFound`](/v8/api-reference/entities/fetch-entity-by-foreign-id) (who may create one is the project's **Who can create entities without an author** setting) — and for a published entity whose author was deleted; only a service key naming nobody may edit or delete it. |
+| `userId` | `string \| null` | The author: the user whose token created it, or the user a service key named in `actingUserId`. `null` for an app-owned entity — created by a service key naming nobody, by a request with no credentials, or by [`createIfNotFound`](/v8/api-reference/entities/fetch-entity-by-foreign-id) (who may create one is the project's **Who can create entities without an author** setting) — and for a published entity whose author was deleted; only a service key naming nobody may edit or delete it. `null` for every viewer on a [deleted entity](#deleted-entities). |
 | `user` | `UserSummary \| null` | The author as a [`UserSummary`](/v8/data-models/user#user-summary). Populated when `include` contains `"user"` on reads, and always on Create Entity, Update Entity, Publish Entity and the reaction add and remove (Increment Entity Views returns no `user`); its `avatarFile` comes with `"files"`. |
 | `title` | `string \| null` | Optional title, up to 300 characters. |
 | `content` | `string \| null` | Optional text content, up to 100,000 characters. |
@@ -51,7 +51,25 @@ An entity is the central content unit in Sublay — it can represent a post, art
 | `moderationReason` | `string \| null` | Reason provided for moderation. Visible only to some requesters, including the entity's author — see [Moderation fields](#moderation-fields); `null` for everyone else. |
 | `createdAt` | `Date` | When the entity was created. |
 | `updatedAt` | `Date` | When the entity was last updated. |
-| `deletedAt` | `Date \| null` | Soft-delete timestamp. `null` for active entities. |
+| `deletedAt` | `Date \| null` | When the entity was soft-deleted (see [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes)). Set only on entities returned by [Fetch Deleted Entities](/v8/api-reference/entities/fetch-deleted-entities): every other read leaves soft-deleted entities out. `null` otherwise. |
+| `userDeletedAt` | `Date \| null` | When the entity was deleted in ghost mode, or its author's account was deleted. Set means the entity is a [deleted entity](#deleted-entities): content and author removed. `null` otherwise. |
+
+## Deleted entities
+
+An entity deleted while the project's [deletion mode](/v8/api-reference/entities/delete-entity#deletion-modes) is `ghost` stays in place as **deleted**, so a link to it still opens and the discussion under it isn't lost. A user account's deletion does the same to every entity the user published. A deleted entity has `userDeletedAt` set, and reads the same for every viewer, its author included:
+
+- `userId`, `user`, `title`, `content`, `location` and `metadata` are `null`.
+- `mentions`, `attachments` and `keywords` are `[]`, and so is `files` when `include` contains `"files"`.
+- Everything else is kept: `id`, `shortId`, `foreignId`, `sourceId`, `spaceId`, `space`, `reactionCounts`, `commentsCount`, `views`, `score`, timestamps, `nsfw`, `nsfwEffective`, the moderation fields, `topComments`, and the requester's own `userReaction` and `saved`.
+- `grants` is the zero summary for everyone: its grants are hidden, as on a removed entity.
+
+Nothing is written into `title` or `content`; render your own wording, such as "[deleted]".
+
+[Fetch Entity](/v8/api-reference/entities/fetch-entity), [by short ID](/v8/api-reference/entities/fetch-entity-by-short-id) and [by foreign ID](/v8/api-reference/entities/fetch-entity-by-foreign-id) return it, and so do [collections](/v8/api-reference/collections/fetch-entities) that already hold it, a comment's included `entity`, and [Fetch Moderated Reports](/v8/api-reference/reports/fetch-moderated-reports). [Fetch Many Entities](/v8/api-reference/entities/fetch-many-entities), search and AI Ask leave it out.
+
+Its comments work as on any entity: they can be read, and new comments and replies can be posted. A deleted entity can't be edited, published, counted as viewed, reacted to, reported, granted reputation or added to a collection; a user can still remove their own existing reaction. It can't be restored.
+
+A soft-deleted entity is different: it isn't returned at all (`404 entity/not-found`) until it's restored, and its comments are hidden with it. See [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes).
 
 ## Removed entities
 

@@ -9,6 +9,8 @@ export { incrementEntityViews } from "./incrementEntityViews";
 export { deleteEntity } from "./deleteEntity";
 export { fetchDrafts } from "./fetchDrafts";
 export { publishDraft } from "./publishDraft";
+export { restoreEntity } from "./restoreEntity";
+export { fetchDeletedEntities } from "./fetchDeletedEntities";
 export { addReaction } from "./addReaction";
 export { removeReaction } from "./removeReaction";
 export { fetchReactions } from "./fetchReactions";

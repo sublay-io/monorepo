@@ -1,0 +1,87 @@
+---
+title: "Fetch deleted entities"
+description: "Fetch one page of the signed-in user's soft-deleted entities"
+icon: "plug"
+---
+
+<Note>
+  **Requires the `entities` bundle.** A project without the entities bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
+</Note>
+
+## Overview
+
+`useFetchDeletedEntities` returns a function that fetches one page of the signed-in user's soft-deleted entities (see [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes)), most recently deleted first. These are the entities the user can bring back with [`useRestoreEntity`](/v8/hooks/entities/use-restore-entity). Soft-deleted drafts are included; entities deleted in ghost mode aren't, since they can't be restored.
+
+For a list that keeps its pages and handles restoring, use [`useFetchDeletedEntitiesWrapper`](/v8/hooks/entities/use-fetch-deleted-entities-wrapper).
+
+<Note>Requires an authenticated user. Only the user's own deleted entities are returned.</Note>
+
+## Usage Example
+
+```tsx
+import { useFetchDeletedEntities } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+
+function Trash() {
+  const fetchDeletedEntities = useFetchDeletedEntities();
+  const [entities, setEntities] = useState([]);
+
+  useEffect(() => {
+    fetchDeletedEntities({ page: 1, limit: 10 }).then((res) => setEntities(res.data));
+  }, []);
+
+  return (
+    <ul>
+      {entities.map((e) => (
+        <li key={e.id}>{e.title || "Untitled"}</li>
+      ))}
+    </ul>
+  );
+}
+```
+
+## Parameters
+
+Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
+
+<ParamField path="page" type="number">
+  Page number (1-indexed). Defaults to `1`.
+</ParamField>
+
+<ParamField path="limit" type="number">
+  Results per page: a whole number from `1` to `100`. Defaults to `10`. A larger value is rejected with `400 entity/invalid-query`, never lowered to `100`.
+</ParamField>
+
+<ParamField path="include" type="DeletedEntityIncludeParam">
+  Populate related fields, as a single value or an array: `"user"`, `"space"`, `"files"`, `"grants"`. Any other value is rejected by the server with `400 entity/invalid-query`.
+</ParamField>
+
+## Returns
+
+<ResponseField name="data" type="Entity[]">
+  The soft-deleted entities on this page, each with `deletedAt` set.
+</ResponseField>
+
+<ResponseField name="pagination.page" type="number">
+  Current page number.
+</ResponseField>
+
+<ResponseField name="pagination.pageSize" type="number">
+  Number of results per page.
+</ResponseField>
+
+<ResponseField name="pagination.totalPages" type="number">
+  Total number of pages.
+</ResponseField>
+
+<ResponseField name="pagination.totalItems" type="number">
+  Total count of the user's soft-deleted entities.
+</ResponseField>
+
+<ResponseField name="pagination.hasMore" type="boolean">
+  `true` if there are additional pages available.
+</ResponseField>
+
+## See Also
+
+- [Fetch Deleted Entities API](/v8/api-reference/entities/fetch-deleted-entities)

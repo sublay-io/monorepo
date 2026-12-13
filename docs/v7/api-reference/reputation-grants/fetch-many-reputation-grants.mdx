@@ -66,7 +66,7 @@ A grant row carries `targetType`, `targetId` and the granter's free-text `note`,
 
 Service keys are exempt on both shapes: they pass the target-shape membership gate unconditionally, and the user-keyed shapes apply no membership predicate to them at all — so a backend can enumerate every grant it minted, removed messages included. They are the app's own backend, which has no membership and is already trusted to mint grants and to read every conversation. They hold no viewer identity, so `viewerTotal` is `0` for them while `total` and `count` are real.
 
-Entity and comment targets are unaffected — those items are public, and both shapes return them normally. Grants with no target at all are returned by every shape.
+Entity and comment targets are unaffected — those items are public, and both shapes return them normally — with one exception: an entity its author deleted while the project's deletion mode is ghost (see [Delete Entity](/v7/api-reference/entities/delete-entity)) hides its author, so its grants are left out for every caller, service keys included. The target shape answers it with the empty page and the zero summary, and the user-keyed shapes drop its rows from the page and `totalItems`. Grants with no target at all are returned by every shape.
 
 <Note>
   The inline `grants` summary on the chat surfaces needs none of this. [List Messages](/v7/api-reference/chat/messages/list-messages) and [Fetch Message](/v7/api-reference/chat/messages/fetch-message) already refuse a non-member with `403 chat/not-a-member` before they read a message, so `include=grants` there is behind the conversation gate already.

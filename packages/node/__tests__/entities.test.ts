@@ -2,6 +2,7 @@ import {
   addReaction,
   createEntity,
   deleteEntity,
+  fetchDeletedEntities,
   fetchDrafts,
   fetchEntity,
   fetchEntityByForeignId,
@@ -13,6 +14,7 @@ import {
   incrementEntityViews,
   publishDraft,
   removeReaction,
+  restoreEntity,
   updateEntity,
 } from "../src/modules/entities";
 import { makeClient } from "./helpers/mockClient";
@@ -183,6 +185,48 @@ describe("node-sdk entities — request shaping", () => {
     await publishDraft(client, { entityId: "e1" });
   });
 
+  it("restoreEntity posts the restore route with actingUserId and include in the body", async () => {
+    const { client, projectInstance } = makeClient();
+    await restoreEntity(client, { entityId: "e1", actingUserId: "u1", include: "files" });
+    expect(projectInstance.post).toHaveBeenCalledWith("/entities/e1/restore", {
+      actingUserId: "u1",
+      include: "files",
+    });
+  });
+
+  it("restoreEntity takes no actingUserId for an app-owned entity", async () => {
+    const { client, projectInstance } = makeClient();
+    await restoreEntity(client, { entityId: "e1" });
+    expect(projectInstance.post).toHaveBeenCalledWith("/entities/e1/restore", {
+      actingUserId: undefined,
+      include: undefined,
+    });
+  });
+
+  it("fetchDeletedEntities hits /entities/deleted with the full body as params", async () => {
+    const { client, projectInstance } = makeClient();
+    await fetchDeletedEntities(client, { actingUserId: "u1", page: 2, limit: 5 });
+    expect(projectInstance.get).toHaveBeenCalledWith("/entities/deleted", {
+      params: { actingUserId: "u1", page: 2, limit: 5 },
+    });
+  });
+
+  it("fetchDeletedEntities works with no arguments (app-owned list)", async () => {
+    const { client, projectInstance } = makeClient();
+    await fetchDeletedEntities(client);
+    expect(projectInstance.get).toHaveBeenCalledWith("/entities/deleted", {
+      params: { include: undefined },
+    });
+  });
+
+  it("fetchDeletedEntities joins an include array into a comma string", async () => {
+    const { client, projectInstance } = makeClient();
+    await fetchDeletedEntities(client, { include: ["user", "space"] });
+    const [, config] = projectInstance.get.mock.calls[0];
+    expect(config.params).toMatchObject({ include: "user,space" });
+    expect(config.params.actingUserId).toBeUndefined();
+  });
+
   it("updateEntity sends actingUserId in the body", async () => {
     const { client, projectInstance } = makeClient();
     await updateEntity(client, { entityId: "e1", title: "new", actingUserId: "u1" });
@@ -334,6 +378,20 @@ describe("node-sdk entities — response mapping", () => {
     const entity = { id: "e1", isDraft: false };
     projectInstance.post.mockResolvedValueOnce({ data: entity });
     await expect(publishDraft(client, { entityId: "e1", actingUserId: "u1" })).resolves.toEqual(entity);
+  });
+
+  it("restoreEntity returns the restored entity (response.data)", async () => {
+    const { client, projectInstance } = makeClient();
+    const entity = { id: "e1", deletedAt: null, userDeletedAt: null };
+    projectInstance.post.mockResolvedValueOnce({ data: entity });
+    await expect(restoreEntity(client, { entityId: "e1", actingUserId: "u1" })).resolves.toEqual(entity);
+  });
+
+  it("fetchDeletedEntities returns the full PaginatedResponse envelope", async () => {
+    const { client, projectInstance } = makeClient();
+    const envelope = { data: [{ id: "e1", deletedAt: "2026-01-01" }], pagination: { page: 1, limit: 10, total: 1 } };
+    projectInstance.get.mockResolvedValueOnce({ data: envelope });
+    await expect(fetchDeletedEntities(client, { actingUserId: "u1" })).resolves.toEqual(envelope);
   });
 
   it("addReaction returns the updated entity (response.data)", async () => {

@@ -2,6 +2,7 @@ import {
   addReaction,
   createEntity,
   deleteEntity,
+  fetchDeletedEntities,
   fetchDrafts,
   fetchEntity,
   fetchEntityByForeignId,
@@ -12,6 +13,7 @@ import {
   fetchMyReaction,
   publishDraft,
   removeReaction,
+  restoreEntity,
   updateEntity,
 } from "../src/modules/entities";
 import { makeClient } from "./helpers/client";
@@ -294,6 +296,37 @@ describe("js-sdk entities — request shaping", () => {
     );
   });
 
+  it("restoreEntity posts the restore route with only `include` in the body", async () => {
+    const { client, projectInstance } = makeClient();
+    await restoreEntity(client, { entityId: "e1", include: ["files"] });
+    expect(projectInstance.post).toHaveBeenCalledWith(
+      "/entities/e1/restore",
+      { include: ["files"] }
+    );
+    const [, body] = projectInstance.post.mock.calls[0];
+    expect(body).not.toHaveProperty("actingUserId");
+  });
+
+  it("fetchDeletedEntities gets /entities/deleted with the full data as params (no implicit actor)", async () => {
+    const { client, projectInstance } = makeClient();
+    const data = { page: 2, limit: 5 };
+    await fetchDeletedEntities(client, data);
+    expect(projectInstance.get).toHaveBeenCalledWith("/entities/deleted", {
+      params: data,
+    });
+    const [, config] = projectInstance.get.mock.calls[0];
+    expect(config.params).not.toHaveProperty("userId");
+    expect(config.params).not.toHaveProperty("actingUserId");
+  });
+
+  it("fetchDeletedEntities works with no arguments and joins an include array", async () => {
+    const { client, projectInstance } = makeClient();
+    await fetchDeletedEntities(client);
+    await fetchDeletedEntities(client, { include: ["user", "space"] });
+    expect(projectInstance.get.mock.calls[0][0]).toBe("/entities/deleted");
+    expect(projectInstance.get.mock.calls[1][1].params.include).toBe("user,space");
+  });
+
   it("entity fetchers forward topCommentsLimit / topCommentsSortByReaction", async () => {
     const { client, projectInstance } = makeClient();
     const top = { include: "topComments" as const, topCommentsLimit: 3, topCommentsSortByReaction: "love" as const };
@@ -461,6 +494,29 @@ describe("js-sdk entities — response mapping", () => {
     const result = await publishDraft(client, { entityId: "e1" });
 
     expect(result).toEqual(entity);
+  });
+
+  it("restoreEntity returns the restored Entity", async () => {
+    const { client, projectInstance } = makeClient();
+    const entity = { id: "e1", deletedAt: null, userDeletedAt: null };
+    projectInstance.post.mockResolvedValueOnce({ data: entity });
+
+    const result = await restoreEntity(client, { entityId: "e1" });
+
+    expect(result).toEqual(entity);
+  });
+
+  it("fetchDeletedEntities returns the full PaginatedResponse envelope", async () => {
+    const { client, projectInstance } = makeClient();
+    const envelope = {
+      data: [{ id: "e1", deletedAt: "2026-01-01T00:00:00.000Z" }],
+      pagination: { page: 1, pageSize: 10, totalPages: 1, totalItems: 1, hasMore: false },
+    };
+    projectInstance.get.mockResolvedValueOnce({ data: envelope });
+
+    const result = await fetchDeletedEntities(client, {});
+
+    expect(result).toEqual(envelope);
   });
 
   it("addReaction returns the full populated Entity", async () => {

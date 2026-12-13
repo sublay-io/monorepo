@@ -61,7 +61,7 @@ An entity in a space the viewer can't read (see [who can read content](/v8/data-
 Returns an [Entity](/v8/data-models/entity) object: HTTP `201` when `createIfNotFound` made it in this call, `200` when it already existed (including when a concurrent request created it first).
 
 <Note>
-  An entity a moderator removed is still returned: in full to its author, and as a [placeholder](/v8/data-models/entity#removed-entities) (content and author blanked, `moderationStatus: "removed"` kept) to everyone else. Draft entities are only returned to their author: a user token, or a service key naming the author in `actingUserId`.
+  An entity a moderator removed is still returned: in full to its author, and as a [placeholder](/v8/data-models/entity#removed-entities) (content and author blanked, `moderationStatus: "removed"` kept) to everyone else. An entity deleted in ghost mode, or left by a deleted user account, is returned as a [deleted entity](/v8/data-models/entity#deleted-entities) (content and author removed, `userDeletedAt` set) to everyone, its author included; with `createIfNotFound` it's found the same way, and nothing is created. A soft-deleted entity answers `404 entity/not-found` (with `createIfNotFound`, `409 entity/foreign-id-taken`, below) until it's [restored](/v8/api-reference/entities/restore-entity). Draft entities are only returned to their author: a user token, or a service key naming the author in `actingUserId`.
 </Note>
 
 ## Error Responses
@@ -99,7 +99,7 @@ Returns an [Entity](/v8/data-models/entity) object: HTTP `201` when `createIfNot
     Returned when no entity with this `foreignId` exists and `createIfNotFound` is not `"true"`, and, whatever `createIfNotFound` is, for an existing entity in a space the viewer can't read.
   </Accordion>
   <Accordion title="Foreign ID Taken — 409">
-    `createIfNotFound` was `"true"` and the entity with this `foreignId` was deleted. A `foreignId` is unique across the project's entities, deleted ones included, so a deleted entity's `foreignId` can't be reused. Nothing is created.
+    `createIfNotFound` was `"true"` and the entity with this `foreignId` is soft-deleted. A `foreignId` is unique across the project's entities, soft-deleted ones included, so it can't be reused until that entity is purged from the dashboard; [Restore Entity](/v8/api-reference/entities/restore-entity) brings the entity back. Nothing is created.
 
     ```json
     { "error": "An entity with this foreignId was deleted; its foreignId can't be reused.", "code": "entity/foreign-id-taken", "param": "foreignId" }

@@ -8,13 +8,22 @@ description: "Delete an entity"
   **Requires the `entities` bundle.** A project without the entities bundle returns `403 database/tables-not-available`. See [Bundles](/v7/bundles).
 </Note>
 
-Deletes an entity and its associated data. Only the entity's author, or a request with a service key, can delete an entity. Deleting a published entity takes back the author's reputation for creating it, once: not for a draft, and not again for one already soft-deleted.
+Deletes an entity and its associated data. Only the entity's author, or a request with a service key, can delete an entity. Deleting a published entity takes back the author's reputation for creating it, once: not for a draft, and not again for an entity already deleted.
 
 **Authentication required.**
 
-Deletion behavior depends on your project's `entityDeletion` settings:
-- **Hard delete** (default): The entity and all its files are permanently removed.
-- **Soft delete**: The entity is marked as deleted but retained in the database. File preservation is configurable separately.
+What a delete does depends on the project's deletion mode, chosen in the dashboard under **Settings → General → SDK** (**Entity Deletion** card). Soft and ghost need a paid plan to switch into; a project that leaves its paid plan keeps the mode it chose, and can switch back to permanent.
+
+- **Permanent** (default): the entity and all its files are permanently removed.
+- **Soft**: the entity is marked as deleted (`deletedAt`) but retained in the database. Its files are kept, unless the project's stored setting turns keeping files on soft delete off; then they're removed. A soft-deleted entity can be restored, or deleted permanently, from the dashboard's **Database** editor (the Entities table with **Show deleted** on).
+- **Ghost**: the entity stays in place as deleted. Its `title`, `content`, `metadata`, `keywords`, `location`, `mentions` and `attachments` are cleared, its files are removed, `userDeletedAt` is set, its open reports are closed, and the author's reputation for creating it is taken back. Its comments, reactions and counts are kept, and new comments on it are still accepted; its author gets no notification for them. There is no undo. A draft deleted in ghost mode is deleted permanently.
+
+How v7 reads an entity deleted in ghost mode:
+
+- Its author is hidden: `userId` and `user` are `null` in every response, for every caller, the author included.
+- It still appears in entity lists, except a list filtered by author (`userId`) and the followed-users feed (`followedOnly`), which leave it out so they don't reveal who wrote it.
+- Updating it, reacting to it and deleting it again answer `404 entity/not-found`. A reaction already on it can still be removed.
+- Its reputation grants are left out of [Fetch Many Reputation Grants](/v7/api-reference/reputation-grants/fetch-many-reputation-grants).
 
 ## Path Parameters
 
@@ -30,6 +39,8 @@ Returns `204 No Content` on success.
 
 <AccordionGroup>
   <Accordion title="Not Found — 404">
+    The entity doesn't exist, or it was already deleted in ghost mode.
+
     ```json
     { "error": "Entity not found.", "code": "entity/not-found" }
     ```

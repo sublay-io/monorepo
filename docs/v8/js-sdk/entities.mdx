@@ -410,7 +410,7 @@ Pass `null` to clear a field, with or without `images` or `files`. With a file, 
 
 ### deleteEntity
 
-Permanently deletes an entity and its associated data. Deleting a published entity takes back the author's reputation for creating it, once: not for a draft, and not again for one already soft-deleted.
+Deletes one of the logged-in user's entities. What the delete does follows the project's [deletion mode](/v8/api-reference/entities/delete-entity#deletion-modes): permanent (the default) erases it with everything under it; soft hides it and its comments until [`restoreEntity`](#restoreentity) brings it back; ghost removes its content and author and keeps it in place as deleted, with no undo. No option changes the mode. Deleting a published entity takes back the author's reputation for creating it, once: not for a draft, and not again for an entity already deleted.
 
 ```typescript
 await sublay.entities.deleteEntity({ entityId: "ent_xyz789" });
@@ -421,6 +421,50 @@ await sublay.entities.deleteEntity({ entityId: "ent_xyz789" });
 </ParamField>
 
 **Returns** — `Promise<void>`
+
+---
+
+### restoreEntity
+
+Restores one of the logged-in user's soft-deleted entities: the entity, its comments, its files and the reputation for creating it come back (collection entries and closed reports don't). Answers `404 entity/not-found` for an entity that isn't soft-deleted, was deleted in ghost mode, or isn't the user's own. The restore follows the posting rules of the entity's space, with the refusals [Restore Entity](/v8/api-reference/entities/restore-entity#error-responses) lists.
+
+```typescript
+const entity = await sublay.entities.restoreEntity({ entityId: "ent_xyz789" });
+```
+
+<ParamField body="entityId" type="string" required>
+  The soft-deleted entity's ID.
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the entity's `files` and its author's `avatarFile` (empty values without the files-images bundle).
+</ParamField>
+
+**Returns** — `Promise<Entity>`: the restored entity, with its author as `user`.
+
+---
+
+### fetchDeletedEntities
+
+Lists the logged-in user's soft-deleted entities, most recently deleted first: the ones `restoreEntity` can bring back. Soft-deleted drafts are included; entities deleted in ghost mode aren't. See [Fetch Deleted Entities](/v8/api-reference/entities/fetch-deleted-entities).
+
+```typescript
+const { data, pagination } = await sublay.entities.fetchDeletedEntities({ page: 1, limit: 20 });
+```
+
+<ParamField body="page" type="number">
+  Page number (1-indexed). Defaults to `1`.
+</ParamField>
+
+<ParamField body="limit" type="number">
+  Results per page: a whole number from `1` to `100`. Defaults to `10`. A larger value is rejected with `400 entity/invalid-query`, never lowered to `100`.
+</ParamField>
+
+<ParamField body="include" type="DeletedEntityIncludeParam">
+  Associations to expand, as a single value or an array: `"user"`, `"space"`, `"files"`, `"grants"`.
+</ParamField>
+
+**Returns** — `Promise<PaginatedResponse<Entity>>`
 
 ---
 

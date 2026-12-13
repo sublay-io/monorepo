@@ -152,6 +152,9 @@ export type {
   DraftInclude,
   DraftIncludeArray,
   DraftIncludeParam,
+  DeletedEntityInclude,
+  DeletedEntityIncludeArray,
+  DeletedEntityIncludeParam,
   EntityUpdateInclude,
   EntityUpdateIncludeArray,
   EntityUpdateIncludeParam,
@@ -535,6 +538,12 @@ export type {
 export type {
   PublishDraftProps,
 } from "./modules/entities/publishDraft";
+export type {
+  RestoreEntityProps,
+} from "./modules/entities/restoreEntity";
+export type {
+  FetchDeletedEntitiesProps,
+} from "./modules/entities/fetchDeletedEntities";
 export type {
   AddEntityReactionProps,
 } from "./modules/entities/addReaction";

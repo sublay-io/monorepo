@@ -134,6 +134,8 @@ A comment marked [`isUnavailable`](/v8/data-models/comment#blocked-authors) can'
 
 Commenting and replying take part in the entity's space (see [Who can post and take part](/v8/data-models/space#who-can-post-and-take-part)). The commenting user must be able to read the space's content — otherwise the request returns `404 comment/entity-not-found`, the same as a missing entity — and must not be banned in the space or any space above it (`403 space/posting-not-allowed`). The space's `postingPermission` isn't consulted: a space whose posting is `"team"` still takes comments from everyone who reads it.
 
+An entity that is [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes) takes no comments: `404 comment/entity-not-found`, as for a missing entity, and its comments can't be replied to or quoted (`404 comment/entity-not-found`) until it's [restored](/v8/api-reference/entities/restore-entity). An entity deleted in ghost mode (a [deleted entity](/v8/data-models/entity#deleted-entities)) still takes comments and replies; its hidden author isn't notified of them, while replies to their own comments in the thread notify them as usual.
+
 ## Deleted and removed parents and quotes
 
 A comment its author deleted, or a moderator removed, can't be replied to or quoted:

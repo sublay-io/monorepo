@@ -352,6 +352,7 @@ export function makeEntity(overrides: Partial<Entity> = {}): Entity {
     createdAt: "2024-01-01T00:00:00.000Z",
     updatedAt: "2024-01-01T00:00:00.000Z",
     deletedAt: null,
+    userDeletedAt: null,
     isDraft: false,
     moderationStatus: null,
     moderatedAt: null,

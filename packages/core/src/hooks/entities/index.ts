@@ -28,4 +28,13 @@ export type { UpdateEntityProps } from "./useUpdateEntity";
 export { default as useFetchDrafts } from "./useFetchDrafts";
 export { default as usePublishDraft } from "./usePublishDraft";
 export type { PublishDraftProps } from "./usePublishDraft";
+export { default as useRestoreEntity } from "./useRestoreEntity";
+export type { RestoreEntityProps } from "./useRestoreEntity";
+export { default as useFetchDeletedEntities } from "./useFetchDeletedEntities";
+export type { FetchDeletedEntitiesProps } from "./useFetchDeletedEntities";
+export { default as useFetchDeletedEntitiesWrapper } from "./useFetchDeletedEntitiesWrapper";
+export type {
+  UseFetchDeletedEntitiesWrapperProps,
+  UseFetchDeletedEntitiesWrapperValues,
+} from "./useFetchDeletedEntitiesWrapper";
 

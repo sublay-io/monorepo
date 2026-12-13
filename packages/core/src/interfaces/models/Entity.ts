@@ -60,6 +60,10 @@ export interface Entity {
   createdAt: string; // Use camelCase for `created_at`
   updatedAt: string; // Use camelCase for `updated_at`
   deletedAt: string | null; // Use camelCase for `updated_at`
+  // Set when the author deleted the entity in ghost mode: it stays in place
+  // with its title, content and author wiped (`null`) and its discussion
+  // open. `null` otherwise.
+  userDeletedAt: string | null;
   isDraft: boolean | null;
   moderationStatus: "approved" | "removed" | null;
   moderatedAt: string | null;
@@ -107,6 +111,13 @@ export type CollectionEntityIncludeParam =
 export type DraftInclude = "user" | "space" | "files" | "grants";
 export type DraftIncludeArray = DraftInclude[];
 export type DraftIncludeParam = DraftInclude | DraftIncludeArray;
+
+/** `include` values the deleted-entities fetch accepts (the same as drafts). */
+export type DeletedEntityInclude = DraftInclude;
+export type DeletedEntityIncludeArray = DeletedEntityInclude[];
+export type DeletedEntityIncludeParam =
+  | DeletedEntityInclude
+  | DeletedEntityIncludeArray;
 
 /**
  * `include` values the entity update accepts (in its body): `"files"` adds

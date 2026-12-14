@@ -35,12 +35,16 @@ The `userJwt` must contain:
 | `email` | `string` | Email address, up to 255 characters |
 | `name` | `string` | Display name, up to 255 characters |
 | `username` | `string` | Username, unique within the project, stored lowercase. The same rules as on [sign-up](/v8/api-reference/auth/sign-up) and [Update User](/v8/api-reference/users/update-user): 3 to 30 characters after trimming, only letters, numbers, underscores (`_`) and hyphens (`-`). See [the username rules](#the-username-rules). |
-| `avatar` | `string` | Avatar URL |
+| `avatar` | `string` | Avatar URL. Must start with `http://` or `https://`, as on [sign-up](/v8/api-reference/auth/sign-up); see [the avatar rule](#the-avatar-rule). |
 | `bio` | `string` | Bio text, up to 300 characters |
 | `location` | object | `{ latitude, longitude }` |
 | `birthdate` | `string` | ISO 8601 date |
 | `metadata` | object | Public custom data, up to 64 KB as JSON |
 | `secureMetadata` | object | Private custom data, up to 64 KB as JSON |
+
+### The avatar rule
+
+An `avatar` this request would store, a new user's or one that differs from the user's current avatar, must be a web link starting with `http://` or `https://`. Anything else (`javascript:`, `data:`, a relative path, a link with no scheme) refuses the whole sign-in with `400 auth/invalid-body` naming `userData.avatar`, and nothing about the user is created or changed. Leaving `avatar` out, or sending `null` or an empty string, never breaks it. A token carrying the avatar the user already has stores nothing, so it signs in whatever that avatar is.
 
 ### The username rules
 
@@ -167,6 +171,15 @@ A token carrying the username the user already has (in any letter case) stores n
       "error": "userData.username: Username must be at least 3 characters",
       "code": "auth/invalid-body",
       "param": "userData.username"
+    }
+    ```
+
+    A `userData.avatar` that breaks [the avatar rule](#the-avatar-rule) gets the same code:
+    ```json
+    {
+      "error": "userData.avatar: Must be a web link starting with http:// or https://",
+      "code": "auth/invalid-body",
+      "param": "userData.avatar"
     }
     ```
   </Accordion>

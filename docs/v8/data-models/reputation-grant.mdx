@@ -33,7 +33,7 @@ Grants belong to the **`reputation`** bundle — every project with reputation h
 | `targetType` | `"entity" \| "comment" \| "message" \| null` | What the grant was *for*, if anything. `"message"` is a chat message. |
 | `targetId` | `string \| null` | The rewarded record's ID. Both target fields are null, or both are set. |
 | `note` | `string \| null` | Free-text note. Trimmed, up to 2000 characters. |
-| `metadata` | `Record<string, any> \| null` | Your own key-value data. Up to 64 KB. |
+| `metadata` | `Record<string, any>` | Your own key-value data. Up to 64 KB. `{}` when there is none. |
 | `createdAt` | `string` | ISO timestamp when the grant was issued. |
 | `updatedAt` | `string` | ISO timestamp. It doesn't change: grants aren't updated, and clearing a deleted sender's `note` and `metadata` leaves it as it was. |
 
@@ -124,7 +124,7 @@ Grant creation is **not idempotent**. A retried request creates a second grant a
 
 ## Lifecycle
 
-- **Sender deleted** — the grant record survives with `senderId` set to `null`, so a target's displayed total does not silently shrink. Its `note` and `metadata` are cleared (`null`): they're what the sender wrote.
+- **Sender deleted** — the grant record survives with `senderId` set to `null`, so a target's displayed total does not silently shrink. Its `note` and `metadata` are cleared (`note` to `null`, `metadata` to `{}`): they're what the sender wrote.
 - **Recipient deleted** — their grants are removed along with their reputation buckets, consistent with how reputation already behaves on user deletion.
 - **Target permanently deleted** — the grant stands; only the attachment stops rendering. (A target that is removed, or a comment or message its author deleted, keeps its record and hides its grants instead.)
 - **Space deleted** — the grant record stays, left out of listings; the reputation it moved is removed with the space's buckets.

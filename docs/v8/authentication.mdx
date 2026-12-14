@@ -285,7 +285,7 @@ Every field that sets a value stored on a record (a user's birthdate, an event's
 - **Optional**: the record can exist without it. Text, dates, URLs, numbers, slugs, your own ids (`foreignId`, `sourceId`), locations and GIFs all follow the same rule. For example a user's `username`, `birthdate` and `location`, an entity's `title`, `content` and `location`, an event's `url` and `capacity` (no capacity means unlimited), a group chat's `name`, a space's `slug`.
 - **Required**: the record can't exist without it: a space's `name`; an event's `title`, `startTime` and `type`; a collection's `name`; a rule's `title`.
 - **Defaulted**: always has a value, set by Sublay when you don't send one: booleans such as `nsfw` and `isDraft`, choices such as `visibility` and a space's permissions, and a conversation's `postingPermission`.
-- **Lists and objects**: `keywords`, `mentions`, `attachments` and `metadata`. They hold a list or an object, empty or not. The exception is a reputation grant's `metadata`: left out, it is stored and returned as `null` (sending `null` is still a `400`).
+- **Lists and objects**: `keywords`, `mentions`, `attachments` and `metadata`. They hold a list or an object, empty or not.
 - **Placement and parent ids**: where a record lives or what it answers, such as an entity's `spaceId` or a comment's `parentCommentId`. See [Placement and parent ids](#placement-and-parent-ids).
 
 | Kind | Left out | `null` | `""` or only whitespace | In a request with a file |
@@ -293,7 +293,7 @@ Every field that sets a value stored on a record (a user's birthdate, an event's
 | Optional | Create: no value. Update: unchanged. | Create: no value. Update: clears it. | Same as `null` | An empty field: same as `null` |
 | Required | Create: `400`. Update: unchanged. | `400` | `400` | An empty field: `400` |
 | Defaulted | Create: the default. Update: unchanged. | `400` | `400` | An empty field: `400` |
-| Lists and objects | Create: empty (a reputation grant's `metadata`: `null`). Update: unchanged. | `400`. Send `[]` or `{}` to empty it. | `400` | `[]` or `{}` as JSON text empties it. An empty field: `400` |
+| Lists and objects | Create: empty. Update: unchanged. | `400`. Send `[]` or `{}` to empty it. | `400` | `[]` or `{}` as JSON text empties it. An empty field: `400` |
 | Placement and parent ids | None | None | `400` | Leave it out for none. An empty field: `400` |
 
 So, except for placement and parent ids, `null` and a blank string always give the same answer, and the field's kind is all you need: an optional field has no value afterwards; a required, defaulted, list or object field answers `400 <area>/invalid-body`, with `param` naming the field:

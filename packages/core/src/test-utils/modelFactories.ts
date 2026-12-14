@@ -376,7 +376,7 @@ export function makeReputationGrant(
     targetType: null,
     targetId: null,
     note: null,
-    metadata: null,
+    metadata: {},
     createdAt: "2024-01-01T00:00:00.000Z",
     updatedAt: "2024-01-01T00:00:00.000Z",
     ...overrides,

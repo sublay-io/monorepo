@@ -63,7 +63,13 @@ Every event has an end. An event is never both kinds and never half of one: a cr
 
 A `timezone` sent to the API (an event's, the viewer's on [Fetch Many Events](/v8/api-reference/events/fetch-many-events), or the RSVPer's on [Set RSVP](/v8/api-reference/events/set-rsvp)) must be an IANA timezone name that both the database and the server know, written exactly as listed (case matters): `Europe/London`, `Asia/Kolkata`, `America/New_York`, `UTC`. Older alias names such as `Asia/Calcutta` and `US/Eastern` are accepted too, and stored as sent. Offsets such as `+05:00` and abbreviations such as `EST` are refused with `400 event/invalid-timezone`, and so is a name newer than the database's timezone data.
 
-In a browser or a React Native app, the device's timezone is `Intl.DateTimeFormat().resolvedOptions().timeZone`.
+In a browser or a React Native app, the device's timezone is `Intl.DateTimeFormat().resolvedOptions().timeZone`. Some environments report something that isn't a timezone name there: an offset such as `+00:00`, or nothing at all (a server process with no `TZ` set to a name, for example). [Fetch Many Events](/v8/api-reference/events/fetch-many-events) requires a valid name, so fall back to `"UTC"` when the value is missing, and when a list request comes back `400 event/invalid-timezone`:
+
+```ts
+const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+```
+
+A backend listing events for a user passes that user's timezone.
 
 If the list of timezone names can't be checked at that moment, the request gets `503 event/timezone-check-unavailable` with a `Retry-After` header (in seconds). Nothing was changed; send the request again.
 

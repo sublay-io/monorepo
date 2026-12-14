@@ -5,6 +5,12 @@ import { Event, RsvpStatus } from "../../interfaces/Event";
 export interface SetRsvpProps {
   eventId: string;
   status: RsvpStatus;
+  /**
+   * The RSVPer's IANA timezone name. Read only for an all-day event without a
+   * timezone of its own: RSVPs close at midnight starting its first day in
+   * this timezone (without it, when that day begins anywhere on earth).
+   */
+  timezone?: string | null;
   /** `"files"` adds the file records to the response: the record's own files and the avatars of the people (and spaces) in it. */
   include?: FilesIncludeParam;
   /** The user the service key acts as, held to that user's own event visibility. */

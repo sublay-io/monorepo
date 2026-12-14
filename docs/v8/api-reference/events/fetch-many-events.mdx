@@ -10,7 +10,13 @@ Each event includes inline `rsvpCounts`, and—with the `userRsvp` include and a
 
 Authentication is optional (`optionalUserAuth`). Several filters interact with the caller's identity (`myRsvp`, `userRsvp`).
 
+Every request sends the viewer's `timezone`. An all-day event covers whole days, and a [floating](/v8/data-models/event#event-times) one's days are the viewer's own, so the list places each event in time for that viewer: the time windows, `startsAfter` / `startsBefore` and the sorts all use [when each event starts and ends for the viewer](/v8/data-models/event#when-an-event-starts-and-ends-for-a-viewer). A backend listing for a user sends that user's timezone.
+
 ## Query Parameters
+
+<ParamField query="timezone" type="string" required>
+  The viewer's IANA timezone name, such as `Asia/Kolkata` or `UTC`; see [Timezone names](/v8/data-models/event#timezone-names). In a browser or a React Native app: `Intl.DateTimeFormat().resolvedOptions().timeZone`. Missing or empty returns `400 event/invalid-query`; a name that isn't supported returns `400 event/invalid-timezone`. Fall back to `"UTC"` when the device reports no usable name; see [Timezone names](/v8/data-models/event#timezone-names).
+</ParamField>
 
 <ParamField query="page" type="number">
   Page number (1-indexed): a whole number, `1` or more. Defaults to `1`. Any other value returns `400 event/invalid-query` with `param: "page"`.
@@ -21,7 +27,7 @@ Authentication is optional (`optionalUserAuth`). Several filters interact with t
 </ParamField>
 
 <ParamField query="sortBy" type="string">
-  `"startTime"` (chronological) or `"going"` (by going-RSVP count). Defaults to `"startTime"`.
+  `"startTime"` (by when each event starts for the viewer: a timed event's `startTime`, an all-day event's first midnight) or `"going"` (by going-RSVP count, then by start). Ties go by `id`. Defaults to `"startTime"`.
 </ParamField>
 
 <ParamField query="sortDir" type="string">
@@ -29,17 +35,17 @@ Authentication is optional (`optionalUserAuth`). Several filters interact with t
 </ParamField>
 
 <ParamField query="timeWindow" type="string">
-  Derived time window: `"upcoming"` (`startTime` in the future), `"ongoing"` (started, has an `endTime`, not yet ended), `"past"`, or `"any"` (every event, past ones included). Events without an `endTime` become `past` once they start.
+  Derived time window, for the viewer: `"upcoming"` (not started yet), `"ongoing"` (started and not yet ended), `"past"` (ended), or `"any"` (every event, past ones included). A timed event starts at `startTime` and ends at `endTime`; an all-day event starts at midnight beginning `startDate` and ends at midnight after `endDate`, in its `timezone` or, when floating, in the viewer's.
 
   Left out, only events that haven't ended are returned: upcoming and ongoing ones. `startsAfter` / `startsBefore` narrow whichever window applies, so finished events come back only with `timeWindow=past` or `timeWindow=any`.
 </ParamField>
 
 <ParamField query="startsAfter" type="string">
-  ISO datetime. Only events starting after this. ANDed with `timeWindow`.
+  ISO datetime. Only events starting after this (an all-day event starts at its first midnight, as above). ANDed with `timeWindow`.
 </ParamField>
 
 <ParamField query="startsBefore" type="string">
-  ISO datetime. Only events starting before this. ANDed with `timeWindow`.
+  ISO datetime. Only events starting before this (an all-day event starts at its first midnight, as above). ANDed with `timeWindow`.
 </ParamField>
 
 <ParamField query="spaceId" type="string">
@@ -162,7 +168,23 @@ Returns a paginated response: `{ data: Event[], pagination: { page, pageSize, to
     }
     ```
   </Accordion>
+  <Accordion title="Invalid Timezone — 400">
+    `timezone` isn't a supported timezone name (see [Timezone names](/v8/data-models/event#timezone-names)).
+    ```json
+    { "error": "`timezone` \"EST\" isn't a supported timezone name. Send an IANA timezone name such as \"Europe/London\" (offsets and abbreviations aren't accepted).", "code": "event/invalid-timezone", "param": "timezone" }
+    ```
+  </Accordion>
+  <Accordion title="Timezone Check Unavailable — 503">
+    The timezone couldn't be checked at that moment. Retry after the `Retry-After` header's seconds.
+    ```json
+    { "error": "Timezones can't be checked right now. Try again shortly.", "code": "event/timezone-check-unavailable" }
+    ```
+  </Accordion>
   <Accordion title="Invalid Query — 400">
+    Returned when `timezone` is missing or empty, with `param: "timezone"`:
+    ```json
+    { "error": "timezone: `timezone` is required (the viewer's IANA timezone name).", "code": "event/invalid-query", "param": "timezone" }
+    ```
     Returned when `page` or `limit` breaks the [pagination rule](/v8/api-reference/getting-started#pagination), with `param` naming it:
     ```json
     { "error": "limit: Limit must be at most 100", "code": "event/invalid-query", "param": "limit" }

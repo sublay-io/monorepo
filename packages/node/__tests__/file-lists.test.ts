@@ -112,15 +112,19 @@ describe("node-sdk file lists — events", () => {
       actingUserId: "u1",
       title: "Launch",
       type: "online",
-      startTime: "2026-07-01T18:00:00.000Z",
+      startDate: "2026-07-01",
+      endDate: "2026-07-02",
       images: { files: [{ file: bytes(), mimeType: "image/png" }], options: imageOptions },
       files: { files: [{ file: bytes(), filename: "agenda.pdf", mimeType: "application/pdf" }] },
     });
     const [, body] = projectInstance.post.mock.calls[0];
     const formData = body as FormData;
     expect(keys(formData)).toEqual(
-      ["actingUserId", "files", "images", "images.options", "startTime", "title", "type"],
+      ["actingUserId", "endDate", "files", "images", "images.options", "startDate", "title", "type"],
     );
+    // An all-day event's dates go as the `YYYY-MM-DD` text given.
+    expect(formData.get("startDate")).toBe("2026-07-01");
+    expect(formData.get("endDate")).toBe("2026-07-02");
     expect(formData.has("gallery")).toBe(false);
   });
 

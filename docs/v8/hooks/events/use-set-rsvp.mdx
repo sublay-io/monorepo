@@ -6,7 +6,7 @@ icon: "plug"
 
 ## Overview
 
-`useSetRsvp` returns a callable that sets or changes the logged-in user's RSVP. The event's `rsvpCounts` update atomically. A transition into `going` is capacity-checked. RSVPs close at `startTime`, are rejected on cancelled events, and `"maybe"` is rejected when `allowMaybe` is `false`.
+`useSetRsvp` returns a callable that sets or changes the logged-in user's RSVP. The event's `rsvpCounts` update atomically. A transition into `going` is capacity-checked. RSVPs are rejected on cancelled events, and `"maybe"` is rejected when `allowMaybe` is `false`. RSVPs close when the event starts: a timed event at `startTime`, an all-day event at midnight starting its first day in its `timezone`, or for a [floating](/v8/data-models/event#event-times) one in the `timezone` passed here (without one, when that day begins anywhere on earth); then the request is refused with `409 event/rsvp-closed`.
 
 The request is refused when:
 
@@ -21,7 +21,19 @@ import { useSetRsvp } from "@sublay/react-js";
 
 function GoingButton({ eventId }: { eventId: string }) {
   const setRsvp = useSetRsvp();
-  return <button onClick={() => setRsvp({ eventId, status: "going" })}>Going</button>;
+  return (
+    <button
+      onClick={() =>
+        setRsvp({
+          eventId,
+          status: "going",
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        })
+      }
+    >
+      Going
+    </button>
+  );
 }
 ```
 
@@ -29,6 +41,7 @@ function GoingButton({ eventId }: { eventId: string }) {
 
 <ParamField path="eventId" type="string" required>The event ID.</ParamField>
 <ParamField path="status" type='"going" | "maybe" | "not-going"' required>The RSVP response.</ParamField>
+<ParamField path="timezone" type="string | null">The logged-in user's IANA timezone name, e.g. `Intl.DateTimeFormat().resolvedOptions().timeZone` (see [Timezone names](/v8/data-models/event#timezone-names)). Optional. Read only for a floating all-day event: RSVPs to it close at midnight starting its first day in this timezone. An unsupported name is refused with `400 event/invalid-timezone`.</ParamField>
 
 <ParamField path="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.

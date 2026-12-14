@@ -37,12 +37,20 @@ function EditEvent({ eventId }: { eventId: string }) {
 <ParamField path="eventId" type="string" required>The event to update.</ParamField>
 The changes go next to `eventId`, all optional, not inside an `update` object (an `update` key throws a `SublayError` before anything is sent).
 
-<ParamField path="title, description, timezone, type, url, venueName, address, visibility, capacity, allowMaybe, guestListVisible, metadata">
-  The event's mutable fields, as on [Update Event](/v8/api-reference/events/update-event). `description`, `timezone`, `url`, `venueName` and `address` are typed `string | null`: `null` or an empty string clears them. `capacity` is typed `number | null`: `null` clears it, leaving no limit. An online or hybrid event needs a `url`; a physical or hybrid event needs an `address` or a `location`. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
+<ParamField path="title, description, type, url, venueName, address, visibility, capacity, allowMaybe, guestListVisible, metadata">
+  The event's mutable fields, as on [Update Event](/v8/api-reference/events/update-event). `description`, `url`, `venueName` and `address` are typed `string | null`: `null` or an empty string clears them. `capacity` is typed `number | null`: `null` clears it, leaving no limit. An online or hybrid event needs a `url`; a physical or hybrid event needs an `address` or a `location`. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
-<ParamField path="startTime, endTime" type="string | Date">
-  An ISO 8601 datetime in UTC, or a `Date` (sent as its ISO string).
+<ParamField path="startTime, endTime" type="string | Date | null">
+  A timed event's start and end: an ISO 8601 datetime in UTC, or a `Date` (sent as its ISO string). The end stays after the start. On an all-day event, sending both switches it to timed. `null` only when switching to all-day.
+</ParamField>
+
+<ParamField path="startDate, endDate" type="string | null">
+  An all-day event's first and last day, as `YYYY-MM-DD`. On a timed event, sending both switches it to all-day. `null` only when switching to timed.
+</ParamField>
+
+<ParamField path="timezone" type="string | null">
+  An IANA timezone name (see [Timezone names](/v8/data-models/event#timezone-names)). `null` or an empty string clears an all-day event's timezone (it becomes floating); a timed event's can't be cleared. Switching to timed needs one, sent or already stored. See [Times, dates and timezone](/v8/api-reference/events/update-event#times-dates-and-timezone).
 </ParamField>
 
 <ParamField path="location" type="{ latitude: number; longitude: number } | null">

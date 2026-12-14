@@ -36,6 +36,7 @@ describe("filter flags: booleans on the wire as \"true\" / \"false\"", () => {
   it("fetchManyEvents: hasTitle / hasDescription", async () => {
     const { client, projectInstance } = makeClient();
     await fetchManyEvents(client, {
+      timezone: "UTC",
       titleFilters: { hasTitle: false },
       descriptionFilters: { hasDescription: true, includes: "x" },
     });

@@ -9,6 +9,14 @@ import { SublayError } from "../../errors/SublayError";
 export interface SetRsvpProps {
   eventId: string;
   status: RsvpStatus;
+  /**
+   * The RSVPer's IANA timezone name, e.g.
+   * `Intl.DateTimeFormat().resolvedOptions().timeZone`. Read only for an
+   * all-day event without a timezone of its own: RSVPs close at midnight
+   * starting its first day in this timezone (without it, when that day
+   * begins anywhere on earth).
+   */
+  timezone?: string | null;
   /** `"files"` adds the event's own `files` and its owner's `avatarFile` to the returned event. */
   include?: FilesIncludeParam;
 }
@@ -25,14 +33,14 @@ function useSetRsvp(): (props: SetRsvpProps) => Promise<Event> {
   const { projectId } = useProject();
 
   const setRsvp = useCallback(
-    async ({ eventId, status, include }: SetRsvpProps) => {
+    async ({ eventId, status, timezone, include }: SetRsvpProps) => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
       }
 
       const response = await axios.post(
         `/${projectId}/events/${eventId}/rsvp`,
-        withInclude({ status }, include)
+        withInclude(timezone === undefined ? { status } : { status, timezone }, include)
       );
 
       return response.data as Event;

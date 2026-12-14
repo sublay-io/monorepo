@@ -23,6 +23,13 @@ type EventSortDir = "asc" | "desc";
 type EventTimeWindow = "upcoming" | "ongoing" | "past" | "any";
 
 export interface UseFetchManyEventsWrapperProps {
+  /**
+   * The viewer's IANA timezone name, required, e.g.
+   * `Intl.DateTimeFormat().resolvedOptions().timeZone`. All-day events' days,
+   * the time window, `startsAfter` / `startsBefore` and the sort are
+   * computed for this viewer.
+   */
+  timezone: string;
   limit?: number;
   /** Only this space's events, or `"none"` for events not in any space. `null` or left out: every event. */
   spaceId?: string | "none" | null;
@@ -76,9 +83,10 @@ export interface UseFetchManyEventsWrapperValues {
 }
 
 function useFetchManyEventsWrapper(
-  props: UseFetchManyEventsWrapperProps = {}
+  props: UseFetchManyEventsWrapperProps
 ): UseFetchManyEventsWrapperValues {
   const {
+    timezone,
     limit = 10,
     spaceId,
     hostId,
@@ -115,6 +123,7 @@ function useFetchManyEventsWrapper(
   // The one request builder for every page: a param can't be sent with page 1
   // and left off page 2.
   const buildParams = (page: number) => ({
+    timezone,
     page,
     limit,
     sortBy,

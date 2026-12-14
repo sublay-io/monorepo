@@ -401,7 +401,15 @@ export interface EventInviteNotification extends BaseAppNotification {
     eventId: string;
     eventShortId?: string;
     eventTitle: string | null | undefined;
+    /**
+     * A timed event's start. For an all-day event: midnight starting its
+     * first day in its timezone, or noon UTC of that day when it has none.
+     */
     eventStartTime: string | null | undefined;
+    /** An all-day event's first day (`YYYY-MM-DD`); null on a timed event. */
+    eventStartDate?: string | null;
+    /** An all-day event's last day (`YYYY-MM-DD`); null on a timed event. */
+    eventEndDate?: string | null;
 
     spaceId?: string | null | undefined;
     spaceShortId?: string | null | undefined;

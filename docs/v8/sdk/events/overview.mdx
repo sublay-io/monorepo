@@ -49,6 +49,8 @@ function NewEventButton() {
       title: "Launch Party",
       type: "physical",
       startTime: "2026-09-01T18:00:00.000Z",
+      endTime: "2026-09-01T22:00:00.000Z",
+      timezone: "America/New_York",
       venueName: "The Loft",
       address: "123 Main St, New York, NY",
       capacity: 100,
@@ -62,11 +64,23 @@ function NewEventButton() {
 }
 ```
 
+An event is **timed** (`startTime`, `endTime` and a `timezone`, as above) or **all-day** (`startDate` and `endDate` as `YYYY-MM-DD`, the second being its last day, with an optional `timezone`). An all-day event without a timezone is floating: its days are each viewer's own, like a holiday. Read an event's kind from its fields: it is all-day when `startDate` is set. See [Event times](/v8/data-models/event#event-times).
+
+```tsx
+await createEvent({
+  title: "Holiday Market",
+  type: "physical",
+  startDate: "2026-12-20",
+  endDate: "2026-12-21",
+  address: "Town Square",
+});
+```
+
 The required location fields follow `type`: `online` needs `url`; `physical` needs `address` or `location`; `hybrid` needs both. See [`useCreateEvent`](/v8/hooks/events/use-create-event) for the full parameter list.
 
 ## Listing events
 
-Use `useFetchManyEventsWrapper` for a ready-made paginated list with sort state and `loadMore`. Visibility is enforced server-side, so the list only contains events the current user may see. Without a `timeWindow` the list holds only events that haven't ended (a `startsAfter` / `startsBefore` range narrows it further); pass `timeWindow: "past"` for past events or `"any"` for all of them.
+Use `useFetchManyEventsWrapper` for a ready-made paginated list with sort state and `loadMore`. Visibility is enforced server-side, so the list only contains events the current user may see. Every list takes the viewer's `timezone` (`Intl.DateTimeFormat().resolvedOptions().timeZone`): an all-day event covers whole days, so whether it is upcoming, ongoing or past, and where it sorts, depends on the viewer's day. Without a `timeWindow` the list holds only events that haven't ended (a `startsAfter` / `startsBefore` range narrows it further); pass `timeWindow: "past"` for past events or `"any"` for all of them.
 
 ```tsx
 import { useFetchManyEventsWrapper } from "@sublay/react-js";
@@ -74,6 +88,7 @@ import { useFetchManyEventsWrapper } from "@sublay/react-js";
 function UpcomingEvents() {
   const { events, loading, hasMore, loadMore, sortBy, setSortBy } =
     useFetchManyEventsWrapper({
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       timeWindow: "upcoming",
       limit: 20,
       include: "userRsvp",
@@ -104,18 +119,19 @@ import { useSetRsvp, useWithdrawRsvp } from "@sublay/react-js";
 function RsvpButtons({ eventId }: { eventId: string }) {
   const setRsvp = useSetRsvp();
   const withdrawRsvp = useWithdrawRsvp();
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   return (
     <div>
-      <button onClick={() => setRsvp({ eventId, status: "going" })}>Going</button>
-      <button onClick={() => setRsvp({ eventId, status: "maybe" })}>Maybe</button>
+      <button onClick={() => setRsvp({ eventId, status: "going", timezone })}>Going</button>
+      <button onClick={() => setRsvp({ eventId, status: "maybe", timezone })}>Maybe</button>
       <button onClick={() => withdrawRsvp({ eventId })}>Withdraw</button>
     </div>
   );
 }
 ```
 
-Both return the updated [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the caller's `userRsvp`, except that withdrawing from an event the user can no longer see returns only `{ id, userRsvp: null }`. RSVPs close at `startTime`, are rejected on cancelled events, reject `maybe` when `allowMaybe` is `false`, and reject `going` at capacity.
+Both return the updated [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the caller's `userRsvp`, except that withdrawing from an event the user can no longer see returns only `{ id, userRsvp: null }`. RSVPs close when the event starts (a floating all-day event's start is read in the `timezone` passed to `setRsvp`; see [Set RSVP](/v8/api-reference/events/set-rsvp)), are rejected on cancelled events, reject `maybe` when `allowMaybe` is `false`, and reject `going` at capacity.
 
 ## See Also
 

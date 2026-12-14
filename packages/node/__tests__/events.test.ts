@@ -22,12 +22,16 @@ describe("node-sdk events — request shaping", () => {
     await createEvent(client, {
       title: "Launch party",
       startTime: "2026-07-01T18:00:00Z",
+      endTime: "2026-07-01T20:00:00Z",
+      timezone: "UTC",
       type: "physical",
       actingUserId: "u1",
     });
     expect(projectInstance.post).toHaveBeenCalledWith("/events", {
       title: "Launch party",
       startTime: "2026-07-01T18:00:00Z",
+      endTime: "2026-07-01T20:00:00Z",
+      timezone: "UTC",
       type: "physical",
       actingUserId: "u1",
     });
@@ -43,15 +47,16 @@ describe("node-sdk events — request shaping", () => {
 
   it("fetchManyEvents hits /events with the full body as params", async () => {
     const { client, projectInstance } = makeClient();
-    await fetchManyEvents(client, { timeWindow: "upcoming", spaceId: "s1" });
+    await fetchManyEvents(client, { timezone: "UTC", timeWindow: "upcoming", spaceId: "s1" });
     expect(projectInstance.get).toHaveBeenCalledWith("/events", {
-      params: { timeWindow: "upcoming", spaceId: "s1" },
+      params: { timezone: "UTC", timeWindow: "upcoming", spaceId: "s1" },
     });
   });
 
   it("fetchManyEvents sends Date startsAfter / startsBefore as ISO strings", async () => {
     const { client, projectInstance } = makeClient();
     await fetchManyEvents(client, {
+      timezone: "UTC",
       startsAfter: new Date("2026-07-01T00:00:00.000Z"),
       startsBefore: "2026-08-01T00:00:00.000Z",
     });
@@ -60,10 +65,10 @@ describe("node-sdk events — request shaping", () => {
     expect(config.params.startsBefore).toBe("2026-08-01T00:00:00.000Z");
   });
 
-  it("fetchManyEvents defaults to an empty params object when called with no args", async () => {
+  it("fetchManyEvents sends the required viewer timezone alone when nothing else is given", async () => {
     const { client, projectInstance } = makeClient();
-    await fetchManyEvents(client);
-    expect(projectInstance.get).toHaveBeenCalledWith("/events", { params: {} });
+    await fetchManyEvents(client, { timezone: "Asia/Kolkata" });
+    expect(projectInstance.get).toHaveBeenCalledWith("/events", { params: { timezone: "Asia/Kolkata" } });
   });
 
   it("updateEvent strips eventId into the path and patches the rest", async () => {
@@ -89,6 +94,28 @@ describe("node-sdk events — request shaping", () => {
     expect(projectInstance.delete).toHaveBeenCalledWith("/events/ev1", {
       params: { actingUserId: "h1" },
     });
+  });
+
+  it("setRsvp sends the RSVPer's timezone when given", async () => {
+    const { client, projectInstance } = makeClient();
+    await setRsvp(client, { eventId: "ev1", status: "going", timezone: "Asia/Kolkata", actingUserId: "u1" });
+    const [path, body] = projectInstance.post.mock.calls[0];
+    expect(path).toBe("/events/ev1/rsvp");
+    expect(body).toEqual({ status: "going", timezone: "Asia/Kolkata", actingUserId: "u1" });
+  });
+
+  it("createEvent sends an all-day event's dates as given", async () => {
+    const { client, projectInstance } = makeClient();
+    const data = {
+      title: "Holiday market",
+      startDate: "2026-12-20",
+      endDate: "2026-12-21",
+      type: "physical" as const,
+      address: "Main square",
+      actingUserId: "u1",
+    };
+    await createEvent(client, data);
+    expect(projectInstance.post).toHaveBeenCalledWith("/events", data);
   });
 
   it("setRsvp strips eventId into the path and posts the rest", async () => {
@@ -165,7 +192,7 @@ describe("node-sdk events — response mapping", () => {
     const event = { id: "ev1", title: "Launch party" };
     projectInstance.post.mockResolvedValueOnce({ data: event });
     await expect(
-      createEvent(client, { title: "Launch party", startTime: "2026-07-01T18:00:00Z", type: "physical", actingUserId: "u1" }),
+      createEvent(client, { title: "Launch party", startTime: "2026-07-01T18:00:00Z", endTime: "2026-07-01T20:00:00Z", timezone: "UTC", type: "physical", actingUserId: "u1" }),
     ).resolves.toEqual(event);
   });
 
@@ -180,7 +207,7 @@ describe("node-sdk events — response mapping", () => {
     const { client, projectInstance } = makeClient();
     const envelope = { data: [{ id: "ev1" }], pagination: { page: 1, limit: 10, total: 1 } };
     projectInstance.get.mockResolvedValueOnce({ data: envelope });
-    await expect(fetchManyEvents(client)).resolves.toEqual(envelope);
+    await expect(fetchManyEvents(client, { timezone: "UTC" })).resolves.toEqual(envelope);
   });
 
   it("updateEvent returns response.data", async () => {

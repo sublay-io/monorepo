@@ -22,6 +22,7 @@ function CreateEvent() {
       type: "physical",
       startTime: "2026-09-01T18:00:00.000Z",
       endTime: "2026-09-01T22:00:00.000Z",
+      timezone: "America/New_York",
       venueName: "The Loft",
       address: "123 Main St, New York, NY",
       capacity: 100,
@@ -29,19 +30,35 @@ function CreateEvent() {
     });
     console.log("Created:", event.id);
   };
+
+  const handleCreateHoliday = async () => {
+    // An all-day event: December 20 and 21. Without a timezone it is
+    // floating: the days are each viewer's own.
+    await createEvent({
+      title: "Holiday Market",
+      type: "physical",
+      startDate: "2026-12-20",
+      endDate: "2026-12-21",
+      address: "Town Square",
+    });
+  };
 }
 ```
 
 ## Parameters
 
+The parameters are typed as one of two kinds: a **timed** event (`startTime`, `endTime`, `timezone`) or an **all-day** event (`startDate`, `endDate`, optional `timezone`). Passing fields of both kinds, or half of one, is a type error. See [Event times](/v8/data-models/event#event-times).
+
 <ParamField path="title" type="string" required>Event title. 1–300 characters.</ParamField>
-<ParamField path="startTime" type="string | Date" required>When the event starts: an ISO 8601 datetime in UTC (ending in `Z`), or a `Date` (sent as its ISO string).</ParamField>
 <ParamField path="type" type='"online" | "physical" | "hybrid"' required>
   `online` requires `url`; `physical` requires `address` or `location`; `hybrid` requires both.
 </ParamField>
 <ParamField path="description" type="string | null">Optional description. `null` or an empty string is the same as leaving it out (see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
-<ParamField path="endTime" type="string | Date">When the event ends: an ISO 8601 datetime in UTC, or a `Date`.</ParamField>
-<ParamField path="timezone" type="string | null">Optional IANA timezone. Up to 255 characters. `null` or an empty string for none.</ParamField>
+<ParamField path="startTime" type="string | Date">A timed event's start: an ISO 8601 datetime in UTC (ending in `Z`), or a `Date` (sent as its ISO string). A timed event sends `startTime`, `endTime` and `timezone`.</ParamField>
+<ParamField path="endTime" type="string | Date">A timed event's end, after its start: an ISO 8601 datetime in UTC, or a `Date`.</ParamField>
+<ParamField path="startDate" type="string">An all-day event's first day, as `YYYY-MM-DD`. An all-day event sends `startDate` and `endDate` instead of the times.</ParamField>
+<ParamField path="endDate" type="string">An all-day event's last day, as `YYYY-MM-DD`, on or after `startDate` (the same date for a one-day event).</ParamField>
+<ParamField path="timezone" type="string | null">An IANA timezone name such as `"America/New_York"` (see [Timezone names](/v8/data-models/event#timezone-names)). Required on a timed event. On an all-day event, optional: with one, its days are that place's days; `null`, an empty string or leaving it out makes it floating (its days are each viewer's own).</ParamField>
 <ParamField path="url" type="string | null">Join/stream URL. `null` or an empty string for none.</ParamField>
 <ParamField path="venueName" type="string | null">Venue name. `null` or an empty string for none.</ParamField>
 <ParamField path="address" type="string | null">Street address. `null` or an empty string for none.</ParamField>

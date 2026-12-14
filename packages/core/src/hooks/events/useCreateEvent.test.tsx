@@ -20,6 +20,8 @@ describe("useCreateEvent", () => {
       returned = await result.current({
         title: "Launch party",
         startTime: "2024-06-01T00:00:00.000Z",
+        endTime: "2024-06-01T02:00:00.000Z",
+        timezone: "Europe/London",
         type: "online",
       });
     });
@@ -44,6 +46,8 @@ describe("useCreateEvent", () => {
       await result.current({
         title: "With cover",
         startTime: "2024-06-01T00:00:00.000Z",
+        endTime: "2024-06-01T02:00:00.000Z",
+        timezone: "Europe/London",
         type: "online",
         coverFile: { file, options: { mode: "original-aspect", sizes: { full: 1200 } } },
       });
@@ -76,6 +80,8 @@ describe("useCreateEvent", () => {
       await result.current({
         title: "With images",
         startTime: "2024-06-01T00:00:00.000Z",
+        endTime: "2024-06-01T02:00:00.000Z",
+        timezone: "Europe/London",
         type: "online",
         images: { files: [photo, photo], options },
         files: { files: [doc], options: { pathParts: ["events"] } },
@@ -101,13 +107,20 @@ describe("useCreateEvent", () => {
     const endTime = new Date("2024-06-01T12:00:00.000Z");
 
     await act(async () => {
-      await result.current({ title: "Dated", startTime, endTime, type: "online" });
+      await result.current({
+        title: "Dated",
+        startTime,
+        endTime,
+        timezone: "Europe/London",
+        type: "online",
+      });
     });
     await act(async () => {
       await result.current({
         title: "Dated",
         startTime,
         endTime,
+        timezone: "Europe/London",
         type: "online",
         coverFile: {
           file: new File(["binary"], "cover.png", { type: "image/png" }),
@@ -135,6 +148,8 @@ describe("useCreateEvent", () => {
       result.current({
         title: "Launch party",
         startTime: "2024-06-01T00:00:00.000Z",
+        endTime: "2024-06-01T02:00:00.000Z",
+        timezone: "Europe/London",
         type: "online",
       }),
     ).rejects.toMatchObject({ status: 500 });
@@ -149,10 +164,68 @@ describe("useCreateEvent", () => {
       result.current({
         title: "Launch party",
         startTime: "2024-06-01T00:00:00.000Z",
+        endTime: "2024-06-01T02:00:00.000Z",
+        timezone: "Europe/London",
         type: "online",
       }),
     ).rejects.toThrow("No projectId available.");
     expect(axiosPrivate.calls("post")).toHaveLength(0);
+  });
+});
+
+describe("useCreateEvent all-day events", () => {
+  it("sends `startDate` / `endDate` as given, as JSON and as multipart, with no times", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useCreateEvent());
+    axiosPrivate.mockResponse("post", makeEvent(), 201);
+    axiosPrivate.mockResponse("post", makeEvent(), 201);
+
+    const allDay = {
+      title: "Holiday",
+      startDate: "2026-12-20",
+      endDate: "2026-12-21",
+      timezone: "Asia/Kolkata",
+      type: "online" as const,
+    };
+    await act(async () => {
+      await result.current(allDay);
+      await result.current({
+        ...allDay,
+        coverFile: {
+          file: new File(["binary"], "cover.png", { type: "image/png" }),
+          options: { mode: "original-aspect", sizes: { full: 1200 } },
+        },
+      });
+    });
+
+    const [jsonCall, multipartCall] = axiosPrivate.calls("post");
+    expect(jsonCall.body).toMatchObject({
+      startDate: "2026-12-20",
+      endDate: "2026-12-21",
+      timezone: "Asia/Kolkata",
+    });
+    // Left out of the JSON (axios drops `undefined`).
+    expect((jsonCall.body as Record<string, unknown>).startTime).toBeUndefined();
+    expect((jsonCall.body as Record<string, unknown>).endTime).toBeUndefined();
+    const form = multipartCall.body as FormData;
+    expect(form.get("startDate")).toBe("2026-12-20");
+    expect(form.get("endDate")).toBe("2026-12-21");
+    expect(form.get("timezone")).toBe("Asia/Kolkata");
+    expect(form.has("startTime")).toBe(false);
+  });
+
+  it("types a create as exactly one kind", () => {
+    const { result } = renderHookWithAxios(() => useCreateEvent());
+    const create = result.current;
+    // Type-only checks: never called.
+    if (Math.random() > 2) {
+      // @ts-expect-error a timed event needs a timezone
+      void create({ title: "T", type: "online", startTime: "x", endTime: "y" });
+      // @ts-expect-error times and dates can't be mixed
+      void create({ title: "M", type: "online", startTime: "x", endTime: "y", timezone: "UTC", startDate: "2026-12-20" });
+      // @ts-expect-error half a pair
+      void create({ title: "H", type: "online", startDate: "2026-12-20" });
+    }
+    expect(typeof create).toBe("function");
   });
 });
 
@@ -175,7 +248,8 @@ describe("useCreateEvent `null` fields", () => {
     await act(async () => {
       await result.current({
         title: "Launch",
-        startTime: "2024-06-01T00:00:00.000Z",
+        startDate: "2024-06-01",
+        endDate: "2024-06-01",
         type: "online",
         ...nulls,
       });
@@ -196,7 +270,8 @@ describe("useCreateEvent `null` fields", () => {
     await act(async () => {
       await result.current({
         title: "Launch",
-        startTime: new Date("2024-06-01T00:00:00.000Z"),
+        startDate: "2024-06-01",
+        endDate: "2024-06-02",
         type: "online",
         ...nulls,
         coverFile: { file, options: { mode: "original-aspect", sizes: { full: 1200 } } },
@@ -205,7 +280,8 @@ describe("useCreateEvent `null` fields", () => {
 
     const form = axiosPrivate.calls("post")[0].body as FormData;
     expect(form.get("title")).toBe("Launch");
-    expect(form.get("startTime")).toBe("2024-06-01T00:00:00.000Z");
+    expect(form.get("startDate")).toBe("2024-06-01");
+    expect(form.get("endDate")).toBe("2024-06-02");
     for (const field of Object.keys(nulls)) {
       expect(form.has(field)).toBe(false);
     }

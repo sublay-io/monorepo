@@ -18,8 +18,10 @@ Events belong to the `events` bundle. They work standalone, but some behaviors d
 | `user` | `User \| null` | Populated creator object. Only present when `include` contains `"user"`. |
 | `title` | `string` | Event title (1–300 characters). |
 | `description` | `string \| null` | Optional description. Empty strings are normalized to `null`. |
-| `startTime` | `string` | ISO datetime when the event starts. RSVPs close at this moment. |
-| `endTime` | `string \| null` | Optional ISO datetime when the event ends. Drives the `ongoing` vs `past` time window. |
+| `startTime` | `string` | ISO datetime when the event starts. RSVPs close at this moment. On an all-day event, filled in from its dates (see [All-day events](#all-day-events)). |
+| `endTime` | `string \| null` | ISO datetime when the event ends, never before `startTime`. Drives the `ongoing` vs `past` time window. An event created without one ends two hours after `startTime`. |
+| `startDate` | `string \| null` | An all-day event's first day (`YYYY-MM-DD`); `null` on every other event. |
+| `endDate` | `string \| null` | An all-day event's last day (`YYYY-MM-DD`); `null` on every other event. |
 | `timezone` | `string \| null` | Optional IANA timezone string (e.g. `"America/New_York"`). |
 | `type` | `"online" \| "physical" \| "hybrid"` | The event format. Determines which location fields are required. |
 | `url` | `string \| null` | Join/stream URL. Required for `online` and `hybrid` events. |
@@ -41,6 +43,21 @@ Events belong to the `events` bundle. They work standalone, but some behaviors d
 | `metadata` | `Record<string, any>` | Arbitrary key-value data. Up to 64 KB. Use this for ticketing, tags, or any custom fields. |
 | `createdAt` | `string` | ISO timestamp when the event was created. |
 | `updatedAt` | `string` | ISO timestamp when the event was last updated. |
+
+## All-day events
+
+An all-day event covers whole calendar days: `startDate` is its first day and `endDate` its last. All-day events are created through the v8 API; this API version reads them, and lists, RSVPs to and edits them, but can't create them or change their dates. An event is all-day when `startDate` is set.
+
+Their `startTime` and `endTime` are filled in from the dates:
+
+- **With a `timezone`:** from midnight starting `startDate` to midnight after `endDate`, in that timezone.
+- **Without a `timezone`** (its days are each viewer's own): from noon UTC of `startDate` to noon UTC of `endDate`, so the times fall on the right dates when shown in local time in most of the world. For a one-day event the two are equal.
+
+Lists filter and sort on the stored times, which an all-day event doesn't have: an all-day event isn't in any `timeWindow` (`upcoming`, `ongoing` or `past`), isn't matched by `startsAfter` / `startsBefore`, and comes after every other event when sorting by `startTime`, in either direction.
+
+On an update, an all-day event refuses `startTime` and `endTime` (`400 event/invalid-body`), and its `timezone` must be an IANA timezone name both the database and the server know (such as `Europe/London`, `Asia/Kolkata` or `UTC`; offsets such as `+05:00` and abbreviations such as `EST` are refused), or empty or `null` to remove it.
+
+RSVPs to an all-day event close at midnight starting `startDate`: in its `timezone`, or, without one, when that day begins anywhere on earth (midnight at UTC+14).
 
 ## Type
 
@@ -67,7 +84,7 @@ In every case, a **host** (a user whose ID is in `hostIds`) can always see the e
 ## Capacity & RSVP rules
 
 - An RSVP can be `going`, `maybe`, or `not_going`. There is one RSVP per user per event.
-- RSVPs close at `startTime` and are rejected on `cancelled` events.
+- RSVPs close at `startTime` (an all-day event: at midnight starting its first day, see [All-day events](#all-day-events)) and are rejected on `cancelled` events.
 - A `"maybe"` RSVP is rejected when `allowMaybe` is `false`.
 - A transition into `going` is rejected with `event/full` when `rsvpCounts.going` has reached `capacity`. Capacity is checked under a row-level lock, so concurrent RSVPs can never oversell the event.
 

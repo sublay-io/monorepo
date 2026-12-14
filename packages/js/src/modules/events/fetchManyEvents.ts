@@ -31,6 +31,14 @@ export interface EventLocationFilters {
 }
 
 export interface FetchManyEventsProps {
+  /**
+   * The viewer's IANA timezone name, required, e.g.
+   * `Intl.DateTimeFormat().resolvedOptions().timeZone`. All-day events' days,
+   * the time window, `startsAfter` / `startsBefore` and the sort are
+   * computed for this viewer.
+   */
+  timezone: string;
+
   // Pagination
   page?: number;
   limit?: number; // 1 to 100; over 100 is a 400, never clamped
@@ -75,7 +83,7 @@ export interface FetchManyEventsProps {
 
 export async function fetchManyEvents(
   client: SublayHttpClient,
-  data: FetchManyEventsProps = {}
+  data: FetchManyEventsProps
 ): Promise<PaginatedResponse<Event>> {
   const response = await client.projectInstance.get<PaginatedResponse<Event>>(
     `/events`,

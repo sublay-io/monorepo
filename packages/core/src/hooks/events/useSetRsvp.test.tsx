@@ -25,6 +25,20 @@ describe("useSetRsvp", () => {
     const [call] = axiosPrivate.calls("post");
     expect(call.url).toBe("/test-project/events/event-1/rsvp");
     expect(call.body).toEqual({ status: "going" });
+    expect(call.body).not.toHaveProperty("timezone");
+  });
+
+  it("sends the RSVPer's `timezone` when given", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useSetRsvp());
+    axiosPrivate.mockResponse("post", makeEvent());
+
+    await act(async () => {
+      await result.current({ eventId: "event-1", status: "going", timezone: "Asia/Kolkata" });
+    });
+
+    const [call] = axiosPrivate.calls("post");
+    expect(call.body).toEqual({ status: "going", timezone: "Asia/Kolkata" });
+    expect(Object.keys(call.body as object)).toEqual(["status", "timezone"]);
   });
 
   it("rejects when the server returns an error response (e.g. RSVP closed)", async () => {

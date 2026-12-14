@@ -84,7 +84,13 @@ describe("event hooks send `include`", () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useCreateEvent());
     axiosPrivate.mockResponse("post", makeEvent(), 201);
     axiosPrivate.mockResponse("post", makeEvent(), 201);
-    const base = { title: "E", startTime: "2024-06-01T00:00:00.000Z", type: "online" as const };
+    const base = {
+      title: "E",
+      startTime: "2024-06-01T00:00:00.000Z",
+      endTime: "2024-06-01T02:00:00.000Z",
+      timezone: "UTC",
+      type: "online" as const,
+    };
     await act(async () => {
       await result.current({ ...base, include: "files" });
       await result.current(base);
@@ -102,6 +108,8 @@ describe("event hooks send `include`", () => {
       await result.current({
         title: "E",
         startTime: "2024-06-01T00:00:00.000Z",
+        endTime: "2024-06-01T02:00:00.000Z",
+        timezone: "UTC",
         type: "online",
         coverFile: { file, options: { mode: "original-aspect", sizes: { full: 1200 } } },
       });

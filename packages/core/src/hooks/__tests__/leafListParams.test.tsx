@@ -92,6 +92,7 @@ describe("leaf list hooks: null means not set", () => {
 
   it("useFetchManyEvents", async () => {
     const params = await sentParams(useFetchManyEvents, {
+      timezone: "UTC",
       page: null,
       limit: null,
       sortBy: null,
@@ -109,7 +110,7 @@ describe("leaf list hooks: null means not set", () => {
       descriptionFilters: null,
       include: null,
     });
-    expect(params).toEqual({});
+    expect(params).toEqual({ timezone: "UTC" });
   });
 
   it("useFetchManySpaces", async () => {
@@ -375,6 +376,7 @@ describe("filter flags: booleans on the wire as \"true\" / \"false\"", () => {
 
   it("useFetchManyEvents: hasTitle / hasDescription", async () => {
     const params = await sentParams(useFetchManyEvents, {
+      timezone: "UTC",
       titleFilters: { hasTitle: false },
       descriptionFilters: { hasDescription: true },
     });

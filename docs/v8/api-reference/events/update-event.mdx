@@ -12,7 +12,25 @@ Whenever the update sends `type`, `url`, `address` or `location`, the online/in-
 
 Files can be curated in one request: a new `coverFile` **replaces** the existing cover, `images` and `files` are **appended** after the event's existing files, and `removeFileIds` deletes existing event files by File ID. Any file operation requires the `files-images` bundle.
 
-When a time field (`startTime`/`endTime`/`timezone`) or a location field (`location`/`url`/`venueName`/`address`) actually changes, an `event-updated` notification is fanned out to the `going`/`maybe` RSVP holders who can still see the event (best-effort, requires the `notifications` bundle).
+When the event's times change (its kind, `startTime`, `endTime`, `startDate`, `endDate` or `timezone`) or a location field (`location`/`url`/`venueName`/`address`) actually changes, an `event-updated` notification is fanned out to the `going`/`maybe` RSVP holders who can still see the event (best-effort, requires the `notifications` bundle).
+
+## Times, dates and timezone
+
+An event is [timed or all-day](/v8/data-models/event#event-times), and each kind edits its own fields:
+
+- **A timed event** edits `startTime`, `endTime` and `timezone`. Its `timezone` can't be cleared (`null` or an empty string is refused). A timed event whose stored `timezone` is empty or free text (written by another API version) keeps it on updates that don't send one.
+- **An all-day event** edits `startDate`, `endDate` and `timezone`. Clearing its `timezone` (`null` or an empty string) makes it floating; a new one must be a [supported timezone name](/v8/data-models/event#timezone-names).
+
+The order rule is checked on the event as it will be saved: moving only `startTime` past the stored `endTime` is refused with `400 event/end-before-start`, so move both together. A timed event's `endTime` must be after its `startTime` whenever the update sends a time or switches the kind; an update that leaves the times alone isn't refused for times already stored. An all-day event's `endDate` must be on or after its `startDate`.
+
+### Switching kind
+
+Send the other kind's full pair to switch an event's kind. The old pair is cleared; it can be left out, or sent as `null` or empty strings.
+
+- **Timed → all-day:** send `startDate` and `endDate`. The stored `timezone` is kept (the event stays anchored to it) unless the update sends one. A stored `timezone` that isn't a supported timezone name can't be kept: the update is refused with `400 event/invalid-timezone` until it sends a `timezone`, a supported name or `null` for a floating event.
+- **All-day → timed:** send `startTime` and `endTime`, and a `timezone` unless the event already has a supported one.
+
+Half of the other kind's pair, values for both kinds, or `null` / an empty string on a pair without the other kind's full pair is refused with `400 event/invalid-body`: an event never loses its times or dates.
 
 ## Path Parameters
 
@@ -22,13 +40,15 @@ When a time field (`startTime`/`endTime`/`timezone`) or a location field (`locat
 
 ## Body Parameters
 
-On `description`, `timezone`, `url`, `venueName`, `address`, `location` and `capacity`, `null` or an empty string clears the field; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
+On `description`, `url`, `venueName`, `address`, `location` and `capacity`, and on an all-day event's `timezone`, `null` or an empty string clears the field; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 
 <ParamField body="title" type="string">Event title. 1–300 characters.</ParamField>
 <ParamField body="description" type="string | null">New description. `null` or an empty string clears it.</ParamField>
-<ParamField body="startTime" type="string">New ISO start datetime.</ParamField>
-<ParamField body="endTime" type="string">New ISO end datetime.</ParamField>
-<ParamField body="timezone" type="string | null">New IANA timezone. Up to 255 characters. `null` or an empty string clears it.</ParamField>
+<ParamField body="startTime" type="string | null">A timed event's new start, as an ISO datetime. On an all-day event, sent with `endTime` to [switch it to timed](#switching-kind). `null` or an empty string only when switching to all-day.</ParamField>
+<ParamField body="endTime" type="string | null">A timed event's new end, as an ISO datetime, after its start. `null` or an empty string only when switching to all-day.</ParamField>
+<ParamField body="startDate" type="string | null">An all-day event's new first day, as `YYYY-MM-DD`. On a timed event, sent with `endDate` to [switch it to all-day](#switching-kind). `null` or an empty string only when switching to timed.</ParamField>
+<ParamField body="endDate" type="string | null">An all-day event's new last day, as `YYYY-MM-DD`, on or after its first day. `null` or an empty string only when switching to timed.</ParamField>
+<ParamField body="timezone" type="string | null">A [supported IANA timezone name](/v8/data-models/event#timezone-names). Up to 255 characters. `null` or an empty string clears it on an all-day event (floating); a timed event's can't be cleared.</ParamField>
 <ParamField body="type" type="string">`"online"`, `"physical"`, or `"hybrid"`. The event as it will be saved must match the new type's location rule (above).</ParamField>
 <ParamField body="url" type="string | null">Join/stream URL. `null` or an empty string clears it, unless the event as it will be saved is `online` or `hybrid`.</ParamField>
 <ParamField body="venueName" type="string | null">Venue name. `null` or an empty string clears it.</ParamField>
@@ -110,6 +130,39 @@ Returns the updated [Event](/v8/data-models/event) object. With `include: "files
     The event as it will be saved breaks the online/in-person rule. `param` names the missing field: `url`, or `address` when a `physical` or `hybrid` event would have neither an `address` nor a `location`.
     ```json
     { "error": "url: Online events require a `url`.", "code": "event/invalid-body", "param": "url" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Times — 400">
+    The time fields break the rules above: values for both kinds, half of the other kind's pair, a pair cleared without the other kind's full pair, a timed event's `timezone` cleared, a switch to timed without a `timezone`, or a date that isn't a calendar date as `YYYY-MM-DD`. `param` names the field:
+    ```json
+    { "error": "timezone: A timed event's `timezone` can't be cleared.", "code": "event/invalid-body", "param": "timezone" }
+    ```
+    ```json
+    { "error": "endDate: Switching a timed event to an all-day one needs both `startDate` and `endDate`.", "code": "event/invalid-body", "param": "endDate" }
+    ```
+  </Accordion>
+  <Accordion title="End Before Start — 400">
+    The event as it will be saved ends before it starts: a timed event's `endTime` isn't after its `startTime`, or an all-day event's `endDate` is before its `startDate`. `param` is `endTime` or `endDate`.
+    ```json
+    { "error": "`endTime` must be after `startTime`.", "code": "event/end-before-start", "param": "endTime" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Timezone — 400">
+    The sent `timezone` isn't a supported timezone name, or a switch would keep a stored one that isn't (see [Switching kind](#switching-kind)).
+    ```json
+    { "error": "`timezone` \"Eastern Time\" isn't a supported timezone name. Send an IANA timezone name such as \"Europe/London\" (offsets and abbreviations aren't accepted).", "code": "event/invalid-timezone", "param": "timezone" }
+    ```
+  </Accordion>
+  <Accordion title="Timezone Check Unavailable — 503">
+    The timezone couldn't be checked at that moment. Nothing was changed; retry after the `Retry-After` header's seconds.
+    ```json
+    { "error": "Timezones can't be checked right now. Try again shortly.", "code": "event/timezone-check-unavailable" }
+    ```
+  </Accordion>
+  <Accordion title="Conflict — 409">
+    The event changed while the update was being handled, and the result would have broken the event-time rules. Nothing was saved; fetch the event and try again.
+    ```json
+    { "error": "The event changed while this request was being handled. Try again.", "code": "event/conflict" }
     ```
   </Accordion>
   <Accordion title="Wrong Location — 400">

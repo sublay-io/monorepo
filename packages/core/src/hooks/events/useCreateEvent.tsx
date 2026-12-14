@@ -19,14 +19,43 @@ import {
 import { SublayError } from "../../errors/SublayError";
 import type { FilesIncludeParam } from "../../interfaces/models/File";
 
-export interface CreateEventProps {
+/**
+ * A timed event: it starts and ends at moments, in a timezone. `endTime` is
+ * after `startTime`.
+ */
+export interface CreateTimedEventTimes {
+  startTime: string | Date; // ISO datetime string, or a Date
+  endTime: string | Date; // ISO datetime string, or a Date
+  /** An IANA timezone name, e.g. `"Europe/London"`. Required on a timed event. */
+  timezone: string;
+  startDate?: never;
+  endDate?: never;
+}
+
+/**
+ * An all-day event: it covers whole days, from `startDate` to `endDate` (the
+ * last day; the same date for a one-day event).
+ */
+export interface CreateAllDayEventTimes {
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD, on or after startDate
+  /**
+   * An IANA timezone name: the event's days are that place's days. `null`,
+   * an empty string or left out: floating, its days are each viewer's own.
+   */
+  timezone?: string | null;
+  startTime?: never;
+  endTime?: never;
+}
+
+/** A timed event (`startTime`, `endTime`, `timezone`) or an all-day one (`startDate`, `endDate`). */
+export type CreateEventProps = CreateEventBaseProps &
+  (CreateTimedEventTimes | CreateAllDayEventTimes);
+
+interface CreateEventBaseProps {
   title: string;
   /** `null` (or an empty string) for none. */
   description?: string | null;
-  startTime: string | Date; // ISO datetime string, or a Date
-  endTime?: string | Date; // ISO datetime string, or a Date
-  /** `null` (or an empty string) for none. */
-  timezone?: string | null;
   type: EventType;
   /**
    * `null` (or an empty string) for none. An online or hybrid event needs a
@@ -90,6 +119,8 @@ function useCreateEvent(): (props: CreateEventProps) => Promise<Event> {
         description,
         startTime,
         endTime,
+        startDate,
+        endDate,
         timezone,
         type,
         url,
@@ -124,6 +155,8 @@ function useCreateEvent(): (props: CreateEventProps) => Promise<Event> {
         description,
         startTime: startTime == null ? startTime : toIsoString(startTime),
         endTime: endTime == null ? endTime : toIsoString(endTime),
+        startDate,
+        endDate,
         timezone,
         type,
         url,

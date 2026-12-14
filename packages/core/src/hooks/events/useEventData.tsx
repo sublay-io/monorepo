@@ -73,7 +73,11 @@ export interface UseEventDataValues {
   ): Promise<Event | undefined>;
   deleteEvent: () => Promise<void>;
   cancelEvent: () => Promise<CancelEventResponse | undefined>;
-  setRsvp: (status: RsvpStatus) => Promise<Event | undefined>;
+  /**
+   * `timezone`: the RSVPer's IANA timezone name, read only for a floating
+   * all-day event (see `useSetRsvp`).
+   */
+  setRsvp: (status: RsvpStatus, timezone?: string | null) => Promise<Event | undefined>;
   withdrawRsvp: () => Promise<WithdrawRsvpResponse | undefined>;
 }
 
@@ -159,10 +163,14 @@ function useEventData(props: UseEventDataProps): UseEventDataValues {
   }, [event, cancelEvent, applyEvent, markGone]);
 
   const handleSetRsvp = useCallback(
-    async (status: RsvpStatus) => {
+    async (status: RsvpStatus, timezone?: string | null) => {
       if (!event) return;
       try {
-        const newEvent = await setRsvp({ eventId: event.id, status });
+        const newEvent = await setRsvp(
+          timezone === undefined
+            ? { eventId: event.id, status }
+            : { eventId: event.id, status, timezone },
+        );
         if (newEvent) applyEvent(newEvent);
         return newEvent;
       } catch (err) {

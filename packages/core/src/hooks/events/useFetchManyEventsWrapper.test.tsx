@@ -29,7 +29,7 @@ describe("useFetchManyEventsWrapper", () => {
     const secondEvent = makeEvent({ id: "event-2" });
 
     const { result, axiosPrivate } = renderHookWithAxios(
-      () => useFetchManyEventsWrapper({}),
+      () => useFetchManyEventsWrapper({ timezone: "UTC" }),
       {
         beforeRender: ({ axiosPrivate }) =>
           axiosPrivate.mockResponse("get", makePage([firstEvent], true)),
@@ -57,7 +57,7 @@ describe("useFetchManyEventsWrapper", () => {
 
   it("resets to page 1 and refetches when the sort options change", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(
-      () => useFetchManyEventsWrapper({}),
+      () => useFetchManyEventsWrapper({ timezone: "UTC" }),
       {
         beforeRender: ({ axiosPrivate }) =>
           axiosPrivate.mockResponse("get", makePage([makeEvent()], false)),
@@ -96,7 +96,7 @@ describe("useFetchManyEventsWrapper", () => {
 
   it("refetch() re-runs the query from page 1", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(
-      () => useFetchManyEventsWrapper({}),
+      () => useFetchManyEventsWrapper({ timezone: "UTC" }),
       {
         beforeRender: ({ axiosPrivate }) =>
           axiosPrivate.mockResponse("get", makePage([makeEvent({ id: "event-1" })], true)),
@@ -117,7 +117,7 @@ describe("useFetchManyEventsWrapper", () => {
   });
 
   it("stops loading without throwing when the request fails", async () => {
-    const { result } = renderHookWithAxios(() => useFetchManyEventsWrapper({}), {
+    const { result } = renderHookWithAxios(() => useFetchManyEventsWrapper({ timezone: "UTC" }), {
       beforeRender: ({ axiosPrivate }) =>
         axiosPrivate.mockError("get", 500, { message: "Internal error" }),
     });
@@ -133,6 +133,7 @@ describe("useFetchManyEventsWrapper", () => {
     const { result, rerender, axiosPrivate } = renderHookWithAxios(
       () =>
         useFetchManyEventsWrapper({
+          timezone: "UTC",
           include: ["user", "space"],
           myRsvp: ["going", "maybe"],
         }),
@@ -162,7 +163,7 @@ describe("useFetchManyEventsWrapper", () => {
   it("refetches when include really changes", async () => {
     const { result, rerender, axiosPrivate } = renderHookWithAxios(
       (props: { include: ("user" | "space" | "files" | "userRsvp")[] }) =>
-        useFetchManyEventsWrapper({ include: props.include }),
+        useFetchManyEventsWrapper({ timezone: "UTC", include: props.include }),
       {
         initialProps: { include: ["user", "space"] },
         beforeRender: ({ axiosPrivate }) => {
@@ -191,6 +192,7 @@ describe("useFetchManyEventsWrapper", () => {
     const { result, rerender, axiosPrivate } = renderHookWithAxios(
       () =>
         useFetchManyEventsWrapper({
+          timezone: "UTC",
           titleFilters: { hasTitle: true, includes: ["launch"] },
           descriptionFilters: { doesNotInclude: "draft" },
         }),
@@ -215,7 +217,7 @@ describe("useFetchManyEventsWrapper", () => {
   it("refetches when a filter object really changes", async () => {
     const { result, rerender, axiosPrivate } = renderHookWithAxios(
       (props: { word: string }) =>
-        useFetchManyEventsWrapper({ titleFilters: { includes: props.word } }),
+        useFetchManyEventsWrapper({ timezone: "UTC", titleFilters: { includes: props.word } }),
       {
         initialProps: { word: "launch" },
         beforeRender: ({ axiosPrivate }) => {

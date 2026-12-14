@@ -20,6 +20,8 @@ const event = await sublay.events.createEvent({
   title: "Launch Party",
   type: "physical",
   startTime: "2026-09-01T18:00:00.000Z",
+  endTime: "2026-09-01T22:00:00.000Z",
+  timezone: "America/New_York",
   venueName: "The Loft",
   address: "123 Main St, New York, NY",
   capacity: 100,
@@ -30,14 +32,18 @@ const event = await sublay.events.createEvent({
 });
 ```
 
+The parameters are typed as one of two kinds: a **timed** event (`startTime`, `endTime`, `timezone`) or an **all-day** event (`startDate`, `endDate`, optional `timezone`). Passing fields of both kinds, or half of one, is a type error. See [Event times](/v8/data-models/event#event-times).
+
 <ParamField body="title" type="string" required>Event title. 1–300 characters.</ParamField>
-<ParamField body="startTime" type="string | Date" required>When the event starts: an ISO 8601 datetime in UTC (ending in `Z`), or a `Date` (sent as its ISO string).</ParamField>
 <ParamField body="type" type='"online" | "physical" | "hybrid"' required>
   `online` requires `url`; `physical` requires `address` or `location`; `hybrid` requires both.
 </ParamField>
 <ParamField body="description" type="string | null">Optional description. `null` or an empty string for none (see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
-<ParamField body="endTime" type="string | Date">When the event ends: an ISO 8601 datetime in UTC, or a `Date`.</ParamField>
-<ParamField body="timezone" type="string | null">Optional IANA timezone. Up to 255 characters. `null` or an empty string for none.</ParamField>
+<ParamField body="startTime" type="string | Date">A timed event's start: an ISO 8601 datetime in UTC (ending in `Z`), or a `Date` (sent as its ISO string). A timed event sends `startTime`, `endTime` and `timezone`.</ParamField>
+<ParamField body="endTime" type="string | Date">A timed event's end, after its start: an ISO 8601 datetime in UTC, or a `Date`.</ParamField>
+<ParamField body="startDate" type="string">An all-day event's first day, as `YYYY-MM-DD`. An all-day event sends `startDate` and `endDate` instead of the times.</ParamField>
+<ParamField body="endDate" type="string">An all-day event's last day, as `YYYY-MM-DD`, on or after `startDate` (the same date for a one-day event).</ParamField>
+<ParamField body="timezone" type="string | null">An IANA timezone name such as `"America/New_York"` (see [Timezone names](/v8/data-models/event#timezone-names)). Required on a timed event. On an all-day event, optional: with one, its days are that place's days; `null`, an empty string or leaving it out makes it floating (its days are each viewer's own).</ParamField>
 <ParamField body="url" type="string | null">Join/stream URL. `null` or an empty string for none.</ParamField>
 <ParamField body="venueName" type="string | null">Venue name. `null` or an empty string for none.</ParamField>
 <ParamField body="address" type="string | null">Street address. `null` or an empty string for none.</ParamField>
@@ -91,6 +97,7 @@ Lists events with visibility enforced (rows and totals alike), plus filtering, s
 
 ```typescript
 const { data, pagination } = await sublay.events.fetchManyEvents({
+  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   timeWindow: "upcoming",
   sortBy: "startTime",
   myRsvp: ["going", "maybe"],
@@ -100,15 +107,16 @@ const { data, pagination } = await sublay.events.fetchManyEvents({
 });
 ```
 
+<ParamField body="timezone" type="string" required>The viewer's IANA timezone name: `Intl.DateTimeFormat().resolvedOptions().timeZone` (see [Timezone names](/v8/data-models/event#timezone-names)). Required. The time windows, `startsAfter` / `startsBefore` and the sorts use [when each event starts and ends for this viewer](/v8/data-models/event#when-an-event-starts-and-ends-for-a-viewer): an all-day event covers whole days, in its own timezone or, when floating, the viewer's. An unsupported name is refused with `400 event/invalid-timezone`.</ParamField>
 <ParamField body="page" type="number">Page number (1-indexed). Defaults to `1`.</ParamField>
 <ParamField body="limit" type="number">
   Results per page: a whole number from `1` to `100`. Defaults to `10`. A larger value is rejected with `400 event/invalid-query`, never lowered to `100`.
 </ParamField>
-<ParamField body="sortBy" type='"startTime" | "going"'>Sort field. Defaults to `"startTime"`.</ParamField>
+<ParamField body="sortBy" type='"startTime" | "going"'>Sort field. `"startTime"` orders by when each event starts for the viewer (an all-day event at its first midnight), so timed and all-day events mix. Defaults to `"startTime"`.</ParamField>
 <ParamField body="sortDir" type='"asc" | "desc"'>Sort direction. Left out, the sort's natural direction: soonest first for `"startTime"`, most going first for `"going"`.</ParamField>
 <ParamField body="timeWindow" type='"upcoming" | "ongoing" | "past" | "any"'>Derived time window: `"upcoming"`, `"ongoing"`, `"past"`, or `"any"` (every event, past ones included). Left out, only events that haven't ended (upcoming and ongoing). A `startsAfter` / `startsBefore` range narrows the window; it never brings back finished events, which need `"past"` or `"any"`.</ParamField>
-<ParamField body="startsAfter" type="string | Date">Lower bound on `startTime`: an ISO 8601 datetime in UTC, or a `Date`.</ParamField>
-<ParamField body="startsBefore" type="string | Date">Upper bound on `startTime`: an ISO 8601 datetime in UTC, or a `Date`.</ParamField>
+<ParamField body="startsAfter" type="string | Date">Only events starting after this (an all-day event starts at its first midnight): an ISO 8601 datetime in UTC, or a `Date`.</ParamField>
+<ParamField body="startsBefore" type="string | Date">Only events starting before this (an all-day event starts at its first midnight): an ISO 8601 datetime in UTC, or a `Date`.</ParamField>
 <ParamField body="spaceId" type='string | "none"'>Only this space's events, or `"none"` for events not in any space. Left out: not filtered by space.</ParamField>
 <ParamField body="hostId" type="string">Only events this user hosts: events whose `hostIds` contain them, and events they own.</ParamField>
 <ParamField body="type" type='"online" | "physical" | "hybrid"'>Filter by type.</ParamField>
@@ -140,9 +148,11 @@ const event = await sublay.events.updateEvent({
 <ParamField body="eventId" type="string" required>The event ID.</ParamField>
 <ParamField body="title" type="string">New title. 1–300 characters.</ParamField>
 <ParamField body="description" type="string | null">New description. `null` or an empty string clears it (see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
-<ParamField body="startTime" type="string | Date">New start: an ISO 8601 datetime in UTC, or a `Date`.</ParamField>
-<ParamField body="endTime" type="string | Date">New end: an ISO 8601 datetime in UTC, or a `Date`.</ParamField>
-<ParamField body="timezone" type="string | null">New timezone. Up to 255 characters. `null` or an empty string clears it.</ParamField>
+<ParamField body="startTime" type="string | Date | null">A timed event's new start: an ISO 8601 datetime in UTC, or a `Date`. On an all-day event, sent with `endTime` to switch it to timed. `null` only when switching to all-day.</ParamField>
+<ParamField body="endTime" type="string | Date | null">A timed event's new end, after its start: an ISO 8601 datetime in UTC, or a `Date`. `null` only when switching to all-day.</ParamField>
+<ParamField body="startDate" type="string | null">An all-day event's new first day, as `YYYY-MM-DD`. On a timed event, sent with `endDate` to switch it to all-day. `null` only when switching to timed.</ParamField>
+<ParamField body="endDate" type="string | null">An all-day event's new last day, as `YYYY-MM-DD`. `null` only when switching to timed.</ParamField>
+<ParamField body="timezone" type="string | null">An IANA timezone name (see [Timezone names](/v8/data-models/event#timezone-names)). `null` or an empty string clears an all-day event's timezone (it becomes floating); a timed event's can't be cleared. See [Times, dates and timezone](/v8/api-reference/events/update-event#times-dates-and-timezone).</ParamField>
 <ParamField body="type" type='"online" | "physical" | "hybrid"'>New type.</ParamField>
 <ParamField body="url" type="string | null">New URL. `null` or an empty string clears it. An online or hybrid event needs a `url`.</ParamField>
 <ParamField body="venueName" type="string | null">New venue name. `null` or an empty string clears it.</ParamField>
@@ -211,7 +221,7 @@ await sublay.events.deleteEvent({ eventId: "evt_abc123" });
 
 ### setRsvp
 
-Sets or changes the logged-in user's RSVP. Transitions into `going` are capacity-checked. Refused with `404 event/not-found` when the user can't see the event (for example a `members` event once a ban ends their active membership), `403 space/posting-not-allowed` when they can see it but are banned in its space or a space above it, and `403 event/not-invited` on an `invite` event they see only as an admin or moderator of its space, without an invite.
+Sets or changes the logged-in user's RSVP. Transitions into `going` are capacity-checked. Refused with `404 event/not-found` when the user can't see the event (for example a `members` event once a ban ends their active membership), `403 space/posting-not-allowed` when they can see it but are banned in its space or a space above it, and `403 event/not-invited` on an `invite` event they see only as an admin or moderator of its space, without an invite. RSVPs close when the event starts: a timed event at `startTime`, an all-day event at midnight starting its first day in its `timezone`, or for a [floating](/v8/data-models/event#event-times) one in the `timezone` passed here (without one, when that day begins anywhere on earth); then the request is refused with `409 event/rsvp-closed`.
 
 ```typescript
 const event = await sublay.events.setRsvp({
@@ -222,6 +232,7 @@ const event = await sublay.events.setRsvp({
 
 <ParamField body="eventId" type="string" required>The event ID.</ParamField>
 <ParamField body="status" type='"going" | "maybe" | "not-going"' required>The RSVP response.</ParamField>
+<ParamField body="timezone" type="string | null">The logged-in user's IANA timezone name, e.g. `Intl.DateTimeFormat().resolvedOptions().timeZone` (see [Timezone names](/v8/data-models/event#timezone-names)). Optional. Read only for a floating all-day event: RSVPs to it close at midnight starting its first day in this timezone. An unsupported name is refused with `400 event/invalid-timezone`.</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.

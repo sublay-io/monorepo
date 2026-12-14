@@ -33,6 +33,24 @@ describe("addNotificationsMessages — event and reputation-grant notifications"
     expect(n.content).toBe("");
   });
 
+  it("event-invite to an all-day event: carries its dates, same default title", () => {
+    const n = one({
+      ...base,
+      type: "event-invite",
+      action: "open-event",
+      metadata: {
+        eventId: "e2",
+        eventTitle: "Holiday market",
+        eventStartTime: "2026-12-20T12:00:00.000Z",
+        eventStartDate: "2026-12-20",
+        eventEndDate: "2026-12-21",
+        ...initiator,
+      },
+    });
+    expect(n.title).toBe("dana invited you to Holiday market");
+    expect(n.metadata).toMatchObject({ eventStartDate: "2026-12-20", eventEndDate: "2026-12-21" });
+  });
+
   it("event-updated and event-cancelled: default titles name the event", () => {
     const updated = one({
       ...base,

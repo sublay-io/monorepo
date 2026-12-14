@@ -281,6 +281,8 @@ describe("node-sdk image slots — createEvent", () => {
       title: "Launch",
       type: "online",
       startTime: new Date("2026-07-01T18:00:00.000Z"),
+      endTime: new Date("2026-07-01T20:00:00.000Z"),
+      timezone: "Europe/London",
       hostIds: ["u2"],
       capacity: 50,
       coverFile: { file: bytes(), filename: "c.png", mimeType: "image/png", options: coverOptions },
@@ -291,9 +293,11 @@ describe("node-sdk image slots — createEvent", () => {
     expect(body).toBeInstanceOf(FormData);
     const formData = body as FormData;
     expect(keys(formData)).toEqual(
-      ["actingUserId", "capacity", "coverFile", "coverFile.options", "hostIds", "startTime", "title", "type"],
+      ["actingUserId", "capacity", "coverFile", "coverFile.options", "endTime", "hostIds", "startTime", "timezone", "title", "type"],
     );
     expect(formData.get("startTime")).toBe("2026-07-01T18:00:00.000Z");
+    expect(formData.get("endTime")).toBe("2026-07-01T20:00:00.000Z");
+    expect(formData.get("timezone")).toBe("Europe/London");
     expect(formData.get("hostIds")).toBe(JSON.stringify(["u2"]));
     expect(formData.get("capacity")).toBe("50");
     expect((formData.get("coverFile") as File).name).toBe("c.png");
@@ -302,7 +306,7 @@ describe("node-sdk image slots — createEvent", () => {
 
   it("stays JSON without files", async () => {
     const { client, projectInstance } = makeClient();
-    await createEvent(client, { actingUserId: "u1", title: "Launch", type: "online", startTime: "2026-07-01T18:00:00Z" });
+    await createEvent(client, { actingUserId: "u1", title: "Launch", type: "online", startTime: "2026-07-01T18:00:00Z", endTime: "2026-07-01T20:00:00Z", timezone: "UTC" });
     const [, body] = projectInstance.post.mock.calls[0];
     expect(body).not.toBeInstanceOf(FormData);
   });

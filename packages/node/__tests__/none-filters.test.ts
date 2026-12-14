@@ -41,7 +41,7 @@ describe("node-sdk `none` filters", () => {
 
   it("fetchManyEvents sends spaceId \"none\" as given", async () => {
     const { client, projectInstance } = makeClient();
-    await fetchManyEvents(client, { actingUserId: "u1", spaceId: "none" });
+    await fetchManyEvents(client, { actingUserId: "u1", timezone: "UTC", spaceId: "none" });
     expect(paramsOf(projectInstance.get)).toMatchObject({ spaceId: "none" });
   });
 

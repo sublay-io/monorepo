@@ -144,6 +144,14 @@ describe("useEventData", () => {
     });
     expect(result.current.event).toEqual(goingEvent);
 
+    axiosPrivate.mockResponse("post", goingEvent);
+    await act(async () => {
+      await result.current.setRsvp("going", "Asia/Kolkata");
+    });
+    const posts = axiosPrivate.calls("post");
+    expect(posts[0].body).toEqual({ status: "going" });
+    expect(posts[1].body).toEqual({ status: "going", timezone: "Asia/Kolkata" });
+
     const withdrawnEvent = { ...event, userRsvp: null };
     axiosPrivate.mockResponse("delete", withdrawnEvent);
 

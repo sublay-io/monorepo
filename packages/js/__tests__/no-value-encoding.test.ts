@@ -71,7 +71,7 @@ describe("js-sdk — a create leaves its null fields out", () => {
   const uploads: [string, (c: any) => Promise<unknown>, string[]][] = [
     ["createComment", (c) => createComment(c, { entityId: "e1", content: "hi", gif: null, parentCommentId: null, foreignId: null, images: imageList() }), ["gif", "parentCommentId", "foreignId"]],
     ["createEntity", (c) => createEntity(c, { title: "t", sourceId: null, spaceId: null, location: null, images: imageList() }), ["sourceId", "spaceId", "location"]],
-    ["createEvent", (c) => createEvent(c, { title: "t", type: "physical", startTime: "2030-01-01T00:00:00.000Z", description: null, capacity: null, spaceId: null, coverFile: image() }), ["description", "capacity", "spaceId"]],
+    ["createEvent", (c) => createEvent(c, { title: "t", type: "physical", startTime: "2030-01-01T00:00:00.000Z", endTime: "2030-01-01T02:00:00.000Z", timezone: "UTC", description: null, capacity: null, spaceId: null, coverFile: image() }), ["description", "capacity", "spaceId"]],
     ["createGroupConversation", (c) => createGroupConversation(c, { name: null, description: null, avatarFile: image() }), ["name", "description"]],
     ["sendMessage", (c) => sendMessage(c, { conversationId: "c1", content: null, gif: null, parentMessageId: null, images: imageList() }), ["content", "gif", "parentMessageId"]],
     ["signUp", (c) => signUp(c, { email: "a@b.co", password: "pw", name: null, username: null, avatarFile: image() }), ["name", "username"]],
@@ -92,7 +92,7 @@ describe("js-sdk — a create leaves its null fields out", () => {
   const json: [string, (c: any) => Promise<unknown>, string[]][] = [
     ["createComment", (c) => createComment(c, { entityId: "e1", content: "hi", gif: null, parentCommentId: null, foreignId: null }), ["gif", "parentCommentId", "foreignId"]],
     ["createEntity", (c) => createEntity(c, { title: "t", sourceId: null, spaceId: null, location: null }), ["sourceId", "spaceId", "location"]],
-    ["createEvent", (c) => createEvent(c, { title: "t", type: "physical", startTime: "2030-01-01T00:00:00.000Z", description: null, capacity: null, spaceId: null }), ["description", "capacity", "spaceId"]],
+    ["createEvent", (c) => createEvent(c, { title: "t", type: "physical", startTime: "2030-01-01T00:00:00.000Z", endTime: "2030-01-01T02:00:00.000Z", timezone: "UTC", description: null, capacity: null, spaceId: null }), ["description", "capacity", "spaceId"]],
     ["createGroupConversation", (c) => createGroupConversation(c, { name: null, description: null }), ["name", "description"]],
     ["sendMessage", (c) => sendMessage(c, { conversationId: "c1", content: "hi", gif: null, parentMessageId: null, localId: null }), ["gif", "parentMessageId", "localId"]],
     ["signUp", (c) => signUp(c, { email: "a@b.co", password: "pw", name: null, username: null }), ["name", "username"]],
@@ -132,5 +132,28 @@ describe("js-sdk — createWorkspaceInvite sends `title: null`", () => {
     await createWorkspaceInvite(client, { workspaceId: "w1", email: "a@b.co" });
     const [, body] = projectInstance.post.mock.calls[0];
     expect(JSON.parse(JSON.stringify(body))).toEqual({ email: "a@b.co" });
+  });
+});
+
+describe("js-sdk — an event update that switches kind, with a file", () => {
+  it("sends the dates as `YYYY-MM-DD` text and the cleared times as empty parts", async () => {
+    const { client, projectInstance } = makeClient();
+    await updateEvent(client, {
+      eventId: "ev1",
+      startDate: "2026-12-20",
+      endDate: "2026-12-21",
+      startTime: null,
+      endTime: null,
+      timezone: null,
+      coverFile: image(),
+    });
+    const [, body] = projectInstance.patch.mock.calls[0];
+    const formData = body as FormData;
+    expect(formData.get("startDate")).toBe("2026-12-20");
+    expect(formData.get("endDate")).toBe("2026-12-21");
+    expect(formData.get("startTime")).toBe("");
+    expect(formData.get("endTime")).toBe("");
+    expect(formData.get("timezone")).toBe("");
+    expect(formValues(formData)).not.toContain("null");
   });
 });

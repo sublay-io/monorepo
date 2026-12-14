@@ -26,7 +26,7 @@ describe("useFetchManyEvents", () => {
 
     let returned: PaginatedResponse<Event> | undefined;
     await act(async () => {
-      returned = await result.current({ page: 1, sortBy: "startTime", sortDir: "asc" });
+      returned = await result.current({ timezone: "Asia/Kolkata", page: 1, sortBy: "startTime", sortDir: "asc" });
     });
 
     expect(returned).toEqual(page);
@@ -34,6 +34,7 @@ describe("useFetchManyEvents", () => {
     const [call] = axiosPrivate.calls("get");
     expect(call.url).toBe("/test-project/events");
     expect(call.config?.params).toMatchObject({
+      timezone: "Asia/Kolkata",
       page: 1,
       sortBy: "startTime",
       sortDir: "asc",
@@ -47,6 +48,7 @@ describe("useFetchManyEvents", () => {
 
     await act(async () => {
       await result.current({
+        timezone: "UTC",
         myRsvp: ["going", "maybe"],
         titleFilters: { hasTitle: true, includes: "launch" },
       });
@@ -66,6 +68,7 @@ describe("useFetchManyEvents", () => {
 
     await act(async () => {
       await result.current({
+        timezone: "UTC",
         startsAfter: new Date("2024-06-01T00:00:00.000Z"),
         startsBefore: "2024-07-01T00:00:00.000Z",
       });
@@ -83,7 +86,7 @@ describe("useFetchManyEvents", () => {
 
     axiosPrivate.mockError("get", 500, { message: "Internal error" });
 
-    await expect(result.current()).rejects.toMatchObject({
+    await expect(result.current({ timezone: "UTC" })).rejects.toMatchObject({
       status: 500,
     });
   });
@@ -94,7 +97,7 @@ describe("useFetchManyEvents", () => {
       { projectId: "" },
     );
 
-    await expect(result.current()).rejects.toThrow("No projectId available.");
+    await expect(result.current({ timezone: "UTC" })).rejects.toThrow("No projectId available.");
     expect(axiosPrivate.calls("get")).toHaveLength(0);
   });
 });

@@ -33,9 +33,25 @@ export interface UpdateEventProps {
   title?: string;
   /** `null` (or an empty string) clears it. */
   description?: string | null;
-  startTime?: string | Date; // ISO datetime string, or a Date
-  endTime?: string | Date; // ISO datetime string, or a Date
-  /** `null` (or an empty string) clears it. */
+  /*
+   * Times and dates (each kind edits its own pair):
+   *   - a timed event edits `startTime`, `endTime` and `timezone` (which
+   *     can't be cleared); `endTime` stays after `startTime`;
+   *   - an all-day event edits `startDate`, `endDate` and `timezone`
+   *     (`null` makes it floating);
+   *   - sending the other kind's full pair switches the kind and clears the
+   *     old pair (switching to timed needs a `timezone`, sent or already
+   *     stored). `null` on a pair is only accepted alongside the full other
+   *     pair.
+   */
+  startTime?: string | Date | null; // ISO datetime string, or a Date
+  endTime?: string | Date | null; // ISO datetime string, or a Date
+  startDate?: string | null; // YYYY-MM-DD
+  endDate?: string | null; // YYYY-MM-DD, the event's last day
+  /**
+   * An IANA timezone name. `null` (or an empty string) clears it on an
+   * all-day event (floating); a timed event's timezone can't be cleared.
+   */
   timezone?: string | null;
   type?: EventType;
   /**
@@ -142,9 +158,8 @@ function useUpdateEvent(): (props: UpdateEventProps) => Promise<Event> {
       const response = await axios.patch(`/${projectId}/events/${eventId}`, {
         ...fields,
         ...(include !== undefined && { include }),
-        startTime:
-          fields.startTime === undefined ? undefined : toIsoString(fields.startTime),
-        endTime: fields.endTime === undefined ? undefined : toIsoString(fields.endTime),
+        startTime: fields.startTime == null ? fields.startTime : toIsoString(fields.startTime),
+        endTime: fields.endTime == null ? fields.endTime : toIsoString(fields.endTime),
       });
 
       return response.data as Event;

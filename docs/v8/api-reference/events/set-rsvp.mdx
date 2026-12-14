@@ -10,7 +10,7 @@ Transitions into `going` are capacity-checked under a row-level lock, so an even
 
 **Rules:**
 
-- RSVPs close at `startTime`.
+- RSVPs close when the event starts: a timed event at `startTime`; an all-day event at midnight starting `startDate`, in the event's `timezone`, or for a [floating](/v8/data-models/event#event-times) event in the `timezone` sent here (without one, when `startDate` begins anywhere on earth, at midnight UTC+14).
 - A `cancelled` event rejects RSVPs.
 - `"maybe"` is rejected when the event's `allowMaybe` is `false`.
 - `"going"` (new or switched into) is rejected when `rsvpCounts.going` has reached `capacity`.
@@ -27,6 +27,10 @@ Transitions into `going` are capacity-checked under a row-level lock, so an even
 
 <ParamField body="status" type="string" required>
   `"going"`, `"maybe"`, or `"not-going"`. The spelling `"not_going"` returns `400 event/unsupported-param`.
+</ParamField>
+
+<ParamField body="timezone" type="string | null">
+  The RSVPer's IANA timezone name, such as `Asia/Kolkata`; see [Timezone names](/v8/data-models/event#timezone-names). In a browser or a React Native app: `Intl.DateTimeFormat().resolvedOptions().timeZone`. Read only for a floating all-day event (one without a `timezone` of its own): RSVPs to it close at midnight starting its first day in this timezone. Optional; `null` or an empty string is the same as leaving it out. A name that isn't supported returns `400 event/invalid-timezone`, on any event.
 </ParamField>
 
 <ParamField body="include" type="string | string[]">
@@ -118,8 +122,21 @@ Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the c
     ```
   </Accordion>
   <Accordion title="RSVPs Closed — 409">
+    The event has started (see the rules above).
     ```json
     { "error": "RSVPs are closed for this event.", "code": "event/rsvp-closed" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Timezone — 400">
+    `timezone` isn't a supported timezone name (see [Timezone names](/v8/data-models/event#timezone-names)).
+    ```json
+    { "error": "`timezone` \"+05:00\" isn't a supported timezone name. Send an IANA timezone name such as \"Europe/London\" (offsets and abbreviations aren't accepted).", "code": "event/invalid-timezone", "param": "timezone" }
+    ```
+  </Accordion>
+  <Accordion title="Timezone Check Unavailable — 503">
+    The timezone couldn't be checked at that moment. Nothing was changed; retry after the `Retry-After` header's seconds.
+    ```json
+    { "error": "Timezones can't be checked right now. Try again shortly.", "code": "event/timezone-check-unavailable" }
     ```
   </Accordion>
   <Accordion title="Maybe Disabled — 409">

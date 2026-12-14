@@ -20,8 +20,24 @@ export interface Event {
   user?: UserSummary | null; // Populated when include contains "user" (a user summary)
   title: string;
   description: string | null;
-  startTime: string;
+  /**
+   * An event is timed or all-day, told apart by which pair is set. Timed:
+   * `startTime` + `endTime` (ISO datetimes), dates null. All-day:
+   * `startDate` + `endDate` (`YYYY-MM-DD`, `endDate` = the last day), times
+   * null. Every event has an end.
+   */
+  startTime: string | null;
   endTime: string | null;
+  /** An all-day event's first day (`YYYY-MM-DD`); null on a timed event. */
+  startDate: string | null;
+  /** An all-day event's last day (`YYYY-MM-DD`); null on a timed event. */
+  endDate: string | null;
+  /**
+   * An IANA timezone name. Always set on timed events created or switched
+   * through v8; may be empty or free text on events written by other API
+   * versions. On an all-day event: set = its days are that place's days;
+   * null = floating (its days are each viewer's own).
+   */
   timezone: string | null;
   type: EventType;
   url: string | null;

@@ -169,6 +169,31 @@ describe("useUpdateEvent", () => {
     expect(call.body).toEqual({ startTime: "2024-06-01T10:00:00.000Z" });
   });
 
+  it("switches a timed event to all-day: the dates as given, the times as `null`", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateEvent());
+    axiosPrivate.mockResponse("patch", makeEvent());
+
+    await act(async () => {
+      await result.current({
+        eventId: "event-1",
+        startDate: "2026-12-20",
+        endDate: "2026-12-21",
+        startTime: null,
+        endTime: null,
+        timezone: null,
+      });
+    });
+
+    const [call] = axiosPrivate.calls("patch");
+    expect(call.body).toEqual({
+      startDate: "2026-12-20",
+      endDate: "2026-12-21",
+      startTime: null,
+      endTime: null,
+      timezone: null,
+    });
+  });
+
   it("rejects when the server returns an error response", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateEvent());
 
@@ -265,6 +290,30 @@ describe("useUpdateEvent with a file and `null` fields", () => {
       expect(formData.get(field)).toBe("");
     }
     expect(formData.get("title")).toBe("Kept");
+    expect([...formData.values()]).not.toContain("null");
+  });
+
+  it("switches kind with a file: the dates as text, the cleared times as empty parts", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateEvent());
+    axiosPrivate.mockResponse("patch", makeEvent());
+
+    const file = new File(["binary"], "a.pdf", { type: "application/pdf" });
+    await act(async () => {
+      await result.current({
+        eventId: "event-1",
+        startDate: "2026-12-20",
+        endDate: "2026-12-21",
+        startTime: null,
+        endTime: null,
+        files: { files: [file] },
+      });
+    });
+
+    const formData = axiosPrivate.calls("patch")[0].body as FormData;
+    expect(formData.get("startDate")).toBe("2026-12-20");
+    expect(formData.get("endDate")).toBe("2026-12-21");
+    expect(formData.get("startTime")).toBe("");
+    expect(formData.get("endTime")).toBe("");
     expect([...formData.values()]).not.toContain("null");
   });
 

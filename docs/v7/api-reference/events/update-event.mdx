@@ -8,6 +8,8 @@ Updates an event. **Host-only** — the caller must be in `hostIds` (service key
 
 `hostIds`, `status`, and `spaceId` are **not** editable here — manage hosts via the [host endpoints](/v7/api-reference/events/add-host), cancel via [Cancel Event](/v7/api-reference/events/cancel-event); the space is immutable.
 
+An event never ends before it starts: whenever the update sends `startTime` or `endTime`, the event as it will be saved is checked, and an end before the start is refused with `400 event/invalid-body`. An [all-day event](/v7/data-models/event#all-day-events) has dates rather than times, and this API version can't change them: `startTime` or `endTime` on one is refused with `400 event/invalid-body`; its other fields can be updated.
+
 Images can be curated in one request: a new `cover` **replaces** the existing cover, `gallery` files are **appended**, and `removeImageIds` deletes existing event images by File ID. Any image operation requires the `files-images` bundle.
 
 When a time field (`startTime`/`endTime`/`timezone`) or a location field (`location`/`url`/`venueName`/`address`) actually changes, an `event-updated` notification is fanned out to all `going`/`maybe` RSVPs (best-effort, requires the `notifications` bundle).
@@ -22,9 +24,9 @@ When a time field (`startTime`/`endTime`/`timezone`) or a location field (`locat
 
 <ParamField body="title" type="string">Event title. 1–300 characters.</ParamField>
 <ParamField body="description" type="string">New description.</ParamField>
-<ParamField body="startTime" type="string">New ISO start datetime.</ParamField>
-<ParamField body="endTime" type="string">New ISO end datetime.</ParamField>
-<ParamField body="timezone" type="string">New IANA timezone.</ParamField>
+<ParamField body="startTime" type="string">New ISO start datetime. Sent without `endTime`, when the new start would be after the stored end, the end moves by the same amount (the event keeps its length); otherwise the end stays as it is. Refused on an all-day event.</ParamField>
+<ParamField body="endTime" type="string">New ISO end datetime. Can't be before the event's start as it will be saved (equal is accepted). Refused on an all-day event.</ParamField>
+<ParamField body="timezone" type="string">New IANA timezone. On an all-day event it must be a timezone name both the database and the server know (such as `Europe/London`, `Asia/Kolkata` or `UTC`; offsets and abbreviations are refused), or empty or `null` to remove it.</ParamField>
 <ParamField body="type" type="string">`"online"`, `"physical"`, or `"hybrid"`. Re-triggers location validation.</ParamField>
 <ParamField body="url" type="string">Join/stream URL.</ParamField>
 <ParamField body="venueName" type="string">Venue name.</ParamField>
@@ -63,6 +65,24 @@ Returns the updated [Event](/v7/data-models/event) object.
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Body — 400">
+    The update would leave the event ending before it starts; `error` names `endTime`. Also returned for `startTime` / `endTime` on an all-day event, and for an all-day event's `timezone` that isn't a supported timezone name.
+    ```json
+    { "error": "endTime: `endTime` can't be before `startTime`.", "code": "event/invalid-body" }
+    ```
+  </Accordion>
+  <Accordion title="Timezone Check Unavailable — 503">
+    An all-day event's `timezone` couldn't be checked at that moment. Nothing was changed; retry after the `Retry-After` header's seconds.
+    ```json
+    { "error": "Timezones can't be checked right now. Try again shortly.", "code": "event/timezone-check-unavailable" }
+    ```
+  </Accordion>
+  <Accordion title="Conflict — 409">
+    The event changed while the update was being handled. Nothing was saved; try again.
+    ```json
+    { "error": "The event changed while this request was being handled. Try again.", "code": "event/conflict" }
+    ```
+  </Accordion>
   <Accordion title="Not Found — 404">
     ```json
     { "error": "Event not found", "code": "event/not-found" }

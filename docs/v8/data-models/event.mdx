@@ -17,9 +17,11 @@ Events belong to the `events` bundle. They work standalone, but some behaviors d
 | `user` | `UserSummary \| null` | The owner as a [`UserSummary`](/v8/data-models/user#user-summary). Present when `include` contains `"user"` on reads, and always on Create Event, Update Event and the event actions (cancel, RSVP, hosts, invites); its `avatarFile` comes with `"files"`. |
 | `title` | `string` | Event title (1–300 characters). |
 | `description` | `string \| null` | Optional description. Empty strings are normalized to `null`. |
-| `startTime` | `string` | ISO datetime when the event starts. RSVPs close at this moment. |
-| `endTime` | `string \| null` | Optional ISO datetime when the event ends. Drives the `ongoing` vs `past` time window. |
-| `timezone` | `string \| null` | Optional IANA timezone string (e.g. `"America/New_York"`), up to 255 characters. |
+| `startTime` | `string \| null` | A timed event's start, as an ISO datetime. `null` on an all-day event. See [Event times](#event-times). |
+| `endTime` | `string \| null` | A timed event's end, as an ISO datetime, after `startTime`. `null` on an all-day event. |
+| `startDate` | `string \| null` | An all-day event's first day, as `YYYY-MM-DD`. `null` on a timed event. |
+| `endDate` | `string \| null` | An all-day event's last day, as `YYYY-MM-DD`, on or after `startDate`. `null` on a timed event. |
+| `timezone` | `string \| null` | An IANA timezone name (e.g. `"America/New_York"`). Always set on timed events created or switched through v8; may be empty or free text on events written by other API versions. On an all-day event, the place whose days the event follows, or `null` for a [floating](#event-times) event. |
 | `type` | `"online" \| "physical" \| "hybrid"` | The event format. Determines which location fields are required. |
 | `url` | `string \| null` | Join/stream URL. Required for `online` and `hybrid` events. |
 | `venueName` | `string \| null` | Optional human-readable venue name. |
@@ -40,6 +42,42 @@ Events belong to the `events` bundle. They work standalone, but some behaviors d
 | `metadata` | `Record<string, any>` | Arbitrary key-value data. Up to 64 KB. Use this for ticketing, tags, or any custom fields. |
 | `createdAt` | `string` | ISO timestamp when the event was created. |
 | `updatedAt` | `string` | ISO timestamp when the event was last updated. |
+
+## Event times
+
+Every event is one of two kinds, told apart by which fields are set. There is no separate flag: an event is all-day when `startDate` is set.
+
+| Kind | Set | Always `null` | `timezone` |
+|------|-----|---------------|------------|
+| **Timed** | `startTime`, `endTime` | `startDate`, `endDate` | Required |
+| **All-day** | `startDate`, `endDate` | `startTime`, `endTime` | Optional |
+
+- **Timed** events start and end at moments, sent and returned as ISO datetimes. `endTime` is after `startTime`. The `timezone` names the place the event happens in.
+- **All-day** events cover whole calendar days. `endDate` is the event's **last** day, not the day after it: an event on December 20 and 21 has `startDate: "2026-12-20"` and `endDate: "2026-12-21"`, and a one-day event has the same date in both. `endDate` is never before `startDate`.
+  - **Anchored** (it has a `timezone`): its days are that place's days. A sale on December 20 in `Asia/Kolkata` runs from midnight to midnight in Kolkata, whatever the viewer's timezone.
+  - **Floating** (no `timezone`): its days are each viewer's own. A holiday on December 25 begins at midnight wherever the viewer is.
+
+Every event has an end. An event is never both kinds and never half of one: a create sends exactly one pair, and an update edits the pair of the event's kind or [switches the kind](/v8/api-reference/events/update-event#switching-kind) by sending the other kind's full pair.
+
+### Timezone names
+
+A `timezone` sent to the API (an event's, the viewer's on [Fetch Many Events](/v8/api-reference/events/fetch-many-events), or the RSVPer's on [Set RSVP](/v8/api-reference/events/set-rsvp)) must be an IANA timezone name that both the database and the server know, written exactly as listed (case matters): `Europe/London`, `Asia/Kolkata`, `America/New_York`, `UTC`. Older alias names such as `Asia/Calcutta` and `US/Eastern` are accepted too, and stored as sent. Offsets such as `+05:00` and abbreviations such as `EST` are refused with `400 event/invalid-timezone`, and so is a name newer than the database's timezone data.
+
+In a browser or a React Native app, the device's timezone is `Intl.DateTimeFormat().resolvedOptions().timeZone`.
+
+If the list of timezone names can't be checked at that moment, the request gets `503 event/timezone-check-unavailable` with a `Retry-After` header (in seconds). Nothing was changed; send the request again.
+
+### When an event starts and ends for a viewer
+
+[Fetch Many Events](/v8/api-reference/events/fetch-many-events) takes the viewer's `timezone` and places every event in time for that viewer:
+
+| Kind | Starts | Ends |
+|------|--------|------|
+| Timed | `startTime` | `endTime` |
+| All-day, anchored | Midnight starting `startDate`, in the event's `timezone` | Midnight after `endDate`, in the event's `timezone` |
+| All-day, floating | Midnight starting `startDate`, in the viewer's `timezone` | Midnight after `endDate`, in the viewer's `timezone` |
+
+The time windows (`upcoming`, `ongoing`, `past`), the `startsAfter` / `startsBefore` range and both sorts use these moments, so timed and all-day events mix in one list. Days follow the local calendar, including days that daylight saving time makes 23 or 25 hours long.
 
 ## Cover and files
 
@@ -103,7 +141,10 @@ The user who creates an event is its **owner** (`userId`). The owner is always o
 ## Capacity & RSVP rules
 
 - An RSVP can be `going`, `maybe`, or `not-going`. There is one RSVP per user per event.
-- RSVPs close at `startTime` and are rejected on `cancelled` events.
+- RSVPs close when the event starts, and are rejected on `cancelled` events:
+  - a timed event: at `startTime`;
+  - an anchored all-day event: at midnight starting `startDate`, in the event's `timezone`;
+  - a floating all-day event: at midnight starting `startDate` in the RSVPer's timezone, which [Set RSVP](/v8/api-reference/events/set-rsvp) takes as an optional `timezone`. Without it, RSVPs close when `startDate` begins anywhere on earth (midnight at UTC+14), so send it to let people RSVP until their own day begins.
 - A `"maybe"` RSVP is rejected when `allowMaybe` is `false`.
 - A transition into `going` is rejected with `event/full` when `rsvpCounts.going` has reached `capacity`. Capacity is checked under a row-level lock, so concurrent RSVPs can never oversell the event.
 

@@ -288,7 +288,9 @@ Triggered when someone invites the user to an event.
 | `eventId` | `string` | ID of the [event](/v8/data-models/event). |
 | `eventShortId` | `string \| undefined` | Short ID for sharing links. |
 | `eventTitle` | `string \| null \| undefined` | Event title. |
-| `eventStartTime` | `string \| null \| undefined` | When the event starts (UTC ISO timestamp). |
+| `eventStartTime` | `string \| null \| undefined` | When the event starts (UTC ISO timestamp). For an all-day event: midnight starting its first day in its timezone, or noon UTC of that day when it has none (a floating event). |
+| `eventStartDate` | `string \| null \| undefined` | An all-day event's first day (`YYYY-MM-DD`); `null` for a timed event. See [Event times](/v8/data-models/event#event-times). |
+| `eventEndDate` | `string \| null \| undefined` | An all-day event's last day (`YYYY-MM-DD`); `null` for a timed event. |
 | `spaceId` | `string \| null \| undefined` | The space the event is in, if any. |
 | `spaceShortId` | `string \| null \| undefined` | Short ID of that space. |
 | `spaceSlug` | `string \| null \| undefined` | URL slug of that space. |
@@ -304,11 +306,11 @@ Triggered for every user who RSVP'd `going` or `maybe` when an event's time or l
 
 **Action**: `"open-event"`
 
-The same metadata fields as `event-invite`, without `eventStartTime`, plus:
+The same metadata fields as `event-invite`, without `eventStartTime`, `eventStartDate` and `eventEndDate`, plus:
 
 | Metadata Field | Type | Description |
 |----------------|------|-------------|
-| `changedFields` | `("time" \| "location")[]` | What changed: the time, the location, or both. |
+| `changedFields` | `("time" \| "location")[]` | What changed: the time (`startTime`, `endTime`, `startDate`, `endDate`, `timezone`, or a switch between timed and all-day), the location, or both. |
 
 The `initiator*` fields describe the user who edited the event.
 
@@ -318,7 +320,7 @@ Triggered for every user who RSVP'd `going` or `maybe` when an event is cancelle
 
 **Action**: `"open-event"`
 
-The same metadata fields as `event-invite`, without `eventStartTime`. The `initiator*` fields describe the user who cancelled the event.
+The same metadata fields as `event-invite`, without `eventStartTime`, `eventStartDate` and `eventEndDate`. The `initiator*` fields describe the user who cancelled the event.
 
 ### `reputation-grant`
 

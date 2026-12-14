@@ -22,6 +22,8 @@ describe("js-sdk events — request shaping", () => {
     const data = {
       title: "Launch party",
       startTime: "2026-07-01T18:00:00Z",
+      endTime: "2026-07-01T20:00:00Z",
+      timezone: "UTC",
       type: "physical" as const,
     };
     await createEvent(client, data);
@@ -36,6 +38,8 @@ describe("js-sdk events — request shaping", () => {
     await createEvent(client, {
       title: "Launch party",
       startTime: "2026-07-01T18:00:00Z",
+      endTime: "2026-07-01T20:00:00Z",
+      timezone: "UTC",
       type: "physical",
       coverFile: {
         file,
@@ -66,6 +70,7 @@ describe("js-sdk events — request shaping", () => {
       title: "Launch party",
       startTime: new Date("2026-07-01T18:00:00.000Z"),
       endTime: new Date("2026-07-01T20:00:00.000Z"),
+      timezone: "UTC",
       type: "physical",
       coverFile: {
         file: new File(["cover-bytes"], "cover.png", { type: "image/png" }),
@@ -86,6 +91,8 @@ describe("js-sdk events — request shaping", () => {
     await createEvent(client, {
       title: "Gallery event",
       startTime: "2026-08-01T18:00:00Z",
+      endTime: "2026-08-01T20:00:00Z",
+      timezone: "UTC",
       type: "online",
       images: {
         files: [file1, file2],
@@ -121,6 +128,8 @@ describe("js-sdk events — request shaping", () => {
     await createEvent(client, {
       title: "No actual files",
       startTime: "2026-08-01T18:00:00Z",
+      endTime: "2026-08-01T20:00:00Z",
+      timezone: "UTC",
       type: "online",
       images: { files: [], options: { mode: "original-aspect", sizes: {} } },
       files: { files: [] },
@@ -132,6 +141,8 @@ describe("js-sdk events — request shaping", () => {
     expect(body).toEqual({
       title: "No actual files",
       startTime: "2026-08-01T18:00:00Z",
+      endTime: "2026-08-01T20:00:00Z",
+      timezone: "UTC",
       type: "online",
     });
   });
@@ -146,7 +157,7 @@ describe("js-sdk events — request shaping", () => {
 
   it("fetchManyEvents gets /events with the full query as params", async () => {
     const { client, projectInstance } = makeClient();
-    const query = { timeWindow: "upcoming" as const, spaceId: "s1" };
+    const query = { timezone: "UTC", timeWindow: "upcoming" as const, spaceId: "s1" };
     await fetchManyEvents(client, query);
     expect(projectInstance.get).toHaveBeenCalledWith("/events", {
       params: query,
@@ -156,6 +167,7 @@ describe("js-sdk events — request shaping", () => {
   it("fetchManyEvents sends Date startsAfter / startsBefore as ISO strings", async () => {
     const { client, projectInstance } = makeClient();
     await fetchManyEvents(client, {
+      timezone: "UTC",
       startsAfter: new Date("2026-07-01T00:00:00.000Z"),
       startsBefore: "2026-08-01T00:00:00.000Z",
     });
@@ -164,17 +176,18 @@ describe("js-sdk events — request shaping", () => {
     expect(config.params.startsBefore).toBe("2026-08-01T00:00:00.000Z");
   });
 
-  it("fetchManyEvents defaults to an empty params object when called with no args", async () => {
+  it("fetchManyEvents sends the required viewer timezone alone when nothing else is given", async () => {
     const { client, projectInstance } = makeClient();
-    await fetchManyEvents(client);
+    await fetchManyEvents(client, { timezone: "Asia/Kolkata" });
     expect(projectInstance.get).toHaveBeenCalledWith("/events", {
-      params: {},
+      params: { timezone: "Asia/Kolkata" },
     });
   });
 
   it("fetchManyEvents serializes locationFilters as a raw nested params object", async () => {
     const { client, projectInstance } = makeClient();
     const data = {
+      timezone: "UTC",
       locationFilters: { latitude: "40.0", longitude: "-73.0", radius: "5" },
     };
     await fetchManyEvents(client, data);
@@ -192,6 +205,7 @@ describe("js-sdk events — request shaping", () => {
   it("fetchManyEvents serializes titleFilters/descriptionFilters as raw nested params objects", async () => {
     const { client, projectInstance } = makeClient();
     const data = {
+      timezone: "UTC",
       titleFilters: { hasTitle: true, includes: "launch" },
       descriptionFilters: { hasDescription: false },
     };
@@ -199,6 +213,7 @@ describe("js-sdk events — request shaping", () => {
     // The boolean flags go out as the "true" / "false" the API takes.
     expect(projectInstance.get).toHaveBeenCalledWith("/events", {
       params: {
+        timezone: "UTC",
         titleFilters: { hasTitle: "true", includes: "launch" },
         descriptionFilters: { hasDescription: "false" },
       },
@@ -324,6 +339,27 @@ describe("js-sdk events — request shaping", () => {
     expect(projectInstance.delete).toHaveBeenCalledWith("/events/ev1");
   });
 
+  it("setRsvp sends the RSVPer's timezone when given", async () => {
+    const { client, projectInstance } = makeClient();
+    await setRsvp(client, { eventId: "ev1", status: "going", timezone: "Asia/Kolkata" });
+    const [path, body] = projectInstance.post.mock.calls[0];
+    expect(path).toBe("/events/ev1/rsvp");
+    expect(body).toEqual({ status: "going", timezone: "Asia/Kolkata" });
+  });
+
+  it("createEvent sends an all-day event's dates as given", async () => {
+    const { client, projectInstance } = makeClient();
+    const data = {
+      title: "Holiday market",
+      startDate: "2026-12-20",
+      endDate: "2026-12-21",
+      type: "physical" as const,
+      address: "Main square",
+    };
+    await createEvent(client, data);
+    expect(projectInstance.post).toHaveBeenCalledWith("/events", data);
+  });
+
   it("setRsvp strips eventId into the path and posts only status (no userId — actor derived from token)", async () => {
     const { client, projectInstance } = makeClient();
     await setRsvp(client, { eventId: "ev1", status: "going" });
@@ -392,6 +428,8 @@ describe("js-sdk events — response mapping", () => {
     const result = await createEvent(client, {
       title: "Launch party",
       startTime: "2026-07-01T18:00:00Z",
+      endTime: "2026-07-01T20:00:00Z",
+      timezone: "UTC",
       type: "physical",
     });
 
@@ -407,6 +445,8 @@ describe("js-sdk events — response mapping", () => {
     const result = await createEvent(client, {
       title: "Launch party",
       startTime: "2026-07-01T18:00:00Z",
+      endTime: "2026-07-01T20:00:00Z",
+      timezone: "UTC",
       type: "physical",
       coverFile: { file, options: { mode: "original-aspect", sizes: {} } },
     });
@@ -438,7 +478,7 @@ describe("js-sdk events — response mapping", () => {
     };
     projectInstance.get.mockResolvedValueOnce({ data: envelope });
 
-    const result = await fetchManyEvents(client);
+    const result = await fetchManyEvents(client, { timezone: "UTC" });
 
     expect(result).toEqual(envelope);
   });

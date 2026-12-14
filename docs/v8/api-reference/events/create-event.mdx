@@ -6,20 +6,40 @@ description: "Create an event, optionally with a cover image, images and files"
 
 Creates an event. The acting user (the token's own user, or the `actingUserId` a service key sends) becomes the event's **owner** (`userId`) and is automatically added to `hostIds`. See [Owner and hosts](/v8/data-models/event#owner-and-hosts). Supports inline upload of a cover (`coverFile`), images (`images`) and files (`files`) via `multipart/form-data`; on a multipart request every field is a string, so send `location`, `hostIds` and `metadata` as JSON strings.
 
+An event is **timed** (`startTime`, `endTime` and `timezone`) or **all-day** (`startDate` and `endDate`, with an optional `timezone`): send exactly one of the two. See [Event times](/v8/data-models/event#event-times).
+
 The required location fields depend on `type`: `online` needs a `url`; `physical` needs an `address` or `location`; `hybrid` needs both a `url` and an `address`/`location`.
 
 Requires authentication. Space-scoped events (`spaceId`) require the `spaces` bundle and active membership of the space (or admin or moderator power there from a space above it), no ban in any space above it, and, in a space whose `postingPermission` is `"team"`, the admin or moderator role there — for a service key, the membership of the user it names in `actingUserId`, exactly as that user's own request. Every user in `hostIds` must be an active member of the space, or an admin or moderator of a space above it, too. Image upload requires the `files-images` bundle.
 
+On a multipart request, the time and date fields are strings like the rest; an unused pair can be left out or sent as empty strings.
+
 ## Body Parameters
 
-On `description`, `timezone`, `url`, `venueName`, `address`, `location` and `capacity`, `null` or an empty string is the same as leaving the field out; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
+On `description`, `url`, `venueName`, `address`, `location` and `capacity`, and on `timezone` for an all-day event, `null` or an empty string is the same as leaving the field out; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 
 <ParamField body="title" type="string" required>
   Event title. 1–300 characters.
 </ParamField>
 
-<ParamField body="startTime" type="string" required>
-  ISO datetime when the event starts. RSVPs close at this moment.
+<ParamField body="startTime" type="string">
+  A timed event's start, as an ISO datetime. Required, with `endTime` and `timezone`, for a timed event; leave it out (or send `null` or an empty string) for an all-day event.
+</ParamField>
+
+<ParamField body="endTime" type="string">
+  A timed event's end, as an ISO datetime. Must be after `startTime` (`400 event/end-before-start`).
+</ParamField>
+
+<ParamField body="startDate" type="string">
+  An all-day event's first day, as `YYYY-MM-DD` (year 1000–9999). Required, with `endDate`, for an all-day event; leave it out (or send `null` or an empty string) for a timed event.
+</ParamField>
+
+<ParamField body="endDate" type="string">
+  An all-day event's last day, as `YYYY-MM-DD`: the same date as `startDate` for a one-day event. Must be on or after `startDate` (`400 event/end-before-start`).
+</ParamField>
+
+<ParamField body="timezone" type="string | null">
+  An IANA timezone name, such as `"America/New_York"`; see [Timezone names](/v8/data-models/event#timezone-names). Up to 255 characters. Required on a timed event. On an all-day event, the place whose days the event follows; `null`, an empty string or leaving it out makes the event floating (its days are each viewer's own).
 </ParamField>
 
 <ParamField body="type" type="string" required>
@@ -28,14 +48,6 @@ On `description`, `timezone`, `url`, `venueName`, `address`, `location` and `cap
 
 <ParamField body="description" type="string | null">
   Optional description. `null` or an empty string for none.
-</ParamField>
-
-<ParamField body="endTime" type="string">
-  Optional ISO datetime when the event ends.
-</ParamField>
-
-<ParamField body="timezone" type="string | null">
-  Optional IANA timezone string, e.g. `"America/New_York"`. Up to 255 characters. `null` or an empty string for none.
 </ParamField>
 
 <ParamField body="url" type="string | null">
@@ -118,7 +130,7 @@ The event's files list the cover first, then the images, then the files, each in
 
 ## Response
 
-Returns `201` with the created [Event](/v8/data-models/event) object, including inline `rsvpCounts`. Its owner (`user`) is a [user summary](/v8/data-models/user#user-summary). With `include=files` it also carries `files` (`[]` for none, and without the `files-images` bundle; the cover first, then its images and files, images with their variants) and the owner's `user.avatarFile`; without `include=files` there is no `files` key.
+Returns `201` with the created [Event](/v8/data-models/event) object, including inline `rsvpCounts`. A timed event has `startTime` and `endTime` set and `startDate` and `endDate` `null`; an all-day event the reverse. Its owner (`user`) is a [user summary](/v8/data-models/user#user-summary). With `include=files` it also carries `files` (`[]` for none, and without the `files-images` bundle; the cover first, then its images and files, images with their variants) and the owner's `user.avatarFile`; without `include=files` there is no `files` key.
 
 ## Error Responses
 
@@ -182,6 +194,34 @@ Returns `201` with the created [Event](/v8/data-models/event) object, including 
   <Accordion title="Invalid Body — 400">
     ```json
     { "error": "Online events require a `url`.", "code": "event/invalid-body" }
+    ```
+    The time fields don't make one kind of event: values for both kinds, half a pair, neither pair, a timed event without a `timezone` (or with an empty one), or a date that isn't a calendar date as `YYYY-MM-DD`. `param` names the field:
+    ```json
+    { "error": "timezone: A timed event needs a `timezone` (an IANA name such as \"Europe/London\").", "code": "event/invalid-body", "param": "timezone" }
+    ```
+    ```json
+    { "error": "startDate: An event is timed (`startTime` + `endTime`) or all-day (`startDate` + `endDate`), not both.", "code": "event/invalid-body", "param": "startDate" }
+    ```
+  </Accordion>
+  <Accordion title="End Before Start — 400">
+    A timed event's `endTime` isn't after its `startTime` (equal times included), or an all-day event's `endDate` is before its `startDate`. `param` is `endTime` or `endDate`.
+    ```json
+    { "error": "`endTime` must be after `startTime`.", "code": "event/end-before-start", "param": "endTime" }
+    ```
+    ```json
+    { "error": "`endDate` must be on or after `startDate` (it is the event's last day).", "code": "event/end-before-start", "param": "endDate" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Timezone — 400">
+    `timezone` isn't a supported timezone name (see [Timezone names](/v8/data-models/event#timezone-names)).
+    ```json
+    { "error": "`timezone` \"+05:00\" isn't a supported timezone name. Send an IANA timezone name such as \"Europe/London\" (offsets and abbreviations aren't accepted).", "code": "event/invalid-timezone", "param": "timezone" }
+    ```
+  </Accordion>
+  <Accordion title="Timezone Check Unavailable — 503">
+    The timezone couldn't be checked at that moment. Nothing was created; retry after the `Retry-After` header's seconds.
+    ```json
+    { "error": "Timezones can't be checked right now. Try again shortly.", "code": "event/timezone-check-unavailable" }
     ```
   </Accordion>
   <Accordion title="Bundle Not Installed — 403">

@@ -29,7 +29,7 @@ Requires authentication. Space-scoped events (`spaceId`) require the `spaces` bu
 </ParamField>
 
 <ParamField body="endTime" type="string">
-  Optional ISO datetime when the event ends.
+  ISO datetime when the event ends. Can't be before `startTime` (`400 event/invalid-body`); equal is accepted. Left out, the event ends two hours after `startTime`.
 </ParamField>
 
 <ParamField body="timezone" type="string">
@@ -102,7 +102,7 @@ Requires authentication. Space-scoped events (`spaceId`) require the `spaces` bu
 
 ## Response
 
-Returns `201` with the created [Event](/v7/data-models/event) object, including inline `rsvpCounts` and (with images) the `files` association.
+Returns `201` with the created [Event](/v7/data-models/event) object, including inline `rsvpCounts` and (with images) the `files` association. Its `endTime` is the one sent, or two hours after `startTime`; `startDate` and `endDate` are `null` (this API version creates timed events only).
 
 ## Error Responses
 
@@ -111,6 +111,7 @@ Returns `201` with the created [Event](/v7/data-models/event) object, including 
     ```json
     { "error": "Online events require a `url`.", "code": "event/invalid-body" }
     ```
+    The same code when `endTime` is before `startTime`; `error` names `endTime`.
   </Accordion>
   <Accordion title="files-images Bundle Required — 403">
     ```json

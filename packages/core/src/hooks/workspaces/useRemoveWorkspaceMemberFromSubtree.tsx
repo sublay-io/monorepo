@@ -58,8 +58,8 @@ export interface RemoveWorkspaceMemberFromSubtreeResponse {
  * count and are named; ones the actor has no standing on count only when the
  * target holds a membership this call would remove, and are listed as
  * `{ id: null, name: null }` after the named ones. The 409 body carries
- * `ownedWorkspaces: { id: string | null; name: string | null }[]` and
- * `ownedCount` (its length). An owner must transfer or delete those first.
+ * `ownedWorkspaces: { id: string | null; name: string | null }[]`, one entry
+ * per owned workspace. An owner must transfer or delete those first.
  *
  * A NON-owner's sweep can be PARTIAL: it stops at sealed sub-workspaces. Always
  * check `skipped` before treating someone as fully offboarded.

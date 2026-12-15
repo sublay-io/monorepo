@@ -21,11 +21,15 @@ export interface UserSearchResult {
   record: User;
 }
 
+export interface SearchUsersResponse {
+  data: UserSearchResult[];
+}
+
 export async function searchUsers(
   client: SublayHttpClient,
   data: SearchUsersProps
-): Promise<UserSearchResult[]> {
-  const response = await client.projectInstance.post<UserSearchResult[]>(
+): Promise<SearchUsersResponse> {
+  const response = await client.projectInstance.post<SearchUsersResponse>(
     "/search/users",
     data
   );

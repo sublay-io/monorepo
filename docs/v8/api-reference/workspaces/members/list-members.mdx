@@ -27,7 +27,7 @@ Returns the roster as a **single unified array, one entry per distinct user**, e
 </ParamField>
 
 <ParamField query="countOnly" type="boolean">
-  When `true`, returns per-reason counts + a distinct-user total instead of the array (never materializes the roster). Honors the same includes.
+  When `true`, returns per-reason counts + a distinct-user total instead of the roster (never materializes it). Honors the same includes.
 </ParamField>
 
 <ParamField query="actingUserId" type="string" required>
@@ -83,7 +83,9 @@ Each entry's `reasons[]` contains `{ type, ...detail }` objects. A user present 
   Sealing ("may I see this roster at all?") and the fence ("may I see its members' authority?") are two different tiers, and clearing the first does not clear the second. On any given node, `include=descendants` hands you exactly the authority fields that node's own roster read (`GET /workspaces/C/members`) would hand you — never more.
 </Note>
 
-## Response (array mode)
+## Response (full roster)
+
+The roster in full under `data`, one entry per distinct user.
 
 ```json
 {
@@ -95,8 +97,7 @@ Each entry's `reasons[]` contains `{ type, ...detail }` objects. A user present 
         { "type": "ancestor-owner", "viaWorkspaceId": "ws_root" }
       ]
     }
-  ],
-  "total": 1
+  ]
 }
 ```
 
@@ -112,8 +113,7 @@ The same roster read by a caller who cannot manage people here — the `member` 
         { "type": "ancestor-owner", "viaWorkspaceId": "ws_root" }
       ]
     }
-  ],
-  "total": 1
+  ]
 }
 ```
 

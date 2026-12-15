@@ -19,7 +19,7 @@ afterEach(() => {
 // below needs that response queued via `beforeRender`, even when no main
 // space-fetch call is expected.
 function mockBreadcrumb(axiosPrivate: { mockResponse: (m: "get", d: unknown) => void }) {
-  axiosPrivate.mockResponse("get", { breadcrumb: [], depth: 0 });
+  axiosPrivate.mockResponse("get", { data: [] });
 }
 
 // What join answers with: the membership record itself.

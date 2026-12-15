@@ -98,7 +98,7 @@ describe("useFileLinks", () => {
     const old2 = file(ID2, Date.now() - HOUR);
     const fresh1 = file(ID, Date.now() + 30 * HOUR);
     const fresh2 = file(ID2, Date.now() + 30 * HOUR);
-    fetch.fetchMock.mockResolvedValue(jsonResponse({ files: [fresh1, fresh2] }));
+    fetch.fetchMock.mockResolvedValue(jsonResponse({ data: [fresh1, fresh2] }));
 
     const store = makeRtkQueryStore();
     const a = renderHookWithStore(() => useFileLinks(old1), { store });
@@ -120,7 +120,7 @@ describe("useFileLinks", () => {
     // useFileLinks (as the registry's UserAvatar does) gets fresh links.
     const stale = file(ID, Date.now() - HOUR);
     const fresh = file(ID, Date.now() + 30 * HOUR);
-    fetch.fetchMock.mockResolvedValue(jsonResponse({ files: [fresh] }));
+    fetch.fetchMock.mockResolvedValue(jsonResponse({ data: [fresh] }));
     const heldSender = { id: "user-1", avatarFileId: ID, avatarFile: stale };
     const { result } = renderHookWithStore(() => useFileLinks(heldSender.avatarFile));
     await waitFor(() => expect(result.current.originalPath).toBe(fresh.originalPath));
@@ -129,13 +129,13 @@ describe("useFileLinks", () => {
 
   it("a bare link (a notification's spaceAvatar) is refreshed by the id it names", async () => {
     const fresh = file(ID, Date.now() + 30 * HOUR);
-    fetch.fetchMock.mockResolvedValue(jsonResponse({ files: [fresh] }));
+    fetch.fetchMock.mockResolvedValue(jsonResponse({ data: [fresh] }));
     const { result } = renderHookWithStore(() => useFileLinks(link(ID, Date.now() - HOUR)));
     await waitFor(() => expect(result.current).toBe(fresh.originalPath));
   });
 
   it("a file the server leaves out is asked for once, and the old link is kept", async () => {
-    fetch.fetchMock.mockResolvedValue(jsonResponse({ files: [] }));
+    fetch.fetchMock.mockResolvedValue(jsonResponse({ data: [] }));
     const old = file(ID, Date.now() - HOUR);
     const store = makeRtkQueryStore();
     const { result, rerender } = renderHookWithStore(() => useFileLinks(old), { store });
@@ -151,8 +151,8 @@ describe("useFileLinks", () => {
   it("after an account change, a file the last account couldn't see is asked for again", async () => {
     const fresh = file(ID, Date.now() + 30 * HOUR);
     fetch.fetchMock
-      .mockResolvedValueOnce(jsonResponse({ files: [] }))
-      .mockResolvedValueOnce(jsonResponse({ files: [fresh] }));
+      .mockResolvedValueOnce(jsonResponse({ data: [] }))
+      .mockResolvedValueOnce(jsonResponse({ data: [fresh] }));
     const old = file(ID, Date.now() - HOUR);
     const store = makeRtkQueryStore();
     const { result } = renderHookWithStore(() => useFileLinks(old), { store });
@@ -170,7 +170,7 @@ describe("useFileLinks", () => {
     const exp = Date.now() + 24 * HOUR;
     const f = file(ID, exp);
     const resigned = { ...file(ID, exp), originalPath: f.originalPath.replace("sig=abc", "sig=new") };
-    fetch.fetchMock.mockResolvedValue(jsonResponse({ files: [resigned] }));
+    fetch.fetchMock.mockResolvedValue(jsonResponse({ data: [resigned] }));
     const store = makeRtkQueryStore();
     const links = renderHookWithStore(() => useFileLinks(f), { store });
     const report = renderHookWithStore(() => useReportFileLoadError(), { store });
@@ -179,7 +179,7 @@ describe("useFileLinks", () => {
   });
 
   it("a refused link isn't asked about again, but a newer link for the same file is", async () => {
-    fetch.fetchMock.mockResolvedValue(jsonResponse({ files: [] }));
+    fetch.fetchMock.mockResolvedValue(jsonResponse({ data: [] }));
     const store = makeRtkQueryStore();
     const old = file(ID, Date.now() - HOUR);
     renderHookWithStore(() => useFileLinks(old), { store });
@@ -201,7 +201,7 @@ describe("useFileLinks", () => {
   it("a load error asks once for a fresh link, even before the device thinks it expired", async () => {
     const f = file(ID, Date.now() + 24 * HOUR);
     const fresh = file(ID, Date.now() + 40 * HOUR);
-    fetch.fetchMock.mockResolvedValue(jsonResponse({ files: [fresh] }));
+    fetch.fetchMock.mockResolvedValue(jsonResponse({ data: [fresh] }));
     const store = makeRtkQueryStore();
     const links = renderHookWithStore(() => useFileLinks(f), { store });
     const report = renderHookWithStore(() => useReportFileLoadError(), { store });

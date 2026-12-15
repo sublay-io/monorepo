@@ -14,7 +14,7 @@ The `search` module provides server-side access to Sublay's search and AI capabi
 Searches entities, comments and chat messages by meaning, optionally scoped to a space or conversation.
 
 ```typescript
-const results = await sublay.search.searchContent({
+const { data: results } = await sublay.search.searchContent({
   query: "getting started guide",
   spaceId: "spc_abc123",
   sourceTypes: ["entity", "comment"],
@@ -56,7 +56,7 @@ const results = await sublay.search.searchContent({
   A single value or an array; the only value is `"files"`, which adds each hit's own `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
-**Returns** — `Promise<ContentSearchResult[]>`, most similar first. Each result is `{ sourceType, similarity, record }`, where `record`'s type follows `sourceType`: an [`Entity`](/v8/data-models/entity) for `"entity"`, a [`Comment`](/v8/data-models/comment) for `"comment"`, and for `"message"` a `ContentSearchChatMessage` — the stored [chat message](/v8/data-models/chat-message) with its sender as `user` (a [user summary](/v8/data-models/user#user-summary), or `null`), without reactions, grants or the quoted message. Every record's author is a user summary; with `include: "files"` each record carries its own `files` and its author's `avatarFile`.
+**Returns** — `Promise<{ data: ContentSearchResult[] }>`, most similar first. Each result is `{ sourceType, similarity, record }`, where `record`'s type follows `sourceType`: an [`Entity`](/v8/data-models/entity) for `"entity"`, a [`Comment`](/v8/data-models/comment) for `"comment"`, and for `"message"` a `ContentSearchChatMessage` — the stored [chat message](/v8/data-models/chat-message) with its sender as `user` (a [user summary](/v8/data-models/user#user-summary), or `null`), without reactions, grants or the quoted message. Every record's author is a user summary; with `include: "files"` each record carries its own `files` and its author's `avatarFile`.
 
 ```typescript
 for (const result of results) {
@@ -71,7 +71,7 @@ for (const result of results) {
 Searches for users by name or username.
 
 ```typescript
-const results = await sublay.search.searchUsers({
+const { data: results } = await sublay.search.searchUsers({
   query: "alice",
   limit: 10,
 });
@@ -93,7 +93,7 @@ const results = await sublay.search.searchUsers({
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
-**Returns** — `Promise<UserSearchResult[]>`, most similar first: each is `{ similarity: number; record: User }`.
+**Returns** — `Promise<{ data: UserSearchResult[] }>`, most similar first: each is `{ similarity: number; record: User }`.
 
 ---
 
@@ -102,7 +102,7 @@ const results = await sublay.search.searchUsers({
 Searches for spaces by name or description.
 
 ```typescript
-const results = await sublay.search.searchSpaces({
+const { data: results } = await sublay.search.searchSpaces({
   query: "photography",
   limit: 10,
 });
@@ -120,7 +120,7 @@ const results = await sublay.search.searchSpaces({
   A single value or an array; the only value is `"files"`, which adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
-**Returns** — `Promise<SpaceSearchResult[]>`, most similar first: each is `{ similarity: number; record: Space }`. Only public spaces are returned.
+**Returns** — `Promise<{ data: SpaceSearchResult[] }>`, most similar first: each is `{ similarity: number; record: Space }`. Only public spaces are returned.
 
 ---
 
@@ -208,7 +208,7 @@ Matches people by **activity-derived interest facets**, for one user (`actingUse
 </Warning>
 
 ```typescript
-const { results } = await sublay.search.matchUsers({
+const { data: results } = await sublay.search.matchUsers({
   actingUserId: "usr_abc123",
   mode: "directed",
   query: "biotech",
@@ -254,4 +254,4 @@ const { results } = await sublay.search.matchUsers({
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
-**Returns** — `Promise<{ results: UserMatchResult[] }>` (the `{ results }` envelope, ordered by descending `score`).
+**Returns** — `Promise<{ data: UserMatchResult[] }>`, ordered by descending `score`.

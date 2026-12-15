@@ -15,11 +15,15 @@ export interface SpaceSearchResult {
   record: Space;
 }
 
+export interface SearchSpacesResponse {
+  data: SpaceSearchResult[];
+}
+
 export async function searchSpaces(
   client: SublayHttpClient,
   data: SearchSpacesProps
-): Promise<SpaceSearchResult[]> {
-  const response = await client.projectInstance.post<SpaceSearchResult[]>(
+): Promise<SearchSpacesResponse> {
+  const response = await client.projectInstance.post<SearchSpacesResponse>(
     "/search/spaces",
     data
   );

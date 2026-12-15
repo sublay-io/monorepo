@@ -2,10 +2,7 @@ import { useCallback } from "react";
 import type { FilesIncludeParam } from "../../interfaces/models/File";
 import { includeParam } from "../../utils/includeParam";
 import useProject from "../projects/useProject";
-import {
-  SpaceMemberWithUser,
-  SpaceTeamResponse,
-} from "../../interfaces/models/SpaceMember";
+import { SpaceTeamResponse } from "../../interfaces/models/SpaceMember";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import { SpaceReputationContextParams } from "../../interfaces/SpaceReputation";
 import { buildSpaceReputationParams } from "../../utils/spaceReputationParams";
@@ -17,8 +14,9 @@ export interface FetchSpaceTeamProps extends SpaceReputationContextParams {
   include?: FilesIncludeParam;
 }
 
-// Fetches all admins and moderators of a space (no pagination)
-function useFetchSpaceTeam(): (props: FetchSpaceTeamProps) => Promise<SpaceMemberWithUser[]> {
+// Fetches all admins and moderators of a space (no pagination). Returns the
+// server body, `{ data }`.
+function useFetchSpaceTeam(): (props: FetchSpaceTeamProps) => Promise<SpaceTeamResponse> {
   const { projectId } = useProject();
   const axios = useAxiosPrivate();
 
@@ -44,7 +42,7 @@ function useFetchSpaceTeam(): (props: FetchSpaceTeamProps) => Promise<SpaceMembe
         params,
       });
 
-      return response.data.data;
+      return response.data;
     },
     [projectId, axios]
   );

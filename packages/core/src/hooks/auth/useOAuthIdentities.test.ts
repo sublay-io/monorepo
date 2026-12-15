@@ -27,7 +27,7 @@ describe("useOAuthIdentities", () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useOAuthIdentities());
 
     const identities = [makeIdentity()];
-    axiosPrivate.mockResponse("get", { identities, hasPassword: true });
+    axiosPrivate.mockResponse("get", { data: identities, hasPassword: true });
 
     expect(result.current.hasPassword).toBe(false);
 
@@ -60,7 +60,7 @@ describe("useOAuthIdentities", () => {
   it("unlinks an identity and removes it from local state", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useOAuthIdentities());
 
-    axiosPrivate.mockResponse("get", { identities: [makeIdentity({ id: "identity-1" }), makeIdentity({ id: "identity-2", provider: "github" })] });
+    axiosPrivate.mockResponse("get", { data: [makeIdentity({ id: "identity-1" }), makeIdentity({ id: "identity-2", provider: "github" })] });
     await act(async () => {
       await result.current.fetchIdentities();
     });
@@ -80,7 +80,7 @@ describe("useOAuthIdentities", () => {
   it("sets an error when unlinking fails, leaving local state unchanged", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useOAuthIdentities());
 
-    axiosPrivate.mockResponse("get", { identities: [makeIdentity()] });
+    axiosPrivate.mockResponse("get", { data: [makeIdentity()] });
     await act(async () => {
       await result.current.fetchIdentities();
     });

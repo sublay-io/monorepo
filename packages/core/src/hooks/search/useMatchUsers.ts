@@ -87,7 +87,7 @@ export default function useMatchUsers(): UseMatchUsersValues {
       setLoading(true);
       setError(null);
       try {
-        const response = await axios.post<{ results: UserMatchResult[] }>(
+        const response = await axios.post<{ data: UserMatchResult[] }>(
           `/${projectId}/match/users`,
           {
             mode,
@@ -100,7 +100,7 @@ export default function useMatchUsers(): UseMatchUsersValues {
             include,
           }
         );
-        setResults(response.data.results);
+        setResults(response.data.data);
       } catch (err) {
         handleError(err, "Failed to match users");
         setError(toSublayError(err));

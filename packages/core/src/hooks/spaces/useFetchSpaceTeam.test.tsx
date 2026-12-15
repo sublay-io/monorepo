@@ -28,12 +28,12 @@ describe("useFetchSpaceTeam", () => {
     const member = makeMember();
     axiosPrivate.mockResponse("get", { data: [member] });
 
-    let returned: SpaceMemberWithUser[] | undefined;
+    let returned: { data: SpaceMemberWithUser[] } | undefined;
     await act(async () => {
       returned = await result.current({ spaceId: "space-1" });
     });
 
-    expect(returned).toEqual([member]);
+    expect(returned).toEqual({ data: [member] });
 
     const [call] = axiosPrivate.calls("get");
     expect(call.url).toBe("/test-project/spaces/space-1/team");

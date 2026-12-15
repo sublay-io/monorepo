@@ -20,8 +20,8 @@ export interface FetchWorkspaceMembersProps {
 
 /**
  * The callable `useFetchWorkspaceMembers` returns. Typed by `countOnly`: a
- * call without it (or with `false`) resolves to the roster array, a call with
- * `countOnly: true` to the counts. A `boolean` only known at runtime gets the
+ * call without it (or with `false`) resolves to the roster (`{ data }`), a call
+ * with `countOnly: true` to the counts. A `boolean` only known at runtime gets the
  * union.
  */
 export interface FetchWorkspaceMembers {
@@ -30,16 +30,17 @@ export interface FetchWorkspaceMembers {
   ): Promise<WorkspaceRosterCountsResponse>;
   (
     props: FetchWorkspaceMembersProps & { countOnly?: false }
-  ): Promise<WorkspaceRosterEntry[]>;
+  ): Promise<{ data: WorkspaceRosterEntry[] }>;
   (
     props: FetchWorkspaceMembersProps
-  ): Promise<WorkspaceRosterEntry[] | WorkspaceRosterCountsResponse>;
+  ): Promise<{ data: WorkspaceRosterEntry[] } | WorkspaceRosterCountsResponse>;
 }
 
 /**
  * Unified roster read — one entry per distinct user, each with a `reasons`
- * array. Always returned in full (never paginated), as an array. With
- * `countOnly` it returns the counts instead (`WorkspaceRosterCountsResponse`).
+ * array. Returns the server body: the roster in full (never paginated) under
+ * `data`. With `countOnly` it returns the counts instead
+ * (`WorkspaceRosterCountsResponse`).
  *
  * Same-node `member` reasons carry both rank coordinates: absolute `rank` and
  * `relativeRank`, the offset from you (`1` = one rung below you, `-3` = three
@@ -56,7 +57,7 @@ function useFetchWorkspaceMembers(): FetchWorkspaceMembers {
       include,
       countOnly,
     }: FetchWorkspaceMembersProps): Promise<
-      WorkspaceRosterEntry[] | WorkspaceRosterCountsResponse
+      { data: WorkspaceRosterEntry[] } | WorkspaceRosterCountsResponse
     > => {
       if (!projectId) {
         throw new SublayError("No projectId available.");
@@ -72,14 +73,10 @@ function useFetchWorkspaceMembers(): FetchWorkspaceMembers {
       if (countOnly != null) params.countOnly = countOnly;
 
       const response = await axios.get<
-        | { data: WorkspaceRosterEntry[]; total: number }
-        | WorkspaceRosterCountsResponse
+        { data: WorkspaceRosterEntry[] } | WorkspaceRosterCountsResponse
       >(`/${projectId}/workspaces/${workspaceId}/members`, { params });
 
-      if (countOnly) {
-        return response.data as WorkspaceRosterCountsResponse;
-      }
-      return (response.data as { data: WorkspaceRosterEntry[] }).data;
+      return response.data;
     },
     [projectId, axios]
   );

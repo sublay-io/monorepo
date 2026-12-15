@@ -20,7 +20,7 @@ describe("useFetchWorkspaceMembers", () => {
       { projectId: "project-1", user }
     );
 
-    const roster = { data: [], total: 0 };
+    const roster = { data: [] };
     axiosPrivate.mockResponse("get", roster);
 
     await act(async () => {
@@ -48,7 +48,7 @@ describe("useFetchWorkspaceMembers", () => {
       { projectId: "project-1", user }
     );
 
-    axiosPrivate.mockResponse("get", { data: [], total: 0 });
+    axiosPrivate.mockResponse("get", { data: [] });
 
     await act(async () => {
       await result.current({ workspaceId: "w1" });
@@ -58,7 +58,7 @@ describe("useFetchWorkspaceMembers", () => {
     expect(call.config?.params).toEqual({});
   });
 
-  it("returns the roster as an array, not the server's { data, total } envelope", async () => {
+  it("returns the server body, { data }", async () => {
     const user = makeAuthUser({ id: "user-1" });
     const { result, axiosPrivate } = renderHookWithAxios(
       () => useFetchWorkspaceMembers(),
@@ -66,14 +66,14 @@ describe("useFetchWorkspaceMembers", () => {
     );
 
     const entries = [{ user: { id: "user-2" }, reasons: [] }];
-    axiosPrivate.mockResponse("get", { data: entries, total: 1 });
+    axiosPrivate.mockResponse("get", { data: entries });
 
     let returned: unknown;
     await act(async () => {
       returned = await result.current({ workspaceId: "w1" });
     });
 
-    expect(returned).toEqual(entries);
+    expect(returned).toEqual({ data: entries });
   });
 
   it("returns the counts record as-is with countOnly", async () => {

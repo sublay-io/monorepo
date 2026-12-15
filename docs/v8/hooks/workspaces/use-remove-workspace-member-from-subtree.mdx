@@ -11,7 +11,7 @@ icon: "plug"
 **Authorization:** capability-gated + rank-bounded, evaluated **per node**. Requires `remove-member`, and the sweep is refused if you are outranked by the target at any node where you both hold a direct member row. An **owner** (or ancestor owner) reaches the whole subtree via the god-path; a **non-owner** only reaches descendants through an unbroken open inherit chain, so a **sealed** sub-workspace (`inheritsFromParent = false`) is left untouched for a non-owner.
 
 <Warning>
-  **A non-owner's sweep may be partial — check `skipped` before you call someone offboarded.** If the target still holds a membership in a descendant you cannot reach, it comes back in `skippedCount` / `skipped` instead of being removed. `removedCount` alone does **not** mean the user is gone from the subtree. An owner or ancestor owner always gets `skippedCount: 0`.
+  **A non-owner's sweep may be partial — check `skipped` before you call someone offboarded.** If the target still holds a membership in a descendant you cannot reach, it comes back in `skipped` instead of being removed. `removed` alone does **not** mean the user is gone from the subtree. An owner or ancestor owner always gets an empty `skipped`.
 </Warning>
 
 <Warning>
@@ -34,16 +34,16 @@ function OffboardButton({
     useRemoveWorkspaceMemberFromSubtree();
 
   const offboard = async () => {
-    const { removedCount, removed, skippedCount, skipped } =
+    const { removed, skipped } =
       await removeWorkspaceMemberFromSubtree({ workspaceId, targetUserId });
 
-    console.log(`Removed from ${removedCount} workspaces`, removed);
+    console.log(`Removed from ${removed.length} workspaces`, removed);
 
-    // Do NOT treat the user as offboarded on `removedCount` alone.
-    if (skippedCount > 0) {
+    // Do NOT treat the user as offboarded on `removed` alone.
+    if (skipped.length > 0) {
       const named = skipped.filter((w) => w.id !== null);
       console.warn(
-        `Still a member of ${skippedCount} workspace(s) you cannot reach` +
+        `Still a member of ${skipped.length} workspace(s) you cannot reach` +
           (named.length
             ? `: ${named.map((w) => w.name).join(", ")}`
             : ` (identities withheld — ask an owner of those branches)`)
@@ -67,10 +67,8 @@ function OffboardButton({
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `removedCount` | `number` | How many membership rows were torn down. |
 | `removed` | `{ workspaceId: string; userId: string }[]` | One entry per removed membership. |
-| `skippedCount` | `number` | How many memberships the target **retained** because your authority did not reach them. `0` for an owner or ancestor owner. Equals `skipped.length`. |
-| `skipped` | `{ id: string \| null; name: string \| null; reason: "out-of-reach" }[]` | One entry per retained membership. |
+| `skipped` | `{ id: string \| null; name: string \| null; reason: "out-of-reach" }[]` | One entry per membership the target **retained** because your authority did not reach it — named, or `{ id: null, name: null }`. Empty for an owner or ancestor owner. |
 
 ### Reading `skipped`
 
@@ -82,7 +80,7 @@ Each entry names a descendant where the target is **still a member** after this 
 
 ### Reading the owned-workspaces block
 
-The 409 body carries `ownedWorkspaces: { id: string | null; name: string | null }[]` and `ownedCount: number` (the number of entries in `ownedWorkspaces`). Entries for workspaces you have standing on carry `id` and `name` and are always reported. Owned workspaces you have no standing on are reported as `{ id: null, name: null }`, and only when the target holds a membership this call would remove; otherwise they are left out. Named entries come first, in tree order, then the anonymous ones. Only an owner can transfer ownership, so anonymous entries mean you need an owner of this workspace to resolve them.
+The 409 body carries `ownedWorkspaces: { id: string | null; name: string | null }[]`, one entry per reported owned workspace. Entries for workspaces you have standing on carry `id` and `name` and are always reported. Owned workspaces you have no standing on are reported as `{ id: null, name: null }`, and only when the target holds a membership this call would remove; otherwise they are left out. Named entries come first, in tree order, then the anonymous ones. Only an owner can transfer ownership, so anonymous entries mean you need an owner of this workspace to resolve them.
 
 ```tsx
 try {
@@ -93,13 +91,12 @@ try {
   if (err instanceof SublayError && err.code === "workspace/owns-descendants") {
     const body = err.body as {
       ownedWorkspaces: { id: string | null; name: string | null }[];
-      ownedCount: number;
     };
-    const named = body.ownedWorkspaces.filter((w: any) => w.id !== null);
-    const hidden = body.ownedCount - named.length;
+    const named = body.ownedWorkspaces.filter((w) => w.id !== null);
+    const hidden = body.ownedWorkspaces.filter((w) => w.id === null).length;
     console.warn(
-      `Owns ${body.ownedCount} workspace(s)` +
-        (named.length ? `: ${named.map((w: any) => w.name).join(", ")}` : "") +
+      `Owns ${body.ownedWorkspaces.length} workspace(s)` +
+        (named.length ? `: ${named.map((w) => w.name).join(", ")}` : "") +
         (hidden ? ` (${hidden} you can't see — ask an owner)` : "")
     );
   }

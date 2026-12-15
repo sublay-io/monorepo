@@ -264,7 +264,7 @@ describe("js-sdk spaces (moderation/reports) — response mapping", () => {
 
   it("fetchSpaceRules returns the FetchSpaceRulesResponse", async () => {
     const { client, projectInstance } = makeClient();
-    const result = { data: [{ id: "r1" }], count: 1 };
+    const result = { data: [{ id: "r1" }] };
     projectInstance.get.mockResolvedValueOnce({ data: result });
 
     const response = await fetchSpaceRules(client, { spaceId: "s1" });

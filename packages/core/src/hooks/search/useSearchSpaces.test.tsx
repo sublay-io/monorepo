@@ -14,7 +14,7 @@ describe("useSearchSpaces", () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useSearchSpaces());
 
     const results: SpaceSearchResult[] = [{ similarity: 0.75, record: makeSpace() }];
-    axiosPrivate.mockResponse("post", results);
+    axiosPrivate.mockResponse("post", { data: results });
 
     await act(async () => {
       await result.current.search({ query: "design", limit: 10 });
@@ -53,7 +53,7 @@ describe("useSearchSpaces", () => {
   it("reset() clears results and error", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useSearchSpaces());
 
-    axiosPrivate.mockResponse("post", [{ similarity: 0.5, record: makeSpace() }]);
+    axiosPrivate.mockResponse("post", { data: [{ similarity: 0.5, record: makeSpace() }] });
 
     await act(async () => {
       await result.current.search({ query: "design" });
@@ -71,7 +71,7 @@ describe("useSearchSpaces", () => {
 describe("useSearchSpaces include", () => {
   it("sends `include` in the body", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useSearchSpaces());
-    axiosPrivate.mockResponse("post", []);
+    axiosPrivate.mockResponse("post", { data: [] });
     await act(async () => {
       await result.current.search({ query: "hello", include: "files" });
     });

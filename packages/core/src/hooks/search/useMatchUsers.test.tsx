@@ -33,9 +33,9 @@ describe("useMatchUsers", () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useMatchUsers());
 
     const results = [makeMatch()];
-    // The server returns the { results: [...] } envelope; the hook reads
-    // response.data.results.
-    axiosPrivate.mockResponse("post", { results });
+    // The server returns the { data: [...] } envelope; the hook reads
+    // response.data.data.
+    axiosPrivate.mockResponse("post", { data: results });
 
     await act(async () => {
       await result.current.match({ mode: "passive", limit: 5 });
@@ -51,7 +51,7 @@ describe("useMatchUsers", () => {
 
   it("shapes the directed body (mode + query + flags)", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useMatchUsers());
-    axiosPrivate.mockResponse("post", { results: [] });
+    axiosPrivate.mockResponse("post", { data: [] });
 
     await act(async () => {
       await result.current.match({
@@ -106,7 +106,7 @@ describe("useMatchUsers", () => {
   it("reset() clears results and error", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useMatchUsers());
 
-    axiosPrivate.mockResponse("post", { results: [makeMatch()] });
+    axiosPrivate.mockResponse("post", { data: [makeMatch()] });
 
     await act(async () => {
       await result.current.match({ mode: "passive" });
@@ -125,7 +125,7 @@ describe("useMatchUsers", () => {
 describe("useMatchUsers include", () => {
   it("sends `include` in the body", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useMatchUsers());
-    axiosPrivate.mockResponse("post", { results: [] });
+    axiosPrivate.mockResponse("post", { data: [] });
     await act(async () => {
       await result.current.match({ mode: "passive", include: "files" });
     });

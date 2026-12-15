@@ -753,11 +753,11 @@ describe("js-sdk workspaces — response mapping", () => {
   it("removeWorkspaceMemberFromSubtree returns the removal report", async () => {
     const { client, projectInstance } = makeClient();
     const report = {
-      removedCount: 2,
       removed: [
         { workspaceId: "w1", userId: "u-t" },
         { workspaceId: "w2", userId: "u-t" },
       ],
+      skipped: [],
     };
     projectInstance.post.mockResolvedValueOnce({ data: report });
     await expect(

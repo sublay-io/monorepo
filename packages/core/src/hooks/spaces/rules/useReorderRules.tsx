@@ -9,7 +9,10 @@ export interface ReorderRulesProps {
   ruleIds: string[];
 }
 
-function useReorderRules(): (props: ReorderRulesProps) => Promise<Rule[]> {
+/** Sets the rules' display order. Returns the server body, `{ data }`: every rule of the space in its new order. */
+function useReorderRules(): (
+  props: ReorderRulesProps
+) => Promise<{ data: Rule[] }> {
   const { projectId } = useProject();
   const axios = useAxiosPrivate();
 
@@ -27,12 +30,12 @@ function useReorderRules(): (props: ReorderRulesProps) => Promise<Rule[]> {
         throw new SublayError("Please pass at least one ruleId");
       }
 
-      const response = await axios.post(
+      const response = await axios.post<{ data: Rule[] }>(
         `/${projectId}/spaces/${spaceId}/rules/reorder`,
         { ruleIds }
       );
 
-      return response.data as Rule[];
+      return response.data;
     },
     [projectId, axios]
   );

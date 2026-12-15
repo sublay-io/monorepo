@@ -189,7 +189,7 @@ Rules are a space's guidelines, displayed to its members. They are ordered and e
 Fetches all rules for a space. The rules of a space the viewer can't see are answered `404 space/not-found`.
 
 ```typescript
-const result = await sublay.spaces.fetchSpaceRules({ spaceId: "spc_abc123" });
+const { data: rules } = await sublay.spaces.fetchSpaceRules({ spaceId: "spc_abc123" });
 ```
 
 <ParamField body="spaceId" type="string" required>
@@ -200,7 +200,7 @@ const result = await sublay.spaces.fetchSpaceRules({ spaceId: "spc_abc123" });
   Read as this user: exactly what their own access token would get. Omit it for the anonymous view.
 </ParamField>
 
-**Returns** — `Promise<FetchSpaceRulesResponse>`
+**Returns** — `Promise<FetchSpaceRulesResponse>`: `{ data: Rule[] }`, every rule of the space ordered by `order`. Not paginated.
 
 ---
 
@@ -335,7 +335,7 @@ await sublay.spaces.deleteRule({
 Sets the display order of all rules for a space by providing an ordered array of rule IDs.
 
 ```typescript
-const rules = await sublay.spaces.reorderRules({
+const { data: rules } = await sublay.spaces.reorderRules({
   spaceId: "spc_abc123",
   actingUserId: "usr_admin123",
   ruleIds: ["rul_first", "rul_second", "rul_third"],
@@ -354,4 +354,4 @@ const rules = await sublay.spaces.reorderRules({
   Complete ordered array of all rule IDs for the space.
 </ParamField>
 
-**Returns** — `Promise<Rule[]>` — the full list of rules in their new order.
+**Returns** — `Promise<ReorderRulesResponse>`: `{ data: Rule[] }`, every rule of the space in its new order.

@@ -330,7 +330,7 @@ function useSpaceData({
       }
 
       try {
-        const { breadcrumb: breadcrumbEntries } = await fetchSpaceBreadcrumb({
+        const { data: breadcrumbEntries } = await fetchSpaceBreadcrumb({
           spaceId: space.id,
           include: breadcrumbInclude,
         });

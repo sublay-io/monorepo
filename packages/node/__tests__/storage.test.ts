@@ -222,13 +222,13 @@ describe("node-sdk storage — fetchFile/deleteFile request shaping", () => {
 
   it("refreshFileLinks posts the ids (and the acting user) to /files/links", async () => {
     const { client, projectInstance } = makeClient();
-    projectInstance.post.mockResolvedValueOnce({ data: { files: [FILE] } });
+    projectInstance.post.mockResolvedValueOnce({ data: { data: [FILE] } });
     const res = await refreshFileLinks(client, { fileIds: ["f1", "f2"], actingUserId: "u1" });
     expect(projectInstance.post).toHaveBeenCalledWith("/files/links", {
       fileIds: ["f1", "f2"],
       actingUserId: "u1",
     });
-    expect(res).toEqual({ files: [FILE] });
+    expect(res).toEqual({ data: [FILE] });
   });
 
   it("deleteFile deletes /storage/:fileId", async () => {

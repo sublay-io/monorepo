@@ -82,13 +82,12 @@ describe("toSublayError", () => {
       error: "The member owns workspaces.",
       code: "workspace/owns-descendants",
       ownedWorkspaces: [{ id: "w1", name: "Design" }],
-      ownedCount: 1,
     };
 
     const error = toSublayError(axiosFailure(409, sent));
 
     expect(error.body).toEqual(sent);
-    expect(error.body?.ownedCount).toBe(1);
+    expect(error.body?.ownedWorkspaces).toEqual([{ id: "w1", name: "Design" }]);
     expect(error.code).toBe("workspace/owns-descendants");
   });
 

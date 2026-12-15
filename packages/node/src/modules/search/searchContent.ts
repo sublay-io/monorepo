@@ -48,14 +48,18 @@ export type ContentSearchResult =
   | { sourceType: "comment"; similarity: number; record: Comment }
   | { sourceType: "message"; similarity: number; record: ContentSearchChatMessage };
 
+export interface SearchContentResponse {
+  data: ContentSearchResult[];
+}
+
 export async function searchContent(
   client: SublayHttpClient,
   data: SearchContentProps
-): Promise<ContentSearchResult[]> {
+): Promise<SearchContentResponse> {
   const { spaceReputation, ...body } =
     data;
   // Every field goes in the body on a POST, the space-reputation options too.
-  const response = await client.projectInstance.post<ContentSearchResult[]>("/search/content", {
+  const response = await client.projectInstance.post<SearchContentResponse>("/search/content", {
     ...body,
     ...buildSpaceReputationParams({ spaceReputation }),
   });

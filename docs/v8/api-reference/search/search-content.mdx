@@ -23,7 +23,7 @@ Performs vector-similarity search over project content (entities, comments, and 
 </ParamField>
 
 <ParamField body="spaceId" type="string">
-  Restrict search to a specific space. It narrows the search; it never widens what the user can read. Without `includeChildSpaces`, a space the user can't read (see [Spaces they can't read](#spaces-they-cant-read)), or one that doesn't exist, gives an empty array, not an error.
+  Restrict search to a specific space. It narrows the search; it never widens what the user can read. Without `includeChildSpaces`, a space the user can't read (see [Spaces they can't read](#spaces-they-cant-read)), or one that doesn't exist, gives `{ "data": [] }`, not an error.
 </ParamField>
 
 <ParamField body="includeChildSpaces" type="boolean" default="false">
@@ -58,16 +58,18 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
 
 ## Response
 
-Returns an array of result objects ordered by similarity (highest first):
+Returns the results under `data`, ordered by similarity (highest first). A search with no hits returns `{ "data": [] }`.
 
 ```json
-[
-  {
-    "sourceType": "entity",
-    "similarity": 0.87,
-    "record": { ...Entity | Comment | ChatMessage... }
-  }
-]
+{
+  "data": [
+    {
+      "sourceType": "entity",
+      "similarity": 0.87,
+      "record": { ...Entity | Comment | ChatMessage... }
+    }
+  ]
+}
 ```
 
 Each result includes:

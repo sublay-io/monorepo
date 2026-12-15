@@ -14,7 +14,7 @@ describe("useSearchUsers", () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useSearchUsers());
 
     const results: UserSearchResult[] = [{ similarity: 0.8, record: makeUser() }];
-    axiosPrivate.mockResponse("post", results);
+    axiosPrivate.mockResponse("post", { data: results });
 
     await act(async () => {
       await result.current.search({ query: "alice", limit: 5 });
@@ -53,7 +53,7 @@ describe("useSearchUsers", () => {
   it("reset() clears results and error", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useSearchUsers());
 
-    axiosPrivate.mockResponse("post", [{ similarity: 0.5, record: makeUser() }]);
+    axiosPrivate.mockResponse("post", { data: [{ similarity: 0.5, record: makeUser() }] });
 
     await act(async () => {
       await result.current.search({ query: "alice" });
@@ -71,7 +71,7 @@ describe("useSearchUsers", () => {
 describe("useSearchUsers include", () => {
   it("sends `include` in the body", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useSearchUsers());
-    axiosPrivate.mockResponse("post", []);
+    axiosPrivate.mockResponse("post", { data: [] });
     await act(async () => {
       await result.current.search({ query: "hello", include: "files" });
     });

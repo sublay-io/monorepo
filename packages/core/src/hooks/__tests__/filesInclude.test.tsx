@@ -254,7 +254,7 @@ describe("space updates keep no stale image (S#451)", () => {
       avatarFile: { id: "avatar-1" } as never,
     });
     const { Wrapper, axiosPrivate } = makeProvidersWrapper({
-      beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", { breadcrumb: [] }),
+      beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", { data: [] }),
     });
     const { result } = renderHook(
       () => ({ updateSpace: useUpdateSpace(), context: useContext(SpaceContext) }),

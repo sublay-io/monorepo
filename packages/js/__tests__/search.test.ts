@@ -80,49 +80,46 @@ describe("js-sdk search — request shaping", () => {
   });
 });
 
-describe("js-sdk search — response mapping (raw arrays, NOT the PaginatedResponse envelope)", () => {
-  it("searchContent returns the raw array of { sourceType, similarity, record } as-is", async () => {
+describe("js-sdk search — response mapping (the { data } body as-is)", () => {
+  it("searchContent returns { data } of { sourceType, similarity, record } as-is", async () => {
     const { client, projectInstance } = makeClient();
     const results = [
       { sourceType: "entity", similarity: 0.92, record: { id: "e1" } },
       { sourceType: "comment", similarity: 0.81, record: { id: "c1" } },
     ];
-    projectInstance.post.mockResolvedValueOnce({ data: results });
+    projectInstance.post.mockResolvedValueOnce({ data: { data: results } });
 
     const response = await searchContent(client, { query: "hello" });
 
-    expect(response).toEqual(results);
-    expect(Array.isArray(response)).toBe(true);
+    expect(response).toEqual({ data: results });
   });
 
-  it("searchUsers returns the raw array of { similarity, record } as-is", async () => {
+  it("searchUsers returns { data } of { similarity, record } as-is", async () => {
     const { client, projectInstance } = makeClient();
     const results = [{ similarity: 0.75, record: { id: "u1" } }];
-    projectInstance.post.mockResolvedValueOnce({ data: results });
+    projectInstance.post.mockResolvedValueOnce({ data: { data: results } });
 
     const response = await searchUsers(client, { query: "ali" });
 
-    expect(response).toEqual(results);
-    expect(Array.isArray(response)).toBe(true);
+    expect(response).toEqual({ data: results });
   });
 
-  it("searchSpaces returns the raw array of { similarity, record } as-is", async () => {
+  it("searchSpaces returns { data } of { similarity, record } as-is", async () => {
     const { client, projectInstance } = makeClient();
     const results = [{ similarity: 0.68, record: { id: "s1" } }];
-    projectInstance.post.mockResolvedValueOnce({ data: results });
+    projectInstance.post.mockResolvedValueOnce({ data: { data: results } });
 
     const response = await searchSpaces(client, { query: "design" });
 
-    expect(response).toEqual(results);
-    expect(Array.isArray(response)).toBe(true);
+    expect(response).toEqual({ data: results });
   });
 
-  it("matchUsers returns the { results } envelope (NOT a bare array) from the body", async () => {
+  it("matchUsers returns the { data } body as-is", async () => {
     const { client, projectInstance } = makeClient();
     const envelope: MatchUsersResponse = {
-      results: [
+      data: [
         {
-          user: { id: "u1" } as MatchUsersResponse["results"][number]["user"],
+          user: { id: "u1" } as MatchUsersResponse["data"][number]["user"],
           score: 1.5,
           matchedFacets: [
             {
@@ -138,9 +135,6 @@ describe("js-sdk search — response mapping (raw arrays, NOT the PaginatedRespo
 
     const response = await matchUsers(client, { mode: "passive" });
     expect(response).toEqual(envelope);
-    // A distinguishing shape check: envelope, not the bare array the other
-    // search functions return.
-    expect(Array.isArray(response)).toBe(false);
-    expect(response.results[0].matchedFacets[0].candidateFacet.hotness).toBe(4);
+    expect(response.data[0].matchedFacets[0].candidateFacet.hotness).toBe(4);
   });
 });

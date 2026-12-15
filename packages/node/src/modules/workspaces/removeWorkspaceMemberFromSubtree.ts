@@ -19,15 +19,15 @@ export interface RemoveWorkspaceMemberFromSubtreeProps {
  * user has standing on always count and are named; ones they have no standing
  * on count only when the target holds a membership this call would remove,
  * and are listed as `{ id: null, name: null }` after the named ones. The 409
- * body carries `ownedWorkspaces: { id: string | null; name: string | null }[]`
- * and `ownedCount` (its length). An owner must transfer or delete those first.
+ * body carries `ownedWorkspaces: { id: string | null; name: string | null }[]`,
+ * one entry per owned workspace. An owner must transfer or delete those first.
  *
- * The response also carries `skippedCount` / `skipped` (memberships the sweep
- * could NOT reach). These reflect the ACTING USER, not the key: `actingUserId`
- * is required here, so the sweep is scoped to that user's per-node reach and a
- * sealed descendant they cannot reach is left standing. Name the workspace
- * OWNER for a guaranteed full sweep, and always assert on `skippedCount` rather
- * than reading `removedCount` alone.
+ * The response carries `removed` and `skipped` (one entry per membership the
+ * sweep could NOT reach). These reflect the ACTING USER, not the key:
+ * `actingUserId` is required here, so the sweep is scoped to that user's
+ * per-node reach and a sealed descendant they cannot reach is left standing.
+ * Name the workspace OWNER for a guaranteed full sweep, and always check
+ * `skipped.length` rather than reading `removed` alone.
  */
 export async function removeWorkspaceMemberFromSubtree(
   client: SublayHttpClient,

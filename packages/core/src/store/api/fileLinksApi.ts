@@ -5,7 +5,7 @@ import type { File as SublayFile } from "../../interfaces/models/File";
 export const fileLinksApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     refreshFileLinks: builder.mutation<
-      { files: SublayFile[] },
+      { data: SublayFile[] },
       { projectId: string; fileIds: string[] }
     >({
       query: ({ projectId, fileIds }) => ({

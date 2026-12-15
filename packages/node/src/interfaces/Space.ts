@@ -166,10 +166,12 @@ export type SpaceBreadcrumbEntry =
   | HiddenSpaceBreadcrumbEntry;
 
 export interface SpaceBreadcrumb {
-  /** The path from the top-level space down to the requested one, root first. */
-  breadcrumb: SpaceBreadcrumbEntry[];
-  /** The requested space's depth (0 for a top-level space). */
-  depth: number;
+  /**
+   * The path from the top-level space down to the requested one, root first.
+   * The requested space is the last entry; its depth is `data.length - 1`
+   * (0 for a top-level space).
+   */
+  data: SpaceBreadcrumbEntry[];
 }
 
 /** `include` values every space read (single, lists, user spaces, mutual) accepts. */

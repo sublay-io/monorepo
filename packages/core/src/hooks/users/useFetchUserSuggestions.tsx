@@ -18,7 +18,9 @@ export interface FetchUserSuggestionsProps extends SpaceReputationUserParams {
   include?: FilesIncludeParam;
 }
 
-function useFetchUserSuggestions(): (props: FetchUserSuggestionsProps) => Promise<UserSummary[]> {
+function useFetchUserSuggestions(): (
+  props: FetchUserSuggestionsProps
+) => Promise<{ data: UserSummary[] }> {
   const axios = useAxiosPrivate();
   const { projectId } = useProject();
 
@@ -35,13 +37,12 @@ function useFetchUserSuggestions(): (props: FetchUserSuggestionsProps) => Promis
       const includeValue = includeParam(include);
       if (includeValue !== undefined) params.include = includeValue;
 
-      // The server answers `{ data: UserSummary[] }`; the hook returns the array.
       const response = await axios.get<{ data: UserSummary[] }>(
         `/${projectId}/users/suggestions`,
         { params }
       );
 
-      return response.data.data;
+      return response.data;
     },
     [axios, projectId]
   );

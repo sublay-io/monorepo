@@ -48,7 +48,7 @@ const useUserMentions = ({
   const [mentions, setMentions] = useState<Mention[]>([]);
 
   const fetchSuggestions = useCallback(
-    (query: string) => fetchMentionSuggestions({ query }),
+    async (query: string) => (await fetchMentionSuggestions({ query })).data,
     [fetchMentionSuggestions]
   );
 

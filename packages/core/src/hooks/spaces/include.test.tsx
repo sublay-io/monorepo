@@ -41,8 +41,8 @@ describe("space list hooks send `include` in the query", () => {
 
   it("useFetchSpaceBreadcrumb: no config without `include`", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useFetchSpaceBreadcrumb());
-    axiosPrivate.mockResponse("get", { breadcrumb: [], depth: 0 });
-    axiosPrivate.mockResponse("get", { breadcrumb: [], depth: 0 });
+    axiosPrivate.mockResponse("get", { data: [] });
+    axiosPrivate.mockResponse("get", { data: [] });
     await act(async () => {
       await result.current({ spaceId: "space-1", include: "files" });
       await result.current({ spaceId: "space-1" });

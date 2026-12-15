@@ -480,7 +480,7 @@ describe("js-sdk spaces (lifecycle) — response mapping", () => {
   it("fetchSpaceBreadcrumb returns the SpaceBreadcrumb", async () => {
     const { client, projectInstance } = makeClient();
     const breadcrumb = {
-      breadcrumb: [
+      data: [
         { hidden: true },
         {
           id: "s1",
@@ -494,7 +494,6 @@ describe("js-sdk spaces (lifecycle) — response mapping", () => {
           hidden: false,
         },
       ],
-      depth: 1,
     };
     projectInstance.get.mockResolvedValueOnce({ data: breadcrumb });
 

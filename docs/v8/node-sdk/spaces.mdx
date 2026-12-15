@@ -483,7 +483,7 @@ const { available } = await sublay.spaces.checkSlugAvailability({
 Returns the path from the top-level space down to and including the specified space, root first, as the viewer may see it. Useful for rendering breadcrumb navigation. A space the viewer can't see is answered `404 space/not-found`. Each entry carries `hidden`: a space above that the viewer can't see (a private space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it) is exactly `{ hidden: true }`, with no other field. Apps can skip those entries, show "…", or start after the last hidden one. See [Fetch Space Breadcrumb](/v8/api-reference/spaces/fetch-breadcrumb).
 
 ```typescript
-const { breadcrumb, depth } = await sublay.spaces.fetchSpaceBreadcrumb({
+const { data: breadcrumb } = await sublay.spaces.fetchSpaceBreadcrumb({
   spaceId: "spc_abc123",
   actingUserId: "usr_abc123",
 });
@@ -502,4 +502,4 @@ const { breadcrumb, depth } = await sublay.spaces.fetchSpaceBreadcrumb({
   A single value or an array; the only value is `"files"`, which adds each visible space's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<SpaceBreadcrumb>`: `{ breadcrumb, depth }`, where each `breadcrumb` entry is either a visible space — a [space summary](/v8/data-models/space#space-summary) with `hidden: false` (its `avatarFile` with `include: "files"`) — or `{ hidden: true }`. `depth` is the requested space's depth.
+**Returns** — `Promise<SpaceBreadcrumb>`: `{ data }`, where each `data` entry is either a visible space — a [space summary](/v8/data-models/space#space-summary) with `hidden: false` (its `avatarFile` with `include: "files"`) — or `{ hidden: true }`. The requested space is the last entry, so its depth is `data.length - 1`.

@@ -51,7 +51,7 @@ export interface UserMatchResult {
 }
 
 export interface MatchUsersResponse {
-  results: UserMatchResult[];
+  data: UserMatchResult[];
 }
 
 export async function matchUsers(

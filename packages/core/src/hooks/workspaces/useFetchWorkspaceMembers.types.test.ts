@@ -11,23 +11,23 @@ import type {
 
 // A runtime stub so the calls below execute; only their static types matter.
 const fetchWorkspaceMembers = (() =>
-  Promise.resolve([])) as unknown as FetchWorkspaceMembers;
+  Promise.resolve({ data: [] })) as unknown as FetchWorkspaceMembers;
 const runtimeFlag: boolean = Date.now() < 0;
 
 describe("useFetchWorkspaceMembers types", () => {
-  it("a call without countOnly resolves to the roster array", () => {
+  it("a call without countOnly resolves to the roster ({ data })", () => {
     expectTypeOf(
       fetchWorkspaceMembers({ workspaceId: "w1" })
-    ).toEqualTypeOf<Promise<WorkspaceRosterEntry[]>>();
+    ).toEqualTypeOf<Promise<{ data: WorkspaceRosterEntry[] }>>();
     expectTypeOf(
       fetchWorkspaceMembers({ workspaceId: "w1", include: "descendants" })
-    ).toEqualTypeOf<Promise<WorkspaceRosterEntry[]>>();
+    ).toEqualTypeOf<Promise<{ data: WorkspaceRosterEntry[] }>>();
   });
 
-  it("countOnly: false resolves to the roster array", () => {
+  it("countOnly: false resolves to the roster ({ data })", () => {
     expectTypeOf(
       fetchWorkspaceMembers({ workspaceId: "w1", countOnly: false })
-    ).toEqualTypeOf<Promise<WorkspaceRosterEntry[]>>();
+    ).toEqualTypeOf<Promise<{ data: WorkspaceRosterEntry[] }>>();
   });
 
   it("countOnly: true resolves to the counts", () => {
@@ -40,12 +40,12 @@ describe("useFetchWorkspaceMembers types", () => {
     expectTypeOf(
       fetchWorkspaceMembers({ workspaceId: "w1", countOnly: runtimeFlag })
     ).toEqualTypeOf<
-      Promise<WorkspaceRosterEntry[] | WorkspaceRosterCountsResponse>
+      Promise<{ data: WorkspaceRosterEntry[] } | WorkspaceRosterCountsResponse>
     >();
   });
 
-  it("the plain call's result can be iterated without narrowing", async () => {
+  it("the plain call's data can be iterated without narrowing", async () => {
     const roster = await fetchWorkspaceMembers({ workspaceId: "w1" });
-    expectTypeOf(roster.forEach).toBeFunction();
+    expectTypeOf(roster.data.forEach).toBeFunction();
   });
 });

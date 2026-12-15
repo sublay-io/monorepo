@@ -22,13 +22,13 @@ describe("useFetchMyWorkspaceInvites", () => {
 
     axiosPrivate.mockResponse("get", { data: [{ id: "i1" }] });
 
-    let returned: unknown[] | undefined;
+    let returned: { data: unknown[] } | undefined;
     await act(async () => {
       returned = await result.current();
     });
 
     // The invites themselves, not the server's `{ data }` envelope.
-    expect(returned).toEqual([{ id: "i1" }]);
+    expect(returned).toEqual({ data: [{ id: "i1" }] });
 
     const [call] = axiosPrivate.calls("get");
     expect(call.url).toBe("/project-1/workspace-invites");

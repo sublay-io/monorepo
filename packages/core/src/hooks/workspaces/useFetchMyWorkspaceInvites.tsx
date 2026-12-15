@@ -19,7 +19,7 @@ export interface FetchMyWorkspaceInvitesProps {
 
 function useFetchMyWorkspaceInvites(): (
   props?: FetchMyWorkspaceInvitesProps
-) => Promise<MyWorkspaceInvitation[]> {
+) => Promise<{ data: MyWorkspaceInvitation[] }> {
   const { projectId } = useProject();
   const axios = useAxiosPrivate();
 
@@ -33,7 +33,7 @@ function useFetchMyWorkspaceInvites(): (
       includeConfig(include)
     );
 
-    return response.data.data;
+    return response.data;
   }, [projectId, axios]);
 
   return fetchMyWorkspaceInvites;

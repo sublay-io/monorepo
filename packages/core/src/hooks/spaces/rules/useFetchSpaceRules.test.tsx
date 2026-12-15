@@ -24,18 +24,18 @@ function makeRule(overrides: Partial<Rule> = {}): Rule {
 }
 
 describe("useFetchSpaceRules", () => {
-  it("returns the space's rules as an array", async () => {
+  it("returns the server body, { data }", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useFetchSpaceRules());
 
     const rule = makeRule();
-    axiosPrivate.mockResponse("get", { data: [rule], count: 1 });
+    axiosPrivate.mockResponse("get", { data: [rule] });
 
-    let returned: Rule[] | undefined;
+    let returned: { data: Rule[] } | undefined;
     await act(async () => {
       returned = await result.current({ spaceId: "space-1" });
     });
 
-    expect(returned).toEqual([rule]);
+    expect(returned).toEqual({ data: [rule] });
 
     const [call] = axiosPrivate.calls("get");
     expect(call.url).toBe("/test-project/spaces/space-1/rules");

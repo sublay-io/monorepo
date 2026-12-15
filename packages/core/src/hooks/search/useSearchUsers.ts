@@ -42,11 +42,11 @@ export default function useSearchUsers(): UseSearchUsersValues {
       setLoading(true);
       setError(null);
       try {
-        const response = await axios.post<UserSearchResult[]>(
+        const response = await axios.post<{ data: UserSearchResult[] }>(
           `/${projectId}/search/users`,
           { query, limit, include }
         );
-        setResults(response.data);
+        setResults(response.data.data);
       } catch (err) {
         handleError(err, "Failed to search users");
         setError(toSublayError(err));

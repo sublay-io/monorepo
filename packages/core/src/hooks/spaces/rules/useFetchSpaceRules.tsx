@@ -8,7 +8,10 @@ export interface FetchSpaceRulesProps {
   spaceId: string;
 }
 
-function useFetchSpaceRules(): (props: FetchSpaceRulesProps) => Promise<Rule[]> {
+/** Every rule of a space, in display order. Returns the server body, `{ data }`. */
+function useFetchSpaceRules(): (
+  props: FetchSpaceRulesProps
+) => Promise<{ data: Rule[] }> {
   const { projectId } = useProject();
   const axios = useAxiosPrivate();
 
@@ -22,11 +25,11 @@ function useFetchSpaceRules(): (props: FetchSpaceRulesProps) => Promise<Rule[]> 
         throw new SublayError("Please pass a spaceId");
       }
 
-      const response = await axios.get<{ data: Rule[]; count: number }>(
+      const response = await axios.get<{ data: Rule[] }>(
         `/${projectId}/spaces/${spaceId}/rules`
       );
 
-      return response.data.data;
+      return response.data;
     },
     [projectId, axios]
   );

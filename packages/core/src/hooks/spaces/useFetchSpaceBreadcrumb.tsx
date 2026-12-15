@@ -14,9 +14,10 @@ export interface FetchSpaceBreadcrumbProps {
 
 /**
  * The path from the top-level space down to the requested one, root first,
- * plus the requested space's depth. The requested space is always the last
+ * under `data` (the server body). The requested space is always the last
  * entry, and always visible; spaces above it the viewer can't see are
- * `{ hidden: true }` entries.
+ * `{ hidden: true }` entries. The requested space's depth is
+ * `data.length - 1` (0 for a top-level space).
  */
 function useFetchSpaceBreadcrumb(): (
   props: FetchSpaceBreadcrumbProps

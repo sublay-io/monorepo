@@ -10,15 +10,15 @@ export interface FetchWorkspaceInvitesProps {
 
 /**
  * List the LIVE pending invites a workspace has ISSUED (`status='pending' AND
- * expiresAt > now`). Requires the `invite` capability (or owner). Returned in
- * full — this list is deliberately unpaginated.
+ * expiresAt > now`). Requires the `invite` capability (or owner). Returns the
+ * server body, `{ data }`, in full — this list is deliberately unpaginated.
  *
  * Not to be confused with `useFetchMyWorkspaceInvites`, which lists the invites
  * addressed TO the signed-in user across all workspaces.
  */
 function useFetchWorkspaceInvites(): (
   props: FetchWorkspaceInvitesProps
-) => Promise<WorkspaceInvitation[]> {
+) => Promise<{ data: WorkspaceInvitation[] }> {
   const { projectId } = useProject();
   const axios = useAxiosPrivate();
 
@@ -35,7 +35,7 @@ function useFetchWorkspaceInvites(): (
         `/${projectId}/workspaces/${workspaceId}/invites`
       );
 
-      return response.data.data;
+      return response.data;
     },
     [projectId, axios]
   );

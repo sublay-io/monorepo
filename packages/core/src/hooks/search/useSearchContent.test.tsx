@@ -16,7 +16,7 @@ describe("useSearchContent", () => {
     const results: ContentSearchResult[] = [
       { sourceType: "entity", similarity: 0.92, record: makeEntity() },
     ];
-    axiosPrivate.mockResponse("post", results);
+    axiosPrivate.mockResponse("post", { data: results });
 
     await act(async () => {
       await result.current.search({ query: "hello" });
@@ -34,7 +34,7 @@ describe("useSearchContent", () => {
   it("sends sourceTypes, spaceId, includeChildSpaces, conversationId and the spaceReputation options in the body", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useSearchContent());
 
-    axiosPrivate.mockResponse("post", []);
+    axiosPrivate.mockResponse("post", { data: [] });
 
     await act(async () => {
       await result.current.search({
@@ -86,9 +86,9 @@ describe("useSearchContent", () => {
   it("reset() clears results and error", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useSearchContent());
 
-    axiosPrivate.mockResponse("post", [
-      { sourceType: "entity", similarity: 0.5, record: makeEntity() },
-    ]);
+    axiosPrivate.mockResponse("post", {
+      data: [{ sourceType: "entity", similarity: 0.5, record: makeEntity() }],
+    });
 
     await act(async () => {
       await result.current.search({ query: "hello" });
@@ -107,7 +107,7 @@ describe("useSearchContent", () => {
 describe("useSearchContent include", () => {
   it("sends `include` in the body", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useSearchContent());
-    axiosPrivate.mockResponse("post", []);
+    axiosPrivate.mockResponse("post", { data: [] });
     await act(async () => {
       await result.current.search({ query: "hello", include: ["files"] });
     });

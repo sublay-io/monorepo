@@ -61,7 +61,7 @@ class FileLinkBatcher {
   private async send(batch: Map<string, string | null>, attempt: number): Promise<void> {
     const fileIds = [...batch.keys()];
     try {
-      const { files } = await this.dispatch(
+      const { data: files } = await this.dispatch(
         fileLinksApi.endpoints.refreshFileLinks.initiate(
           { projectId: this.projectId, fileIds },
           // Nothing reads the mutation's state: don't keep every answer in the cache.

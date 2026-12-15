@@ -28,14 +28,14 @@ describe("useReorderRules", () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useReorderRules());
 
     const reordered = [makeRule({ id: "rule-2", order: 0 }), makeRule({ id: "rule-1", order: 1 })];
-    axiosPrivate.mockResponse("post", reordered);
+    axiosPrivate.mockResponse("post", { data: reordered });
 
-    let returned: Rule[] | undefined;
+    let returned: { data: Rule[] } | undefined;
     await act(async () => {
       returned = await result.current({ spaceId: "space-1", ruleIds: ["rule-2", "rule-1"] });
     });
 
-    expect(returned).toEqual(reordered);
+    expect(returned).toEqual({ data: reordered });
 
     const [call] = axiosPrivate.calls("post");
     expect(call.url).toBe("/test-project/spaces/space-1/rules/reorder");

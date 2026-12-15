@@ -42,11 +42,11 @@ export default function useSearchSpaces(): UseSearchSpacesValues {
       setLoading(true);
       setError(null);
       try {
-        const response = await axios.post<SpaceSearchResult[]>(
+        const response = await axios.post<{ data: SpaceSearchResult[] }>(
           `/${projectId}/search/spaces`,
           { query, limit, include }
         );
-        setResults(response.data);
+        setResults(response.data.data);
       } catch (err) {
         handleError(err, "Failed to search spaces");
         setError(toSublayError(err));

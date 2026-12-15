@@ -22,7 +22,7 @@ describe("useFetchUserSuggestions", () => {
       returned = await result.current({ query: "ali" });
     });
 
-    expect(returned).toEqual(users);
+    expect(returned).toEqual({ data: users });
 
     const [call] = axiosPrivate.calls("get");
     expect(call.url).toBe("/test-project/users/suggestions");

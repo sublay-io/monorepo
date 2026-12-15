@@ -36,8 +36,11 @@ function useOAuthIdentities(): UseOAuthIdentitiesValues {
     setLoading(true);
     setError(null);
     try {
-      const response = await axios.get(`/${projectId}/oauth/identities`);
-      setIdentities(response.data.identities);
+      const response = await axios.get<{
+        data: OAuthIdentity[];
+        hasPassword: boolean;
+      }>(`/${projectId}/oauth/identities`);
+      setIdentities(response.data.data);
       setHasPassword(Boolean(response.data.hasPassword));
     } catch (err) {
       setError(toSublayError(err));

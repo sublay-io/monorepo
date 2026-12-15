@@ -47,7 +47,7 @@ describe("useUpdateSpace", () => {
     const space = makeSpaceDetailed({ id: "space-1", name: "Old", parentSpace, childSpaces });
 
     const { Wrapper, axiosPrivate } = makeProvidersWrapper({
-      beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", { breadcrumb: [] }),
+      beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", { data: [] }),
     });
 
     const { result } = renderHook(
@@ -85,7 +85,7 @@ describe("useUpdateSpace", () => {
   it("merges a multipart update onto the SpaceProvider's space too", async () => {
     const space = makeSpaceDetailed({ id: "space-1", avatarFileId: null });
     const { Wrapper, axiosPrivate } = makeProvidersWrapper({
-      beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", { breadcrumb: [] }),
+      beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", { data: [] }),
     });
     const { result } = renderHook(
       () => ({ updateSpace: useUpdateSpace(), context: useContext(SpaceContext) }),

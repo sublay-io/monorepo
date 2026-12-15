@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 function emptyBreadcrumb() {
-  return { breadcrumb: [] };
+  return { data: [] };
 }
 
 describe("SpaceProvider", () => {

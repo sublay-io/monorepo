@@ -74,7 +74,7 @@ export default function useSearchContent(): UseSearchContentValues {
       setError(null);
       try {
         // Every field goes in the body on a POST, the space-reputation options too.
-        const response = await axios.post<ContentSearchResult[]>(
+        const response = await axios.post<{ data: ContentSearchResult[] }>(
           `/${projectId}/search/content`,
           {
             query,
@@ -87,7 +87,7 @@ export default function useSearchContent(): UseSearchContentValues {
             ...buildSpaceReputationParams({ spaceReputation }),
           }
         );
-        setResults(response.data);
+        setResults(response.data.data);
       } catch (err) {
         handleError(err, "Failed to search content");
         setError(toSublayError(err));

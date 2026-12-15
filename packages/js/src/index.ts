@@ -289,9 +289,13 @@ export type {
   FilesIncludeArray,
   FilesIncludeParam,
 } from "./interfaces/File";
-export type { ContentSearchResult, ContentSearchChatMessage } from "./modules/search/searchContent";
-export type { UserSearchResult } from "./modules/search/searchUsers";
-export type { SpaceSearchResult } from "./modules/search/searchSpaces";
+export type {
+  ContentSearchResult,
+  ContentSearchChatMessage,
+  SearchContentResponse,
+} from "./modules/search/searchContent";
+export type { UserSearchResult, SearchUsersResponse } from "./modules/search/searchUsers";
+export type { SpaceSearchResult, SearchSpacesResponse } from "./modules/search/searchSpaces";
 export type { AskContentEvent } from "./modules/search/askContent";
 export type {
   MatchUsersProps,
@@ -366,7 +370,11 @@ export type {
   ImageSlotUpload,
 } from "./interfaces/ImageProcessing";
 export type { Mention, UserMention, SpaceMention } from "./interfaces/Mention";
-export type { Rule, FetchSpaceRulesResponse } from "./interfaces/Rule";
+export type {
+  Rule,
+  FetchSpaceRulesResponse,
+  ReorderRulesResponse,
+} from "./interfaces/Rule";
 export type {
   SpaceMemberWithUser,
   SpaceMembersResponse,

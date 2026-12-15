@@ -73,10 +73,10 @@ describe("js-sdk oauth — response mapping", () => {
     expect(response).toEqual(result);
   });
 
-  it("fetchIdentities returns the identities list as-is", async () => {
+  it("fetchIdentities returns the { data, hasPassword } body as-is", async () => {
     const { client, projectInstance } = makeClient();
     const result = {
-      identities: [
+      data: [
         {
           id: "ident1",
           provider: "google",
@@ -88,6 +88,7 @@ describe("js-sdk oauth — response mapping", () => {
           createdAt: "2026-01-01T00:00:00.000Z",
         },
       ],
+      hasPassword: true,
     };
     projectInstance.get.mockResolvedValueOnce({ data: result });
 

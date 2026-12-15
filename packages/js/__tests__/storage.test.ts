@@ -276,10 +276,10 @@ describe("js-sdk storage — uploadImage request shaping", () => {
 describe("js-sdk storage — fetchFile/deleteFile request shaping", () => {
   it("refreshFileLinks posts the ids to /files/links", async () => {
     const { client, projectInstance } = makeClient();
-    projectInstance.post.mockResolvedValueOnce({ data: { files: [FILE] } });
+    projectInstance.post.mockResolvedValueOnce({ data: { data: [FILE] } });
     const res = await refreshFileLinks(client, { fileIds: ["f1"] });
     expect(projectInstance.post).toHaveBeenCalledWith("/files/links", { fileIds: ["f1"] });
-    expect(res).toEqual({ files: [FILE] });
+    expect(res).toEqual({ data: [FILE] });
   });
 
   it("fetchFile gets /storage/:fileId with no params", async () => {

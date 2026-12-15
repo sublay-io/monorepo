@@ -295,17 +295,17 @@ describe("node-sdk spaces (moderation/reports) — response mapping", () => {
 
   it("fetchSpaceRules returns response.data", async () => {
     const { client, projectInstance } = makeClient();
-    const result = { rules: [{ id: "r1" }] };
+    const result = { data: [{ id: "r1" }] };
     projectInstance.get.mockResolvedValueOnce({ data: result });
     await expect(fetchSpaceRules(client, { spaceId: "s1" })).resolves.toEqual(result);
   });
 
-  it("reorderRules returns response.data as an array", async () => {
+  it("reorderRules returns the { data } body", async () => {
     const { client, projectInstance } = makeClient();
     const rules = [{ id: "r2" }, { id: "r1" }];
-    projectInstance.post.mockResolvedValueOnce({ data: rules });
+    projectInstance.post.mockResolvedValueOnce({ data: { data: rules } });
     await expect(
       reorderRules(client, { spaceId: "s1", ruleIds: ["r2", "r1"], actingUserId: "u-actor" }),
-    ).resolves.toEqual(rules);
+    ).resolves.toEqual({ data: rules });
   });
 });

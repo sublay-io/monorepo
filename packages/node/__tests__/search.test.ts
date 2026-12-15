@@ -119,33 +119,33 @@ describe("node-sdk search — request shaping", () => {
 });
 
 describe("node-sdk search — response mapping", () => {
-  it("searchContent returns the result array", async () => {
+  it("searchContent returns the { data } body", async () => {
     const { client, projectInstance } = makeClient();
     const results = [{ sourceType: "entity", similarity: 0.9, record: { id: "e1" } }];
-    projectInstance.post.mockResolvedValueOnce({ data: results });
-    await expect(searchContent(client, { query: "hello" })).resolves.toEqual(results);
+    projectInstance.post.mockResolvedValueOnce({ data: { data: results } });
+    await expect(searchContent(client, { query: "hello" })).resolves.toEqual({ data: results });
   });
 
-  it("searchUsers returns the result array", async () => {
+  it("searchUsers returns the { data } body", async () => {
     const { client, projectInstance } = makeClient();
     const results = [{ similarity: 0.9, record: { id: "u1" } }];
-    projectInstance.post.mockResolvedValueOnce({ data: results });
-    await expect(searchUsers(client, { query: "ali" })).resolves.toEqual(results);
+    projectInstance.post.mockResolvedValueOnce({ data: { data: results } });
+    await expect(searchUsers(client, { query: "ali" })).resolves.toEqual({ data: results });
   });
 
-  it("searchSpaces returns the result array", async () => {
+  it("searchSpaces returns the { data } body", async () => {
     const { client, projectInstance } = makeClient();
     const results = [{ similarity: 0.9, record: { id: "s1" } }];
-    projectInstance.post.mockResolvedValueOnce({ data: results });
-    await expect(searchSpaces(client, { query: "design" })).resolves.toEqual(results);
+    projectInstance.post.mockResolvedValueOnce({ data: { data: results } });
+    await expect(searchSpaces(client, { query: "design" })).resolves.toEqual({ data: results });
   });
 
-  it("matchUsers returns the { results } envelope from the response body", async () => {
+  it("matchUsers returns the { data } body", async () => {
     const { client, projectInstance } = makeClient();
     const envelope: MatchUsersResponse = {
-      results: [
+      data: [
         {
-          user: { id: "u1" } as MatchUsersResponse["results"][number]["user"],
+          user: { id: "u1" } as MatchUsersResponse["data"][number]["user"],
           score: 1.5,
           matchedFacets: [
             {
@@ -160,7 +160,7 @@ describe("node-sdk search — response mapping", () => {
     projectInstance.post.mockResolvedValueOnce({ data: envelope });
     const res = await matchUsers(client, { actingUserId: "asker1", mode: "passive" });
     expect(res).toEqual(envelope);
-    expect(res.results[0].matchedFacets[0].candidateFacet.hotness).toBe(4);
+    expect(res.data[0].matchedFacets[0].candidateFacet.hotness).toBe(4);
   });
 });
 

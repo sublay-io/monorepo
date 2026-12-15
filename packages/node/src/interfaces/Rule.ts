@@ -11,5 +11,9 @@ export interface Rule {
 
 export interface FetchSpaceRulesResponse {
   data: Rule[];
-  count: number;
+}
+
+export interface ReorderRulesResponse {
+  /** Every rule of the space, in its new order. */
+  data: Rule[];
 }

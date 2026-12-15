@@ -10,6 +10,6 @@ export interface OAuthIdentity {
 }
 
 export interface FetchIdentitiesResponse {
-  identities: OAuthIdentity[];
+  data: OAuthIdentity[];
   hasPassword: boolean;
 }

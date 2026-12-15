@@ -214,7 +214,6 @@ export interface WorkspaceRosterEntry {
 
 export interface WorkspaceRosterResponse {
   data: WorkspaceRosterEntry[];
-  total: number;
 }
 
 export interface WorkspaceRosterCountsResponse {

@@ -242,10 +242,19 @@ export type {
   SearchContentProps,
   ContentSearchResult,
   ContentSearchChatMessage,
+  SearchContentResponse,
 } from "./modules/search/searchContent";
-export type { SearchUsersProps, UserSearchResult } from "./modules/search/searchUsers";
+export type {
+  SearchUsersProps,
+  UserSearchResult,
+  SearchUsersResponse,
+} from "./modules/search/searchUsers";
 export type { AskContentProps, AskContentEvent } from "./modules/search/askContent";
-export type { SearchSpacesProps, SpaceSearchResult } from "./modules/search/searchSpaces";
+export type {
+  SearchSpacesProps,
+  SpaceSearchResult,
+  SearchSpacesResponse,
+} from "./modules/search/searchSpaces";
 export type {
   MatchUsersProps,
   MatchUsersCommonProps,
@@ -300,7 +309,11 @@ export type {
   WorkspaceListSortDir,
 } from "./interfaces/Workspace";
 export type { UpdateMyWorkspaceMembershipProps } from "./modules/workspaces/updateMyWorkspaceMembership";
-export type { Rule } from "./interfaces/Rule";
+export type {
+  Rule,
+  FetchSpaceRulesResponse,
+  ReorderRulesResponse,
+} from "./interfaces/Rule";
 export type { FollowRow, FollowStatus } from "./interfaces/Follow";
 export type { BlockRow, BlockStatus } from "./interfaces/Block";
 export type {

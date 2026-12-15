@@ -1,5 +1,5 @@
 import { SublayHttpClient } from "../../core/client";
-import { Rule } from "../../interfaces/Rule";
+import { ReorderRulesResponse } from "../../interfaces/Rule";
 
 export interface ReorderRulesProps {
   spaceId: string;
@@ -9,9 +9,9 @@ export interface ReorderRulesProps {
 export async function reorderRules(
   client: SublayHttpClient,
   data: ReorderRulesProps
-): Promise<Rule[]> {
+): Promise<ReorderRulesResponse> {
   const { spaceId, ruleIds } = data;
-  const response = await client.projectInstance.post<Rule[]>(
+  const response = await client.projectInstance.post<ReorderRulesResponse>(
     `/spaces/${spaceId}/rules/reorder`,
     { ruleIds }
   );

@@ -5,6 +5,8 @@ description: "Search content, users, and spaces with natural language queries"
 
 Sublay provides three semantic search hooks — one for content (entities, comments, messages), one for users, and one for spaces. All three return results ranked by semantic similarity to the query.
 
+Every search runs as the signed-in user and counts the query's embedding tokens against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps). See [AI limits](#ai-limits) below.
+
 ## useSearchContent
 
 Search across entities, comments, and chat messages. You can filter by `sourceTypes` to target only specific content types, or scope results to a specific space or conversation.
@@ -39,7 +41,7 @@ function ContentSearch() {
 ### Parameters (`search` function)
 
 <ParamField path="query" type="string" required>
-  The natural language search query.
+  The natural language search query. At most the project's question cap (`maxQuestionChars`) long, counted in characters; a longer one fails with `400 search/query-too-long`.
 </ParamField>
 
 <ParamField path="sourceTypes" type='("entity" | "comment" | "message")[]'>
@@ -119,7 +121,7 @@ function UserSearch() {
 ### Parameters (`search` function)
 
 <ParamField path="query" type="string" required>
-  The natural language search query.
+  The natural language search query. At most the project's question cap (`maxQuestionChars`) long, counted in characters; a longer one fails with `400 search/query-too-long`.
 </ParamField>
 
 <ParamField path="limit" type="number">
@@ -168,7 +170,7 @@ function SpaceSearch() {
 ### Parameters (`search` function)
 
 <ParamField path="query" type="string" required>
-  The natural language search query.
+  The natural language search query. At most the project's question cap (`maxQuestionChars`) long, counted in characters; a longer one fails with `400 search/query-too-long`.
 </ParamField>
 
 <ParamField path="limit" type="number">
@@ -193,3 +195,22 @@ function SpaceSearch() {
 <ResponseField name="error" type="SublayError | null" />
 <ResponseField name="search" type="(props) => Promise<void>" />
 <ResponseField name="reset" type="() => void" />
+
+## AI limits
+
+All three hooks fail the same way when a search runs into the project's AI settings:
+
+- A `query` longer than the question cap (`maxQuestionChars`, counted in characters) sets `error` with `status: 400` and `code: "search/query-too-long"`; `error.body.details.max` is the cap.
+- A user who has reached their `embeddingTokens` limit sets `error` with `status: 429` and `code: "ai/user-limit-reached"`; `error.body.details` names the limit, the usage (`used`, `max`), the `period` and `resetsAt`.
+- `503 ai/limits-unavailable` means the limits can't be checked right now; retry shortly.
+
+```tsx
+const { error } = useSearchContent();
+
+if (error?.code === "ai/user-limit-reached") {
+  const { resetsAt } = error.body?.details as { resetsAt: string };
+  // e.g. "Search is unavailable until <resetsAt>"
+}
+```
+
+[`useFetchAiUsage`](/v8/hooks/ai/use-fetch-ai-usage) returns the signed-in user's usage against each limit.

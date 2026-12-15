@@ -1,0 +1,114 @@
+---
+title: "Fetch AI Usage"
+api: "GET /v8/:projectId/ai/usage"
+description: "A user's AI usage in the current period, against the project's per-user AI limits"
+---
+
+Returns how much of each [per-user AI limit](/v8/semantic-search-ai#per-user-limits-and-caps) the user has used in the current period, and when the period ends. Use it to show a user how much AI they have left, or to explain a `429 ai/user-limit-reached` before they hit it.
+
+**Requires a paid plan with semantic search enabled.**
+
+<Note>
+  This endpoint requires an authenticated user. Include a valid `Authorization: Bearer <accessToken>` header, or use a service key and name the user in `actingUserId`.
+</Note>
+
+Reading usage spends nothing and never counts against a limit. A user who has reached a limit still gets a `200`, with `used` at or above `max`.
+
+## Query Parameters
+
+<ParamField query="actingUserId" type="string">
+  Service key only, and required with one: the user whose usage to read. A user token always reads its own user's usage and must not send it (`400 ai/acting-user-not-allowed`).
+</ParamField>
+
+## Response
+
+Returns HTTP `200` with the usage record:
+
+```json
+{
+  "period": "day",
+  "resetsAt": "2026-12-16T00:00:00.000Z",
+  "readTokens":      { "used": 12400, "max": 300000 },
+  "writtenTokens":   { "used": 3100,  "max": 100000 },
+  "embeddingTokens": { "used": 240,   "max": 100000 }
+}
+```
+
+<ResponseField name="period" type="string">
+  `"day"` or `"month"`: the project's limit period. Periods are fixed UTC periods: a day starts at 00:00 UTC, a month on the 1st at 00:00 UTC.
+</ResponseField>
+
+<ResponseField name="resetsAt" type="string">
+  When the current period ends and usage starts again from 0 (ISO 8601, UTC).
+</ResponseField>
+
+<ResponseField name="readTokens" type="object">
+  Tokens the AI model read to answer the user's [Asks](/v8/api-reference/search/ask): the questions and the content given with them. `used` is the tokens used this period; `max` is the project's limit, or `null` when there is none.
+</ResponseField>
+
+<ResponseField name="writtenTokens" type="object">
+  Tokens the AI model wrote in its answers to the user's Asks. Same `used` / `max` shape.
+</ResponseField>
+
+<ResponseField name="embeddingTokens" type="object">
+  Tokens embedded from the user's own requests: search, Ask and `directed` [matching](/v8/api-reference/match/match-users). Background indexing of your content doesn't count. Same `used` / `max` shape.
+</ResponseField>
+
+`used` includes the user's requests still in progress, which are counted from the moment they start.
+
+## Error Responses
+
+<AccordionGroup>
+  <Accordion title="Missing token — 401">
+    No `Authorization` header was sent. The body is `text/plain`, not JSON:
+
+    ```text
+    Unauthorized
+    ```
+  </Accordion>
+  <Accordion title="Expired or invalid token — 403">
+    The header was sent but the token failed verification. Refresh the access
+    token and retry. The body is `text/plain`, not JSON:
+
+    ```text
+    Forbidden
+    ```
+  </Accordion>
+  <Accordion title="Plan Required — 403">
+    ```json
+    { "error": "AI features require a paid plan", "code": "project/plan-required" }
+    ```
+  </Accordion>
+  <Accordion title="Missing User ID — 400">
+    A service key sent no `actingUserId`.
+    ```json
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "ai/missing-user-id" }
+    ```
+  </Accordion>
+  <Accordion title="Acting User Not Allowed — 400">
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    ```json
+    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "ai/acting-user-not-allowed" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "ai/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Body Not Allowed — 400">
+    A `GET` takes no body: send `actingUserId` in the query string. Returned with `code: "ai/body-not-allowed"` when the request has a body.
+  </Accordion>
+  <Accordion title="AI Limits Unavailable — 503">
+    ```json
+    { "error": "AI usage limits can't be checked right now. Try again shortly.", "code": "ai/limits-unavailable" }
+    ```
+    Returned when the user's usage can't be read right now. Retry shortly.
+  </Accordion>
+</AccordionGroup>
+
+## See Also
+
+- [Per-user limits and caps](/v8/semantic-search-ai#per-user-limits-and-caps)
+- [`useFetchAiUsage` hook](/v8/hooks/ai/use-fetch-ai-usage)

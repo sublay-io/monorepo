@@ -66,12 +66,14 @@ describe("space-reputation serialization guard — object form never drops or br
     const { client, projectInstance } = makeClient();
     await searchContent(client, {
       query: "hello",
+      actingUserId: "u1",
       spaceReputation: { spaceId: "rep1", includeDescendants: true },
     });
     const call = (projectInstance.post as unknown as jest.Mock).mock.calls[0];
     expect(call).toHaveLength(2);
     expect(call[1]).toEqual({
       query: "hello",
+      actingUserId: "u1",
       spaceReputationId: "rep1",
       spaceReputationDescendants: true,
     });

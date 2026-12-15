@@ -70,6 +70,84 @@ describe("useAskContent", () => {
     expect(JSON.parse(init.body)).toMatchObject({ query: "What is this about?" });
   });
 
+  it("exposes the done event's finishReason, and clears it on the next ask", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        makeStreamResponse([
+          sse("token", { content: "Cut" }),
+          sse("sources", []),
+          sse("done", { finishReason: "answerCap" }),
+        ]),
+      )
+      .mockResolvedValueOnce(makeStreamResponse([sse("done", { finishReason: "complete" })]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHookWithAxios(() => useAskContent());
+    expect(result.current.finishReason).toBeNull();
+
+    act(() => {
+      result.current.ask({ query: "long question" });
+    });
+    await waitFor(() => expect(result.current.finishReason).toBe("answerCap"));
+    expect(result.current.streaming).toBe(false);
+
+    act(() => {
+      result.current.ask({ query: "next" });
+    });
+    await waitFor(() => expect(result.current.finishReason).toBe("complete"));
+
+    act(() => {
+      result.current.reset();
+    });
+    expect(result.current.finishReason).toBeNull();
+  });
+
+  it("leaves finishReason null when done carries none", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(makeStreamResponse([sse("done", {})])));
+    const { result } = renderHookWithAxios(() => useAskContent());
+
+    act(() => {
+      result.current.ask({ query: "q" });
+    });
+    await waitFor(() => expect(result.current.streaming).toBe(false));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.finishReason).toBeNull();
+  });
+
+  it("surfaces a 429 with its details on error.body.details", async () => {
+    const details = {
+      limit: "writtenTokens",
+      used: 100000,
+      max: 100000,
+      period: "day",
+      resetsAt: "2026-12-16T00:00:00.000Z",
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            error: "This user has reached their AI limit for this day.",
+            code: "ai/user-limit-reached",
+            details,
+          }),
+          { status: 429 },
+        ),
+      ),
+    );
+    const { result } = renderHookWithAxios(() => useAskContent());
+
+    act(() => {
+      result.current.ask({ query: "q" });
+    });
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    expect(result.current.error?.status).toBe(429);
+    expect(result.current.error?.code).toBe("ai/user-limit-reached");
+    expect(result.current.error?.body?.details).toEqual(details);
+    expect(result.current.finishReason).toBeNull();
+  });
+
   it("forwards spaceId + includeChildSpaces in the request body", async () => {
     const fetchMock = vi.fn().mockResolvedValue(makeStreamResponse([sse("done", {})]));
     vi.stubGlobal("fetch", fetchMock);

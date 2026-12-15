@@ -7,11 +7,11 @@ export interface SearchUsersProps {
   /** `"files"` adds the file records to the response: each user's `avatarFile` and `bannerFile`. */
   include?: FilesIncludeParam;
   /**
-   * Read as this user (service key only): the response is exactly what their
-   * own access token would get, with their block rules applied. Omit it for
-   * the anonymous view.
+   * The user to search as. Required: AI needs a named user, and the search
+   * counts against that user's AI limits. The response is exactly what their
+   * own access token would get, with their block rules applied.
    */
-  actingUserId?: string;
+  actingUserId: string;
   limit?: number;
 }
 

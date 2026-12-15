@@ -10,7 +10,9 @@ Answers a natural language question using content from your project as context. 
 
 **Requires a paid plan with semantic search enabled.**
 
-**Authentication required.** Send the user's access token as `Authorization: Bearer <token>`. Requests without a valid token are rejected before any work is done — missing token → `401`, invalid/expired token → `403` (refresh the access token and retry). A service key is accepted too: with `actingUserId` it gets exactly what that user's own token would get, and without it exactly the anonymous view — no chat messages as context, only content from spaces anyone can read, no block filtering, and no [comment moderation details](/v8/data-models/comment#moderation-fields) on the sources.
+**Authentication required.** Send the user's access token as `Authorization: Bearer <token>`. Requests without a valid token are rejected before any work is done — missing token → `401`, invalid/expired token → `403` (refresh the access token and retry). A service key is accepted too, and must name the user to ask as in `actingUserId` (`400 search/missing-user-id` without it); it then gets exactly what that user's own token would get.
+
+**AI needs a named user.** Every Ask runs as one user and counts against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps): the question's embedding tokens, the tokens the model reads (the question and the content it's given) and the tokens it writes. A `query` longer than the project's question cap is refused (`400 search/query-too-long`); a user who doesn't have enough left gets `429 ai/user-limit-reached`; and the answer stops at the project's answer cap or at what's left of the user's written tokens, whichever is smaller (`finishReason` in the `done` event says which).
 
 ## Body Parameters
 
@@ -39,7 +41,7 @@ Answers a natural language question using content from your project as context. 
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Service key only: the user to search as. Results follow that user's access — their chats, their blocks. Without it, a service key gets the anonymous view: entities and comments from spaces anyone can read, but no chat messages. A user token always acts as its own user and must not send it (`400 search/acting-user-not-allowed`).
+  Service key only, and required with one: the user to ask as. The context follows that user's access — their chats, their blocks — and the Ask counts against their AI limits. A service key without it gets `400 search/missing-user-id`. A user token always acts as its own user and must not send it (`400 search/acting-user-not-allowed`).
 </ParamField>
 
 <ParamField body="limit" type="number" default="20">
@@ -79,14 +81,22 @@ Each source object follows the same shape as the [Search Content](/v8/api-refere
 
 The answer is generated only from content the user (the signed-in user, or the `actingUserId` a service key sends) can see: content by users they are block-edged with (in either direction), comments on an entity whose author has blocked them, and comments their author deleted, are never used as context or returned as sources. Entities and comments come only from spaces the user can read: they can see the space and either are an active member of it, or its `readingPermission` is `"anyone"` and they can read the space above it (see [Who can read content](/v8/data-models/space#who-can-read-content)). A comment counts as being in its entity's space; content in no space is always included. Chat messages come only from conversations the user can read in the chat itself: ones they're an active member of, and, for a conversation they left or were removed or banned from, messages sent before they left. A space chat counts only while the user is an active member of its space and can see it, so a former member of the space gets none of its messages. `conversationId` narrows the search; it never widens what the user can read. Messages their author deleted or a moderator removed are never returned.
 
-**`done`** — signals the stream is finished:
+**`done`** — signals the stream is finished, and says why the answer stopped:
 ```
 event: done
-data: {}
+data: {"finishReason": "complete"}
 ```
 
+| `finishReason` | Meaning |
+|---|---|
+| `complete` | The answer finished on its own. |
+| `userLimit` | The answer reached what was left of the user's `writtenTokens` limit. |
+| `answerCap` | The answer reached the project's answer cap (`maxAnswerTokens`). |
+| `modelLimit` | The answer reached the model's own output maximum (the project has no answer cap). |
+| `contentFilter` | The model's content filter stopped the answer. |
+
 <Note>
-  If no relevant content is found above the similarity threshold, the LLM response is skipped and the answer event immediately says "I couldn't find any relevant content to answer your question."
+  If no relevant content is found above the similarity threshold, the LLM response is skipped and the answer event immediately says "I couldn't find any relevant content to answer your question.", followed by an empty `sources` array and `done` with `finishReason: "complete"`. No model tokens are spent, so this answer is given even to a user with no `writtenTokens` left.
 </Note>
 
 ## Error Responses
@@ -118,6 +128,40 @@ data: {}
     { "error": "Semantic search requires a paid plan", "code": "project/plan-required" }
     ```
     Only returned when headers have not yet been sent (i.e., before streaming starts).
+  </Accordion>
+  <Accordion title="Missing User ID — 400">
+    ```json
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "search/missing-user-id" }
+    ```
+    Returned when a service key sends no `actingUserId`. AI needs a named user: the request runs as that user and counts against their [AI limits](/v8/semantic-search-ai#per-user-limits-and-caps).
+  </Accordion>
+  <Accordion title="Query Too Long — 400">
+    ```json
+    { "error": "The query is too long: this project allows at most 2000 characters.", "code": "search/query-too-long", "details": { "max": 2000 } }
+    ```
+    Returned when `query` is longer than the project's question cap (`maxQuestionChars`). Characters are counted as Unicode code points, so an emoji counts as one. `details.max` is the cap. Nothing is spent.
+  </Accordion>
+  <Accordion title="AI Limit Reached — 429">
+    ```json
+    {
+      "error": "This user has reached their AI limit for this day.",
+      "code": "ai/user-limit-reached",
+      "details": {
+        "limit": "embeddingTokens",
+        "used": 99870,
+        "max": 100000,
+        "period": "day",
+        "resetsAt": "2026-12-16T00:00:00.000Z"
+      }
+    }
+    ```
+    Returned when the request doesn't fit in what the user has left of one of their [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps). For an Ask it can be any of `readTokens`, `writtenTokens` or `embeddingTokens`. An Ask is checked twice: before the question is embedded (the question's embedding and the prompt without context; nothing is spent if this is refused), and again once its context is retrieved, when the full prompt must fit in the user's remaining `readTokens` and at least one `writtenTokens` must be left. The context is never trimmed to fit: a refusal at the second check comes after the question's embedding, which is spent and counts. Both checks come before the stream opens, so the 429 is a plain JSON response. `used` includes the user's requests still in progress; `resetsAt` is when the period ends and usage starts again from 0.
+  </Accordion>
+  <Accordion title="AI Limits Unavailable — 503">
+    ```json
+    { "error": "AI usage limits can't be checked right now. Try again shortly.", "code": "ai/limits-unavailable" }
+    ```
+    Returned when the user's AI usage can't be checked and the project has at least one per-user AI limit set. Like the 429, it can come at either check: at the first, nothing is spent; at the second (once the context is retrieved), the question's embedding was already spent and counts. It always comes before the stream opens. Retry shortly.
   </Accordion>
   <Accordion title="Error Event (during stream)">
     If an error occurs after streaming starts:

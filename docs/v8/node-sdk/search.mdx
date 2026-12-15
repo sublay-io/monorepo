@@ -7,6 +7,29 @@ import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx"
 
 The `search` module provides server-side access to Sublay's search and AI capabilities. Use it to build search APIs, power recommendation engines, or answer natural-language questions about your content.
 
+### AI needs a named user
+
+Every search, Ask and match runs as one user, so every function here takes a **required `actingUserId`**: the server refuses a service-key request without one (`400 search/missing-user-id`, `match/missing-user-id` for `matchUsers`), and TypeScript refuses the call. The result is exactly what that user's own access token would get, and the request counts against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps).
+
+- A `query` longer than the project's question cap (`maxQuestionChars`, counted in characters) is refused with `400 search/query-too-long` (`match/query-too-long` for `matchUsers`).
+- A user who has reached a limit is refused with `429 ai/user-limit-reached`, whose body's `details` names the limit (`limit`), the usage (`used`, `max`), the `period` and when it resets (`resetsAt`).
+- `503 ai/limits-unavailable` means the limits can't be checked right now; retry shortly.
+
+These throw, with the JSON error body on `err.response.data` (for `askContent` too: they come before its stream opens):
+
+```typescript
+try {
+  await sublay.search.searchContent({ query, actingUserId: userId });
+} catch (err: any) {
+  if (err.response?.data?.code === "ai/user-limit-reached") {
+    const { limit, resetsAt } = err.response.data.details;
+    // e.g. tell the user search is unavailable until resetsAt
+  }
+}
+```
+
+To read a user's usage, call [`sublay.ai.fetchAiUsage`](#fetchaiusage).
+
 ---
 
 ### searchContent
@@ -16,6 +39,7 @@ Searches entities, comments and chat messages by meaning, optionally scoped to a
 ```typescript
 const { data: results } = await sublay.search.searchContent({
   query: "getting started guide",
+  actingUserId: "usr_abc123",
   spaceId: "spc_abc123",
   sourceTypes: ["entity", "comment"],
   limit: 10,
@@ -23,7 +47,7 @@ const { data: results } = await sublay.search.searchContent({
 ```
 
 <ParamField body="query" type="string" required>
-  The search query string.
+  The search query string. At most the project's question cap long.
 </ParamField>
 
 <ParamField body="sourceTypes" type="string[]">
@@ -42,8 +66,8 @@ const { data: results } = await sublay.search.searchContent({
   Scope the search to a specific conversation.
 </ParamField>
 
-<ParamField body="actingUserId" type="string">
-  The user to search as: the result is exactly what their own access token would get — their chats, their blocks, the comment moderation details they may see. Without it you get the anonymous view: no chat messages, no block filtering, no moderation details.
+<ParamField body="actingUserId" type="string" required>
+  The user to search as: the result is exactly what their own access token would get — their chats, their blocks, the comment moderation details they may see — and the search counts against their AI limits.
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -73,20 +97,21 @@ Searches for users by name or username.
 ```typescript
 const { data: results } = await sublay.search.searchUsers({
   query: "alice",
+  actingUserId: "usr_abc123",
   limit: 10,
 });
 ```
 
 <ParamField body="query" type="string" required>
-  The search query string.
+  The search query string. At most the project's question cap long.
 </ParamField>
 
 <ParamField body="limit" type="number">
   Maximum number of results to return.
 </ParamField>
 
-<ParamField body="actingUserId" type="string">
-  The user to search as: the results are exactly what their own access token would get, so users block-edged with them are left out. Omit to search with no viewer.
+<ParamField body="actingUserId" type="string" required>
+  The user to search as: the results are exactly what their own access token would get, so users block-edged with them are left out. The search counts against their AI limits.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
@@ -104,23 +129,28 @@ Searches for spaces by name or description.
 ```typescript
 const { data: results } = await sublay.search.searchSpaces({
   query: "photography",
+  actingUserId: "usr_abc123",
   limit: 10,
 });
 ```
 
 <ParamField body="query" type="string" required>
-  The search query string.
+  The search query string. At most the project's question cap long.
 </ParamField>
 
 <ParamField body="limit" type="number">
   Maximum number of results to return.
 </ParamField>
 
+<ParamField body="actingUserId" type="string" required>
+  The user to search as. The search counts against their AI limits. The spaces returned are the same for everyone: only spaces that are `public` all the way up. The user changes only each result's `childSpacesCount`, which counts the sub-spaces that user can see.
+</ParamField>
+
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
-**Returns** — `Promise<{ data: SpaceSearchResult[] }>`, most similar first: each is `{ similarity: number; record: Space }`. Only public spaces are returned.
+**Returns** — `Promise<{ data: SpaceSearchResult[] }>`, most similar first: each is `{ similarity: number; record: Space }`. Only spaces that are `public`, with every space above them `public` too, are returned.
 
 ---
 
@@ -136,16 +166,18 @@ Asks a natural-language question about your content. The server streams the AI-g
 let answer = "";
 for await (const event of sublay.search.askContent({
   query: "What are the best practices for error handling?",
+  actingUserId: "usr_abc123",
   spaceId: "spc_abc123",
 })) {
   if (event.type === "token") answer += event.content;
   else if (event.type === "sources") console.log(event.sources);
+  else if (event.type === "done") console.log("stopped:", event.finishReason);
   else if (event.type === "error") throw new Error(event.error);
 }
 ```
 
 <ParamField body="query" type="string" required>
-  The natural-language question to answer.
+  The natural-language question to answer. At most the project's question cap long.
 </ParamField>
 
 <ParamField body="sourceTypes" type="string[]">
@@ -164,8 +196,8 @@ for await (const event of sublay.search.askContent({
   Scope the search to a specific conversation.
 </ParamField>
 
-<ParamField body="actingUserId" type="string">
-  The user to search as: the result is exactly what their own access token would get — their chats, their blocks, the comment moderation details they may see. Without it you get the anonymous view: no chat messages, no block filtering, no moderation details.
+<ParamField body="actingUserId" type="string" required>
+  The user to ask as: the context is exactly what their own access token would get — their chats, their blocks, the comment moderation details they may see — and the Ask counts against their AI limits: the question's embedding, the tokens the model reads and the tokens it writes.
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -188,10 +220,10 @@ for await (const event of sublay.search.askContent({
 | --- | --- | --- |
 | `"token"` | `content: string` | The next piece of the answer text, many times. |
 | `"sources"` | `sources: ContentSearchResult[]` | Once, after the answer: the records it drew on, in the same shape as [`searchContent`](#searchcontent) results. |
-| `"done"` | — | The answer finished. |
+| `"done"` | `finishReason` | The answer finished. `finishReason` says why it stopped: `"complete"` (on its own), `"userLimit"` (it reached what was left of the user's `writtenTokens` limit), `"answerCap"` (the project's answer cap, `maxAnswerTokens`), `"modelLimit"` (the model's own maximum; no answer cap set) or `"contentFilter"` (the model's content filter stopped it). |
 | `"error"` | `error: string`, `code: string` | The server failed after the stream opened (`code: "search/server-error"`). Nothing follows it. |
 
-A request refused before the stream opens throws, like every other function, with the JSON error body on `err.response.data`: for example `403 project/plan-required` without a paid plan, or a `400` for an invalid body.
+A request refused before the stream opens throws, like every other function, with the JSON error body on `err.response.data`: for example `403 project/plan-required` without a paid plan, a `400` for an invalid body or a question longer than the cap, or `429 ai/user-limit-reached` for a user who doesn't have enough of their AI limits left.
 
 ---
 
@@ -227,7 +259,7 @@ const { data: results } = await sublay.search.matchUsers({
 </ParamField>
 
 <ParamField body="query" type="string">
-  The topic to match against. Required in `directed` mode; not allowed in `passive` mode. TypeScript enforces both.
+  The topic to match against. Required in `directed` mode; not allowed in `passive` mode. TypeScript enforces both. At most the project's question cap long. A `directed` match counts the query's embedding against the asker's AI limits; a `passive` match counts against none.
 </ParamField>
 
 <ParamField body="limit" type="number" default="20">
@@ -255,3 +287,26 @@ const { data: results } = await sublay.search.matchUsers({
 </ParamField>
 
 **Returns** — `Promise<{ data: UserMatchResult[] }>`, ordered by descending `score`.
+
+---
+
+### fetchAiUsage
+
+Returns a user's AI usage in the current period: how much of each [per-user AI limit](/v8/semantic-search-ai#per-user-limits-and-caps) they have used, and when the period ends. It is on the `ai` module, not `search`. Reading usage spends nothing; a user who has reached a limit still gets their usage, with `used` at or above `max`.
+
+```typescript
+const usage = await sublay.ai.fetchAiUsage({ actingUserId: "usr_abc123" });
+// {
+//   period: "day",
+//   resetsAt: "2026-12-16T00:00:00.000Z",
+//   readTokens:      { used: 12400, max: 300000 },
+//   writtenTokens:   { used: 3100,  max: 100000 },
+//   embeddingTokens: { used: 240,   max: 100000 }
+// }
+```
+
+<ParamField query="actingUserId" type="string" required>
+  The user whose usage to read.
+</ParamField>
+
+**Returns** — `Promise<AiUsage>`: `period` (`"day"` or `"month"`), `resetsAt` (when the period ends, ISO 8601 UTC), and `readTokens`, `writtenTokens` and `embeddingTokens`, each `{ used: number; max: number | null }` (`max: null` = no limit). `used` includes the user's requests still in progress. Throws `403 project/plan-required` on the free plan and `503 ai/limits-unavailable` when the usage can't be read right now. See [Fetch AI Usage](/v8/api-reference/ai/usage).

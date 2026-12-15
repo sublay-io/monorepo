@@ -10,6 +10,8 @@ import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx"
 
 Streams an AI-generated answer to a natural language question, grounded in your project's content. Uses SSE (Server-Sent Events) to deliver tokens incrementally. Returns source citations once the stream completes.
 
+Every Ask runs as the signed-in user and counts against their [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps). The answer can stop early at a limit or cap: `finishReason` says why it stopped.
+
 For integration guidance, see [Ask Content](/v8/sdk/search/ask).
 
 ## Usage Example
@@ -18,7 +20,12 @@ For integration guidance, see [Ask Content](/v8/sdk/search/ask).
 import { useAskContent } from "@sublay/react-js";
 
 function AskUI() {
-  const { answer, sources, streaming, loading, error, ask, reset } = useAskContent();
+  const { answer, sources, streaming, loading, finishReason, error, ask, reset } = useAskContent();
+  // A 429 carries the limit reached and when it resets.
+  const limit =
+    error?.code === "ai/user-limit-reached"
+      ? (error.body?.details as { limit: string; resetsAt: string })
+      : null;
 
   return (
     <div>
@@ -26,6 +33,8 @@ function AskUI() {
         Ask
       </button>
       {answer && <p>{answer}{streaming && " ▋"}</p>}
+      {finishReason === "userLimit" && <p>You've used today's AI answers. The rest of this answer was cut short.</p>}
+      {limit && <p>You've reached your AI limit until {new Date(limit.resetsAt).toLocaleString()}.</p>}
       {sources.map((s) => <div key={s.record.id}>[{s.sourceType}] {s.record.id}</div>)}
     </div>
   );
@@ -37,7 +46,7 @@ function AskUI() {
 Call `ask` with:
 
 <ParamField path="query" type="string" required>
-  The natural language question.
+  The natural language question. At most the project's question cap (`maxQuestionChars`) long, counted in characters; a longer one fails with `400 search/query-too-long`.
 </ParamField>
 
 <ParamField path="sourceTypes" type='("entity" | "comment" | "message")[]'>
@@ -84,8 +93,18 @@ Call `ask` with:
   `true` from `ask()` call until the first token arrives.
 </ResponseField>
 
+<ResponseField name="finishReason" type='"complete" | "userLimit" | "answerCap" | "modelLimit" | "contentFilter" | null'>
+  Why the answer stopped, once the stream ends; `null` before then, after an error, and after `reset()`.
+
+  - `complete` — the answer finished on its own.
+  - `userLimit` — it reached what was left of the user's `writtenTokens` limit.
+  - `answerCap` — it reached the project's answer cap (`maxAnswerTokens`).
+  - `modelLimit` — it reached the model's own output maximum (the project has no answer cap).
+  - `contentFilter` — the model's content filter stopped it.
+</ResponseField>
+
 <ResponseField name="error" type="SublayError | null">
-  The error if the request or the answer stream failed. Carries the server's `code` and `status` when it refused the request (for example `"project/plan-required"`). A [`SublayError`](/v8/hooks/overview#sublayerror).
+  The error if the request or the answer stream failed. Carries the server's `code` and `status` when it refused the request (for example `"project/plan-required"`, `"search/query-too-long"`, or `"ai/user-limit-reached"`). A [`SublayError`](/v8/hooks/overview#sublayerror). For a `429 ai/user-limit-reached`, `error.body.details` names the limit reached (`limit`), the user's usage (`used`, `max`), the `period` and when it resets (`resetsAt`); see [AI Limit Reached](/v8/api-reference/search/ask#error-responses).
 </ResponseField>
 
 <ResponseField name="ask" type="(props) => void">

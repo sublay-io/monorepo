@@ -5,6 +5,7 @@ import { BASE_URL } from "../../config/axios";
 import { refreshAccessToken } from "../../config/refreshAccessToken";
 import { getAuthorizedToken } from "../../config/authGate";
 import { ContentSearchResult } from "./useSearchContent";
+import type { AskFinishReason } from "../../interfaces/AiUsage";
 import type { FilesIncludeParam } from "../../interfaces/models/File";
 import { SpaceReputationContextParams } from "../../interfaces/SpaceReputation";
 import { buildSpaceReputationParams } from "../../utils/spaceReputationParams";
@@ -66,6 +67,12 @@ export interface UseAskContentValues {
   streaming: boolean;
   /** True from the ask() call until the first token arrives (or an error occurs) */
   loading: boolean;
+  /**
+   * Why the answer stopped, from the stream's `done` event: `complete`, or a
+   * bound it reached (`userLimit`, `answerCap`, `modelLimit`) or
+   * `contentFilter`. `null` until the answer finishes.
+   */
+  finishReason: AskFinishReason | null;
   error: SublayError | null;
   ask: (props: UseAskContentProps) => void;
   /** Aborts any in-flight stream and resets all state */
@@ -112,6 +119,7 @@ export default function useAskContent(): UseAskContentValues {
   const [streaming, setStreaming] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<SublayError | null>(null);
+  const [finishReason, setFinishReason] = useState<AskFinishReason | null>(null);
 
   // Held across renders so reset() and unmount cleanup can abort an in-flight stream
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -131,6 +139,7 @@ export default function useAskContent(): UseAskContentValues {
     setStreaming(false);
     setLoading(false);
     setError(null);
+    setFinishReason(null);
   }, []);
 
   const ask = useCallback(
@@ -147,6 +156,7 @@ export default function useAskContent(): UseAskContentValues {
       setAnswer("");
       setSources([]);
       setError(null);
+      setFinishReason(null);
       setLoading(true);
       setStreaming(false);
 
@@ -300,6 +310,10 @@ export default function useAskContent(): UseAskContentValues {
                 const parsed = JSON.parse(data) as ContentSearchResult[];
                 setSources(parsed);
               } else if (event === "done") {
+                const parsed = safeParseJson(data) as { finishReason?: unknown } | null;
+                if (typeof parsed?.finishReason === "string") {
+                  setFinishReason(parsed.finishReason as AskFinishReason);
+                }
                 setStreaming(false);
               } else if (event === "error") {
                 const parsed = safeParseJson(data);
@@ -328,5 +342,5 @@ export default function useAskContent(): UseAskContentValues {
     [projectId, accessToken, requestNewAccessToken]
   );
 
-  return { answer, sources, streaming, loading, error, ask, reset };
+  return { answer, sources, streaming, loading, finishReason, error, ask, reset };
 }

@@ -1,6 +1,7 @@
 import { matchUsers, searchContent, searchSpaces, searchUsers } from "../src/modules/search";
 import type { MatchUsersResponse } from "../src/modules/search/matchUsers";
 import { makeClient } from "./helpers/client";
+import { fetchAiUsage } from "../src/modules/ai";
 
 describe("js-sdk search — request shaping", () => {
   it("searchContent posts everything in the body, the space-reputation options too", async () => {
@@ -136,5 +137,21 @@ describe("js-sdk search — response mapping (the { data } body as-is)", () => {
     const response = await matchUsers(client, { mode: "passive" });
     expect(response).toEqual(envelope);
     expect(response.data[0].matchedFacets[0].candidateFacet.hotness).toBe(4);
+  });
+});
+
+describe("js-sdk ai — fetchAiUsage", () => {
+  it("GETs /ai/usage with no params and returns the bare record", async () => {
+    const { client, projectInstance } = makeClient();
+    const usage = {
+      period: "month",
+      resetsAt: "2027-01-01T00:00:00.000Z",
+      readTokens: { used: 12400, max: 300000 },
+      writtenTokens: { used: 3100, max: null },
+      embeddingTokens: { used: 240, max: 100000 },
+    };
+    projectInstance.get.mockResolvedValueOnce({ data: usage });
+    await expect(fetchAiUsage(client)).resolves.toEqual(usage);
+    expect(projectInstance.get).toHaveBeenCalledWith("/ai/usage");
   });
 });

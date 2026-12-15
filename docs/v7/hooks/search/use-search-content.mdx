@@ -10,6 +10,8 @@ import { SpaceReputationParams } from "/snippets/space-reputation-params.mdx";
 
 Returns state and a `search` function for executing natural language searches over project content. Supports filtering by content type and scoping by space or conversation.
 
+Every search runs as the signed-in user and counts against their [per-user AI limits](/v7/semantic-search-ai#per-user-limits-and-caps): the query's embedding tokens.
+
 For integration guidance, see [Semantic Search](/v7/sdk/search/semantic-search).
 
 ## Usage Example
@@ -38,7 +40,7 @@ function Search() {
 This hook returns an object. Call `search` with:
 
 <ParamField path="query" type="string" required>
-  The natural language query string.
+  The natural language query string. At most the project's question cap (`maxQuestionChars`) long, counted in characters.
 </ParamField>
 
 <ParamField path="sourceTypes" type='("entity" | "comment" | "message")[]'>
@@ -85,7 +87,7 @@ This hook returns an object. Call `search` with:
 </ResponseField>
 
 <ResponseField name="error" type="string | null">
-  Error message if the last search failed, otherwise `null`.
+  Error message if the last search failed, otherwise `null`. When the user has reached one of their AI limits it contains the server's message `This user has reached their AI limit for this day.` (or `month`; a `429 ai/user-limit-reached`), and when the query is longer than the question cap it contains `The query is too long: this project allows at most N characters.` (`400 search/query-too-long`). See [per-user AI limits](/v7/semantic-search-ai#per-user-limits-and-caps).
 </ResponseField>
 
 <ResponseField name="search" type="(props: UseSearchContentProps) => Promise<void>">

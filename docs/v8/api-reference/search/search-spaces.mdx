@@ -8,10 +8,12 @@ Performs vector-similarity search over spaces in the project using AI embeddings
 
 **Requires a paid plan with semantic search enabled.**
 
-**Requires an authenticated user.** Send the user's access token as `Authorization: Bearer <token>` — missing token → `401`, invalid/expired token → `403` (refresh and retry).
+**Authentication required.** Send a user's access token as `Authorization: Bearer <token>` — missing token → `401`, invalid/expired token → `403` (refresh and retry). A service key is accepted too, and must name the user to search as in `actingUserId` (`400 search/missing-user-id` without it).
+
+**AI needs a named user.** Every search runs as one user and counts against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps): the query's embedding tokens. A `query` longer than the project's question cap is refused (`400 search/query-too-long`), and a user over a limit gets `429 ai/user-limit-reached`.
 
 <Note>
-  Only spaces that are `public`, with every space above them `public` too, are returned, whoever searches. `"unlisted"` and `"private"` spaces, and every space under one, are never surfaced in search results. Hidden spaces stay indexed but filtered out, so re-listing a space (setting it back to `"public"`) makes it searchable again immediately with no rebuild. See [Space visibility](/v8/data-models/space#visibility).
+  Only spaces that are `public`, with every space above them `public` too, are returned, whoever searches. The user searching changes only each result's `childSpacesCount`, which counts the sub-spaces that user can see. `"unlisted"` and `"private"` spaces, and every space under one, are never surfaced in search results. Hidden spaces stay indexed but filtered out, so re-listing a space (setting it back to `"public"`) makes it searchable again immediately with no rebuild. See [Space visibility](/v8/data-models/space#visibility).
 </Note>
 
 ## Body Parameters
@@ -22,6 +24,10 @@ Performs vector-similarity search over spaces in the project using AI embeddings
 
 <ParamField body="limit" type="number" default="10">
   Maximum number of spaces to return. Maximum `50`.
+</ParamField>
+
+<ParamField body="actingUserId" type="string">
+  Service key only, and required with one: the user to search as. The search counts against their AI limits. The spaces returned are the same for everyone; the user changes only which sub-spaces each result's `childSpacesCount` counts. A service key without it gets `400 search/missing-user-id`. A user token always acts as its own user and must not send it (`400 search/acting-user-not-allowed`).
 </ParamField>
 
 <ParamField body="include" type="string | string[]">
@@ -49,11 +55,57 @@ Each `record` is a full [Space](/v8/data-models/space) (without the viewer's `is
 
 <AccordionGroup>
   <Accordion title="Authentication Required — 401 / 403">
-    The endpoint requires an authenticated user. A missing token returns a bare `401`; an invalid or expired token returns a bare `403` — refresh the access token and retry.
+    The endpoint requires a user token or a service key. A missing token returns a bare `401`; an invalid or expired token returns a bare `403` — refresh the access token and retry.
+  </Accordion>
+  <Accordion title="Acting User Not Allowed — 400">
+    ```json
+    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "search/acting-user-not-allowed" }
+    ```
+    Returned when a user token, or a request with no credentials, sends `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "search/user-not-found" }
+    ```
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
   </Accordion>
   <Accordion title="Plan Required — 403">
     ```json
     { "error": "Semantic search requires a paid plan", "code": "project/plan-required" }
     ```
+  </Accordion>
+  <Accordion title="Missing User ID — 400">
+    ```json
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "search/missing-user-id" }
+    ```
+    Returned when a service key sends no `actingUserId`. AI needs a named user: the request runs as that user and counts against their [AI limits](/v8/semantic-search-ai#per-user-limits-and-caps).
+  </Accordion>
+  <Accordion title="Query Too Long — 400">
+    ```json
+    { "error": "The query is too long: this project allows at most 2000 characters.", "code": "search/query-too-long", "details": { "max": 2000 } }
+    ```
+    Returned when `query` is longer than the project's question cap (`maxQuestionChars`). Characters are counted as Unicode code points, so an emoji counts as one. `details.max` is the cap. Nothing is spent.
+  </Accordion>
+  <Accordion title="AI Limit Reached — 429">
+    ```json
+    {
+      "error": "This user has reached their AI limit for this day.",
+      "code": "ai/user-limit-reached",
+      "details": {
+        "limit": "embeddingTokens",
+        "used": 99870,
+        "max": 100000,
+        "period": "day",
+        "resetsAt": "2026-12-16T00:00:00.000Z"
+      }
+    }
+    ```
+    Returned when the request doesn't fit in what the user has left of one of their [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps). For a search this is always `embeddingTokens`: the query's embedding is the only AI it spends. Checked before the query is embedded, so nothing is spent. `used` includes the user's requests still in progress; `resetsAt` is when the period ends and usage starts again from 0.
+  </Accordion>
+  <Accordion title="AI Limits Unavailable — 503">
+    ```json
+    { "error": "AI usage limits can't be checked right now. Try again shortly.", "code": "ai/limits-unavailable" }
+    ```
+    Returned when the user's AI usage can't be checked and the project has at least one per-user AI limit set. Nothing is spent; retry shortly.
   </Accordion>
 </AccordionGroup>

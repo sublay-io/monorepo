@@ -24,6 +24,10 @@ Every match is run for one user, the **asker**: the signed-in user, or — with 
 
 A key acting as a user gets exactly the matches that user's own token would get.
 
+## AI limits
+
+A `directed` match embeds its `query`, so it counts against the asker's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps): the query's embedding tokens. A `query` longer than the project's question cap is refused (`400 match/query-too-long`), and an asker who has reached their `embeddingTokens` limit gets `429 ai/user-limit-reached`. A `passive` match calls no AI model, so it has no question cap and counts against no limit.
+
 <Warning>
   The rate limit is per IP address: 30 requests per minute in `passive` mode and 10 per minute in `directed` mode. A backend that runs matches for many users from one server shares that budget across all of them.
 </Warning>
@@ -43,7 +47,7 @@ A key acting as a user gets exactly the matches that user's own token would get.
 </ParamField>
 
 <ParamField body="query" type="string">
-  The free-text topic to match against. **Required in `directed` mode; rejected in `passive` mode.**
+  The free-text topic to match against. **Required in `directed` mode; rejected in `passive` mode.** At most the project's question cap (`maxQuestionChars`) long, counted in characters (`400 match/query-too-long` past it).
 </ParamField>
 
 <ParamField body="limit" type="number" default="20">
@@ -170,5 +174,33 @@ Candidates are excluded when they are: the asker (unless `excludeSelf: false`), 
     ```json
     { "error": "This endpoint needs tables that aren't installed in this project (UserInterestFacets). Install their bundle from the dashboard.", "code": "database/tables-not-available", "missingTables": ["UserInterestFacets"], "bundleId": "interest-matching", "dashboardUrl": "https://…/<projectId>/database" }
     ```
+  </Accordion>
+  <Accordion title="Query Too Long — 400">
+    ```json
+    { "error": "The query is too long: this project allows at most 2000 characters.", "code": "match/query-too-long", "details": { "max": 2000 } }
+    ```
+    `directed` mode only. Returned when `query` is longer than the project's question cap (`maxQuestionChars`). Characters are counted as Unicode code points, so an emoji counts as one. `details.max` is the cap. Nothing is spent.
+  </Accordion>
+  <Accordion title="AI Limit Reached — 429">
+    ```json
+    {
+      "error": "This user has reached their AI limit for this day.",
+      "code": "ai/user-limit-reached",
+      "details": {
+        "limit": "embeddingTokens",
+        "used": 99870,
+        "max": 100000,
+        "period": "day",
+        "resetsAt": "2026-12-16T00:00:00.000Z"
+      }
+    }
+    ```
+    Returned when the request doesn't fit in what the user has left of one of their [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps). For a match this is always `embeddingTokens`, and only in `directed` mode. Checked before the query is embedded, so nothing is spent. `used` includes the user's requests still in progress; `resetsAt` is when the period ends and usage starts again from 0.
+  </Accordion>
+  <Accordion title="AI Limits Unavailable — 503">
+    ```json
+    { "error": "AI usage limits can't be checked right now. Try again shortly.", "code": "ai/limits-unavailable" }
+    ```
+    `directed` mode only. Returned when the asker's AI usage can't be checked and the project has at least one per-user AI limit set. Nothing is spent; retry shortly.
   </Accordion>
 </AccordionGroup>

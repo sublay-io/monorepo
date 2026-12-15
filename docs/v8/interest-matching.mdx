@@ -95,6 +95,16 @@ Match shows nothing from spaces the asker can't read. The asker can read a space
 
 A user's interests can still reflect activity in spaces the asker can't see, because facets learn from all of a user's content. So two people can be matched on a topic one of them only discusses in a private or members-only space. Match never shows that content itself.
 
+### AI limits on directed matching
+
+A `directed` match embeds its `query`, so it counts the query's embedding tokens against the asker's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps), like a search:
+
+- A `query` longer than the project's question cap (`maxQuestionChars`, counted in characters) is refused with `400 match/query-too-long`, before anything is spent.
+- An asker who has reached their `embeddingTokens` limit gets `429 ai/user-limit-reached`, with `details` naming the limit, their usage and when it resets (`resetsAt`).
+- `503 ai/limits-unavailable` means the limits can't be checked right now; retry shortly.
+
+A `passive` match calls no AI model: it has no question cap and counts against no limit.
+
 ---
 
 ## Accepted Limitations

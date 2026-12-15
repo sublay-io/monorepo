@@ -16,6 +16,7 @@ import * as AppNotifications from "./modules/app-notifications";
 import * as Reports from "./modules/reports";
 import * as Reputation from "./modules/reputation";
 import * as Search from "./modules/search";
+import * as Ai from "./modules/ai";
 import * as Storage from "./modules/storage";
 import * as OAuth from "./modules/oauth";
 import * as Chat from "./modules/chat";
@@ -48,6 +49,8 @@ export class SublayClient {
   public reports: BoundModule<typeof Reports>;
   public reputation: BoundModule<typeof Reputation>;
   public search: BoundModule<typeof Search>;
+  /** The acting user's AI usage against the project's per-user AI limits. */
+  public ai: BoundModule<typeof Ai>;
   public storage: BoundModule<typeof Storage>;
   public oauth: BoundModule<typeof OAuth>;
   public chat: BoundModule<typeof Chat>;
@@ -69,6 +72,7 @@ export class SublayClient {
     this.reports = bindModule(Reports, this.http);
     this.reputation = bindModule(Reputation, this.http);
     this.search = bindModule(Search, this.http);
+    this.ai = bindModule(Ai, this.http);
     this.storage = bindModule(Storage, this.http);
     this.oauth = bindModule(OAuth, this.http);
     this.chat = bindModule(Chat, this.http);
@@ -297,6 +301,12 @@ export type {
 export type { UserSearchResult, SearchUsersResponse } from "./modules/search/searchUsers";
 export type { SpaceSearchResult, SearchSpacesResponse } from "./modules/search/searchSpaces";
 export type { AskContentEvent } from "./modules/search/askContent";
+export type {
+  AiUsage,
+  AiUsageEntry,
+  AiUsagePeriod,
+  AskFinishReason,
+} from "./interfaces/AiUsage";
 export type {
   MatchUsersProps,
   MatchUsersCommonProps,

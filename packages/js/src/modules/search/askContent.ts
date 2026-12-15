@@ -3,6 +3,7 @@ import { SublayHttpClient } from "../../core/client";
 import { ContentSearchResult } from "./searchContent";
 import { SpaceReputationContextParams } from "../../interfaces/SpaceReputation";
 import { buildSpaceReputationParams } from "../../core/spaceReputationParams";
+import type { AskFinishReason } from "../../interfaces/AiUsage";
 
 export interface AskContentProps extends SpaceReputationContextParams {
   query: string;
@@ -26,18 +27,28 @@ export interface AskContentProps extends SpaceReputationContextParams {
  * A single Server-Sent Event from the `askContent` stream.
  * - `token`   — an incremental chunk of the answer text.
  * - `sources` — the hydrated source records, emitted once after the answer.
- * - `done`    — the stream finished successfully.
+ * - `done`    — the stream finished successfully. `finishReason` says why the
+ *               answer stopped: `complete`, or a bound it reached
+ *               (`userLimit`, `answerCap`, `modelLimit`) or `contentFilter`.
  * - `error`   — the request failed (the stream ends after this). `code` is
  *               the server's error code when it sent one; `status` is the
  *               HTTP status when the request failed before the stream opened
  *               (a missing or expired token gives a bare `401`/`403` with no
- *               code: refresh it and ask again).
+ *               code: refresh it and ask again). `details` is the error
+ *               body's `details` when it has one (a `429`
+ *               `ai/user-limit-reached` names the limit, usage and reset time).
  */
 export type AskContentEvent =
   | { type: "token"; content: string }
   | { type: "sources"; sources: ContentSearchResult[] }
-  | { type: "done" }
-  | { type: "error"; error: string; code?: string; status?: number };
+  | { type: "done"; finishReason: AskFinishReason }
+  | {
+      type: "error";
+      error: string;
+      code?: string;
+      status?: number;
+      details?: Record<string, unknown>;
+    };
 
 function parseSseBlock(block: string): AskContentEvent | null {
   let event = "message";
@@ -66,7 +77,12 @@ function parseSseBlock(block: string): AskContentEvent | null {
         sources: Array.isArray(payload) ? payload : [],
       };
     case "done":
-      return { type: "done" };
+      // The server always sends a `finishReason`; "complete" if it ever doesn't.
+      return {
+        type: "done",
+        finishReason:
+          typeof payload?.finishReason === "string" ? payload.finishReason : "complete",
+      };
     case "error":
       return {
         type: "error",
@@ -132,10 +148,12 @@ export async function* askContent(
   if (!response.ok || !response.body) {
     let message = `Request failed with status ${response.status}`;
     let code: string | undefined;
+    let details: Record<string, unknown> | undefined;
     try {
       const json = await response.json();
       message = json?.error ?? message;
       code = json?.code;
+      if (json?.details && typeof json.details === "object") details = json.details;
     } catch {
       // non-JSON error body (a bare 401/403, a proxy error); keep the
       // status-based message
@@ -145,6 +163,7 @@ export async function* askContent(
       error: message,
       ...(code ? { code } : {}),
       status: response.status,
+      ...(details ? { details } : {}),
     };
     return;
   }

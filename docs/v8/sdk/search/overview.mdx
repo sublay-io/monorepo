@@ -23,6 +23,15 @@ Search and Ask only use content the signed-in user can see: content by users the
 
 `useAskContent` lets users ask natural language questions and receive synthesized answers generated from your project's content. The response streams token by token via SSE (Server-Sent Events) and includes source citations.
 
+## AI limits
+
+Every search and Ask runs as the signed-in user and counts against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps), which you set on the dashboard under **Settings → General → SDK → AI Usage Limits**. Each project starts with a daily limit on the tokens the model reads and writes and on the tokens embedded from the user's questions, plus a cap on how long a question and an answer can be.
+
+- A query longer than the question cap fails with `400 search/query-too-long`.
+- A user who has reached a limit gets an `error` with `status: 429` and `code: "ai/user-limit-reached"`; `error.body.details` names the limit and when it resets.
+- An Ask answer can stop at the answer cap or at the user's remaining allowance: `finishReason` on `useAskContent` says why it stopped.
+- `useFetchAiUsage` returns how much of each limit the signed-in user has used.
+
 ## In This Section
 
 <CardGroup cols={2}>
@@ -48,5 +57,8 @@ Search and Ask only use content the signed-in user can see: content by users the
   </Card>
   <Card title="useAskContent" href="/v8/hooks/search/use-ask-content">
     Ask a question and receive a streamed, cited answer
+  </Card>
+  <Card title="useFetchAiUsage" href="/v8/hooks/ai/use-fetch-ai-usage">
+    Read the signed-in user's AI usage against the project's limits
   </Card>
 </CardGroup>

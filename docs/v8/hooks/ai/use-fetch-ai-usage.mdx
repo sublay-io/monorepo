@@ -1,0 +1,72 @@
+---
+title: "Fetch AI usage"
+description: "Fetch the signed-in user's AI usage against the project's per-user AI limits"
+icon: "plug"
+---
+
+## Overview
+
+`useFetchAiUsage` returns a function that fetches the signed-in user's AI usage in the current period: how much of each [per-user AI limit](/v8/semantic-search-ai#per-user-limits-and-caps) they have used, the limit itself, and when the period ends. Use it to show a user how much AI they have left.
+
+Reading usage spends nothing and never counts against a limit. A user who has reached a limit still gets their usage, with `used` at or above `max`.
+
+**Requires a paid plan with semantic search enabled.**
+
+## Usage Example
+
+```tsx
+import { useFetchAiUsage, type AiUsage } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+
+function AiAllowance() {
+  const fetchAiUsage = useFetchAiUsage();
+  const [usage, setUsage] = useState<AiUsage | null>(null);
+
+  useEffect(() => {
+    fetchAiUsage().then(setUsage).catch(() => setUsage(null));
+  }, [fetchAiUsage]);
+
+  if (!usage) return null;
+  const { used, max } = usage.writtenTokens;
+  return (
+    <p>
+      {max === null ? "No limit on answers" : `${Math.max(0, max - used)} answer tokens left`}
+      {" "}until {new Date(usage.resetsAt).toLocaleString()}
+    </p>
+  );
+}
+```
+
+## Parameters
+
+The hook returns a function that takes no arguments. It always reads the signed-in user's own usage.
+
+## Returns
+
+The function resolves to an `AiUsage`:
+
+<ResponseField name="period" type='"day" | "month"'>
+  The project's limit period. Periods are fixed UTC periods: a day starts at 00:00 UTC, a month on the 1st at 00:00 UTC.
+</ResponseField>
+
+<ResponseField name="resetsAt" type="string">
+  When the current period ends and usage starts again from 0 (ISO 8601, UTC).
+</ResponseField>
+
+<ResponseField name="readTokens" type="{ used: number; max: number | null }">
+  Tokens the AI model read to answer the user's Asks. `max` is `null` when the project has no limit for it.
+</ResponseField>
+
+<ResponseField name="writtenTokens" type="{ used: number; max: number | null }">
+  Tokens the AI model wrote in its answers to the user's Asks.
+</ResponseField>
+
+<ResponseField name="embeddingTokens" type="{ used: number; max: number | null }">
+  Tokens embedded from the user's own searches, Asks and directed matches.
+</ResponseField>
+
+`used` includes the user's requests still in progress.
+
+## Errors
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror): `403 project/plan-required` on the free plan, and `503 ai/limits-unavailable` when the usage can't be read right now (retry shortly). See [Fetch AI Usage](/v8/api-reference/ai/usage).

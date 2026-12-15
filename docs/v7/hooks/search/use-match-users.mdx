@@ -42,7 +42,7 @@ Call `match` with:
 </ParamField>
 
 <ParamField path="query" type="string">
-  The free-text topic to match against. Required in `directed` mode; must be non-empty (a blank directed query is a no-op). Not used in `passive` mode.
+  The free-text topic to match against. Required in `directed` mode; must be non-empty (a blank directed query is a no-op). Not used in `passive` mode. At most the project's question cap (`maxQuestionChars`) long, counted in characters. A `directed` match counts the query's embedding tokens against the user's [per-user AI limits](/v7/semantic-search-ai#per-user-limits-and-caps); a `passive` match counts against none.
 </ParamField>
 
 <ParamField path="limit" type="number">
@@ -87,7 +87,7 @@ Call `match` with:
 </ResponseField>
 
 <ResponseField name="error" type="string | null">
-  Error message if the last match failed.
+  Error message if the last match failed. When the user has reached one of their AI limits it contains the server's message `This user has reached their AI limit for this day.` (or `month`; a `429 ai/user-limit-reached`), and when the query is longer than the question cap it contains `The query is too long: this project allows at most N characters.` (`400 match/query-too-long`). See [per-user AI limits](/v7/semantic-search-ai#per-user-limits-and-caps).
 </ResponseField>
 
 <ResponseField name="match" type="(props) => Promise<void>">

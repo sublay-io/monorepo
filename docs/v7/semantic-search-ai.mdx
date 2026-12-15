@@ -12,7 +12,7 @@ When semantic search is enabled for your project, Sublay automatically generates
 <Note>
   Semantic search and AI features require a paid plan. Projects on the free tier cannot use embedding-based endpoints.
 
-  The search and ask endpoints also **require an authenticated user** — call them with a user access token. Requests without a valid token are rejected (`401` when missing, `403` when expired — refresh and retry). The SDK hooks handle this for you.
+  The search, ask and match endpoints also **require a signed-in user** — call them with a user access token. A service key is refused (`401 auth/user-required`). Requests without a valid token are rejected (`401` when missing, `403` when expired — refresh and retry). The SDK hooks handle this for you. Every request counts against that user's [per-user AI limits](#per-user-limits-and-caps).
 </Note>
 
 ---
@@ -127,11 +127,60 @@ for await (const chunk of readLines(reader, decoder)) {
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `query` | `string` | Yes | The natural-language question |
+| `query` | `string` | Yes | The natural-language question, at most `maxQuestionChars` long |
 | `sourceTypes` | `string[]` | Yes | Content types to search: `"entity"`, `"comment"`, `"message"` |
 | `spaceId` | `string` | No | Scope retrieval to a specific space |
 | `conversationId` | `string` | No | Scope retrieval to a specific conversation |
 | `limit` | `number` | No | Max number of source records to return |
+
+## Per-user limits and caps
+
+**AI calls need a signed-in user.** Search, Ask and matching refuse a service key with `401 auth/user-required`, because in v7 a key can't name a user; call them with the user's access token. (To run AI from your backend, use [v8](/v8/semantic-search-ai#per-user-limits-and-caps), where a service key names the user in `actingUserId`.) Every AI request counts against that user's AI limits. The project sets the limits, and two caps on single requests, in the dashboard under **Settings → General → SDK → AI Usage Limits**:
+
+| Setting | What it limits | Default |
+|---|---|---|
+| `readTokens` | Tokens the model reads to answer a user's Asks: the question plus the content it's given | 300,000 |
+| `writtenTokens` | Tokens the model writes in its answers to a user's Asks | 100,000 |
+| `embeddingTokens` | Tokens embedded from a user's own requests: search, Ask and `directed` matching. Background indexing of your content doesn't count | 100,000 |
+| `maxQuestionChars` | The longest `query` one search, Ask or `directed` match can send, in characters (Unicode code points, so an emoji is one) | 2,000 |
+| `maxAnswerTokens` | The most tokens one Ask answer can be | 1,500 |
+
+- **Periods.** The three token limits count per user per period: a day (the default) or a month. Periods are fixed UTC periods: a day starts at 00:00 UTC, a month on the 1st at 00:00 UTC. When a period ends, every user starts again from 0. Changing the period also starts every user's count again from 0.
+- **Defaults are written into each project.** The defaults above are stored in a project's settings when it is created, so they are the project's own numbers: change any of them on the dashboard.
+- **Clearing a limit removes it.** A limit or cap you clear (**Unlimited** / **No cap**) is gone: that kind isn't limited at all. Without an answer cap, an answer can run to the model's own maximum. A limit of `0` means no AI of that kind for users.
+- **Every kind is counted, even without a limit,** so a limit you turn on mid-period starts from the user's real usage.
+
+### How limits are checked
+
+- **Before spending.** Each request is checked against what the user has left before it calls an AI model. A request that wouldn't fit is refused with `429 ai/user-limit-reached`, and nothing is spent. A search or `directed` match is checked against `embeddingTokens` before its query is embedded. A `passive` match calls no AI model and counts against no limit.
+- **Ask is checked twice.** First before the question is embedded (the question's embedding, and the prompt without context), then again once its context is retrieved: the full prompt must fit in the user's remaining `readTokens`, and at least one `writtenTokens` must be left. The context is never trimmed to fit. A refusal at the second check comes after the question's embedding, which is spent and counts.
+- **The answer is capped.** An Ask's answer stops at the project's answer cap or at what's left of the user's `writtenTokens`, whichever is smaller; the answer simply ends there. A user with no `writtenTokens` left still gets the "couldn't find any relevant content" answer, which needs no model call.
+- **Estimates, then real counts.** A request reserves an estimate of what it will use, and the reservation is settled to the AI provider's own count when the request ends. Requests running at the same time each check against what's left, so together they can go over a limit by a few tokens. Requests still in progress count toward a user's usage.
+- **When usage can't be checked.** If the user's usage can't be read and the project has at least one limit set, the request is refused with `503 ai/limits-unavailable`, and nothing is spent. With no limits set, the request goes ahead.
+
+The `429` names the limit reached and when it resets:
+
+```json
+{
+  "error": "This user has reached their AI limit for this day.",
+  "code": "ai/user-limit-reached",
+  "details": {
+    "limit": "readTokens",
+    "used": 298400,
+    "max": 300000,
+    "period": "day",
+    "resetsAt": "2026-12-16T00:00:00.000Z"
+  }
+}
+```
+
+`limit` is `readTokens`, `writtenTokens` or `embeddingTokens`; `used` includes requests still in progress. The React hooks' `error` holds the message (`This user has reached their AI limit for this day.`).
+
+| Status | Code | When |
+|---|---|---|
+| `400` | `search/query-too-long`, `match/query-too-long` | The `query` is longer than `maxQuestionChars`; `details.max` is the cap |
+| `429` | `ai/user-limit-reached` | The request doesn't fit in what the user has left of a limit |
+| `503` | `ai/limits-unavailable` | The user's usage can't be checked and the project has a limit set |
 
 ---
 

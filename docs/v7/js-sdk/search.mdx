@@ -16,6 +16,12 @@ The three `search*` functions return **raw arrays** of similarity-ranked results
 (not a `PaginatedResponse`); each element is `{ similarity, record }`. `askContent`
 is different — it **streams** its answer (see below).
 
+### AI limits
+
+Every search, Ask and `directed` match runs as the signed-in user and counts against that user's [per-user AI limits](/v7/semantic-search-ai#per-user-limits-and-caps). A `query` longer than the project's question cap (`maxQuestionChars`, counted in characters) is refused with `400 search/query-too-long` (`match/query-too-long` for `matchUsers`). A user who has reached a limit is refused with `429 ai/user-limit-reached`, whose body's `details` names the limit (`limit`), the usage (`used`, `max`), the `period` and when it resets (`resetsAt`). `503 ai/limits-unavailable` means the limits can't be checked right now; retry shortly.
+
+The search functions and `matchUsers` throw on these, with the JSON error body on `err.response.data`. `askContent` yields an `error` event whose `error` is the server's message (for example `This user has reached their AI limit for this day.`).
+
 ---
 
 ### searchContent
@@ -36,7 +42,7 @@ for (const { sourceType, similarity, record } of results) {
 ```
 
 <ParamField body="query" type="string" required>
-  The search query string.
+  The search query string. At most the project's question cap long ([AI limits](#ai-limits)).
 </ParamField>
 
 <ParamField body="sourceTypes" type='("entity" | "comment" | "message")[]'>
@@ -76,7 +82,7 @@ const results = await sublay.search.searchUsers({ query: "alice", limit: 10 });
 ```
 
 <ParamField body="query" type="string" required>
-  The search query string.
+  The search query string. At most the project's question cap long ([AI limits](#ai-limits)).
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -98,7 +104,7 @@ const results = await sublay.search.searchSpaces({ query: "photography", limit: 
 ```
 
 <ParamField body="query" type="string" required>
-  The search query string.
+  The search query string. At most the project's question cap long ([AI limits](#ai-limits)).
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -155,7 +161,7 @@ for await (const event of stream) {
 ```
 
 <ParamField body="query" type="string" required>
-  The natural-language question to answer.
+  The natural-language question to answer. At most the project's question cap long ([AI limits](#ai-limits)).
 </ParamField>
 
 <ParamField body="sourceTypes" type='("entity" | "comment" | "message")[]'>
@@ -223,7 +229,7 @@ const { results } = await sublay.search.matchUsers({
 </ParamField>
 
 <ParamField body="query" type="string">
-  The topic to match against. Required in `directed` mode; rejected in `passive` mode.
+  The topic to match against. Required in `directed` mode; rejected in `passive` mode. At most the project's question cap long; a `directed` match counts against the user's AI limits, a `passive` one doesn't ([AI limits](#ai-limits)).
 </ParamField>
 
 <ParamField body="limit" type="number" default="20">

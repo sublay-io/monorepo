@@ -4,6 +4,7 @@ import { SublayHttpClient } from "../../core/client";
 import { SpaceReputationContextParams } from "../../interfaces/SpaceReputation";
 import { buildSpaceReputationParams } from "../../core/spaceReputationParams";
 import { ContentSearchResult } from "./searchContent";
+import type { AskFinishReason } from "../../interfaces/AiUsage";
 
 export interface AskContentProps extends SpaceReputationContextParams {
   query: string;
@@ -20,12 +21,11 @@ export interface AskContentProps extends SpaceReputationContextParams {
   conversationId?: string;
   limit?: number;
   /**
-   * The user to search as: the result is exactly what their own access token
-   * would get (their chats, their blocks, the moderation details they may
-   * see). Without it, the anonymous view: no chat messages, no block
-   * filtering, no comment moderation details.
+   * The user to ask as. Required: AI needs a named user, and the answer
+   * counts against that user's AI limits. The answer draws on exactly what
+   * their own access token would get (their chats, their blocks).
    */
-  actingUserId?: string;
+  actingUserId: string;
   /** Abort the in-flight stream: the loop then throws a `CanceledError`. */
   signal?: AbortSignal;
 }
@@ -34,13 +34,15 @@ export interface AskContentProps extends SpaceReputationContextParams {
  * One Server-Sent Event of the `askContent` stream.
  * - `token`   — the next piece of the answer text.
  * - `sources` — the records the answer drew on, once, after the answer.
- * - `done`    — the answer finished.
+ * - `done`    — the answer finished. `finishReason` says why it stopped:
+ *               `complete`, or a bound it reached (`userLimit`, `answerCap`,
+ *               `modelLimit`) or `contentFilter`.
  * - `error`   — the server failed after the stream opened; the stream ends.
  */
 export type AskContentEvent =
   | { type: "token"; content: string }
   | { type: "sources"; sources: ContentSearchResult[] }
-  | { type: "done" }
+  | { type: "done"; finishReason: AskFinishReason }
   | { type: "error"; error: string; code: string };
 
 function parseEvent(block: string): AskContentEvent | null {
@@ -64,7 +66,12 @@ function parseEvent(block: string): AskContentEvent | null {
     case "sources":
       return { type: "sources", sources: Array.isArray(payload) ? payload : [] };
     case "done":
-      return { type: "done" };
+      // The server always sends a `finishReason`; "complete" if it ever doesn't.
+      return {
+        type: "done",
+        finishReason:
+          typeof payload?.finishReason === "string" ? payload.finishReason : "complete",
+      };
     case "error":
       return {
         type: "error",
@@ -90,7 +97,7 @@ async function readAll(stream: AsyncIterable<Uint8Array>): Promise<string> {
  *
  * ```ts
  * let answer = "";
- * for await (const ev of sublay.search.askContent({ query: "How do refunds work?" })) {
+ * for await (const ev of sublay.search.askContent({ query: "How do refunds work?", actingUserId })) {
  *   if (ev.type === "token") answer += ev.content;
  *   else if (ev.type === "sources") console.log(ev.sources);
  *   else if (ev.type === "error") throw new Error(ev.error);
@@ -98,7 +105,7 @@ async function readAll(stream: AsyncIterable<Uint8Array>): Promise<string> {
  * ```
  *
  * A request the server refuses before the stream opens (no paid plan, an
- * invalid body, a rate limit) throws, like every other call, with the JSON
+ * invalid body, a rate limit, a user over their AI limit) throws, like every other call, with the JSON
  * error body on `err.response.data`. Stop early with `break` (ends the loop
  * quietly) or `signal` (the loop throws a `CanceledError`).
  */

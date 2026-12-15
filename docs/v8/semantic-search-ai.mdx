@@ -12,7 +12,7 @@ When semantic search is enabled for your project, Sublay automatically generates
 <Note>
   Semantic search and AI features require a paid plan. Projects on the free tier cannot use embedding-based endpoints.
 
-  The search and ask endpoints also **require an authenticated user** — call them with a user access token. Requests without a valid token are rejected (`401` when missing, `403` when expired — refresh and retry). The SDK hooks handle this for you.
+  The search, ask and match endpoints also **need a named user**: call them with a user access token, or with a service key that names the user in `actingUserId` (`400 <resource>/missing-user-id` without it). Requests without a valid token are rejected (`401` when missing, `403` when expired — refresh and retry). The SDK hooks handle this for you. Every request counts against that user's [per-user AI limits](#per-user-limits-and-caps).
 </Note>
 
 ---
@@ -58,6 +58,7 @@ Searches spaces by semantic similarity.
 
 - **Parameters:** `query`, `limit`
 - **Returns:** `{ data }`, a list of results, each with `similarity` score and the full `record` (space object)
+- **Who sees what:** only spaces that are `public`, with every space above them `public` too, are returned, for everyone. The user searching changes only each result's `childSpacesCount`, which counts the sub-spaces that user can see.
 
 Results across all three endpoints include a `similarity` field (cosine similarity, 0–1) alongside the hydrated record, so you can display or filter by relevance score.
 
@@ -92,7 +93,7 @@ The ask endpoint responds with `Content-Type: text/event-stream`. Events are del
 |-------|------|-------------|
 | `token` | `{ "content": "..." }` | One token of the generated answer |
 | `sources` | Array of content results | The hydrated source records used as context |
-| `done` | `{}` | Stream complete |
+| `done` | `{ "finishReason": "..." }` | Stream complete; `finishReason` says why the answer stopped (see [Why an answer stopped](#why-an-answer-stopped)) |
 | `error` | `{ "error": "..." }` | Only sent if an error occurs after streaming starts |
 
 ```ts
@@ -128,11 +129,76 @@ for await (const chunk of readLines(reader, decoder)) {
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `query` | `string` | Yes | The natural-language question |
+| `query` | `string` | Yes | The natural-language question, at most `maxQuestionChars` long |
 | `sourceTypes` | `string[]` | Yes | Content types to search: `"entity"`, `"comment"`, `"message"` |
 | `spaceId` | `string` | No | Scope retrieval to a specific space. Without `includeChildSpaces`, a space the user can't read gives no context and no sources |
 | `conversationId` | `string` | No | Scope retrieval to a specific conversation |
 | `limit` | `number` | No | Max number of source records to return |
+
+## Per-user limits and caps
+
+Every AI request runs as one user — the signed-in user, or the user a service key names in `actingUserId` — and counts against that user's AI limits. The project sets the limits, and two caps on single requests, in the dashboard under **Settings → General → SDK → AI Usage Limits**:
+
+| Setting | What it limits | Default |
+|---|---|---|
+| `readTokens` | Tokens the model reads to answer a user's Asks: the question plus the content it's given | 300,000 |
+| `writtenTokens` | Tokens the model writes in its answers to a user's Asks | 100,000 |
+| `embeddingTokens` | Tokens embedded from a user's own requests: search, Ask and `directed` matching. Background indexing of your content doesn't count | 100,000 |
+| `maxQuestionChars` | The longest `query` one search, Ask or `directed` match can send, in characters (Unicode code points, so an emoji is one) | 2,000 |
+| `maxAnswerTokens` | The most tokens one Ask answer can be | 1,500 |
+
+- **Periods.** The three token limits count per user per period: a day (the default) or a month. Periods are fixed UTC periods: a day starts at 00:00 UTC, a month on the 1st at 00:00 UTC. When a period ends, every user starts again from 0. Changing the period also starts every user's count again from 0.
+- **Defaults are written into each project.** The defaults above are stored in a project's settings when it is created, so they are the project's own numbers: change any of them on the dashboard.
+- **Clearing a limit removes it.** A limit or cap you clear (**Unlimited** / **No cap**) is gone: that kind isn't limited at all. Without an answer cap, an answer can run to the model's own maximum. A limit of `0` means no AI of that kind for users.
+- **Every kind is counted, even without a limit,** so a limit you turn on mid-period starts from the user's real usage.
+
+### How limits are checked
+
+- **Before spending.** Each request is checked against what the user has left before it calls an AI model. A request that wouldn't fit is refused with `429 ai/user-limit-reached`, and nothing is spent. A search or `directed` match is checked against `embeddingTokens` before its query is embedded. A `passive` match calls no AI model and counts against no limit.
+- **Ask is checked twice.** First before the question is embedded (the question's embedding, and the prompt without context), then again once its context is retrieved: the full prompt must fit in the user's remaining `readTokens`, and at least one `writtenTokens` must be left. The context is never trimmed to fit. A refusal at the second check comes after the question's embedding, which is spent and counts.
+- **The answer is capped.** An Ask's answer stops at the project's answer cap or at what's left of the user's `writtenTokens`, whichever is smaller; `finishReason` in the `done` event says which bound it reached. A user with no `writtenTokens` left still gets the "couldn't find any relevant content" answer, which needs no model call.
+- **Estimates, then real counts.** A request reserves an estimate of what it will use, and the reservation is settled to the AI provider's own count when the request ends. Requests running at the same time each check against what's left, so together they can go over a limit by a few tokens. Requests still in progress count toward a user's usage.
+- **When usage can't be checked.** If the user's usage can't be read and the project has at least one limit set, the request is refused with `503 ai/limits-unavailable`, and nothing is spent. With no limits set, the request goes ahead.
+
+The `429` names the limit reached and when it resets:
+
+```json
+{
+  "error": "This user has reached their AI limit for this day.",
+  "code": "ai/user-limit-reached",
+  "details": {
+    "limit": "readTokens",
+    "used": 298400,
+    "max": 300000,
+    "period": "day",
+    "resetsAt": "2026-12-16T00:00:00.000Z"
+  }
+}
+```
+
+`limit` is `readTokens`, `writtenTokens` or `embeddingTokens`; `used` includes requests still in progress. In the React SDKs it's on the hook's `error`: `error.code` is `"ai/user-limit-reached"` and `error.body.details` is the object above.
+
+| Status | Code | When |
+|---|---|---|
+| `400` | `search/query-too-long`, `match/query-too-long` | The `query` is longer than `maxQuestionChars`; `details.max` is the cap |
+| `429` | `ai/user-limit-reached` | The request doesn't fit in what the user has left of a limit |
+| `503` | `ai/limits-unavailable` | The user's usage can't be checked and the project has a limit set |
+
+### Reading a user's usage
+
+[`GET /ai/usage`](/v8/api-reference/ai/usage) returns how much of each limit a user has used this period, each limit (`max: null` when there is none), and `resetsAt`. In the SDKs: [`useFetchAiUsage`](/v8/hooks/ai/use-fetch-ai-usage), `sublay.ai.fetchAiUsage()` in the [JavaScript SDK](/v8/js-sdk/search#fetchaiusage), and `sublay.ai.fetchAiUsage({ actingUserId })` in the [Node SDK](/v8/node-sdk/search#fetchaiusage). Reading usage spends nothing.
+
+### Why an answer stopped
+
+An Ask's `done` event carries `finishReason`:
+
+| `finishReason` | Meaning |
+|---|---|
+| `complete` | The answer finished on its own. |
+| `userLimit` | The answer reached what was left of the user's `writtenTokens` limit. |
+| `answerCap` | The answer reached the project's answer cap (`maxAnswerTokens`). |
+| `modelLimit` | The answer reached the model's own output maximum (the project has no answer cap). |
+| `contentFilter` | The model's content filter stopped the answer. |
 
 ---
 
@@ -144,5 +210,6 @@ The SDK provides hooks for all three search endpoints and the ask endpoint:
 - `useSearchUsers` — search user profiles
 - `useSearchSpaces` — search spaces
 - `useAskContent` — ask a question and receive a streamed answer
+- `useFetchAiUsage` — read the signed-in user's AI usage against the limits
 
 See [SDK Reference → Search & AI](/v8/sdk/search/overview) and the [Hooks Reference → Search](/v8/hooks/search/use-search-content) for detailed usage.

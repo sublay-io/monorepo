@@ -1,4 +1,5 @@
 import { askContent, matchUsers, searchContent, searchSpaces, searchUsers } from "../src/modules/search";
+import { fetchAiUsage } from "../src/modules/ai";
 import type { MatchUsersResponse } from "../src/modules/search/matchUsers";
 import { Readable } from "node:stream";
 import { AxiosError, AxiosHeaders } from "axios";
@@ -20,6 +21,7 @@ describe("node-sdk search — request shaping", () => {
     const { client, projectInstance } = makeClient();
     await searchContent(client, {
       query: "hello",
+      actingUserId: "u1",
       sourceTypes: ["entity"],
       spaceReputation: { spaceId: "rep1", includeDescendants: true },
     });
@@ -27,6 +29,7 @@ describe("node-sdk search — request shaping", () => {
       "/search/content",
       {
         query: "hello",
+        actingUserId: "u1",
         sourceTypes: ["entity"],
         spaceReputationId: "rep1",
         spaceReputationDescendants: true,
@@ -37,14 +40,15 @@ describe("node-sdk search — request shaping", () => {
 
   it("searchUsers posts the full body to /search/users", async () => {
     const { client, projectInstance } = makeClient();
-    await searchUsers(client, { query: "ali", limit: 5 });
+    await searchUsers(client, { query: "ali", limit: 5, actingUserId: "u1" });
     expect(projectInstance.post).toHaveBeenCalledWith("/search/users", {
       query: "ali",
       limit: 5,
+      actingUserId: "u1",
     });
   });
 
-  it("searchUsers forwards an optional actingUserId in the body", async () => {
+  it("searchUsers forwards actingUserId in the body", async () => {
     const { client, projectInstance } = makeClient();
     await searchUsers(client, { query: "ali", actingUserId: "viewer1" });
     expect(projectInstance.post).toHaveBeenCalledWith("/search/users", {
@@ -55,10 +59,11 @@ describe("node-sdk search — request shaping", () => {
 
   it("searchSpaces posts the full body to /search/spaces", async () => {
     const { client, projectInstance } = makeClient();
-    await searchSpaces(client, { query: "design", limit: 5 });
+    await searchSpaces(client, { query: "design", limit: 5, actingUserId: "u1" });
     expect(projectInstance.post).toHaveBeenCalledWith("/search/spaces", {
       query: "design",
       limit: 5,
+      actingUserId: "u1",
     });
   });
 
@@ -68,6 +73,7 @@ describe("node-sdk search — request shaping", () => {
     await collect(
       askContent(client, {
         query: "what is this space about?",
+        actingUserId: "u1",
         spaceId: "s1",
         spaceReputation: { spaceId: "rep1", includeDescendants: false },
       }),
@@ -76,6 +82,7 @@ describe("node-sdk search — request shaping", () => {
       "/search/ask",
       {
         query: "what is this space about?",
+        actingUserId: "u1",
         spaceId: "s1",
         spaceReputationId: "rep1",
         spaceReputationDescendants: false,
@@ -123,21 +130,21 @@ describe("node-sdk search — response mapping", () => {
     const { client, projectInstance } = makeClient();
     const results = [{ sourceType: "entity", similarity: 0.9, record: { id: "e1" } }];
     projectInstance.post.mockResolvedValueOnce({ data: { data: results } });
-    await expect(searchContent(client, { query: "hello" })).resolves.toEqual({ data: results });
+    await expect(searchContent(client, { query: "hello", actingUserId: "u1" })).resolves.toEqual({ data: results });
   });
 
   it("searchUsers returns the { data } body", async () => {
     const { client, projectInstance } = makeClient();
     const results = [{ similarity: 0.9, record: { id: "u1" } }];
     projectInstance.post.mockResolvedValueOnce({ data: { data: results } });
-    await expect(searchUsers(client, { query: "ali" })).resolves.toEqual({ data: results });
+    await expect(searchUsers(client, { query: "ali", actingUserId: "u1" })).resolves.toEqual({ data: results });
   });
 
   it("searchSpaces returns the { data } body", async () => {
     const { client, projectInstance } = makeClient();
     const results = [{ similarity: 0.9, record: { id: "s1" } }];
     projectInstance.post.mockResolvedValueOnce({ data: { data: results } });
-    await expect(searchSpaces(client, { query: "design" })).resolves.toEqual({ data: results });
+    await expect(searchSpaces(client, { query: "design", actingUserId: "u1" })).resolves.toEqual({ data: results });
   });
 
   it("matchUsers returns the { data } body", async () => {
@@ -176,26 +183,26 @@ describe("node-sdk search — askContent stream", () => {
         frame("token", { content: "Hel" }),
         frame("token", { content: "lo" }),
         frame("sources", sources),
-        frame("done", {}),
+        frame("done", { finishReason: "complete" }),
       ]),
     });
-    expect(await collect(askContent(client, { query: "q" }))).toEqual([
+    expect(await collect(askContent(client, { query: "q", actingUserId: "u1" }))).toEqual([
       { type: "token", content: "Hel" },
       { type: "token", content: "lo" },
       { type: "sources", sources },
-      { type: "done" },
+      { type: "done", finishReason: "complete" },
     ]);
   });
 
   it("joins an event split across chunks", async () => {
     const { client, projectInstance } = makeClient();
-    const whole = frame("token", { content: "split" }) + frame("done", {});
+    const whole = frame("token", { content: "split" }) + frame("done", { finishReason: "userLimit" });
     projectInstance.post.mockResolvedValueOnce({
       data: sseStream([whole.slice(0, 9), whole.slice(9, 30), whole.slice(30)]),
     });
-    expect(await collect(askContent(client, { query: "q" }))).toEqual([
+    expect(await collect(askContent(client, { query: "q", actingUserId: "u1" }))).toEqual([
       { type: "token", content: "split" },
-      { type: "done" },
+      { type: "done", finishReason: "userLimit" },
     ]);
   });
 
@@ -207,7 +214,7 @@ describe("node-sdk search — askContent stream", () => {
         frame("error", { error: "Internal server error", code: "search/server-error" }),
       ]),
     });
-    expect(await collect(askContent(client, { query: "q" }))).toEqual([
+    expect(await collect(askContent(client, { query: "q", actingUserId: "u1" }))).toEqual([
       { type: "token", content: "a" },
       { type: "error", error: "Internal server error", code: "search/server-error" },
     ]);
@@ -224,7 +231,7 @@ describe("node-sdk search — askContent stream", () => {
       data: sseStream([JSON.stringify(body)]),
     });
     projectInstance.post.mockRejectedValueOnce(err);
-    await expect(collect(askContent(client, { query: "q" }))).rejects.toMatchObject({
+    await expect(collect(askContent(client, { query: "q", actingUserId: "u1" }))).rejects.toMatchObject({
       response: { status: 403, data: body },
     });
   });
@@ -233,10 +240,96 @@ describe("node-sdk search — askContent stream", () => {
     const { client, projectInstance } = makeClient();
     const stream = sseStream([frame("token", { content: "a" }), frame("token", { content: "b" })]);
     projectInstance.post.mockResolvedValueOnce({ data: stream });
-    for await (const ev of askContent(client, { query: "q" })) {
+    for await (const ev of askContent(client, { query: "q", actingUserId: "u1" })) {
       expect(ev).toEqual({ type: "token", content: "a" });
       break;
     }
     expect(stream.destroyed).toBe(true);
+  });
+});
+
+describe("node-sdk search — actingUserId is required", () => {
+  it("rejects a search, Ask or match call with no actingUserId at compile time", async () => {
+    const { client, projectInstance } = makeClient();
+    projectInstance.post.mockResolvedValue({ data: sseStream([]) });
+    // @ts-expect-error — actingUserId is required
+    await searchContent(client, { query: "q" });
+    // @ts-expect-error — actingUserId is required
+    await searchUsers(client, { query: "q" });
+    // @ts-expect-error — actingUserId is required
+    await searchSpaces(client, { query: "q" });
+    // @ts-expect-error — actingUserId is required
+    await collect(askContent(client, { query: "q" }));
+    // @ts-expect-error — actingUserId is required
+    await matchUsers(client, { mode: "passive" });
+  });
+});
+
+describe("node-sdk search — askContent finishReason", () => {
+  const frame = (event: string, data: unknown) =>
+    `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+
+  it.each(["complete", "userLimit", "answerCap", "modelLimit", "contentFilter"])(
+    "yields done with finishReason %s",
+    async (finishReason) => {
+      const { client, projectInstance } = makeClient();
+      projectInstance.post.mockResolvedValueOnce({
+        data: sseStream([frame("done", { finishReason })]),
+      });
+      expect(await collect(askContent(client, { query: "q", actingUserId: "u1" }))).toEqual([
+        { type: "done", finishReason },
+      ]);
+    },
+  );
+
+  it("throws a 429 with the limit details on the JSON error body", async () => {
+    const { client, projectInstance } = makeClient();
+    const body = {
+      error: "This user has reached their AI limit for this day.",
+      code: "ai/user-limit-reached",
+      details: {
+        limit: "readTokens",
+        used: 298400,
+        max: 300000,
+        period: "day",
+        resetsAt: "2026-12-16T00:00:00.000Z",
+      },
+    };
+    const err = new AxiosError("Request failed with status code 429", "ERR_BAD_REQUEST", undefined, undefined, {
+      status: 429,
+      statusText: "Too Many Requests",
+      headers: {},
+      config: { headers: new AxiosHeaders() },
+      data: sseStream([JSON.stringify(body)]),
+    });
+    projectInstance.post.mockRejectedValueOnce(err);
+    await expect(collect(askContent(client, { query: "q", actingUserId: "u1" }))).rejects.toMatchObject({
+      response: { status: 429, data: body },
+    });
+  });
+});
+
+describe("node-sdk ai — fetchAiUsage", () => {
+  it("GETs /ai/usage with actingUserId in the query and returns the bare record", async () => {
+    const { client, projectInstance } = makeClient();
+    const usage = {
+      period: "day",
+      resetsAt: "2026-12-16T00:00:00.000Z",
+      readTokens: { used: 12400, max: 300000 },
+      writtenTokens: { used: 3100, max: 100000 },
+      embeddingTokens: { used: 240, max: null },
+    };
+    projectInstance.get.mockResolvedValueOnce({ data: usage });
+    await expect(fetchAiUsage(client, { actingUserId: "u1" })).resolves.toEqual(usage);
+    expect(projectInstance.get).toHaveBeenCalledWith("/ai/usage", {
+      params: { actingUserId: "u1" },
+    });
+  });
+
+  it("requires actingUserId at compile time", async () => {
+    const { client, projectInstance } = makeClient();
+    projectInstance.get.mockResolvedValueOnce({ data: {} });
+    // @ts-expect-error — actingUserId is required
+    await fetchAiUsage(client, {});
   });
 });

@@ -42,7 +42,7 @@ Call `match` with:
 </ParamField>
 
 <ParamField path="query" type="string">
-  The free-text topic to match against. Required in `directed` mode; must be non-empty (a blank directed query is a no-op). TypeScript refuses it in `passive` mode.
+  The free-text topic to match against. Required in `directed` mode; must be non-empty (a blank directed query is a no-op). TypeScript refuses it in `passive` mode. At most the project's question cap (`maxQuestionChars`) long, counted in characters; a longer one fails with `400 match/query-too-long`. A `directed` match counts the query's embedding tokens against the user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps); a `passive` match counts against none.
 </ParamField>
 
 <ParamField path="limit" type="number">
@@ -91,7 +91,7 @@ Call `match` with:
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The error if the last match failed. A [`SublayError`](/v8/hooks/overview#sublayerror).
+  The error if the last match failed. A [`SublayError`](/v8/hooks/overview#sublayerror). When the user has reached a limit it is a `429` with `code: "ai/user-limit-reached"`, and `error.body.details` names the limit (`limit`), the usage (`used`, `max`), the `period` and when it resets (`resetsAt`); a `503 ai/limits-unavailable` means the limits can't be checked right now (retry shortly).
 </ResponseField>
 
 <ResponseField name="match" type="(props) => Promise<void>">

@@ -5,6 +5,8 @@ description: "AI-powered question answering over your project's embedded content
 
 `useAskContent` lets users ask natural language questions and receive AI-generated answers grounded in your project's actual content. The answer streams token by token via SSE, and once streaming completes, a list of source records is provided.
 
+Every Ask runs as the signed-in user and counts against their [per-user AI limits](/v7/semantic-search-ai#per-user-limits-and-caps): the question's embedding, the tokens the model reads (the question and the content it's given) and the tokens it writes. The answer stops at the project's answer cap or at what's left of the user's written-tokens limit, whichever is smaller.
+
 ## Usage Example
 
 ```tsx
@@ -47,7 +49,7 @@ function AskBox() {
 ## Parameters (`ask` function)
 
 <ParamField path="query" type="string" required>
-  The natural language question to answer.
+  The natural language question to answer. At most the project's question cap (`maxQuestionChars`) long, counted in characters.
 </ParamField>
 
 <ParamField path="sourceTypes" type='("entity" | "comment" | "message")[]'>
@@ -100,7 +102,7 @@ function AskBox() {
 </ResponseField>
 
 <ResponseField name="error" type="string | null">
-  Error message if the request failed.
+  Error message if the request failed. When the user has reached one of their AI limits it contains the server's message `This user has reached their AI limit for this day.` (or `month`; a `429 ai/user-limit-reached`), and when the query is longer than the question cap it contains `The query is too long: this project allows at most N characters.` (`400 search/query-too-long`). See [per-user AI limits](/v7/semantic-search-ai#per-user-limits-and-caps).
 </ResponseField>
 
 <ResponseField name="ask" type="(props) => void">

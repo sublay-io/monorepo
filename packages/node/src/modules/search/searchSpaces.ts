@@ -7,6 +7,13 @@ export interface SearchSpacesProps {
   /** `"files"` adds the file records to the response: each space's `avatarFile` and `bannerFile`. */
   include?: FilesIncludeParam;
   limit?: number;
+  /**
+   * The user to search as. Required: AI needs a named user, and the search
+   * counts against that user's AI limits. Search lists only spaces that are
+   * public all the way up, for everyone; the user changes only which
+   * sub-spaces each result's `childSpacesCount` counts.
+   */
+  actingUserId: string;
 }
 
 /** One search hit, most similar first. */

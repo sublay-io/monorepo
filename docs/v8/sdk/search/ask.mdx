@@ -5,13 +5,15 @@ description: "AI-powered question answering over your project's embedded content
 
 `useAskContent` lets users ask natural language questions and receive AI-generated answers grounded in your project's actual content. The answer streams token by token via SSE, and once streaming completes, a list of source records is provided.
 
+Every Ask runs as the signed-in user and counts against their [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps): the question's embedding, the tokens the model reads (the question and the content it's given) and the tokens it writes.
+
 ## Usage Example
 
 ```tsx
 import { useAskContent } from "@sublay/react-js";
 
 function AskBox() {
-  const { answer, sources, streaming, loading, error, ask, reset } = useAskContent();
+  const { answer, sources, streaming, loading, finishReason, error, ask, reset } = useAskContent();
 
   const handleAsk = () => {
     ask({
@@ -38,7 +40,12 @@ function AskBox() {
           ))}
         </ul>
       )}
-      {error && <p style={{ color: "red" }}>{error.message}</p>}
+      {finishReason === "userLimit" && <p>This answer was cut short: you've reached your AI limit.</p>}
+      {error?.code === "ai/user-limit-reached" ? (
+        <p>You've reached your AI limit. It resets at {String((error.body?.details as { resetsAt?: string })?.resetsAt)}.</p>
+      ) : (
+        error && <p style={{ color: "red" }}>{error.message}</p>
+      )}
     </div>
   );
 }
@@ -47,7 +54,7 @@ function AskBox() {
 ## Parameters (`ask` function)
 
 <ParamField path="query" type="string" required>
-  The natural language question to answer.
+  The natural language question to answer. At most the project's question cap (`maxQuestionChars`) long, counted in characters; a longer one fails with `400 search/query-too-long`.
 </ParamField>
 
 <ParamField path="sourceTypes" type='("entity" | "comment" | "message")[]'>
@@ -100,8 +107,12 @@ function AskBox() {
   `true` from when `ask()` is called until the first token arrives (or an error occurs).
 </ResponseField>
 
+<ResponseField name="finishReason" type='"complete" | "userLimit" | "answerCap" | "modelLimit" | "contentFilter" | null'>
+  Why the answer stopped, once the stream ends (`null` before then, after an error, and after `reset()`): `complete` when it finished on its own; `userLimit` when it reached what was left of the user's `writtenTokens` limit; `answerCap` when it reached the project's answer cap (`maxAnswerTokens`); `modelLimit` when it reached the model's own maximum (no answer cap set); `contentFilter` when the model's content filter stopped it.
+</ResponseField>
+
 <ResponseField name="error" type="SublayError | null">
-  The error if the request or the answer stream failed. Carries the server's `code` and `status` when it refused the request (for example `"project/plan-required"`). A [`SublayError`](/v8/hooks/overview#sublayerror).
+  The error if the request or the answer stream failed. Carries the server's `code` and `status` when it refused the request (for example `"project/plan-required"`). A [`SublayError`](/v8/hooks/overview#sublayerror). A user who doesn't have enough of their AI limits left gets `status: 429`, `code: "ai/user-limit-reached"`, and `error.body.details` with the limit reached (`limit`), their usage (`used`, `max`), the `period` and `resetsAt`. A `503 ai/limits-unavailable` means the limits can't be checked right now; retry shortly.
 </ResponseField>
 
 <ResponseField name="ask" type="(props) => void">
@@ -132,3 +143,5 @@ function AskBox() {
 
 - [useSearchContent](/v8/hooks/search/use-search-content) — non-AI semantic search
 - [Search & AI overview](/v8/sdk/search/overview)
+- [useFetchAiUsage](/v8/hooks/ai/use-fetch-ai-usage) — the signed-in user's AI usage
+- [Per-user limits and caps](/v8/semantic-search-ai#per-user-limits-and-caps)

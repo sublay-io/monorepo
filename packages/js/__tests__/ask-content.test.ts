@@ -133,7 +133,7 @@ describe("js-sdk askContent — SSE stream parsing", () => {
       encodeSseBlock("token", { content: "It's " }),
       encodeSseBlock("token", { content: "about design." }),
       encodeSseBlock("sources", [{ entityId: "e1", title: "Intro" }]),
-      encodeSseBlock("done", {}),
+      encodeSseBlock("done", { finishReason: "complete" }),
     ]);
     global.fetch = jest
       .fn()
@@ -145,7 +145,7 @@ describe("js-sdk askContent — SSE stream parsing", () => {
       { type: "token", content: "It's " },
       { type: "token", content: "about design." },
       { type: "sources", sources: [{ entityId: "e1", title: "Intro" }] },
-      { type: "done" },
+      { type: "done", finishReason: "complete" },
     ]);
   });
 
@@ -208,7 +208,7 @@ describe("js-sdk askContent — SSE stream parsing", () => {
 
     const events = await drain(askContent(client, { query: "hi" }));
 
-    expect(events).toEqual([{ type: "done" }]);
+    expect(events).toEqual([{ type: "done", finishReason: "complete" }]);
   });
 
   it("yields an in-stream error frame with its error and code", async () => {
@@ -350,6 +350,57 @@ describe("js-sdk askContent — error responses", () => {
     ]);
     expect(refreshSpy).not.toHaveBeenCalled();
     expect(global.fetch).toHaveBeenCalledTimes(1); // no retry attempt either
+  });
+});
+
+describe("js-sdk askContent — finishReason and AI limits", () => {
+  it.each(["complete", "userLimit", "answerCap", "modelLimit", "contentFilter"])(
+    "yields done with the server's finishReason %s",
+    async (finishReason) => {
+      const client = new SublayHttpClient({ projectId: "proj1" });
+      const reader = makeReader([encodeSseBlock("done", { finishReason })]);
+      global.fetch = jest
+        .fn()
+        .mockResolvedValue(makeStreamResponse(reader)) as unknown as typeof fetch;
+
+      const events = await drain(askContent(client, { query: "hi" }));
+
+      expect(events).toEqual([{ type: "done", finishReason }]);
+    }
+  );
+
+  it("passes a 429's details through on the error event", async () => {
+    const client = new SublayHttpClient({ projectId: "proj1" });
+    const details = {
+      limit: "readTokens",
+      used: 298400,
+      max: 300000,
+      period: "day",
+      resetsAt: "2026-12-16T00:00:00.000Z",
+    };
+    const response = {
+      ok: false,
+      status: 429,
+      body: {},
+      json: jest.fn().mockResolvedValue({
+        error: "This user has reached their AI limit for this day.",
+        code: "ai/user-limit-reached",
+        details,
+      }),
+    } as unknown as Response;
+    global.fetch = jest.fn().mockResolvedValue(response) as unknown as typeof fetch;
+
+    const events = await drain(askContent(client, { query: "hi" }));
+
+    expect(events).toEqual([
+      {
+        type: "error",
+        error: "This user has reached their AI limit for this day.",
+        code: "ai/user-limit-reached",
+        status: 429,
+        details,
+      },
+    ]);
   });
 });
 

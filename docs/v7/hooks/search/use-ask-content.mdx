@@ -10,6 +10,8 @@ import { SpaceReputationParams } from "/snippets/space-reputation-params.mdx";
 
 Streams an AI-generated answer to a natural language question, grounded in your project's content. Uses SSE (Server-Sent Events) to deliver tokens incrementally. Returns source citations once the stream completes.
 
+Every Ask runs as the signed-in user and counts against their [per-user AI limits](/v7/semantic-search-ai#per-user-limits-and-caps). The answer stops at the project's answer cap or at what's left of the user's written-tokens limit, whichever is smaller.
+
 For integration guidance, see [Ask Content](/v7/sdk/search/ask).
 
 ## Usage Example
@@ -37,7 +39,7 @@ function AskUI() {
 Call `ask` with:
 
 <ParamField path="query" type="string" required>
-  The natural language question.
+  The natural language question. At most the project's question cap (`maxQuestionChars`) long, counted in characters.
 </ParamField>
 
 <ParamField path="sourceTypes" type='("entity" | "comment" | "message")[]'>
@@ -81,7 +83,7 @@ Call `ask` with:
 </ResponseField>
 
 <ResponseField name="error" type="string | null">
-  Error message if the request failed.
+  Error message if the request failed. When the user has reached one of their AI limits it contains the server's message `This user has reached their AI limit for this day.` (or `month`; a `429 ai/user-limit-reached`), and when the query is longer than the question cap it contains `The query is too long: this project allows at most N characters.` (`400 search/query-too-long`). See [per-user AI limits](/v7/semantic-search-ai#per-user-limits-and-caps).
 </ResponseField>
 
 <ResponseField name="ask" type="(props) => void">

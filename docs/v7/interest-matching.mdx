@@ -83,6 +83,16 @@ Sample content — the raw text that illustrates why two people overlap — is e
 
 Gate 1 is a project-owner-level consent; Gate 2 is a per-request opt-in. The always-returned match breakdown (scores, facet ids, hotness) never carries readable content on its own.
 
+### AI limits on directed matching
+
+Matching needs a signed-in user: a service key is refused with `401 auth/user-required`. A `directed` match embeds its `query`, so it counts the query's embedding tokens against the user's [per-user AI limits](/v7/semantic-search-ai#per-user-limits-and-caps), like a search:
+
+- A `query` longer than the project's question cap (`maxQuestionChars`, counted in characters) is refused with `400 match/query-too-long`, before anything is spent.
+- A user who has reached their embedding-tokens limit gets `429 ai/user-limit-reached`, with `details` naming the limit, their usage and when it resets (`resetsAt`).
+- `503 ai/limits-unavailable` means the limits can't be checked right now; retry shortly.
+
+A `passive` match calls no AI model: it has no question cap and counts against no limit.
+
 ---
 
 ## Accepted Limitations
@@ -97,6 +107,6 @@ Interest matching is a lossy, eventually-consistent primitive. Know these v1 tra
 
 ## SDKs
 
-- **Node SDK** — [`search.matchUsers`](/v7/node-sdk/search)
+- **Node SDK** — not available in v7: matching needs a signed-in user, and a service key can't name one (see [Node SDK search](/v7/node-sdk/search)). Use the [v8 Node SDK](/v8/node-sdk/search) from a backend.
 - **JavaScript SDK** — [`search.matchUsers`](/v7/js-sdk/search)
 - **React / React Native** — the [`useMatchUsers`](/v7/hooks/search/use-match-users) hook

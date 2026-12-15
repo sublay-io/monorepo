@@ -789,6 +789,15 @@ export {
   type SampleContent,
 } from "./hooks/search";
 
+// -- AI usage (the acting user's per-user AI limits)
+export { useFetchAiUsage } from "./hooks/ai";
+export type {
+  AiUsage,
+  AiUsageEntry,
+  AiUsagePeriod,
+  AskFinishReason,
+} from "./interfaces/AiUsage";
+
 // -- storage
 export {
   useUploadFile,

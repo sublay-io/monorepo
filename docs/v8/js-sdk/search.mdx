@@ -16,6 +16,25 @@ The three `search*` functions and `matchUsers` return their ranked results under
 `data` (not paginated); each search result is `{ similarity, record }`. `askContent`
 is different — it **streams** its answer (see below).
 
+### AI limits
+
+Every search, Ask and `directed` match runs as the signed-in user and counts against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps). A `query` longer than the project's question cap (`maxQuestionChars`, counted in characters) is refused with `400 search/query-too-long` (`match/query-too-long` for `matchUsers`). A user who has reached a limit is refused with `429 ai/user-limit-reached`, whose body's `details` names the limit (`limit`), the usage (`used`, `max`), the `period` and when it resets (`resetsAt`). `503 ai/limits-unavailable` means the limits can't be checked right now; retry shortly.
+
+The search functions and `matchUsers` throw on these, with the JSON error body on `err.response.data`:
+
+```typescript
+try {
+  await sublay.search.searchContent({ query });
+} catch (err: any) {
+  if (err.response?.data?.code === "ai/user-limit-reached") {
+    const { limit, resetsAt } = err.response.data.details;
+    // e.g. tell the user search is unavailable until resetsAt
+  }
+}
+```
+
+`askContent` yields them as an `error` event instead (see below). To read the user's usage, call [`sublay.ai.fetchAiUsage()`](#fetchaiusage).
+
 ---
 
 ### searchContent
@@ -36,7 +55,7 @@ for (const { sourceType, similarity, record } of results) {
 ```
 
 <ParamField body="query" type="string" required>
-  The search query string.
+  The search query string. At most the project's question cap long ([AI limits](#ai-limits)).
 </ParamField>
 
 <ParamField body="sourceTypes" type='("entity" | "comment" | "message")[]'>
@@ -79,7 +98,7 @@ const { data: results } = await sublay.search.searchUsers({ query: "alice", limi
 ```
 
 <ParamField body="query" type="string" required>
-  The search query string.
+  The search query string. At most the project's question cap long ([AI limits](#ai-limits)).
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -105,7 +124,7 @@ const { data: results } = await sublay.search.searchSpaces({ query: "photography
 ```
 
 <ParamField body="query" type="string" required>
-  The search query string.
+  The search query string. At most the project's question cap long ([AI limits](#ai-limits)).
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -155,7 +174,9 @@ for await (const event of stream) {
       sources = event.sources; // ContentSearchResult[] the answer draws on
       break;
     case "done":
-      break; // the stream is complete
+      // the stream is complete; event.finishReason says why the answer stopped
+      if (event.finishReason === "userLimit") answer += " (cut short: AI limit reached)";
+      break;
     case "error":
       console.error(event.error);
       break;
@@ -166,7 +187,7 @@ for await (const event of stream) {
 ```
 
 <ParamField body="query" type="string" required>
-  The natural-language question to answer.
+  The natural-language question to answer. At most the project's question cap long ([AI limits](#ai-limits)).
 </ParamField>
 
 <ParamField body="sourceTypes" type='("entity" | "comment" | "message")[]'>
@@ -207,11 +228,21 @@ is one of:
 type AskContentEvent =
   | { type: "token"; content: string }              // a chunk of answer text
   | { type: "sources"; sources: ContentSearchResult[] } // the cited sources
-  | { type: "done" }                                 // stream finished
-  | { type: "error"; error: string; code?: string; status?: number }; // the request failed
+  | { type: "done"; finishReason: AskFinishReason }  // stream finished
+  | {
+      type: "error";
+      error: string;
+      code?: string;
+      status?: number;
+      details?: Record<string, unknown>;
+    }; // the request failed
+
+type AskFinishReason = "complete" | "userLimit" | "answerCap" | "modelLimit" | "contentFilter";
 ```
 
-An `error` event's `code` is the server's error code when it sent one: `"search/server-error"` when the server fails mid-stream, or the code of a refused request such as `"project/plan-required"`. `status` is the HTTP status when the request failed before the stream opened. A missing or expired access token is refused with a bare `401` or `403` and no `code`, and `askContent` doesn't refresh the token itself: refresh it and ask again.
+`finishReason` on `done` says why the answer stopped: `complete` when it finished on its own; `userLimit` when it reached what was left of the user's `writtenTokens` limit; `answerCap` when it reached the project's answer cap (`maxAnswerTokens`); `modelLimit` when it reached the model's own maximum (no answer cap set); `contentFilter` when the model's content filter stopped it.
+
+An `error` event's `code` is the server's error code when it sent one: `"search/server-error"` when the server fails mid-stream, or the code of a refused request such as `"project/plan-required"`. `status` is the HTTP status when the request failed before the stream opened, and `details` is the error body's `details` when it has one — on a `429 ai/user-limit-reached`, the limit reached, the user's usage and `resetsAt` (see [AI limits](#ai-limits)). A missing or expired access token is refused with a bare `401` or `403` and no `code`, and `askContent` doesn't refresh the token itself: refresh it and ask again.
 
 Completion and errors are signalled **in-band** as `done` / `error` events — the
 generator itself returns `void` and does not throw on a server-reported error.
@@ -240,7 +271,7 @@ const { data: results } = await sublay.search.matchUsers({
 </ParamField>
 
 <ParamField body="query" type="string">
-  The topic to match against. Required in `directed` mode; not allowed in `passive` mode. TypeScript enforces both.
+  The topic to match against. Required in `directed` mode; not allowed in `passive` mode. TypeScript enforces both. At most the project's question cap long; a `directed` match counts against the user's AI limits, a `passive` one doesn't ([AI limits](#ai-limits)).
 </ParamField>
 
 <ParamField body="limit" type="number" default="20">
@@ -268,3 +299,24 @@ const { data: results } = await sublay.search.matchUsers({
 </ParamField>
 
 **Returns** — `Promise<{ data: UserMatchResult[] }>`, ordered by descending `score`.
+
+---
+
+### fetchAiUsage
+
+Returns the signed-in user's AI usage in the current period: how much of each [per-user AI limit](/v8/semantic-search-ai#per-user-limits-and-caps) they have used, and when the period ends. It is on the `ai` module, not `search`. Reading usage spends nothing; a user who has reached a limit still gets their usage, with `used` at or above `max`.
+
+```typescript
+const usage = await sublay.ai.fetchAiUsage();
+// {
+//   period: "day",
+//   resetsAt: "2026-12-16T00:00:00.000Z",
+//   readTokens:      { used: 12400, max: 300000 },
+//   writtenTokens:   { used: 3100,  max: 100000 },
+//   embeddingTokens: { used: 240,   max: 100000 }
+// }
+```
+
+Takes no arguments: it always reads the signed-in user's own usage.
+
+**Returns** — `Promise<AiUsage>`: `period` (`"day"` or `"month"`), `resetsAt` (when the period ends, ISO 8601 UTC), and `readTokens`, `writtenTokens` and `embeddingTokens`, each `{ used: number; max: number | null }` (`max: null` = no limit). `used` includes the user's requests still in progress. Throws `403 project/plan-required` on the free plan and `503 ai/limits-unavailable` when the usage can't be read right now. See [Fetch AI Usage](/v8/api-reference/ai/usage).

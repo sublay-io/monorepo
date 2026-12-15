@@ -22,12 +22,12 @@ export interface SearchContentProps extends SpaceReputationContextParams {
   conversationId?: string;
   limit?: number;
   /**
-   * The user to search as: the result is exactly what their own access token
-   * would get (their chats, their blocks, the moderation details they may
-   * see). Without it, the anonymous view: no chat messages, no block
-   * filtering, no comment moderation details.
+   * The user to search as. Required: AI needs a named user, and the search
+   * counts against that user's AI limits. The result is exactly what their
+   * own access token would get (their chats, their blocks, the moderation
+   * details they may see).
    */
-  actingUserId?: string;
+  actingUserId: string;
 }
 
 /**

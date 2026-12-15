@@ -10,7 +10,9 @@ Performs vector-similarity search over project content (entities, comments, and 
 
 **Requires a paid plan with semantic search enabled.**
 
-**Requires an authenticated user.** Send the user's access token as `Authorization: Bearer <token>` — missing token → `401`, invalid/expired token → `403` (refresh and retry).
+**Requires a signed-in user.** Service keys are refused (`401 auth/user-required`): AI needs a signed-in user, and every search counts against that user's [per-user AI limits](/v7/semantic-search-ai#per-user-limits-and-caps). A `query` longer than the project's question cap is refused (`400 search/query-too-long`), and a user over a limit gets `429 ai/user-limit-reached`.
+
+Send the user's access token as `Authorization: Bearer <token>` — missing token → `401`, invalid/expired token → `403` (refresh and retry).
 
 ## Body Parameters
 
@@ -67,7 +69,7 @@ Each result includes:
 
 ### What's left out
 
-Chat messages come only from conversations the user can read in the chat itself: ones they're an active member of, and, for a conversation they left or were removed or banned from, messages sent before they left. `conversationId` narrows the search; it never widens what the user can read. Messages their author deleted or a moderator removed are never returned. A request made with a service key gets no chat messages.
+Chat messages come only from conversations the user can read in the chat itself: ones they're an active member of, and, for a conversation they left or were removed or banned from, messages sent before they left. `conversationId` narrows the search; it never widens what the user can read. Messages their author deleted or a moderator removed are never returned.
 
 ## Error Responses
 
@@ -79,5 +81,39 @@ Chat messages come only from conversations the user can read in the chat itself:
     ```json
     { "error": "Semantic search requires a paid plan", "code": "project/plan-required" }
     ```
+  </Accordion>
+  <Accordion title="User Required — 401">
+    ```json
+    { "error": "Semantic search requires an identified user", "code": "auth/user-required" }
+    ```
+    Returned when the request is made with a service key. AI needs a signed-in user, whose AI limits the request counts against, and in v7 a service key can't name one: call this endpoint with the user's access token. To run AI from your backend, use [v8](/v8/api-reference/search/search-content), where a service key names the user in `actingUserId`.
+  </Accordion>
+  <Accordion title="Query Too Long — 400">
+    ```json
+    { "error": "The query is too long: this project allows at most 2000 characters.", "code": "search/query-too-long", "details": { "max": 2000 } }
+    ```
+    Returned when `query` is longer than the project's question cap (`maxQuestionChars`). Characters are counted as Unicode code points, so an emoji counts as one. `details.max` is the cap. Nothing is spent.
+  </Accordion>
+  <Accordion title="AI Limit Reached — 429">
+    ```json
+    {
+      "error": "This user has reached their AI limit for this day.",
+      "code": "ai/user-limit-reached",
+      "details": {
+        "limit": "embeddingTokens",
+        "used": 99870,
+        "max": 100000,
+        "period": "day",
+        "resetsAt": "2026-12-16T00:00:00.000Z"
+      }
+    }
+    ```
+    Returned when the request doesn't fit in what the user has left of one of their [per-user AI limits](/v7/semantic-search-ai#per-user-limits-and-caps). For a search this is always `embeddingTokens`: the query's embedding is the only AI it spends. Checked before the query is embedded, so nothing is spent. `used` includes the user's requests still in progress; `resetsAt` is when the period ends and usage starts again from 0.
+  </Accordion>
+  <Accordion title="AI Limits Unavailable — 503">
+    ```json
+    { "error": "AI usage limits can't be checked right now. Try again shortly.", "code": "ai/limits-unavailable" }
+    ```
+    Returned when the user's AI usage can't be checked and the project has at least one per-user AI limit set. Nothing is spent; retry shortly.
   </Accordion>
 </AccordionGroup>

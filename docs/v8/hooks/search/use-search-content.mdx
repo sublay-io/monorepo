@@ -10,6 +10,8 @@ import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx"
 
 Returns state and a `search` function for executing natural language searches over project content. Supports filtering by content type and scoping by space or conversation.
 
+Every search runs as the signed-in user and counts against their [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps): the query's embedding tokens.
+
 For integration guidance, see [Semantic Search](/v8/sdk/search/semantic-search).
 
 ## Usage Example
@@ -38,7 +40,7 @@ function Search() {
 This hook returns an object. Call `search` with:
 
 <ParamField path="query" type="string" required>
-  The natural language query string.
+  The natural language query string. At most the project's question cap (`maxQuestionChars`) long, counted in characters; a longer one fails with `400 search/query-too-long`.
 </ParamField>
 
 <ParamField path="sourceTypes" type='("entity" | "comment" | "message")[]'>
@@ -89,7 +91,7 @@ This hook returns an object. Call `search` with:
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The error if the last search failed, otherwise `null`. A [`SublayError`](/v8/hooks/overview#sublayerror).
+  The error if the last search failed, otherwise `null`. A [`SublayError`](/v8/hooks/overview#sublayerror). When the user has reached a limit it is a `429` with `code: "ai/user-limit-reached"`, and `error.body.details` names the limit (`limit`), the usage (`used`, `max`), the `period` and when it resets (`resetsAt`); a `503 ai/limits-unavailable` means the limits can't be checked right now (retry shortly).
 </ResponseField>
 
 <ResponseField name="search" type="(props: UseSearchContentProps) => Promise<void>">

@@ -13,6 +13,7 @@ import * as Push from "./modules/push";
 import * as Reports from "./modules/reports";
 import * as Reputation from "./modules/reputation";
 import * as Search from "./modules/search";
+import * as Ai from "./modules/ai";
 import * as Spaces from "./modules/spaces";
 import * as Storage from "./modules/storage";
 import * as TablesManagement from "./modules/tables-management";
@@ -46,6 +47,8 @@ export class SublayClient {
   public reports: BoundModule<typeof Reports>;
   public reputation: BoundModule<typeof Reputation>;
   public search: BoundModule<typeof Search>;
+  /** The acting user's AI usage against the project's per-user AI limits. */
+  public ai: BoundModule<typeof Ai>;
   public spaces: BoundModule<typeof Spaces>;
   public storage: BoundModule<typeof Storage>;
   public users: BoundModule<typeof Users>;
@@ -69,6 +72,7 @@ export class SublayClient {
     this.reports = bindModule(Reports, this.http);
     this.reputation = bindModule(Reputation, this.http);
     this.search = bindModule(Search, this.http);
+    this.ai = bindModule(Ai, this.http);
     this.spaces = bindModule(Spaces, this.http);
     this.storage = bindModule(Storage, this.http);
     this.users = bindModule(Users, this.http);
@@ -250,6 +254,13 @@ export type {
   SearchUsersResponse,
 } from "./modules/search/searchUsers";
 export type { AskContentProps, AskContentEvent } from "./modules/search/askContent";
+export type {
+  AiUsage,
+  AiUsageEntry,
+  AiUsagePeriod,
+  AskFinishReason,
+} from "./interfaces/AiUsage";
+export type { FetchAiUsageProps } from "./modules/ai/fetchAiUsage";
 export type {
   SearchSpacesProps,
   SpaceSearchResult,

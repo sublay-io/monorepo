@@ -22,7 +22,11 @@ The endpoint **requires an authenticated user**. A missing token is rejected wit
 - **`passive`** ranks candidates against the asker's own facets — the authenticated user *is* the query.
 - **`directed`** ranks candidates against a free-text `query`, still on behalf of the authenticated user.
 
-A service key passes the auth layer without binding to a specific user; when acting that way the controller still needs an identified user and returns `401 auth/user-required` if none is resolved.
+A service key is refused with `401 auth/user-required`: matching needs a signed-in user, and in v7 a service key can't name one. To run matches from your backend, use [v8](/v8/api-reference/match/match-users), where a service key names the asker in `actingUserId`.
+
+## AI limits
+
+A `directed` match embeds its `query`, so it counts against the user's [per-user AI limits](/v7/semantic-search-ai#per-user-limits-and-caps): the query's embedding tokens. A `query` longer than the project's question cap is refused (`400 match/query-too-long`), and a user who has reached their `embeddingTokens` limit gets `429 ai/user-limit-reached`. A `passive` match calls no AI model, so it has no question cap and counts against no limit.
 
 ## Body Parameters
 
@@ -31,7 +35,7 @@ A service key passes the auth layer without binding to a specific user; when act
 </ParamField>
 
 <ParamField body="query" type="string">
-  The free-text topic to match against. **Required in `directed` mode; rejected in `passive` mode.**
+  The free-text topic to match against. **Required in `directed` mode; rejected in `passive` mode.** At most the project's question cap (`maxQuestionChars`) long, counted in characters (`400 match/query-too-long` past it).
 </ParamField>
 
 <ParamField body="limit" type="number" default="20">
@@ -130,5 +134,33 @@ Candidates are excluded when they are: the asker (unless `excludeSelf: false`), 
     ```json
     { "code": "database/tables-not-available", "missingTables": ["UserInterestFacets"] }
     ```
+  </Accordion>
+  <Accordion title="Query Too Long — 400">
+    ```json
+    { "error": "The query is too long: this project allows at most 2000 characters.", "code": "match/query-too-long", "details": { "max": 2000 } }
+    ```
+    `directed` mode only. Returned when `query` is longer than the project's question cap (`maxQuestionChars`). Characters are counted as Unicode code points, so an emoji counts as one. `details.max` is the cap. Nothing is spent.
+  </Accordion>
+  <Accordion title="AI Limit Reached — 429">
+    ```json
+    {
+      "error": "This user has reached their AI limit for this day.",
+      "code": "ai/user-limit-reached",
+      "details": {
+        "limit": "embeddingTokens",
+        "used": 99870,
+        "max": 100000,
+        "period": "day",
+        "resetsAt": "2026-12-16T00:00:00.000Z"
+      }
+    }
+    ```
+    Returned when the request doesn't fit in what the user has left of one of their [per-user AI limits](/v7/semantic-search-ai#per-user-limits-and-caps). For a match this is always `embeddingTokens`, and only in `directed` mode. Checked before the query is embedded, so nothing is spent. `used` includes the user's requests still in progress; `resetsAt` is when the period ends and usage starts again from 0.
+  </Accordion>
+  <Accordion title="AI Limits Unavailable — 503">
+    ```json
+    { "error": "AI usage limits can't be checked right now. Try again shortly.", "code": "ai/limits-unavailable" }
+    ```
+    `directed` mode only. Returned when the user's AI usage can't be checked and the project has at least one per-user AI limit set. Nothing is spent; retry shortly.
   </Accordion>
 </AccordionGroup>

@@ -39,7 +39,7 @@ function ContentSearch() {
 ### Parameters (`search` function)
 
 <ParamField path="query" type="string" required>
-  The natural language search query.
+  The natural language search query. At most the project's question cap (`maxQuestionChars`) long, counted in characters.
 </ParamField>
 
 <ParamField path="sourceTypes" type='("entity" | "comment" | "message")[]'>
@@ -118,7 +118,7 @@ function UserSearch() {
 ### Parameters (`search` function)
 
 <ParamField path="query" type="string" required>
-  The natural language search query.
+  The natural language search query. At most the project's question cap (`maxQuestionChars`) long, counted in characters.
 </ParamField>
 
 <ParamField path="limit" type="number">
@@ -167,7 +167,7 @@ function SpaceSearch() {
 ### Parameters (`search` function)
 
 <ParamField path="query" type="string" required>
-  The natural language search query.
+  The natural language search query. At most the project's question cap (`maxQuestionChars`) long, counted in characters.
 </ParamField>
 
 <ParamField path="limit" type="number">
@@ -192,3 +192,11 @@ function SpaceSearch() {
 <ResponseField name="error" type="string | null" />
 <ResponseField name="search" type="(props) => Promise<void>" />
 <ResponseField name="reset" type="() => void" />
+
+## AI limits
+
+Every search runs as the signed-in user and counts the query's embedding tokens against that user's [per-user AI limits](/v7/semantic-search-ai#per-user-limits-and-caps). All three hooks report the refusals through `error`, which holds the message:
+
+- A `query` longer than the question cap (`maxQuestionChars`): `The query is too long: this project allows at most N characters.` (`400 search/query-too-long`).
+- A user who has reached their embedding-tokens limit: `This user has reached their AI limit for this day.` (or `month`; `429 ai/user-limit-reached`). The limit resets at the start of the next UTC day or month.
+- `AI usage limits can't be checked right now. Try again shortly.` (`503 ai/limits-unavailable`).

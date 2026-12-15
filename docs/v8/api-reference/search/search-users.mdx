@@ -8,9 +8,11 @@ Performs vector-similarity search over user profiles in the project using AI emb
 
 **Requires a paid plan with semantic search enabled.**
 
-**Authentication required.** Send a user's access token as `Authorization: Bearer <token>` — missing token → `401`, invalid/expired token → `403` (refresh and retry). A service key is accepted too, and searches as the user named in `actingUserId`, or with no viewer when it names nobody.
+**Authentication required.** Send a user's access token as `Authorization: Bearer <token>` — missing token → `401`, invalid/expired token → `403` (refresh and retry). A service key is accepted too, and must name the user to search as in `actingUserId` (`400 search/missing-user-id` without it).
 
-When the search has a viewer — the signed-in user, or the user a service key names in `actingUserId` — users with a block between them and the viewer, in either direction, are left out. Block filtering requires the `moderation` bundle.
+**AI needs a named user.** Every search runs as one user and counts against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps): the query's embedding tokens. A `query` longer than the project's question cap is refused (`400 search/query-too-long`), and a user over a limit gets `429 ai/user-limit-reached`.
+
+Users with a block between them and the user searching — the signed-in user, or the user a service key names in `actingUserId` — in either direction, are left out. Block filtering requires the `moderation` bundle.
 
 ## Body Parameters
 
@@ -27,7 +29,7 @@ When the search has a viewer — the signed-in user, or the user a service key n
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Service key only: the user to search as. The results are exactly what that user's own access token would get. Leave it out to search with no viewer. A user token always acts as its own user and must not send it (`400 search/acting-user-not-allowed`).
+  Service key only, and required with one: the user to search as. The results are exactly what that user's own access token would get, and the search counts against their AI limits. A service key without it gets `400 search/missing-user-id`. A user token always acts as its own user and must not send it (`400 search/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -69,5 +71,39 @@ Each `record` is a full [User](/v8/data-models/user), with `avatarFile` and `ban
     ```json
     { "error": "Semantic search requires a paid plan", "code": "project/plan-required" }
     ```
+  </Accordion>
+  <Accordion title="Missing User ID — 400">
+    ```json
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "search/missing-user-id" }
+    ```
+    Returned when a service key sends no `actingUserId`. AI needs a named user: the request runs as that user and counts against their [AI limits](/v8/semantic-search-ai#per-user-limits-and-caps).
+  </Accordion>
+  <Accordion title="Query Too Long — 400">
+    ```json
+    { "error": "The query is too long: this project allows at most 2000 characters.", "code": "search/query-too-long", "details": { "max": 2000 } }
+    ```
+    Returned when `query` is longer than the project's question cap (`maxQuestionChars`). Characters are counted as Unicode code points, so an emoji counts as one. `details.max` is the cap. Nothing is spent.
+  </Accordion>
+  <Accordion title="AI Limit Reached — 429">
+    ```json
+    {
+      "error": "This user has reached their AI limit for this day.",
+      "code": "ai/user-limit-reached",
+      "details": {
+        "limit": "embeddingTokens",
+        "used": 99870,
+        "max": 100000,
+        "period": "day",
+        "resetsAt": "2026-12-16T00:00:00.000Z"
+      }
+    }
+    ```
+    Returned when the request doesn't fit in what the user has left of one of their [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps). For a search this is always `embeddingTokens`: the query's embedding is the only AI it spends. Checked before the query is embedded, so nothing is spent. `used` includes the user's requests still in progress; `resetsAt` is when the period ends and usage starts again from 0.
+  </Accordion>
+  <Accordion title="AI Limits Unavailable — 503">
+    ```json
+    { "error": "AI usage limits can't be checked right now. Try again shortly.", "code": "ai/limits-unavailable" }
+    ```
+    Returned when the user's AI usage can't be checked and the project has at least one per-user AI limit set. Nothing is spent; retry shortly.
   </Accordion>
 </AccordionGroup>

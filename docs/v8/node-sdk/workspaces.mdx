@@ -410,19 +410,19 @@ const result = await sublay.workspaces.removeWorkspaceMemberFromSubtree({
   targetUserId: "usr_pat",
   actingUserId: "usr_admin",
 });
-// result: { removedCount, removed, skippedCount, skipped }
+// result: { removed, skipped }
 
-if (result.skippedCount > 0) {
+if (result.skipped.length > 0) {
   // NOT fully offboarded — memberships survived in branches the ACTING user
   // (`actingUserId`) cannot reach. `id`/`name` are null where they have no standing.
-  console.warn("Still a member of", result.skippedCount, "workspace(s):", result.skipped);
+  console.warn("Still a member of", result.skipped.length, "workspace(s):", result.skipped);
 }
 ```
 
 A `targetUserId` equal to `actingUserId` is refused with `400 workspace/own-member-id`. If the target owns this workspace or a descendant, it is refused with `409 workspace/owns-descendants` and nothing is removed. Owned workspaces the acting user has standing on always count and are named in `ownedWorkspaces`. Ones the acting user has no standing on (for example sealed sub-workspaces) count only when the target holds a membership this call would remove, and are listed as `{ id: null, name: null }` after the named ones. `ownedCount` is the number of entries. An owner of each workspace (or an ancestor owner) must transfer or delete it before a retry. See [Remove From Subtree](/v8/api-reference/workspaces/members/remove-from-subtree).
 
 <Note>
-  **`skippedCount` reflects the acting user, not the key.** The sweep is partial for a **non-owner** actor, and `actingUserId` is **required** on this call — a key always names someone, and is bound by their reach and their per-node rank. Name a non-owner admin and you can get a partial sweep, exactly as that admin would; name the owner for the god-path that clears every descendant. Always assert on `skippedCount` rather than assuming `removedCount` means the user is fully offboarded.
+  **`skipped` reflects the acting user, not the key.** The sweep is partial for a **non-owner** actor, and `actingUserId` is **required** on this call — a key always names someone, and is bound by their reach and their per-node rank. Name a non-owner admin and you can get a partial sweep, exactly as that admin would; name the owner for the god-path that clears every descendant. Every retained membership has an entry in `skipped` (named, or `{ id: null, name: null }` where the acting user has no standing), so always check `skipped.length` rather than assuming `removed` means the user is fully offboarded.
 </Note>
 
 <ParamField body="workspaceId" type="string" required />

@@ -23,14 +23,12 @@ describe("useRemoveWorkspaceMemberFromSubtree", () => {
     );
 
     const response: RemoveWorkspaceMemberFromSubtreeResponse = {
-      removedCount: 2,
       removed: [
         { workspaceId: "w1", userId: "user-2" },
         { workspaceId: "w2", userId: "user-2" },
       ],
       // A non-owner's sweep can be partial — the hook passes the report through
       // verbatim, including entries whose identity the server withheld.
-      skippedCount: 2,
       skipped: [
         { id: "w3", name: "Sealed Finance", reason: "out-of-reach" },
         { id: null, name: null, reason: "out-of-reach" },

@@ -11,7 +11,7 @@ icon: "plug"
 **Authorization:** capability-gated + rank-bounded, evaluated **per node**. Requires `remove-member`, and the sweep is refused if you are outranked by the target at any node where you both hold a direct member row. An **owner** (or ancestor owner) reaches the whole subtree via the god-path; a **non-owner** only reaches descendants through an unbroken open inherit chain, so a **sealed** sub-workspace (`inheritsFromParent = false`) is left untouched for a non-owner.
 
 <Warning>
-  **A non-owner's sweep may be partial — check `skipped` before you call someone offboarded.** If the target still holds a membership in a descendant you cannot reach, it comes back in `skippedCount` / `skipped` instead of being removed. `removedCount` alone does **not** mean the user is gone from the subtree. An owner or ancestor owner always gets `skippedCount: 0`.
+  **A non-owner's sweep may be partial — check `skipped` before you call someone offboarded.** If the target still holds a membership in a descendant you cannot reach, it comes back in `skipped` instead of being removed. `removed` alone does **not** mean the user is gone from the subtree. An owner or ancestor owner always gets an empty `skipped`.
 </Warning>
 
 <Warning>
@@ -34,16 +34,16 @@ function OffboardButton({
     useRemoveWorkspaceMemberFromSubtree();
 
   const offboard = async () => {
-    const { removedCount, removed, skippedCount, skipped } =
+    const { removed, skipped } =
       await removeWorkspaceMemberFromSubtree({ workspaceId, targetUserId });
 
-    console.log(`Removed from ${removedCount} workspaces`, removed);
+    console.log(`Removed from ${removed.length} workspaces`, removed);
 
-    // Do NOT treat the user as offboarded on `removedCount` alone.
-    if (skippedCount > 0) {
+    // Do NOT treat the user as offboarded on `removed` alone.
+    if (skipped.length > 0) {
       const named = skipped.filter((w) => w.id !== null);
       console.warn(
-        `Still a member of ${skippedCount} workspace(s) you cannot reach` +
+        `Still a member of ${skipped.length} workspace(s) you cannot reach` +
           (named.length
             ? `: ${named.map((w) => w.name).join(", ")}`
             : ` (identities withheld — ask an owner of those branches)`)
@@ -67,10 +67,8 @@ function OffboardButton({
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `removedCount` | `number` | How many membership rows were torn down. |
 | `removed` | `{ workspaceId: string; userId: string }[]` | One entry per removed membership. |
-| `skippedCount` | `number` | How many memberships the target **retained** because your authority did not reach them. `0` for an owner or ancestor owner. Equals `skipped.length`. |
-| `skipped` | `{ id: string \| null; name: string \| null; reason: "out-of-reach" }[]` | One entry per retained membership. |
+| `skipped` | `{ id: string \| null; name: string \| null; reason: "out-of-reach" }[]` | One entry per membership the target **retained** because your authority did not reach it — named, or `{ id: null, name: null }`. Empty for an owner or ancestor owner. |
 
 ### Reading `skipped`
 

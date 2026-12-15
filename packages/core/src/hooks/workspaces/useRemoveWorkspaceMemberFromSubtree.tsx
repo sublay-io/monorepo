@@ -38,16 +38,15 @@ export type SkippedWorkspace =
     };
 
 export interface RemoveWorkspaceMemberFromSubtreeResponse {
-  removedCount: number;
+  /** One entry per membership row the sweep removed. */
   removed: { workspaceId: string; userId: string }[];
   /**
-   * How many descendant memberships the target RETAINED because the sweep could
-   * not reach them. Always `0` for an owner / ancestor-owner / privileged key.
-   * A non-zero value means the offboarding is PARTIAL — never conclude a user is
-   * fully removed from `removedCount` alone.
+   * One entry per descendant membership the target RETAINED because the sweep
+   * could not reach it — named where the actor has standing on that node,
+   * `{ id: null, name: null }` otherwise. Always empty for an owner /
+   * ancestor-owner. A non-empty list means the offboarding is PARTIAL — never
+   * conclude a user is fully removed from `removed` alone.
    */
-  skippedCount: number;
-  /** One entry per retained membership; `skippedCount === skipped.length`. */
   skipped: SkippedWorkspace[];
 }
 
@@ -63,7 +62,7 @@ export interface RemoveWorkspaceMemberFromSubtreeResponse {
  * `ownedCount` (its length). An owner must transfer or delete those first.
  *
  * A NON-owner's sweep can be PARTIAL: it stops at sealed sub-workspaces. Always
- * check `skippedCount` / `skipped` before treating someone as fully offboarded.
+ * check `skipped` before treating someone as fully offboarded.
  */
 function useRemoveWorkspaceMemberFromSubtree(): (
   props: RemoveWorkspaceMemberFromSubtreeProps

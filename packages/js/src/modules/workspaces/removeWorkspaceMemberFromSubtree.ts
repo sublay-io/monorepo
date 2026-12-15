@@ -23,7 +23,7 @@ export interface RemoveWorkspaceMemberFromSubtreeProps {
  * from the token.
  *
  * A NON-owner's sweep can be PARTIAL: it stops at sealed sub-workspaces. Check
- * `skippedCount` / `skipped` before treating the user as fully offboarded.
+ * `skipped` before treating the user as fully offboarded.
  */
 export async function removeWorkspaceMemberFromSubtree(
   client: SublayHttpClient,

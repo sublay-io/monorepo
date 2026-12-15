@@ -33,8 +33,8 @@ describe("useMatchUsers", () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useMatchUsers());
 
     const results = [makeMatch()];
-    // The server returns the { results: [...] } envelope; the hook reads
-    // response.data.results.
+    // The server returns the { data: [...] } envelope; the hook reads
+    // response.data.data.
     axiosPrivate.mockResponse("post", { data: results });
 
     await act(async () => {

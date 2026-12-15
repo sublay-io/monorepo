@@ -42,22 +42,22 @@ There are three search endpoints, each scoped to a different content domain:
 Searches across entities, comments, and chat messages. You can filter by source type and optionally scope results to a specific space or conversation.
 
 - **Parameters:** `query`, `sourceTypes` (array of `"entity" | "comment" | "message"`), `spaceId` (optional), `conversationId` (optional), `limit`
-- **Returns:** Array of results, each with `sourceType`, `similarity` score (0–1), and the full hydrated `record` (entity, comment, or message object)
-- **Who sees what:** entities and comments come only from spaces the user can read (a comment counts as being in its entity's space), and chat messages only from conversations they can read. A `spaceId` they can't read gives an empty array, unless `includeChildSpaces` is set and they can read some of its sub-spaces, which are then searched. See [Search Content → What's left out](/v8/api-reference/search/search-content#whats-left-out).
+- **Returns:** `{ data }`, a list of results, each with `sourceType`, `similarity` score (0–1), and the full hydrated `record` (entity, comment, or message object)
+- **Who sees what:** entities and comments come only from spaces the user can read (a comment counts as being in its entity's space), and chat messages only from conversations they can read. A `spaceId` they can't read gives no results (`{ "data": [] }`), unless `includeChildSpaces` is set and they can read some of its sub-spaces, which are then searched. See [Search Content → What's left out](/v8/api-reference/search/search-content#whats-left-out).
 
 ### Search Users
 
 Searches user profiles by semantic similarity to the query. Useful for finding users by description, interests, or bio content.
 
 - **Parameters:** `query`, `limit`
-- **Returns:** Array of results, each with `similarity` score and the full `record` (user object)
+- **Returns:** `{ data }`, a list of results, each with `similarity` score and the full `record` (user object)
 
 ### Search Spaces
 
 Searches spaces by semantic similarity.
 
 - **Parameters:** `query`, `limit`
-- **Returns:** Array of results, each with `similarity` score and the full `record` (space object)
+- **Returns:** `{ data }`, a list of results, each with `similarity` score and the full `record` (space object)
 
 Results across all three endpoints include a `similarity` field (cosine similarity, 0–1) alongside the hydrated record, so you can display or filter by relevance score.
 

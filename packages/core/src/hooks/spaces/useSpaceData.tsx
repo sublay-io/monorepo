@@ -241,10 +241,13 @@ function useSpaceData({
       // Shown as an active member but no longer one (an earlier leave landed
       // but its reload failed): load the space so the flags catch up. A
       // pending, banned or rejected member gets the same code as a real
-      // refusal, so it stays an error.
+      // refusal, so it stays an error. A private space answers that same
+      // leave with `space/not-found` (the viewer can no longer see it), as
+      // does a space that was deleted: load it so it drops.
       if (
-        errorCode(err) === "space/membership-required" &&
-        space.userStatus === "active"
+        (errorCode(err) === "space/membership-required" &&
+          space.userStatus === "active") ||
+        errorCode(err) === "space/not-found"
       ) {
         await refreshSpace(space.id);
         return;

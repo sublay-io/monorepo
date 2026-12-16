@@ -95,7 +95,7 @@ All webhook deliveries use the same envelope:
 
 Every event carries `actingUserId`, so your handler can decide based on who is making the change, and not only on whose record it is. The two can differ: a space admin who isn't the space's owner edits the space, and `actingUserId` names the admin while `data.userId` still names the owner.
 
-`actingUserId` is `null` when no user acted: a service key that doesn't act as a user (for example, your backend editing an entity that has no author, or deleting a user), a change made from the Sublay dashboard, or Sublay itself. A few events read it this way:
+`actingUserId` is `null` when no user acted. A service-key request names a user only where it says which user it acts for: the `userId` it sends when creating an entity, comment or space, and `actingUserId` on the workspace routes. Every other service-key request, such as updating an entity, comment, user or space, or deleting a user, sends `null`, as does a change made from the Sublay dashboard or by Sublay itself. A few events read it this way:
 
 - **`user.created`**: always `null`. The user doesn't exist yet, so they have no id.
 - **`user.created.complete`**: the new user, who signed themselves up.

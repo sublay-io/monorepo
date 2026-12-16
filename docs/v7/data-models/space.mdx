@@ -21,7 +21,7 @@ The API returns three space shapes depending on context:
 | `slug` | `string \| null` | Optional URL-friendly slug. Unique per project when set. |
 | `name` | `string` | Display name of the space (3–100 characters). |
 | `description` | `string \| null` | Optional description (up to 1,000 characters). |
-| `userId` | `string` | ID of the space creator/owner. |
+| `userId` | `string \| null` | ID of the space's [owner](#owner): the creator of a top-level space, or whoever inherited it when the owner's account was deleted. Rules and errors that name the space's creator mean this user. `null` when the space has no owner. |
 | `avatarFileId` | `string \| null` | ID of the space's avatar image file. |
 | `avatarFile` | `File \| undefined` | Populated avatar file object. Only present when `include: "files"` is requested. |
 | `bannerFileId` | `string \| null` | ID of the space's banner image file. |
@@ -40,6 +40,12 @@ The API returns three space shapes depending on context:
 | `childSpacesCount` | `number` | Computed count of the direct child spaces the caller can list under this space: ones they can see that are `public`, that they're an active member of, or that they're an active admin or moderator of a space above. Matches `childSpaces` and [Fetch Space Children](/v7/api-reference/spaces/fetch-children). |
 | `createdAt` | `Date` | Timestamp when the space was created. |
 | `updatedAt` | `Date` | Timestamp when the space was last updated. |
+
+### Owner
+
+A space's owner is its `userId`. The creator of a top-level space owns it. A child space gets the owner of the space it's created under, or its creator when that space has no owner.
+
+When the owner's account is deleted, the tree passes to the top-level space's longest-serving active admin (the one who joined it first), who becomes the owner of every space in the tree the deleted user owned. With no such admin, it passes to the top-level space's longest-serving active moderator, who is also made an admin of the top-level space (their role in the spaces below stays as it was). Nobody else inherits a tree: not plain members, not pending, rejected or banned members, not admins of a child space only, not anyone banned in the top-level space or any space below it, not anyone with a suspension in force, and not other users deleted at the same time. Nobody is notified and no webhook is sent. A child space the deleted user owned under a space they didn't own passes to the owner of the space above it, or to nobody when that space has none. When nobody qualifies, the spaces are left with no owner (`userId: null`).
 
 ## SpaceDetailed
 

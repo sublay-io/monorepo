@@ -20,7 +20,7 @@ The API returns three space shapes depending on context:
 | `slug` | `string \| null` | Optional URL-friendly slug. Unique per project when set. |
 | `name` | `string` | Display name of the space (3–100 characters). Every space has one. |
 | `description` | `string \| null` | Optional description (up to 1,000 characters). |
-| `userId` | `string \| null` | ID of the space's owner: for a top-level space its creator, for a child space its root space's creator. Every rule that names the space's owner means this user. `null` once the owner's account is deleted: such a space has no owner, so no user can delete it through the API, and a child space created under it is owned by the user who creates that child, who also owns every space later created under it. |
+| `userId` | `string \| null` | ID of the space's [owner](#owner): the top-level space's creator, or whoever inherited the tree when the owner's account was deleted. A child space has its top-level space's owner. Every rule that names the space's owner means this user. `null` when the space has no owner. |
 | `avatarFileId` | `string \| null` | ID of the space's avatar image file. Set by uploading `avatarFile` on create or update; cleared by listing it in `removeFileIds` on [Update Space](/v8/api-reference/spaces/update-space). |
 | `avatarFile` | `File \| null \| undefined` | Present only when `include` contains `"files"`: the avatar [File](/v8/data-models/file), or `null` when the space has none or the `files-images` bundle isn't installed. |
 | `bannerFileId` | `string \| null` | ID of the space's banner image file. Set and cleared like `avatarFileId`, with `bannerFile`. |
@@ -40,6 +40,14 @@ The API returns three space shapes depending on context:
 | `childSpacesCount` | `number` | Computed count of the direct sub-spaces the viewer can see that are `public`, that the viewer is an active member of, or that the viewer has [power](/v8/data-models/space-member#power-from-above) in from a space above — the same sub-spaces `childSpaces` and `parentSpaceId=<id>` list (see [Visibility](#visibility)). |
 | `createdAt` | `Date` | Timestamp when the space was created. |
 | `updatedAt` | `Date` | Timestamp when the space was last updated. |
+
+### Owner
+
+A space's owner is its `userId`. The creator of a top-level space owns it, and every child space created under it gets the same owner, so one user owns the whole tree. Whoever creates a child space is its admin, not its owner. Only the owner can delete a space, promote or demote admins, and ban or unban an admin. The owner can't leave the space, their role can't be lowered, and nobody can ban them in a space they own or in a space above one they own (`403 space/target-is-owner`). An owner whose admin role was lowered through the v7 API stays the owner, but can't change roles until they're an admin again.
+
+When the owner's account is deleted, the tree passes to the top-level space's longest-serving active admin (the one who joined it first), who becomes the owner of every space in the tree the deleted user owned. With no such admin, it passes to the top-level space's longest-serving active moderator, who is also made an admin of the top-level space. Nobody else inherits a tree: not plain members, not pending, rejected or banned members, not admins of a child space only, not anyone banned in the top-level space or any space below it, not anyone with a suspension in force, and not other users deleted at the same time. Nobody is notified and no webhook is sent. A child space the deleted user owned under a space they didn't own (possible for spaces created through the v7 API) passes to the owner of the space above it, or to nobody when that space has none.
+
+When nobody qualifies, the tree has no owner (`userId: null`). Then no user can delete its spaces or change its admins through the API; you can still delete it from the dashboard. A child space created under a space with no owner has no owner either: its creator is its admin.
 
 ## SpaceDetailed
 

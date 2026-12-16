@@ -10,7 +10,7 @@ The role is written on the member's row in this space only. Their rows in the ch
 
 Raising a member to `"moderator"` or `"admin"` approves their pending join requests in the child spaces: each becomes an active `"member"` membership, with the same effects as [Approve Member](/v8/api-reference/spaces/membership/approve-member). Rejected requests stay rejected.
 
-The space's owner (its `userId`: the creator of a top-level space, the root space's creator for a sub-space) always stays an admin of their space. Only the space's owner can promote or demote admins, so no one else can lower the owner's role, and the owner can't step down either: this route refuses their own id.
+The space's [owner](/v8/data-models/space#owner) (its `userId`: the top-level space's creator, or whoever inherited the tree when the owner's account was deleted) stays an admin of their space. Only the space's owner can promote or demote admins, and nobody can lower the owner's role (`403 space/target-is-owner`), and the owner can't step down either: this route refuses their own id. An owner whose admin role was lowered through the v7 API can't change roles until they're an admin again.
 
 ## Path Parameters
 
@@ -99,6 +99,12 @@ The updated membership record, as a [SpaceMember](/v8/data-models/space-member) 
     `userId` has no membership in this space.
     ```json
     { "error": "Membership not found.", "code": "space/membership-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Target Is Owner — 403">
+    Lowering the role of the space's owner.
+    ```json
+    { "error": "The space's owner's role can't be lowered.", "code": "space/target-is-owner" }
     ```
   </Accordion>
   <Accordion title="Owner Required — 403">

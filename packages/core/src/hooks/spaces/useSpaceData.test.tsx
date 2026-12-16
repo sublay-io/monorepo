@@ -350,6 +350,59 @@ describe("useSpaceData", () => {
     expect(axiosPrivate.calls("get")).toHaveLength(3);
   });
 
+  it("a leave answering not-found keeps the space when it loads again", async () => {
+    const space = makeSpaceDetailed({
+      id: "space-1",
+      isMember: true,
+      userStatus: "active",
+      memberPermissions: makeMemberPermissions({ canRead: true }),
+    });
+    const fresh = makeSpaceDetailed({
+      id: "space-1",
+      memberPermissions: makeMemberPermissions({ canRead: true }),
+    });
+
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () => useSpaceData({ space }),
+      { beforeRender: ({ axiosPrivate }) => mockBreadcrumb(axiosPrivate) },
+    );
+    await waitFor(() => expect(axiosPrivate.calls("get")).toHaveLength(1));
+
+    axiosPrivate.mockError("delete", 404, { error: "Space not found", code: "space/not-found" });
+    axiosPrivate.mockResponse("get", fresh);
+    await act(async () => {
+      await result.current.leaveSpace();
+    });
+
+    expect(result.current.error).toBeNull();
+    expect(result.current.space).toEqual(fresh);
+    expect(result.current.isMember).toBe(false);
+  });
+
+  it("a pending member's leave answering not-found drops the space", async () => {
+    const space = makeSpaceDetailed({
+      id: "space-1",
+      isMember: false,
+      userStatus: "pending",
+      memberPermissions: makeMemberPermissions(),
+    });
+
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () => useSpaceData({ space }),
+      { beforeRender: ({ axiosPrivate }) => mockBreadcrumb(axiosPrivate) },
+    );
+    await waitFor(() => expect(axiosPrivate.calls("get")).toHaveLength(1));
+
+    axiosPrivate.mockError("delete", 404, { error: "Space not found", code: "space/not-found" });
+    axiosPrivate.mockError("get", 404, { error: "Space not found", code: "space/not-found" });
+    await act(async () => {
+      await result.current.leaveSpace();
+    });
+
+    expect(result.current.error).toBeNull();
+    expect(result.current.space).toBeNull();
+  });
+
   it("a pending member's refused leave stays an error and loads nothing", async () => {
     const space = makeSpaceDetailed({
       id: "space-1",

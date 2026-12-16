@@ -313,6 +313,43 @@ describe("useSpaceData", () => {
     expect(result.current.isMember).toBe(false);
   });
 
+  it("a retried leave of a private space after a failed reload drops the space", async () => {
+    const space = makeSpaceDetailed({
+      id: "space-1",
+      isMember: true,
+      userStatus: "active",
+      memberPermissions: makeMemberPermissions({ canRead: true }),
+    });
+
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () => useSpaceData({ space }),
+      { beforeRender: ({ axiosPrivate }) => mockBreadcrumb(axiosPrivate) },
+    );
+    await waitFor(() => expect(axiosPrivate.calls("get")).toHaveLength(1));
+
+    // The leave lands, but its reload fails.
+    axiosPrivate.mockResponse("delete", "", 204);
+    axiosPrivate.mockError("get", 500, { error: "Internal error" });
+    await act(async () => {
+      await result.current.leaveSpace();
+    });
+    expect(result.current.error?.message).toBe("Internal error");
+    expect(result.current.space).toEqual(space);
+
+    // The retry: a former member can no longer see the private space.
+    axiosPrivate.mockError("delete", 404, { error: "Space not found", code: "space/not-found" });
+    axiosPrivate.mockError("get", 404, { error: "Space not found", code: "space/not-found" });
+    await act(async () => {
+      await result.current.leaveSpace();
+    });
+
+    expect(result.current.error).toBeNull();
+    expect(result.current.space).toBeNull();
+    expect(result.current.isMember).toBe(false);
+    expect(axiosPrivate.calls("delete")).toHaveLength(2);
+    expect(axiosPrivate.calls("get")).toHaveLength(3);
+  });
+
   it("a pending member's refused leave stays an error and loads nothing", async () => {
     const space = makeSpaceDetailed({
       id: "space-1",

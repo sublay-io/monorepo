@@ -181,13 +181,18 @@ Returns a [WorkspaceInvitation](/v8/data-models/workspace-invitation) object, th
   </Accordion>
   <Accordion title="Rank out of range — 400">
     ```json
-    { "error": "The resolved rank (2147483648) is out of range — ranks are integers from 0 to 2147483647.", "code": "workspace/invalid-body" }
+    { "error": "The resolved rank (2147483648) is out of range — ranks are integers from 0 to 2147483647.", "code": "workspace/invalid-body", "param": "relativeRank" }
     ```
     Raised **after** the offset is resolved, which is where an overflow is created: `relativeRank: 1` sent by a rank-`2147483647` inviter is two individually-valid numbers whose sum is not storable. Out-of-range `rank` / `relativeRank` **input** is refused earlier by the schema, with the same code.
+
+    With neither rank field sent, the default (`relativeRank: 1`) can overflow the same way. Nothing the caller sent is at fault, so the answer names no `param`:
+    ```json
+    { "error": "The default rank, one below yours (2147483648), is out of range — ranks are integers from 0 to 2147483647. Send `rank` or `relativeRank`.", "code": "workspace/invalid-body" }
+    ```
   </Accordion>
   <Accordion title="Both rank coordinates supplied — 400">
     ```json
-    { "error": "relativeRank: Provide either rank (absolute) or relativeRank (offset from you), not both", "code": "workspace/invalid-body" }
+    { "error": "relativeRank: Provide either rank (absolute) or relativeRank (offset from you), not both", "code": "workspace/invalid-body", "param": "relativeRank" }
     ```
     A schema rejection, so the message is prefixed with the field it was reported against. One coordinate system per request. Supplying both is refused rather than resolved by precedence — either reading could grant a rank you did not intend.
   </Accordion>

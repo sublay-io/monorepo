@@ -59,6 +59,8 @@ These fire before an operation is committed. Sublay waits for your response. If 
 | `space.updated` | A space is about to be updated |
 | `message.created` | A chat message is about to be sent |
 
+`user.updated` carries the user's `id` and the fields the request changes. `entity.updated` carries the entity's `id`, `foreignId` and `userId` and the fields the request changes.
+
 <Note>
   If no webhook is configured for your project, or if an event type is not in your subscribed list, all validation webhooks pass automatically — your server does not need to be present for your project to function.
 </Note>
@@ -75,9 +77,9 @@ All webhook deliveries use the same envelope:
 
 ```json
 {
-  "type": "notification.created",
+  "type": "space.updated",
   "projectId": "your-project-id",
-  "stage": "complete",
+  "actingUserId": "user_7",
   "data": { ... }
 }
 ```
@@ -86,8 +88,22 @@ All webhook deliveries use the same envelope:
 |-------|-------------|
 | `type` | The event type string (see tables above) |
 | `projectId` | Your Sublay project ID |
-| `stage` | Lifecycle stage of the event |
+| `actingUserId` | The user who acted: the signed-in user, or the user a service-key request names as the one it acts for. `null` when no user acted. See [Who acted](#who-acted) |
 | `data` | The event payload — the created/updated object or notification data |
+
+### Who acted
+
+Every event carries `actingUserId`, so your handler can decide based on who is making the change, and not only on whose record it is. The two can differ: a space admin who isn't the space's owner edits the space, and `actingUserId` names the admin while `data.userId` still names the owner.
+
+`actingUserId` is `null` when no user acted: a service key that doesn't act as a user (for example, your backend editing an entity that has no author, or deleting a user), a change made from the Sublay dashboard, or Sublay itself. A few events read it this way:
+
+- **`user.created`**: always `null`. The user doesn't exist yet, so they have no id.
+- **`user.created.complete`**: the new user, who signed themselves up.
+- **`message.created`, `message.created.complete`**: the sender.
+- **`notification.created`**: the user whose action caused the notification (the commenter, the follower, …): the same id as `data.metadata.initiatorId`, or `data.metadata.granterId` on a `reputation-grant`. `null` when the notification names neither, as on `space-member-added`, `space-membership-approved` and a reputation grant issued by the app.
+- **Workspace events**: the user who made the change. On `workspace.member.removed` that is the member on a leave and whoever removed them otherwise. When a user is deleted, the workspace events the deletion sends name the deleted user if they deleted their own account, and `null` if a service key or the dashboard deleted them.
+
+The update events (`user.updated`, `entity.updated`, `comment.updated`, `space.updated`) and the user, entity, comment and space `.complete` events name their record in `data.id`. The create validation events run before the record exists, so their `data` has no `id`.
 
 ---
 

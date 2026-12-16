@@ -1,0 +1,63 @@
+---
+title: "Handling Erasure Requests"
+description: "What deleting a user's account, a single item, or a database row erases, what it keeps, and which copies Sublay can't reach."
+icon: "eraser"
+---
+
+When a user asks you to erase their data, you have three tools: deleting their account, deleting single items they wrote, and removing rows permanently in the dashboard's **Database** editor. This page says what each one erases and keeps, and which copies of a user's data are outside Sublay's reach, so you can decide how to answer the request. It doesn't decide what you're required to do.
+
+## Delete the user's account
+
+[Delete User](/v8/api-reference/users/delete-user) (service key, or [`deleteUser`](/v8/node-sdk/users#deleteuser) in the Node SDK) deletes the account and cleans up everything tied to it in one step. A user can also delete their own account through [Request Account Deletion](/v8/api-reference/auth/request-account-deletion) and [Confirm Account Deletion](/v8/api-reference/auth/confirm-account-deletion), which do the same. It can't be undone.
+
+What it does to what the user wrote:
+
+| | What happens |
+|---|---|
+| **Published entities** | Kept in place as [deleted entities](/v8/data-models/entity#deleted-entities), with no author and everything the user wrote removed: title, content, attachments, mentions, metadata, keywords and location. The comments under them stay. |
+| **Drafts** | Erased, with everything attached to them. |
+| **Comments** | Kept in their threads as [deleted placeholders](/v8/data-models/comment#placeholders), with no author and their content, GIF, attachments, mentions and metadata cleared. Replies other users wrote stay. |
+| **Chat messages** | Deleted as the author's own delete would: content, GIF, mentions and metadata cleared, files removed, and the sender set to `null`. Each stays in its conversation as a [deleted placeholder](/v8/data-models/chat-message#deleted-and-removed-messages). |
+| **AI search** | The [AI search](/v8/semantic-search-ai) entries of their entities, comments, chat messages and profile are removed. |
+
+It also removes their profile, files, reactions, follows, connections, collections, the notifications addressed to them and their own report filings. Mentions of the user in other users' entities, comments and chat messages keep their text; only the link to the user is cleared. [Delete User](/v8/api-reference/users/delete-user) lists everything.
+
+The account delete works where a delete of a single item doesn't: it reaches every comment and message the user wrote, including ones they could no longer delete themselves (see below).
+
+## Delete single items
+
+To erase one thing a user wrote while keeping the account, delete it as its author: with the user's own access token, or with a service key naming them in `actingUserId`.
+
+- **Comments.** The author's delete erases the text, GIF, mentions, attachments, metadata, files and AI search entry, and leaves a placeholder so the replies under it keep their place. See [What a delete erases](/v8/api-reference/comments/delete-comment#what-a-delete-erases).
+- **Chat messages.** The author's delete erases the text, GIF, mentions, metadata, files and AI search entry, and leaves a placeholder that still shows the sender. See [What an author's delete erases](/v8/api-reference/chat/messages/delete-message#what-an-authors-delete-erases).
+- **Entities.** What a delete erases depends on the project's [deletion mode](/v8/api-reference/entities/delete-entity#deletion-modes): a permanent delete erases the entity and everything under it, a ghost delete erases its content and author, and a soft delete keeps everything so it can be restored, until you purge it in the dashboard.
+
+A moderator's removal of a comment, or a group admin's removal of a chat message, is moderation, not erasure: the text stays stored, and its author still sees it. To erase it, its author deletes it.
+
+Some author deletes are refused:
+
+- A suspended user's deletes of their comments and chat messages answer `403 user/suspended`, also through a service key acting as them.
+- In a direct conversation where one of the two users has blocked the other, deleting a message answers `403 chat/conversation-read-only`.
+- A comment on a soft-deleted entity answers `404 comment/not-found` until the entity is restored.
+- A message in a conversation its author can no longer see answers `404 chat/not-found`.
+
+Deleting the user's account erases these too.
+
+## Remove rows in the dashboard
+
+The dashboard's **Database** editor can delete rows permanently from the Users, Entities, Comments, Spaces and Files tables and from [custom tables](/v8/custom-tables#the-dashboard-data-editor). Only project owners and editors can delete rows. A delete on a built-in table takes the data tied to the row with it, and the confirmation lists what goes:
+
+- **A comment** is erased with every reply under it, other users' replies included, and with their files, reactions, reports and AI search entries.
+- **An entity** is erased with everything under it: its files, reactions, comments, reports, collection entries and AI search entry. This also purges soft-deleted entities and erases deleted entities, including those left by an account deletion.
+- **A user** is deleted exactly as [Delete User](/v8/api-reference/users/delete-user) deletes them.
+
+Chat messages can't be deleted in the **Database** editor. Erase a message with its author's delete, or by deleting the author's account.
+
+## What Sublay can't reach
+
+A delete erases what Sublay stores for the item. It doesn't reach copies that already left it:
+
+- **Notifications other users received.** An [in-app notification](/v8/data-models/app-notification) stores a copy of what it's about at the time it's created: the comment's or reply's text, the entity's title and the start of its content, and the name, username and avatar of the user who triggered it. Deleting the comment, the entity or the user's account doesn't change notifications already sent to other users. Deleting an account removes only the notifications addressed to that user.
+- **Push notifications** already delivered to devices, including chat message pushes, which carry the message's text.
+- **Webhook payloads your server received.** Events such as `comment.created.complete`, `message.created.complete` and `notification.created` carry the text. Sublay sends no webhook when content is deleted, so remove the copies your server kept yourself. See [Webhooks](/v8/webhooks).
+- **Anything your app copied elsewhere**: your own database, logs, analytics, exports or caches.

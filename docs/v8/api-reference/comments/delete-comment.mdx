@@ -8,7 +8,27 @@ Deletes a comment. Only the comment's author may delete it: with their own acces
 
 **Authentication required.**
 
-All deletes are soft-deletes: the comment's content, gif, mentions, attachments and metadata are cleared and `userDeletedAt` is set. The record is preserved as a stripped placeholder in thread view to maintain the reply tree structure (Reddit-style). The comment's images and files are deleted, stored blobs included; the placeholder has none (`files: []` with `include=files`).
+A deleted comment stays in its thread as a [placeholder](/v8/data-models/comment#placeholders), so the replies under it keep their place. What the author wrote is erased.
+
+## What a delete erases
+
+**Erased:**
+
+- The comment's `content`, `gif`, `mentions`, `attachments` and `metadata`.
+- Its images and files, stored files included.
+- Its [AI search](/v8/semantic-search-ai) entry. It's removed as part of the delete: once the delete answers `204`, the text can't be found by search or used by AI Ask. If the entry can't be removed, the delete answers `500 comment/server-error` and the comment is left as it was; send the delete again.
+
+**Kept:**
+
+- The comment itself: `id`, `entityId`, `parentCommentId`, `foreignId` and its timestamps. `userDeletedAt` is set to when it was deleted.
+- Its replies, which other users wrote, and its reactions (`reactionCounts` is still returned).
+- Its link to its author. It's stored but never returned: every read shows `userId` and `user` as `null`, to everyone, the author included. [Deleting the author's account](/v8/api-reference/users/delete-user) removes the link.
+
+**Reads afterwards** return the comment as a placeholder: `userId`, `user`, `content`, `gif` and `metadata` are `null`, and `mentions`, `attachments` and `files` (with `include=files`) are `[]`. It can't be edited, deleted again (`404 comment/already-deleted`), replied to, quoted, reacted to or reported. See [Placeholders](/v8/data-models/comment#placeholders).
+
+The author's reputation for creating the comment is taken back.
+
+A delete doesn't reach copies of the text that already left the comment: [notifications](/v8/data-models/app-notification) other users received about it, which store its text, push notifications already delivered, and [webhook](/v8/webhooks) payloads your server received. See [Handling erasure requests](/v8/erasure-requests).
 
 ## Path Parameters
 

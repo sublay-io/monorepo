@@ -4,11 +4,11 @@ api: "POST /v8/:projectId/spaces/:spaceId/members/:userId/ban"
 description: "Ban a member from a space"
 ---
 
-Sets a member's status to `"banned"`, in this space and the child spaces where they are an active member (a pending or rejected request in a child space is left as it is), and ends their membership of those spaces' chats, so they can no longer post to them, receive them or read their history (see [space conversations](/v8/data-models/conversation-member#space-conversations)). A request to join that is still pending can be banned too. Requires the caller to be a moderator or admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)). Moderators can only ban regular members. Only the **space's owner** (its `userId`: the creator of a top-level space, the root space's creator for a sub-space) can ban admins, and the last active admin of this space cannot be banned here. The child spaces don't need an admin of their own (this space's admins have power there), so banning the only admin of a child space from this space is allowed.
+Sets a member's status to `"banned"`, in this space and the child spaces where they are an active member (a pending or rejected request in a child space is left as it is), and ends their membership of those spaces' chats, so they can no longer post to them, receive them or read their history (see [space conversations](/v8/data-models/conversation-member#space-conversations)). A request to join that is still pending can be banned too. Requires the caller to be a moderator or admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)). Moderators can only ban regular members. Only the **space's [owner](/v8/data-models/space#owner)** (its `userId`: the top-level space's creator, or whoever inherited the tree when the owner's account was deleted) can ban admins, and the last active admin of this space cannot be banned here. The child spaces don't need an admin of their own (this space's admins have power there), so banning the only admin of a child space from this space is allowed.
 
 Someone who is an active admin or moderator of a space above this one can't be banned here (`403 space/target-has-power-above`): lower their role in that space, or ban them there. A ban given in a space above is copied down here as usual.
 
-The ban is recorded as this space's own. When the member is banned here only because a ban in a space above was copied down, banning them here still records this space's ban and answers like a first ban, so lifting the ban above later leaves them banned here (see [Unban Member](/v8/api-reference/spaces/membership/unban-member)). The space's owner can't be banned: they are an admin only they could ban, and this route refuses their own id.
+The ban is recorded as this space's own. When the member is banned here only because a ban in a space above was copied down, banning them here still records this space's ban and answers like a first ban, so lifting the ban above later leaves them banned here (see [Unban Member](/v8/api-reference/spaces/membership/unban-member)). Someone who owns this space, or any space below it, can't be banned here, whatever their role (`403 space/target-is-owner`). This is checked before every other ban rule, so a repeated ban of an owner gets this error too. The owner can't ban themselves either: this route refuses their own id.
 
 ## Path Parameters
 
@@ -115,6 +115,12 @@ The banned membership record, as a [SpaceMember](/v8/data-models/space-member) o
     The member is already banned here by a ban of this space's own. The ban is still re-applied to their active memberships in child spaces, under the same rules as a first ban, so a repeated ban can instead return one of the errors below.
     ```json
     { "error": "This member is already banned.", "code": "space/already-banned" }
+    ```
+  </Accordion>
+  <Accordion title="Target Is Owner — 403">
+    The member owns this space, or a space below it.
+    ```json
+    { "error": "The space's owner can't be banned.", "code": "space/target-is-owner" }
     ```
   </Accordion>
   <Accordion title="Target Has Power Above — 403">

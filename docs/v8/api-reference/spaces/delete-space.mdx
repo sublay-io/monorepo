@@ -4,7 +4,7 @@ api: "DELETE /v8/:projectId/spaces/:spaceId"
 description: "Delete a space and all its associated data"
 ---
 
-Permanently deletes a space. All entities (soft-deleted ones included), members, child spaces, rules, and reports belonging to the space are also deleted, and so is the space chat of the space and of every child space. Whoever has one of those chats open gets [`conversation:deleted`](/v8/sdk/chat/real-time), as when a conversation is [deleted](/v8/api-reference/chat/conversations/delete-conversation) directly. The reputation users earned in the space and its sub-spaces is removed from their totals (see [Reputation](/v8/data-models/reputation#buckets)). Only the space's **owner** (its `userId`) can perform this action: for a top-level space, the user who created it; for a sub-space, the root space's creator. Whoever created a sub-space is its admin, not its owner, so they can't delete it unless they also own the root space. The owner can't delete it while they are banned from the space or from a space above it. A service key must name the user it acts as in `actingUserId`; the request then behaves exactly as that user's own token.
+Permanently deletes a space. All entities (soft-deleted ones included), members, child spaces, rules, and reports belonging to the space are also deleted, and so is the space chat of the space and of every child space. Whoever has one of those chats open gets [`conversation:deleted`](/v8/sdk/chat/real-time), as when a conversation is [deleted](/v8/api-reference/chat/conversations/delete-conversation) directly. The reputation users earned in the space and its sub-spaces is removed from their totals (see [Reputation](/v8/data-models/reputation#buckets)). Only the space's **owner** (its `userId`) can perform this action: the top-level space's creator, for that space and every space below it, or whoever inherited the tree when the owner's account was deleted (see [Owner](/v8/data-models/space#owner)). Whoever created a sub-space is its admin, not its owner, so they can't delete it unless they also own the top-level space. A space with no owner can't be deleted through the API; delete it from the dashboard. The owner can't delete it while they are banned from the space or from a space above it. A service key must name the user it acts as in `actingUserId`; the request then behaves exactly as that user's own token.
 
 <Warning>This operation is irreversible. All associated data including child spaces will be permanently deleted.</Warning>
 
@@ -76,7 +76,7 @@ Permanently deletes a space. All entities (soft-deleted ones included), members,
     ```
   </Accordion>
   <Accordion title="Owner Required — 403">
-    The caller (or the user named by `actingUserId`) isn't the space's owner: its creator for a top-level space, the root space's creator for a sub-space.
+    The caller (or the user named by `actingUserId`) isn't the space's [owner](/v8/data-models/space#owner), or the space has no owner.
     ```json
     { "error": "Only the space's owner can delete it.", "code": "space/owner-required" }
     ```

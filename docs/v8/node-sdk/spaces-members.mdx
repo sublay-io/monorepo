@@ -7,7 +7,7 @@ import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx"
 
 The `spaces` module includes a full set of membership management functions. Use these to build admin tools, automate onboarding flows, or enforce membership policies server-side. An admin or moderator of a space has that power in every space below it too, without being a member there (see [Power from above](/v8/data-models/space-member#power-from-above)).
 
-Members are addressed by their **user id**. The acting user's own membership is checked with [checkMyMembership](#checkmymembership) and left with [leaveSpace](#leavespace) (`GET` / `DELETE /spaces/:spaceId/members/me`); the functions that take a `userId` (`updateMemberRole`, `approveMembership`, `declineMembership`, `banMember`, `unbanMember`) act on **another** member, and a `userId` equal to `actingUserId` is refused with `400 space/own-member-id`. The space's owner (its `userId`: the creator of a top-level space, the root space's creator for a sub-space) stays an admin for good: they can't step down, leave the space, or be banned.
+Members are addressed by their **user id**. The acting user's own membership is checked with [checkMyMembership](#checkmymembership) and left with [leaveSpace](#leavespace) (`GET` / `DELETE /spaces/:spaceId/members/me`); the functions that take a `userId` (`updateMemberRole`, `approveMembership`, `declineMembership`, `banMember`, `unbanMember`) act on **another** member, and a `userId` equal to `actingUserId` is refused with `400 space/own-member-id`. The space's [owner](/v8/data-models/space#owner) (its `userId`: the top-level space's creator, or whoever inherited the tree when the owner's account was deleted) stays an admin: they can't step down or leave the space, and they can't be banned in the tree they own.
 
 ---
 
@@ -162,7 +162,7 @@ Open to anyone who can read the space. A members-only space, or a space under on
 
 ### updateMemberRole
 
-Updates another member's role within a space, in that space only. The caller must be an admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)). Raising someone to admin or moderator gives them that power in every space below and approves their pending join requests there as plain members; lowering it leaves roles given directly in the spaces below. Raising someone banned in the space or a space below is refused (`409 space/member-banned`, with `bannedSpaceIds`). Only the space's owner can promote or demote admins, and nobody can demote the owner.
+Updates another member's role within a space, in that space only. The caller must be an admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)). Raising someone to admin or moderator gives them that power in every space below and approves their pending join requests there as plain members; lowering it leaves roles given directly in the spaces below. Raising someone banned in the space or a space below is refused (`409 space/member-banned`, with `bannedSpaceIds`). Only the space's owner can promote or demote admins, and nobody can lower the owner's role (`403 space/target-is-owner`).
 
 ```typescript
 const result = await sublay.spaces.updateMemberRole({
@@ -281,7 +281,7 @@ const result = await sublay.spaces.declineMembership({
 
 ### banMember
 
-Bans another member from a space, and in the spaces below where they're an active member, preventing them from rejoining. A moderator can ban only regular members; only the space's owner can ban an admin, and the owner can't be banned. An admin or moderator of a space above can't be banned here (`403 space/target-has-power-above`).
+Bans another member from a space, and in the spaces below where they're an active member, preventing them from rejoining. A moderator can ban only regular members; only the space's owner can ban an admin. Someone who owns the space or a space below it can't be banned there (`403 space/target-is-owner`). An admin or moderator of a space above can't be banned here (`403 space/target-has-power-above`).
 
 ```typescript
 const result = await sublay.spaces.banMember({

@@ -83,9 +83,9 @@ All webhook deliveries use the same envelope:
 
 ```json
 {
-  "type": "notification.created",
+  "type": "space.updated",
   "projectId": "your-project-id",
-  "stage": "complete",
+  "actingUserId": "user_7",
   "data": { ... }
 }
 ```
@@ -94,8 +94,22 @@ All webhook deliveries use the same envelope:
 |-------|-------------|
 | `type` | The event type string (see tables above) |
 | `projectId` | Your Sublay project ID |
-| `stage` | Lifecycle stage of the event |
+| `actingUserId` | The user who acted: the signed-in user, or the user a service key acts as (named in `actingUserId`). `null` when no user acted. See [Who acted](#who-acted) |
 | `data` | The event payload — the created/updated object or notification data |
+
+### Who acted
+
+Every event carries `actingUserId`, so your handler can decide based on who is making the change, and not only on whose record it is. The two can differ: a space admin who isn't the space's owner edits the space, and `actingUserId` names the admin while `data.userId` still names the owner.
+
+`actingUserId` is `null` when no user acted: a service key that doesn't act as a user (for example, your backend editing an entity that has no author, or deleting a user), a change made from the Sublay dashboard, or Sublay itself. A few events read it this way:
+
+- **`user.created`**: always `null`. The user doesn't exist yet, so they have no id.
+- **`user.created.complete`**: the new user, who signed themselves up.
+- **`message.created`, `message.created.complete`**: the sender.
+- **`notification.created`**: the user whose action caused the notification (the commenter, the follower, …): the same id as `data.metadata.initiatorId`, or `data.metadata.granterId` on a `reputation-grant`. On `space-member-added` and `space-membership-approved` it's the moderator who added or approved the member. `null` when nobody caused it, as on a reputation grant issued by the app or a reaction milestone.
+- **Workspace events**: the user who made the change. On `workspace.member.removed` that is the member on a leave and whoever removed them otherwise. When a user is deleted, the workspace events the deletion sends name the deleted user if they deleted their own account, and `null` if a service key or the dashboard deleted them.
+
+The update events (`user.updated`, `entity.updated`, `comment.updated`, `space.updated`) and the user, entity, comment and space `.complete` events name their record in `data.id`. The create validation events run before the record exists, so their `data` has no `id`, except `entity.created` when a draft is published, which carries the draft's `id`.
 
 ### Fields with no value
 
@@ -103,14 +117,15 @@ Validation events carry the write as it will be saved, and broadcast events carr
 
 - **Create events** (`user.created`, `entity.created`, `comment.created`, `message.created`, `space.created`) leave out every field of the new record that has no value, whether the request left it out, sent `null` or sent it blank. A top-level comment has no `parentCommentId`. In `message.created` the rule covers the `message` object, so a message that isn't a reply has no `parentMessageId`; the payload's `sender` (`name`, `username`, `avatar`) can still hold `null`s.
 - **The matching `.complete` events** (`user.created.complete`, `entity.created.complete`, `comment.created.complete`, `space.created.complete`, `message.created.complete`) carry the saved record, so the same fields arrive there as `null` instead of being left out. Read a missing key and `null` the same way.
-- **`user.updated` and `entity.updated`** carry the fields the request changes. A field the request cleared is `null`; a field it didn't touch is absent.
+- **`user.updated` and `entity.updated`** carry the record's `id` and the fields the request changes (`entity.updated` also its `foreignId` and `userId`). A field the request cleared is `null`; a field it didn't touch is absent.
 - **`space.updated` and `comment.updated`** carry the record as it will be saved, so a field with no value, such as a space's `slug` or `description`, is `null`.
 
 ```json
 {
   "type": "user.updated",
   "projectId": "your-project-id",
-  "data": { "username": null, "birthdate": null }
+  "actingUserId": "user_1",
+  "data": { "id": "user_1", "username": null, "birthdate": null }
 }
 ```
 

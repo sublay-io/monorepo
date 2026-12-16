@@ -19,6 +19,8 @@ There are exactly **7** events:
 | `workspace.member.added` | A membership **row** is created. |
 | `workspace.member.removed` | A membership **row** is removed by a *targeted* action — **not** by a workspace delete (see below). |
 
+Every event names the user who made the change in `actingUserId`, on the payload next to `type` and `projectId` ([Who acted](/v7/webhooks#who-acted)). On `workspace.member.removed` it tells a leave from a removal: on a leave it's the member themselves (the same id as `data.userId`), on a removal or a remove-from-subtree sweep it's whoever removed them. On the events a user deletion sends, it's the deleted user when they deleted their own account, and `null` when a service key or the dashboard deleted them.
+
 <Note>
   **There is no `workspace.invite.expired` event.** Expiry is lazy — a stale invite simply won't accept; there is no background sweep and thus no moment to fire it. Capability-change events are deliberately deferred, and **resend** emits no event (the status stays `pending` — no lifecycle transition).
 </Note>

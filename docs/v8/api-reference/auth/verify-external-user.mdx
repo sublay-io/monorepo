@@ -42,6 +42,8 @@ The `userJwt` must contain:
 | `metadata` | object | Public custom data, up to 64 KB as JSON |
 | `secureMetadata` | object | Private custom data, up to 64 KB as JSON |
 
+`metadata` and `secureMetadata` must be JSON objects. A string, number, boolean or array refuses the whole sign-in with `400 auth/invalid-body` naming the field, and nothing about the user is created or changed. Leaving either out, or sending `null`, never breaks it: a new user gets `{}`, and an existing user's is kept or cleared as described at the top of this page.
+
 ### The avatar rule
 
 An `avatar` this request would store, a new user's or one that differs from the user's current avatar, must be a web link starting with `http://` or `https://`. Anything else (`javascript:`, `data:`, a relative path, a link with no scheme) refuses the whole sign-in with `400 auth/invalid-body` naming `userData.avatar`, and nothing about the user is created or changed. Leaving `avatar` out, or sending `null` or an empty string, never breaks it. A token carrying the avatar the user already has stores nothing, so it signs in whatever that avatar is.
@@ -171,6 +173,15 @@ A token carrying the username the user already has (in any letter case) stores n
       "error": "userData.username: Username must be at least 3 characters",
       "code": "auth/invalid-body",
       "param": "userData.username"
+    }
+    ```
+
+    A `userData.metadata` or `userData.secureMetadata` that isn't an object gets the same code:
+    ```json
+    {
+      "error": "userData.metadata must be an object.",
+      "code": "auth/invalid-body",
+      "param": "userData.metadata"
     }
     ```
 

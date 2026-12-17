@@ -8,7 +8,7 @@ Creates an event. The authenticated user becomes the creator (`userId`) and is a
 
 The required location fields depend on `type`: `online` needs a `url`; `physical` needs an `address` or `location`; `hybrid` needs both a `url` and an `address`/`location`.
 
-Requires authentication. Space-scoped events (`spaceId`) require the `spaces` bundle and active membership of the space. Image upload requires the `files-images` bundle.
+Requires authentication. Space-scoped events (`spaceId`) require the `spaces` bundle, a space the creator can see, and the creator's active membership of the space; a service-key request skips the membership check (not the visibility check). Image upload requires the `files-images` bundle.
 
 ## Body Parameters
 
@@ -53,7 +53,7 @@ Requires authentication. Space-scoped events (`spaceId`) require the `spaces` bu
 </ParamField>
 
 <ParamField body="spaceId" type="string">
-  Optional UUID of a space to scope the event to. Requires the `spaces` bundle and active membership. Mandatory when `visibility` is `"members"`.
+  Optional UUID of a space to scope the event to. Requires the `spaces` bundle and the creator's active membership (not checked on a service-key request). Mandatory when `visibility` is `"members"`.
 </ParamField>
 
 <ParamField body="visibility" type="string">
@@ -133,6 +133,7 @@ Returns `201` with the created [Event](/v7/data-models/event) object, including 
     ```json
     { "error": "You must be an active member of this space to create an event in it.", "code": "event/not-space-member" }
     ```
+    Only for a signed-in user's own request. A service-key request isn't checked for membership; the space must still be one the creator can see (see Space Not Found above).
   </Accordion>
   <Accordion title="File Too Large — 413">
     ```json

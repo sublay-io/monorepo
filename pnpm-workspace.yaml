@@ -24,15 +24,23 @@ allowBuilds:
   # clean install with ERR_PNPM_IGNORED_BUILDS on an unapproved build script,
   # where pnpm 10 only warned. Removing it breaks `pnpm install` outright.
   '@swc/core': true
+# Never resolve a package version published less than 14 days ago (minutes).
+# Hijacked releases (the kind of supply-chain attack that hit axios and other
+# popular packages) are usually caught and pulled within days, so a two-week
+# window keeps them out when we add or update dependencies. Installs from the
+# lockfile are unaffected: they install exactly what is recorded. A security
+# fix younger than this needs an explicit, commented entry in
+# minimumReleaseAgeExclude.
+minimumReleaseAge: 20160
+
 minimumReleaseAgeExclude:
   # pnpm's install-delay guard would otherwise refuse @sublay releases that
   # are younger than the configured minimum age — i.e. refuse a package we
-  # just published ourselves. This is doubly inert today: no
-  # `minimumReleaseAge` is configured at all, and every @sublay dependency
-  # in this workspace (registry's and playground's) now resolves through
-  # `workspace:*` to local source rather than from npm, so nothing here is
-  # subject to the guard in the first place. It stays as the standing rule
-  # for the moment either of those changes.
+  # just published ourselves. Inert today all the same: every @sublay
+  # dependency in this workspace (registry's and playground's) resolves
+  # through `workspace:*` to local source rather than from npm, so nothing
+  # here is subject to the guard. It stays as the standing rule for the
+  # moment that changes.
   #
   # Note the exemption covers matched packages only, not their transitive
   # third-party deps: if a young @sublay release exactly pins a young

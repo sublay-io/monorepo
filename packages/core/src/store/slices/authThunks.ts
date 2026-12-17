@@ -103,7 +103,7 @@ const authService = {
       avatar?: string | null;
       bio?: string | null;
       location?: { latitude: number; longitude: number } | null;
-      /** A `Date`, or a full UTC timestamp string (`z.iso.datetime()`). */
+      /** A `Date`, an ISO date (`"1990-05-17"`), or a UTC timestamp string. */
       birthdate?: string | Date | null;
       metadata?: Record<string, any>;
       secureMetadata?: Record<string, any>;
@@ -462,7 +462,7 @@ export const signUpWithEmailAndPasswordThunk = createAsyncThunk(
       avatar?: string | null;
       bio?: string | null;
       location?: { latitude: number; longitude: number } | null;
-      /** A `Date`, or a full UTC timestamp string (`z.iso.datetime()`). */
+      /** A `Date`, an ISO date (`"1990-05-17"`), or a UTC timestamp string. */
       birthdate?: string | Date | null;
       metadata?: Record<string, any>;
       secureMetadata?: Record<string, any>;

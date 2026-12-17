@@ -64,8 +64,8 @@ export interface SignUpWithEmailAndPasswordProps {
     longitude: number;
   } | null;
   /**
-   * A `Date`, or a full UTC timestamp string such as
-   * `"1990-05-17T00:00:00.000Z"` (a date alone, like `"1990-05-17"`, is refused).
+   * A `Date`, an ISO date such as `"1990-05-17"` (stored as midnight UTC),
+   * or a UTC timestamp string such as `"1990-05-17T00:00:00.000Z"`.
    * `null` (or an empty string) for none.
    */
   birthdate?: string | Date | null;

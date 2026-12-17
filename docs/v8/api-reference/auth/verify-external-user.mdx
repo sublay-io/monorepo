@@ -32,17 +32,17 @@ The `userJwt` must contain:
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `email` | `string` | A valid email address, up to 255 characters. Stored trimmed and lowercase, as on [sign-up](/v8/api-reference/auth/sign-up), and matched that way. |
+| `email` | `string` | A valid email address, up to 255 characters. Stored trimmed and lowercase, as on [sign-up](/v8/api-reference/auth/sign-up). Matching an existing user by email ignores letter case, and an existing user's email that differs from the token's only in case is left as it is. |
 | `name` | `string` | Display name, up to 255 characters |
 | `username` | `string` | Username, unique within the project, stored lowercase. The same rules as on [sign-up](/v8/api-reference/auth/sign-up) and [Update User](/v8/api-reference/users/update-user): 3 to 30 characters after trimming, only letters, numbers, underscores (`_`) and hyphens (`-`). See [the username rules](#the-username-rules). |
 | `avatar` | `string` | Avatar URL. Must start with `http://` or `https://`, as on [sign-up](/v8/api-reference/auth/sign-up); see [the avatar rule](#the-avatar-rule). |
 | `bio` | `string` | Bio text, up to 300 characters |
 | `location` | object | `{ latitude, longitude }`: numbers, `latitude` from -90 to 90 and `longitude` from -180 to 180. |
-| `birthdate` | `string` | An ISO 8601 date (`"1990-05-01"`) or date-time (`"1990-05-01T00:00:00Z"`). |
+| `birthdate` | `string` | An ISO 8601 date (`"1990-05-01"`, stored as midnight UTC) or a date-time in UTC ending in `Z` (`"1990-05-01T00:00:00Z"`). A date-time with an offset such as `+02:00` is refused. |
 | `metadata` | object | Public custom data, up to 64 KB as JSON |
 | `secureMetadata` | object | Private custom data, up to 64 KB as JSON |
 
-A field that isn't the type or format in this table (a number for `name`, `"not-an-email"` for `email`, an out-of-range `latitude`, a `birthdate` like `"1990-13-01"` or a number) refuses the whole sign-in with `400 auth/invalid-body` naming the field, and nothing about the user is created or changed. `null` or an empty string is no value, never an error. `username` and `avatar` follow their own rules, below.
+A profile field (`email`, `name`, `bio`, `location`, `birthdate`) that isn't the type or format in this table (a number for `name`, `"not-an-email"` for `email`, an out-of-range `latitude`, a `birthdate` like `"1990-13-01"` or a number) refuses the whole sign-in with `400 auth/invalid-body` naming the field, and nothing about the user is created or changed. For these fields `null` or an empty string is no value, never an error. `username` and `avatar` follow their own rules, below, and `metadata` and `secureMetadata` the one that follows.
 
 `metadata` and `secureMetadata` must be JSON objects. A string, number, boolean or array refuses the whole sign-in with `400 auth/invalid-body` naming the field, and nothing about the user is created or changed. Leaving either out, or sending `null`, never breaks it: a new user gets `{}`, and an existing user's is kept or cleared as described at the top of this page.
 

@@ -24,7 +24,7 @@ The `userJwt` must contain:
 
 | Claim | Required | Description |
 |-------|----------|-------------|
-| `sub` | Yes | External user ID, up to 255 characters. Stored as `foreignId` on the Sublay user. |
+| `sub` | Yes | External user ID: a string, not blank, up to 255 characters. Stored as `foreignId` on the Sublay user, exactly as sent. A token without it, or with a number or other non-string, refuses the sign-in with `400 auth/invalid-body` naming `sub`. |
 | `iss` | Yes | Your Sublay project ID. Must match the request project. |
 | `userData` | No | Object with optional profile fields (see below). Left out or `null`, the token carries no profile fields. Anything else that isn't an object (a string, number, boolean or array) refuses the sign-in with `400 auth/invalid-body` naming `userData`. |
 
@@ -175,6 +175,8 @@ A token carrying the username the user already has (in any letter case) stores n
       "param": "userData.username"
     }
     ```
+
+    A missing, blank or non-string `sub` gets the same code, with `"error": "sub must be a non-empty string."` and `"param": "sub"`.
 
     A `userData` that isn't an object gets the same code, with `"error": "userData must be an object."` and `"param": "userData"`.
 

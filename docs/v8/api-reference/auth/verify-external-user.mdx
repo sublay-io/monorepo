@@ -26,7 +26,7 @@ The `userJwt` must contain:
 |-------|----------|-------------|
 | `sub` | Yes | External user ID, up to 255 characters. Stored as `foreignId` on the Sublay user. |
 | `iss` | Yes | Your Sublay project ID. Must match the request project. |
-| `userData` | No | Object with optional profile fields (see below). |
+| `userData` | No | Object with optional profile fields (see below). Left out or `null`, the token carries no profile fields. Anything else that isn't an object (a string, number, boolean or array) refuses the sign-in with `400 auth/invalid-body` naming `userData`. |
 
 ### `userData` fields
 
@@ -175,6 +175,8 @@ A token carrying the username the user already has (in any letter case) stores n
       "param": "userData.username"
     }
     ```
+
+    A `userData` that isn't an object gets the same code, with `"error": "userData must be an object."` and `"param": "userData"`.
 
     A `userData.metadata` or `userData.secureMetadata` that isn't an object gets the same code:
     ```json

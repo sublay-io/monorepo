@@ -30,7 +30,7 @@ export interface File {
   chatMessageId: string | null;
   spaceId: string | null;
 
-  type: "image" | "video" | "document" | "other"; // From the MIME type
+  type: "image" | "video" | "audio" | "document" | "archive" | "other"; // Category, from the stored type (originalMimeType)
   originalPath: string;   // A signed link; stops working at `linksExpireAt`
   originalSize: number;
   originalMimeType: string; // The stored file's type: for a processed image, image/<format>

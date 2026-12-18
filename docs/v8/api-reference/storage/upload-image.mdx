@@ -15,7 +15,7 @@ This endpoint accepts `multipart/form-data`. Requires an authenticated user.
 ## Body Parameters
 
 <ParamField body="file" type="file" required>
-  The image file to upload: JPEG, PNG or WebP. Maximum 50 MB, and from 1 × 1 to 10000 × 10000 px.
+  The image file to upload: JPEG, PNG, WebP, AVIF or TIFF. Maximum 50 MB, and from 1 × 1 to 10000 × 10000 px. GIF, HEIC, BMP and SVG aren't taken; send a GIF to [Upload File](/v8/api-reference/storage/upload-file) to keep its animation ([Accepted files](/v8/data-models/file#accepted-files)).
 </ParamField>
 
 <ParamField body="file.options" type="string" required>
@@ -69,7 +69,7 @@ This endpoint accepts `multipart/form-data`. Requires an authenticated user.
     </ParamField>
 
     <ParamField body="format" type="string">
-      Output format: `webp`, `jpeg`, `png`, or `original`. Defaults to `webp`. `original` keeps the upload's format when it is JPEG, PNG or WebP, and stores an image whose content is HEIC or AVIF (sent under a JPEG, PNG or WebP type) as WebP.
+      Output format: `webp`, `jpeg`, `png`, or `original`. Defaults to `webp`. `original` keeps the upload's format when it is JPEG, PNG or WebP, and stores an AVIF or TIFF image as WebP.
     </ParamField>
 
     <ParamField body="stripExif" type="boolean">
@@ -280,10 +280,24 @@ This endpoint accepts `multipart/form-data`. Requires an authenticated user.
     ```
   </Accordion>
   <Accordion title="Invalid Image — 422">
-    The file can't be read as a JPEG, PNG or WebP image:
+    The file can't be read as an image:
 
     ```json
     { "error": "Invalid image file.", "code": "storage/invalid-image", "param": "file" }
+    ```
+
+    The file's contents are an image format this endpoint doesn't take, whatever type it was sent with. A GIF and a HEIC image get their own messages:
+
+    ```json
+    { "error": "Unsupported image format (svg). Image fields take JPEG, PNG, WebP, AVIF or TIFF.", "code": "storage/invalid-image", "param": "file" }
+    ```
+
+    ```json
+    { "error": "GIF images can't be uploaded as images: processing would drop the animation. Upload GIFs as files instead (the `files` field, or `POST /storage`).", "code": "storage/invalid-image", "param": "file" }
+    ```
+
+    ```json
+    { "error": "HEIC images aren't supported; convert to JPEG (most phones and pickers can).", "code": "storage/invalid-image", "param": "file" }
     ```
 
     The image is over 10000 px on a side. `error` gives its size:
@@ -308,6 +322,13 @@ This endpoint accepts `multipart/form-data`. Requires an authenticated user.
 
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "storage/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Unsupported File Type — 400">
+    The file was sent with a type other than JPEG, PNG, WebP, AVIF or TIFF. Nothing is stored. A file sent as a GIF or HEIC gets this code with the GIF or HEIC message shown under Invalid Image.
+
+    ```json
+    { "error": "Unsupported image type: image/bmp. Image fields take JPEG, PNG, WebP, AVIF or TIFF.", "code": "storage/unsupported-file-type", "param": "file" }
     ```
   </Accordion>
   <Accordion title="Upload Refused — 400 / 413">

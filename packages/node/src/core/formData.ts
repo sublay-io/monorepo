@@ -6,10 +6,10 @@
 import type { ImageOptions } from "../interfaces/ImageProcessing";
 
 /**
- * A file to upload. Raw bytes carry no name or type, so pass them: the server
- * accepts JPEG, PNG, WebP and PDF, and refuses a file whose `mimeType` isn't
- * one of them (a `Uint8Array` without one goes as
- * `application/octet-stream`). A `Blob` keeps its own type.
+ * A file to upload. Raw bytes carry no name or type, so pass them. Image fields take
+ * JPEG, PNG, WebP, AVIF or TIFF; file fields take any file except programs,
+ * scripts and Office files with macros (a `Uint8Array` without a `mimeType`
+ * goes as `application/octet-stream`). A `Blob` keeps its own type.
  */
 export interface UploadFile {
   file: Uint8Array | Blob;

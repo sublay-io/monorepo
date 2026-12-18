@@ -111,7 +111,7 @@ form.append("images.options", JSON.stringify({ mode: "original-aspect", sizes: {
 </Note>
 
 <ParamField body="images" type="file[]">
-  Images to attach, up to 50 MB each, processed into sizes per `images.options`. Must be valid images. Requires `images.options`. A request takes at most 20 files over `images` and `files` together (see [Upload errors](/v8/api-reference/getting-started#upload-errors)).
+  Images to attach, up to 50 MB each, processed into sizes per `images.options`. Requires `images.options`. A request takes at most 20 files over `images` and `files` together (see [Upload errors](/v8/api-reference/getting-started#upload-errors)). Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)).
 </ParamField>
 
 <ParamField body="images.options" type="string">
@@ -122,11 +122,11 @@ form.append("images.options", JSON.stringify({ mode: "original-aspect", sizes: {
   - `"original-aspect"` — preserve original ratio, resize by max dimension
   - `"multi-aspect-ratio"` — picks the ratio in `aspectRatios` closest to the image; one variant per `sizes` entry
 
-  Every requested size is 1–10000 px, and `dimensions`, `widths`, `heights` and `sizes` take at most 30 entries (one variant each). A variant name uses only letters, digits, `_`, `-` and `.`, is at most 64 characters, can't contain `..`, and can't be `original`. Optional fields: `fit`, `quality` (1–100), `format` (`webp`, `jpeg`, `png`, `original`; `original` keeps the upload's format when it is JPEG, PNG or WebP, and stores an image whose content is HEIC or AVIF (sent under a JPEG, PNG or WebP type) as WebP), `stripExif` (boolean), `originalMaxSize` (50–10000, default 3840: the longest side the stored original is shrunk to), `pathParts` (string[]; stored converted to characters storage holds, as in Upload Image; a folder that is, or contains, `.` or `..` (also written `%2e%2e`), or that contains `?`, `#` or an encoded slash, is refused with a 400, as are folders that together, joined by `/`, take more than 500 bytes). See [Upload Image](/v8/api-reference/storage/upload-image) for every field of each mode. A key the options don't take, a key of another mode included (for example `sizes` with `exact-dimensions`), is refused with `400 entity/invalid-body`, `param` naming it.
+  Every requested size is 1–10000 px, and `dimensions`, `widths`, `heights` and `sizes` take at most 30 entries (one variant each). A variant name uses only letters, digits, `_`, `-` and `.`, is at most 64 characters, can't contain `..`, and can't be `original`. Optional fields: `fit`, `quality` (1–100), `format` (`webp`, `jpeg`, `png`, `original`; `original` keeps the upload's format when it is JPEG, PNG or WebP, and stores an AVIF or TIFF image as WebP), `stripExif` (boolean), `originalMaxSize` (50–10000, default 3840: the longest side the stored original is shrunk to), `pathParts` (string[]; stored converted to characters storage holds, as in Upload Image; a folder that is, or contains, `.` or `..` (also written `%2e%2e`), or that contains `?`, `#` or an encoded slash, is refused with a 400, as are folders that together, joined by `/`, take more than 500 bytes). See [Upload Image](/v8/api-reference/storage/upload-image) for every field of each mode. A key the options don't take, a key of another mode included (for example `sizes` with `exact-dimensions`), is refused with `400 entity/invalid-body`, `param` naming it.
 </ParamField>
 
 <ParamField body="files" type="file[]">
-  Files to attach, stored as uploaded, up to 50 MB each. Each file's `type` comes from its MIME type (`image`, `video`, `document` or `other`); an image sent here isn't processed, so it has no `image` data. Counts toward the 20 files a request takes.
+  Files to attach, stored as uploaded, up to 50 MB each. Each file's `type` comes from its MIME type as checked against its contents (`image`, `video`, `audio`, `document`, `archive` or `other`; see [File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Counts toward the 20 files a request takes. Takes any file except programs, scripts, installers, disk images and Office files with macros ([Accepted files](/v8/data-models/file#accepted-files)).
 </ParamField>
 
 <ParamField body="files.options" type="string">
@@ -361,7 +361,7 @@ Returns HTTP `201` with the created [Entity](/v8/data-models/entity) object, wit
     ```
   </Accordion>
   <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `entity/unsupported-file-type` or `entity/unexpected-file-field` (also for the old field names `images.files` and `files.files`), with `param` naming the field when there is one, or `413 entity/too-many-files` for more than 20 files in the request. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors).
+    A file was refused as the body was read: `entity/unsupported-file-type` or `entity/unexpected-file-field` (also for the old field names `images.files` and `files.files`), with `param` naming the field when there is one, or `413 entity/too-many-files` for more than 20 files in the request. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 entity/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 entity/invalid-image`. A file in `files` that is a program, script, installer, disk image or Office file with macros, or that couldn't be checked, refuses the whole request with `400 entity/unsupported-file-type`, `param` `files` and `error` naming the file (for example ``"Programs, scripts and files with macros can't be uploaded: `invoice.exe`."``). See [Accepted files](/v8/data-models/file#accepted-files).
   </Accordion>
   <Accordion title="Server Error — 500">
     ```json

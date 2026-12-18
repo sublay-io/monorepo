@@ -15,7 +15,7 @@ interface BaseImageOptions {
   quality?: number;
   /**
    * Default "webp". "original" keeps the upload's format when it is JPEG, PNG
-   * or WebP, and stores an image whose content is HEIC or AVIF as WebP.
+   * or WebP, and stores an AVIF or TIFF image as WebP.
    */
   format?: ImageFormat;
   stripExif?: boolean;

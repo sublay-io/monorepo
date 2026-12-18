@@ -17,7 +17,7 @@ A file uploaded with this module isn't attached to anything: it has no entity, c
 <Warning>
   **Access model.** Reads (`fetchFile`, `refreshFileLinks`) return only files the
   viewer can see: a file that belongs to a record goes to whoever can see that
-  record ([who can see a file](/v8/data-models/file#file-links)). Pass
+  record ([who can see a file](/v8/data-models/file#who-can-see-a-file)). Pass
   `actingUserId` to read as a user; without it, your service key sees files that
   belong to nothing and those anyone can see. **The owner deletes:** a file with an owner is deleted as that
   user, so pass them as `actingUserId`. Backend-owned files (uploaded without an
@@ -28,7 +28,7 @@ A file uploaded with this module isn't attached to anything: it has no entity, c
 
 ### uploadFile
 
-Uploads a file (PDF, JPEG, PNG or WebP) without server-side processing. The file type is inferred from the MIME type.
+Uploads a file without server-side processing: any file except programs, scripts, installers, disk images and Office files with macros, which are refused with `400 storage/unsupported-file-type` ([Accepted files](/v8/data-models/file#accepted-files)). The File's `originalMimeType` is `mimeType` checked against the file's contents, and its `type` comes from it ([File type](/v8/data-models/file#file-type)).
 
 ```typescript
 import { readFile } from "node:fs/promises";
@@ -63,7 +63,10 @@ const file = await sublay.storage.uploadFile({
 
 <ParamField body="mimeType" type="string">
   MIME type used when wrapping a `Uint8Array`. Defaults to
-  `"application/octet-stream"`. Ignored when `file` is already a `Blob`.
+  `"application/octet-stream"`. Ignored when `file` is already a `Blob`. A
+  `filename` without an extension (the default `"upload"` included) is refused
+  when this type would make a browser save the file with a blocked extension
+  (for example `text/javascript`).
 </ParamField>
 
 <ParamField body="metadata" type="object">
@@ -109,7 +112,9 @@ const file = await sublay.storage.uploadImage({
 ```
 
 <ParamField body="file" type="Uint8Array | Blob" required>
-  The image bytes: JPEG, PNG or WebP. Maximum 50 MB.
+  The image bytes: JPEG, PNG, WebP, AVIF or TIFF. Maximum 50 MB. GIF and HEIC are
+  refused; upload a GIF with `uploadFile` to keep its animation
+  ([Accepted files](/v8/data-models/file#accepted-files)).
 </ParamField>
 
 <ParamField body="imageOptions" type="ImageOptions" required>
@@ -125,7 +130,7 @@ const file = await sublay.storage.uploadImage({
   | `multi-aspect-ratio` | `aspectRatios` (`{ width, height }[]`), `sizes` | 1–10 aspect ratios. |
 
   All modes also accept optional `quality` (1–100, default 85), `format` (`webp` \|
-  `jpeg` \| `png` \| `original`, default `webp`; `original` keeps the upload's format when it is JPEG, PNG or WebP, and stores an image whose content is HEIC or AVIF (sent under a JPEG, PNG or WebP type) as WebP), `stripExif` (boolean, default
+  `jpeg` \| `png` \| `original`, default `webp`; `original` keeps the upload's format when it is JPEG, PNG or WebP, and stores an AVIF or TIFF image as WebP), `stripExif` (boolean, default
   `true`), `fit` (`cover` \| `contain` \| `inside` \| `outside`, default
   `inside`), `originalMaxSize` (50–10000, default 3840: the longest side the
   stored original is shrunk to) and `pathParts` (the folder: the new file's id is always added after it, as `<pathParts>/<fileId>/<filename>`, the file name taking the stored format's extension; defaults to `["images"]`; a folder that is, or contains, `.` or `..` (also written `%2e%2e`), or that contains `?`, `#` or an encoded slash (`%2f`, `%5c`), is refused with a 400, as are folders that together, joined by `/`, take more than 500 bytes). Every requested size is
@@ -137,7 +142,10 @@ const file = await sublay.storage.uploadImage({
 </ParamField>
 
 <ParamField body="mimeType" type="string">
-  MIME type used when wrapping a `Uint8Array`. Ignored when `file` is a `Blob`.
+  MIME type used when wrapping a `Uint8Array` (`image/jpeg`, `image/png`,
+  `image/webp`, `image/avif` or `image/tiff`). Without it the bytes go as
+  `application/octet-stream` and are refused with `400 storage/unsupported-file-type`.
+  Ignored when `file` is a `Blob`.
 </ParamField>
 
 <ParamField body="metadata" type="object">

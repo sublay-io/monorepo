@@ -65,7 +65,7 @@ On `description`, `url`, `venueName`, `address`, `location` and `capacity`, and 
 </ParamField>
 
 <ParamField body="coverFile" type="file">
-  New cover image (replaces the current cover; the old cover file is deleted). Multipart file field. Requires `coverFile.options`. Adding a cover doesn't move the event's other files.
+  New cover image (replaces the current cover; the old cover file is deleted). Multipart file field. Requires `coverFile.options`. Adding a cover doesn't move the event's other files. Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)).
 </ParamField>
 
 <ParamField body="coverFile.options" type="string">
@@ -73,7 +73,7 @@ On `description`, `url`, `venueName`, `address`, `location` and `capacity`, and 
 </ParamField>
 
 <ParamField body="images" type="file[]">
-  Images to append to the event's files, processed into sizes per `images.options`. Multipart file field. Requires `images.options`. A request takes at most 20 files over all its file fields together.
+  Images to append to the event's files, processed into sizes per `images.options`. Multipart file field. Requires `images.options`. A request takes at most 20 files over all its file fields together. Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)).
 </ParamField>
 
 <ParamField body="images.options" type="string">
@@ -81,7 +81,7 @@ On `description`, `url`, `venueName`, `address`, `location` and `capacity`, and 
 </ParamField>
 
 <ParamField body="files" type="file[]">
-  Files to append to the event's files, stored as uploaded. Multipart file field. Each file's `type` comes from its MIME type; an image sent here isn't processed, so it has no `image` data.
+  Files to append to the event's files, stored as uploaded. Multipart file field. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Takes any file except programs, scripts, installers, disk images and Office files with macros ([Accepted files](/v8/data-models/file#accepted-files)).
 </ParamField>
 
 <ParamField body="files.options" type="string">
@@ -321,7 +321,7 @@ Returns the updated [Event](/v8/data-models/event) object. With `include: "files
     The uploaded files would take the project past its plan's file-storage limit. The event is unchanged and nothing is stored.
   </Accordion>
   <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `event/unsupported-file-type` or `event/unexpected-file-field` (a file in another field, the old `cover` and `gallery` included, or a second file in `coverFile`), with `param` naming the field when there is one, or `413 event/too-many-files` for more than 20 files in the request. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors).
+    A file was refused as the body was read: `event/unsupported-file-type` or `event/unexpected-file-field` (a file in another field, the old `cover` and `gallery` included, or a second file in `coverFile`), with `param` naming the field when there is one, or `413 event/too-many-files` for more than 20 files in the request. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 event/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 event/invalid-image`. A file in `files` that is a program, script, installer, disk image or Office file with macros, or that couldn't be checked, refuses the whole request with `400 event/unsupported-file-type`, `param` `files` and `error` naming the file (for example ``"Programs, scripts and files with macros can't be uploaded: `invoice.exe`."``). See [Accepted files](/v8/data-models/file#accepted-files).
   </Accordion>
 </AccordionGroup>
 

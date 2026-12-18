@@ -18,14 +18,14 @@ A file uploaded with this module isn't attached to anything: it has no entity, c
   there is no `userId` param. A user may delete files they own. Reads
   (`fetchFile`, `refreshFileLinks`) return only files the user can see: a file that
   belongs to a record goes to whoever can see that record
-  ([who can see a file](/v8/data-models/file#file-links)).
+  ([who can see a file](/v8/data-models/file#who-can-see-a-file)).
 </Note>
 
 ---
 
 ### uploadFile
 
-Uploads a file (PDF, JPEG, PNG or WebP) without server-side processing.
+Uploads a file without server-side processing: any file except programs, scripts, installers, disk images and Office files with macros, which are refused with `400 storage/unsupported-file-type` ([Accepted files](/v8/data-models/file#accepted-files)). The File's `originalMimeType` is the file's type checked against its contents, and its `type` comes from it ([File type](/v8/data-models/file#file-type)).
 
 ```typescript
 const input = document.querySelector('input[type="file"]');
@@ -40,7 +40,7 @@ const uploaded = await sublay.storage.uploadFile({
 ```
 
 <ParamField body="file" type="Blob | File" required>
-  The file to upload, as a browser `File` or `Blob`.
+  The file to upload, as a browser `File` or `Blob`. Maximum 50 MB.
 </ParamField>
 
 <ParamField body="pathParts" type="string[]">
@@ -96,8 +96,9 @@ const uploaded = await sublay.storage.uploadImage({
 ```
 
 <ParamField body="file" type="Blob | File" required>
-  The image to upload, as a browser `File` or `Blob`. Must be a format the server
-  can process.
+  The image to upload, as a browser `File` or `Blob`: JPEG, PNG, WebP, AVIF or TIFF,
+  up to 50 MB. GIF and HEIC are refused; upload a GIF with `uploadFile` to keep its
+  animation ([Accepted files](/v8/data-models/file#accepted-files)).
 </ParamField>
 
 <ParamField body="imageOptions" type="ImageOptions" required>
@@ -113,7 +114,7 @@ const uploaded = await sublay.storage.uploadImage({
   | `multi-aspect-ratio` | `aspectRatios` (`{ width, height }[]`), `sizes` | 1–10 aspect ratios. |
 
   All modes also accept optional `quality` (1–100, default 85), `format` (`webp` \|
-  `jpeg` \| `png` \| `original`, default `webp`; `original` keeps the upload's format when it is JPEG, PNG or WebP, and stores an image whose content is HEIC or AVIF (sent under a JPEG, PNG or WebP type) as WebP), `stripExif` (boolean, default
+  `jpeg` \| `png` \| `original`, default `webp`; `original` keeps the upload's format when it is JPEG, PNG or WebP, and stores an AVIF or TIFF image as WebP), `stripExif` (boolean, default
   `true`), `fit` (`cover` \| `contain` \| `inside` \| `outside`, default
   `inside`), `originalMaxSize` (50–10000, default 3840: the longest side the
   stored original is shrunk to) and `pathParts` (the folder: the new file's id is always added after it, as `<pathParts>/<fileId>/<filename>`, the file name taking the stored format's extension; defaults to `["images"]`; a folder that is, or contains, `.` or `..` (also written `%2e%2e`), or that contains `?`, `#` or an encoded slash (`%2f`, `%5c`), is refused with a 400, as are folders that together, joined by `/`, take more than 500 bytes). Every requested size is

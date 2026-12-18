@@ -19,6 +19,12 @@ Every link in a File (`originalPath`, and each variant's `publicPath`) is a sign
 
 A file's links come only with a record the viewer can see. To get fresh links, read the record again, or send the file's `id` to [Refresh File Links](/v8/api-reference/storage/refresh-file-links), which answers only for files the viewer can still see. Store a file's `id`, never its link. In React and React Native, render a File through [useFileLinks](/v8/hooks/storage/use-file-links) and its links are refreshed when they expire; the components installed with `sublay add` already do this for avatars.
 
+### Shown or downloaded
+
+Opening a link directly shows the file in the browser only when its `originalMimeType` is an image type other than SVG (`image/svg+xml`), an audio or video type, `application/pdf` or `text/plain`. Any other file downloads when its link is opened. This applies to every file link. `<img>`, `<video>` and `<audio>` tags still load and play a file whatever its type; for example, an SVG in a `files` list renders in an `<img>` tag, and opening its link downloads it.
+
+### Who can see a file
+
 A file can be seen by whoever can see the record it belongs to:
 
 | The file belongs to | Who can see it |
@@ -34,6 +40,60 @@ A file can be seen by whoever can see the record it belongs to:
 
 A file whose record was deleted is shown to nobody. A service key sees what the user named in `actingUserId` sees; naming nobody, it sees files that belong to nothing and those anyone can see.
 
+## Accepted files
+
+Every upload takes at most 50 MB per file, 20 files per request (all file fields together) and 250 MB for the whole request.
+
+**Image fields** (`images`, `avatarFile`, `bannerFile`, `coverFile`, and [Upload Image](/v8/api-reference/storage/upload-image)) take JPEG, PNG, WebP, AVIF and TIFF. Each image is decoded and processed, so:
+
+- a file sent with another type is refused with `400 <area>/unsupported-file-type`, `param` naming its field. A GIF gets a message pointing to `files`, since processing keeps one frame and would drop the animation; send a GIF in `files` (or to [Upload File](/v8/api-reference/storage/upload-file)), where it is stored as uploaded. HEIC isn't supported: convert it to JPEG (most phones and image pickers can). BMP and SVG aren't taken either.
+- a file whose contents aren't one of the accepted formats, whatever type it was sent with, is refused with `422 <area>/invalid-image`.
+
+**File fields** (`files`, and [Upload File](/v8/api-reference/storage/upload-file)) take any file except:
+
+- programs, scripts, shortcuts, installers and disk images by name: the file types Outlook and Gmail block as attachments (for example `.exe`, `.bat`, `.cmd`, `.js`, `.vbs`, `.ps1`, `.py`, `.jar`, `.apk`, `.msi`, `.dll`, `.lnk`, `.dmg`), plus `.iso`, `.img`, `.vhd` and `.vhdx`. Only the last extension counts, with trailing dots and spaces ignored: `report.pdf.exe` is refused;
+- macro-enabled Office files by name: `.docm`, `.dotm`, `.xlsm`, `.xltm`, `.xlam`, `.xlsb`, `.pptm`, `.potm`, `.ppam`, `.ppsm`, `.sldm`;
+- legacy PowerPoint files (`.ppt`, `.pps`, `.pot`), by name or by contents; save them as `.pptx`;
+- programs found from their contents (Windows, Linux and macOS programs, Java classes, scripts starting with `#!`, Windows installers, Android and Java packages), whatever their name;
+- Office and OpenDocument files that contain macros, including legacy `.xls` files with Excel 4.0 macro sheets;
+- a ZIP or Office file that can't be read to check it, for example a corrupt archive or a password-protected legacy `.xls`;
+- a file with no extension whose type would make a browser save it with one of the extensions above.
+
+Sublay checks names and types, and reads a file's contents to find programs and macros. It doesn't scan for viruses, and doesn't look inside archives: a `.zip` holding a program is accepted.
+
+One refused file refuses the whole request, and nothing is stored: `400 <area>/unsupported-file-type`, `param` naming the field and the message naming the file:
+
+```json
+{
+  "error": "Programs, scripts and files with macros can't be uploaded: `invoice.exe`.",
+  "code": "entity/unsupported-file-type",
+  "param": "files"
+}
+```
+
+A legacy PowerPoint file gets ``"Legacy PowerPoint files (.ppt, .pps, .pot) can't be uploaded; save it as .pptx: `deck.ppt`."``, and a file that couldn't be checked gets ``"This file couldn't be checked, so it can't be uploaded: `archive.zip`."``.
+
+### Stored MIME type
+
+A file in a file field is stored byte for byte. Its `originalMimeType` is the type it was sent with, checked against its contents:
+
+- the contents are a format Sublay recognises (JPEG, PNG, GIF, WebP, AVIF, HEIC, TIFF, BMP, ICO, PDF, MP3, MP4, M4A, MOV, WebM, Matroska, Ogg, WAV, FLAC): the sent type is kept when it matches (types the contents can't tell apart count as a match: an MP4 sent as `video/quicktime` keeps it), and replaced with the detected format's type when it doesn't (a JPEG sent as `image/png` is stored as `image/jpeg`);
+- the contents are a ZIP or an older Office (CFB) file: the sent type is kept (a `.docx`, `.epub` or `.pages` is a ZIP), unless none was sent or it is `text/plain`, an image, audio, video or PDF type, in which case the file is stored as `application/zip` or `application/x-cfb`;
+- nothing is recognised: a sent type that names one of the recognised formats is disproved, and the file is stored as `application/octet-stream`; so is a file sent as `application/octet-stream`, and one sent as `text/plain` (the type a file sent with no type arrives as) whose first 8 KB contain a zero byte. Any other sent type is kept, since many formats (CSV, Markdown, AIFF, AVI, MIDI, app formats) have nothing to recognise.
+
+### File type
+
+`type` comes from `originalMimeType`:
+
+| `type` | MIME types |
+|---|---|
+| `image` | `image/*` |
+| `video` | `video/*` |
+| `audio` | `audio/*` |
+| `document` | `application/pdf`, `application/msword`, `application/rtf`, `text/rtf`, `text/plain`, `text/csv`, `text/markdown`, `application/json`, `application/epub+zip`, `application/vnd.openxmlformats-officedocument.*`, `application/vnd.oasis.opendocument.*`, `application/vnd.ms-*` (except `application/vnd.ms-fontobject`), `application/vnd.apple.pages`, `application/vnd.apple.numbers`, `application/vnd.apple.keynote` |
+| `archive` | `application/zip`, `application/x-zip-compressed`, `application/x-7z-compressed`, `application/vnd.rar`, `application/x-rar-compressed`, `application/x-tar`, `application/gzip`, `application/x-gzip`, `application/x-bzip2`, `application/x-xz` |
+| `other` | anything else |
+
 ## File
 
 | Property | Type | Description |
@@ -45,10 +105,10 @@ A file whose record was deleted is shown to nobody. A service key sees what the 
 | `commentId` | `string \| null` | The comment this file is attached to. |
 | `chatMessageId` | `string \| null` | The chat message this file is attached to. |
 | `spaceId` | `string \| null` | The space this file is associated with. It is set on a space's own avatar and banner; older files (an entity's or event's files, or a `POST /storage` upload associated with a space) may also carry a space. |
-| `type` | `"image" \| "video" \| "document" \| "other"` | The file category, from its MIME type: `image/*` is `"image"`, `video/*` is `"video"`, PDF, Word and other `application/vnd.*` types are `"document"`, anything else `"other"`. A processed image is always `"image"`. |
+| `type` | `"image" \| "video" \| "audio" \| "document" \| "archive" \| "other"` | The file category, from `originalMimeType`. A processed image is always `"image"`. See [File type](#file-type). |
 | `originalPath` | `string` | Signed link to the original file. Stops working at `linksExpireAt`. |
 | `originalSize` | `number` | Size in bytes of the stored original. A processed image's original is stored shrunk to its `originalMaxSize` (default 3840 px on the longest side), and this is its size as stored. |
-| `originalMimeType` | `string` | The stored file's MIME type: the uploaded type for a file stored as uploaded, `image/<format>` of the stored original for a processed image (e.g. `"image/webp"`). |
+| `originalMimeType` | `string` | The stored file's MIME type: for a file stored as uploaded, the uploaded type checked against the file's contents (see [Stored MIME type](#stored-mime-type)); for a processed image, `image/<format>` of the stored original (e.g. `"image/webp"`). |
 | `position` | `number` | Display order when multiple files are attached to the same record: the first file is `0`, and each file added later takes the next number. An event cover is `-1`, so it sorts before the event's other files; an older cover may be `0`. Find an event's cover by `coverImageId`, not by position. |
 | `metadata` | `Record<string, any>` | Key-value data for this file: the uploader's own keys (storage uploads only), plus the server's `originalFilename` and, on an image, `originalFormat` and `originalDimensions` (the uploaded image's own format and size). |
 | `linksExpireAt` | `string` | When every link on this File stops working (ISO 8601), 24 to 48 hours after it was read. See [File links](#file-links). |

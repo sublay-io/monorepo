@@ -6,7 +6,7 @@ description: "Retrieve a file and fresh signed links by file ID"
 
 Returns a [File](/v8/data-models/file): the same shape [Upload File](/v8/api-reference/storage/upload-file) and [Upload Image](/v8/api-reference/storage/upload-image) return, and the same as a File embedded in any record. For a processed image it includes the image data and every variant.
 
-A file comes back only to a viewer who can see it: a file that belongs to a record goes to whoever can see that record, and a file that belongs to nothing to any signed-in user (see [who can see a file](/v8/data-models/file#file-links)). A file the viewer can't see answers exactly like a missing one, `404 storage/file-not-found`.
+A file comes back only to a viewer who can see it: a file that belongs to a record goes to whoever can see that record, and a file that belongs to nothing to any signed-in user (see [who can see a file](/v8/data-models/file#who-can-see-a-file)). A file the viewer can't see answers exactly like a missing one, `404 storage/file-not-found`.
 
 Requires an authenticated user, or a service key. A service key sees what the user named in `actingUserId` sees; naming nobody, it sees files that belong to nothing and those anyone can see.
 
@@ -96,11 +96,11 @@ Requires an authenticated user, or a service key. A service key sees what the us
 </ResponseField>
 
 <ResponseField name="type" type="string">
-  One of: `image`, `video`, `document`, `other`, from the MIME type.
+  One of: `image`, `video`, `audio`, `document`, `archive`, `other`, from `originalMimeType` ([File type](/v8/data-models/file#file-type)).
 </ResponseField>
 
 <ResponseField name="originalPath" type="string">
-  Signed link to the original file. It stops working at `linksExpireAt`.
+  Signed link to the original file. It stops working at `linksExpireAt`. Opened directly, it shows the file in the browser only for an image (except SVG), audio, video, PDF or plain-text file; any other file downloads ([Shown or downloaded](/v8/data-models/file#shown-or-downloaded)).
 </ResponseField>
 
 <ResponseField name="originalSize" type="number">
@@ -108,7 +108,7 @@ Requires an authenticated user, or a service key. A service key sees what the us
 </ResponseField>
 
 <ResponseField name="originalMimeType" type="string">
-  The stored file's type. For a file stored as uploaded, the uploaded type; for a processed image, `image/<format>` of the stored original (for example `image/webp`).
+  The stored file's type. For a file stored as uploaded, the uploaded type checked against the file's contents ([Stored MIME type](/v8/data-models/file#stored-mime-type)); for a processed image, `image/<format>` of the stored original (for example `image/webp`).
 </ResponseField>
 
 <ResponseField name="position" type="number">

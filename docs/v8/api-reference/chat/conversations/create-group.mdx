@@ -31,7 +31,7 @@ Send a JSON body, or `multipart/form-data` when uploading the group's avatar wit
 </ParamField>
 
 <ParamField body="avatarFile" type="file">
-  The group's avatar image: JPEG, PNG or WebP, maximum 50 MB. Requires `avatarFile.options`. The image is processed into the variants the options ask for, and the conversation's `avatarFileId` points at it. Requires the `files-images` bundle.
+  The group's avatar image, maximum 50 MB. Requires `avatarFile.options`. The image is processed into the variants the options ask for, and the conversation's `avatarFileId` points at it. Requires the `files-images` bundle. Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)).
 </ParamField>
 
 <ParamField body="avatarFile.options" type="string">
@@ -169,6 +169,6 @@ Returns the created [Conversation](/v8/data-models/conversation) object with HTT
     ```
   </Accordion>
   <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `chat/unsupported-file-type` or `chat/unexpected-file-field` (a file in another field, or a second file in `avatarFile`), with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors).
+    A file was refused as the body was read: `chat/unsupported-file-type` or `chat/unexpected-file-field` (a file in another field, or a second file in `avatarFile`), with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 chat/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 chat/invalid-image`. See [Accepted files](/v8/data-models/file#accepted-files).
   </Accordion>
 </AccordionGroup>

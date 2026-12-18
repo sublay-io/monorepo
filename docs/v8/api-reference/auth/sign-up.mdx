@@ -67,7 +67,7 @@ On the optional profile fields (`name`, `username`, `avatar`, `bio`, `location`,
 </ParamField>
 
 <ParamField body="avatarFile" type="file">
-  Avatar image file (multipart). Maximum 50 MB. Must be a valid image format.
+  Avatar image file (multipart). Maximum 50 MB. Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)).
   Requires `avatarFile.options` to also be present.
 </ParamField>
 
@@ -76,7 +76,7 @@ On the optional profile fields (`name`, `username`, `avatar`, `bio`, `location`,
 </ParamField>
 
 <ParamField body="bannerFile" type="file">
-  Banner image file (multipart). Maximum 50 MB. Must be a valid image format.
+  Banner image file (multipart). Maximum 50 MB. Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)).
   Requires `bannerFile.options` to also be present.
 </ParamField>
 
@@ -279,7 +279,7 @@ Validation still runs first, in the same order: an invalid body, an image error,
     ```
   </Accordion>
   <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `auth/unsupported-file-type` or `auth/unexpected-file-field` (a file in another field, or a second file in `avatarFile` or `bannerFile`), with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors).
+    A file was refused as the body was read: `auth/unsupported-file-type` or `auth/unexpected-file-field` (a file in another field, or a second file in `avatarFile` or `bannerFile`), with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 auth/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 auth/invalid-image`. See [Accepted files](/v8/data-models/file#accepted-files).
   </Accordion>
   <Accordion title="Bundle Not Installed — 403">
     Returned when `avatarFile` or `bannerFile` is uploaded on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).

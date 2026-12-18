@@ -17,8 +17,8 @@ A file uploaded with these hooks isn't attached to anything: it has no entity, c
 
 Sublay provides two hooks for uploading assets:
 
-- **Image upload** — server-side processing with automatic variant generation (resizing, format conversion, EXIF stripping). Returns named variants for responsive display.
-- **File upload** — upload for PDFs and JPEG, PNG or WebP images. No server-side processing — the file is stored as-is, and the returned File carries a signed link to it.
+- **Image upload** — server-side processing with automatic variant generation (resizing, format conversion, EXIF stripping) for JPEG, PNG, WebP, AVIF and TIFF images. Returns named variants for responsive display.
+- **File upload** — any file except programs, scripts, installers, disk images and Office files with macros. No server-side processing — the file is stored as-is, and the returned File carries a signed link to it.
 
 ## Image Processing Modes
 
@@ -38,7 +38,22 @@ Both uploads, and every file embedded in a record, return the one [File](/v8/dat
 
 Every stored file sits under its folders (`pathParts`), its file id and its file name. The folders can be nested and take at most 500 bytes (UTF-8) together, joined by `/`; more is refused with a `400`. Folders and file names are stored using only the characters storage holds. [Upload File](/v8/api-reference/storage/upload-file) slugifies them (`My Report.pdf` is stored as `my-report.pdf`); everywhere else letters outside ASCII are transliterated (`דוח.pdf` is stored as `dvkh.pdf`) and other characters storage can't hold become `_` (see [Upload Image](/v8/api-reference/storage/upload-image)). A long file name is stored shortened, never refused: a file's name to 255 bytes, keeping its start and its extension (an extension longer than 32 bytes isn't kept), and an image's name to 185 bytes before the stored format's extension (see [Upload Image](/v8/api-reference/storage/upload-image)). The File's `metadata.originalFilename` keeps the full name. Images stored with an entity, comment, message, event or other record are named after their size (`original.webp`, `<size>.webp`), not the uploaded file.
 
+## Accepted Files
+
+The same rules apply to the storage uploads and to a record's own files ([Accepted files](/v8/data-models/file#accepted-files) has the full list):
+
+- **Images** (image upload, and a record's `images`, `avatarFile`, `bannerFile`, `coverFile`): JPEG, PNG, WebP, AVIF and TIFF. GIF isn't taken, since processing would drop its animation: upload it as a file instead. HEIC isn't taken: convert it to JPEG first (most phones and image pickers can).
+- **Files** (file upload, and a record's `files`): anything except programs, scripts, shortcuts, installers and disk images (refused by name, and programs also by contents), Office and OpenDocument files with macros, legacy PowerPoint files (`.ppt`, `.pps`, `.pot`), and ZIP or Office files that can't be read to check them. Sublay doesn't scan for viruses or look inside archives.
+
+A refused file refuses the whole request with `400 <area>/unsupported-file-type`, `param` naming its field; an image whose contents aren't an accepted format gets `422 <area>/invalid-image`.
+
+A file stored as uploaded keeps the type it was sent with, checked against its contents ([Stored MIME type](/v8/data-models/file#stored-mime-type)), and its `type` (`image`, `video`, `audio`, `document`, `archive` or `other`) comes from that ([File type](/v8/data-models/file#file-type)).
+
+Opened directly, a file's link shows it in the browser only for an image (except SVG), audio, video, PDF or plain-text file. Any other file downloads. `<img>`, `<video>` and `<audio>` still load every file ([Shown or downloaded](/v8/data-models/file#shown-or-downloaded)).
+
 ## File Size Limits
+
+Every upload takes at most 50 MB per file, 20 files per request and 250 MB for the whole request.
 
 | Upload type | Limit |
 |-------------|-------|

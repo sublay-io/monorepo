@@ -80,7 +80,7 @@ Files can be changed in the same request: `images` and `files` are **appended** 
 On a multipart request every field is a string: send `attachments`, `keywords`, `mentions`, `location`, `metadata` and `removeFileIds` as JSON strings.
 
 <ParamField body="images" type="file[]">
-  Images to append, up to 50 MB each, processed into sizes per `images.options`. Requires `images.options`. A request takes at most 20 files over `images` and `files` together (see [Upload errors](/v8/api-reference/getting-started#upload-errors)).
+  Images to append, up to 50 MB each, processed into sizes per `images.options`. Requires `images.options`. A request takes at most 20 files over `images` and `files` together (see [Upload errors](/v8/api-reference/getting-started#upload-errors)). Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)).
 </ParamField>
 
 <ParamField body="images.options" type="string">
@@ -88,7 +88,7 @@ On a multipart request every field is a string: send `attachments`, `keywords`, 
 </ParamField>
 
 <ParamField body="files" type="file[]">
-  Files to append, stored as uploaded, up to 50 MB each. Each file's `type` comes from its MIME type; an image sent here isn't processed, so it has no `image` data.
+  Files to append, stored as uploaded, up to 50 MB each. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Takes any file except programs, scripts, installers, disk images and Office files with macros ([Accepted files](/v8/data-models/file#accepted-files)).
 </ParamField>
 
 <ParamField body="files.options" type="string">
@@ -232,7 +232,7 @@ An edit keeps no earlier version. When it changes `title` or `content`, the old 
     The uploaded files would take the project past its plan's file-storage limit. The entity is unchanged and nothing is stored.
   </Accordion>
   <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `entity/unsupported-file-type` or `entity/unexpected-file-field` (a file in another field, the old `images.files` and `files.files` included), with `param` naming the field when there is one, or `413 entity/too-many-files` for more than 20 files in the request. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors).
+    A file was refused as the body was read: `entity/unsupported-file-type` or `entity/unexpected-file-field` (a file in another field, the old `images.files` and `files.files` included), with `param` naming the field when there is one, or `413 entity/too-many-files` for more than 20 files in the request. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 entity/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 entity/invalid-image`. A file in `files` that is a program, script, installer, disk image or Office file with macros, or that couldn't be checked, refuses the whole request with `400 entity/unsupported-file-type`, `param` `files` and `error` naming the file (for example ``"Programs, scripts and files with macros can't be uploaded: `invoice.exe`."``). See [Accepted files](/v8/data-models/file#accepted-files).
   </Accordion>
   <Accordion title="User Not Found — 404">
     Returned when a service key names an `actingUserId` that isn't a user in this project.

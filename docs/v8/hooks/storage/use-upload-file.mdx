@@ -1,12 +1,12 @@
 ---
 title: "Upload file"
-description: "Upload a file (PDF, JPEG, PNG or WebP) without server-side processing"
+description: "Upload any file, except programs and macro files, without server-side processing"
 icon: "plug"
 ---
 
 ## Overview
 
-Uploads a file to Sublay storage without any server-side processing. The raw file is stored, and the returned [File](/v8/data-models/file) carries a signed link to it, which expires at the File's `linksExpireAt` ([File links](/v8/data-models/file#file-links)). Use this for a PDF, or a JPEG, PNG or WebP image you don't need variants of; other file types are refused with `storage/unsupported-file-type`.
+Uploads a file to Sublay storage without any server-side processing. The raw file is stored, and the returned [File](/v8/data-models/file) carries a signed link to it, which expires at the File's `linksExpireAt` ([File links](/v8/data-models/file#file-links)). It takes any file (a document, audio, video, an archive, an image you don't need variants of, a GIF) except programs, scripts, installers, disk images and Office files with macros, which are refused with `400 storage/unsupported-file-type` ([Accepted files](/v8/data-models/file#accepted-files)). Opened directly, the link shows the file in the browser only for an image (except SVG), audio, video, PDF or plain-text file; any other file downloads ([Shown or downloaded](/v8/data-models/file#shown-or-downloaded)).
 
 For images that need resizing or format conversion, use [`useUploadImage`](/v8/hooks/storage/use-upload-image) instead.
 
@@ -46,7 +46,7 @@ function DocumentUploader() {
 `uploadFile({ file, pathParts?, metadata?, onProgress? })` takes one object:
 
 <ParamField body="file" type="BrowserFile | RNFile" required>
-  The file to upload. In the browser, pass a standard `File` object. In React Native, pass `{ uri, name, type? }`.
+  The file to upload, up to 50 MB. In the browser, pass a standard `File` object. In React Native, pass `{ uri, name, type? }`.
 </ParamField>
 
 <ParamField body="pathParts" type="string[]">
@@ -75,4 +75,4 @@ function DocumentUploader() {
   Upload percentage (0–100). Resets to `0` when the upload finishes.
 </ResponseField>
 
-<Note>The `type` field is inferred automatically from the file's MIME type: a PDF becomes `"document"` and an image becomes `"image"`.</Note>
+<Note>The File's `originalMimeType` is the type the file was sent with, checked against its contents, and its `type` (`"image"`, `"video"`, `"audio"`, `"document"`, `"archive"` or `"other"`) comes from it: a PDF becomes `"document"`, an MP3 `"audio"`, a ZIP `"archive"`. See [File type](/v8/data-models/file#file-type).</Note>

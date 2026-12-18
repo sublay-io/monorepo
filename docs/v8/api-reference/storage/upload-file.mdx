@@ -4,7 +4,7 @@ api: "POST /v8/:projectId/storage"
 description: "Upload a generic file without server-side processing"
 ---
 
-Uploads a file directly to storage without processing. The file must be a PDF, JPEG, PNG or WebP; any other type is refused with `400 storage/unsupported-file-type`. The file type is inferred automatically from the MIME type.
+Uploads a file directly to storage without processing. Any file is taken except programs, scripts, installers, disk images and Office files with macros, which are refused with `400 storage/unsupported-file-type` ([Accepted files](/v8/data-models/file#accepted-files)). The stored `originalMimeType` is the type the file was sent with, checked against its contents, and `type` comes from it ([Stored MIME type](/v8/data-models/file#stored-mime-type)). Opened directly, the file's link shows it in the browser only for an image (except SVG), audio, video, PDF or plain-text file; any other file downloads ([Shown or downloaded](/v8/data-models/file#shown-or-downloaded)).
 
 The uploaded file isn't attached to anything: it has no entity, comment, space or event. A file that belongs to a record is sent with that record's own request (for example, the `images` and `files` of [Create Entity](/v8/api-reference/entities/create-entity) or [Create Comment](/v8/api-reference/comments/create-comment), or the cover of [Update Event](/v8/api-reference/events/update-event)).
 
@@ -15,7 +15,7 @@ This endpoint accepts `multipart/form-data`. Requires an authenticated user.
 ## Body Parameters
 
 <ParamField body="file" type="file" required>
-  The file to upload: PDF, JPEG, PNG or WebP. Maximum 50 MB.
+  The file to upload: any file except programs, scripts, installers, disk images and Office files with macros ([Accepted files](/v8/data-models/file#accepted-files)). Maximum 50 MB.
 </ParamField>
 
 <ParamField body="file.options" type="string">
@@ -56,7 +56,7 @@ This endpoint accepts `multipart/form-data`. Requires an authenticated user.
 }
 ```
 
-The `type` field is one of: `image`, `video`, `document`, `other`. It is inferred from the MIME type.
+The `type` field is one of: `image`, `video`, `audio`, `document`, `archive`, `other`, from `originalMimeType` ([File type](/v8/data-models/file#file-type)).
 
 ## Error Responses
 
@@ -177,8 +177,23 @@ The `type` field is one of: `image`, `video`, `document`, `other`. It is inferre
     { "error": "No user with this actingUserId exists in this project.", "code": "storage/user-not-found" }
     ```
   </Accordion>
+  <Accordion title="Unsupported File Type — 400">
+    The file is a program, script, installer, disk image, legacy PowerPoint file or Office file with macros, or a ZIP or Office file that couldn't be read to check it ([Accepted files](/v8/data-models/file#accepted-files)). Nothing is stored. `error` names the file:
+
+    ```json
+    { "error": "Programs, scripts and files with macros can't be uploaded: `invoice.exe`.", "code": "storage/unsupported-file-type", "param": "file" }
+    ```
+
+    ```json
+    { "error": "Legacy PowerPoint files (.ppt, .pps, .pot) can't be uploaded; save it as .pptx: `deck.ppt`.", "code": "storage/unsupported-file-type", "param": "file" }
+    ```
+
+    ```json
+    { "error": "This file couldn't be checked, so it can't be uploaded: `archive.zip`.", "code": "storage/unsupported-file-type", "param": "file" }
+    ```
+  </Accordion>
   <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `storage/unsupported-file-type` or `storage/unexpected-file-field`, with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors).
+    A file was refused as the body was read: `storage/unexpected-file-field`, with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors).
   </Accordion>
   <Accordion title="Server Error — 500">
     ```json

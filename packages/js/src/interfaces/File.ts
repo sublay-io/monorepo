@@ -7,7 +7,7 @@ export interface FileImageVariant {
   format: string;     // webp, jpeg, png
 }
 
-// Image extension data (populated for type: "image" files)
+// Image extension data (populated for type: "image" | "video" | "audio" | "document" | "archive" | "other"; // Category, from the stored type (originalMimeType)files)
 export interface FileImage {
   originalWidth: number;
   originalHeight: number;

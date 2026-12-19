@@ -1,5 +1,3 @@
-import type { ImageOptions } from "../interfaces/ImageProcessing";
-
 /**
  * Helpers for building `multipart/form-data` request bodies. Shared by every
  * upload site (storage, chat messages, user avatar/banner) so they encode
@@ -104,24 +102,16 @@ export function nullsAsBlank(
 }
 
 /**
- * A list of images (`images`): the files plus the processing options applied
- * to every one (`mode` is required).
+ * A list of images (`images`). How they're processed is set per project in
+ * the dashboard, so only the files are sent.
  */
 export interface ImageListUpload {
   files: (Blob | File)[];
-  /** Image-processing config (must include `mode`) — see {@link ImageOptions}. */
-  options: ImageOptions;
 }
 
-/**
- * A list of files stored as uploaded (`files`), with optional options
- * (`pathParts`, the folder they are stored under).
- */
+/** A list of files stored as uploaded (`files`). */
 export interface FileListUpload {
   files: (Blob | File)[];
-  options?: {
-    pathParts?: string[];
-  };
 }
 
 /** The list uploads a request carries, or `undefined` for none. */
@@ -139,9 +129,8 @@ export function hasListUploads(lists: ListUploads): boolean {
 }
 
 /**
- * Appends a record's list uploads: images as `images` plus `images.options`,
- * raw files as `files` plus (when given) `files.options`, the options as JSON
- * strings. Empty lists are left out.
+ * Appends a record's list uploads: each image as `images`, each raw file as
+ * `files`. Empty lists are left out.
  */
 export function appendListUploads(form: FormData, lists: ListUploads): void {
   const { images, files } = lists;
@@ -149,12 +138,10 @@ export function appendListUploads(form: FormData, lists: ListUploads): void {
     images.files.forEach((file) =>
       appendFile(form, "images", file, { fallback: "image" })
     );
-    appendField(form, "images.options", images.options);
   }
   if (files && files.files.length > 0) {
     files.files.forEach((file) =>
       appendFile(form, "files", file, { fallback: "file" })
     );
-    appendField(form, "files.options", files.options);
   }
 }

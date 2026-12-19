@@ -3,10 +3,10 @@
 // The order is: the avatar file the user uploaded, then the `avatar` URL, then
 // nothing (`null`), in which case the caller draws the generated avatar.
 //
-// An uploaded avatar is stored in several sizes ("variants"). Their names are
-// chosen by the project at upload time, so a variant is picked by its
-// dimensions, never by its name: the smallest one that is still sharp at the
-// size the avatar is displayed at.
+// An uploaded avatar is stored in several sizes ("variants"). Their names come
+// from the project's upload settings (set in the dashboard, and changeable),
+// so a variant is picked by its dimensions, never by its name: the smallest
+// one that is still sharp at the size the avatar is displayed at.
 //
 // This file has no imports, and it is the same on web and on React Native.
 // Change it in both places or the two drift apart.

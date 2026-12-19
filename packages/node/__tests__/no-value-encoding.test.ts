@@ -34,12 +34,10 @@ import { makeClient } from "./helpers/mockClient";
  * check that a stray `null` is still left out.
  */
 
-const options = { mode: "original-aspect" as const, sizes: { thumbnail: 200 } };
 const bytes = () => new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
-const image = () => ({ file: bytes(), mimeType: "image/png", options });
+const image = () => ({ file: bytes(), mimeType: "image/png" });
 const imageList = () => ({
   files: [{ file: bytes(), mimeType: "image/png" }],
-  options,
 });
 
 function formValues(formData: FormData): string[] {

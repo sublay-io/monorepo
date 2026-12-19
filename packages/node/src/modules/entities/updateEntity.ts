@@ -45,18 +45,25 @@ export interface UpdateEntityProps {
    */
   include?: EntityUpdateIncludeParam;
   /**
-   * Images APPENDED to the entity's files, processed into sizes per `options` (`mode` is required).
+   * Images APPENDED to the entity's files.
    * Each carries its bytes and, for raw bytes, a `filename` and `mimeType`.
    * When present the request is sent as `multipart/form-data`. Requires the
    * `files-images` bundle.
    */
   images?: ImageListUpload;
   /**
-   * Files APPENDED to the entity's files, stored as uploaded (`options.pathParts` optional). When
+   * Files APPENDED to the entity's files, stored as uploaded. When
    * present the request is sent as `multipart/form-data`. Requires the
    * `files-images` bundle.
    */
   files?: FileListUpload;
+  /**
+   * The sub-folder the uploaded files go in, under the project's base folder
+   * for this kind of upload (sent as the top-level `pathParts` field). Refused
+   * when the project's settings turn client sub-folders off for this kind;
+   * ignored when the request uploads nothing.
+   */
+  pathParts?: string[];
 }
 
 export async function updateEntity(

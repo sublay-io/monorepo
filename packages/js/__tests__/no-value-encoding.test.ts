@@ -30,11 +30,9 @@ import { makeClient } from "./helpers/client";
  * check that a stray `null` is still left out.
  */
 
-const options = { mode: "original-aspect" as const, sizes: { thumbnail: 200 } };
-const image = () => ({ file: new Blob(["a"], { type: "image/png" }), options });
+const image = () => ({ file: new Blob(["a"], { type: "image/png" }) });
 const imageList = () => ({
   files: [new Blob(["a"], { type: "image/png" })],
-  options,
 });
 
 function formValues(formData: FormData): string[] {

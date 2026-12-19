@@ -8,8 +8,10 @@ export interface UploadFileProps {
   /** Optional filename for the multipart part (defaults to the `File.name` or `"upload"`). */
   filename?: string;
   /**
-   * The folder the file is stored under, e.g. ["documents", "q1"] (sent as
-   * `file.options`). Without it the file goes in `files`.
+   * The sub-folder the file goes in, under the project's base folder for
+   * standalone files, e.g. ["documents", "q1"] (sent as the top-level
+   * `pathParts` field). Refused when the project's settings turn client
+   * sub-folders off for these uploads.
    */
   pathParts?: string[];
   /** Stored on the file, with the server's `originalFilename` alongside. */
@@ -29,10 +31,8 @@ export async function uploadFile(
   const formData = new FormData();
   // The server's multer config reads the file from the `file` field.
   appendFile(formData, "file", file, { filename });
-  appendFields(formData, {
-    "file.options": pathParts !== undefined ? { pathParts } : undefined,
-    metadata,
-  });
+  // The folder and the metadata go as their own JSON fields.
+  appendFields(formData, { pathParts, metadata });
 
   const response = await client.projectInstance.post<SublayFile>(
     "/storage",

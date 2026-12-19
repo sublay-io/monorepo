@@ -2,7 +2,7 @@ import type { FilesIncludeParam } from "../../interfaces/File";
 import { SublayHttpClient } from "../../core/client";
 import { SpaceWithPermissions, ReadingPermission, PostingPermission, SpaceVisibility } from "../../interfaces/Space";
 import type { ImageSlotUpload } from "../../interfaces/ImageProcessing";
-import { appendField, appendFields, appendFile, withoutNulls } from "../../core/multipart";
+import { appendFields, appendFile, withoutNulls } from "../../core/multipart";
 
 export interface CreateSpaceProps {
   /** `"files"` adds the file records to the response: the space's `avatarFile` and `bannerFile`. */
@@ -24,12 +24,18 @@ export interface CreateSpaceProps {
   metadata?: Record<string, any>;
   nsfw?: boolean;
   /**
-   * Avatar image. When present the request is sent as `multipart/form-data` and
-   * the server processes the image per `options`.
+   * Avatar image. When present the request is sent as `multipart/form-data`.
    */
   avatarFile?: ImageSlotUpload;
   /** Banner image; same contract as {@link CreateSpaceProps.avatarFile}. */
   bannerFile?: ImageSlotUpload;
+  /**
+   * The sub-folder the uploaded files go in, under the project's base folder
+   * for this kind of upload (sent as the top-level `pathParts` field). Refused
+   * when the project's settings turn client sub-folders off for this kind;
+   * ignored when the request uploads nothing.
+   */
+  pathParts?: string[];
 }
 
 export async function createSpace(
@@ -43,17 +49,14 @@ export async function createSpace(
   if (avatarFile || bannerFile) {
     const formData = new FormData();
 
-    // Files go under `avatarFile`/`bannerFile`; their options ride alongside as
-    // `<field>.options` JSON strings (the server's parseImageOptions middleware
-    // parses them). Object fields (metadata) and booleans are stringified by
-    // appendFields; the server coerces them back.
+    // Files go under `avatarFile`/`bannerFile`. Object fields (metadata,
+    // pathParts) and booleans are stringified by appendFields; the server
+    // coerces them back.
     if (avatarFile) {
       appendFile(formData, "avatarFile", avatarFile.file, { fallback: "avatar" });
-      appendField(formData, "avatarFile.options", avatarFile.options);
     }
     if (bannerFile) {
       appendFile(formData, "bannerFile", bannerFile.file, { fallback: "banner" });
-      appendField(formData, "bannerFile.options", bannerFile.options);
     }
 
     appendFields(formData, body);

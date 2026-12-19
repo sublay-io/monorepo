@@ -18,8 +18,6 @@ import {
 } from "../src/modules/entities";
 import { makeClient } from "./helpers/client";
 
-const imageOptions = { mode: "original-aspect" as const, sizes: { full: 1000 } };
-
 describe("js-sdk entities — request shaping", () => {
   it("createEntity posts the full body to /entities (no implicit actor)", async () => {
     const { client, projectInstance } = makeClient();
@@ -208,8 +206,9 @@ describe("js-sdk entities — request shaping", () => {
       title: "x",
       sourceId: null,
       keywords: ["a"],
-      images: { files: [photo], options: imageOptions },
-      files: { files: [doc], options: { pathParts: ["docs"] } },
+      images: { files: [photo] },
+      files: { files: [doc] },
+      pathParts: ["docs"],
     });
     const [path, body] = projectInstance.post.mock.calls[0];
     expect(path).toBe("/entities");
@@ -219,9 +218,10 @@ describe("js-sdk entities — request shaping", () => {
     expect(form.has("sourceId")).toBe(false);
     expect(form.get("keywords")).toBe(JSON.stringify(["a"]));
     expect((form.get("images") as File).name).toBe("p.png");
-    expect(form.get("images.options")).toBe(JSON.stringify(imageOptions));
+    expect(form.has("images.options")).toBe(false);
     expect((form.get("files") as File).name).toBe("d.pdf");
-    expect(form.get("files.options")).toBe(JSON.stringify({ pathParts: ["docs"] }));
+    expect(form.has("files.options")).toBe(false);
+    expect(form.get("pathParts")).toBe(JSON.stringify(["docs"]));
     expect(form.has("images.files")).toBe(false);
     expect(form.has("files.files")).toBe(false);
   });
@@ -233,7 +233,7 @@ describe("js-sdk entities — request shaping", () => {
       entityId: "e1",
       title: "new",
       removeFileIds: ["f1"],
-      images: { files: [photo], options: imageOptions },
+      images: { files: [photo] },
     });
     const [path, body] = projectInstance.patch.mock.calls[0];
     expect(path).toBe("/entities/e1");

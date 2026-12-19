@@ -106,7 +106,7 @@ describe("useUpdateSpace", () => {
     await act(async () => {
       await result.current.updateSpace({
         spaceId: "space-1",
-        avatarFile: { file, options: { mode: "original-aspect", sizes: { small: 64 } } },
+        avatarFile: { file },
       });
     });
 
@@ -124,8 +124,9 @@ describe("useUpdateSpace", () => {
       await result.current({
         spaceId: "space-1",
         name: "New name",
-        bannerFile: { file, options: { mode: "original-aspect", sizes: { full: 1200 } } },
+        bannerFile: { file },
         removeFileIds: ["11111111-1111-4111-8111-111111111111"],
+        pathParts: ["teams"],
       });
     });
 
@@ -134,32 +135,28 @@ describe("useUpdateSpace", () => {
     expect(call.body instanceof FormData).toBe(true);
     const formData = call.body as FormData;
     expect([...formData.keys()].sort()).toEqual(
-      ["bannerFile", "bannerFile.options", "include", "name", "removeFileIds"],
+      ["bannerFile", "include", "name", "pathParts", "removeFileIds"],
     );
     expect(formData.get("name")).toBe("New name");
     expect(formData.get("bannerFile")).toBeInstanceOf(File);
-    expect(formData.get("bannerFile.options")).toBe(
-      JSON.stringify({ mode: "original-aspect", sizes: { full: 1200 } }),
-    );
+    expect(formData.get("pathParts")).toBe(JSON.stringify(["teams"]));
     expect(formData.get("removeFileIds")).toBe(
       JSON.stringify(["11111111-1111-4111-8111-111111111111"]),
     );
   });
 
-  it("sends avatarFile + avatarFile.options for a new avatar", async () => {
+  it("sends avatarFile alone (no `avatarFile.options`) for a new avatar", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateSpace());
     axiosPrivate.mockResponse("patch", makeSpaceDetailed());
 
     const file = new File(["binary"], "avatar.png", { type: "image/png" });
-    const options = { mode: "original-aspect" as const, sizes: { small: 64 } };
     await act(async () => {
-      await result.current({ spaceId: "space-1", avatarFile: { file, options } });
+      await result.current({ spaceId: "space-1", avatarFile: { file } });
     });
 
     const formData = axiosPrivate.calls("patch")[0].body as FormData;
-    expect([...formData.keys()].sort()).toEqual(["avatarFile", "avatarFile.options", "include"]);
+    expect([...formData.keys()].sort()).toEqual(["avatarFile", "include"]);
     expect((formData.get("avatarFile") as File).name).toBe("avatar.png");
-    expect(formData.get("avatarFile.options")).toBe(JSON.stringify(options));
   });
 
   it.each(["slug", "description"] as const)(
@@ -173,7 +170,7 @@ describe("useUpdateSpace", () => {
         await result.current({
           spaceId: "space-1",
           [field]: null,
-          avatarFile: { file, options: { mode: "original-aspect", sizes: { small: 64 } } },
+          avatarFile: { file },
         });
       });
 
@@ -264,7 +261,7 @@ describe("useUpdateSpace input shape", () => {
       await result.current({
         spaceId: "space-1",
         name: "New name",
-        avatarFile: { file, options: { mode: "original-aspect", sizes: { small: 64 } } },
+        avatarFile: { file },
       });
     });
 

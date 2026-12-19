@@ -38,7 +38,6 @@ describe("node-sdk chat (messages) — request shaping", () => {
       content: "see attached",
       images: {
         files: [{ file: new Uint8Array([1, 2, 3]), filename: "photo.png", mimeType: "image/png" }],
-        options: { mode: "original-aspect", sizes: { full: 1000 } },
       },
       files: { files: [{ file: new Uint8Array([4]), filename: "doc.pdf", mimeType: "application/pdf" }] },
     });
@@ -55,9 +54,7 @@ describe("node-sdk chat (messages) — request shaping", () => {
     expect(fd.get("images")).toBeInstanceOf(Blob);
     expect((fd.get("images") as File).name).toBe("photo.png");
     expect((fd.get("images") as File).type).toBe("image/png");
-    expect(fd.get("images.options")).toBe(
-      JSON.stringify({ mode: "original-aspect", sizes: { full: 1000 } }),
-    );
+    expect(fd.has("images.options")).toBe(false);
     expect((fd.get("files") as File).name).toBe("doc.pdf");
     expect(fd.has("files.options")).toBe(false);
   });
@@ -183,7 +180,8 @@ describe("node-sdk chat (messages) — response mapping", () => {
         conversationId: "conv1",
         actingUserId: "u1",
         content: "see attached",
-        files: { files: [{ file: new Uint8Array([1]) }], options: { pathParts: ["chat"] } },
+        files: { files: [{ file: new Uint8Array([1]) }] },
+        pathParts: ["chat"],
       }),
     ).resolves.toEqual(message);
   });

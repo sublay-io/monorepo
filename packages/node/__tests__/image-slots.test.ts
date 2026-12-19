@@ -6,14 +6,13 @@ import { createEvent, updateEvent } from "../src/modules/events";
 import { makeClient } from "./helpers/mockClient";
 
 /**
- * Single-image slots: `avatarFile` / `bannerFile` / `coverFile` (each with its
- * `<field>.options` JSON string) and `removeFileIds`, on the space, user,
+ * Single-image slots: `avatarFile` / `bannerFile` / `coverFile` (the file
+ * alone, never a `<field>.options`), the top-level `pathParts` and
+ * `removeFileIds`, on the space, user,
  * sign-up, conversation and event requests. JSON is kept when no file is sent.
  */
 
 const FILE_ID = "11111111-1111-4111-8111-111111111111";
-const avatarOptions = { mode: "original-aspect" as const, sizes: { thumbnail: 200 } };
-const bannerOptions = { mode: "original-aspect" as const, sizes: { full: 1200 } };
 const bytes = () => new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 
 function keys(formData: FormData): string[] {
@@ -21,14 +20,15 @@ function keys(formData: FormData): string[] {
 }
 
 describe("node-sdk image slots — createSpace", () => {
-  it("sends avatarFile/bannerFile with their options as multipart, fields as strings", async () => {
+  it("sends avatarFile/bannerFile (no options) as multipart, fields as strings", async () => {
     const { client, projectInstance } = makeClient();
     await createSpace(client, {
       actingUserId: "u1",
       name: "My Space",
       metadata: { a: 1 },
-      avatarFile: { file: bytes(), filename: "a.png", mimeType: "image/png", options: avatarOptions },
-      bannerFile: { file: new Blob(["b"], { type: "image/webp" }), options: bannerOptions },
+      avatarFile: { file: bytes(), filename: "a.png", mimeType: "image/png" },
+      bannerFile: { file: new Blob(["b"], { type: "image/webp" }) },
+      pathParts: ["teams", "t1"],
     });
 
     const [path, body] = projectInstance.post.mock.calls[0];
@@ -36,20 +36,22 @@ describe("node-sdk image slots — createSpace", () => {
     expect(body).toBeInstanceOf(FormData);
     const formData = body as FormData;
     expect(keys(formData)).toEqual(
-      ["actingUserId", "avatarFile", "avatarFile.options", "bannerFile", "bannerFile.options", "metadata", "name"],
+      ["actingUserId", "avatarFile", "bannerFile", "metadata", "name", "pathParts"],
     );
+    // The folder goes as the top-level `pathParts` field.
+    expect(formData.get("pathParts")).toBe(JSON.stringify(["teams", "t1"]));
     expect(formData.get("actingUserId")).toBe("u1");
     expect(formData.get("metadata")).toBe(JSON.stringify({ a: 1 }));
 
     const avatar = formData.get("avatarFile") as File;
     expect(avatar.name).toBe("a.png");
     expect(avatar.type).toBe("image/png");
-    expect(formData.get("avatarFile.options")).toBe(JSON.stringify(avatarOptions));
+    expect(formData.has("avatarFile.options")).toBe(false);
 
     const banner = formData.get("bannerFile") as File;
     expect(banner.name).toBe("banner");
     expect(banner.type).toBe("image/webp");
-    expect(formData.get("bannerFile.options")).toBe(JSON.stringify(bannerOptions));
+    expect(formData.has("bannerFile.options")).toBe(false);
   });
 
   it("stays JSON without files", async () => {
@@ -68,15 +70,15 @@ describe("node-sdk image slots — updateSpace", () => {
       spaceId: "s1",
       actingUserId: "u1",
       removeFileIds: [FILE_ID],
-      avatarFile: { file: bytes(), mimeType: "image/png", options: avatarOptions },
+      avatarFile: { file: bytes(), mimeType: "image/png" },
     });
 
     const [path, body] = projectInstance.patch.mock.calls[0];
     expect(path).toBe("/spaces/s1");
     const formData = body as FormData;
-    expect(keys(formData)).toEqual(["actingUserId", "avatarFile", "avatarFile.options", "removeFileIds"]);
+    expect(keys(formData)).toEqual(["actingUserId", "avatarFile", "removeFileIds"]);
     expect((formData.get("avatarFile") as File).name).toBe("avatar");
-    expect(formData.get("avatarFile.options")).toBe(JSON.stringify(avatarOptions));
+    expect(formData.has("avatarFile.options")).toBe(false);
     expect(formData.get("removeFileIds")).toBe(JSON.stringify([FILE_ID]));
   });
 
@@ -99,19 +101,19 @@ describe("node-sdk image slots — updateUser", () => {
       birthdate: new Date("2000-01-02T00:00:00.000Z"),
       location: { latitude: 1, longitude: 2 },
       removeFileIds: [FILE_ID],
-      bannerFile: { file: bytes(), filename: "b.png", mimeType: "image/png", options: bannerOptions },
+      bannerFile: { file: bytes(), filename: "b.png", mimeType: "image/png" },
     });
 
     const [path, body] = projectInstance.patch.mock.calls[0];
     expect(path).toBe("/users/u1");
     const formData = body as FormData;
     expect(keys(formData)).toEqual(
-      ["actingUserId", "bannerFile", "bannerFile.options", "birthdate", "location", "removeFileIds"],
+      ["actingUserId", "bannerFile", "birthdate", "location", "removeFileIds"],
     );
     expect(formData.get("birthdate")).toBe("2000-01-02T00:00:00.000Z");
     expect(formData.get("location")).toBe(JSON.stringify({ latitude: 1, longitude: 2 }));
     expect((formData.get("bannerFile") as File).name).toBe("b.png");
-    expect(formData.get("bannerFile.options")).toBe(JSON.stringify(bannerOptions));
+    expect(formData.has("bannerFile.options")).toBe(false);
     expect(formData.get("removeFileIds")).toBe(JSON.stringify([FILE_ID]));
   });
 
@@ -132,27 +134,27 @@ describe("node-sdk image slots — updateUser", () => {
 });
 
 describe("node-sdk image slots — signUp", () => {
-  it("sends avatarFile and bannerFile with their options as multipart", async () => {
+  it("sends avatarFile and bannerFile (no options) as multipart", async () => {
     const { client, projectInstance } = makeClient();
     await signUp(client, {
       email: "a@b.com",
       password: "pw",
       emailVerification: { mode: "code" },
-      avatarFile: { file: bytes(), filename: "a.png", mimeType: "image/png", options: avatarOptions },
-      bannerFile: { file: bytes(), filename: "b.png", mimeType: "image/png", options: bannerOptions },
+      avatarFile: { file: bytes(), filename: "a.png", mimeType: "image/png" },
+      bannerFile: { file: bytes(), filename: "b.png", mimeType: "image/png" },
     });
 
     const [path, body] = projectInstance.post.mock.calls[0];
     expect(path).toBe("/auth/sign-up");
     const formData = body as FormData;
     expect(keys(formData)).toEqual(
-      ["avatarFile", "avatarFile.options", "bannerFile", "bannerFile.options", "email", "emailVerification", "password"],
+      ["avatarFile", "bannerFile", "email", "emailVerification", "password"],
     );
     expect(formData.get("emailVerification")).toBe(JSON.stringify({ mode: "code" }));
     expect((formData.get("avatarFile") as File).name).toBe("a.png");
-    expect(formData.get("avatarFile.options")).toBe(JSON.stringify(avatarOptions));
+    expect(formData.has("avatarFile.options")).toBe(false);
     expect((formData.get("bannerFile") as File).name).toBe("b.png");
-    expect(formData.get("bannerFile.options")).toBe(JSON.stringify(bannerOptions));
+    expect(formData.has("bannerFile.options")).toBe(false);
   });
 
   it("stays JSON without files", async () => {
@@ -164,7 +166,7 @@ describe("node-sdk image slots — signUp", () => {
 });
 
 describe("node-sdk image slots — a null field with a file", () => {
-  const avatarFile = { file: bytes(), mimeType: "image/png", options: avatarOptions };
+  const avatarFile = { file: bytes(), mimeType: "image/png" };
 
   it.each([
     ["updateSpace", (c: any) => updateSpace(c, { spaceId: "s1", actingUserId: "u1", description: null, avatarFile }), "description"],
@@ -199,17 +201,16 @@ describe("node-sdk image slots — a null field with a file", () => {
   });
 });
 
-const coverOptions = { mode: "original-aspect" as const, sizes: { full: 1600 } };
 
 describe("node-sdk image slots — createGroupConversation", () => {
-  it("sends avatarFile with its options as multipart, type 'group' and fields as strings", async () => {
+  it("sends avatarFile (no options) as multipart, type 'group' and fields as strings", async () => {
     const { client, projectInstance } = makeClient();
     await createGroupConversation(client, {
       actingUserId: "u1",
       name: "Team",
       memberIds: ["u2", "u3"],
       metadata: { topic: "launch" },
-      avatarFile: { file: bytes(), filename: "a.png", mimeType: "image/png", options: avatarOptions },
+      avatarFile: { file: bytes(), filename: "a.png", mimeType: "image/png" },
     });
 
     const [path, body] = projectInstance.post.mock.calls[0];
@@ -217,7 +218,7 @@ describe("node-sdk image slots — createGroupConversation", () => {
     expect(body).toBeInstanceOf(FormData);
     const formData = body as FormData;
     expect(keys(formData)).toEqual(
-      ["actingUserId", "avatarFile", "avatarFile.options", "memberIds", "metadata", "name", "type"],
+      ["actingUserId", "avatarFile", "memberIds", "metadata", "name", "type"],
     );
     expect(formData.get("type")).toBe("group");
     expect(formData.get("memberIds")).toBe(JSON.stringify(["u2", "u3"]));
@@ -225,7 +226,7 @@ describe("node-sdk image slots — createGroupConversation", () => {
     const avatar = formData.get("avatarFile") as File;
     expect(avatar.name).toBe("a.png");
     expect(avatar.type).toBe("image/png");
-    expect(formData.get("avatarFile.options")).toBe(JSON.stringify(avatarOptions));
+    expect(formData.has("avatarFile.options")).toBe(false);
   });
 
   it("stays JSON without files", async () => {
@@ -247,19 +248,19 @@ describe("node-sdk image slots — updateConversation", () => {
       actingUserId: "u1",
       name: "New name",
       removeFileIds: [FILE_ID],
-      avatarFile: { file: new Blob(["a"], { type: "image/webp" }), options: avatarOptions },
+      avatarFile: { file: new Blob(["a"], { type: "image/webp" }) },
     });
 
     const [path, body] = projectInstance.patch.mock.calls[0];
     expect(path).toBe("/chat/conversations/c1");
     const formData = body as FormData;
     expect(keys(formData)).toEqual(
-      ["actingUserId", "avatarFile", "avatarFile.options", "name", "removeFileIds"],
+      ["actingUserId", "avatarFile", "name", "removeFileIds"],
     );
     const avatar = formData.get("avatarFile") as File;
     expect(avatar.name).toBe("avatar");
     expect(avatar.type).toBe("image/webp");
-    expect(formData.get("avatarFile.options")).toBe(JSON.stringify(avatarOptions));
+    expect(formData.has("avatarFile.options")).toBe(false);
     expect(formData.get("removeFileIds")).toBe(JSON.stringify([FILE_ID]));
   });
 
@@ -274,7 +275,7 @@ describe("node-sdk image slots — updateConversation", () => {
 });
 
 describe("node-sdk image slots — createEvent", () => {
-  it("sends coverFile with its options as multipart, fields as strings", async () => {
+  it("sends coverFile (no options) as multipart, fields as strings", async () => {
     const { client, projectInstance } = makeClient();
     await createEvent(client, {
       actingUserId: "u1",
@@ -285,7 +286,7 @@ describe("node-sdk image slots — createEvent", () => {
       timezone: "Europe/London",
       hostIds: ["u2"],
       capacity: 50,
-      coverFile: { file: bytes(), filename: "c.png", mimeType: "image/png", options: coverOptions },
+      coverFile: { file: bytes(), filename: "c.png", mimeType: "image/png" },
     });
 
     const [path, body] = projectInstance.post.mock.calls[0];
@@ -293,7 +294,7 @@ describe("node-sdk image slots — createEvent", () => {
     expect(body).toBeInstanceOf(FormData);
     const formData = body as FormData;
     expect(keys(formData)).toEqual(
-      ["actingUserId", "capacity", "coverFile", "coverFile.options", "endTime", "hostIds", "startTime", "timezone", "title", "type"],
+      ["actingUserId", "capacity", "coverFile", "endTime", "hostIds", "startTime", "timezone", "title", "type"],
     );
     expect(formData.get("startTime")).toBe("2026-07-01T18:00:00.000Z");
     expect(formData.get("endTime")).toBe("2026-07-01T20:00:00.000Z");
@@ -301,7 +302,7 @@ describe("node-sdk image slots — createEvent", () => {
     expect(formData.get("hostIds")).toBe(JSON.stringify(["u2"]));
     expect(formData.get("capacity")).toBe("50");
     expect((formData.get("coverFile") as File).name).toBe("c.png");
-    expect(formData.get("coverFile.options")).toBe(JSON.stringify(coverOptions));
+    expect(formData.has("coverFile.options")).toBe(false);
   });
 
   it("stays JSON without files", async () => {
@@ -319,15 +320,15 @@ describe("node-sdk image slots — updateEvent", () => {
       eventId: "e1",
       actingUserId: "u1",
       removeFileIds: [FILE_ID],
-      coverFile: { file: bytes(), mimeType: "image/png", options: coverOptions },
+      coverFile: { file: bytes(), mimeType: "image/png" },
     });
 
     const [path, body] = projectInstance.patch.mock.calls[0];
     expect(path).toBe("/events/e1");
     const formData = body as FormData;
-    expect(keys(formData)).toEqual(["actingUserId", "coverFile", "coverFile.options", "removeFileIds"]);
+    expect(keys(formData)).toEqual(["actingUserId", "coverFile", "removeFileIds"]);
     expect((formData.get("coverFile") as File).name).toBe("cover");
-    expect(formData.get("coverFile.options")).toBe(JSON.stringify(coverOptions));
+    expect(formData.has("coverFile.options")).toBe(false);
     expect(formData.get("removeFileIds")).toBe(JSON.stringify([FILE_ID]));
   });
 

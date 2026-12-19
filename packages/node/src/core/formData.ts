@@ -3,7 +3,6 @@
  * uploads, chat attachments, avatar/banner images). Content-Type is always
  * left to axios so the multipart boundary is set correctly — never hand-set it.
  */
-import type { ImageOptions } from "../interfaces/ImageProcessing";
 
 /**
  * A file to upload. Raw bytes carry no name or type, so pass them. Image fields take
@@ -18,31 +17,24 @@ export interface UploadFile {
 }
 
 /**
- * One image for a single-image field (`avatarFile`, `bannerFile`): the file
- * plus the processing options the server requires with it (`mode` included).
+ * One image for a single-image field (`avatarFile`, `bannerFile`,
+ * `coverFile`): the file, with its `filename` and `mimeType` for raw bytes.
+ * How it's processed (variants, format, quality) is set per project in the
+ * dashboard, so no options are sent.
  */
-export interface ImageSlotUpload extends UploadFile {
-  options: ImageOptions;
-}
+export type ImageSlotUpload = UploadFile;
 
 /**
- * A list of images (`images`): the files plus the processing options applied
- * to every one (`mode` is required).
+ * A list of images (`images`). How they're processed is set per project in
+ * the dashboard, so only the files are sent.
  */
 export interface ImageListUpload {
   files: UploadFile[];
-  options: ImageOptions;
 }
 
-/**
- * A list of files stored as uploaded (`files`), with optional options
- * (`pathParts`, the folder they are stored under).
- */
+/** A list of files stored as uploaded (`files`). */
 export interface FileListUpload {
   files: UploadFile[];
-  options?: {
-    pathParts?: string[];
-  };
 }
 
 /** The list uploads a request carries. */
@@ -76,8 +68,8 @@ export function appendFile(
 }
 
 /**
- * Appends a slot image under `field` and its options as `<field>.options`
- * (a JSON string). Without a `filename`, the part is named `fallbackName`.
+ * Appends a slot image under `field`. Without a `filename`, the part is named
+ * `fallbackName`.
  */
 export function appendImageSlot(
   formData: FormData,
@@ -86,7 +78,6 @@ export function appendImageSlot(
   fallbackName: string
 ): void {
   appendFile(formData, field, slot.file, slot.filename ?? fallbackName, slot.mimeType);
-  formData.append(`${field}.options`, JSON.stringify(slot.options));
 }
 
 /**
@@ -167,9 +158,8 @@ export function hasListUploads(lists: ListUploads): boolean {
 }
 
 /**
- * Appends a record's list uploads: images as `images` plus `images.options`,
- * raw files as `files` plus (when given) `files.options`, the options as JSON
- * strings. Empty lists are left out. A part without a `filename` is named
+ * Appends a record's list uploads: each image as `images`, each raw file as
+ * `files`. Empty lists are left out. A part without a `filename` is named
  * `image` / `file`.
  */
 export function appendListUploads(formData: FormData, lists: ListUploads): void {
@@ -178,14 +168,10 @@ export function appendListUploads(formData: FormData, lists: ListUploads): void 
     for (const f of images.files) {
       appendFile(formData, "images", f.file, f.filename ?? "image", f.mimeType);
     }
-    formData.append("images.options", JSON.stringify(images.options));
   }
   if (files && files.files.length > 0) {
     for (const f of files.files) {
       appendFile(formData, "files", f.file, f.filename ?? "file", f.mimeType);
-    }
-    if (files.options) {
-      formData.append("files.options", JSON.stringify(files.options));
     }
   }
 }

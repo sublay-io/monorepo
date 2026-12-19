@@ -24,6 +24,13 @@ export interface UpdateConversationProps {
    */
   avatarFile?: ImageSlotUpload;
   /**
+   * The sub-folder the uploaded files go in, under the project's base folder
+   * for this kind of upload (sent as the top-level `pathParts` field). Refused
+   * when the project's settings turn client sub-folders off for this kind;
+   * ignored when the request uploads nothing.
+   */
+  pathParts?: string[];
+  /**
    * Files to remove: the conversation's `avatarFileId` (no other id is
    * accepted). Removing it clears the avatar. Works with or without a new
    * avatar in the same request.

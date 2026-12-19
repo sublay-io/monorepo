@@ -1,7 +1,6 @@
 import { SublayHttpClient } from "../../core/client";
 import { AuthUser } from "../../interfaces/User";
 import {
-  appendField,
   appendFields,
   appendFile,
   withoutNulls,
@@ -43,11 +42,18 @@ export interface SignUpProps {
   emailVerification?: EmailVerificationOptions;
   /**
    * Avatar image. When present the request is sent as `multipart/form-data`
-   * and the server processes the image per `options`.
+   *.
    */
   avatarFile?: ImageSlotUpload;
   /** Banner image; same contract as {@link SignUpProps.avatarFile}. */
   bannerFile?: ImageSlotUpload;
+  /**
+   * The sub-folder the uploaded files go in, under the project's base folder
+   * for this kind of upload (sent as the top-level `pathParts` field). Refused
+   * when the project's settings turn client sub-folders off for this kind;
+   * ignored when the request uploads nothing.
+   */
+  pathParts?: string[];
 }
 
 export interface SignUpResponse {
@@ -75,11 +81,9 @@ export async function signUp(
     const formData = new FormData();
     if (avatarFile) {
       appendFile(formData, "avatarFile", avatarFile.file, { fallback: "avatar" });
-      appendField(formData, "avatarFile.options", avatarFile.options);
     }
     if (bannerFile) {
       appendFile(formData, "bannerFile", bannerFile.file, { fallback: "banner" });
-      appendField(formData, "bannerFile.options", bannerFile.options);
     }
     // Object fields (location, metadata, emailVerification...) as JSON strings.
     appendFields(formData, fields);

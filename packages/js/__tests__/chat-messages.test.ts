@@ -149,7 +149,6 @@ describe("js-sdk chat messages — request shaping", () => {
       spaceReputation: { spaceId: "space1", includeDescendants: true },
       images: {
         files: [file1],
-        options: { mode: "original-aspect", sizes: { full: 1000 } },
       },
       files: { files: [file2] },
     });
@@ -164,9 +163,7 @@ describe("js-sdk chat messages — request shaping", () => {
     const imageEntries = formData.getAll("images");
     expect(imageEntries).toHaveLength(1);
     expect((imageEntries[0] as File).name).toBe("photo.png");
-    expect(formData.get("images.options")).toBe(
-      JSON.stringify({ mode: "original-aspect", sizes: { full: 1000 } })
-    );
+    expect(formData.has("images.options")).toBe(false);
     const fileEntries = formData.getAll("files");
     expect(fileEntries).toHaveLength(1);
     expect((fileEntries[0] as File).name).toBe("doc.pdf");
@@ -187,7 +184,8 @@ describe("js-sdk chat messages — request shaping", () => {
 
     await sendMessage(client, {
       conversationId: "c1",
-      files: { files: [blob], options: { pathParts: ["chat"] } },
+      files: { files: [blob] },
+      pathParts: ["chat"],
     });
 
     const [, body] = projectInstance.post.mock.calls[0];
@@ -195,7 +193,8 @@ describe("js-sdk chat messages — request shaping", () => {
     const entries = formData.getAll("files");
     expect(entries).toHaveLength(1);
     expect((entries[0] as File).name).toBe("file");
-    expect(formData.get("files.options")).toBe(JSON.stringify({ pathParts: ["chat"] }));
+    expect(formData.has("files.options")).toBe(false);
+    expect(formData.get("pathParts")).toBe(JSON.stringify(["chat"]));
   });
 
   it("sendMessage takes the JSON path (not multipart) when files is an empty array", async () => {

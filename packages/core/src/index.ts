@@ -1029,7 +1029,6 @@ export type {
 } from "./interfaces/models/Connection";
 export type { FollowRow, FollowStatus } from "./interfaces/models/Follow";
 export type { BlockRow, BlockStatus } from "./interfaces/models/Block";
-export type { UploadImageOptions } from "./interfaces/models/Image";
 export type {
   ImageSlotUpload,
   ImageListUpload,

@@ -16,9 +16,16 @@ export interface CreateGroupConversationProps {
   metadata?: Record<string, any>;
   /**
    * The group's avatar image. When present the request is sent as
-   * `multipart/form-data` and the server processes the image per `options`.
+   * `multipart/form-data`.
    */
   avatarFile?: ImageSlotUpload;
+  /**
+   * The sub-folder the uploaded files go in, under the project's base folder
+   * for this kind of upload (sent as the top-level `pathParts` field). Refused
+   * when the project's settings turn client sub-folders off for this kind;
+   * ignored when the request uploads nothing.
+   */
+  pathParts?: string[];
 }
 
 export async function createGroupConversation(
@@ -33,7 +40,6 @@ export async function createGroupConversation(
     const formData = new FormData();
     appendField(formData, "type", "group");
     appendFile(formData, "avatarFile", avatarFile.file, { fallback: "avatar" });
-    appendField(formData, "avatarFile.options", avatarFile.options);
     appendFields(formData, body);
 
     const response = await client.projectInstance.post<Conversation>(

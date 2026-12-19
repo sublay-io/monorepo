@@ -46,13 +46,17 @@ export interface UpdateEntityProps {
    * or with `images` / `files`.
    */
   removeFileIds?: string[];
-  /**
-   * Images APPENDED to the entity's files, processed into sizes per
-   * `options` (`mode` is required). Sends multipart.
-   */
+  /** Images APPENDED to the entity's files. Sends multipart. */
   images?: ImageListUpload;
   /** Files APPENDED to the entity's files, stored as uploaded. Sends multipart. */
   files?: FileListUpload;
+  /**
+   * The sub-folder uploaded files go in, under the project's base folder for
+   * this kind of upload (sent as the top-level `pathParts` field). Refused
+   * when the project's settings turn client sub-folders off for this kind;
+   * ignored when the request uploads nothing.
+   */
+  pathParts?: string[];
   /**
    * What the response adds: `"files"`, the entity's files as they now are and
    * its author's avatar. Defaults to `"files"` when the update uploads or
@@ -129,6 +133,7 @@ function useUpdateEntity(): (props: UpdateEntityProps) => Promise<Entity> {
         mentions,
         nsfw,
         removeFileIds,
+        pathParts,
       } = fields;
       const changes = {
         title,
@@ -140,6 +145,7 @@ function useUpdateEntity(): (props: UpdateEntityProps) => Promise<Entity> {
         mentions,
         nsfw,
         removeFileIds,
+        pathParts,
       };
 
       let response;

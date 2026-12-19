@@ -23,10 +23,17 @@ export interface CreateSpaceProps {
   /** `null` (or an empty string) for none. */
   slug?: string | null;
   description?: string | null;
-  /** The space's avatar image: the file plus its processing options. */
+  /** The space's avatar image. */
   avatarFile?: ImageSlotUpload;
-  /** The space's banner image: the file plus its processing options. */
+  /** The space's banner image. */
   bannerFile?: ImageSlotUpload;
+  /**
+   * The sub-folder uploaded files go in, under the project's base folder for
+   * this kind of upload (sent as the top-level `pathParts` field). Refused
+   * when the project's settings turn client sub-folders off for this kind;
+   * ignored when the request uploads nothing.
+   */
+  pathParts?: string[];
   readingPermission?: ReadingPermission;
   postingPermission?: PostingPermission;
   visibility?: SpaceVisibility;
@@ -74,6 +81,7 @@ function useCreateSpace(): (
           metadata: props.metadata,
           nsfw: props.nsfw,
           parentSpaceId: props.parentSpaceId,
+          pathParts: props.pathParts,
         });
 
         // Every other field as a string (objects as JSON); a `null` field is
@@ -113,6 +121,7 @@ function useCreateSpace(): (
           metadata: props.metadata,
           nsfw: props.nsfw,
           parentSpaceId: props.parentSpaceId,
+          pathParts: props.pathParts,
           include,
         }));
 

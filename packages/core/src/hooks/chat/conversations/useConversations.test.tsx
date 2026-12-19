@@ -181,7 +181,7 @@ describe("useConversations", () => {
     expect(gets[gets.length - 1].url).toBe("/test-project/chat/conversations/group-1/preview");
   });
 
-  it("creates a group with an avatar as multipart avatarFile + avatarFile.options", async () => {
+  it("creates a group with an avatar as multipart avatarFile (no options) plus top-level pathParts", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(
       () => useConversations(),
       {
@@ -197,14 +197,14 @@ describe("useConversations", () => {
     axiosPrivate.mockResponse("get", makeConversationPreview({ id: "group-1", type: "group" }));
 
     const file = new File(["bytes"], "a.png", { type: "image/png" });
-    const options = { mode: "original-aspect" as const, sizes: { small: 64 } };
     let returned;
     await act(async () => {
       returned = await result.current.createGroup({
         name: "Team",
         memberIds: ["user-2", "user-3"],
         metadata: { topic: "launch" },
-        avatarFile: { file, options },
+        avatarFile: { file },
+        pathParts: ["groups"],
       });
     });
 
@@ -220,7 +220,8 @@ describe("useConversations", () => {
     expect(formData.get("memberIds")).toBe(JSON.stringify(["user-2", "user-3"]));
     expect(formData.get("metadata")).toBe(JSON.stringify({ topic: "launch" }));
     expect(formData.get("avatarFile")).toBeInstanceOf(File);
-    expect(formData.get("avatarFile.options")).toBe(JSON.stringify(options));
+    expect(formData.has("avatarFile.options")).toBe(false);
+    expect(formData.get("pathParts")).toBe(JSON.stringify(["groups"]));
     expect(formData.has("description")).toBe(false);
   });
 
@@ -434,7 +435,7 @@ describe("useConversations createGroup `null` fields", () => {
       await result.current.createGroup({
         name: null,
         description: null,
-        avatarFile: { file, options: { mode: "original-aspect", sizes: { small: 64 } } },
+        avatarFile: { file },
       });
     });
 

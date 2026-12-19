@@ -96,7 +96,7 @@ describe("js-sdk users — profile — request shaping", () => {
     expect(path).toBe("/users/u1");
   });
 
-  it("updateUser sends multipart/FormData with avatarFile + avatarFile.options when an avatar is attached", async () => {
+  it("updateUser sends multipart/FormData with avatarFile (no options) when an avatar is attached", async () => {
     const { client, projectInstance } = makeClient();
     const file = new File(["avatar-bytes"], "avatar.png", {
       type: "image/png",
@@ -106,8 +106,8 @@ describe("js-sdk users — profile — request shaping", () => {
       name: "Alice",
       avatarFile: {
         file,
-        options: { mode: "original-aspect", sizes: { thumbnail: 200 } },
       },
+      pathParts: ["members"],
     });
 
     const [path, body] = projectInstance.patch.mock.calls[0];
@@ -118,13 +118,12 @@ describe("js-sdk users — profile — request shaping", () => {
     expect(obj.name).toBe("Alice");
     expect(obj.avatarFile).toBeInstanceOf(File);
     expect((obj.avatarFile as File).name).toBe("avatar.png");
-    expect(obj["avatarFile.options"]).toBe(
-      JSON.stringify({ mode: "original-aspect", sizes: { thumbnail: 200 } })
-    );
+    expect(obj).not.toHaveProperty("avatarFile.options");
+    expect(obj.pathParts).toBe(JSON.stringify(["members"]));
     expect(obj).not.toHaveProperty("bannerFile");
   });
 
-  it("updateUser sends multipart/FormData with bannerFile + bannerFile.options when a banner is attached", async () => {
+  it("updateUser sends multipart/FormData with bannerFile (no options) when a banner is attached", async () => {
     const { client, projectInstance } = makeClient();
     const file = new File(["banner-bytes"], "banner.png", {
       type: "image/png",
@@ -133,7 +132,6 @@ describe("js-sdk users — profile — request shaping", () => {
       userId: "u1",
       bannerFile: {
         file,
-        options: { mode: "original-aspect", sizes: { full: 1000 } },
       },
     });
 
@@ -143,9 +141,7 @@ describe("js-sdk users — profile — request shaping", () => {
     const obj = formDataToObject(body as FormData);
     expect(obj.bannerFile).toBeInstanceOf(File);
     expect((obj.bannerFile as File).name).toBe("banner.png");
-    expect(obj["bannerFile.options"]).toBe(
-      JSON.stringify({ mode: "original-aspect", sizes: { full: 1000 } })
-    );
+    expect(obj).not.toHaveProperty("bannerFile.options");
     expect(obj).not.toHaveProperty("avatarFile");
   });
 
@@ -159,11 +155,9 @@ describe("js-sdk users — profile — request shaping", () => {
       location: { latitude: 40.0, longitude: -73.0 },
       avatarFile: {
         file: avatarFile,
-        options: { mode: "original-aspect", sizes: { thumbnail: 200 } },
       },
       bannerFile: {
         file: bannerFile,
-        options: { mode: "original-aspect", sizes: { full: 1000 } },
       },
     });
 
@@ -192,13 +186,12 @@ describe("js-sdk users — profile — request shaping", () => {
       removeFileIds: ["11111111-1111-4111-8111-111111111111"],
       bannerFile: {
         file: new File(["b"], "banner.png", { type: "image/png" }),
-        options: { mode: "original-aspect", sizes: { full: 1000 } },
       },
     });
     const [, body] = projectInstance.patch.mock.calls[0];
     const formData = body as FormData;
     expect([...formData.keys()].sort()).toEqual(
-      ["bannerFile", "bannerFile.options", "removeFileIds"],
+      ["bannerFile", "removeFileIds"],
     );
     expect(formData.get("removeFileIds")).toBe(JSON.stringify(["11111111-1111-4111-8111-111111111111"]));
   });
@@ -210,7 +203,6 @@ describe("js-sdk users — profile — request shaping", () => {
       userId: "u1",
       avatarFile: {
         file: blob,
-        options: { mode: "original-aspect", sizes: { thumbnail: 200 } },
       },
     });
 
@@ -228,7 +220,6 @@ describe("js-sdk users — profile — request shaping", () => {
       birthdate: new Date("1990-05-17T00:00:00.000Z"),
       avatarFile: {
         file: new Blob(["a"], { type: "image/png" }),
-        options: { mode: "original-aspect", sizes: { thumbnail: 200 } },
       },
     });
     const [, body] = projectInstance.patch.mock.calls[0];
@@ -252,7 +243,6 @@ describe("js-sdk users — profile — request shaping", () => {
       avatar: null,
       avatarFile: {
         file: new Blob(["a"], { type: "image/png" }),
-        options: { mode: "original-aspect", sizes: { thumbnail: 200 } },
       },
     });
     const [path, body] = projectInstance.patch.mock.calls[0];
@@ -488,7 +478,7 @@ describe("js-sdk users — response mapping", () => {
 
     const result = await updateUser(client, {
       userId: "u1",
-      avatarFile: { file, options: { mode: "original-aspect", sizes: {} } },
+      avatarFile: { file },
     });
 
     expect(result).toEqual(user);

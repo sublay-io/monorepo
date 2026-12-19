@@ -40,12 +40,18 @@ export interface CreateSpaceProps {
   nsfw?: boolean;
   /**
    * The space's avatar image. When present (or `bannerFile` is), the request
-   * is sent as `multipart/form-data` and the server processes the image per
-   * `options`.
+   * is sent as `multipart/form-data`.
    */
   avatarFile?: ImageSlotUpload;
   /** The space's banner image; same contract as {@link CreateSpaceProps.avatarFile}. */
   bannerFile?: ImageSlotUpload;
+  /**
+   * The sub-folder the uploaded files go in, under the project's base folder
+   * for this kind of upload (sent as the top-level `pathParts` field). Refused
+   * when the project's settings turn client sub-folders off for this kind;
+   * ignored when the request uploads nothing.
+   */
+  pathParts?: string[];
 }
 
 export async function createSpace(

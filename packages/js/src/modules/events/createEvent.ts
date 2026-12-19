@@ -3,7 +3,6 @@ import { SublayHttpClient } from "../../core/client";
 import { Event, EventType, EventVisibility } from "../../interfaces/Event";
 import type { ImageSlotUpload } from "../../interfaces/ImageProcessing";
 import {
-  appendField,
   appendFields,
   appendFile,
   appendListUploads,
@@ -90,8 +89,8 @@ interface CreateEventBaseProps {
    */
   coverFile?: ImageSlotUpload;
   /**
-   * Images in the event's files, processed into sizes per `options` (`mode`
-   * is required). When present the request is sent as `multipart/form-data`.
+   * Images in the event's files. When present the request is sent as
+   * `multipart/form-data`.
    * Requires the `files-images` bundle.
    */
   images?: ImageListUpload;
@@ -100,6 +99,13 @@ interface CreateEventBaseProps {
    * is sent as `multipart/form-data`. Requires the `files-images` bundle.
    */
   files?: FileListUpload;
+  /**
+   * The sub-folder the uploaded files go in, under the project's base folder
+   * for this kind of upload (sent as the top-level `pathParts` field). Refused
+   * when the project's settings turn client sub-folders off for this kind;
+   * ignored when the request uploads nothing.
+   */
+  pathParts?: string[];
 }
 
 export async function createEvent(
@@ -115,13 +121,11 @@ export async function createEvent(
   if (hasCover || hasListUploads({ images, files })) {
     const formData = new FormData();
 
-    // Files go under `coverFile` / `images` / `files`; their options ride
-    // alongside as `coverFile.options` / `images.options` / `files.options`
-    // JSON strings (the createEvent schema parses them). Object fields (location/hostIds/metadata) and
-    // booleans are stringified by appendFields; the server coerces them back.
+    // Files go under `coverFile` / `images` / `files`. Object fields
+    // (location/hostIds/metadata/pathParts) and booleans are stringified by
+    // appendFields; the server coerces them back.
     if (coverFile) {
       appendFile(formData, "coverFile", coverFile.file, { fallback: "cover" });
-      appendField(formData, "coverFile.options", coverFile.options);
     }
     appendListUploads(formData, { images, files });
 

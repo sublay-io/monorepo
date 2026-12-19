@@ -1,29 +1,6 @@
 import { deleteFile, fetchFile, refreshFileLinks, uploadFile, uploadImage } from "../src/modules/storage";
 import type { File as SublayFile } from "../src/interfaces/File";
-import type { ImageOptions } from "../src/interfaces/ImageProcessing";
 import { formDataToObject, makeClient } from "./helpers/client";
-
-/** The fields the old flat encoding sent; the server now refuses each one. */
-const FLAT_FIELDS = [
-  "mode",
-  "dimensions",
-  "aspectRatio",
-  "widths",
-  "heights",
-  "sizes",
-  "aspectRatios",
-  "fit",
-  "quality",
-  "format",
-  "stripExif",
-  "originalMaxSize",
-  "pathParts",
-];
-
-function expectNoFlatFields(fields: Record<string, unknown>) {
-  for (const field of FLAT_FIELDS) expect(fields).not.toHaveProperty(field);
-  expect(fields).not.toHaveProperty("imageOptions");
-}
 
 const FILE = {
   id: "f1",
@@ -78,7 +55,7 @@ const IMAGE_FILE = {
 };
 
 describe("js-sdk storage — uploadFile request shaping", () => {
-  it("posts the file, the folder inside `file.options` and the metadata", async () => {
+  it("posts the file, the top-level `pathParts` and the metadata", async () => {
     const { client, projectInstance } = makeClient();
     const file = new File(["avatar-bytes"], "avatar.png", {
       type: "image/png",
@@ -96,10 +73,10 @@ describe("js-sdk storage — uploadFile request shaping", () => {
     expect(body).toBeInstanceOf(FormData);
 
     const fields = formDataToObject(body as FormData);
-    expect(Object.keys(fields).sort()).toEqual(["file", "file.options", "metadata"]);
+    expect(Object.keys(fields).sort()).toEqual(["file", "metadata", "pathParts"]);
     expect(fields.file).toBeInstanceOf(File);
     expect((fields.file as File).name).toBe("custom-name.png");
-    expect(fields["file.options"]).toBe(JSON.stringify({ pathParts: ["avatars", "u1"] }));
+    expect(fields.pathParts).toBe(JSON.stringify(["avatars", "u1"]));
     expect(fields.metadata).toBe(JSON.stringify({ source: "upload" }));
   });
 
@@ -123,7 +100,7 @@ describe("js-sdk storage — uploadFile request shaping", () => {
     expect((fields.file as File).name).toBe("upload");
   });
 
-  it("without pathParts or metadata sends the file alone (the server's `files` folder)", async () => {
+  it("without pathParts or metadata sends the file alone", async () => {
     const { client, projectInstance } = makeClient();
     const file = new File(["bytes"], "f.png", { type: "image/png" });
     await uploadFile(client, { file });
@@ -135,112 +112,31 @@ describe("js-sdk storage — uploadFile request shaping", () => {
 });
 
 describe("js-sdk storage — uploadImage request shaping", () => {
-  it("sends the options as one `file.options` JSON field, never as flat fields", async () => {
+  it("sends the file alone: no `file.options`, no processing fields", async () => {
     const { client, projectInstance } = makeClient();
     const file = new File(["bytes"], "banner.png", { type: "image/png" });
-    await uploadImage(client, {
-      file,
-      imageOptions: {
-        mode: "exact-dimensions",
-        dimensions: { thumbnail: { width: 100, height: 100 } },
-        fit: "cover",
-      },
-    });
+    await uploadImage(client, { file });
 
     expect(projectInstance.post).toHaveBeenCalledTimes(1);
     const [path, body] = projectInstance.post.mock.calls[0];
     expect(path).toBe("/storage/images");
     expect(body).toBeInstanceOf(FormData);
 
+    // The project's settings decide how the image is processed.
     const fields = formDataToObject(body as FormData);
-    expect(Object.keys(fields).sort()).toEqual(["file", "file.options"]);
+    expect(Object.keys(fields)).toEqual(["file"]);
     expect(fields.file).toBeInstanceOf(File);
-    expect(fields["file.options"]).toBe(
-      JSON.stringify({
-        mode: "exact-dimensions",
-        dimensions: { thumbnail: { width: 100, height: 100 } },
-        fit: "cover",
-      })
-    );
-    expectNoFlatFields(fields);
   });
 
-  it.each<ImageOptions>([
-    {
-      mode: "aspect-ratio-width-based",
-      aspectRatio: { width: 16, height: 9 },
-      widths: { hero: 1200 },
-    },
-    {
-      mode: "aspect-ratio-height-based",
-      aspectRatio: { width: 4, height: 3 },
-      heights: { card: 400 },
-    },
-    {
-      mode: "original-aspect",
-      sizes: { thumbnail: 1, full: 10000 },
-      fit: "inside",
-    },
-    {
-      mode: "multi-aspect-ratio",
-      aspectRatios: [
-        { width: 16, height: 9 },
-        { width: 1, height: 1 },
-      ],
-      sizes: { hero: 1200 },
-    },
-  ])("sends $mode options whole inside `file.options`", async (imageOptions) => {
-    const { client, projectInstance } = makeClient();
-    const file = new File(["bytes"], "hero.png", { type: "image/png" });
-    await uploadImage(client, { file, imageOptions });
-
-    const [, body] = projectInstance.post.mock.calls[0];
-    const fields = formDataToObject(body as FormData);
-    expect(JSON.parse(fields["file.options"] as string)).toEqual(imageOptions);
-    expectNoFlatFields(fields);
-  });
-
-  it("puts pathParts inside `file.options`, with originalMaxSize and the common options", async () => {
+  it("sends `pathParts` as its own top-level JSON field", async () => {
     const { client, projectInstance } = makeClient();
     const file = new File(["bytes"], "banner.png", { type: "image/png" });
-    await uploadImage(client, {
-      file,
-      imageOptions: {
-        mode: "original-aspect",
-        sizes: { full: 1000 },
-        quality: 80,
-        format: "jpeg",
-        stripExif: false,
-        originalMaxSize: 2000,
-        pathParts: ["spaces", "s1", "banner"],
-      },
-    });
+    await uploadImage(client, { file, pathParts: ["spaces", "s1", "banner"] });
 
     const [, body] = projectInstance.post.mock.calls[0];
     const fields = formDataToObject(body as FormData);
-    expect(JSON.parse(fields["file.options"] as string)).toEqual({
-      mode: "original-aspect",
-      sizes: { full: 1000 },
-      quality: 80,
-      format: "jpeg",
-      stripExif: false,
-      originalMaxSize: 2000,
-      pathParts: ["spaces", "s1", "banner"],
-    });
-    expectNoFlatFields(fields);
-  });
-
-  it("sends `imageOptions.pathParts` inside `file.options`", async () => {
-    const { client, projectInstance } = makeClient();
-    const file = new File(["bytes"], "x.png", { type: "image/png" });
-    await uploadImage(client, {
-      file,
-      imageOptions: { mode: "original-aspect", sizes: { full: 100 }, pathParts: ["pics"] },
-    });
-
-    const [, body] = projectInstance.post.mock.calls[0];
-    const fields = formDataToObject(body as FormData);
-    expect(JSON.parse(fields["file.options"] as string).pathParts).toEqual(["pics"]);
+    expect(Object.keys(fields).sort()).toEqual(["file", "pathParts"]);
+    expect(fields.pathParts).toBe(JSON.stringify(["spaces", "s1", "banner"]));
   });
 
   it("sends metadata as its own JSON field", async () => {
@@ -248,24 +144,20 @@ describe("js-sdk storage — uploadImage request shaping", () => {
     const file = new File(["bytes"], "x.png", { type: "image/png" });
     await uploadImage(client, {
       file,
-      imageOptions: { mode: "original-aspect", sizes: { full: 100 } },
+      pathParts: ["pics"],
       metadata: { label: "cover" },
     });
 
     const [, body] = projectInstance.post.mock.calls[0];
     const fields = formDataToObject(body as FormData);
+    expect(Object.keys(fields).sort()).toEqual(["file", "metadata", "pathParts"]);
     expect(fields.metadata).toBe(JSON.stringify({ label: "cover" }));
-    expect(JSON.parse(fields["file.options"] as string)).not.toHaveProperty("metadata");
   });
 
   it("uses the explicit filename over the File's own name when both are given", async () => {
     const { client, projectInstance } = makeClient();
     const file = new File(["bytes"], "original.png", { type: "image/png" });
-    await uploadImage(client, {
-      file,
-      filename: "renamed.png",
-      imageOptions: { mode: "original-aspect", sizes: { full: 1000 } },
-    });
+    await uploadImage(client, { file, filename: "renamed.png" });
 
     const [, body] = projectInstance.post.mock.calls[0];
     const fields = formDataToObject(body as FormData);
@@ -316,10 +208,7 @@ describe("js-sdk storage — response mapping", () => {
     projectInstance.post.mockResolvedValueOnce({ data: IMAGE_FILE });
     const file = new File(["bytes"], "banner.png", { type: "image/png" });
 
-    const response: SublayFile = await uploadImage(client, {
-      file,
-      imageOptions: { mode: "original-aspect", sizes: { full: 1000 } },
-    });
+    const response: SublayFile = await uploadImage(client, { file });
 
     expect(response).toEqual(IMAGE_FILE);
   });

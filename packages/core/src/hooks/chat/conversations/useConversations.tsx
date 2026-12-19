@@ -51,10 +51,17 @@ export interface CreateGroupParams {
   // and is de-duplicated server-side if present here.
   memberIds?: string[];
   /**
-   * The group's avatar image, processed per `options` (`mode` is required).
-   * When present the request is sent as multipart form data.
+   * The group's avatar image. When present the request is sent as multipart
+   * form data.
    */
   avatarFile?: ImageSlotUpload;
+  /**
+   * The sub-folder uploaded files go in, under the project's base folder for
+   * this kind of upload (sent as the top-level `pathParts` field). Refused
+   * when the project's settings turn client sub-folders off for this kind;
+   * ignored when the request uploads nothing.
+   */
+  pathParts?: string[];
 }
 
 export interface UseConversationsValues {

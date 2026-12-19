@@ -32,13 +32,12 @@ describe("js-sdk comments — request shaping", () => {
   it("createComment sends images and files as multipart, leaving null fields out", async () => {
     const { client, projectInstance } = makeClient();
     const photo = new File(["a"], "p.png", { type: "image/png" });
-    const options = { mode: "original-aspect" as const, sizes: { full: 1000 } };
     await createComment(client, {
       entityId: "e1",
       content: null,
       parentCommentId: null,
       mentions: [],
-      images: { files: [photo], options },
+      images: { files: [photo] },
       files: { files: [new File(["b"], "d.pdf", { type: "application/pdf" })] },
     });
     const [path, body] = projectInstance.post.mock.calls[0];
@@ -50,7 +49,7 @@ describe("js-sdk comments — request shaping", () => {
     expect(form.has("parentCommentId")).toBe(false);
     expect(form.get("mentions")).toBe("[]");
     expect(form.getAll("images")).toHaveLength(1);
-    expect(form.get("images.options")).toBe(JSON.stringify(options));
+    expect(form.has("images.options")).toBe(false);
     expect(form.getAll("files")).toHaveLength(1);
     expect(form.has("files.options")).toBe(false);
   });

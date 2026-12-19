@@ -109,6 +109,8 @@ const authService = {
       secureMetadata?: Record<string, any>;
       avatarFile?: ImageSlotUpload;
       bannerFile?: ImageSlotUpload;
+      /** The sub-folder the avatar and banner go in (top-level `pathParts`). */
+      pathParts?: string[];
       emailVerification?: EmailVerificationOptions;
     }
   ) {
@@ -127,6 +129,7 @@ const authService = {
       metadata: data.metadata,
       secureMetadata: data.secureMetadata,
       emailVerification: data.emailVerification,
+      pathParts: data.pathParts,
     });
 
     // Check if we need to use FormData (when files are present)
@@ -468,6 +471,8 @@ export const signUpWithEmailAndPasswordThunk = createAsyncThunk(
       secureMetadata?: Record<string, any>;
       avatarFile?: ImageSlotUpload;
       bannerFile?: ImageSlotUpload;
+      /** The sub-folder the avatar and banner go in (top-level `pathParts`). */
+      pathParts?: string[];
       emailVerification?: EmailVerificationOptions;
     },
     { dispatch, getState, rejectWithValue }

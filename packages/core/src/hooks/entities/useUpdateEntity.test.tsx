@@ -37,7 +37,6 @@ describe("useUpdateEntity", () => {
 
     const photo = new File(["binary"], "photo.png", { type: "image/png" });
     const doc = new File(["pdf"], "doc.pdf", { type: "application/pdf" });
-    const options = { mode: "original-aspect" as const, sizes: { full: 1080 } };
 
     await act(async () => {
       await result.current({
@@ -46,8 +45,9 @@ describe("useUpdateEntity", () => {
         keywords: ["a"],
         nsfw: false,
         removeFileIds: ["file-1"],
-        images: { files: [photo], options },
-        files: { files: [doc], options: { pathParts: ["docs"] } },
+        images: { files: [photo] },
+        files: { files: [doc] },
+        pathParts: ["docs"],
       });
     });
 
@@ -60,9 +60,10 @@ describe("useUpdateEntity", () => {
     expect(form.get("nsfw")).toBe("false");
     expect(form.get("removeFileIds")).toBe(JSON.stringify(["file-1"]));
     expect(form.get("images")).toBeInstanceOf(File);
-    expect(form.get("images.options")).toBe(JSON.stringify(options));
+    expect(form.has("images.options")).toBe(false);
     expect(form.get("files")).toBeInstanceOf(File);
-    expect(form.get("files.options")).toBe(JSON.stringify({ pathParts: ["docs"] }));
+    expect(form.has("files.options")).toBe(false);
+    expect(form.get("pathParts")).toBe(JSON.stringify(["docs"]));
     // An upload asks for the entity's files, so the cached copies get the new list.
     expect(form.get("include")).toBe("files");
     expect(call.config?.headers).toMatchObject({
@@ -77,7 +78,7 @@ describe("useUpdateEntity", () => {
     await act(async () => {
       await result.current({
         entityId: "entity-1",
-        removeFileIds: ["file-1", "file-2"], images: { files: [], options: { mode: "original-aspect", sizes: { full: 1080 } } },
+        removeFileIds: ["file-1", "file-2"], images: { files: [] },
       });
     });
 
@@ -293,7 +294,7 @@ describe("useUpdateEntity with a file and `null` fields", () => {
         content: null,
         location: null,
         nsfw: true,
-        images: { files: [file], options: { mode: "original-aspect", sizes: { full: 1080 } } },
+        images: { files: [file] },
       });
     });
 

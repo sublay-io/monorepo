@@ -88,18 +88,21 @@ interface CreateEventBaseProps {
   hostIds?: string[];
   metadata?: Record<string, any>;
   /**
-   * The cover image (one image, processed per `options`; `mode` is required).
-   * Its file is returned in the event's `files`, and `coverImageId` points at
-   * it. Requires the files-images bundle.
+   * The cover image. Its file is returned in the event's `files`, and
+   * `coverImageId` points at it. Requires the files-images bundle.
    */
   coverFile?: ImageSlotUpload;
-  /**
-   * Images in the event's files, processed into sizes per `options` (`mode`
-   * is required). Requires the files-images bundle.
-   */
+  /** Images in the event's files. Requires the files-images bundle. */
   images?: ImageListUpload;
   /** Files in the event's files, stored as uploaded. Requires the files-images bundle. */
   files?: FileListUpload;
+  /**
+   * The sub-folder uploaded files go in, under the project's base folder for
+   * this kind of upload (sent as the top-level `pathParts` field). Refused
+   * when the project's settings turn client sub-folders off for this kind;
+   * ignored when the request uploads nothing.
+   */
+  pathParts?: string[];
   /**
    * `"files"` adds the event's own `files` and its owner's `avatarFile` to
    * the response. Always sent when the create uploads a cover, images or
@@ -137,6 +140,7 @@ function useCreateEvent(): (props: CreateEventProps) => Promise<Event> {
         coverFile,
         images,
         files,
+        pathParts,
         include: includeProp,
       } = props;
 
@@ -170,12 +174,12 @@ function useCreateEvent(): (props: CreateEventProps) => Promise<Event> {
         guestListVisible,
         hostIds,
         metadata,
+        pathParts,
       });
 
       if (hasCover || hasImages || hasFiles) {
-        // Multipart path. Field names mirror the server route: `coverFile` +
-        // `coverFile.options`, `images` + `images.options`, `files` +
-        // `files.options`. Every other field as text (objects and arrays as
+        // Multipart path. Field names mirror the server route: `coverFile`,
+        // `images`, `files`. Every other field as text (objects and arrays as
         // JSON).
         const formData = new FormData();
         appendFields(formData, fields);

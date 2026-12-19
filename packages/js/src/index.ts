@@ -368,17 +368,7 @@ export type {
   UnifiedAppNotification,
   PotentiallyPopulatedUnifiedAppNotification,
 } from "./interfaces/AppNotification";
-export type {
-  ImageOptions,
-  ImageFit,
-  ImageFormat,
-  ExactDimensionsOptions,
-  AspectRatioWidthOptions,
-  AspectRatioHeightOptions,
-  OriginalAspectOptions,
-  MultiAspectRatioOptions,
-  ImageSlotUpload,
-} from "./interfaces/ImageProcessing";
+export type { ImageSlotUpload } from "./interfaces/ImageProcessing";
 export type { Mention, UserMention, SpaceMention } from "./interfaces/Mention";
 export type {
   Rule,

@@ -1,7 +1,6 @@
 import { useCallback, useState } from "react";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import useProject from "../projects/useProject";
-import { UploadImageOptions } from "../../interfaces/models/Image";
 import type { File as SublayFile } from "../../interfaces/models/File";
 import { SublayError } from "../../errors/SublayError";
 
@@ -21,12 +20,18 @@ interface RNFile {
 type UniversalFile = BrowserFile | RNFile;
 
 /**
- * The image-processing options of `uploadImage` (sent as `file.options`, one
- * JSON object), plus the call's own `onProgress` and the optional `metadata`
- * stored on the file. Neither of those two goes inside `file.options`.
+ * What `uploadImage` takes besides the file. How the image is processed
+ * (variants, format, quality) is set per project in the dashboard.
  */
-export type UseUploadImageOptions = UploadImageOptions & {
+export type UseUploadImageOptions = {
+  /**
+   * The sub-folder the image goes in, under the project's base folder for
+   * standalone images (sent as the top-level `pathParts` field). Refused when
+   * the project's settings turn client sub-folders off for these uploads.
+   */
+  pathParts?: string[];
   onProgress?: (progress: number) => void; // Callback for upload progress
+  /** Stored on the file. */
   metadata?: Record<string, any>;
 };
 
@@ -50,9 +55,9 @@ function useUploadImage(): UseUploadImageValues {
   const uploadImage = useCallback(
     async ({
       file,
+      pathParts,
       onProgress,
       metadata,
-      ...imageOptions
     }: UploadImageProps): Promise<SublayFile> => {
       // Validate required inputs
       if (!projectId) {
@@ -61,6 +66,9 @@ function useUploadImage(): UseUploadImageValues {
 
       if (!file) {
         throw new SublayError("No file provided.");
+      }
+      if (pathParts !== undefined && !Array.isArray(pathParts)) {
+        throw new SublayError("Invalid arguments. pathParts must be an array.");
       }
 
       setUploading(true);
@@ -80,9 +88,10 @@ function useUploadImage(): UseUploadImageValues {
           } as any);
         }
 
-        // The processing options go as one JSON field, `file.options`
-        // (`pathParts` inside); `metadata` goes as its own field.
-        formData.append("file.options", JSON.stringify(imageOptions));
+        // The folder and `metadata` go as their own JSON fields.
+        if (pathParts !== undefined) {
+          formData.append("pathParts", JSON.stringify(pathParts));
+        }
         if (metadata) {
           formData.append("metadata", JSON.stringify(metadata));
         }

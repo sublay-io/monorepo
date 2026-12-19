@@ -41,7 +41,6 @@ describe("useCreateEntity", () => {
         title: "With image",
         images: {
           files: [file],
-          options: { mode: "original-aspect", sizes: { full: 1080 } },
         },
       });
     });
@@ -52,15 +51,13 @@ describe("useCreateEntity", () => {
     expect(formData.get("title")).toBe("With image");
     expect(formData.get("images")).toBeInstanceOf(File);
     expect(formData.has("images.files")).toBe(false);
-    expect(formData.get("images.options")).toBe(
-      JSON.stringify({ mode: "original-aspect", sizes: { full: 1080 } }),
-    );
+    expect(formData.has("images.options")).toBe(false);
     expect(call.config?.headers).toMatchObject({
       "Content-Type": "multipart/form-data",
     });
   });
 
-  it("sends raw files as `files` with optional `files.options`", async () => {
+  it("sends raw files as `files`, never `files.options`, with an optional top-level pathParts", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useCreateEntity());
     axiosPrivate.mockResponse("post", makeEntity(), 201);
     axiosPrivate.mockResponse("post", makeEntity(), 201);
@@ -72,18 +69,20 @@ describe("useCreateEntity", () => {
     await act(async () => {
       await result.current({
         title: "Doc",
-        files: { files: [doc], options: { pathParts: ["docs"] } },
+        files: { files: [doc] },
+        pathParts: ["docs"],
       });
     });
 
-    const [plain, withOptions] = axiosPrivate.calls("post");
+    const [plain, withFolder] = axiosPrivate.calls("post");
     const first = plain.body as FormData;
     expect(first.getAll("files")).toHaveLength(2);
     expect(first.has("files.options")).toBe(false);
     expect(first.has("files.files")).toBe(false);
-    expect((withOptions.body as FormData).get("files.options")).toBe(
-      JSON.stringify({ pathParts: ["docs"] }),
-    );
+    expect(first.has("pathParts")).toBe(false);
+    const second = withFolder.body as FormData;
+    expect(second.has("files.options")).toBe(false);
+    expect(second.get("pathParts")).toBe(JSON.stringify(["docs"]));
   });
 
   it("leaves `null` fields out, JSON and multipart", async () => {
@@ -111,7 +110,6 @@ describe("useCreateEntity", () => {
         location: null,
         images: {
           files: [new File(["b"], "p.png", { type: "image/png" })],
-          options: { mode: "original-aspect", sizes: { full: 1080 } },
         },
       });
     });

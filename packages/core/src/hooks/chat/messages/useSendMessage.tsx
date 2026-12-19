@@ -50,16 +50,20 @@ export interface SendMessageParams extends SpaceReputationContextParams {
    * it out or pass `null` for none; an empty string is refused.
    */
   parentMessageId?: string | null;
-  /**
-   * Images on the message, processed into sizes per `options` (`mode` is
-   * required). Sends multipart. Requires the files-images bundle.
-   */
+  /** Images on the message. Sends multipart. Requires the files-images bundle. */
   images?: ImageListUpload;
   /**
    * Files on the message, stored as uploaded. Sends multipart. Requires the
    * files-images bundle.
    */
   files?: FileListUpload;
+  /**
+   * The sub-folder uploaded files go in, under the project's base folder for
+   * this kind of upload (sent as the top-level `pathParts` field). Refused
+   * when the project's settings turn client sub-folders off for this kind;
+   * ignored when the request uploads nothing.
+   */
+  pathParts?: string[];
 }
 
 /**
@@ -99,6 +103,7 @@ function useSendMessage({
       parentMessageId,
       images,
       files,
+      pathParts,
       spaceReputation,
     }: SendMessageParams): Promise<SendMessageResult> => {
       if (!projectId) throw new SublayError("No projectId available.");
@@ -159,6 +164,7 @@ function useSendMessage({
           metadata,
           quotedMessageId,
           parentMessageId,
+          pathParts,
           ...reputationFields,
         });
 

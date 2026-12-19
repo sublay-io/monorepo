@@ -186,12 +186,12 @@ describe("node-sdk include=files — body on writes", () => {
     await createEntity(client, { ...A,
       title: "t",
       include: ["files"],
-      images: { files: [file], options: { mode: "original-aspect", sizes: { full: 100 } } },
+      images: { files: [file] },
     });
     await createSpace(client, { ...A,
       name: "S",
       include: "files",
-      avatarFile: { ...file, options: { mode: "original-aspect", sizes: { thumbnail: 200 } } },
+      avatarFile: { ...file },
     } as any);
     expect(formDataToObject(projectInstance.post.mock.calls[0][1]).include).toBe('["files"]');
     expect(formDataToObject(projectInstance.post.mock.calls[1][1]).include).toBe("files");

@@ -49,7 +49,7 @@ describe("useCreateEvent", () => {
         endTime: "2024-06-01T02:00:00.000Z",
         timezone: "Europe/London",
         type: "online",
-        coverFile: { file, options: { mode: "original-aspect", sizes: { full: 1200 } } },
+        coverFile: { file },
       });
     });
 
@@ -58,9 +58,7 @@ describe("useCreateEvent", () => {
     const formData = call.body as FormData;
     expect(formData.get("title")).toBe("With cover");
     expect(formData.get("coverFile")).toBeInstanceOf(File);
-    expect(formData.get("coverFile.options")).toBe(
-      JSON.stringify({ mode: "original-aspect", sizes: { full: 1200 } }),
-    );
+    expect(formData.has("coverFile.options")).toBe(false);
     expect(formData.has("cover")).toBe(false);
     expect(formData.has("cover.options")).toBe(false);
     expect(call.config?.headers).toMatchObject({
@@ -68,13 +66,12 @@ describe("useCreateEvent", () => {
     });
   });
 
-  it("sends the event's list as `images` + `images.options` and `files` + `files.options`", async () => {
+  it("sends the event's list as `images` and `files` (no `*.options`), plus a top-level pathParts", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useCreateEvent());
     axiosPrivate.mockResponse("post", makeEvent(), 201);
 
     const photo = new File(["binary"], "photo.png", { type: "image/png" });
     const doc = new File(["pdf"], "doc.pdf", { type: "application/pdf" });
-    const options = { mode: "original-aspect" as const, sizes: { full: 1200 } };
 
     await act(async () => {
       await result.current({
@@ -83,17 +80,19 @@ describe("useCreateEvent", () => {
         endTime: "2024-06-01T02:00:00.000Z",
         timezone: "Europe/London",
         type: "online",
-        images: { files: [photo, photo], options },
-        files: { files: [doc], options: { pathParts: ["events"] } },
+        images: { files: [photo, photo] },
+        files: { files: [doc] },
+        pathParts: ["events"],
       });
     });
 
     const [call] = axiosPrivate.calls("post");
     const formData = call.body as FormData;
     expect(formData.getAll("images")).toHaveLength(2);
-    expect(formData.get("images.options")).toBe(JSON.stringify(options));
+    expect(formData.has("images.options")).toBe(false);
     expect(formData.getAll("files")).toHaveLength(1);
-    expect(formData.get("files.options")).toBe(JSON.stringify({ pathParts: ["events"] }));
+    expect(formData.has("files.options")).toBe(false);
+    expect(formData.get("pathParts")).toBe(JSON.stringify(["events"]));
     expect(formData.has("gallery")).toBe(false);
     expect(formData.has("gallery.options")).toBe(false);
   });
@@ -124,7 +123,6 @@ describe("useCreateEvent", () => {
         type: "online",
         coverFile: {
           file: new File(["binary"], "cover.png", { type: "image/png" }),
-          options: { mode: "original-aspect", sizes: { full: 1200 } },
         },
       });
     });
@@ -192,7 +190,6 @@ describe("useCreateEvent all-day events", () => {
         ...allDay,
         coverFile: {
           file: new File(["binary"], "cover.png", { type: "image/png" }),
-          options: { mode: "original-aspect", sizes: { full: 1200 } },
         },
       });
     });
@@ -274,7 +271,7 @@ describe("useCreateEvent `null` fields", () => {
         endDate: "2024-06-02",
         type: "online",
         ...nulls,
-        coverFile: { file, options: { mode: "original-aspect", sizes: { full: 1200 } } },
+        coverFile: { file },
       });
     });
 

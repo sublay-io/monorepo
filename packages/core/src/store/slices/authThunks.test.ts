@@ -157,7 +157,7 @@ describe("signUpWithEmailAndPasswordThunk — email verification required", () =
         projectId: "project-1",
         email: "a@b.com",
         password: "secret",
-        avatarFile: { file: new Blob(["x"]), options: { mode: "original-aspect", sizes: { small: 64 } } },
+        avatarFile: { file: new Blob(["x"]) },
         emailVerification: { mode: "link", redirectUrl: "https://app.example.com/ok" },
       }),
     );
@@ -168,21 +168,20 @@ describe("signUpWithEmailAndPasswordThunk — email verification required", () =
     );
   });
 
-  it("sends avatarFile and bannerFile, each with its `<field>.options`, as multipart", async () => {
+  it("sends avatarFile and bannerFile with no `<field>.options`, and `pathParts` as JSON, as multipart", async () => {
     const store = makeSublayStore();
     const axios = mockAxiosPublic();
     axios.mockResponse("post", { success: true, emailVerificationRequired: true }, 202);
 
-    const avatarOptions = { mode: "original-aspect" as const, sizes: { small: 64 } };
-    const bannerOptions = { mode: "original-aspect" as const, sizes: { full: 1200 } };
     await store.dispatch(
       signUpWithEmailAndPasswordThunk({
         projectId: "project-1",
         email: "a@b.com",
         password: "secret",
         name: "Ann",
-        avatarFile: { file: new File(["a"], "a.png", { type: "image/png" }), options: avatarOptions },
-        bannerFile: { file: new File(["b"], "b.png", { type: "image/png" }), options: bannerOptions },
+        avatarFile: { file: new File(["a"], "a.png", { type: "image/png" }) },
+        bannerFile: { file: new File(["b"], "b.png", { type: "image/png" }) },
+        pathParts: ["sign-ups"],
       }),
     );
 
@@ -193,18 +192,16 @@ describe("signUpWithEmailAndPasswordThunk — email verification required", () =
     expect([...body.keys()].sort()).toEqual(
       [
         "avatarFile",
-        "avatarFile.options",
         "bannerFile",
-        "bannerFile.options",
         "email",
         "name",
         "password",
+        "pathParts",
       ].sort(),
     );
     expect((body.get("avatarFile") as File).name).toBe("a.png");
-    expect(body.get("avatarFile.options")).toBe(JSON.stringify(avatarOptions));
     expect((body.get("bannerFile") as File).name).toBe("b.png");
-    expect(body.get("bannerFile.options")).toBe(JSON.stringify(bannerOptions));
+    expect(body.get("pathParts")).toBe(JSON.stringify(["sign-ups"]));
   });
 
   it("leaves null fields out of a multipart sign-up and sends birthdate as an ISO string", async () => {
@@ -221,7 +218,7 @@ describe("signUpWithEmailAndPasswordThunk — email verification required", () =
         avatar: null,
         bio: null,
         birthdate: "1990-05-17T00:00:00.000Z",
-        avatarFile: { file: new Blob(["x"]), options: { mode: "original-aspect", sizes: { small: 64 } } },
+        avatarFile: { file: new Blob(["x"]) },
       }),
     );
 
@@ -243,7 +240,7 @@ describe("signUpWithEmailAndPasswordThunk — email verification required", () =
         email: "a@b.com",
         password: "secret",
         birthdate: new Date("1990-05-17T00:00:00.000Z"),
-        avatarFile: { file: new Blob(["x"]), options: { mode: "original-aspect", sizes: { small: 64 } } },
+        avatarFile: { file: new Blob(["x"]) },
       }),
     );
 
@@ -253,10 +250,7 @@ describe("signUpWithEmailAndPasswordThunk — email verification required", () =
 });
 
 describe("signUpWithEmailAndPasswordThunk — fields as given", () => {
-  const avatarFile = {
-    file: new Blob(["x"]),
-    options: { mode: "original-aspect" as const, sizes: { small: 64 } },
-  };
+  const avatarFile = { file: new Blob(["x"]) };
 
   it("sends name, username and bio exactly as given in a JSON sign-up: no trimming, blanks kept", async () => {
     const store = makeSublayStore();

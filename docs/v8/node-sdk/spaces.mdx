@@ -67,12 +67,16 @@ const space = await sublay.spaces.createSpace({
   Arbitrary metadata attached to the space.
 </ParamField>
 
-<ParamField body="avatarFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string; options: ImageOptions }">
-  An avatar image to upload, up to 50 MB. Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png`, `image/webp`, `image/avif` or `image/tiff`; without it the file goes as `application/octet-stream` and is refused with `400 space/unsupported-file-type`); a `Blob` keeps its own type. `options` says how to process the image and must include `mode` (see [Upload Image](/v8/api-reference/storage/upload-image)). With an image, the request is sent as `multipart/form-data`.
+<ParamField body="avatarFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string }">
+  An avatar image to upload, up to 50 MB. Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png`, `image/webp`, `image/avif` or `image/tiff`; without it the file goes as `application/octet-stream` and is refused with `400 space/unsupported-file-type`); a `Blob` keeps its own type. Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. With an image, the request is sent as `multipart/form-data`.
 </ParamField>
 
-<ParamField body="bannerFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string; options: ImageOptions }">
+<ParamField body="bannerFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string }">
   A banner image to upload; same shape as `avatarFile`.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `spaces` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 space/client-folders-off` when the project's settings turn client sub-folders off for that kind; a service key follows the setting like any caller. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 ```typescript
@@ -85,7 +89,6 @@ const space = await sublay.spaces.createSpace({
     file: new Uint8Array(await readFile("./avatar.png")),
     filename: "avatar.png",
     mimeType: "image/png",
-    options: { mode: "exact-dimensions", dimensions: { small: { width: 64, height: 64 } } },
   },
 });
 ```
@@ -415,12 +418,16 @@ const space = await sublay.spaces.updateSpace({
   Replaces the space's metadata.
 </ParamField>
 
-<ParamField body="avatarFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string; options: ImageOptions }">
-  A new avatar image, replacing the current one (up to 50 MB). Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png`, `image/webp`, `image/avif` or `image/tiff`; without it the file goes as `application/octet-stream` and is refused with `400 space/unsupported-file-type`); a `Blob` keeps its own type. `options` says how to process the image and must include `mode` (see [Upload Image](/v8/api-reference/storage/upload-image)). With an image, the request is sent as `multipart/form-data`. Pass `null` to clear a field, with or without an image: with one, the SDK sends a cleared field as an empty value, with the same result.
+<ParamField body="avatarFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string }">
+  A new avatar image, replacing the current one (up to 50 MB). Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png`, `image/webp`, `image/avif` or `image/tiff`; without it the file goes as `application/octet-stream` and is refused with `400 space/unsupported-file-type`); a `Blob` keeps its own type. Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. With an image, the request is sent as `multipart/form-data`. Pass `null` to clear a field, with or without an image: with one, the SDK sends a cleared field as an empty value, with the same result.
 </ParamField>
 
-<ParamField body="bannerFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string; options: ImageOptions }">
+<ParamField body="bannerFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string }">
   A new banner image, replacing the current one; same shape as `avatarFile`.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `spaces` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 space/client-folders-off` when the project's settings turn client sub-folders off for that kind; a service key follows the setting like any caller. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 <ParamField body="removeFileIds" type="string[]">

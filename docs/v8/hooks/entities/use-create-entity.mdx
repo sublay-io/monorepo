@@ -37,11 +37,8 @@ function NewPost() {
 
 ```tsx
 const entity = await createEntity({
-  title: "Photo post",
-  images: {
-    files: [imageFile],
-    options: { mode: "original-aspect", sizes: { full: 1200, thumbnail: 300 } },
-  },
+  title: "Sunset over the bay",
+  images: { files: [imageFile] },
 });
 ```
 
@@ -101,12 +98,16 @@ const entity = await createEntity({
   If `true`, creates the entity as a draft (not publicly visible). Default `false`.
 </ParamField>
 
-<ParamField path="images" type="{ files: UploadFileInput[]; options: UploadImageOptions }">
-  Images to upload and attach, processed into sizes per `options` (`mode` is required). Each file is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. Sends a multipart request. Requires the `files-images` bundle.
+<ParamField path="images" type="{ files: UploadFileInput[] }">
+  Images to upload and attach, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for entity images. Each file is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. Sends a multipart request. Requires the `files-images` bundle.
 </ParamField>
 
-<ParamField path="files" type="{ files: UploadFileInput[]; options?: { pathParts?: string[] } }">
-  Files to upload and attach, stored as uploaded. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Sends a multipart request. A `pathParts` folder that is, or contains, `.` or `..` (also written `%2e%2e`), or that contains `?`, `#` or an encoded slash (`%2f`, `%5c`), is refused with a 400, as are folders that together, joined by `/`, take more than 500 bytes (UTF-8).
+<ParamField path="files" type="{ files: UploadFileInput[] }">
+  Files to upload and attach, stored as uploaded. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Sends a multipart request.
+</ParamField>
+
+<ParamField path="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `entities` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 entity/client-folders-off` when the project's settings turn client sub-folders off for that kind; not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 <ParamField path="include" type="FilesIncludeParam">

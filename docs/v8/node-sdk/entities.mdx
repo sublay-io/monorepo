@@ -93,12 +93,16 @@ const entity = await sublay.entities.createEntity({
   Same format as `createdAt`, used to backdate the entity's last update time. More than five minutes in the future returns `400 entity/invalid-body` (`updatedAt can't be in the future.`). `null` or an empty string is the same as leaving it out.
 </ParamField>
 
-<ParamField body="images" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[]; options: ImageOptions }">
-  Images to attach, up to 50 MB each, processed per `options` (`mode` is required). Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png`, `image/webp`, `image/avif` or `image/tiff`; without it the file goes as `application/octet-stream` and is refused with `400 entity/unsupported-file-type`); a `Blob` keeps its own type. A PDF goes in `files`: in `images` it isn't a valid image (`422 entity/invalid-image`). A part without a `filename` is named `image`. With images or files, the request is sent as `multipart/form-data`. A request takes at most 20 files in all. Requires the `files-images` bundle.
+<ParamField body="images" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[] }">
+  Images to attach, up to 50 MB each, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for entity images. Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png`, `image/webp`, `image/avif` or `image/tiff`; without it the file goes as `application/octet-stream` and is refused with `400 entity/unsupported-file-type`); a `Blob` keeps its own type. A PDF goes in `files`: in `images` it isn't a valid image (`422 entity/invalid-image`). A part without a `filename` is named `image`. With images or files, the request is sent as `multipart/form-data`. A request takes at most 20 files in all. Requires the `files-images` bundle.
 </ParamField>
 
-<ParamField body="files" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[]; options?: { pathParts?: string[] } }">
+<ParamField body="files" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[] }">
   Files to attach, stored as uploaded (any file except programs, scripts, installers, disk images and Office files with macros, see [Accepted files](/v8/data-models/file#accepted-files); pass `mimeType` with a `Uint8Array`), up to 50 MB each. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. A part without a `filename` is named `file`. Requires the `files-images` bundle.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `entities` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 entity/client-folders-off` when the project's settings turn client sub-folders off for that kind; a service key follows the setting like any caller. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
@@ -422,12 +426,16 @@ const entity = await sublay.entities.updateEntity({
   Updated NSFW own-flag (the owner's). A space moderator flagging another user's entity uses `spaces.setSpaceEntityNsfw` instead. See [Entity NSFW flagging](/v8/data-models/entity#nsfw-flagging).
 </ParamField>
 
-<ParamField body="images" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[]; options: ImageOptions }">
-  Images to append after the entity's files, processed per `options` (`mode` is required). Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png`, `image/webp`, `image/avif` or `image/tiff`; without it the file goes as `application/octet-stream` and is refused with `400 entity/unsupported-file-type`); a `Blob` keeps its own type. A PDF goes in `files`: in `images` it isn't a valid image (`422 entity/invalid-image`). With images or files, the request is sent as `multipart/form-data`. Requires the `files-images` bundle.
+<ParamField body="images" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[] }">
+  Images to append after the entity's files, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for entity images. Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png`, `image/webp`, `image/avif` or `image/tiff`; without it the file goes as `application/octet-stream` and is refused with `400 entity/unsupported-file-type`); a `Blob` keeps its own type. A PDF goes in `files`: in `images` it isn't a valid image (`422 entity/invalid-image`). With images or files, the request is sent as `multipart/form-data`. Requires the `files-images` bundle.
 </ParamField>
 
-<ParamField body="files" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[]; options?: { pathParts?: string[] } }">
+<ParamField body="files" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[] }">
   Files to append after the entity's files, stored as uploaded (any file except programs, scripts, installers, disk images and Office files with macros, see [Accepted files](/v8/data-models/file#accepted-files); pass `mimeType` with a `Uint8Array`). Requires the `files-images` bundle.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `entities` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 entity/client-folders-off` when the project's settings turn client sub-folders off for that kind; a service key follows the setting like any caller. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 <ParamField body="removeFileIds" type="string[]">

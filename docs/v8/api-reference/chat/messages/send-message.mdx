@@ -55,22 +55,18 @@ This endpoint accepts `multipart/form-data` to upload images and files with the 
 </ParamField>
 
 <ParamField body="images" type="file[]">
-  Images (multipart/form-data), up to 50 MB each, processed into sizes per `images.options`: each comes back with `image` and its variants. Requires `images.options`. A request takes at most 20 files over `images` and `files` together. Optional. Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)).
-</ParamField>
-
-<ParamField body="images.options" type="string">
-  JSON-stringified image-processing options applied to every image (`mode` is required), the same options as [Create Entity](/v8/api-reference/entities/create-entity)'s. A key the options don't take, a key of another mode included (for example `sizes` with `exact-dimensions`), is refused with `400 chat/invalid-body`, `param` naming it.
+  Images (multipart/form-data), up to 50 MB each, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for chat images: each comes back with `image` and its variants. A request takes at most 20 files over `images` and `files` together. Optional. Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)).
 </ParamField>
 
 <ParamField body="files" type="file[]">
   Files (multipart/form-data), up to 50 MB each, stored as uploaded. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)), and its `image` is `null`, an image sent here included. Optional. Takes any file except programs, scripts, installers, disk images and Office files with macros ([Accepted files](/v8/data-models/file#accepted-files)).
 </ParamField>
 
-<ParamField body="files.options" type="string">
-  Optional JSON-stringified file options: `pathParts` (string[]) customizes the storage path; the folders take at most 500 bytes (UTF-8) together, joined by `/`. A key other than `pathParts` is refused with `400 chat/invalid-body`, `param` naming it. Folders and file names are stored converted to the characters storage holds, as described for [Upload Image](/v8/api-reference/storage/upload-image)'s `pathParts` (`דוח.pdf` is stored as `dvkh.pdf`, and `?`, `#` and `%` in a name become `_`; a name left with nothing before its extension is stored as `file` with that extension, so `😀.pdf` becomes `file.pdf`, and spaces at the end of a name are dropped); `metadata.originalFilename` keeps the name as uploaded.
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for every file this request stores, under the project's base folder for the `chat` kind (`chat` unless the project renamed or cleared it) and before the server's own structure ([Folders](/v8/sdk/storage/upload-settings#folders)). In a multipart body, send it as a JSON string (`'["albums", "2026"]'`). Refused with `400 chat/client-folders-off` when the project's settings turn client sub-folders off for the `chat` kind. A request that stores no file doesn't use it, but it's still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules): a folder that is, or contains, `.` or `..`, or that contains `?`, `#` or an encoded slash, gets `400 chat/invalid-body` with `param` `pathParts`, as do folders that, with the base folder, take more than 500 bytes (UTF-8) joined by `/`.
 </ParamField>
 
-The message's `files` list the images first, then the files, each in upload order. An `images.options` or `files.options` sent without its files isn't used, but is still validated: invalid options get a `400`. Uploads require the `files-images` bundle.
+The message's `files` list the images first, then the files, each in upload order. Uploads require the `files-images` bundle.
 
 <ParamField body="include" type="string | string[]">
   `files` — adds the message's `files` (images first, then files, images with their variants), its sender's `avatarFile`, and the quoted message's `files` and sender's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. In the body, as a string or an array (in a multipart body also a JSON-string array such as `'["files"]'` or a repeated field); matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
@@ -201,7 +197,7 @@ Returns the created [ChatMessage](/v8/data-models/chat-message) object, with `us
     ```
   </Accordion>
   <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `413 chat/file-too-large` (a file over 50 MB), `413 chat/too-many-files` (more than 20 files), `chat/unsupported-file-type` or `chat/unexpected-file-field` (a file in a field other than `images` and `files`), with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 chat/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 chat/invalid-image`. A file in `files` that is a program, script, installer, disk image or Office file with macros, or that couldn't be checked, refuses the whole request with `400 chat/unsupported-file-type`, `param` `files` and `error` naming the file (for example ``"Programs, scripts and files with macros can't be uploaded: `invoice.exe`."``). See [Accepted files](/v8/data-models/file#accepted-files).
+    A file was refused as the body was read: `413 chat/file-too-large` (a file over 50 MB), `413 chat/too-many-files` (more than 20 files), `chat/unsupported-file-type` or `chat/unexpected-file-field` (a file in a field other than `images` and `files`), with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 chat/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 chat/invalid-image`. A file in `files` that is a program, script, installer, disk image or Office file with macros, or that couldn't be checked, refuses the whole request with `400 chat/unsupported-file-type`, `param` `files` and `error` naming the file (for example ``"Programs, scripts and files with macros can't be uploaded: `invoice.exe`."``). See [Accepted files](/v8/data-models/file#accepted-files). A file over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `chat` kind gets `413 chat/file-too-large`, naming the limit. A file in `files` that isn't among the [file types](/v8/sdk/storage/upload-settings#accepted-file-types) the project accepts for the `chat` kind gets `400 chat/unsupported-file-type` ("This project doesn't accept application/zip files for chat uploads.").
   </Accordion>
   <Accordion title="Bundle Not Installed — 403">
     Returned when images or files are uploaded on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
@@ -219,37 +215,30 @@ Returns the created [ChatMessage](/v8/data-models/chat-message) object, with `us
     { "error": "File \"photo.png\" is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "chat/invalid-image", "param": "images" }
     ```
   </Accordion>
-  <Accordion title="Missing Image Options — 400">
-    `images` was sent without `images.options`. Checked before the validation webhook and before anything is uploaded, so nothing is stored.
+  <Accordion title="Upload Options Sent — 400">
+    The request sent `images.options` or `files.options`. Uploads take no options: how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not the file itself was sent, and nothing is stored. `param` names the field.
     ```json
-    { "error": "`images.options` is required when `images` are uploaded. Must include mode property.", "code": "chat/missing-image-options", "param": "images.options" }
+    { "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind).", "code": "chat/unsupported-param", "param": "images.options" }
+    ```
+    For `files.options`:
+    ```json
+    { "error": "v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind).", "code": "chat/unsupported-param", "param": "files.options" }
     ```
   </Accordion>
-  <Accordion title="Invalid Image Options — 400">
-    `images.options` without `mode`, or with a `mode` that isn't one of the five (other options fields the same way, named in `error` and `param`):
+  <Accordion title="Client Folders Off — 400">
+    The request stores a file and sent `pathParts`, but the project's settings turn client sub-folders off for the `chat` kind. Nothing is stored.
     ```json
-    { "error": "images.options.mode: Invalid input.", "code": "chat/invalid-body", "param": "images.options.mode" }
+    { "error": "Custom sub-folders are turned off for chat uploads in this project's settings.", "code": "chat/client-folders-off", "param": "pathParts" }
     ```
-    In an aspect-ratio mode, a variant's computed side would be outside 1–10000 px. Checked once the image is read, before anything is stored. `param` names the option:
+  </Accordion>
+  <Accordion title="Invalid Folders — 400">
+    `pathParts` isn't a JSON array of strings, or breaks the [folder rules](/v8/sdk/storage/upload-settings#folder-rules). Nothing is stored.
     ```json
-    { "error": "`images.options.widths.s` gives a height of 0 px at the 3:1 aspect ratio. Each side of a variant must be 1–10000 px.", "code": "chat/invalid-body", "param": "images.options.widths.s" }
+    { "error": "pathParts: pathParts can't contain '.' or '..' segments, '?', '#' or encoded slashes.", "code": "chat/invalid-body", "param": "pathParts" }
     ```
-    In `aspect-ratio-height-based` it names a `heights` option and gives a width. In `multi-aspect-ratio` it names a `sizes` option, and the ratio is the one in `aspectRatios` closest to the image, so the text reads "… at the 3:1 aspect ratio, the one in `aspectRatios` closest to this image. Each side of a variant must be 1–10000 px."
-    More than 30 entries in `dimensions`, `widths`, `heights` or `sizes` (one variant each). `param` names the option:
+    The base folder and `pathParts` take more than 500 bytes together:
     ```json
-    { "error": "images.options.sizes: An image can have at most 30 variants.", "code": "chat/invalid-body", "param": "images.options.sizes" }
-    ```
-    A variant name that uses a character other than letters, digits, `_`, `-` and `.`, that is longer than 64 characters, that contains `..`, or that is `original`. `param` names the option:
-    ```json
-    { "error": "images.options.sizes: Variant names use only letters, digits, `_`, `-` and `.`, are at most 64 characters, can't contain `..`, and can't be `original`.", "code": "chat/invalid-body", "param": "images.options.sizes" }
-    ```
-    A key the options don't take (also a key of another mode). `error` names the object holding it, `param` the key itself:
-    ```json
-    { "error": "images.options: Unrecognized key: \"typo\".", "code": "chat/invalid-body", "param": "images.options.typo" }
-    ```
-    `files.options` takes only `pathParts`; any other key gets the same code:
-    ```json
-    { "error": "files.options: Unrecognized key: \"typo\".", "code": "chat/invalid-body", "param": "files.options.typo" }
+    { "error": "Together with this project's base folder for chat uploads, pathParts can take at most 500 bytes, joined by '/'.", "code": "chat/invalid-body", "param": "pathParts" }
     ```
   </Accordion>
   <Accordion title="Storage Quota Reached — 429">

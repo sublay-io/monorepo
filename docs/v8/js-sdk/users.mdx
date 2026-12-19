@@ -173,11 +173,15 @@ const updatedUser = await sublay.users.updateUser({
 </ParamField>
 
 <ParamField body="avatarFile" type="object">
-  A new avatar image to upload, replacing the current one (up to 50 MB): `{ file: Blob | File; options: ImageOptions }`.
+  A new avatar image to upload, replacing the current one (up to 50 MB): `{ file: Blob | File }`.
 </ParamField>
 
 <ParamField body="bannerFile" type="object">
-  A new banner image to upload, replacing the current one: `{ file: Blob | File; options: ImageOptions }`.
+  A new banner image to upload, replacing the current one: `{ file: Blob | File }`.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `users` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 user/client-folders-off` when the project's settings turn client sub-folders off for that kind. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 <ParamField body="removeFileIds" type="string[]">
@@ -188,9 +192,9 @@ const updatedUser = await sublay.users.updateUser({
 
 <Note>
   When `avatarFile` or `bannerFile` is supplied the request is sent as
-  `multipart/form-data` carrying the browser `File`/`Blob`. The image `options`
-  (an `ImageOptions` object whose `mode` selects a processing strategy) are sent
-  alongside the file. Pass `null` to clear a field, with or without a file. With
+  `multipart/form-data` carrying the browser `File`/`Blob`. The image is
+  processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars or
+  banners; no processing options are sent. Pass `null` to clear a field, with or without a file. With
   a file, the SDK sends a cleared field as an empty value; the result is the same.
 </Note>
 
@@ -201,14 +205,7 @@ const file = input.files[0];
 
 const updatedUser = await sublay.users.updateUser({
   userId: "usr_abc123",
-  avatarFile: {
-    file,
-    options: {
-      mode: "exact-dimensions",
-      dimensions: { default: { width: 256, height: 256 } },
-      format: "webp",
-    },
-  },
+  avatarFile: { file },
 });
 ```
 

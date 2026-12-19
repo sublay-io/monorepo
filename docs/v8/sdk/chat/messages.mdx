@@ -120,18 +120,19 @@ function MessageInput({ conversationId }: { conversationId: string }) {
 | `metadata` | `Record<string, any>` | Arbitrary key-value data |
 | `quotedMessageId` | `string \| null` | ID of the message being quoted/replied to |
 | `parentMessageId` | `string \| null` | ID of the parent message (for thread replies) |
-| `images` | `{ files: UploadFileInput[]; options: UploadImageOptions }` | Images, processed into sizes per `options` (triggers multipart upload) |
-| `files` | `{ files: UploadFileInput[]; options?: { pathParts?: string[] } }` | Files stored as uploaded (triggers multipart upload) |
+| `images` | `{ files: UploadFileInput[] }` | Images, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for chat images (triggers multipart upload) |
+| `files` | `{ files: UploadFileInput[] }` | Files stored as uploaded (triggers multipart upload) |
+| `pathParts` | `string[]` | Sub-folders for the uploaded files under the `chat` base folder, when the project allows client sub-folders for it ([Folders](/v8/sdk/storage/upload-settings#folders)) |
 
 ### Sending with Images and Files
 
-When `images` or `files` is provided, the hook automatically switches to a multipart form upload. Images are processed into sizes per `options` (`mode` is required) and come back with their variants; files are stored as uploaded.
+When `images` or `files` is provided, the hook automatically switches to a multipart form upload. Images are processed into the variants the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set and come back with them; files are stored as uploaded.
 
 ```tsx
 const handleSendWithFiles = async (photo: File, doc: File) => {
   await send({
     content: "Check this out",
-    images: { files: [photo], options: { mode: "original-aspect", sizes: { full: 1080 } } },
+    images: { files: [photo] },
     files: { files: [doc] },
   });
 };

@@ -80,12 +80,16 @@ const entity = await sublay.entities.createEntity({
   When `true`, the entity is created as an unpublished draft.
 </ParamField>
 
-<ParamField body="images" type="{ files: (Blob | File)[]; options: ImageOptions }">
-  Images to attach, processed into sizes per `options` (`mode` is required). With images or files the request is sent as `multipart/form-data`. A request takes at most 20 files in all. Requires the `files-images` bundle.
+<ParamField body="images" type="{ files: (Blob | File)[] }">
+  Images to attach, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for entity images. With images or files the request is sent as `multipart/form-data`. A request takes at most 20 files in all. Requires the `files-images` bundle.
 </ParamField>
 
-<ParamField body="files" type="{ files: (Blob | File)[]; options?: { pathParts?: string[] } }">
+<ParamField body="files" type="{ files: (Blob | File)[] }">
   Files to attach, stored as uploaded. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Requires the `files-images` bundle.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `entities` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 entity/client-folders-off` when the project's settings turn client sub-folders off for that kind. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
@@ -384,12 +388,16 @@ const entity = await sublay.entities.updateEntity({
   Updated NSFW own-flag. A space moderator flagging another user's entity uses `spaces.setSpaceEntityNsfw` instead. See [Entity NSFW flagging](/v8/data-models/entity#nsfw-flagging).
 </ParamField>
 
-<ParamField body="images" type="{ files: (Blob | File)[]; options: ImageOptions }">
-  Images to append after the entity's files, processed into sizes per `options` (`mode` is required). With images or files the request is sent as `multipart/form-data`. Requires the `files-images` bundle.
+<ParamField body="images" type="{ files: (Blob | File)[] }">
+  Images to append after the entity's files, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for entity images. With images or files the request is sent as `multipart/form-data`. Requires the `files-images` bundle.
 </ParamField>
 
-<ParamField body="files" type="{ files: (Blob | File)[]; options?: { pathParts?: string[] } }">
+<ParamField body="files" type="{ files: (Blob | File)[] }">
   Files to append after the entity's files, stored as uploaded. Requires the `files-images` bundle.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `entities` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 entity/client-folders-off` when the project's settings turn client sub-folders off for that kind. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 <ParamField body="removeFileIds" type="string[]">

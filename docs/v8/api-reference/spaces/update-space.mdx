@@ -53,19 +53,15 @@ All fields are optional. Only provided fields are updated.
 </ParamField>
 
 <ParamField body="avatarFile" type="file">
-  New avatar image, replacing the current one (the old file is deleted). Requires `avatarFile.options`. Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)).
-</ParamField>
-
-<ParamField body="avatarFile.options" type="string">
-  Stringified JSON describing how to process the avatar. Must include a `mode` field; see [Upload Image](/v8/api-reference/storage/upload-image) for the modes and optional fields. Not used when no `avatarFile` is sent, but still validated: invalid JSON or options get a `400`. A key the options don't take, a key of another mode included (for example `sizes` with `exact-dimensions`), is refused with `400 space/invalid-body`, `param` naming it.
+  New avatar image, replacing the current one (the old file is deleted). Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)).
 </ParamField>
 
 <ParamField body="bannerFile" type="file">
-  New banner image, replacing the current one (the old file is deleted). Requires `bannerFile.options`. Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)).
+  New banner image, replacing the current one (the old file is deleted). Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for banners. Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)).
 </ParamField>
 
-<ParamField body="bannerFile.options" type="string">
-  Stringified JSON describing how to process the banner, as `avatarFile.options`. Not used when no `bannerFile` is sent, but still validated: invalid JSON or options get a `400`.
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for every file this request stores, under the project's base folder for the `spaces` kind (`spaces` unless the project renamed or cleared it) and before the server's own structure ([Folders](/v8/sdk/storage/upload-settings#folders)). In a multipart body, send it as a JSON string (`'["albums", "2026"]'`). Refused with `400 space/client-folders-off` when the project's settings turn client sub-folders off for the `spaces` kind. A request that stores no file doesn't use it, but it's still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules): a folder that is, or contains, `.` or `..`, or that contains `?`, `#` or an encoded slash, gets `400 space/invalid-body` with `param` `pathParts`, as do folders that, with the base folder, take more than 500 bytes (UTF-8) joined by `/`.
 </ParamField>
 
 <ParamField body="removeFileIds" type="string[]">
@@ -181,41 +177,30 @@ Returns the updated [Space](/v8/data-models/space) object, with `avatarFile` and
     { "error": "Banner file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "space/invalid-image", "param": "bannerFile" }
     ```
   </Accordion>
-  <Accordion title="Missing Image Options — 400">
+  <Accordion title="Upload Options Sent — 400">
+    The request sent `avatarFile.options` or `bannerFile.options`. Uploads take no options: how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not the file itself was sent, and nothing is stored. `param` names the field.
     ```json
-    { "error": "Image options are required when uploading an avatar. Must include mode property.", "code": "space/missing-image-options", "param": "avatarFile.options" }
+    { "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind).", "code": "space/unsupported-param", "param": "avatarFile.options" }
     ```
-    `avatarFile` or `bannerFile` was uploaded without its `.options` field. `param` is `avatarFile.options` or `bannerFile.options`.
   </Accordion>
-  <Accordion title="Invalid Image Options — 400">
+  <Accordion title="Client Folders Off — 400">
+    The request stores a file and sent `pathParts`, but the project's settings turn client sub-folders off for the `spaces` kind. Nothing is stored.
     ```json
-    { "error": "Invalid JSON in avatarFile.options field.", "code": "space/invalid-body", "param": "avatarFile.options" }
+    { "error": "Custom sub-folders are turned off for spaces uploads in this project's settings.", "code": "space/client-folders-off", "param": "pathParts" }
     ```
-    The `.options` field isn't valid JSON. `param` names the field: `avatarFile.options` or `bannerFile.options`.
-    `avatarFile.options` without `mode`, or with a `mode` that isn't one of the five (other options fields the same way, named in `error` and `param`):
+  </Accordion>
+  <Accordion title="Invalid Folders — 400">
+    `pathParts` isn't a JSON array of strings, or breaks the [folder rules](/v8/sdk/storage/upload-settings#folder-rules). Nothing is stored.
     ```json
-    { "error": "avatarFile.options.mode: Invalid input.", "code": "space/invalid-body", "param": "avatarFile.options.mode" }
+    { "error": "pathParts: pathParts can't contain '.' or '..' segments, '?', '#' or encoded slashes.", "code": "space/invalid-body", "param": "pathParts" }
     ```
-    In an aspect-ratio mode, a variant's computed side would be outside 1–10000 px. Checked once the image is read, before anything is stored. `param` names the option:
+    The base folder and `pathParts` take more than 500 bytes together:
     ```json
-    { "error": "`avatarFile.options.widths.s` gives a height of 0 px at the 3:1 aspect ratio. Each side of a variant must be 1–10000 px.", "code": "space/invalid-body", "param": "avatarFile.options.widths.s" }
-    ```
-    In `aspect-ratio-height-based` it names a `heights` option and gives a width. In `multi-aspect-ratio` it names a `sizes` option, and the ratio is the one in `aspectRatios` closest to the image, so the text reads "… at the 3:1 aspect ratio, the one in `aspectRatios` closest to this image. Each side of a variant must be 1–10000 px."
-    More than 30 entries in `dimensions`, `widths`, `heights` or `sizes` (one variant each). `param` names the option:
-    ```json
-    { "error": "avatarFile.options.sizes: An image can have at most 30 variants.", "code": "space/invalid-body", "param": "avatarFile.options.sizes" }
-    ```
-    A variant name that uses a character other than letters, digits, `_`, `-` and `.`, that is longer than 64 characters, that contains `..`, or that is `original`. `param` names the option:
-    ```json
-    { "error": "avatarFile.options.sizes: Variant names use only letters, digits, `_`, `-` and `.`, are at most 64 characters, can't contain `..`, and can't be `original`.", "code": "space/invalid-body", "param": "avatarFile.options.sizes" }
-    ```
-    A key the options don't take (also a key of another mode). `error` names the object holding it, `param` the key itself:
-    ```json
-    { "error": "avatarFile.options: Unrecognized key: \"typo\".", "code": "space/invalid-body", "param": "avatarFile.options.typo" }
+    { "error": "Together with this project's base folder for spaces uploads, pathParts can take at most 500 bytes, joined by '/'.", "code": "space/invalid-body", "param": "pathParts" }
     ```
   </Accordion>
   <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `space/unsupported-file-type` or `space/unexpected-file-field` (a file in another field, or a second file in `avatarFile` or `bannerFile`), with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 space/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 space/invalid-image`. See [Accepted files](/v8/data-models/file#accepted-files).
+    A file was refused as the body was read: `space/unsupported-file-type` or `space/unexpected-file-field` (a file in another field, or a second file in `avatarFile` or `bannerFile`), with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 space/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 space/invalid-image`. See [Accepted files](/v8/data-models/file#accepted-files). A file over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `spaces` kind gets `413 space/file-too-large`, naming the limit.
   </Accordion>
 </AccordionGroup>
 

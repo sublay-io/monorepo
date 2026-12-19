@@ -17,26 +17,18 @@ A file uploaded with these hooks isn't attached to anything: it has no entity, c
 
 Sublay provides two hooks for uploading assets:
 
-- **Image upload** — server-side processing with automatic variant generation (resizing, format conversion, EXIF stripping) for JPEG, PNG, WebP, AVIF and TIFF images. Returns named variants for responsive display.
+- **Image upload** — server-side processing into named variants (resizing, format conversion, EXIF stripping) for JPEG, PNG, WebP, AVIF and TIFF images, as the project's [upload settings](/v8/sdk/storage/upload-settings) set. Returns the variants for responsive display.
 - **File upload** — any file except programs, scripts, installers, disk images and Office files with macros. No server-side processing — the file is stored as-is, and the returned File carries a signed link to it.
 
-## Image Processing Modes
+## Upload Settings
 
-When uploading images, you choose a **processing mode** that defines how variants are generated:
-
-| Mode | Description |
-|------|-------------|
-| `exact-dimensions` | Each variant has an explicit `{ width, height }`. Use for fixed-size crops. |
-| `aspect-ratio-width-based` | All variants share an aspect ratio; you specify widths. Heights are computed. |
-| `aspect-ratio-height-based` | All variants share an aspect ratio; you specify heights. Widths are computed. |
-| `original-aspect` | Preserves the source aspect ratio; you specify the longest-edge size for each variant. |
-| `multi-aspect-ratio` | Picks the ratio in `aspectRatios` closest to the image; one variant per `sizes` entry. |
-
-Every requested size is 1–10000 px, and `dimensions`, `widths`, `heights` and `sizes` take at most 30 entries (one variant each). A variant name uses only letters, digits, `_`, `-` and `.`, is at most 64 characters, can't contain `..`, and can't be `original`. The stored original is shrunk to fit `originalMaxSize` on its longest side (50–10000, default 3840). The options are one JSON object, the same on [Upload Image](/v8/api-reference/storage/upload-image) (`file.options`) and on a record's own images (`avatarFile.options`, `images.options`, `coverFile.options`); [Upload Image](/v8/api-reference/storage/upload-image) lists every field. Every options object refuses keys it doesn't take with a `400`: a key of another mode, an unknown key inside a nested object, or anything but `pathParts` in a `files.options`.
+How images are processed and where files are stored is set per project in the dashboard, not in the request: the variants each image is resized to, their format and quality, how large the stored original is kept, whether EXIF data is stripped, each kind of upload's base folder, which file types it accepts and its size limit. Every setting starts at a built-in default (avatars: `small`, `medium` and `large` squares; entity images: `thumbnail`, `medium` and `large`; all WebP at quality 85). [Upload settings](/v8/sdk/storage/upload-settings) lists every default and what each setting does. An upload carries only its files: a request that sends processing options (`file.options`, `avatarFile.options`, `images.options` and the like) is refused with `400 <area>/unsupported-param`.
 
 Both uploads, and every file embedded in a record, return the one [File](/v8/data-models/file) shape.
 
-Every stored file sits under its folders (`pathParts`), its file id and its file name. The folders can be nested and take at most 500 bytes (UTF-8) together, joined by `/`; more is refused with a `400`. Folders and file names are stored using only the characters storage holds. [Upload File](/v8/api-reference/storage/upload-file) slugifies them (`My Report.pdf` is stored as `my-report.pdf`); everywhere else letters outside ASCII are transliterated (`דוח.pdf` is stored as `dvkh.pdf`) and other characters storage can't hold become `_` (see [Upload Image](/v8/api-reference/storage/upload-image)). A long file name is stored shortened, never refused: a file's name to 255 bytes, keeping its start and its extension (an extension longer than 32 bytes isn't kept), and an image's name to 185 bytes before the stored format's extension (see [Upload Image](/v8/api-reference/storage/upload-image)). The File's `metadata.originalFilename` keeps the full name. Images stored with an entity, comment, message, event or other record are named after their size (`original.webp`, `<size>.webp`), not the uploaded file.
+Every stored file sits under its kind's base folder (`files` for a file upload, `images` for an image upload, until the project renames it), then any sub-folders the request sends, then its file id and file name. A request picks its sub-folders with one top-level field, `pathParts` (an array of folder names; the hooks take it as a `pathParts` option), applying to every file it stores. Sub-folders are allowed for the standalone uploads by default, and for a record's own files only when the project's settings turn them on ([Client sub-folders](/v8/sdk/storage/upload-settings#client-sub-folders)). The base folder and `pathParts` together take at most 500 bytes (UTF-8), joined by `/`; more is refused with a `400`.
+
+Folders follow one naming rule on every upload: letters outside ASCII are transliterated (`תמונות` is stored as `tmvnvt`), other characters storage can't hold become `_`, and a folder that is or contains `.` or `..`, or that contains `?`, `#` or an encoded slash, is refused with a `400` ([Folder rules](/v8/sdk/storage/upload-settings#folder-rules)). File names are stored using only the characters storage holds too: [Upload File](/v8/api-reference/storage/upload-file) slugifies the name (`My Report.pdf` is stored as `my-report.pdf`); everywhere else letters outside ASCII are transliterated (`דוח.pdf` is stored as `dvkh.pdf`) and other characters storage can't hold become `_`. A long file name is stored shortened, never refused: to 255 bytes, keeping its start and its extension (an extension longer than 32 bytes isn't kept), or shorter when the folders leave less room in the stored path's 900 bytes; an image's name is kept to 185 bytes before the stored format's extension (see [Upload Image](/v8/api-reference/storage/upload-image)). The File's `metadata.originalFilename` keeps the full name. Images stored with an entity, comment, message, event or other record are named after their variant (`original.webp`, `<variant>.webp`), not the uploaded file.
 
 ## Accepted Files
 
@@ -45,7 +37,7 @@ The same rules apply to the storage uploads and to a record's own files ([Accept
 - **Images** (image upload, and a record's `images`, `avatarFile`, `bannerFile`, `coverFile`): JPEG, PNG, WebP, AVIF and TIFF. GIF isn't taken, since processing would drop its animation: upload it as a file instead. HEIC isn't taken: convert it to JPEG first (most phones and image pickers can).
 - **Files** (file upload, and a record's `files`): anything except programs, scripts, shortcuts, installers and disk images (refused by name, and programs also by contents), Office and OpenDocument files with macros, legacy PowerPoint files (`.ppt`, `.pps`, `.pot`), and ZIP or Office files that can't be read to check them. Sublay doesn't scan for viruses or look inside archives.
 
-A refused file refuses the whole request with `400 <area>/unsupported-file-type`, `param` naming its field; an image whose contents aren't an accepted format gets `422 <area>/invalid-image`.
+A project can narrow the files each kind of upload accepts ([Accepted file types](/v8/sdk/storage/upload-settings#accepted-file-types)). A refused file refuses the whole request with `400 <area>/unsupported-file-type`, `param` naming its field; an image whose contents aren't an accepted format gets `422 <area>/invalid-image`.
 
 A file stored as uploaded keeps the type it was sent with, checked against its contents ([Stored MIME type](/v8/data-models/file#stored-mime-type)), and its `type` (`image`, `video`, `audio`, `document`, `archive` or `other`) comes from that ([File type](/v8/data-models/file#file-type)).
 
@@ -53,18 +45,18 @@ Opened directly, a file's link shows it in the browser only for an image (except
 
 ## File Size Limits
 
-Every upload takes at most 50 MB per file, 20 files per request and 250 MB for the whole request.
+Every upload takes at most 50 MB per file, 20 files per request and 250 MB for the whole request. A project can set a lower per-file limit for each kind of upload ([Size limits](/v8/sdk/storage/upload-settings#size-limits)); a file over it gets `413 <area>/file-too-large`.
 
 | Upload type | Limit |
 |-------------|-------|
-| Image upload | 50 MB |
-| Generic file upload | 50 MB |
+| Image upload | 50 MB, or the project's limit for standalone images |
+| Generic file upload | 50 MB, or the project's limit for standalone files |
 
 ## Hooks
 
 <CardGroup cols={2}>
   <Card title="useUploadImage" href="/v8/hooks/storage/use-upload-image">
-    Upload and process an image with automatic variant generation.
+    Upload an image, processed into the variants the project's settings set.
   </Card>
   <Card title="useUploadFile" href="/v8/hooks/storage/use-upload-file">
     Upload a generic file and receive its File, with a signed link.

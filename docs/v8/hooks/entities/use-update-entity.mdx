@@ -32,7 +32,7 @@ function EditPost({ entityId }: { entityId: string }) {
   const replacePhoto = async (photo: File, oldFileId: string) => {
     await updateEntity({
       entityId,
-      images: { files: [photo], options: { mode: "original-aspect", sizes: { full: 1200 } } },
+      images: { files: [photo] },
       removeFileIds: [oldFileId],
     });
   };
@@ -87,12 +87,16 @@ The changes go next to `entityId`, all optional, not inside an `update` object (
   Updated NSFW own-flag. Subject to the same owner / service authorization as the rest of the update. To flag another user's entity, a space moderator uses [useSetSpaceEntityNsfw](/v8/hooks/spaces/use-set-space-entity-nsfw) instead. See [Entity NSFW flagging](/v8/data-models/entity#nsfw-flagging).
 </ParamField>
 
-<ParamField path="images" type="{ files: UploadFileInput[]; options: UploadImageOptions }">
-  Images to append after the entity's files, processed into sizes per `options` (`mode` is required). Each file is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. Sends multipart. Requires the `files-images` bundle.
+<ParamField path="images" type="{ files: UploadFileInput[] }">
+  Images to append after the entity's files, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for entity images. Each file is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. Sends multipart. Requires the `files-images` bundle.
 </ParamField>
 
-<ParamField path="files" type="{ files: UploadFileInput[]; options?: { pathParts?: string[] } }">
+<ParamField path="files" type="{ files: UploadFileInput[] }">
   Files to append after the entity's files, stored as uploaded. Sends multipart. Requires the `files-images` bundle.
+</ParamField>
+
+<ParamField path="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `entities` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 entity/client-folders-off` when the project's settings turn client sub-folders off for that kind; not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 Pass `null` to clear a field, with or without `images` or `files`. With a file, the SDK sends a cleared field as an empty value; the result is the same.

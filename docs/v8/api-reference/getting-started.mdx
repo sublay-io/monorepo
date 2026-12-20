@@ -229,11 +229,13 @@ On an endpoint whose Sign-in row says **Required**, a request without usable cre
 | `401` | `Unauthorized` | No `Authorization` header was sent. |
 | `403` | `Forbidden` | The header was sent, but its token is expired, malformed or from another project, or it's a service key that isn't this project's. |
 
+A request that sends `actingUserId` without a valid service key can get `400 <area>/acting-user-not-allowed` instead, because most endpoints check that field before sign-in. If you did send a service key, check that it is current and belongs to this project.
+
 For an expired access token, [get a new one](/v8/api-reference/auth/request-access-token) and retry. Every other `401` or `403` from a `/v8` endpoint is JSON with a `code`, and a new access token doesn't fix it.
 
 Where the Sign-in row says something else:
 
-- **Optional:** a token or key that can't be verified is ignored, and the request is answered as if nobody were signed in. Two cases get the plain-text `403` instead: a filter that needs a signed-in user (`followedOnly` on [Fetch Entities](/v8/api-reference/entities/fetch-many-entities), `myRsvp` on [Fetch Events](/v8/api-reference/events/fetch-many-events)), and the rows of a [custom table](/v8/custom-tables), which also answer the plain-text `401` when the table needs a signed-in user and no header was sent.
+- **Optional:** a token or key that can't be verified is ignored, and the request is answered as if nobody were signed in (with `actingUserId`, it gets `400 <area>/acting-user-not-allowed`). Two cases get the plain-text `403` instead: a filter that needs a signed-in user (`followedOnly` on [Fetch Entities](/v8/api-reference/entities/fetch-many-entities), `myRsvp` on [Fetch Events](/v8/api-reference/events/fetch-many-events)), and the rows of a [custom table](/v8/custom-tables), which also answer the plain-text `401` when the table needs a signed-in user and no header was sent.
 - **Service key only:** anything but this project's service key gets `403 auth/elevated-auth-required`, as JSON. Each page lists it.
 - **User token only:** a service key gets `403 <area>/user-token-required`, as JSON. Each page lists it.
 
@@ -401,7 +403,7 @@ Each endpoint has its own rate limit, counted per client IP. When a limit is exc
 }
 ```
 
-The response carries the standard rate-limit headers. Each endpoint's page gives its limit in the table at the top.
+The response carries `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` (a Unix time in seconds) and, on a `429`, `Retry-After` (seconds). Browser code on another origin can't read them. Each endpoint's page gives its limit in the table at the top.
 
 ## See Also
 

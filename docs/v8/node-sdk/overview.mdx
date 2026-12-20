@@ -177,7 +177,10 @@ try {
 ```
 
 - `error.response` is `undefined` when no answer came back, for example when the network failed.
-- `error.response.data` is the text `Forbidden`, with no `code`, when the service key isn't valid for the project. Endpoints that don't require sign-in don't reject a bad key: they answer as if nobody were signed in.
+- A service key that isn't valid for the project isn't always reported as one:
+  - A call that sends `actingUserId` usually gets `400` with the code `<area>/acting-user-not-allowed`.
+  - Other calls that require sign-in get `403`, with the text `Forbidden` as `error.response.data` and no `code`.
+  - Calls where sign-in is optional are answered as if nobody were signed in.
 - `SublayClient.init` checks the key and the project ID, and throws a plain `Error` when it can't verify them, whatever the reason.
 
 Each endpoint's page lists its codes, and [Shared errors](/v8/api-reference/getting-started#shared-errors) covers the ones most endpoints have in common.

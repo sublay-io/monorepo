@@ -43,15 +43,16 @@ Users **earn** reputation from what they do and how others react. The amounts ar
 | A reaction is changed to another type | The author | The old amount is taken back and the new one applied |
 | A reaction is removed | The author | The amount is taken back |
 | An entity is deleted, in any [deletion mode](/v8/api-reference/entities/delete-entity#deletion-modes) | Its author | −5 (nothing for a draft) |
-| A soft-deleted entity is [restored](/v8/api-reference/entities/restore-entity) | Its author | +5 |
-| A comment is deleted, or erased with its entity | Its author | −2 |
+| A soft-deleted entity is [restored](/v8/api-reference/entities/restore-entity) | Its author | +5 (nothing for a draft) |
+| A comment is deleted, or erased with its entity | Its author | −2, once |
 
 Each change goes to the space the entity is in (a comment uses its entity's space), or to the general bucket when it is in none. Content with no author earns nothing.
 
 These change nobody's reputation:
 
 - Deleting an entity or comment doesn't take back what its author earned from the reactions on it.
-- Soft-deleting an entity leaves the points for its comments in place.
+- Deleting an entity in soft or ghost mode leaves the points for its comments in place.
+- Deleting a user removes their reactions from the counts, but the authors keep what those reactions gave them.
 - A moderator removing an entity or comment, a block, a ban or a suspension.
 - Reactions on chat messages.
 
@@ -124,9 +125,11 @@ A user's reputation in a space shows what they did there, so it follows the spac
 
 The rule has no exception for the viewer's own reputation. Signed-out callers, and a service key without `actingUserId`, read only spaces whose content signed-out callers can read. Without the `spaces` bundle, every space id reads `0`, including the id of a space that existed before the bundle was uninstalled. The `reputation` total is never filtered.
 
-## Removing the Bundle
+## Installing and Removing the Bundle
 
 Uninstalling the `reputation` bundle deletes every bucket and all grant history, and sets `reputation` to `0` on every user. Installing it again starts from zero: past reputation isn't recomputed. Back up anything you need first. See [Bundles](/v8/bundles).
+
+Content and reactions from before the bundle was installed earned nothing, but deleting them still takes the usual amount away, so a user's reputation can go below zero.
 
 ## See Also
 

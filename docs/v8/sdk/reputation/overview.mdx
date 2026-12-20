@@ -13,15 +13,16 @@ Grants are part of the `reputation` [bundle](/v8/bundles). The sender is always 
 
 ```tsx
 import { useState } from "react";
-import { useCreateReputationGrant, type Comment } from "@sublay/react-js";
+import { useCreateReputationGrant, useUser, type Comment } from "@sublay/react-js";
 
 function RewardButton({ comment }: { comment: Comment }) {
+  const { user } = useUser();
   const createReputationGrant = useCreateReputationGrant();
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
 
   const recipientId = comment.userId;
-  if (!recipientId) return null;
+  if (!user || !recipientId || recipientId === user.id) return null;
 
   const handleReward = async () => {
     setSending(true);
@@ -127,6 +128,50 @@ function WhoRewardedThis({ commentId }: { commentId: string }) {
 `summary` comes only when you list by target. Call `refetch()` after sending a grant: the list, the totals on an item and a user's `reputation` don't update by themselves.
 
 The list holds only what the signed-in user may see. Grants on chat messages are private to the conversation, grants in a space follow who can read it, and an item that was removed, or whose author deleted it, hides its grants. See [ReputationGrant](/v8/data-models/reputation-grant#grants-on-chat-messages-are-private). Amounts your app took away are never listed.
+
+## Show a User's Reputation
+
+Every user object has `reputation`, their total. To get their reputation in one space too, pass `spaceReputation`, and read it from `spaceReputation` on the user:
+
+```tsx
+import { useEffect, useState } from "react";
+import { useFetchUser, useUser, type User } from "@sublay/react-js";
+
+export function UserPoints({ userId, spaceId }: { userId: string; spaceId: string }) {
+  const { user: viewer } = useUser();
+  const fetchUser = useFetchUser();
+  const [user, setUser] = useState<User | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  // Runs again when the viewer signs in, signs out or switches accounts.
+  useEffect(() => {
+    let active = true;
+    setUser(null);
+    setFailed(false);
+    fetchUser({ userId, spaceReputation: { spaceId } })
+      .then((result) => {
+        if (active) setUser(result);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchUser, userId, spaceId, viewer?.id]);
+
+  if (failed) return <p>Couldn't load the points.</p>;
+  if (!user) return null;
+
+  return (
+    <p>
+      {user.spaceReputation ?? 0} points here, {user.reputation} in total
+    </p>
+  );
+}
+```
+
+For the authors in a list, pass `include: "user"` and `spaceReputation: { spaceId: "context" }` to a hook such as [`useFetchManyEntitiesWrapper`](/v8/hooks/entities/use-fetch-many-entities-wrapper): each author gets their reputation in that entity's space. A space the viewer can't read counts as `0`. See [Reading space-scoped reputation](/v8/data-models/reputation#reading-space-scoped-reputation).
 
 ## Grants in Chat
 

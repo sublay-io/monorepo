@@ -25,16 +25,18 @@ import { useState } from "react";
 import {
   useCreateReputationGrant,
   SublayError,
+  useUser,
   type Comment,
 } from "@sublay/react-js";
 
 function RewardButton({ comment }: { comment: Comment }) {
+  const { user } = useUser();
   const createReputationGrant = useCreateReputationGrant();
   const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
   const [message, setMessage] = useState("");
 
   const recipientId = comment.userId;
-  if (!recipientId) return null;
+  if (!user || !recipientId || recipientId === user.id) return null;
 
   const handleReward = async () => {
     setStatus("sending");

@@ -13,7 +13,8 @@
 //
 // baseline.json holds the known failures, by page and rule. It can only shrink:
 // a failure that isn't in it fails the run, and so does an entry that no longer
-// fails. `--accept-new` is for a new or stricter rule, not for a new mistake.
+// fails. `--accept-new` is for a new or stricter rule, not for a new mistake. CI reports
+// any growth, so the pull request that adds the rule has to say why.
 //
 // A run over some pages also prints the failures that belong to no page, such as
 // an endpoint nobody documented. It stops when sdk-surface.json doesn't match the

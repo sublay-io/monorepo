@@ -49,6 +49,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # a pull request's merge commit and its base, for the last step
 
       - uses: pnpm/action-setup@v4
 
@@ -68,12 +70,11 @@ jobs:
         run: pnpm docs:test
 
       - name: Check that the list of known problems didn't grow
+        # HEAD^1 is the exact base this merge commit was made from. The target
+        # branch's latest commit could already have a shorter list.
         if: github.event_name == 'pull_request'
-        env:
-          BASE_REF: ${{ github.base_ref }}
         run: |
-          git fetch --depth=1 origin "$BASE_REF"
-          if git show FETCH_HEAD:docs-tools/baseline.json > "$RUNNER_TEMP/baseline.json"; then
+          if git show HEAD^1:docs-tools/baseline.json > "$RUNNER_TEMP/baseline.json"; then
             node docs-tools/check-baseline-size.mjs "$RUNNER_TEMP/baseline.json"
           else
             echo "The target branch has no baseline yet."

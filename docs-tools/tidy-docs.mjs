@@ -115,7 +115,7 @@ function factsTable(page, context) {
   const old = page.text.slice(tables[0].start, tables[0].end);
   if (old === text) return [];
   if (!isGeneratedTable(old, context.routes.get(page.front.api)?.signInNote)) {
-    context.skip(page, "the facts table is out of date, but has text in it that the script didn't write");
+    context.skip(page, "the facts table is out of date, but isn't one the script would write: replace it with the rows `pnpm docs:check` prints");
     return [];
   }
   return [{ ...tables[0], text }];

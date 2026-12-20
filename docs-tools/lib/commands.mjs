@@ -14,13 +14,15 @@ const IN_PROSE = /^(?:.*?[ \t])??(?:i|install|add)\b(?:[ \t]+[@-][\w@/.^~=-]*)*/
  */
 export function installCommandsIn(page, { codeOnly = false } = {}) {
   const text = joinLines(page.body);
-  const code = [...page.fences, ...inlineCode(page)];
+  const inline = inlineCode(page);
   return [...text.matchAll(COMMAND)].flatMap((m) => {
-    const inCode = code.some((c) => c.start <= m.index && m.index < c.end);
-    if (codeOnly && !inCode) return [];
-    // A comment in code is a sentence too.
-    const comment = /(^|\s)(#|\/\/|\/?\*)/.test(text.slice(text.lastIndexOf("\n", m.index) + 1, m.index));
-    return [{ start: m.index, text: inCode && !comment ? m[0] : IN_PROSE.exec(m[0])[0] }];
+    const within = (c) => c.start <= m.index && m.index < c.end;
+    const inFence = page.fences.some(within);
+    if (codeOnly && !inFence && !inline.some(within)) return [];
+    // A comment in a code block is a sentence too. Outside one, `*` and `#` are Markdown.
+    const line = text.slice(text.lastIndexOf("\n", m.index) + 1, m.index);
+    const sentence = inFence ? /(^|\s)(#|\/\/|\/?\*)/.test(line) : !inline.some(within);
+    return [{ start: m.index, text: sentence ? IN_PROSE.exec(m[0])[0] : m[0] }];
   });
 }
 

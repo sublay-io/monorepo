@@ -191,6 +191,8 @@ const CASES = [
   ["an install into a pnpm workspace", "v8/node-sdk/overview", "npm install @sublay/node@beta", "pnpm --filter web add @sublay/node", "install", "`@beta`"],
   ["an install into a yarn workspace", "v8/node-sdk/overview", "npm install @sublay/node@beta", "yarn workspace web add @sublay/node", "install", "`@beta`"],
   ["an install in a sentence", GUIDE, "loads a space.", "needs npm install --save @sublay/node first.", "install", "`@beta`"],
+  ["an install in a bullet", GUIDE, "loads a space.", "loads a space.\n\n* Run `npm install axios @sublay/node`.", "install", "`@beta`"],
+  ["an install after bold text", GUIDE, "loads a space.", "loads a space.\n\n1. **Install** it: `npm install react @sublay/react-js`", "install", "`@beta`"],
   ["npm add", "v8/node-sdk/overview", "npm install @sublay/node@beta", "npm add @sublay/node", "install", "`@beta`"],
   ["a version 7 SDK in a package.json", ENDPOINT, '{ "id": "1" }', '{ "@sublay/react-js": "^7.0.0" }', "install", "version 8"],
   ["an SDK without a tag", "v8/node-sdk/overview", "@sublay/node@beta", "@sublay/node", "install", "`@beta`"],

@@ -140,7 +140,7 @@ test("leaves a facts table alone when a person added to it", () => {
     const body = `${old.replace(from, to)}\nText.\n`;
     const out = tidy({ [ENDPOINT]: body });
     assert.equal(out[ENDPOINT], body);
-    assert.match(out.skipped.join(), /didn't write/);
+    assert.match(out.skipped.join(), /isn't one the script would write/);
   }
 });
 

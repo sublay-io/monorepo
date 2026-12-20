@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { countFailures } from "./check-baseline-size.mjs";
+import { addedFailures, listFailures } from "./check-baseline-size.mjs";
 
 const here = import.meta.dirname;
 const baseline = JSON.parse(readFileSync(join(here, "baseline.json"), "utf8"));
@@ -24,9 +24,16 @@ function compareWith(other) {
   }
 }
 
-test("counts every message", () => {
-  assert.equal(countFailures({ "v8/a": { word: ["x", "x"], link: ["y"] }, "v8/b": { word: ["z"] } }), 4);
-  assert.equal(countFailures({}), 0);
+test("lists every message, repeats included", () => {
+  assert.equal(listFailures({ "v8/a": { word: ["x", "x"], link: ["y"] }, "v8/b": { word: ["z"] } }).length, 4);
+  assert.deepEqual(listFailures({}), []);
+});
+
+test("names the new entries, even when the total didn't grow", () => {
+  const before = { "v8/a": { word: ["x", "y"] } };
+  assert.deepEqual(addedFailures(before, { "v8/a": { word: ["x", "z"] } }), ["v8/a  [word] z"]);
+  assert.deepEqual(addedFailures(before, { "v8/a": { word: ["x", "x"] } }), ["v8/a  [word] x"]);
+  assert.deepEqual(addedFailures(before, before), []);
 });
 
 test("passes when the baseline is the same or smaller, fails when it grew", () => {

@@ -3,162 +3,218 @@ title: "Reputation"
 description: "Transfer, mint, and list reputation grants from the server"
 ---
 
-The `reputation` module moves reputation deliberately: **transfers** between two users, **mints** that create reputation from nothing (or destroy it), and reads of the grant history. It maps directly to the [Reputation Grants API](/v8/api-reference/reputation-grants/create-reputation-grant).
+The `reputation` module moves reputation between users, creates or takes it away as your app, and lists the grants that were made. It needs the [`reputation`](/v8/bundles) bundle. A `spaceId` also needs `spaces`, and a target needs its own bundle: `entities`, `comments` or `chat`.
 
-Because the Node SDK authenticates with a **service key** (it acts as the whole project, not a single end user), `createReputationGrant` takes an explicit `actingUserId` naming the sender. This is the *mediated transfer* path: it behaves exactly like the sender's own grant — same bucket routing, balance check, blocks and suspension — but it lets your backend enforce its own rules first (caps, cooldowns, daily limits, eligibility), which Sublay deliberately does not impose.
-
-Two things a service key does **not** get you here:
-
-- **Mediated transfers still respect the sender's balance.** Only `mintReputationGrant` can create reputation or drive a bucket below zero.
-- **Negative grants are not readable through `fetchManyReputationGrants`.** The `amount > 0` filter applies to every caller, service keys included. No API route returns them: they are visible only in a user's grant history in the [dashboard](https://dash.sublay.io). If your backend needs its own record, store the grant `mintReputationGrant` returns.
-
-Requires the `reputation` bundle. A `message` target additionally needs the `chat` bundle, and a `spaceId` needs the `spaces` bundle. `createReputationGrant` and `mintReputationGrant` validate `spaceId` identically: an ID naming no space is rejected with `404 reputation-grant/space-not-found` before anything moves, and naming a space on a project without `spaces` is rejected with `403 database/tables-not-available`.
+Each successful `createReputationGrant` or `mintReputationGrant` call moves reputation again, and a grant can't be undone or edited. Before you retry a call whose answer you didn't get, check whether it went through.
 
 ---
 
 ### createReputationGrant
 
-Transfers reputation from one user to another — the amount leaves the sender's bucket and lands in the recipient's bucket for the same space. Nothing is created.
+Moves reputation from one user to another. The amount leaves the sender's [bucket](/v8/data-models/reputation#buckets) and lands in the recipient's bucket for the same space.
 
-Mediated transfers skip the project's user-grants switch, which only decides whether user tokens may send grants straight from the client. Blocks apply as to the sender's own grant: if the recipient blocked the sender, the call fails with `404 reputation-grant/user-not-found`; if only the sender blocked the recipient, the grant goes through and the recipient isn't notified. A grant attached to an entity or comment whose author (for a comment, also its entity's author) blocked the sender fails with `404 reputation-grant/target-not-found`, and a `message` target in a direct conversation frozen by a block fails with `403 chat/conversation-read-only`. To pay a user regardless, use `mintReputationGrant`.
+Use it to apply your own rules first, such as daily limits: Sublay has none. It also works when the project has turned grants from user tokens off. Everything else is as for the sender's own grant: their balance, suspension, blocks, and what they can read. To pay a user whatever the sender's limits, use [`mintReputationGrant`](#mintreputationgrant).
 
 **Endpoint:** [`POST /reputation-grants`](/v8/api-reference/reputation-grants/create-reputation-grant)
 
 ```typescript
+import { SublayClient } from "@sublay/node";
+
+const sublay = await SublayClient.init({
+  projectId: "YOUR_PROJECT_ID",
+  apiKey: process.env.SUBLAY_API_KEY!,
+});
+
 const grant = await sublay.reputation.createReputationGrant({
-  actingUserId: "usr_abc123",
-  recipientId: "usr_def456",
+  recipientId: "3f8a1c52-7d4e-4b9a-9c61-2e5f0a7b8d13",
   amount: 50,
-  spaceId: "spc_789",
   note: "Bounty payout",
   targetType: "comment",
-  targetId: "cmt_012",
+  targetId: "5c7d9e01-2b4f-4a6c-b8d3-1f0e2d3c4b5a",
+  actingUserId: "c4d5e6f7-8091-4a2b-8c3d-4e5f60718293",
 });
 ```
 
-<ParamField body="actingUserId" type="string" required>
-  The **sender**, the user the service key acts as: reputation is debited from them.
+<ParamField body="recipientId" type="string" required>
+  The ID of the user who receives the reputation. Not the sender.
 </ParamField>
-<ParamField body="recipientId" type="string" required>The user credited. Must differ from `actingUserId`.</ParamField>
+
 <ParamField body="amount" type="number" required>
-  Whole number from `1` to `2147483647` (the signed 32-bit maximum). Never zero, negative, or fractional — use `mintReputationGrant` to create or destroy reputation. It can never exceed what the sender holds in the source bucket.
+  A whole number from `1` to `2147483647`, and no more than the sender holds in the bucket it comes from.
 </ParamField>
+
 <ParamField body="spaceId" type="string | null">
-  The bucket both legs move in. Set at creation only: leave it out or pass `null` for the project-general bucket; an empty string is refused (see [Placement and parent ids](/v8/authentication#placement-and-parent-ids)). Reputation never crosses between the general bucket and a space bucket. Validated: an unknown space, or one whose content the sender (`actingUserId`) can't read, is rejected with `404 reputation-grant/space-not-found`.
+  The ID of a space. Moves reputation the sender holds in this space, into the recipient's bucket in the same space. Leave it out, or pass `null`, for the general bucket: reputation outside any space. An empty string is refused (see [Placement and parent ids](/v8/authentication#placement-and-parent-ids)). An unknown space, or one whose content the sender can't read, fails with `reputation-grant/space-not-found`. Needs the `spaces` bundle.
 </ParamField>
-<ParamField body="note" type="string | null">Free-text note. Trimmed, up to 2000 characters. `null` or an empty string for no note.</ParamField>
-<ParamField body="metadata" type="object">Arbitrary key-value data. Up to 64 KB. Omit when unused.</ParamField>
+
+<ParamField body="note" type="string | null">
+  Free text, trimmed, up to 2000 characters. `null` or an empty string for none.
+</ParamField>
+
+<ParamField body="metadata" type="Record<string, any>" default="{}">
+  Your own key-value data, up to 64 KB.
+</ParamField>
+
 <ParamField body="targetType" type='"entity" | "comment" | "message" | null'>
-  What the grant is for. Supplied together with `targetId`. For no target, leave both out or pass `null` for both; either way neither is sent, and half a pair doesn't compile. Need not be authored by the recipient. A grant with a `spaceId` must use the target's space (an entity's space, a comment's entity's space, a message's space chat's space; none for a target in no space), or it is rejected with `400 reputation-grant/space-mismatch` — see [The target is an annotation](/v8/data-models/reputation-grant#the-target-is-an-annotation).
+  What the grant is for: an entity, a comment or a chat message. Pass it together with `targetId`; leave both out, or pass `null` for both, for no target. With a target, `spaceId` must be the target's own space or be left out. The recipient doesn't have to be the target's author. See [The target is an annotation](/v8/data-models/reputation-grant#the-target-is-an-annotation).
 </ParamField>
-<ParamField body="targetId" type="string | null">The rewarded record's ID. Supplied together with `targetType`, and must exist. `null` only together with `targetType: null`.</ParamField>
 
-**Returns:** `Promise<ReputationGrant>` with `sourceType: "user"`.
+<ParamField body="targetId" type="string | null">
+  The ID of that entity, comment or chat message. It must exist.
+</ParamField>
 
-Throws `409 reputation-grant/insufficient-reputation` when the sender's bucket is short — nothing moves; that is also the answer when the named space is real but the sender holds no funded bucket in it. A mediated transfer is still checked against the sender's suspension and, for a `message` target, against the sender's active membership of that conversation. A grant is **not idempotent**: a retried call moves the points a second time.
+<ParamField body="actingUserId" type="string" required>
+  The **sender**: the user this call acts as, who pays.
+</ParamField>
+
+**Returns:** `Promise<ReputationGrant>`, the new [grant](/v8/data-models/reputation-grant), with `sourceType: "user"`.
+
+**Errors:** `409 reputation-grant/insufficient-reputation` (the sender's bucket is short), `400 reputation-grant/self-grant`, `400 reputation-grant/space-mismatch` (`spaceId` isn't the target's space), `403 user/suspended` (the sender is suspended), `403 chat/conversation-read-only` (a message in a direct conversation where one person has blocked the other), `404 reputation-grant/user-not-found` (either user doesn't exist, or the recipient has blocked the sender), `404 reputation-grant/space-not-found`, `404 reputation-grant/target-not-found` (the target doesn't exist, takes no grants, or isn't available to the sender), `409 reputation-grant/conflict` (nothing moved: try again). See [Create Reputation Grant](/v8/api-reference/reputation-grants/create-reputation-grant#error-responses) for the full list.
 
 ---
 
 ### mintReputationGrant
 
-Creates reputation from nothing and credits a user. It always acts as your app and takes no `actingUserId`. There is no sender and nothing is debited; the grant is written with a `null` `senderId` and `sourceType: "app"`.
+Creates reputation and credits it to a user. Nobody pays: the grant has no sender. It acts as your app, so it takes no `actingUserId`, and blocks and suspensions don't limit it.
 
-A **negative** amount destroys reputation instead — the moderation clawback, decay sweep, or correction path. It is the only operation permitted to drive a bucket below zero, and it is entirely silent: no notification, no socket broadcast, and invisible on every public read surface.
+A **negative** amount takes reputation away, and can take a balance below zero. It is silent: the user isn't notified, and [`fetchManyReputationGrants`](#fetchmanyreputationgrants) never lists it. Keep the returned grant if you need a record, or see the user's grant history in the [dashboard](https://dash.sublay.io).
 
 **Endpoint:** [`POST /reputation-grants/mint`](/v8/api-reference/reputation-grants/mint-reputation-grant)
 
 ```typescript
-// Contest payout
+// A contest prize
 await sublay.reputation.mintReputationGrant({
-  recipientId: "usr_def456",
+  recipientId: "3f8a1c52-7d4e-4b9a-9c61-2e5f0a7b8d13",
   amount: 500,
   note: "Hackathon winner",
 });
 
-// Reversing a mistaken grant
+// Correcting a mistaken prize
 await sublay.reputation.mintReputationGrant({
-  recipientId: "usr_def456",
+  recipientId: "3f8a1c52-7d4e-4b9a-9c61-2e5f0a7b8d13",
   amount: -500,
   note: "Reversal: duplicate payout",
 });
 ```
 
-<ParamField body="recipientId" type="string" required>The user credited — or, with a negative amount, debited.</ParamField>
+<ParamField body="recipientId" type="string" required>
+  The ID of the user credited, or debited with a negative amount.
+</ParamField>
+
 <ParamField body="amount" type="number" required>
-  Any **non-zero** whole number in the signed 32-bit range. Negatives destroy reputation.
+  Any whole number from `-2147483648` to `2147483647` except `0`.
 </ParamField>
+
 <ParamField body="spaceId" type="string | null">
-  The bucket credited/debited. Set at creation only: leave it out or pass `null` for the project-general bucket; an empty string is refused (see [Placement and parent ids](/v8/authentication#placement-and-parent-ids)). Validated: an unknown space is rejected with `404 reputation-grant/space-not-found`.
+  The ID of a space. Credits the recipient's bucket in this space. Leave it out, or pass `null`, for the general bucket: reputation outside any space. An empty string is refused (see [Placement and parent ids](/v8/authentication#placement-and-parent-ids)). An unknown space fails with `reputation-grant/space-not-found`. Needs the `spaces` bundle.
 </ParamField>
-<ParamField body="note" type="string | null">Free-text note. Trimmed, up to 2000 characters. `null` or an empty string for no note.</ParamField>
-<ParamField body="metadata" type="object">Arbitrary key-value data. Up to 64 KB. Omit when unused.</ParamField>
-<ParamField body="targetType" type='"entity" | "comment" | "message" | null'>What the grant is for. Supplied together with `targetId`. For no target, leave both out or pass `null` for both; either way neither is sent, and half a pair doesn't compile. A grant with a `spaceId` must use the target's space (an entity's space, a comment's entity's space, a message's space chat's space; none for a target in no space), or it is rejected with `400 reputation-grant/space-mismatch` — see [The target is an annotation](/v8/data-models/reputation-grant#the-target-is-an-annotation).</ParamField>
-<ParamField body="targetId" type="string | null">The rewarded record's ID. Supplied together with `targetType`, and must exist. `null` only together with `targetType: null`.</ParamField>
 
-**Returns:** `Promise<ReputationGrant>` with `sourceType: "app"`.
+<ParamField body="note" type="string | null">
+  Free text, trimmed, up to 2000 characters. `null` or an empty string for none.
+</ParamField>
 
-<Note>
-  There is no counterpart in [`@sublay/js`](/v8/js-sdk/reputation) — minting is service-key only, and a user token can never reach the route.
-</Note>
+<ParamField body="metadata" type="Record<string, any>" default="{}">
+  Your own key-value data, up to 64 KB.
+</ParamField>
+
+<ParamField body="targetType" type='"entity" | "comment" | "message" | null'>
+  What the grant is for: an entity, a comment or a chat message. Pass it together with `targetId`; leave both out, or pass `null` for both, for no target. With a target, `spaceId` must be the target's own space or be left out. The recipient doesn't have to be the target's author. See [The target is an annotation](/v8/data-models/reputation-grant#the-target-is-an-annotation).
+</ParamField>
+
+<ParamField body="targetId" type="string | null">
+  The ID of that entity, comment or chat message. It must exist.
+</ParamField>
+
+**Returns:** `Promise<ReputationGrant>`, the new [grant](/v8/data-models/reputation-grant), with `sourceType: "app"` and `senderId: null`.
+
+**Errors:** `400 reputation-grant/invalid-body` (such as an `amount` of `0`), `400 reputation-grant/space-mismatch` (`spaceId` isn't the target's space), `404 reputation-grant/user-not-found`, `404 reputation-grant/space-not-found`, `404 reputation-grant/target-not-found` (the target doesn't exist or takes no grants), `409 reputation-grant/conflict` (nothing moved: try again). See [Mint Reputation Grant](/v8/api-reference/reputation-grants/mint-reputation-grant#error-responses) for the full list.
 
 ---
 
 ### fetchManyReputationGrants
 
-Lists grants. Exactly one filter shape per request — by recipient, by sender, or by target. The shapes are mutually exclusive and are not AND-ed; TypeScript accepts exactly one of them (`FetchManyReputationGrantsFilter`), and the server answers none or two with a `400`.
+Fetches a page of grants, newest first: what a user received, what a user sent, or who rewarded one entity, comment or chat message.
 
 **Endpoint:** [`GET /reputation-grants`](/v8/api-reference/reputation-grants/fetch-many-reputation-grants)
 
 ```typescript
 const { data, pagination, summary } = await sublay.reputation.fetchManyReputationGrants({
   targetType: "entity",
-  targetId: "ent_abc123",
+  targetId: "7a1b3c5d-4e6f-4081-92a3-b4c5d6e7f809",
   include: "user",
   limit: 25,
 });
 
-console.log(summary?.total, "points from", summary?.count, "people");
+console.log(`${summary?.total} points from ${summary?.count} grants`);
 ```
 
-<ParamField body="recipientId" type="string">What this user received.</ParamField>
-<ParamField body="senderId" type="string">What this user sent.</ParamField>
-<ParamField body="targetType" type='"entity" | "comment" | "message"'>Who rewarded this item. Supplied together with `targetId`.</ParamField>
-<ParamField body="targetId" type="string">The rewarded record's ID. Supplied together with `targetType`.</ParamField>
-<ParamField body="page" type="number">Page number (1-indexed). Defaults to `1`.</ParamField>
-<ParamField body="limit" type="number">Page size. Defaults to `20`; the maximum is `100`. A larger value is rejected with `400 reputation-grant/invalid-query` rather than clamped.</ParamField>
+Pass exactly one filter: `recipientId`, `senderId`, or `targetType` with `targetId`.
+
+<ParamField body="recipientId" type="string">
+  The ID of a user: the grants they received.
+</ParamField>
+
+<ParamField body="senderId" type="string">
+  The ID of a user: the grants they sent.
+</ParamField>
+
+<ParamField body="targetType" type='"entity" | "comment" | "message"'>
+  The kind of content to list grants for: an entity, a comment or a chat message. Passed together with `targetId`.
+</ParamField>
+
+<ParamField body="targetId" type="string">
+  The ID of that entity, comment or chat message. Passed together with `targetType`.
+</ParamField>
+
 <ParamField body="include" type="ReputationGrantIncludeParam">
-  A single value or an array. `"user"` hydrates both the sender and the recipient, each as a [user summary](/v8/data-models/user#user-summary); `"files"` adds their `avatarFile` (`null` when there is none or the files-images bundle isn't installed).
+  Extra data to add to each grant, as a single value or an array:
+
+  - `"user"`: the `sender` and the `recipient`, as [user summaries](/v8/data-models/user#user-summary). The `sender` of a minted grant is `null`.
+  - `"files"`: together with `"user"`, the `avatarFile` of both (`null` for none and without the `files-images` bundle).
 </ParamField>
+
+<ParamField body="page" type="number" default={1}>
+  Page number, starting at `1`.
+</ParamField>
+
+<ParamField body="limit" type="number" default={20}>
+  Grants per page: a whole number from `1` to `100`. A larger value is refused with `reputation-grant/invalid-query`, not lowered to `100`.
+</ParamField>
+
+<ParamField body="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean }">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Needs `"user"` in `include`. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for each grant's own space, or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
 <ParamField body="actingUserId" type="string">
-  The user to list as: exactly what their own access token would get (grants on chat messages only where they can read the message; `summary.viewerTotal` is theirs). Omit it to list as a signed-in user in no conversation: no grants on chat messages, and `viewerTotal` is `0`.
-</ParamField>
-<ParamField body="spaceReputation" type="object">
-  Opt-in per-user space reputation on the hydrated users. `{ spaceId: "context" }` scores each user against that grant's own space. Only spaces the viewer can read count; others read `0`. See [Reputation](/v8/data-models/reputation#who-sees-space-reputation).
+  The user to list as: the result is exactly what their own token would get, and `summary.viewerTotal` is what they gave. Without it you get no grants on chat messages, only spaces that signed-out visitors can read, and a `viewerTotal` of `0`.
 </ParamField>
 
-**Returns:** `Promise<{ data: ReputationGrant[]; pagination; summary? }>`. The `summary` block (`{ total, count, viewerTotal }`) is returned **only** on the target filter shape.
+**Returns:** `{ data, pagination: { page, pageSize, totalPages, totalItems, hasMore }, summary? }`, where `data` holds [grants](/v8/data-models/reputation-grant). `summary`, the [totals](/v8/data-models/reputation-grant#grantsummary) `{ total, count, viewerTotal }`, comes only with `targetType` and `targetId`.
 
-<Note>
-  **Grants on chat messages are private to their conversation, for a service key too.** Every shape asks whether the viewer can see the underlying message and withholds the grant if they cannot. With `actingUserId` the viewer is that user, exactly as their own token; without it, the key is treated as a signed-in user in no conversation and gets no grants on chat messages. Grants tied to a space the viewer can't read, or given on an entity or comment they can't read, are left out of every shape and its `summary` — see [Grants follow space reading](/v8/data-models/reputation-grant#grants-follow-space-reading).
-</Note>
+**Errors:** `400 reputation-grant/invalid-query` (no filter, more than one, half a target, or a value a field doesn't take), `404 reputation-grant/user-not-found` (`actingUserId` isn't a user in this project).
 
-<Note>
-  **A removed entity or comment takes its grants with it.** The grants on an entity or comment a moderator removed, or a comment its author deleted, are hidden from everyone, on every shape: the `targetType: "entity"` or `"comment"` shape is empty with a zero summary, and `recipientId` / `senderId` leave them out. See [A removed entity or comment takes its grants with it](/v8/data-models/reputation-grant#a-removed-entity-or-comment-takes-its-grants-with-it).
-</Note>
+Some grants are left out:
 
-<Warning>
-  **A service key sees no negative grants here.** The `amount > 0` filter is baked into the query for every caller, and no API route returns them. To audit your moderation deductions, store the grant `mintReputationGrant` returns, or read a user's grant history in the [dashboard](https://dash.sublay.io).
-</Warning>
+- **Negative grants**, which your app mints to take reputation away, are never listed, to a service key either. Keep the grant `mintReputationGrant` returns if you need a record.
+- **Grants on chat messages** are listed only when the viewer can read the message: as a member of the conversation, or a former member for messages sent before they left.
+- **Grants in a space**, or on an entity or comment in a space, are listed only when the viewer can read that space. See [Grants follow space reading](/v8/data-models/reputation-grant#grants-follow-space-reading).
+- **Grants on a deleted or removed comment or chat message, or on a removed or [deleted](/v8/data-models/entity#deleted-entities) entity,** are hidden from everyone. See [A removed entity or comment takes its grants with it](/v8/data-models/reputation-grant#a-removed-entity-or-comment-takes-its-grants-with-it).
+- **Blocks** hide nothing here, so the amounts always add up to the totals.
+
+Listing the grants of an item whose grants are hidden isn't an error: `data` is empty and every total is `0`.
 
 ---
 
-## Reading Totals Inline
+## Read Totals on an Item
 
-For per-item totals, don't page through this module — ask the read that already returns the item. Entities, comments and chat messages all accept `"grants"` in their `include` (alone or in an array with others, e.g. `["files", "grants"]`). Each item then carries `grants: { total, count, viewerTotal }`. See [GrantSummary](/v8/data-models/reputation-grant#grantsummary).
+To show totals on entities, comments or chat messages, you don't need this module. Read the item with `include: "grants"` (or in an array, such as `["files", "grants"]`), and it carries `grants: { total, count, viewerTotal }`. See [`GrantSummary`](/v8/data-models/reputation-grant#grantsummary).
 
 ## See Also
 
+- [Create Reputation Grant](/v8/api-reference/reputation-grants/create-reputation-grant), [Mint Reputation Grant](/v8/api-reference/reputation-grants/mint-reputation-grant) and [Fetch Many Reputation Grants](/v8/api-reference/reputation-grants/fetch-many-reputation-grants): the endpoints
 - [ReputationGrant data model](/v8/data-models/reputation-grant)
-- [Create Reputation Grant API](/v8/api-reference/reputation-grants/create-reputation-grant)
-- [Mint Reputation Grant API](/v8/api-reference/reputation-grants/mint-reputation-grant)
-- [JS SDK reputation module](/v8/js-sdk/reputation)
+- [Reputation data model](/v8/data-models/reputation)
+- [Reputation module in the JS SDK](/v8/js-sdk/reputation)

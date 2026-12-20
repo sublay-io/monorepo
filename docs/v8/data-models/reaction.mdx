@@ -1,15 +1,28 @@
 ---
 title: "Reaction"
-description: "ReactionType, ReactionCounts, and the Reaction record interface"
+description: "The reaction record, the eight reaction types with their reputation effect, and reaction counts"
 ---
 
-Sublay v8 uses an 8-type reaction system that replaces the legacy upvote/downvote arrays. Reactions can be applied to both entities and comments. Each reaction type has a defined effect on the target owner's reputation score.
+A `Reaction` is one user's reaction to an entity or a comment. A user has at most one on each: reacting with another type replaces it. Reactions are part of the `reactions` [bundle](/v8/bundles).
+
+Reactions on chat messages work differently: any emoji, and no effect on reputation. See [Toggle Reaction](/v8/api-reference/chat/messages/toggle-reaction).
+
+## Properties
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `id` | `string` | Unique reaction identifier (UUID). |
+| `targetType` | `"entity" \| "comment"` | Whether the reaction is on an entity or a comment. |
+| `targetId` | `string` | The ID of that entity or comment. |
+| `userId` | `string` | The ID of the user who reacted. |
+| `reactionType` | `ReactionType` | Which of the [eight types](#reactiontype) it is. |
+| `createdAt` | `string` | ISO timestamp of when the user first reacted. Changing the type keeps it. |
+| `updatedAt` | `string` | ISO timestamp of the last change of type. |
+| `user` | `UserSummary` | The user who reacted, as a [`UserSummary`](/v8/data-models/user#user-summary). `spaceReputation` is added when [requested](/v8/data-models/reputation#reading-space-scoped-reputation), and `avatarFile` when `include` contains `"files"`. |
 
 ## ReactionType
 
-The set of valid reaction values:
-
-| Value | Reputation Effect | Description |
+| Value | Effect on the author's reputation | Description |
 |-------|------------------|-------------|
 | `"upvote"` | +1 | Positive endorsement |
 | `"downvote"` | −1 | Negative endorsement |
@@ -20,9 +33,11 @@ The set of valid reaction values:
 | `"angry"` | 0 | Negative emotional reaction |
 | `"funny"` | +1 | Humor reaction |
 
+The effect goes to the author of the entity or comment, when the `reputation` bundle is installed. It counts in the space of the entity (a comment uses its entity's space), or in the general bucket when there is none. Changing the type takes back the old effect and applies the new one; removing the reaction takes the effect back. See [Where reputation comes from](/v8/data-models/reputation#where-reputation-comes-from).
+
 ## ReactionCounts
 
-Every entity and comment includes a `reactionCounts` object with the current count for each reaction type:
+Every entity and comment has a `reactionCounts` object with the number of reactions of each type:
 
 ```ts
 {
@@ -37,25 +52,16 @@ Every entity and comment includes a `reactionCounts` object with the current cou
 }
 ```
 
-## Reaction Record
+Entities and comments also carry `userReaction`: the viewer's own `ReactionType`, or `null`.
 
-When fetching the list of users who reacted to an entity or comment, each item in the result is a `Reaction` record:
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `id` | `string` | Unique reaction identifier (UUID). |
-| `targetType` | `"entity" \| "comment"` | Whether the reaction targets an entity or a comment. |
-| `targetId` | `string` | The ID of the entity or comment that was reacted to. |
-| `userId` | `string` | The ID of the user who reacted. |
-| `reactionType` | `ReactionType` | Which of the 8 reaction types was used. |
-| `createdAt` | `string` | ISO timestamp when the reaction was created. |
-| `updatedAt` | `string` | ISO timestamp when the reaction was last updated. |
-| `user` | `UserSummary` | The user who reacted, as a [`UserSummary`](/v8/data-models/user#user-summary). `spaceReputation` is added when requested, and `avatarFile` when `include` contains `"files"`. |
+The counts are the same for every viewer. The lists from [Fetch Entity Reactions](/v8/api-reference/entities/fetch-reactions) and [Fetch Comment Reactions](/v8/api-reference/comments/fetch-reactions) leave out users with a block between them and the viewer, so they can hold fewer reactions than the counts say.
 
 ## See Also
 
+- [Reactions guide](/v8/sdk/reactions/overview)
+- [`useReactionToggle`](/v8/hooks/reactions/use-reaction-toggle)
+- [Add Entity Reaction](/v8/api-reference/entities/add-reaction) and [Add Comment Reaction](/v8/api-reference/comments/add-reaction)
+- [Fetch Entity Reactions](/v8/api-reference/entities/fetch-reactions) and [Fetch Comment Reactions](/v8/api-reference/comments/fetch-reactions)
 - [Entity](/v8/data-models/entity)
 - [Comment](/v8/data-models/comment)
-- [useReactionToggle hook](/v8/hooks/reactions/use-reaction-toggle)
-- [Fetch Entity Reactions](/v8/api-reference/entities/fetch-reactions)
-- [Fetch Comment Reactions](/v8/api-reference/comments/fetch-reactions)
+- [Reputation](/v8/data-models/reputation)

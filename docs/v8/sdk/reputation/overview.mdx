@@ -1,136 +1,170 @@
 ---
 title: "Reputation Grants Overview"
-description: "Give, list, and display reputation grants with the React SDK"
+description: "Let users give each other reputation, and show who gave what"
 ---
 
-Reputation in Sublay is normally *earned* — posting, commenting, receiving reactions. **Grants** are the other half: reputation deliberately *given*, by one user to another. They are the primitive behind tipping, bounties, best-answer awards, and peer recognition.
+Users earn [reputation](/v8/data-models/reputation) by posting and through reactions. With **grants** they can also give it to each other: for tips, bounties, best answers or thanks. This page shows how to send a grant, show the totals on an item and list who gave what.
 
-The React SDK exposes the user-facing half of that surface: sending a grant as the logged-in user, and reading grants back. Hooks authenticate as the **logged-in user** — the server derives the sender from the token, so you never send `actingUserId`.
+Grants are part of the `reputation` [bundle](/v8/bundles). The sender is always the signed-in user, who pays from their own reputation. Creating reputation that nobody pays for, or taking it away, is done from your backend: see [`mintReputationGrant`](/v8/node-sdk/reputation#mintreputationgrant) in the Node SDK.
 
-Minting (creating reputation from nothing, or destroying it) is service-key-only and lives in [`@sublay/node`](/v8/node-sdk/reputation).
+## Send a Grant
 
-All hooks are importable from `@sublay/react-js`, `@sublay/react-native`, and `@sublay/expo`.
-
-Requires the `reputation` bundle on the project. See [Bundles](/v8/bundles) and the [Reputation](/v8/data-models/reputation) model.
-
-## Hooks at a Glance
-
-| Hook | Purpose |
-|------|---------|
-| [`useCreateReputationGrant`](/v8/hooks/reputation/use-create-reputation-grant) | Transfer reputation from the logged-in user to another user. |
-| [`useFetchManyReputationGrants`](/v8/hooks/reputation/use-fetch-many-reputation-grants) | One-shot list query (low-level). |
-| [`useFetchManyReputationGrantsWrapper`](/v8/hooks/reputation/use-fetch-many-reputation-grants-wrapper) | Stateful, paginated list with `loadMore` and `refetch`. |
-
-There is **no Redux store and no provider** for grants. Lists are local state held by the wrapper hook, and per-item totals ride along on the items themselves.
-
-## Sending a Grant
-
-`useCreateReputationGrant` returns a callable. The sender's bucket is debited and the recipient's bucket for the same space is credited; the recipient is notified.
+[`useCreateReputationGrant`](/v8/hooks/reputation/use-create-reputation-grant) returns a function that sends one. The recipient is notified, with the `notifications` bundle.
 
 ```tsx
-import { useCreateReputationGrant } from "@sublay/react-js";
+import { useState } from "react";
+import { useCreateReputationGrant, type Comment } from "@sublay/react-js";
 
-function RewardButton({ answer }) {
+function RewardButton({ comment }: { comment: Comment }) {
   const createReputationGrant = useCreateReputationGrant();
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const recipientId = comment.userId;
+  if (!recipientId) return null;
 
   const handleReward = async () => {
-    await createReputationGrant({
-      recipientId: answer.userId,
-      amount: 50,
-      spaceId: answer.spaceId,          // omit for the project-general bucket
-      note: "Best answer",
-      targetType: "comment",
-      targetId: answer.id,
-    });
+    setSending(true);
+    setFailed(false);
+    try {
+      await createReputationGrant({
+        recipientId,
+        amount: 50,
+        spaceId: comment.spaceId, // leave it out to pay from the general bucket
+        note: "Best answer",
+        targetType: "comment",
+        targetId: comment.id,
+      });
+    } catch {
+      setFailed(true);
+    } finally {
+      setSending(false);
+    }
   };
-
-  return <button onClick={handleReward}>Reward 50</button>;
-}
-```
-
-Two rules are worth internalizing before you build a UI around this:
-
-- **The sender chooses which of their buckets pays, never where it lands.** The reputation always arrives in the recipient's bucket for the same space. Reputation never crosses between the project-general bucket and a space bucket.
-- **The target is an annotation.** It says what the grant was *for*, not who gets paid. It doesn't even have to be authored by the recipient. It doesn't choose the bucket either, but the two must agree: a grant with a `spaceId` must use the target's space — or omit `spaceId` to pay from the general bucket.
-
-If the sender's chosen bucket is short, the request rejects with `409 reputation-grant/insufficient-reputation` and nothing moves. A `spaceId` naming no space rejects earlier still, with `404 reputation-grant/space-not-found`, and one that isn't the target's space with `400 reputation-grant/space-mismatch` (see [The target is an annotation](/v8/data-models/reputation-grant#the-target-is-an-annotation)). Grant creation is **not idempotent** — guard your button against double-submits, because a retry moves the points twice.
-
-## Showing Totals on an Item
-
-Ask for the grants summary inline rather than fetching a list you then have to sum. Entities, comments and chat messages all take a `grants` token in `include`:
-
-```tsx
-const { entities } = useFetchManyEntitiesWrapper({ include: ["user", "grants"] });
-
-entities.map((e) => (
-  <span key={e.id}>
-    {e.grants?.total} points from {e.grants?.count} people
-    {e.grants?.viewerTotal ? ` · you gave ${e.grants.viewerTotal}` : ""}
-  </span>
-));
-```
-
-`viewerTotal` is an **amount, not a flag** — a user may grant the same item more than once. The server returns a zero-filled summary rather than omitting the key on a project with no grants, so `grants` being `undefined` always means "nobody asked for it".
-
-## Listing Grants
-
-Use the wrapper for a ready-made paginated list. Exactly one filter shape per query — by recipient, by sender, or by target:
-
-```tsx
-import { useFetchManyReputationGrantsWrapper } from "@sublay/react-js";
-
-function WhoRewardedThis({ commentId }) {
-  const { grants, summary, loading, hasMore, loadMore } =
-    useFetchManyReputationGrantsWrapper({
-      targetType: "comment",
-      targetId: commentId,
-      include: ["user"],
-      limit: 20,
-    });
 
   return (
     <>
-      <h4>{summary?.total ?? 0} points from {summary?.count ?? 0} people</h4>
-      {grants.map((g) => (
-        <div key={g.id}>
-          {g.sender?.name ?? "Someone"} gave {g.amount}
-          {g.note ? ` — "${g.note}"` : ""}
-        </div>
-      ))}
-      {hasMore && <button disabled={loading} onClick={loadMore}>Load more</button>}
+      <button onClick={handleReward} disabled={sending}>
+        Reward 50
+      </button>
+      {failed && <p>Couldn't send the reward.</p>}
     </>
   );
 }
 ```
 
-`summary` is only returned on the target shape — it is exactly the block a standalone "who rewarded this" view needs, so you don't have to fetch the parent item just to print the totals.
+Three things to know before you design the screen:
 
-<Warning>
-  **Grants on chat messages are private to their conversation.** Every shape asks the same question — can the logged-in user see the message? With `targetType: "message"` the list is populated only for a member of that conversation, and having left it still counts; everyone else gets an empty list and a zero summary rather than an error. The `recipientId` / `senderId` shapes run that same test per row, so a user's own "reputation I received" feed *does* carry the grants made on messages in their own conversations, while a caller outside the conversation loses those rows from the list and from `pagination.totalItems` together. On either shape, the grants on a message moderation has removed or its author deleted are hidden — from members of the conversation too.
-</Warning>
+- **`spaceId` chooses which of the sender's [buckets](/v8/data-models/reputation#buckets) pays.** The reputation lands in the recipient's bucket for the same space. If that bucket holds less than the amount, the call fails with `reputation-grant/insufficient-reputation`, whatever the sender's total is.
+- **The target says what the grant is for, not who is paid.** With a target, `spaceId` must be the target's own space or be left out.
+- **Each call sends another grant**, and it can't be undone. Disable the button while a call is running.
 
-<Note>
-  **Only positive grants come back, and lists are never block-filtered.** Negative grants (your app's moderation deductions) are invisible on every SDK read surface. And unlike entity or comment feeds, grant lists apply no block exclusion — so the amounts you render always add up to the total you render beside them.
-</Note>
+## Show Totals on an Item
+
+Entities, comments and chat messages read with `include: "grants"` carry a `grants` summary:
+
+```tsx
+import { useFetchManyEntitiesWrapper } from "@sublay/react-js";
+
+function RewardedEntities() {
+  const { entities } = useFetchManyEntitiesWrapper({
+    include: ["user", "grants"],
+  });
+
+  return (
+    <ul>
+      {entities.map((entity) => (
+        <li key={entity.id}>
+          {entity.title}: {entity.grants?.total ?? 0} points
+          {entity.grants?.viewerTotal
+            ? `, ${entity.grants.viewerTotal} from you`
+            : ""}
+        </li>
+      ))}
+    </ul>
+  );
+}
+```
+
+`count` is the number of grants, not of people, and `viewerTotal` is what the signed-in user gave: one user can give several. See [`GrantSummary`](/v8/data-models/reputation-grant#grantsummary).
+
+## List Grants
+
+[`useFetchManyReputationGrantsWrapper`](/v8/hooks/reputation/use-fetch-many-reputation-grants-wrapper) holds a paginated list. Give it one filter: `recipientId` for what a user received, `senderId` for what they sent, or `targetType` with `targetId` for who rewarded an item.
+
+```tsx
+import { useFetchManyReputationGrantsWrapper } from "@sublay/react-js";
+
+function WhoRewardedThis({ commentId }: { commentId: string }) {
+  const { grants, summary, loading, error, hasMore, loadMore } =
+    useFetchManyReputationGrantsWrapper({
+      targetType: "comment",
+      targetId: commentId,
+      include: "user",
+    });
+
+  return (
+    <div>
+      {summary && <h4>{summary.total} points</h4>}
+      <ul>
+        {grants.map((grant) => (
+          <li key={grant.id}>
+            {grant.sender?.username ?? "Someone"} gave {grant.amount}
+          </li>
+        ))}
+      </ul>
+      {error && <p>Couldn't load the grants.</p>}
+      {hasMore && (
+        <button onClick={() => loadMore()} disabled={loading}>
+          {error ? "Try again" : "Load more"}
+        </button>
+      )}
+    </div>
+  );
+}
+```
+
+`summary` comes only when you list by target. Call `refetch()` after sending a grant: the list, the totals on an item and a user's `reputation` don't update by themselves.
+
+The list holds only what the signed-in user may see. Grants on chat messages are private to the conversation, grants in a space follow who can read it, and an item that was removed, or whose author deleted it, hides its grants. See [ReputationGrant](/v8/data-models/reputation-grant#grants-on-chat-messages-are-private). Amounts your app took away are never listed.
 
 ## Grants in Chat
 
-A grant landing on a chat message is broadcast live to everyone in the conversation, the same way message reactions are. `ChatProvider` handles the [`message:grant`](/v8/sdk/chat/real-time) event for you: the message's `grants` summary updates in the store and your components re-render.
+A grant on a chat message reaches everyone who has the conversation open. `ChatProvider` receives the [`message:grant`](/v8/sdk/chat/real-time) event and updates the message's `grants` summary, so your components show it at once.
 
-Load messages with `include: "grants"` so each message carries a baseline summary — without it, `viewerTotal` starts at `0` and only reflects grants seen live in that session.
+Load the messages with `include: "grants"`. Without it, a message has no summary until a grant arrives live, and its `viewerTotal` counts only what was given since.
 
 ```tsx
-const { messages } = useLiveChatMessages({ conversationId, include: "grants" });
+import { useLiveChatMessages } from "@sublay/react-js";
+
+function MessageRewards({ conversationId }: { conversationId: string }) {
+  const { messages } = useLiveChatMessages({
+    conversationId,
+    include: "grants",
+  });
+
+  return (
+    <ul>
+      {messages.map((message) => (
+        <li key={message.id}>
+          {message.content}: {message.grants?.total ?? 0} points
+        </li>
+      ))}
+    </ul>
+  );
+}
 ```
 
-## When Users Can't Grant Directly
+## Send Grants Through Your Backend
 
-A project can switch **user-initiated grants off** from **Settings → SDK** in the dashboard. The switch is the project setting `settings.reputationGrants.allowUserInitiated`: only an explicit `false` closes the endpoint to user tokens, an absent key means grants are allowed, and the stored value survives unrelated settings updates so it changes only when that key is explicitly sent. When it's off, `useCreateReputationGrant` rejects with `403 reputation-grant/user-grants-disabled`, and grants must be routed through your backend with a service key instead — a *mediated transfer*, which behaves identically to the sender's own grant (same bucket routing, balance check, blocks and suspension) but lets you enforce your own rules first: caps, cooldowns, daily limits, eligibility. Sublay imposes none of those itself.
+Sublay checks the sender's balance, and has no daily limits, cooldowns or minimum ranks. To add your own, turn user grants off in **Settings → SDK** in the dashboard. [`useCreateReputationGrant`](/v8/hooks/reputation/use-create-reputation-grant) then fails with `reputation-grant/user-grants-disabled`, and your app asks your backend instead.
+
+Your backend checks your rules and calls [`createReputationGrant`](/v8/node-sdk/reputation#createreputationgrant) in the Node SDK with the sender as `actingUserId`. The sender still pays, and their blocks and suspension still count.
 
 ## See Also
 
+- [`useCreateReputationGrant`](/v8/hooks/reputation/use-create-reputation-grant)
+- [`useFetchManyReputationGrantsWrapper`](/v8/hooks/reputation/use-fetch-many-reputation-grants-wrapper) and [`useFetchManyReputationGrants`](/v8/hooks/reputation/use-fetch-many-reputation-grants)
 - [ReputationGrant data model](/v8/data-models/reputation-grant)
 - [Reputation data model](/v8/data-models/reputation)
-- [Create Reputation Grant API](/v8/api-reference/reputation-grants/create-reputation-grant)
-- [Node SDK reputation module](/v8/node-sdk/reputation)
-- [JS SDK reputation module](/v8/js-sdk/reputation)
+- [Reputation in the Node SDK](/v8/node-sdk/reputation) and the [JS SDK](/v8/js-sdk/reputation)

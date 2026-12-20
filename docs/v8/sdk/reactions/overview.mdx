@@ -1,20 +1,105 @@
 ---
 title: "Overview"
-description: "The 8-type reaction system for entities and comments"
+description: "Add reactions to entities and comments, and show who reacted"
 ---
 
-Sublay supports 8 distinct reaction types on both entities and comments. Each reaction type has a defined impact on the author's reputation score.
+Users can react to entities and comments with one of eight types, from `upvote` to `funny`. Each user has one reaction per item. This page shows how to build a reaction bar, show who reacted, and what a reaction changes for the author.
 
-<Note>
-  **Requires the `reactions` bundle.** Reactions are only available when the `reactions` bundle is installed on your project. See [Bundles](/v8/bundles) to add it.
-</Note>
+Reactions need the `reactions` [bundle](/v8/bundles). Reactions on chat messages are a separate feature, with any emoji: see [`useToggleReaction`](/v8/hooks/chat/messages/use-toggle-reaction).
 
-## Reaction Types
+## What You Get on Each Item
 
-| Type | Reputation Impact |
+Every entity and comment comes with two fields, so a reaction bar needs no extra request:
+
+- `reactionCounts`: the number of reactions of each type.
+- `userReaction`: the signed-in user's own reaction, or `null`.
+
+## Build a Reaction Bar
+
+[`useReactionToggle`](/v8/hooks/reactions/use-reaction-toggle) takes those two fields and does the rest. The change shows at once, choosing the current reaction again removes it, and a failed request is undone.
+
+```tsx
+import { useReactionToggle, useUser, type Entity } from "@sublay/react-js";
+
+function VoteButtons({ entity }: { entity: Entity }) {
+  const { user } = useUser();
+  const { currentReaction, reactionCounts, toggleReaction, loading } =
+    useReactionToggle({
+      targetType: "entity",
+      targetId: entity.id,
+      initialReaction: entity.userReaction,
+      initialReactionCounts: entity.reactionCounts,
+    });
+
+  return (
+    <div>
+      {(["upvote", "downvote"] as const).map((type) => (
+        <button
+          key={type}
+          onClick={() => toggleReaction({ reactionType: type })}
+          disabled={!user || loading}
+          aria-pressed={currentReaction === type}
+        >
+          {type} ({reactionCounts[type] ?? 0})
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function EntityVotes({ entity }: { entity: Entity }) {
+  const { user } = useUser();
+  return <VoteButtons key={`${user?.id}:${entity.id}`} entity={entity} />;
+}
+```
+
+For a comment, pass `targetType: "comment"` and the comment's fields. Show only the types your app uses.
+
+After a toggle, lists loaded with [`useEntityList`](/v8/hooks/entity-lists/use-entity-list) show the new reaction too. Comments and entities you hold elsewhere keep their old values until you reload them; see [What stays in step](/v8/hooks/reactions/use-reaction-toggle#what-stays-in-step).
+
+To show the user why a reaction was refused, use [`useAddReaction`](/v8/hooks/reactions/use-add-reaction) and [`useRemoveReaction`](/v8/hooks/reactions/use-remove-reaction), which reject with the error.
+
+## Show Who Reacted
+
+[`useFetchEntityReactionsWrapper`](/v8/hooks/reactions/use-fetch-entity-reactions-wrapper) lists the users who reacted, one page after another. Comments have their own: [`useFetchCommentReactionsWrapper`](/v8/hooks/reactions/use-fetch-comment-reactions-wrapper).
+
+```tsx
+import { useFetchEntityReactionsWrapper } from "@sublay/react-js";
+
+function WhoReacted({ entityId }: { entityId: string }) {
+  const { reactions, loading, error, hasMore, loadMore } =
+    useFetchEntityReactionsWrapper({ entityId, autoFetch: true });
+
+  return (
+    <div>
+      <ul>
+        {reactions.map((reaction) => (
+          <li key={reaction.id}>
+            {reaction.user.username}: {reaction.reactionType}
+          </li>
+        ))}
+      </ul>
+      {error && <p>Couldn't load the reactions.</p>}
+      {hasMore && (
+        <button onClick={() => loadMore()} disabled={loading}>
+          {error ? "Try again" : "Load more"}
+        </button>
+      )}
+    </div>
+  );
+}
+```
+
+The list leaves out users with a block between them and the signed-in user, so it can be shorter than `reactionCounts` says.
+
+## What a Reaction Does for the Author
+
+With the `reputation` bundle, each reaction changes the [reputation](/v8/data-models/reputation) of the author of the entity or comment:
+
+| Type | Effect |
 |------|:-:|
 | `upvote` | +1 |
-| `downvote` | -1 |
+| `downvote` | −1 |
 | `like` | +1 |
 | `love` | +2 |
 | `wow` | +1 |
@@ -22,51 +107,18 @@ Sublay supports 8 distinct reaction types on both entities and comments. Each re
 | `angry` | 0 |
 | `funny` | +1 |
 
-Each entity and comment stores a `reactionCounts` object with a count for each type, and a `userReaction` field with the authenticated user's current reaction (or `null`).
+Changing a reaction takes back the old effect, and removing it takes the effect back too. A user's reactions to their own content count the same way.
 
-## The Toggle Pattern
+With the `notifications` bundle, the author is notified of each new or changed reaction by someone else, and of milestones: when one type, or all reactions together, reach 5, 10, 25, 50, 100 and so on up to 10000. See [App notifications](/v8/data-models/app-notification#entity-reaction).
 
-The recommended way to work with reactions is `useReactionToggle`. It manages optimistic updates, handles toggling (selecting the same reaction again removes it), and reverts state on server errors.
+## Who Can React
 
-```tsx
-import { useReactionToggle } from "@sublay/react-js";
+The user must be signed in and not suspended. They must be able to read the item, and not be banned in its space. An item its author deleted or a moderator removed takes no new reactions, and neither does one whose author blocked the user. In all of these a reaction already there can still be taken off, except where the user can no longer reach the item or is suspended. See [Add Entity Reaction](/v8/api-reference/entities/add-reaction) and [Remove Entity Reaction](/v8/api-reference/entities/remove-reaction) for the exact rules.
 
-function ReactionButton({ entity }) {
-  const { currentReaction, reactionCounts, toggleReaction, loading } = useReactionToggle({
-    targetType: "entity",
-    targetId: entity.id,
-    initialReaction: entity.userReaction,
-    initialReactionCounts: entity.reactionCounts,
-  });
+## See Also
 
-  return (
-    <button
-      onClick={() => toggleReaction({ reactionType: "upvote" })}
-      disabled={loading}
-    >
-      {reactionCounts.upvote ?? 0} Upvotes
-      {currentReaction === "upvote" ? " (active)" : ""}
-    </button>
-  );
-}
-```
-
-## Hooks
-
-<CardGroup cols={2}>
-  <Card title="useReactionToggle" href="/v8/hooks/reactions/use-reaction-toggle">
-    Manage reaction state with optimistic updates and toggle behavior. The recommended hook for reaction UIs.
-  </Card>
-  <Card title="useAddReaction" href="/v8/hooks/reactions/use-add-reaction">
-    Low-level hook to add a reaction to an entity or comment.
-  </Card>
-  <Card title="useRemoveReaction" href="/v8/hooks/reactions/use-remove-reaction">
-    Low-level hook to remove the authenticated user's reaction.
-  </Card>
-  <Card title="useFetchEntityReactions" href="/v8/hooks/reactions/use-fetch-entity-reactions">
-    Fetch a paginated list of reactions on an entity, optionally filtered by type.
-  </Card>
-  <Card title="useFetchCommentReactions" href="/v8/hooks/reactions/use-fetch-comment-reactions">
-    Fetch a paginated list of reactions on a comment, optionally filtered by type.
-  </Card>
-</CardGroup>
+- [`useReactionToggle`](/v8/hooks/reactions/use-reaction-toggle)
+- [`useAddReaction`](/v8/hooks/reactions/use-add-reaction) and [`useRemoveReaction`](/v8/hooks/reactions/use-remove-reaction)
+- [`useFetchEntityReactions`](/v8/hooks/reactions/use-fetch-entity-reactions) and [`useFetchCommentReactions`](/v8/hooks/reactions/use-fetch-comment-reactions): one page at a time
+- [Reaction data model](/v8/data-models/reaction)
+- [Reputation data model](/v8/data-models/reputation)

@@ -12,36 +12,45 @@ icon: "plug"
 
 ## Overview
 
-`useFetchEntityReactions` returns a function that fetches individual reaction records for an entity. Use this to show "who reacted" lists, optionally filtered by a specific reaction type.
+`useFetchEntityReactions` returns a function that fetches one page of the reactions on an entity, each with the user who reacted. For a list that keeps its own state and "load more", use [`useFetchEntityReactionsWrapper`](/v8/hooks/reactions/use-fetch-entity-reactions-wrapper). To show only the counts, read `reactionCounts` on the entity: no request is needed.
 
-<Note>
-  Authentication is optional — the endpoint works without a token. When the
-  caller is signed in, reactions from users with a block between them and the
-  caller, in either direction, are excluded from both the results and the
-  count. If the entity's author has blocked the caller, the call fails with
-  `404 entity/not-found`, as for an entity that doesn't exist. Block filtering
-  requires the `moderation` bundle.
-</Note>
+It works signed in or signed out. For a signed-in user, reactions by users with a block between them, in either direction, are left out of both the results and the totals (with the `moderation` bundle). An entity in a space the user can't read, one whose author blocked them, and one a moderator removed fail with `entity/not-found`.
 
 ## Usage Example
 
 ```tsx
-import { useFetchEntityReactions } from "@sublay/react-js";
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
+import {
+  useFetchEntityReactions,
+  useUser,
+  type Reaction,
+} from "@sublay/react-js";
 
 function WhoUpvoted({ entityId }: { entityId: string }) {
   const fetchReactions = useFetchEntityReactions();
-  const [reactions, setReactions] = useState([]);
+  const { user } = useUser();
+  const [reactions, setReactions] = useState<Reaction[]>([]);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    fetchReactions({ entityId, page: 1, reactionType: "upvote" }).then(
-      (res) => setReactions(res.data)
-    );
-  }, [entityId]);
+    let current = true;
+    setReactions([]);
+    setFailed(false);
+    fetchReactions({ entityId, reactionType: "upvote" })
+      .then(({ data }) => current && setReactions(data))
+      .catch(() => current && setFailed(true));
+    return () => {
+      current = false;
+    };
+  }, [fetchReactions, entityId, user?.id]);
+
+  if (failed) return <p>Couldn't load the reactions.</p>;
 
   return (
     <ul>
-      {reactions.map((r) => <li key={r.id}>{r.user?.username}</li>)}
+      {reactions.map((reaction) => (
+        <li key={reaction.id}>{reaction.user.username}</li>
+      ))}
     </ul>
   );
 }
@@ -49,26 +58,30 @@ function WhoUpvoted({ entityId }: { entityId: string }) {
 
 ## Parameters
 
-Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
+Passed to the returned function, as one object. Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
 
 <ParamField body="entityId" type="string" required>
-  The entity to fetch reactions for.
+  The entity whose reactions to fetch.
 </ParamField>
 
-<ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
+<ParamField body="page" type="number | null" default={1}>
+  Page number, starting at `1`.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 entity/invalid-query`, never lowered to `100`.
+<ParamField body="limit" type="number | null" default={20}>
+  Reactions per page: a whole number from `1` to `100`. A larger value is refused with `entity/invalid-query`, not lowered to `100`.
 </ParamField>
 
-<ParamField body="reactionType" type="ReactionType">
-  Filter to a specific reaction type.
+<ParamField body="reactionType" type="ReactionType | null">
+  Only reactions of this type: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Left out: all types.
 </ParamField>
 
-<ParamField body="sortDir" type='"asc" | "desc"'>
-  Sort direction by creation date. Default: `"desc"`.
+<ParamField body="sortDir" type='"asc" | "desc" | null' default="desc">
+  Sort by when the user first reacted: `"desc"` for newest first, `"asc"` for oldest first.
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam | null">
+  Extra data to add to each user, as a single value or an array. The only value is `"files"`: the user's `avatarFile` (`null` for none and without the `files-images` bundle). Without it there is no `avatarFile` key.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
@@ -78,22 +91,40 @@ Every optional parameter also takes `null`, meaning not set: it is left out of t
   - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
 </ParamField>
 
-<ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
-</ParamField>
-
 ## Returns
 
+The function resolves to one page, a `PaginatedResponse<Reaction>`.
+
 <ResponseField name="data" type="Reaction[]">
-  Array of reaction records. Each includes `id`, `userId`, `reactionType`, `targetId`, `targetType`, `createdAt`. The `user` field is populated when user data is available; when `spaceReputation` is requested it carries an added `spaceReputation` number. See [Reputation](/v8/data-models/reputation).
+  The [reactions](/v8/data-models/reaction) on this page. Each `user` is a [user summary](/v8/data-models/user#user-summary).
 </ResponseField>
 
-<ResponseField name="pagination" type="PaginationMetadata">
-  Pagination metadata for the result set.
-
-  - `page` — current page number
-  - `pageSize` — number of results returned
-  - `totalItems` — total number of reactions matching the query
-  - `totalPages` — total number of pages
-  - `hasMore` — whether additional pages are available
+<ResponseField name="pagination.page" type="number">
+  The page number.
 </ResponseField>
+
+<ResponseField name="pagination.pageSize" type="number">
+  The `limit` the request used.
+</ResponseField>
+
+<ResponseField name="pagination.totalPages" type="number">
+  How many pages there are.
+</ResponseField>
+
+<ResponseField name="pagination.totalItems" type="number">
+  How many reactions match in all.
+</ResponseField>
+
+<ResponseField name="pagination.hasMore" type="boolean">
+  Whether there is a page after this one.
+</ResponseField>
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the request fails; see [Fetch Entity Reactions](/v8/api-reference/entities/fetch-reactions#error-responses) for the codes. It rejects without sending a request when `entityId` is missing, or `page` or `limit` is `0`.
+
+## See Also
+
+- [Fetch Entity Reactions](/v8/api-reference/entities/fetch-reactions): the endpoint
+- [Use entity reactions](/v8/hooks/reactions/use-fetch-entity-reactions-wrapper): the same list with its own state
+- [Fetch comment reactions](/v8/hooks/reactions/use-fetch-comment-reactions)
+- [Reactions guide](/v8/sdk/reactions/overview)
+- [Reaction data model](/v8/data-models/reaction)

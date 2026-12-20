@@ -3,137 +3,135 @@ title: "ReputationGrant"
 description: "The record of a single deliberate reputation movement — a user transfer or an app mint"
 ---
 
-A `ReputationGrant` records one deliberate movement of reputation. Where ordinary reputation is *earned* (posting, commenting, receiving reactions), a grant is *given* — by one user to another, or by your app to a user.
+A `ReputationGrant` records reputation that was deliberately given to a user, by another user or by your app. Reputation that users earn by posting and through reactions isn't recorded this way (see [Where reputation comes from](/v8/data-models/reputation#where-reputation-comes-from)).
 
-Grants are the primitive behind tipping, bounties, contest payouts, staff picks, "best answer" awards, and peer recognition. Sublay stays unopinionated about *why* a grant happens: the reason, the amounts, the eligibility rules, and the UI framing are all your app's logic. Sublay moves the points correctly, keeps the per-space economies honest, records what happened, and notifies the recipient.
+Grants are for tipping, bounties, contest prizes, staff picks, "best answer" awards and peer recognition. Who may give, how much and why is your app's decision. Sublay moves the points, records the grant and notifies the recipient.
 
-Grants belong to the **`reputation`** bundle — every project with reputation has them, with no separate opt-in. See [Reputation](/v8/data-models/reputation) and [Bundles](/v8/bundles).
-
-## The Two Kinds of Grant
-
-| `sourceType` | What it is | Who can issue it | Debits a sender |
-|--------------|-----------|------------------|-----------------|
-| `"user"` | A **transfer** — reputation leaves one user's bucket and lands in another's. | The sender (user token), or your backend acting on their behalf with a service key. | Yes |
-| `"app"` | A **mint** — reputation created from nothing, or (with a negative amount) destroyed. | Service key only. | No |
-
-`sourceType` is persisted rather than inferred from `senderId`, because `senderId` is also `null` on a transfer whose sender was later deleted.
+Grants are part of the `reputation` [bundle](/v8/bundles).
 
 ## Properties
 
 | Property | Type | Description |
 |----------|------|-------------|
 | `id` | `string` | Unique grant identifier (UUID). |
-| `sourceType` | `"user" \| "app"` | `"user"` for a debited transfer, `"app"` for a mint. |
-| `senderId` | `string \| null` | The user the reputation was debited from. Always `null` for a mint, and set to `null` if the sender is later deleted. |
+| `sourceType` | `"user" \| "app"` | `"user"` for a transfer, `"app"` for a mint. See [the two kinds](#the-two-kinds-of-grant). |
+| `senderId` | `string \| null` | The user who paid. `null` for a mint, and for a transfer whose sender was later deleted. |
 | `sender` | `UserSummary \| null` | A [`UserSummary`](/v8/data-models/user#user-summary), populated when the list is read with `include=user`; its `avatarFile` comes with `include=files` too. |
-| `recipientId` | `string` | The user credited. |
+| `recipientId` | `string` | The user credited, or debited by a negative mint. |
 | `recipient` | `UserSummary \| null` | A user summary, populated when the list is read with `include=user`; its `avatarFile` comes with `include=files` too. |
-| `amount` | `number` | Non-zero integer. Negative only when `sourceType` is `"app"`. |
-| `spaceId` | `string \| null` | The bucket both legs moved in. `null` = the project-general bucket. |
-| `targetType` | `"entity" \| "comment" \| "message" \| null` | What the grant was *for*, if anything. `"message"` is a chat message. |
-| `targetId` | `string \| null` | The rewarded record's ID. Both target fields are null, or both are set. |
+| `amount` | `number` | A whole number, never `0`. Negative only when `sourceType` is `"app"`. |
+| `spaceId` | `string \| null` | The space whose [bucket](/v8/data-models/reputation#buckets) the reputation moved in. `null` for the general bucket. |
+| `targetType` | `"entity" \| "comment" \| "message" \| null` | What the grant was for, if anything. `"message"` is a chat message. |
+| `targetId` | `string \| null` | The ID of that entity, comment or chat message. Set together with `targetType`, or both are `null`. |
 | `note` | `string \| null` | Free-text note. Trimmed, up to 2000 characters. |
 | `metadata` | `Record<string, any>` | Your own key-value data. Up to 64 KB. `{}` when there is none. |
 | `createdAt` | `string` | ISO timestamp when the grant was issued. |
-| `updatedAt` | `string` | ISO timestamp. It doesn't change: grants aren't updated, and clearing a deleted sender's `note` and `metadata` leaves it as it was. |
+| `updatedAt` | `string` | ISO timestamp. The same as `createdAt`: a grant isn't updated. |
+
+## The Two Kinds of Grant
+
+| `sourceType` | What it is | Who can create it | Who pays |
+|--------------|-----------|------------------|-----------------|
+| `"user"` | A **transfer**: reputation leaves one user's bucket and lands in another's. | The sender, with a user token, or your backend acting as them with a service key. | The sender |
+| `"app"` | A **mint**: reputation created from nothing or, with a negative amount, taken away. | A service key only. | Nobody |
+
+Read `sourceType` to tell them apart, not `senderId`: a transfer whose sender was deleted has a `null` `senderId` too.
 
 ## Which Bucket Moves
 
-A user's reputation lives in [buckets](/v8/data-models/reputation) — one per space, plus a project-general bucket. A grant always concerns exactly one bucket on each side, and the sender chooses which of *their* buckets pays:
+Each grant moves reputation in one [bucket](/v8/data-models/reputation#buckets): a space's, or the general one.
 
-- The reputation lands in the recipient's bucket **for the same space it came from**. Senders never choose where it lands.
-- The general bucket is its own lane. Reputation cannot move between the general bucket and a space bucket in either direction.
-- Consequently, the total reputation held within a given space is unchanged by a transfer — it only changes hands.
-
-The named space must exist. Both write paths check it before touching a balance — an unknown `spaceId` is rejected with `404 reputation-grant/space-not-found` (on a transfer, so is a space whose content the sender can't read), and naming a space on a project without the `spaces` bundle with `403 database/tables-not-available`. Without that check a grant could fund a bucket for a space that does not exist: its score would still count toward its owner's profile total while being invisible in every space-scoped view.
-
-A transfer is rejected unless the source bucket holds at least the amount, evaluated at the moment of the transfer. A mint has no source, so it may drive a bucket below zero (buckets have no floor — downvotes can already take one negative).
+- A transfer lands in the recipient's bucket for the same space it came from. It can't move reputation from one space to another, or between a space and the general bucket.
+- A transfer needs at least the amount in the sender's bucket at that moment. A mint has no such limit, so a negative one can take a bucket below zero.
+- The space must exist, and the sender of a transfer must be able to read its content. Otherwise the request answers `404 reputation-grant/space-not-found`.
 
 ## The Target is an Annotation
 
-A grant may point at one entity, comment, or chat message, so your app can render it in place — "this answer earned 120 points from 4 people".
+A grant can point at one entity, comment or chat message, so your app can show it in place: "this answer earned 120 points from 4 grants". The target doesn't decide where the points go.
 
-- The target must exist when the grant is issued; a grant naming a missing record is rejected.
-- The target does **not** have to be authored by the recipient.
-- The target doesn't choose the bucket — `spaceId` does — but the two must agree. A grant that names a target counts toward that target's space or toward general reputation, never toward another space: its `spaceId` is the target's space (an entity's space; a comment's entity's space; a message's space chat's space), or omitted for the general bucket. A target in no space — an entity outside any space, a message in a group chat or DM — takes only a grant with no `spaceId`. Anything else is rejected with `400 reputation-grant/space-mismatch`, on transfers and mints alike. A grant with a `spaceId` and no target has nothing to compare and is allowed.
-- A target kind is only usable when the project has that capability. A `message` target needs the `chat` bundle; `entity` and `comment` targets need their tables. Grants with no target are always available.
-- Deleting the target does **not** reverse the grant. The points stay with the recipient; the attachment simply stops rendering. The exception is deleting the space the grant was made in: then the space's buckets, and the points the grant moved into them, are removed.
+- The target doesn't have to be written by the recipient.
+- The target must exist when the grant is created. One that was deleted or removed, or a draft, takes no grants (`404 reputation-grant/target-not-found`).
+- A grant with a target uses that target's space as its `spaceId`, or no `spaceId` for the general bucket. A comment's space is its entity's; a chat message has one only in a space chat. Any other space answers `400 reputation-grant/space-mismatch`, for transfers and mints alike.
+- The target's bundle (`entities`, `comments` or `chat`) must be installed.
+- Deleting the target doesn't take the points back. Deleting the space the grant was made in does: the space's buckets go with it.
 
 ## GrantSummary
 
-Reading entities, comments, or chat messages with the `grants` include attaches a per-item summary rather than a full list:
+Entities, comments and chat messages read with `include=grants` carry a summary of their grants instead of a list:
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `total` | `number` | Sum of positive grant amounts on the item. |
-| `count` | `number` | Number of positive grants on the item. |
-| `viewerTotal` | `number` | The calling user's own summed positive grants on the item. A user may grant the same item more than once, so this is an amount, not a yes/no. |
+| `total` | `number` | The sum of the grants on it. |
+| `count` | `number` | How many grants it got. One user can give several, so this isn't a number of people. |
+| `viewerTotal` | `number` | What the viewer gave on it, added up. `0` without a viewer. |
 
-The summary covers **positive grants only**, and only the grants the viewer could list (see [Grants follow space reading](#grants-follow-space-reading)), so it always matches the list. When the token is requested on a project whose schema has no grants table, the server returns a zero-filled summary (`{ total: 0, count: 0, viewerTotal: 0 }`) rather than omitting the key — so `grants` being `undefined` always means "nobody asked", never "this project has no grants".
+The summary counts positive grants only, and only those the viewer could list (see [Grants follow space reading](#grants-follow-space-reading)), so it always matches the list. On a project without the `reputation` bundle every field is `0`. Without `include=grants` there is no `grants` key.
 
-The full per-item list of individual grants comes from [Fetch Many Reputation Grants](/v8/api-reference/reputation-grants/fetch-many-reputation-grants), not from the summary.
+To list the grants themselves, use [Fetch Many Reputation Grants](/v8/api-reference/reputation-grants/fetch-many-reputation-grants).
 
 ## Grants on Chat Messages Are Private
 
-A grant row carries its `targetType`, `targetId` and the granter's free-text `note`, and a list read can hydrate both parties. On a `message` target those facts describe a private conversation — who is talking to whom, and what one of them said about it — so such a grant is exactly as private as the message it points at:
+A grant on a chat message is as private as the message: it says who talks with whom, and can carry a note. A viewer gets it only when they can read the message itself, by the same rule as [Fetch Message](/v8/api-reference/chat/messages/fetch-message): an active member of the conversation, or a former member for messages sent before they left. In a space chat, the viewer must also be an active member of the chat's space who can see it.
 
-- **The target shape is gated on membership.** Listing grants by `targetType: "message"` + `targetId` returns rows only to a **member** of that message's conversation. The test is the one [Fetch Message](/v8/api-reference/chat/messages/fetch-message) itself applies — any membership row counts, so a member who has since left the conversation still sees the grants on a message chat still hands them. In a space chat, only an active member of the chat's space who can see it passes. Everyone else — a user who was never a member, any user on a project without the `chat` bundle — gets a successful empty page with the zero summary, never a `403`, so the response cannot be used to prove the message exists. A service key passes only as the user it names in `actingUserId`, exactly as that user's token; naming nobody, it gets the empty page.
-- **The user-keyed shapes carry the same test into the query.** Listing by `recipientId` or `senderId` returns a grant on a chat message to a caller who can see the underlying message and withholds it from one who cannot. So a user's own "reputation I received" feed does include the grants made on messages in their own conversations, and reconciles with the reputation on their profile; a caller outside the conversation loses those rows from the page **and** from `totalItems` together, leaving nothing to infer arithmetically. A service key is filtered as the user it names in `actingUserId`; naming nobody, it gets no grants on chat messages at all, like a signed-in user in no conversation.
-- **A removed or deleted message takes its grants with it.** Once moderation removes a message, or its author deletes it, chat shows it as a [placeholder](/v8/data-models/chat-message#deleted-and-removed-messages) (a removed one in full to its author), and its grants are invisible on both of these shapes too — to a member of the conversation as much as to a stranger, to the grant's own sender and recipient, and to a service key.
+- **Listing by target** answers anyone else with an empty list and a `summary` of zeros, exactly as for a message that doesn't exist.
+- **Listing by recipient or sender** leaves those grants out of the page and `totalItems`.
+- **A removed or deleted message** takes its grants with it: both lists leave them out, and the message's `grants` summary is zero, for everyone, including its author and the sender and recipient of the grant.
 
-The inline summary on the chat reads follows the same rules: those endpoints refuse anyone who can't see the conversation (`404 chat/not-found`) or holds no membership row in it (`403 chat/not-a-member`) before they read a message, and a removed or deleted message's `grants` summary is zero for everyone, its author included.
+A service key sees what the user it names in `actingUserId` sees. Naming nobody, it gets no grants on chat messages.
 
 ## A Removed Entity or Comment Takes its Grants with It
 
-A grant's recipient is normally the author of what was rewarded, so listing the grants on an entity or comment a moderator removed, a comment its author deleted, or a deleted entity, would name the author that the placeholder ([entity](/v8/data-models/entity#removed-entities), [comment](/v8/data-models/comment#placeholders)) or the [deleted entity](/v8/data-models/entity#deleted-entities) hides. Their grants therefore work like a removed or deleted message's, for everyone — its author, the grant's own sender and recipient, and a service key included:
+The recipient of a grant is usually the author of what was rewarded, so listing the grants on content whose author is hidden would give them away. This covers an entity or comment a moderator removed ([entity](/v8/data-models/entity#removed-entities), [comment](/v8/data-models/comment#placeholders)), a comment its author deleted, and a [deleted entity](/v8/data-models/entity#deleted-entities). For everyone, its author, the grant's sender and recipient, and a service key included:
 
-- **Listing** by `targetType: "entity"` or `"comment"` + `targetId` answers an empty page with the zero summary, and the `recipientId` and `senderId` shapes leave those grants out of the page and `totalItems` together.
-- **The `grants` summary** on the removed entity or comment, the deleted comment or the deleted entity is `{ total: 0, count: 0, viewerTotal: 0 }`.
+- **Listing** by that target answers an empty list with a `summary` of zeros, and listing by recipient or sender leaves those grants out of the page and `totalItems`.
+- **The `grants` summary** on it is `{ total: 0, count: 0, viewerTotal: 0 }`.
 - **Creating** a grant on it answers `404 reputation-grant/target-not-found`.
 
 The grants still count toward the recipient's reputation; they are only hidden.
 
-While an entity is [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes), its comments answer as not found, so the grants on them are hidden the same way, and those comments take no new grants (`404 reputation-grant/target-not-found`), until the entity is restored. The soft-deleted entity itself takes no new grants either.
+While an entity is [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes), the grants on its comments are hidden the same way, until the entity is restored. The grants on the entity itself are still listed. Neither takes new grants.
 
 ## Grants Follow Space Reading
 
-A grant tied to a space, or given on an entity or comment in a space, says something about that space, so grants follow the space's [reading rules](/v8/data-models/space#who-can-read-content):
+A grant in a space, or on an entity or comment in a space, says something about that space, so grants follow the space's [reading rules](/v8/data-models/space#who-can-read-content). A comment goes by its entity's space.
 
-- **Creating** a transfer into a space whose content the sender can't read answers `404 reputation-grant/space-not-found`, and one on an entity or comment the sender can't read `404 reputation-grant/target-not-found` — both exactly like a missing space or target. A comment goes by its entity's space. [Mints](/v8/api-reference/reputation-grants/mint-reputation-grant) aren't checked for reading: your app may grant into any space and on any target, as long as the grant's space matches its target's (see [The target is an annotation](#the-target-is-an-annotation)).
-- **Listing** leaves out, on every shape, a grant whose own `spaceId` is in a space the viewer can't read, and a grant on an entity or comment that sits in a space the viewer can't read. The rows and `totalItems` move together. A grant whose `spaceId` names a space that no longer exists — the space was deleted, or the `spaces` bundle uninstalled — is left out for everyone. Grants on entities and comments that were permanently deleted (the record is gone: a hard entity delete takes its comments with it), and on entities and comments in no space, are still listed. That includes a removed or deleted comment whose record a later permanent delete removed: its grants are listed again. The reputation a left-out grant moved went with the space's buckets when the space was deleted; after a `spaces` uninstall, totals don't change.
-- **Summaries** — the target shape's `summary` and the `grants` include on entities and comments — count exactly the grants the list would show. On an entity or comment in a space the viewer can't read, the target shape answers the empty page with the zero summary.
+- **Creating** a transfer in a space whose content the sender can't read answers `404 reputation-grant/space-not-found`, and one on an entity or comment the sender can't read `404 reputation-grant/target-not-found`, both exactly like a missing space or target. [Mints](/v8/api-reference/reputation-grants/mint-reputation-grant) aren't checked for reading.
+- **Listing** leaves out a grant whose own space, or whose entity or comment, is in a space the viewer can't read. The page and `totalItems` agree.
+- **Summaries** count exactly the grants the list would show.
 
-Grants with no space and no target are listed for every caller.
+A grant whose space no longer exists (the space was deleted, or the `spaces` bundle uninstalled) is left out for everyone. When a space is deleted, the reputation its grants moved goes with its buckets; uninstalling `spaces` changes no totals.
+
+A grant whose entity or comment was permanently deleted, so that the record is gone, is listed. That includes one that was hidden while the record was still there. Grants with no space and no target are listed for every caller.
 
 ## Negative Grants Are Private
 
-A mint may be negative — a moderation clawback, a decay sweep, or a correction. Negative grants are deliberately invisible:
+A mint can be negative: a moderation penalty, a decay sweep or a correction. A negative grant:
 
-- They never notify the recipient.
-- They are never broadcast over the chat socket.
-- They are excluded from the public list endpoint **for every caller**, including service keys.
-- They are excluded from every `GrantSummary`.
+- doesn't notify the recipient, and isn't sent to the conversation it is about;
+- isn't returned by the list endpoint, to a service key either;
+- isn't counted in any `GrantSummary`.
 
-The only place to read them is a user's grant history in the [dashboard](https://dash.sublay.io). No API route returns them, for any caller; a backend that needs its own record keeps the grant the mint call returns.
+It is visible only in the user's grant history in the [dashboard](https://dash.sublay.io). If your backend needs its own record, keep the grant the mint call returns.
 
-## Immutability
+## Grants Can't Be Changed
 
-Grant rows are append-only. There is no undo, revoke, cancel window, or editing of the note or metadata (apart from the sender's account being deleted, below). To reverse a grant, issue a compensating negative mint — both records stand.
+A grant can't be edited, revoked or deleted. To correct one, mint the opposite amount: both records stay.
 
-Grant creation is **not idempotent**. A retried request creates a second grant and moves the points a second time, so clients are responsible for not double-submitting.
+Creating a grant isn't idempotent. Sending the same request twice creates two grants and moves the points twice, so guard your UI and your retries against double submits.
 
-## Lifecycle
+## What Deleting Does
 
-- **Sender deleted** — the grant record survives with `senderId` set to `null`, so a target's displayed total does not silently shrink. Its `note` and `metadata` are cleared (`note` to `null`, `metadata` to `{}`): they're what the sender wrote.
-- **Recipient deleted** — their grants are removed along with their reputation buckets, consistent with how reputation already behaves on user deletion.
-- **Target permanently deleted** — the grant stands; only the attachment stops rendering. (A target that is removed, or a comment or message its author deleted, keeps its record and hides its grants instead.)
-- **Space deleted** — the grant record stays, left out of listings; the reputation it moved is removed with the space's buckets.
-- **`reputation` bundle uninstalled** — grant history is destroyed along with the buckets.
+- **The sender's account:** the grant stays, with `senderId: null`, its `note` set to `null` and its `metadata` to `{}`. Totals don't change.
+- **The recipient's account:** the grants they received are deleted.
+- **The target, permanently:** the grant stays and is still listed.
+- **The space:** the grant stays but isn't listed, and the reputation it moved is removed with the space's buckets.
+- **The `reputation` bundle:** uninstalling it deletes every grant and every bucket.
 
 ## See Also
 
+- [Reputation grants guide](/v8/sdk/reputation/overview)
+- [Create Reputation Grant](/v8/api-reference/reputation-grants/create-reputation-grant)
+- [Mint Reputation Grant](/v8/api-reference/reputation-grants/mint-reputation-grant)
+- [Fetch Many Reputation Grants](/v8/api-reference/reputation-grants/fetch-many-reputation-grants)
 - [Reputation](/v8/data-models/reputation)
-- [Reputation Grants SDK overview](/v8/sdk/reputation/overview)
-- [Create Reputation Grant API](/v8/api-reference/reputation-grants/create-reputation-grant)
-- [Mint Reputation Grant API](/v8/api-reference/reputation-grants/mint-reputation-grant)
-- [Fetch Many Reputation Grants API](/v8/api-reference/reputation-grants/fetch-many-reputation-grants)
+- [`reputation-grant` notification](/v8/data-models/app-notification#reputation-grant)

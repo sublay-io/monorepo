@@ -10,74 +10,136 @@ description: "Create reputation from nothing — or destroy it — and credit a 
 | **Bundle** | [`reputation`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Mints reputation: it is created from nothing and credited to a user, with no sender and nothing debited. A mint is the app speaking, not a person — contest payouts, bounty settlements, staff picks, welcome bonuses.
+Creates reputation and credits it to a user. There is no sender, and nobody pays. Use it for what your app decides rather than a person: contest prizes, staff picks, welcome bonuses.
 
-A mint may also be **negative**, which is the only way to take reputation away: a moderation clawback, a decay sweep, or a correction to a mistaken grant. A negative mint may drive a bucket below zero (buckets have no floor).
+A **negative** amount takes reputation away, which nothing else in the API does directly: a moderation penalty, a decay sweep, a correction to a mistaken grant. It can take a balance below zero.
 
-**Service key only.** A user token never reaches this route. The mint always acts as the app: there is no sender, so `actingUserId` is refused (`400 reputation-grant/unsupported-param`). Blocks are ignored, suspension is not consulted, and a `message` target is not membership-checked — the app is trusted.
+The mint acts as the app, so it takes no `actingUserId`. Blocks, suspensions, space access and conversation membership don't limit it.
+
+Every successful call mints again, so don't repeat one whose answer you didn't get without checking first. A mint can't be undone, edited or deleted; correct one with a second mint of the opposite amount.
 
 ## Body Parameters
 
 <ParamField body="recipientId" type="string" required>
-  UUID of the user credited — or, with a negative amount, debited.
+  The UUID of the user credited, or debited with a negative amount.
 </ParamField>
 
 <ParamField body="amount" type="number" required>
-  Any **non-zero** whole number between `-2147483648` and `2147483647`. Negatives destroy reputation.
+  Any whole number from `-2147483648` to `2147483647` except `0`. A negative amount takes reputation away.
 </ParamField>
 
 <ParamField body="spaceId" type="string | null">
-  UUID of the space whose bucket is credited. Set at creation only. Leave it out or send `null` for the project-general bucket; `""` is refused (`400 reputation-grant/invalid-body`), and so is the string `"none"` (`400 reputation-grant/unsupported-param`). See [Placement and parent ids](/v8/authentication#placement-and-parent-ids). The space is validated before anything is written — a bucket for a space that does not exist would count toward its owner's profile total while being invisible in every space-scoped view. An ID that names no space is rejected with `404 reputation-grant/space-not-found`, and naming a space on a project without the `spaces` bundle is rejected with `403 database/tables-not-available`. [Transfers](/v8/api-reference/reputation-grants/create-reputation-grant) are validated the same way. With a target (`targetType` and `targetId`), `spaceId` must be the target's space or be omitted; any other space is rejected with `400 reputation-grant/space-mismatch`.
+  The UUID of a space. Credits the recipient's bucket in this space. Leave it out, or send `null`, for the general bucket: reputation outside any space. `""` is refused (`400 reputation-grant/invalid-body`), and so is the string `"none"` (`400 reputation-grant/unsupported-param`). See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
+
+  An id that names no space answers `404 reputation-grant/space-not-found`. On a project without the `spaces` bundle, any space id answers `403 database/tables-not-available`.
+
+  With a target, `spaceId` must be the target's own space or be left out; see [Targets](#targets).
 </ParamField>
 
 <ParamField body="note" type="string | null">
-  Free-text note. Trimmed, up to 2000 characters. `null` or an empty string for none; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
+  Free text, trimmed, up to 2000 characters. `null` or an empty string for none; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
-<ParamField body="metadata" type="object">
-  Arbitrary key-value data. Up to 64 KB. Left out, the grant's `metadata` is `{}`. `null` is not accepted.
+<ParamField body="metadata" type="object" default="{}">
+  Your own key-value data, up to 64 KB. `null` is refused.
 </ParamField>
 
 <ParamField body="targetType" type="string | null">
-  What the grant is for: `"entity"`, `"comment"`, or `"message"` (a chat message). Values match exactly. Must be supplied together with `targetId`. `null` or an empty string is the same as leaving it out, so `targetType: null` with a `targetId` is refused as one without the other. A grant with a `spaceId` must use the target's space — an entity's space, a comment's entity's space, or a message's space chat's space; a target in no space takes no `spaceId` — or it is rejected with `400 reputation-grant/space-mismatch` (see [The target is an annotation](/v8/data-models/reputation-grant#the-target-is-an-annotation)). Omit `spaceId` to credit the general bucket on any target.
+  The kind of content the grant is for: `entity`, `comment` or `message` (a chat message). Values match exactly. Send it together with `targetId`, or leave both out for a grant that is for nothing in particular. `null` or an empty string is the same as leaving it out.
 </ParamField>
 
 <ParamField body="targetId" type="string | null">
-  UUID of the rewarded record. Must be supplied together with `targetType`, and must exist at the time of granting. `null` or an empty string is the same as leaving it out.
+  The UUID of that entity, comment or chat message. Send it together with `targetType`. `null` or an empty string is the same as leaving it out.
 </ParamField>
 
-There is deliberately **no actor field**. The grant is written with a `null` `senderId` and `sourceType: "app"`.
+## Targets
+
+A target says what the grant is for. The reputation always goes to `recipientId`, who doesn't have to be the target's author.
+
+The target must exist and take grants. These answer `404 reputation-grant/target-not-found`, exactly like a target that doesn't exist:
+
+- **An entity** a moderator removed, a draft, a soft-deleted entity or a [deleted entity](/v8/data-models/entity#deleted-entities).
+- **A comment** its author deleted or a moderator removed, or one on a soft-deleted entity.
+- **A chat message** that was [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages).
+
+With a target, `spaceId` must be the target's own space: the entity's, the space of the comment's entity, or the space of the space chat. A target in no space, such as a message in a direct or group chat, takes no `spaceId`. Any other space answers `400 reputation-grant/space-mismatch`. Leave `spaceId` out to credit the general bucket for any target.
+
+## Notifications
+
+A positive mint notifies the recipient with a [`reputation-grant`](/v8/data-models/app-notification#reputation-grant) notification, when the `notifications` bundle is installed and they can [read the content](/v8/data-models/space#who-can-read-content) of the grant's space and of the space an entity or comment target is in. For a message in a space chat, they must be an active member of the chat's space who can see it.
+
+A positive mint on a chat message also reaches the people who have the conversation open, as [`message:grant`](/v8/sdk/chat/real-time).
+
+A negative mint is silent: no notification and no `message:grant`.
 
 ## Response
 
-Returns `201` with the created [ReputationGrant](/v8/data-models/reputation-grant).
+Returns `201` with the created [ReputationGrant](/v8/data-models/reputation-grant). Its `sourceType` is `app` and its `senderId` is `null`.
 
-A **positive** mint notifies the recipient when they can [read the content](/v8/data-models/space#who-can-read-content) of the grant's space and, for an `entity` or `comment` target, of the space that target is in (a comment goes by its entity's space); a grant or target in no space passes that check. For a `message` target in a space chat, the recipient must also be an active member of the chat's space who can see it. A mint on a `message` also broadcasts [`message:grant`](/v8/sdk/chat/real-time) to its conversation. A **negative** mint is entirely silent: no notification, no broadcast, and invisible on every public read surface. No API route returns it later: keep the grant this call returns if you need a record, or read the user's grant history in the [dashboard](https://dash.sublay.io).
+```json
+{
+  "id": "uuid",
+  "sourceType": "app",
+  "senderId": null,
+  "recipientId": "uuid",
+  "amount": 25,
+  "spaceId": null,
+  "targetType": "comment",
+  "targetId": "uuid",
+  "note": "Great answer",
+  "metadata": {},
+  "createdAt": "2025-01-01T00:00:00.000Z",
+  "updatedAt": "2025-01-01T00:00:00.000Z"
+}
+```
+
+Keep the answer to a negative mint if you need a record: no API route returns it later. It is visible only in the user's grant history in the [dashboard](https://dash.sublay.io).
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
   <Accordion title="Invalid Body — 400">
+    A field is missing or has a value it doesn't take: `param` names it, and `error` starts with its name.
+
     ```json
     { "error": "amount: amount must be non-zero.", "code": "reputation-grant/invalid-body", "param": "amount" }
     ```
-    Also returned for a fractional amount (`"amount: Invalid input: expected int, received number"`) or one outside the signed 32-bit range (`"amount: Too big: expected number to be <=2147483647"`). Field-level failures are prefixed with the field path, so `error` reads `"<path>: <message>"`. The one whole-body rule has no path and so no prefix: supplying `targetType` without `targetId` (or the reverse) returns `"targetType and targetId must be supplied together"`.
+
+    Only one of `targetType` and `targetId` was sent. There is no `param`:
+
+    ```json
+    { "error": "targetType and targetId must be supplied together.", "code": "reputation-grant/invalid-body" }
+    ```
   </Accordion>
   <Accordion title="Space Mismatch — 400">
+    The grant names a target and a `spaceId` that isn't the target's space (see [Targets](#targets)).
+
     ```json
     { "error": "A grant that names a target must use the target's space as its spaceId. Omit spaceId to count the grant toward general reputation.", "code": "reputation-grant/space-mismatch" }
     ```
-    The grant names a target and a `spaceId` that isn't the target's space: another space, or any space when the target is in none (an entity outside any space, a message in a group chat or DM). Omit `spaceId`, or send the target's own.
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
-    The request sent `actingUserId`. This endpoint always acts as the app, so no caller may name a user.
+    The request sent a field or value this endpoint doesn't take. `param` names it.
+
+    It sent `actingUserId`:
 
     ```json
     { "error": "`actingUserId` isn't accepted here: this endpoint always acts as the app.", "code": "reputation-grant/unsupported-param", "param": "actingUserId" }
     ```
-  </Accordion>
-  <Accordion title="Unsupported targetType — 400">
-    `targetType` was `"chat-message"` in the body or the query. A chat message is `message`.
+
+    `spaceId` was the string `"none"`:
+
+    ```json
+    {
+      "error": "`spaceId: \"none\"` isn't supported in a request body. For the general bucket (no space), send `spaceId: null` or leave it out.",
+      "code": "reputation-grant/unsupported-param",
+      "param": "spaceId"
+    }
+    ```
+
+    `targetType` was `"chat-message"`. A chat message is `message`:
 
     ```json
     {
@@ -88,11 +150,15 @@ A **positive** mint notifies the recipient when they can [read the content](/v8/
     ```
   </Accordion>
   <Accordion title="Elevated Auth Required — 403">
+    The request didn't use this project's service key.
+
     ```json
     { "error": "Service key required.", "code": "auth/elevated-auth-required" }
     ```
   </Accordion>
   <Accordion title="Tables Not Available — 403">
+    The request names a `spaceId` on a project without the `spaces` bundle, or a target whose bundle (`entities`, `comments` or `chat`) isn't installed. `missingTables` and `bundleId` name what is missing.
+
     ```json
     {
       "error": "This endpoint needs tables that aren't installed in this project (Spaces). Install their bundle from the dashboard.",
@@ -102,36 +168,41 @@ A **positive** mint notifies the recipient when they can [read the content](/v8/
       "dashboardUrl": "https://…/<projectId>/database"
     }
     ```
-    The `reputation` bundle is missing, a `spaceId` was supplied on a project without `spaces`, or the target's bundle is absent (e.g. a `message` target without `chat`). `missingTables` names exactly what is absent.
   </Accordion>
   <Accordion title="User Not Found — 404">
+    The recipient isn't a user in this project.
+
     ```json
     { "error": "The recipient of this grant does not exist.", "code": "reputation-grant/user-not-found" }
     ```
-    Returned whether the recipient was already gone or was deleted while the mint was in flight — the two answers are byte-identical, and neither leaks the underlying constraint.
   </Accordion>
   <Accordion title="Space Not Found — 404">
+    The `spaceId` names no space in this project.
+
     ```json
     { "error": "The space this grant targets does not exist.", "code": "reputation-grant/space-not-found" }
     ```
   </Accordion>
   <Accordion title="Target Not Found — 404">
-    No such target. A chat message that was [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages) also answers this, as does an entity a moderator removed, a soft-deleted entity or a comment on one, a [deleted entity](/v8/data-models/entity#deleted-entities), or a comment its author deleted or a moderator removed: none of them takes new grants.
+    The target doesn't exist or takes no grants (see [Targets](#targets)).
+
     ```json
     { "error": "The grant target does not exist.", "code": "reputation-grant/target-not-found" }
     ```
-    The target record does not exist. A mint is not membership-checked, so a `message` target only has to exist.
   </Accordion>
   <Accordion title="Conflict — 409">
+    The grant collided with another write to the same balances. Nothing moved: send it again.
+
     ```json
     { "error": "The grant conflicted with a concurrent write. Retry.", "code": "reputation-grant/conflict" }
     ```
   </Accordion>
 </AccordionGroup>
 
-**Rate limit:** 50 requests per 5 minutes per IP. Exceeding it returns `429` `request/rate-limited`.
-
 ## See Also
 
-- [node-sdk `mintReputationGrant`](/v8/node-sdk/reputation)
+- [`reputation.mintReputationGrant` in the Node SDK](/v8/node-sdk/reputation#mintreputationgrant)
+- [Reputation grants guide](/v8/sdk/reputation/overview)
 - [Create Reputation Grant](/v8/api-reference/reputation-grants/create-reputation-grant)
+- [Fetch Many Reputation Grants](/v8/api-reference/reputation-grants/fetch-many-reputation-grants)
+- [Reputation data model](/v8/data-models/reputation)

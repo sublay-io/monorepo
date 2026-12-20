@@ -1,6 +1,6 @@
 ---
 title: "Remove reaction"
-description: "Remove the authenticated user's reaction from an entity or comment"
+description: "Remove the signed-in user's reaction from an entity or comment"
 icon: "plug"
 ---
 
@@ -12,30 +12,56 @@ icon: "plug"
 
 ## Overview
 
-`useRemoveReaction` is a low-level hook that removes the authenticated user's current reaction. For most use cases, use [`useReactionToggle`](/v8/hooks/reactions/use-reaction-toggle) instead. After an entity reaction is removed, the entity's `userReaction` and `reactionCounts` are updated in every loaded entity list.
+`useRemoveReaction` returns a function that removes the signed-in user's reaction from an entity or a comment, whatever its type. With no reaction to remove, it changes nothing and still resolves.
 
-<Note>Requires an authenticated user.</Note>
+For a reaction button, use [`useReactionToggle`](/v8/hooks/reactions/use-reaction-toggle) instead: it shows the change at once and keeps the counts for you.
+
+It needs a signed-in user. The effect the reaction had on the author's [reputation](/v8/data-models/reaction#reactiontype) is taken back, and nobody is notified.
 
 ## Usage Example
 
 ```tsx
-import { useRemoveReaction } from "@sublay/react-js";
+import { useState } from "react";
+import { useRemoveReaction, type Entity } from "@sublay/react-js";
 
-function RemoveReactionButton({ entityId }: { entityId: string }) {
+function RemoveReactionButton({ entity }: { entity: Entity }) {
   const removeReaction = useRemoveReaction();
+  const [reaction, setReaction] = useState(entity.userReaction ?? null);
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState(false);
 
-  const handle = async () => {
-    await removeReaction({ targetType: "entity", targetId: entityId });
+  const handleRemove = async () => {
+    setSending(true);
+    setFailed(false);
+    try {
+      await removeReaction({ targetType: "entity", targetId: entity.id });
+      setReaction(null);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSending(false);
+    }
   };
 
-  return <button onClick={handle}>Remove Reaction</button>;
+  if (!reaction) return null;
+
+  return (
+    <>
+      <button onClick={handleRemove} disabled={sending}>
+        Remove my {reaction}
+      </button>
+      {failed && <p>Couldn't remove your reaction.</p>}
+    </>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="targetType" type='"entity" | "comment"' required>
-  The type of the reaction target.
+  Whether the reaction is on an entity or a comment.
 </ParamField>
 
 <ParamField body="targetId" type="string" required>
@@ -43,20 +69,45 @@ function RemoveReactionButton({ entityId }: { entityId: string }) {
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the target's own `files` (and, on an entity, its author's `avatarFile`). Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+  Extra data to add to the result, as a single value or an array. The only value is `"files"`: the target's own `files` (`[]` for none) and, on an entity, its author's `avatarFile` (`null` for none). Without it those keys are absent. Without the `files-images` bundle they are empty.
 </ParamField>
 
 ## Returns
 
-<ResponseField name="Entity | Comment" type="Entity | Comment">
-  The updated entity or comment with the reaction removed (`userReaction: null` and decremented counts). An entity carries its author as `user` (a [user summary](/v8/data-models/user#user-summary)); a comment comes without `user`.
-</ResponseField>
+The function resolves to the updated [entity](/v8/data-models/entity) or [comment](/v8/data-models/comment), with `userReaction: null` and the new `reactionCounts`. An entity carries its author as `user`, a [user summary](/v8/data-models/user#user-summary); a comment comes without `user`.
 
-## Blocks
+A target a moderator removed or its author deleted comes back without its content, as a placeholder ([entity](/v8/data-models/entity#removed-entities), [comment](/v8/data-models/comment#placeholders)).
 
-Removing a reaction is undoing the user's own action, so it works across a block as long as the target is visible to the user:
+## Error Codes
 
-- **Comment:** the reaction is removed whenever the comment is visible to the user — in full, flagged `isAuthorBlocked`, or as a placeholder (for example when its author blocked them). The returned comment is shaped the way the user sees it. If the comment is on an entity whose author blocked the user, the call fails with `404 comment/not-found` and nothing changes — unless it's the user's own comment, which stays visible to them, so the reaction is removed.
-- **Entity:** if the entity's author blocked the user, the call fails with `404 entity/not-found` and nothing changes.
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror), and nothing changes. It has no `code` when the SDK stopped the call before sending it: no `targetId`.
 
-See [Remove Comment Reaction](/v8/api-reference/comments/remove-reaction) and [Remove Entity Reaction](/v8/api-reference/entities/remove-reaction).
+| Code | Meaning |
+|---|---|
+| `entity/not-found`, `comment/not-found` | The target doesn't exist or isn't available to this user (see [below](#deleted-removed-and-blocked-targets)) |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
+
+See [Remove Entity Reaction](/v8/api-reference/entities/remove-reaction#error-responses) and [Remove Comment Reaction](/v8/api-reference/comments/remove-reaction#error-responses) for the full list.
+
+## What Updates After a Removal
+
+Removing a reaction from an entity updates its `userReaction` and `reactionCounts` in every list loaded with [`useEntityList`](/v8/hooks/entity-lists/use-entity-list).
+
+Nothing else updates by itself: not a comment in a comment section or list, the entity held by `EntityProvider`, a list from [`useFetchManyEntitiesWrapper`](/v8/hooks/entities/use-fetch-many-entities-wrapper), a collection's entities, or your own state. Copy `userReaction` and `reactionCounts` from the returned value into what you show. Copy only those two: a returned comment has no `user`.
+
+## Deleted, Removed and Blocked Targets
+
+Removing a reaction undoes the user's own action, so it also works where they can't react any more:
+
+- **A target a moderator removed, or its author deleted:** the reaction is removed. On a soft-deleted entity, and on its comments, the call fails as not found until the entity is restored.
+- **A comment whose author blocked the user:** the reaction is removed.
+- **An entity whose author blocked the user, and the comments on it:** the call fails as not found and nothing changes. The user's own comments on it are the exception: their reaction on those is removed.
+- **A space the user can no longer read:** the call fails as not found and the reaction stays. A ban alone doesn't stop the removal.
+
+## See Also
+
+- [Remove Entity Reaction](/v8/api-reference/entities/remove-reaction) and [Remove Comment Reaction](/v8/api-reference/comments/remove-reaction): the endpoints
+- [Use reaction toggle](/v8/hooks/reactions/use-reaction-toggle)
+- [Add reaction](/v8/hooks/reactions/use-add-reaction)
+- [Reactions guide](/v8/sdk/reactions/overview)
+- [Reaction data model](/v8/data-models/reaction)

@@ -12,56 +12,76 @@ icon: "plug"
 
 ## Overview
 
-`useFetchCommentReactions` returns a function that fetches individual reaction records for a comment. Use this to show "who reacted" lists, optionally filtered by a specific reaction type.
+`useFetchCommentReactions` returns a function that fetches one page of the reactions on a comment, each with the user who reacted. For a list that keeps its own state and "load more", use [`useFetchCommentReactionsWrapper`](/v8/hooks/reactions/use-fetch-comment-reactions-wrapper). To show only the counts, read `reactionCounts` on the comment: no request is needed.
 
-<Note>
-  Authentication is optional — the endpoint works without a token. When the
-  caller is signed in, reactions from users with a block between them and the
-  caller, in either direction, are excluded from both the results and the
-  count. Block filtering requires the `moderation` bundle.
-</Note>
+It works signed in or signed out. For a signed-in user, reactions by users with a block between them, in either direction, are left out of both the results and the totals (with the `moderation` bundle). A comment a moderator removed, one on an entity in a space the user can't read, and one on an entity whose author blocked the user fail with `comment/not-found`.
 
 ## Usage Example
 
 ```tsx
-import { useFetchCommentReactions } from "@sublay/react-js";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import {
+  useFetchCommentReactions,
+  useUser,
+  type Reaction,
+} from "@sublay/react-js";
 
-function CommentLikers({ commentId }: { commentId: string }) {
+function WhoLiked({ commentId }: { commentId: string }) {
   const fetchReactions = useFetchCommentReactions();
-  const [reactions, setReactions] = useState([]);
+  const { user } = useUser();
+  const [reactions, setReactions] = useState<Reaction[]>([]);
+  const [failed, setFailed] = useState(false);
 
-  const load = async () => {
-    const res = await fetchReactions({ commentId, page: 1, reactionType: "like" });
-    setReactions(res.data);
-  };
+  useEffect(() => {
+    let current = true;
+    setReactions([]);
+    setFailed(false);
+    fetchReactions({ commentId, reactionType: "like" })
+      .then(({ data }) => current && setReactions(data))
+      .catch(() => current && setFailed(true));
+    return () => {
+      current = false;
+    };
+  }, [fetchReactions, commentId, user?.id]);
 
-  return <button onClick={load}>See who liked</button>;
+  if (failed) return <p>Couldn't load the reactions.</p>;
+
+  return (
+    <ul>
+      {reactions.map((reaction) => (
+        <li key={reaction.id}>{reaction.user.username}</li>
+      ))}
+    </ul>
+  );
 }
 ```
 
 ## Parameters
 
-Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
+Passed to the returned function, as one object. Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
 
 <ParamField body="commentId" type="string" required>
-  The comment to fetch reactions for.
+  The comment whose reactions to fetch.
 </ParamField>
 
-<ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
+<ParamField body="page" type="number | null" default={1}>
+  Page number, starting at `1`.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 comment/invalid-query`, never lowered to `100`.
+<ParamField body="limit" type="number | null" default={20}>
+  Reactions per page: a whole number from `1` to `100`. A larger value is refused with `comment/invalid-query`, not lowered to `100`.
 </ParamField>
 
-<ParamField body="reactionType" type="ReactionType">
-  Filter to a specific reaction type.
+<ParamField body="reactionType" type="ReactionType | null">
+  Only reactions of this type: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Left out: all types.
 </ParamField>
 
-<ParamField body="sortDir" type='"asc" | "desc"'>
-  Sort direction by creation date. Default: `"desc"`.
+<ParamField body="sortDir" type='"asc" | "desc" | null' default="desc">
+  Sort by when the user first reacted: `"desc"` for newest first, `"asc"` for oldest first.
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam | null">
+  Extra data to add to each user, as a single value or an array. The only value is `"files"`: the user's `avatarFile` (`null` for none and without the `files-images` bundle). Without it there is no `avatarFile` key.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
@@ -71,22 +91,40 @@ Every optional parameter also takes `null`, meaning not set: it is left out of t
   - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
 </ParamField>
 
-<ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
-</ParamField>
-
 ## Returns
 
+The function resolves to one page, a `PaginatedResponse<Reaction>`.
+
 <ResponseField name="data" type="Reaction[]">
-  Array of reaction records. Each includes `id`, `userId`, `reactionType`, `targetId`, `targetType`, `createdAt`. The `user` field is populated when user data is available; when `spaceReputation` is requested it carries an added `spaceReputation` number. See [Reputation](/v8/data-models/reputation).
+  The [reactions](/v8/data-models/reaction) on this page. Each `user` is a [user summary](/v8/data-models/user#user-summary).
 </ResponseField>
 
-<ResponseField name="pagination" type="PaginationMetadata">
-  Pagination metadata for the result set.
-
-  - `page` — current page number
-  - `pageSize` — number of results returned
-  - `totalItems` — total number of reactions matching the query
-  - `totalPages` — total number of pages
-  - `hasMore` — whether additional pages are available
+<ResponseField name="pagination.page" type="number">
+  The page number.
 </ResponseField>
+
+<ResponseField name="pagination.pageSize" type="number">
+  The `limit` the request used.
+</ResponseField>
+
+<ResponseField name="pagination.totalPages" type="number">
+  How many pages there are.
+</ResponseField>
+
+<ResponseField name="pagination.totalItems" type="number">
+  How many reactions match in all.
+</ResponseField>
+
+<ResponseField name="pagination.hasMore" type="boolean">
+  Whether there is a page after this one.
+</ResponseField>
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the request fails; see [Fetch Comment Reactions](/v8/api-reference/comments/fetch-reactions#error-responses) for the codes. It rejects without sending a request when `commentId` is missing, or `page` or `limit` is `0`.
+
+## See Also
+
+- [Fetch Comment Reactions](/v8/api-reference/comments/fetch-reactions): the endpoint
+- [Use comment reactions](/v8/hooks/reactions/use-fetch-comment-reactions-wrapper): the same list with its own state
+- [Fetch entity reactions](/v8/hooks/reactions/use-fetch-entity-reactions)
+- [Reactions guide](/v8/sdk/reactions/overview)
+- [Reaction data model](/v8/data-models/reaction)

@@ -10,9 +10,9 @@ description: "Remove the authenticated user's reaction from an entity"
 | **Bundle** | [`entities`](/v8/bundles), [`reactions`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Removes the authenticated user's reaction from an entity. The entity's `reactionCounts` map is decremented for the removed reaction type.
+Removes the user's reaction from an entity. The entity's count for that type goes down by one, and the [effect](/v8/data-models/reaction#reactiontype) the reaction had on the author's reputation is taken back (when the `reputation` bundle is installed). Nobody is notified. With no reaction to remove, the entity is returned unchanged with a `200`.
 
-This works on an entity a moderator removed too (`moderationStatus: "removed"`): taking back your own reaction is always allowed, as on comments and chat messages, while [adding one](/v8/api-reference/entities/add-reaction) is refused. A draft can't be reached.
+A suspended user can't remove a reaction (`403 user/suspended`).
 
 ## Path Parameters
 
@@ -25,16 +25,20 @@ This works on an entity a moderator removed too (`moderationStatus: "removed"`):
 A DELETE takes no body: every field besides the path goes in the query string.
 
 <ParamField query="include" type="string | string[]">
-  `files` — adds the entity's `files` and its author's `user.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  Extra data to add to the response. The only value is `files`, in any letter case: it adds the entity's `files` (images with their variants, `[]` for none) and its author's `user.avatarFile`. Without it those keys aren't returned. Without the `files-images` bundle they are empty (`files: []`, `avatarFile: null`). Any other value is refused with `400 entity/invalid-query`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 <ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as, whose reaction is removed. A user token always acts as its own user and must not send it (`400 entity/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, whose reaction is removed. Without it, a service key gets `400 entity/missing-user-id`; an id that matches no user gets `404 entity/user-not-found`. A user token always acts as its own user and must not send it (`400 entity/acting-user-not-allowed`).
 </ParamField>
+
+## Deleted and Removed Entities
+
+Taking back your own reaction works on an entity that [takes no new ones](/v8/api-reference/entities/add-reaction#drafts-deleted-and-removed-entities): one a moderator removed (`moderationStatus: "removed"`), and a [deleted entity](/v8/data-models/entity#deleted-entities). A draft or a soft-deleted entity answers `404 entity/not-found`.
 
 ## Blocks
 
-When the `moderation` bundle is installed and the entity's author has blocked the user, the request returns `404 entity/not-found` — identical to a missing entity — and nothing changes. The user's own block on the author doesn't stop them removing their reaction.
+When the `moderation` bundle is installed and the entity's author has blocked the user, the request returns `404 entity/not-found`, identical to a missing entity, and nothing changes. The user's own block on the author doesn't stop them removing their reaction.
 
 ## Reading
 
@@ -42,29 +46,32 @@ An entity in a space the user can no longer read (see [who can read content](/v8
 
 ## Response
 
-Returns the updated [Entity](/v8/data-models/entity) object with the new `reactionCounts`, with its author (`user`) as a [user summary](/v8/data-models/user#user-summary); `files` and the author's `avatarFile` only with `include=files`. For an entity a moderator removed, that is its [placeholder](/v8/data-models/entity#removed-entities) unless the user is its author.
+Returns the updated [Entity](/v8/data-models/entity) with the new `reactionCounts`, `userReaction: null`, and its author (`user`) as a [user summary](/v8/data-models/user#user-summary). `files` and the author's `avatarFile` come only with `include=files`.
+
+An entity a moderator removed comes back as its [placeholder](/v8/data-models/entity#removed-entities), unless the user is its author. A deleted entity comes back [with its content cleared](/v8/data-models/entity#deleted-entities) for everyone.
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Body Not Allowed — 400">
-    The request carried a body. A DELETE takes no body: send `actingUserId` in the query string.
+  <Accordion title="Invalid Params — 400">
+    `entityId` isn't a UUID.
+
     ```json
-    {
-      "error": "A DELETE request takes no body: send its fields in the query string. Received: `actingUserId`.",
-      "code": "entity/body-not-allowed",
-      "params": ["actingUserId"]
-    }
+    { "error": "Invalid entity id: expected a UUID.", "code": "entity/invalid-params", "param": "entityId" }
     ```
   </Accordion>
-  <Accordion title="Missing User — 400">
-    A service key sent no `actingUserId`.
+  <Accordion title="Invalid Query — 400">
+    `include` has a value other than `files`, or `actingUserId` isn't a UUID.
+
     ```json
-    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "entity/missing-user-id" }
+    { "error": "actingUserId: Invalid UUID format.", "code": "entity/invalid-query", "param": "actingUserId" }
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token sent `actingUserId`, even naming its own user.
+
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "entity/acting-user-not-allowed" }
     ```
@@ -92,17 +99,48 @@ Returns the updated [Entity](/v8/data-models/entity) object with the new `reacti
     }
     ```
   </Accordion>
+  <Accordion title="Missing User — 400">
+    A service key sent no `actingUserId`.
+
+    ```json
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "entity/missing-user-id" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The user is suspended, also when a service key acts as them. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "entity/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Not Found — 404">
-    Returned when the entity doesn't exist or is a draft, its author has blocked the user (see [Blocks](#blocks)), or it is in a space the user can't read (see [Reading](#reading)).
+    The entity doesn't exist, is a draft or soft-deleted, is in a space the user can't read (see [Reading](#reading)), or its author has blocked the user (see [Blocks](#blocks)).
 
     ```json
     { "error": "Entity not found.", "code": "entity/not-found" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useRemoveReaction`](/v8/hooks/reactions/use-remove-reaction): the React hook
+- [`useReactionToggle`](/v8/hooks/reactions/use-reaction-toggle): adds, changes or removes the user's reaction
+- [`entities.removeReaction` in the Node SDK](/v8/node-sdk/entities#removereaction)
+- [`entities.removeReaction` in the JS SDK](/v8/js-sdk/entities#removereaction)
+- [Add Entity Reaction](/v8/api-reference/entities/add-reaction)
+- [Fetch Entity Reactions](/v8/api-reference/entities/fetch-reactions)
+- [Fetch User Reaction](/v8/api-reference/entities/get-user-reaction)
+- [Reaction data model](/v8/data-models/reaction)

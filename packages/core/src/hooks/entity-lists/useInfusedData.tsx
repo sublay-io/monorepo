@@ -18,14 +18,14 @@ const useInfusedData = ({ entities, infuseData }: UseInfusedDataProps): (Entity 
   // Cache the previous entities to detect actual changes
   const previousEntities = useRef<Entity[]>([]);
 
-  // Only the newest run may set state, so a slow lookup for an older list
-  // can't overwrite a newer one.
+  // Runs are numbered so a slow one can't overwrite the result of a newer one.
   const latestRun = useRef(0);
+  const appliedRun = useRef(0);
 
   useEffect(() => {
     // Nothing to infuse: clear what an earlier list left behind.
     if (!infuseData || !entities.length) {
-      latestRun.current++;
+      appliedRun.current = latestRun.current;
       previousEntities.current = [];
       setInfusedEntities((current) => (current.length ? [] : current));
       return;
@@ -57,7 +57,13 @@ const useInfusedData = ({ entities, infuseData }: UseInfusedDataProps): (Entity 
     };
 
     Promise.all(entities.map(infuseEntity)).then((infused) => {
-      if (run === latestRun.current) setInfusedEntities(infused);
+      if (run <= appliedRun.current) return;
+      // An older run still counts while the current list only adds to its own,
+      // so a slow next page doesn't hold back the pages before it.
+      const current = previousEntities.current;
+      if (!entities.every((entity, i) => entity.id === current[i]?.id)) return;
+      appliedRun.current = run;
+      setInfusedEntities(infused);
     });
   }, [entities, infuseData]);
 

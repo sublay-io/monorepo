@@ -10,7 +10,7 @@ icon: "cube"
 
 [`useEntityList`](/v8/hooks/entity-lists/use-entity-list) does this for you when you pass it `infuseData`. Use `useInfusedData` for entities from anywhere else: a collection, search results or a list you fetched yourself.
 
-The returned array updates once every lookup for the current list has settled. Until then it holds the previous result, or `[]` the first time.
+The returned array updates once every lookup for the list has settled. Until then it holds the previous result, or `[]` the first time. When the list grows, for example with a next page, the earlier entities don't wait for the new ones.
 
 See [Infusing Data](/v8/sdk/entity-lists/infuse-data) for a full guide.
 
@@ -19,7 +19,6 @@ See [Infusing Data](/v8/sdk/entity-lists/infuse-data) for a full guide.
 ```tsx
 import { useFetchManyEntitiesWrapper, useInfusedData } from "@sublay/react-js";
 
-// Defined outside the component, or wrapped in useCallback.
 async function fetchProduct(productId: string) {
   const res = await fetch(`/api/products/${productId}`);
   return res.ok ? res.json() : null; // { price, stock }
@@ -33,7 +32,7 @@ function ProductList() {
     <ul>
       {products.map((product) => (
         <li key={product.id}>
-          {product.title}: ${product.infusion.price}
+          {product.title}: {product.infusion.price ?? "Price unavailable"}
         </li>
       ))}
     </ul>
@@ -49,6 +48,8 @@ function ProductList() {
 
 <ParamField path="infuseData" type="(foreignId: string) => Promise<Record<string, any> | null>">
   Called with each entity's `foreignId`. A record it returns is kept and not fetched again; after `null` or an error, the next change to `entities` asks again. Return `null` if the external record is not found. Without this function the hook returns `[]`.
+
+  Passing a different function doesn't refetch records already loaded. It is used for the records still missing, the next time `entities` changes.
 </ParamField>
 
 ## Returns

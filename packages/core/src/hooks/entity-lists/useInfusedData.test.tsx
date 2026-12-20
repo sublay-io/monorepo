@@ -146,6 +146,69 @@ describe("useInfusedData", () => {
     expect(result.current.map((e) => e.id)).toEqual(["fast"]);
   });
 
+  it("shows the first page while a lookup for the next page is still running", async () => {
+    // Resolvers in call order: p1, then (page two) p1 again and p2.
+    const finish: ((value: Record<string, any>) => void)[] = [];
+    const infuseData = vi.fn(
+      () => new Promise<Record<string, any>>((resolve) => finish.push(resolve)),
+    );
+    const { result, rerender } = renderHook(
+      ({ entities }) => useInfusedData({ entities, infuseData }),
+      { initialProps: { entities: [makeEntity("p1")] } },
+    );
+    rerender({ entities: [makeEntity("p1"), makeEntity("p2")] });
+
+    await act(async () => finish[0]({ extra: "p1" }));
+    expect(result.current.map((e) => e.id)).toEqual(["p1"]);
+
+    await act(async () => {
+      finish[1]({ extra: "p1" });
+      finish[2]({ extra: "p2" });
+    });
+    expect(result.current.map((e) => e.infusion)).toEqual([{ extra: "p1" }, { extra: "p2" }]);
+  });
+
+  it("handles a lookup that rejects with no reason", async () => {
+    const infuseData = vi.fn((foreignId: string) =>
+      foreignId === "bad" ? Promise.reject() : Promise.resolve({ extra: foreignId }),
+    );
+    const { result } = renderHook(
+      ({ entities }) => useInfusedData({ entities, infuseData }),
+      { initialProps: { entities: [makeEntity("bad"), makeEntity("e2")] } },
+    );
+    await waitFor(() => expect(result.current).toHaveLength(2));
+    expect(result.current.map((e) => e.infusion)).toEqual([{}, { extra: "e2" }]);
+  });
+
+  it("empties when infuseData goes away and infuses again when it comes back", async () => {
+    const lookup = async () => ({ extra: "x" });
+    const entities = [makeEntity("e1")];
+    const { result, rerender } = renderHook(
+      ({ infuseData }: { infuseData?: () => Promise<Record<string, any>> }) =>
+        useInfusedData({ entities, infuseData }),
+      { initialProps: { infuseData: lookup } as { infuseData?: typeof lookup } },
+    );
+    await waitFor(() => expect(result.current).toHaveLength(1));
+    rerender({ infuseData: undefined });
+    expect(result.current).toEqual([]);
+    rerender({ infuseData: lookup });
+    await waitFor(() => expect(result.current).toHaveLength(1));
+  });
+
+  it("ignores a lookup that finishes after the list emptied", async () => {
+    let finish: (value: Record<string, any>) => void = () => {};
+    const infuseData = vi.fn(
+      () => new Promise<Record<string, any>>((resolve) => (finish = resolve)),
+    );
+    const { result, rerender } = renderHook(
+      ({ entities }) => useInfusedData({ entities, infuseData }),
+      { initialProps: { entities: [makeEntity("e1")] } },
+    );
+    rerender({ entities: [] });
+    await act(async () => finish({ extra: "late" }));
+    expect(result.current).toEqual([]);
+  });
+
   it("settles under StrictMode", async () => {
     const infuseData = vi.fn(async () => ({ extra: "x" }));
     const entities = [makeEntity("e1")];

@@ -54,7 +54,7 @@ export const handleError = (err: any, baseMessage?: string) => {
     }
   } else {
     // Fallback to the default error message if no response data is available
-    messages.push(err.message || "Unknown error");
+    messages.push(err?.message || "Unknown error");
   }
 
   const message = messages.join(" - ");

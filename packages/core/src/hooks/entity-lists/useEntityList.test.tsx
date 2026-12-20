@@ -325,6 +325,14 @@ describe("useEntityList", () => {
 
     await waitFor(() => expect(result.current.infusedEntities).toHaveLength(1));
     expect(result.current.infusedEntities[0].infusion).toEqual({ extra: "details" });
+
+    // An emptied list empties the infused one too.
+    fetchHandle.fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await act(async () => {
+      await result.current.deleteEntity({ entityId: "e1" });
+    });
+    expect(result.current.entities).toEqual([]);
+    expect(result.current.infusedEntities).toEqual([]);
   });
 
   it("drops topComments params once include no longer asks for topComments (fetch and loadMore)", async () => {

@@ -22,6 +22,12 @@ describe("handleError", () => {
     expect(consoleSpy).toHaveBeenCalledWith("Failed to sign up: - Bad request - email is required");
   });
 
+  it("handles a rejection with no reason", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(handleError(undefined, "Failed:")).toBe("Failed: - Unknown error");
+    expect(handleError(null, "Failed:")).toBe("Failed: - Unknown error");
+  });
+
   it("logs a SublayError's body error and details", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const err = new SublayError("Server error", {

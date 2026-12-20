@@ -9,7 +9,7 @@ description: "Merging Sublay entity data with data from your own backend"
 
 Pass an `infuseData` function to `useEntityList`. For each entity that has a `foreignId`, the hook calls your function with that `foreignId` and merges the result into the entity under an `infusion` key.
 
-Results are cached by `foreignId` — each external record is only fetched once per list instance.
+Records are cached by `foreignId`, so one that has loaded isn't fetched again while the list is mounted.
 
 To infuse entities that don't come from `useEntityList`, such as a collection or search results, use [`useInfusedData`](/v8/hooks/entity-lists/use-infused-data).
 
@@ -41,8 +41,8 @@ function ProductFeed() {
         <li key={entity.id}>
           <strong>{entity.title}</strong>
           {/* infusion fields from your own backend */}
-          <span>${entity.infusion.price}</span>
-          <span>{entity.infusion.stock} in stock</span>
+          <span>{entity.infusion.price ?? "Price unavailable"}</span>
+          <span>{entity.infusion.stock ?? 0} in stock</span>
         </li>
       ))}
     </ul>

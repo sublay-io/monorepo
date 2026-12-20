@@ -10,7 +10,7 @@ description: "Bring back a soft-deleted entity"
 | **Bundle** | [`entities`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Brings back an entity that was soft-deleted (see [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes)). The restore brings back:
+Brings back a soft-deleted entity (see [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes)). The restore brings back:
 
 - the entity itself, with its content and author;
 - its comments, which can be read and used again;
@@ -22,9 +22,9 @@ It doesn't bring back the entity's collection entries or its closed reports. A d
 
 Only a soft-deleted entity can be restored. A live entity, a missing one, one purged from the dashboard, and an entity deleted in ghost mode (it has no undo) answer `404 entity/not-found`. Restore works on every plan, whatever the project's current deletion mode.
 
-Only the entity's owner may restore it, as for [Delete Entity](/v8/api-reference/entities/delete-entity): an entity with an author only as that author — with their own access token, or with a service key naming them in `actingUserId`, and the request then runs exactly as theirs. An entity with no author belongs to your app: only a service key naming nobody may restore it. Anyone else gets `404 entity/not-found`, the same as a missing entity: an entity in the trash can't be read by anyone, so the answer doesn't confirm it exists.
+Only the entity's author may restore it: with their own access token, or with a service key naming them in `actingUserId` (the request then runs exactly as theirs). An entity with no author belongs to your app: only a service key naming nobody may restore it. Anyone else gets `404 entity/not-found`, the same as a missing entity, so the answer doesn't confirm a deleted entity exists.
 
-The restored entity has to be allowed in its space right now, the same rules [Create Entity](/v8/api-reference/entities/create-entity) applies: the author must be able to see the space, read its content and post in it (not banned there or in a space above it, and included in its `postingPermission`; see [Who can post and take part](/v8/data-models/space#who-can-post-and-take-part)), and must not be suspended. A restore that's refused leaves the entity in the trash. A service key naming nobody may restore an app-owned entity into any space.
+The entity has to be allowed in its space right now, by the same rules [Create Entity](/v8/api-reference/entities/create-entity#spaces) applies: the author must be able to see the space, read its content and post in it (not banned there or in a space above it, and included in its `postingPermission`; see [Who can post and take part](/v8/data-models/space#who-can-post-and-take-part)), and must not be suspended. A restore that's refused leaves the entity deleted. A service key naming nobody may restore an app-owned entity into any space.
 
 ## Path Parameters
 
@@ -35,27 +35,38 @@ The restored entity has to be allowed in its space right now, the same rules [Cr
 ## Body Parameters
 
 <ParamField body="include" type="string | string[]">
-  `files` — adds the entity's `files` and its author's `user.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. In the body, as a string or an array; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  Extra data to add to the response. The only value is `files`, in any letter case, as a string or an array: it adds the entity's `files` (images with their variants, `[]` for none) and its author's `user.avatarFile`. Without it those keys aren't returned. Without the `files-images` bundle they are empty (`files: []`, `avatarFile: null`).
+
+  Any other value is refused with `400 entity/invalid-body`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Service key only: the user this restore acts as. Required when the entity has an author: name the author, and the request runs exactly as their own access token's. Leave it out only for an app-owned entity (no author). A user token always acts as its own user and must not send it (`400 entity/acting-user-not-allowed`).
+  Service key only: the user this request acts as. Without it, the key acts as your app, which may restore only an app-owned entity (one with no author); for an entity with an author it gets `400 entity/missing-user-id`. With it, the request runs exactly as that user's own token's, so name the author: naming anyone else gets what their token gets. An id that matches no user gets `404 entity/user-not-found`. A user token always acts as its own user and must not send it (`400 entity/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns `200` with the restored [Entity](/v8/data-models/entity) object (`deletedAt: null`), with its author (`user`) as a [user summary](/v8/data-models/user#user-summary). `files` and the author's `avatarFile` come only with `include=files`.
+Returns the restored [Entity](/v8/data-models/entity) (`deletedAt: null`), with its author (`user`) as a [user summary](/v8/data-models/user#user-summary), `null` for an app-owned entity. `files` and the author's `avatarFile` come only with `include: "files"`.
 
-The AI search entry is rebuilt in the background after the response, so the entity can take a moment to appear in search results again.
+The AI search entry is rebuilt after the response, so the entity can take a moment to appear in search results again.
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Invalid Body — 400">
-    `include` holds a value other than `files`.
+  <Accordion title="Invalid Params — 400">
+    `entityId` isn't a UUID.
 
     ```json
-    { "error": "...", "code": "entity/invalid-body" }
+    { "error": "Invalid entity id: expected a UUID.", "code": "entity/invalid-params", "param": "entityId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Body — 400">
+    `include` has a value other than `files`, or `actingUserId` isn't a UUID. `param` names the field.
+
+    ```json
+    { "error": "include: Unknown include `user`. Allowed: files.", "code": "entity/invalid-body", "param": "include" }
     ```
   </Accordion>
   <Accordion title="Missing User ID — 400">
@@ -66,51 +77,47 @@ The AI search entry is rebuilt in the background after the response, so the enti
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
 
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "entity/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Unauthorized — 401">
-    Returned when the request has no credentials.
-  </Accordion>
   <Accordion title="Posting Not Allowed — 403">
-    The author can see the entity's space but may not post in it: they can't read its content, they're banned in it or in a space above it, or its `postingPermission` doesn't include them. One answer for every cause.
+    The author can see the entity's space but may not post in it: they can't read its content, they're banned in it or in a space above it, or its `postingPermission` doesn't include them. The response doesn't say which.
 
     ```json
     { "error": "You can't post or take part in this space.", "code": "space/posting-not-allowed" }
     ```
   </Accordion>
   <Accordion title="Suspended — 403">
-    The entity's author is suspended. Nothing is restored.
+    The entity's author is suspended, also when a service key acts as them. Nothing is restored. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
 
     ```json
     {
       "error": "This account is suspended and cannot perform this action.",
       "code": "user/suspended",
-      "reason": "...",
-      "endDate": "..."
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
     }
     ```
-    `reason` is `null` when none was given; `endDate` is `null` for a suspension with no end date.
   </Accordion>
   <Accordion title="Not Found — 404">
-    The entity doesn't exist, isn't soft-deleted, was deleted in ghost mode, or the caller isn't its owner. Also returned when another request purged or restored it at the same time.
+    The entity doesn't exist, isn't soft-deleted, was deleted in ghost mode, is a draft with no author, or isn't the caller's own. Also when another request purged or restored it at the same time.
 
     ```json
     { "error": "Entity not found.", "code": "entity/not-found" }
     ```
   </Accordion>
   <Accordion title="Space Not Found — 404">
-    The entity's space is one the author can't see (for example a `private` space they're no longer an active member of). The same body as a space that doesn't exist.
+    The author can't see the entity's space (for example a `private` space they're no longer an active member of). The response is the same as for a space that doesn't exist.
 
     ```json
     { "error": "Space not found.", "code": "entity/space-not-found" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
 
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "entity/user-not-found" }
@@ -120,5 +127,8 @@ The AI search entry is rebuilt in the background after the response, so the enti
 
 ## See Also
 
+- [`useRestoreEntity`](/v8/hooks/entities/use-restore-entity): the React hook
+- [`entities.restoreEntity` in the Node SDK](/v8/node-sdk/entities#restoreentity)
+- [`entities.restoreEntity` in the JS SDK](/v8/js-sdk/entities#restoreentity)
 - [Delete Entity](/v8/api-reference/entities/delete-entity)
 - [Fetch Deleted Entities](/v8/api-reference/entities/fetch-deleted-entities)

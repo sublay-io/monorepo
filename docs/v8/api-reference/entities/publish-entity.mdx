@@ -10,48 +10,58 @@ description: "Publish a draft entity, making it publicly visible"
 | **Bundle** | [`entities`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Publishes a draft entity. After publishing, the entity appears in normal feeds and is visible to all users. The entity's `isDraft` field is set to `false` and `createdAt` is reset to the current time.
+Publishes a draft. Its `isDraft` becomes `false`, its `createdAt` and `updatedAt` are set to the current time, and everyone who can read its space can see it (everyone, when it's in no space). So in a list sorted by creation time it takes its place by when it was published, not by when the draft was saved.
 
-Only the draft's author may publish it: with their own access token, or with a service key naming them in `actingUserId` — the request then runs exactly as theirs. A draft always has an author here: one without an author, which this API never creates, is answered as not found (`404 entity/not-found`) for every caller.
+Only the draft's author may publish it: with their own access token, or with a service key naming them in `actingUserId` (the request then runs exactly as theirs). A suspended author can't (`403 user/suspended`).
+
+Publishing also does what creating a published entity does:
+
+- **Notifies each mentioned user**, when the `notifications` bundle is installed. Nobody is notified who can't read the entity's space, or who blocked the author or is blocked by them, and an author is never notified of their own entity. Saving the draft sent no notifications.
+- **Earns the author 5 reputation points**, when the `reputation` bundle is installed. They count in the entity's space, or as general reputation when it is in no space. See [Reputation](/v8/data-models/reputation).
+- **Adds its text to [AI search](/v8/semantic-search-ai)**, when the project's plan includes it. This happens after the response, so the entity can take a moment to become searchable.
 
 A draft in a space is checked again at publish, since rights can change after the draft was saved: the author must still be allowed to post in the space (see [Who can post and take part](/v8/data-models/space#who-can-post-and-take-part)). A draft that's refused stays a draft.
 
 ## Path Parameters
 
 <ParamField path="entityId" type="string" required>
-  The UUID of the draft entity to publish.
+  The UUID of the draft to publish.
 </ParamField>
 
 ## Body Parameters
 
 <ParamField body="include" type="string | string[]">
-  `files` — adds the entity's `files` and its author's `user.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. In the body, as a string or an array; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  Extra data to add to the response. The only value is `files`, in any letter case, as a string or an array: it adds the entity's `files` (images with their variants, `[]` for none) and its author's `user.avatarFile`. Without it those keys aren't returned. Without the `files-images` bundle they are empty (`files: []`, `avatarFile: null`).
+
+  Any other value is refused with `400 entity/invalid-body`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user this publish acts as. Name the draft's author, and the request runs exactly as their own access token's (naming anyone else gets what their token gets, `403`). A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 entity/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. Name the draft's author: the request then runs exactly as their own token's, and naming anyone else gets what their token gets. Without it, a service key gets `400 entity/missing-user-id`. An id that matches no user gets `404 entity/user-not-found`. A user token always acts as its own user and must not send it (`400 entity/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns the published [Entity](/v8/data-models/entity) object with `isDraft: false`, with its author (`user`) as a [user summary](/v8/data-models/user#user-summary). `files` and the author's `avatarFile` come only with `include=files`.
-
-<Note>
-  Publishing resets `createdAt` to the current time, so the entity appears as "new" in chronological feeds regardless of when the draft was created.
-</Note>
-
-<Note>
-  Mention notifications are sent when publishing, not when the draft is created. Users mentioned in the entity receive notifications at publish time.
-</Note>
+Returns the published [Entity](/v8/data-models/entity) (`isDraft: false`), with its author (`user`) as a [user summary](/v8/data-models/user#user-summary). `files` and the author's `avatarFile` come only with `include: "files"`.
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Rejected by Validation Webhook — 400">
+  <Accordion title="Invalid Params — 400">
+    `entityId` isn't a UUID.
+
     ```json
-    { "error": "Not now.", "code": "entity/webhook-validation-failed" }
+    { "error": "Invalid entity id: expected a UUID.", "code": "entity/invalid-params", "param": "entityId" }
     ```
-    Returned when your `entity.created` [validation webhook](/v8/webhooks) rejects the publish. `error` carries the `message` your webhook returned. The entity stays a draft.
+  </Accordion>
+  <Accordion title="Invalid Body — 400">
+    `include` has a value other than `files`, or `actingUserId` isn't a UUID. `param` names the field.
+
+    ```json
+    { "error": "include: Unknown include `user`. Allowed: files.", "code": "entity/invalid-body", "param": "include" }
+    ```
   </Accordion>
   <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`. Name the draft's author: the request then runs exactly as their own.
@@ -61,42 +71,72 @@ Returns the published [Entity](/v8/data-models/entity) object with `isDraft: fal
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
 
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "entity/acting-user-not-allowed" }
     ```
   </Accordion>
+  <Accordion title="Rejected by Webhook — 400">
+    Your project's `entity.created` [validation webhook](/v8/webhooks#validation-events-blocking) didn't approve the publish, couldn't be reached, or sent a response without a valid signature. The entity stays a draft. `error` is the `message` your webhook responded with, when it sent one.
+
+    ```json
+    { "error": "Not now.", "code": "entity/webhook-validation-failed" }
+    ```
+  </Accordion>
   <Accordion title="Forbidden — 403">
+    The acting user isn't the draft's author.
+
     ```json
     { "error": "Not authorized to publish this draft.", "code": "entity/forbidden" }
     ```
   </Accordion>
   <Accordion title="Posting Not Allowed — 403">
-    The author can see the draft's space but may no longer post in it: they can't read its content, they're banned in it or in a space above it, or its `postingPermission` doesn't include them. One answer for every cause.
+    The author can see the draft's space but may no longer post in it: they can't read its content, they're banned in it or in a space above it, or its `postingPermission` doesn't include them. The response doesn't say which.
 
     ```json
     { "error": "You can't post or take part in this space.", "code": "space/posting-not-allowed" }
     ```
   </Accordion>
+  <Accordion title="Suspended — 403">
+    The draft's author is suspended, also when a service key acts as them. The entity stays a draft. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
   <Accordion title="Not Found — 404">
+    No draft with this id exists: the entity is missing, already published or deleted. A draft a moderator removed and a draft with no author can't be published either.
+
     ```json
     { "error": "Draft entity not found.", "code": "entity/not-found" }
     ```
-    Returned when no draft with this ID exists, the entity is not a draft, the draft has no author, or the draft is marked removed (`moderationStatus: "removed"`; it can't be published, as a removed entity can't be edited).
   </Accordion>
   <Accordion title="Space Not Found — 404">
-    The draft's space is one the author can't see anymore (for example a `private` space they're no longer an active member of). The same body as a space that doesn't exist.
+    The author can't see the draft's space anymore (for example a `private` space they're no longer an active member of). The response is the same as for a space that doesn't exist.
 
     ```json
     { "error": "Space not found.", "code": "entity/space-not-found" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
 
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "entity/user-not-found" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`usePublishDraft`](/v8/hooks/entities/use-publish-draft): the React hook
+- [`entities.publishDraft` in the Node SDK](/v8/node-sdk/entities#publishdraft)
+- [`entities.publishDraft` in the JS SDK](/v8/js-sdk/entities#publishdraft)
+- [Create Entity](/v8/api-reference/entities/create-entity)
+- [Fetch Drafts](/v8/api-reference/entities/fetch-drafts)

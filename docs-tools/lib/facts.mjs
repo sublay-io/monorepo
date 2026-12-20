@@ -1,0 +1,120 @@
+// The generated lines on docs pages: the facts table on endpoint and hook pages,
+// and the `**Endpoint:**` line of a Node or JS function. The checker compares
+// pages with this text and the page script writes it, so both always agree.
+
+/** The guide page that explains each provider. */
+export const PROVIDER_PAGES = {
+  ChatProvider: "v8/sdk/chat/setup",
+  CommentSectionProvider: "v8/sdk/comments/comment-section",
+  ConversationProvider: "v8/sdk/chat/conversations",
+  EntityProvider: "v8/sdk/entities/provider-and-hook",
+  EventProvider: "v8/sdk/events/provider-and-hook",
+  MessageThreadProvider: "v8/sdk/chat/threads",
+  SpaceProvider: "v8/sdk/spaces/provider-and-hook",
+  SublayIntegrationProvider: "v8/sdk/redux-integration",
+  SublayProvider: "v8/sdk/getting-started",
+};
+
+const SIGN_IN = {
+  required: "Required: a user token or a service key",
+  "user-token-only": "Required: a user token. Service keys are refused",
+  "service-key-only": "Required: a service key",
+  optional: "Optional: the response depends on who is asking",
+  none: "None",
+};
+
+const PROJECT = "/v8/:projectId";
+
+/** The address without param names, which SDKs and the server spell differently. */
+export function routeKey(method, path) {
+  return `${method} ${path.replace(/:\w+/g, ":x")}`;
+}
+
+/** `pages` (parsed docs pages) supplies the links to endpoint pages. */
+export function createFacts({ routes, pages }) {
+  const routeByKey = new Map(routes.map((r) => [routeKey(r.method, r.path), r]));
+  // Reversed so the first of two pages for one route wins.
+  const pageByApi = new Map(pages.filter((p) => p.front.api).map((p) => [p.front.api, p.path]).reverse());
+
+  function routeOf(call) {
+    return routeByKey.get(routeKey(call.method, call.path));
+  }
+
+  /** The public routes a function calls, each once. */
+  function routesOf(entry) {
+    return [...new Set((entry.endpoints?.calls ?? []).map(routeOf).filter(Boolean))];
+  }
+
+  function endpointLink(route) {
+    const name = `\`${route.method} ${route.path.replace(PROJECT, "") || "/"}\``;
+    const page = pageByApi.get(`${route.method} ${route.path}`);
+    return page ? `[${name}](/${page})` : name;
+  }
+
+  /** The lines of an endpoint page's facts table. */
+  function endpointTable(route) {
+    const signIn = SIGN_IN[route.signIn];
+    if (!signIn) throw new Error(`${route.method} ${route.path}: no wording for sign-in "${route.signIn}"`);
+    return [
+      `| Request | \`${route.method} ${route.path}\` |`,
+      "|---|---|",
+      `| **Sign-in** | ${signIn}${route.signInNote ? `. ${route.signInNote.replace(/\.$/, "")}` : ""} |`,
+      `| **Bundle** | ${bundles(route.bundles)} |`,
+      `| **Rate limit** | ${rateLimits(route.rateLimits)} |`,
+    ];
+  }
+
+  /**
+   * The bundles a hook needs: the hand-written ones, or the ones its endpoints
+   * need when they all need the same. Null when that needs a decision in
+   * hook-bundles.json.
+   */
+  function hookBundles(hook) {
+    if (hook.bundles) return hook.bundles;
+    const sets = routesOf(hook).map((r) => r.bundles);
+    if (sets.length === 0 && hook.endpoints.calls.length === 0) return null;
+    const same = new Set(sets.map((s) => [...s].sort().join()));
+    return same.size > 1 ? null : (sets[0] ?? []);
+  }
+
+  /** The lines of a hook page's facts table. `packages` are the ones exporting it, main one first. */
+  function hookTable(hook, packages) {
+    const [main, ...others] = packages;
+    const rows = [`| Import | \`import { ${hook.name} } from "${main}"\` |`, "|---|---|"];
+    if (others.length > 0) rows.push(`| **Also in** | ${others.map((p) => `\`${p}\``).join(", ")} |`);
+    rows.push(`| **Bundle** | ${bundles(hookBundles(hook) ?? [])} |`);
+    const { viaProvider, calls } = hook.endpoints;
+    if (viaProvider) {
+      rows.push(`| **Provider** | ${viaProvider.map((p) => `[${p}](/${PROVIDER_PAGES[p]})`).join(", ")} |`);
+    } else if (calls.length === 0) {
+      rows.push("| **Endpoint** | None |");
+    } else if (routesOf(hook).length > 0) {
+      // A route that isn't public is left out.
+      rows.push(`| **Endpoint** | ${routesOf(hook).map(endpointLink).join(", ")} |`);
+    }
+    return rows;
+  }
+
+  /** The `**Endpoint:**` line of a Node or JS function, or null when it calls nothing public. */
+  function endpointLine(fn) {
+    const found = routesOf(fn);
+    return found.length > 0 ? `**Endpoint:** ${found.map(endpointLink).join(", ")}` : null;
+  }
+
+  return { endpointTable, hookTable, hookBundles, endpointLine, routesOf };
+}
+
+function bundles(names) {
+  return names.length > 0 ? names.map((n) => `[\`${n}\`](/v8/bundles)`).join(", ") : "None";
+}
+
+function rateLimits(limits) {
+  if (limits.length === 0) return "None";
+  return limits
+    .map(({ requests, minutes, when }) => {
+      const period = minutes === 1 ? "minute" : `${minutes} minutes`;
+      return `${requests} requests per ${period} per IP${when ? ` when ${when}` : ""}`;
+    })
+    .join("; ")
+    .replace(" when any other ", " for any other ");
+}

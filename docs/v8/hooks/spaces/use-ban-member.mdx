@@ -12,42 +12,118 @@ icon: "plug"
 
 ## Overview
 
-`useBanMember` returns a callable function for banning a member from a space by setting their status to `"banned"`. Requires the caller to be a moderator or admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)). Moderators can only ban regular members — banning an admin requires being the space's [owner](/v8/data-models/space#owner) (its `userId`: the top-level space's creator, or whoever inherited the tree when the owner's account was deleted), and the last active admin of this space cannot be banned here. Someone who owns this space or a space below it can't be banned here at all (`403 space/target-is-owner`). An admin or moderator of a space above can't be banned here either (`403 space/target-has-power-above`): lower their role there, or ban them there.
+`useBanMember` returns a function that bans a person from a space: their membership becomes `banned`, whatever it was, a pending or declined request included. Only someone with a membership record in the space can be banned.
 
-A ban is a standing bar: the member stays out until someone calls [`useUnbanMember`](/v8/hooks/spaces/use-unban-member). It is also copied to the child spaces where they're an active member, and removes the member from those spaces' chats. It's recorded as this space's own ban, even when they were already banned here by a ban copied from above, so lifting a ban in a space above doesn't lift it.
+The ban lasts until someone lifts it with [`useUnbanMember`](/v8/hooks/spaces/use-unban-member), and **covers every space below**: the person's active memberships there become `banned` too, and they can't join, post or take part anywhere under this space. They are taken out of those spaces' chats. They aren't notified.
+
+What they posted stays. Remove it with [`useModerateSpaceEntity`](/v8/hooks/spaces/use-moderate-space-entity) and [`useModerateSpaceComment`](/v8/hooks/spaces/use-moderate-space-comment). They also still read what a non-member reads: everything in a space open to everyone, nothing in a members-only or private one.
+
+The hook only sends the request: a member list you loaded and the `membersCount` of a loaded space don't change by themselves.
+
+### Who Can Ban Whom
+
+The user must be signed in. Their role counts [power from above](/v8/data-models/space-member#power-from-above).
+
+| The person | Who can ban them |
+|---|---|
+| A member, or someone whose request is pending or declined | An admin or moderator |
+| A moderator, here or in a space below | An admin |
+| An admin, here or in a space below | Only the space's [owner](/v8/data-models/space#owner) |
+| The last active admin of this space | Nobody, until there is another admin |
+| The owner of this space, or of a space below it | Nobody |
+| An admin or moderator of a space above | Nobody here: lower their role in that space, or ban them there |
+
+Someone who is banned here only because a space above banned them can be banned here too. That records this space's own ban, so lifting the one above leaves them banned here.
 
 ## Usage Example
 
 ```tsx
-import { useBanMember } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useBanMember } from "@sublay/react-js";
 
-function MemberActions({ spaceId, userId }: { spaceId: string; userId: string }) {
+function BanForm({
+  spaceId,
+  userId,
+  onBanned,
+}: {
+  spaceId: string;
+  userId: string;
+  onBanned: () => void;
+}) {
   const banMember = useBanMember();
+  const [reason, setReason] = useState("");
+  const [message, setMessage] = useState("");
+
+  const handleBan = async () => {
+    setMessage("");
+    try {
+      await banMember({ spaceId, userId, banReason: reason });
+      onBanned();
+    } catch (err) {
+      // The message says who may ban this person, such as "Only the space's owner can ban admins."
+      setMessage(isSublayError(err) && err.code ? err.message : "Couldn't ban them. Try again.");
+    }
+  };
 
   return (
-    <button onClick={() => banMember({ spaceId, userId })}>
-      Ban Member
-    </button>
+    <>
+      <input
+        value={reason}
+        maxLength={1000}
+        placeholder="Reason (only the team sees it)"
+        onChange={(e) => setReason(e.target.value)}
+      />
+      <button onClick={handleBan}>Ban</button>
+      {message && <p>{message}</p>}
+    </>
   );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="spaceId" type="string" required>
-  UUID of the space.
+  The ID of the space.
 </ParamField>
 
 <ParamField body="userId" type="string" required>
-  UUID of the user to ban — their user id, not a membership id. Must be another member: your own id is refused (`400 space/own-member-id`). Your own membership is [`useCheckMyMembership`](/v8/hooks/spaces/use-check-my-membership) / [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space).
+  The person to ban: `user.id` of an item in the member list. Their user ID, not a membership ID. The signed-in user's own ID is refused: they read their own membership with [`useCheckMyMembership`](/v8/hooks/spaces/use-check-my-membership) and end it with [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space).
 </ParamField>
 
 <ParamField body="banReason" type="string | null">
-  Why the member is banned; kept in the space's ban log and never shown to the banned user, up to 1000 characters. `null`, an empty string or whitespace only means no reason, the same as leaving it out.
+  Why they are banned, up to 1,000 characters. It is kept in the space's ban log with who banned them, and never shown to the banned person. `null` or a blank string means no reason.
 </ParamField>
 
 ## Returns
 
-Resolves with the banned membership record (`status: "banned"`), as a [SpaceMember](/v8/data-models/space-member) object: `id`, `spaceId`, `userId`, `role`, `status`, `joinedAt` and `createdAt`.
+The function resolves to the membership, as a [`SpaceMember`](/v8/data-models/space-member) with `status: "banned"`. Its `role` and `joinedAt` are unchanged.
 
-See also: [`useUnbanMember`](/v8/hooks/spaces/use-unban-member) to reverse a ban, and [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space) for a member leaving voluntarily.
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `spaceId` or `userId`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `space/moderator-required` | The user isn't an admin or moderator of the space, or of a space above it |
+| `space/forbidden` | The user is a moderator, and the person is an admin or moderator here or in a space below |
+| `space/owner-required` | The person is an admin here or in a space below, and the user isn't the space's owner |
+| `space/target-is-owner` | The person owns this space or a space below it |
+| `space/target-has-power-above` | The person is an admin or moderator of a space above |
+| `space/last-admin` | The person is the last active admin of this space |
+| `space/already-banned` | This space has already banned the person |
+| `space/membership-not-found` | The person has no membership record in this space |
+| `space/own-member-id` | `userId` is the signed-in user: the hook acts on other members only |
+| `space/not-found` | The space doesn't exist, or the user can't see it |
+
+See [Ban Member](/v8/api-reference/spaces/membership/ban-member#error-responses) for the full list.
+
+## See Also
+
+- [Ban Member](/v8/api-reference/spaces/membership/ban-member): the endpoint
+- [Unban member](/v8/hooks/spaces/use-unban-member): lift a ban
+- [Fetch space members](/v8/hooks/spaces/use-fetch-space-members): the banned ones, with `status: "banned"`
+- [Leave space](/v8/hooks/spaces/use-leave-space): for a member leaving by themselves
+- [Bans in a space tree](/v8/data-models/space-member#bans-in-a-space-tree)
+- [Space member data model](/v8/data-models/space-member)

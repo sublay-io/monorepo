@@ -12,34 +12,97 @@ icon: "plug"
 
 ## Overview
 
-`useUnbanMember` returns a callable function for unbanning a member. Sets their membership status from `"banned"` back to `"active"` in this space, and in the child spaces where this space's ban was copied down. A child space that banned the member itself keeps its ban, and so do the spaces under it. Refused while the member is still banned in a parent space. Requires the caller to be a moderator or admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)).
+`useUnbanMember` returns a function that lifts this space's ban on a person. Their membership becomes `active`, and so do the memberships in the spaces below that this ban had turned to `banned`. They become an active member even if they never were one, for example when their request was still pending when they were banned.
+
+It lifts only what this space's ban caused. A space below that banned the person itself keeps its ban, and so do the spaces under that one. While they are banned in a space above, lift that ban first.
+
+The person isn't notified. The spaces' chats come back to them the next time they open them. The hook only sends the request: a member list you loaded and the `membersCount` of a loaded space don't change by themselves.
+
+### Who Can Unban Whom
+
+The user must be signed in. Their role counts [power from above](/v8/data-models/space-member#power-from-above), which a ban of their own cancels, so nobody lifts their own ban.
+
+| The person's role | Who can unban them |
+|---|---|
+| Member | An admin or moderator |
+| Moderator | An admin |
+| Admin | Only the space's [owner](/v8/data-models/space#owner) |
+
+The role is the highest they hold here, in the spaces below that this unban lifts, and in the spaces above.
 
 ## Usage Example
 
 ```tsx
+import { useState } from "react";
 import { useUnbanMember } from "@sublay/react-js";
 
-function BannedMemberRow({ spaceId, userId }: { spaceId: string; userId: string }) {
-  const unban = useUnbanMember();
+function UnbanButton({
+  spaceId,
+  userId,
+  onUnbanned,
+}: {
+  spaceId: string;
+  userId: string;
+  onUnbanned: () => void;
+}) {
+  const unbanMember = useUnbanMember();
+  const [failed, setFailed] = useState(false);
+
+  const handleUnban = async () => {
+    setFailed(false);
+    try {
+      await unbanMember({ spaceId, userId });
+      onUnbanned(); // Take them out of the list of banned members.
+    } catch {
+      setFailed(true);
+    }
+  };
 
   return (
-    <button onClick={() => unban({ spaceId, userId })}>
-      Unban
-    </button>
+    <>
+      <button onClick={handleUnban}>Unban</button>
+      {failed && <p>Couldn't unban them. Try again.</p>}
+    </>
   );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="spaceId" type="string" required>
-  UUID of the space.
+  The ID of the space that banned them.
 </ParamField>
 
 <ParamField body="userId" type="string" required>
-  UUID of the banned user to unban — their user id, not a membership id. Must be another member: your own id is refused (`400 space/own-member-id`). Your own membership is [`useCheckMyMembership`](/v8/hooks/spaces/use-check-my-membership) / [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space).
+  The banned person: `user.id` of an item in the member list, fetched with `status: "banned"`. Their user ID, not a membership ID. The signed-in user's own ID is refused: they read their own membership with [`useCheckMyMembership`](/v8/hooks/spaces/use-check-my-membership) and end it with [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space).
 </ParamField>
 
 ## Returns
 
-Resolves with the unbanned membership record (`status: "active"`), as a [SpaceMember](/v8/data-models/space-member) object: `id`, `spaceId`, `userId`, `role`, `status`, `joinedAt` and `createdAt`.
+The function resolves to the membership, as a [`SpaceMember`](/v8/data-models/space-member) with `status: "active"`. Its `role` is the one they had before the ban.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `spaceId` or `userId`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `space/moderator-required` | The user isn't an admin or moderator of the space, or of a space above it |
+| `space/forbidden` | The user is a moderator, and the person is an admin or moderator here, in a space below that this unban lifts, or in a space above |
+| `space/owner-required` | The person is an admin in one of those spaces, and the user isn't this space's owner |
+| `space/banned-in-parent` | The person is banned in a space above. `body.bannedSpaceIds` on the error lists where |
+| `space/membership-not-found` | The person isn't banned in this space |
+| `space/own-member-id` | `userId` is the signed-in user: the hook acts on other members only |
+| `space/not-found` | The space doesn't exist, or the user can't see it |
+
+See [Unban Member](/v8/api-reference/spaces/membership/unban-member#error-responses) for the full list.
+
+## See Also
+
+- [Unban Member](/v8/api-reference/spaces/membership/unban-member): the endpoint
+- [Ban member](/v8/hooks/spaces/use-ban-member)
+- [Fetch space members](/v8/hooks/spaces/use-fetch-space-members): the banned ones, with `status: "banned"`
+- [Bans in a space tree](/v8/data-models/space-member#bans-in-a-space-tree)
+- [Space member data model](/v8/data-models/space-member)

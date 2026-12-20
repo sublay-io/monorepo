@@ -1,6 +1,6 @@
 ---
 title: "Use space mentions"
-description: "Get space mention suggestions for autocomplete in text editors"
+description: "Suggest spaces while the user types a # mention, and collect the mentions to send"
 icon: "cube"
 ---
 
@@ -12,19 +12,27 @@ icon: "cube"
 
 ## Overview
 
-`useSpaceMentions` provides autocomplete suggestion logic for `#space-slug` style mentions in text inputs. It tracks cursor position, detects mention triggers, and fetches matching spaces using debounced search.
+`useSpaceMentions` adds `#space-slug` mentions to a text input. It watches the text and the cursor, suggests spaces while the user types after `#`, puts the chosen slug into the text, and collects the `mentions` to send with the content.
 
-<Note>Spaces must have a `slug` set to be mentionable. This hook uses the `#` trigger by default.</Note>
+It looks up to 5 spaces by slug, name or description, at every level of the space tree. Like the [space directory](/v8/hooks/spaces/use-fetch-many-spaces), it finds only spaces that are `public` and whose spaces above are all `public`. Only a space with a slug can be mentioned, but the suggestions can hold spaces without one, so filter them out as the example does.
+
+Mentioning a space notifies nobody. It works signed in or signed out, though sending the content may need a signed-in user.
+
+For `@username` mentions, use [`useUserMentions`](/v8/hooks/users/use-user-mentions). To offer both in one input, call both hooks and send the two `mentions` lists together.
 
 ## Usage Example
 
 ```tsx
-import { useSpaceMentions } from "@sublay/react-js";
+import { useRef, useState } from "react";
+import { useCreateEntity, useSpaceMentions } from "@sublay/react-js";
 
-function PostEditor() {
+function EntityEditor() {
+  const createEntity = useCreateEntity();
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const [content, setContent] = useState("");
   const [cursorPosition, setCursorPosition] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const [isSelectionActive, setIsSelectionActive] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const {
     isSpaceMentionActive,
@@ -32,102 +40,140 @@ function PostEditor() {
     spaceMentionSuggestions,
     handleSpaceMentionClick,
     mentions,
+    resetSpaceMentions,
   } = useSpaceMentions({
     content,
     setContent,
     cursorPosition,
-    isSelectionActive: false,
+    isSelectionActive,
     focus: () => inputRef.current?.focus(),
   });
 
+  const handleSubmit = async () => {
+    setFailed(false);
+    try {
+      // Leave out mentions whose text the user has removed.
+      const used = mentions.filter((m) => m.type === "space" && content.includes(`#${m.slug}`));
+      await createEntity({ content, mentions: used });
+      setContent("");
+      resetSpaceMentions();
+    } catch {
+      setFailed(true);
+    }
+  };
+
   return (
     <div>
-      <input
+      <textarea
         ref={inputRef}
         value={content}
         onChange={(e) => {
           setContent(e.target.value);
-          setCursorPosition(e.target.selectionStart ?? 0);
+          setCursorPosition(e.target.selectionStart);
+        }}
+        onSelect={(e) => {
+          const { selectionStart, selectionEnd } = e.currentTarget;
+          setCursorPosition(selectionStart);
+          setIsSelectionActive(selectionStart !== selectionEnd);
         }}
       />
-      {isSpaceMentionActive && !loading && (
+      {isSpaceMentionActive && (
         <ul>
-          {spaceMentionSuggestions.map((space) => (
-            <li key={space.id} onClick={() => handleSpaceMentionClick(space)}>
-              #{space.slug}
-            </li>
-          ))}
+          {loading && <li>Loading...</li>}
+          {spaceMentionSuggestions
+            .filter((space) => space.slug)
+            .map((space) => (
+              <li key={space.id}>
+                <button onClick={() => handleSpaceMentionClick(space)}>
+                  {space.name} (#{space.slug})
+                </button>
+              </li>
+            ))}
         </ul>
       )}
+      <button onClick={handleSubmit} disabled={!content.trim()}>
+        Create
+      </button>
+      {failed && <p>Couldn't create it. Try again.</p>}
     </div>
   );
 }
 ```
 
+`mentions` goes the same way to [`useUpdateEntity`](/v8/hooks/entities/use-update-entity), [`useCreateComment`](/v8/hooks/comments/use-create-comment) and [`useSendMessage`](/v8/hooks/chat/messages/use-send-message). Each takes at most 50.
+
 ## Parameters
 
 <ParamField body="content" type="string" required>
-  The current text content of the editor.
+  The text in the input.
 </ParamField>
 
 <ParamField body="setContent" type="(value: string) => void" required>
-  Setter to update the content when a mention is selected.
+  Sets the text. Called when the user picks a suggestion.
 </ParamField>
 
 <ParamField body="focus" type="() => void" required>
-  Function to re-focus the editor after a mention is selected.
+  Focuses the input. Called after the user picks a suggestion.
 </ParamField>
 
 <ParamField body="cursorPosition" type="number" required>
-  Current cursor position in the text.
+  Where the cursor is in `content`, as a character index. Keep it up to date: the hook looks for a mention just before it.
 </ParamField>
 
 <ParamField body="isSelectionActive" type="boolean" required>
-  Whether text is currently selected. Disables mention detection during selection.
+  Whether a range of text is selected. No suggestions show while it is `true`.
 </ParamField>
 
-<ParamField body="trigger" type="string">
-  Character that triggers mention detection. Defaults to `"#"`.
+<ParamField body="trigger" type="string" default="#">
+  The character that starts a mention.
 </ParamField>
 
-<ParamField body="minChars" type="number">
-  Minimum characters after the trigger before search fires. Defaults to `3`.
+<ParamField body="minChars" type="number" default={3}>
+  How many characters must follow the trigger before spaces are looked up.
 </ParamField>
 
-<ParamField body="debounceDelay" type="number">
-  Milliseconds to wait after the last keystroke before fetching. Defaults to `1000`.
+<ParamField body="debounceDelay" type="number" default={1000}>
+  How long to wait after the last keystroke before looking spaces up, in milliseconds.
 </ParamField>
 
-<ParamField body="validPattern" type="string">
-  Regex pattern (as a string) that the text after the trigger must match. Defaults to `"[\\w\\-\\u0080-\\uFFFF]+"`: ASCII letters, digits, underscores and hyphens, plus any character outside ASCII, so a name in any language matches. That covers everything a space slug can contain. The pattern is used without the `u` flag.
+<ParamField body="validPattern" type="string" default="[\\w\\-\\u0080-\\uFFFF]+">
+  What the text after the trigger may hold, as the source of a regular expression, used without the `u` flag. The default takes ASCII letters, digits, underscores and hyphens, and every character outside ASCII, which covers any slug.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="isSpaceMentionActive" type="boolean">
-  Whether the mention autocomplete is currently active.
+  Whether to show the suggestions: the user is typing a mention, and its spaces are being looked up or were found. It turns `false` when nothing matches.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  Whether suggestions are being fetched.
+  `true` while spaces are being looked up, the wait of `debounceDelay` included.
 </ResponseField>
 
 <ResponseField name="spaceMentionSuggestions" type="Space[]">
-  Matching spaces to display as suggestions.
+  Up to 5 matching [spaces](/v8/data-models/space). A lookup that fails is logged and not reported: the earlier suggestions stay.
 </ResponseField>
 
 <ResponseField name="handleSpaceMentionClick" type="(space: Space) => void">
-  Call this when a suggestion is selected. Replaces the trigger text with the space slug. The suggestions then stay closed until the text or the cursor position changes.
+  Call it when the user picks a suggestion. Puts `#slug` and a space in place of what they typed, adds the space to `mentions` and focuses the input. The suggestions then stay closed until the text or the cursor changes. Throws for a space with no slug.
 </ResponseField>
 
 <ResponseField name="mentions" type="Mention[]">
-  Accumulated list of all selected mentions (id, slug, type: "space").
+  The spaces picked so far, each once, as `{ type: "space", id, slug }` ([Mention](/v8/data-models/comment#mention)). Removing a mention from the text doesn't remove it here.
 </ResponseField>
 
 <ResponseField name="addSpaceMention" type="(space: Space) => void">
-  Manually add a space to the mentions list.
+  Adds a space to `mentions` without touching the text. Throws a [`SublayError`](/v8/hooks/overview#sublayerror) for a space with no slug.
 </ResponseField>
 
 <ResponseField name="resetSpaceMentions" type="() => void">
-  Clear all mention state.
+  Empties `mentions` and closes the suggestions. Call it after the content is sent.
 </ResponseField>
+
+## See Also
+
+- [Use user mentions](/v8/hooks/users/use-user-mentions)
+- [Create entity](/v8/hooks/entities/use-create-entity)
+- [Create comment](/v8/hooks/comments/use-create-comment)
+- [Fetch many spaces](/v8/hooks/spaces/use-fetch-many-spaces)
+- [Slugs and short IDs](/v8/data-models/space#slugs-and-short-ids)

@@ -1,6 +1,6 @@
 ---
 title: "Use space permissions"
-description: "Compute resolved permissions for a user in a space"
+description: "Turn a fetched space into flags for what the user may do in it"
 icon: "cube"
 ---
 
@@ -12,78 +12,93 @@ icon: "cube"
 
 ## Overview
 
-`useSpacePermissions` is a utility hook that turns a space's standing fields (`userStatus`, `isMember`) and its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) (the user's powers) into flat flags. Every flag comes from the server (see [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated)); the hook never works them out from the space's settings. While they are missing (for example while the space is loading), every flag is `false`. It is used internally by `useSpaceData` and exposed for cases where you need the flags outside of a `SpaceProvider`.
+`useSpacePermissions` turns the fields of a space you fetched yourself into the same flags that [`useSpace`](/v8/hooks/spaces/use-space) returns: whether the user is a member, pending or banned, and what they may do. Inside a `SpaceProvider` you don't need it.
 
-<Tip>In most cases, you should use `useSpace` instead — it exposes `isMember`, `isAdmin`, `canPost`, etc. directly. Use `useSpacePermissions` only when working outside a SpaceProvider context.</Tip>
+It sends no request and works nothing out from the space's settings: every flag comes from what the server returned for the user who fetched the space. So fetch the space again after the user joins, leaves, signs in or signs out. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
 
 ## Usage Example
 
 ```tsx
-import { useSpacePermissions } from "@sublay/react-js";
+import { useSpacePermissions, type SpaceDetailed } from "@sublay/react-js";
 
-const permissions = useSpacePermissions({
-  memberPermissions: space.memberPermissions,
-  userStatus: space.userStatus,
-  isMember: space.isMember,
-  postingPermission: space.postingPermission,
-  readingPermission: space.readingPermission,
-});
+// `space` comes from `useFetchSpace`, or its slug and short ID siblings.
+function SpaceToolbar({ space }: { space: SpaceDetailed }) {
+  const { canPost, canModerate, isPending } = useSpacePermissions({
+    memberPermissions: space.memberPermissions,
+    userStatus: space.userStatus,
+    isMember: space.isMember,
+    postingPermission: space.postingPermission,
+  });
 
-console.log(permissions.canPost, permissions.isAdmin);
+  return (
+    <div>
+      {canPost && <a href={`/spaces/${space.shortId}/new`}>New entity</a>}
+      {canModerate && <a href={`/spaces/${space.shortId}/moderation`}>Moderation</a>}
+      {isPending && <p>Your request is waiting for approval.</p>}
+    </div>
+  );
+}
 ```
 
 ## Parameters
 
 <ParamField body="memberPermissions" type="SpaceMemberPermissions | null | undefined" required>
-  The space's `memberPermissions`, the user's powers, which every single-space fetch returns, for members and non-members alike. `null` or `undefined` makes every power flag (`isAdmin`, `isModerator`, `canPost`, `canModerate`, `canRead`) `false`.
-</ParamField>
-
-<ParamField body="userStatus" type='"pending" | "active" | "banned" | "rejected" | null | undefined'>
-  The space's `userStatus`: the user's standing, `"banned"` for a ban in this space or any space above it. `null` or `undefined` means no membership.
-</ParamField>
-
-<ParamField body="isMember" type="boolean | undefined">
-  The space's `isMember`. When left out, `isMember` is `true` only when `userStatus` is `"active"`.
+  The space's [`memberPermissions`](/v8/data-models/space#spacememberpermissions). With `null` or `undefined`, as while the space loads, every power (`isAdmin`, `isModerator`, `canPost`, `canModerate`, `canRead`) is `false`. Spaces from a list don't carry it: fetch the single space.
 </ParamField>
 
 <ParamField body="postingPermission" type='"anyone" | "members" | "team"' required>
-  The space's posting permission setting. It doesn't change the flags.
+  The space's `postingPermission`. Required by the type, but it changes none of the flags.
+</ParamField>
+
+<ParamField body="userStatus" type='"pending" | "active" | "banned" | "rejected" | null'>
+  The space's `userStatus`. `null` or left out means no membership.
+</ParamField>
+
+<ParamField body="isMember" type="boolean">
+  The space's `isMember`. Left out, the returned `isMember` is `true` when `userStatus` is `"active"`.
 </ParamField>
 
 <ParamField body="readingPermission" type='"anyone" | "members"'>
-  The space's reading permission setting. Defaults to `"anyone"`. It doesn't change the flags.
+  The space's `readingPermission`. It changes none of the flags.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="isMember" type="boolean">
-  Whether the user is an active member: the space's `isMember`, which is `false` for a user banned in this space or any space above it.
-</ResponseField>
-
-<ResponseField name="isAdmin" type="boolean">
-  Whether the user is an admin.
-</ResponseField>
-
-<ResponseField name="isModerator" type="boolean">
-  Whether the user is a moderator.
-</ResponseField>
-
-<ResponseField name="canPost" type="boolean">
-  Whether the user can post entities in the space, as the server reports it.
-</ResponseField>
-
-<ResponseField name="canModerate" type="boolean">
-  Whether the user can moderate content.
-</ResponseField>
-
-<ResponseField name="canRead" type="boolean">
-  Whether the user can read content in the space, as the server reports it.
+  The user is an active member and isn't banned here or in any space above.
 </ResponseField>
 
 <ResponseField name="isPending" type="boolean">
-  Whether the user has a pending membership (`userStatus` is `"pending"`).
+  The user's join request is waiting for approval.
 </ResponseField>
 
 <ResponseField name="isBanned" type="boolean">
-  Whether the user is banned in this space or any space above it (`userStatus` is `"banned"`).
+  The user is banned from this space or from any space above it.
 </ResponseField>
+
+<ResponseField name="isAdmin" type="boolean">
+  The user has an admin's powers here, through their role in this space or [power from above](/v8/data-models/space-member#power-from-above). So it can be `true` while `isMember` is `false`.
+</ResponseField>
+
+<ResponseField name="isModerator" type="boolean">
+  The user has a moderator's powers here, in the same way. `false` for an admin: use `canModerate` to cover both.
+</ResponseField>
+
+<ResponseField name="canRead" type="boolean">
+  The user can read the space's content.
+</ResponseField>
+
+<ResponseField name="canPost" type="boolean">
+  The user can post entities in the space.
+</ResponseField>
+
+<ResponseField name="canModerate" type="boolean">
+  The user can moderate the space: its content, members and reports.
+</ResponseField>
+
+## See Also
+
+- [Use space](/v8/hooks/spaces/use-space)
+- [Fetch space](/v8/hooks/spaces/use-fetch-space)
+- [Check my membership](/v8/hooks/spaces/use-check-my-membership)
+- [SpaceMemberPermissions](/v8/data-models/space#spacememberpermissions)

@@ -1,90 +1,231 @@
 ---
 title: "Overview"
-description: "Build spaces with membership, moderation, rules, and optional chat"
+description: "Give users their own places to gather, post and chat, with members, roles and settings"
 ---
 
-Spaces are groups where users can gather, post content, and interact under customizable rules. Each space has its own membership system, permission levels, moderation tools, and optionally an integrated chat conversation.
+A **space** is a place inside your app with its own members, team and content: a group, a club, a server, a project. With the SDK you can let users find, create, join and run spaces, post in them, chat in them, and nest them under each other.
 
-<Note>
-  **Requires the `spaces` bundle.** Spaces are only available when the `spaces` bundle is installed on your project (space-level chat additionally needs the `chat` bundle). See [Bundles](/v8/bundles) to add it.
-</Note>
+You need the `spaces` [bundle](/v8/bundles) in your project, and a [`SublayProvider`](/v8/quick-start) above your components. Without the bundle, every request about spaces fails with `403 database/tables-not-available`. Posting in spaces also needs `entities`, avatars and banners need `files-images`, and space chat needs `chat`. Everything here is exported by `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo`.
 
-## In This Section
+## How It Works
 
-<CardGroup cols={2}>
-  <Card title="Provider & Hook" href="/v8/sdk/spaces/provider-and-hook">
-    Load a space into context and access its state and operations
-  </Card>
-  <Card title="Membership" href="/v8/sdk/spaces/membership">
-    Join/leave spaces, approval workflows, role management
-  </Card>
-  <Card title="Moderation" href="/v8/sdk/spaces/moderation">
-    Approve or remove content, handle member and content reports
-  </Card>
-  <Card title="Rules" href="/v8/sdk/spaces/rules">
-    Create and display space rules for members
-  </Card>
-  <Card title="Space Lists" href="/v8/sdk/spaces/space-lists">
-    Browse and paginate spaces with filtering and sorting
-  </Card>
-</CardGroup>
+1. **A user creates a space**, and becomes its admin and its [owner](/v8/data-models/space#owner). The owner is the space's `userId`.
+2. **Others join it.** By default joining makes a request that an admin or moderator approves. Admins and moderators can also add people themselves.
+3. **Members post entities in it**, and can chat in its conversation.
+4. **Its team runs it.** Moderators answer requests, moderate content and ban members. Admins also change the space's settings, make members moderators, and create sub-spaces. Only the owner makes or removes admins, or deletes the space.
 
-## Core Architecture
+### Settings
 
-Spaces follow the provider + hook pattern used throughout Sublay. Wrap your space UI with a `SpaceProvider` and access everything via `useSpace`.
+Each space decides these for itself. Its admins can change them at any time:
+
+| Setting | What it decides | Values |
+|---------|-----------------|--------|
+| `visibility` | Who can find and see the space | `"public"` (default): listed in the directory and in search. `"unlisted"`: not listed, but anyone with its link sees it, if they can see the space above it. `"private"`: seen only by its active members |
+| `readingPermission` | Who can read its content | `"anyone"` (default) who can see the space, or only `"members"` |
+| `postingPermission` | Who can post entities in it | `"members"` (default), `"anyone"` who can read it, or `"team"`: its admins and moderators |
+| `requireJoinApproval` | Whether joining needs approval | `true` (default) or `false` |
+| `nsfw` | Whether the space is flagged NSFW. It labels content, and hides nothing | `false` (default) or `true` |
+
+The admins and moderators of the spaces above a space pass all of these: they can see, read and post in it too.
+
+Seeing and reading are separate. With `visibility: "public"` and `readingPermission: "members"`, everyone finds the space and can ask to join, but only its members read what is inside. A signed-out visitor sees and reads what any non-member does.
+
+### What the Current User May Do
+
+Don't work permissions out from the settings. The server sends them with every space it returns on its own, for members, other users and signed-out visitors alike, and [`useSpace`](/v8/sdk/spaces/provider-and-hook) gives them to you as `canRead`, `canPost`, `canModerate`, `isAdmin` and `isModerator`. They count the settings, the user's role, bans, and the spaces above. See [How Permissions Are Calculated](/v8/data-models/space#how-permissions-are-calculated).
+
+Spaces in a list don't carry these permissions, only the user's standing: `isMember` and `userStatus`.
+
+## Creating a Space
+
+`useCreateSpace` creates one, with its avatar and banner in the same call:
 
 ```tsx
-import { SpaceProvider, useSpace } from "@sublay/react-js";
+import { useState, type FormEvent } from "react";
+import { isSublayError, useCreateSpace, useUser } from "@sublay/react-js";
 
-function SpacePage() {
+const messages: Record<string, string> = {
+  "space/slug-taken": "That address is taken. Choose another one.",
+  "space/invalid-body": "Check the name (3 to 100 characters) and the address (letters, numbers, - and _).",
+  "space/parent-admin-required": "Only an admin of the space above can create a space here.",
+  "space/max-depth-exceeded": "Spaces can't be nested any deeper here.",
+  "space/unsupported-file-type": "Use a JPEG, PNG, WebP, AVIF or TIFF image.",
+  "user/suspended": "Your account is suspended, so you can't create spaces.",
+};
+
+export function NewSpaceForm({
+  parentSpaceId,
+  onCreated,
+}: {
+  parentSpaceId?: string; // creates a sub-space of that space
+  onCreated: (spaceId: string) => void;
+}) {
+  const { user } = useUser();
+  const createSpace = useCreateSpace();
+  const [name, setName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [isPrivate, setIsPrivate] = useState(false);
+  const [approval, setApproval] = useState(true);
+  const [avatar, setAvatar] = useState<File | null>(null);
+  const [banner, setBanner] = useState<File | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+
+  if (!user) return <p>Sign in to create a space.</p>;
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    setMessage("");
+    try {
+      const space = await createSpace({
+        name,
+        slug, // blank: no slug
+        parentSpaceId,
+        visibility: isPrivate ? "private" : "public",
+        requireJoinApproval: approval,
+        avatarFile: avatar ? { file: avatar } : undefined,
+        bannerFile: banner ? { file: banner } : undefined,
+      });
+      onCreated(space.id);
+    } catch (err) {
+      const code = isSublayError(err) ? err.code : undefined;
+      setMessage((code && messages[code]) || "Couldn't create the space. Try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <SpaceProvider spaceId="space-uuid">
-      <SpaceContent />
-    </SpaceProvider>
-  );
-}
-
-function SpaceContent() {
-  const { space, isMember, canPost, joinSpace } = useSpace();
-
-  if (!space) return <div>Loading...</div>;
-
-  return (
-    <div>
-      <h1>{space.name}</h1>
-      {!isMember && (
-        <button onClick={joinSpace}>Join Space</button>
+    <form onSubmit={handleSubmit}>
+      <input
+        placeholder="Name"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        minLength={3}
+        maxLength={100}
+        required
+      />
+      <input
+        placeholder="Address (optional)"
+        value={slug}
+        onChange={(e) => setSlug(e.target.value)}
+      />
+      <label>
+        <input
+          type="checkbox"
+          checked={isPrivate}
+          onChange={(e) => setIsPrivate(e.target.checked)}
+        />
+        Private: only people you add can see it
+      </label>
+      {!isPrivate && (
+        <label>
+          <input
+            type="checkbox"
+            checked={approval}
+            onChange={(e) => setApproval(e.target.checked)}
+          />
+          Approve people who ask to join
+        </label>
       )}
-    </div>
+      <label>
+        Avatar
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/avif"
+          onChange={(e) => setAvatar(e.target.files?.[0] ?? null)}
+        />
+      </label>
+      <label>
+        Banner
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/avif"
+          onChange={(e) => setBanner(e.target.files?.[0] ?? null)}
+        />
+      </label>
+      <button disabled={saving}>{saving ? "Creating..." : "Create"}</button>
+      {message && <p>{message}</p>}
+    </form>
   );
 }
 ```
 
-## Permission Model
+On React Native, pass each image as `{ file: { uri, name, type } }`, from your image picker.
 
-Each space has two independent permission settings:
+Only a signed-in user can create a space. `onCreated` usually opens the new space's page. A loaded list doesn't show the new space until you fetch the list again: see [Space Lists](/v8/sdk/spaces/space-lists#what-updates-by-itself).
 
-- **`readingPermission`** — `"anyone"` or `"members"`. Controls who can see content.
-- **`postingPermission`** — `"anyone"`, `"members"`, or `"team"` (the space's admins and moderators, including those of the spaces above it). Controls who can post.
+To tell the user whether an address is free while they type, use [`useCheckSlugAvailability`](/v8/hooks/spaces/use-check-slug-availability). To link to a space, the `slug` reads better, but its admins can change it. The space's `shortId` never changes.
 
-`useSpace` exposes the current user's resolved permissions (`canPost`, `canRead`, `canModerate`, `isAdmin`, `isModerator`) from the space's `memberPermissions`, which the server always returns, for members, non-members and signed-out users alike. The server works them out from these settings, the spaces above, bans and the user's membership (see [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated)); the SDK never guesses them.
+## Private Spaces
 
-Separately, each space has a **`visibility`** setting — `"public"` (default), `"unlisted"`, or `"private"` — that controls who can find and see the space, independent of the permission model above:
+With `visibility: "private"`, only the space's active members, and the admins and moderators of the spaces above it, see that it exists. For everyone else, loading it fails with `404 space/not-found`, as if there were no such space. That includes people who are banned from it or whose request is waiting.
 
-- `"unlisted"` keeps a space out of the directory and search, and out of sub-space lists for anyone who isn't a member of it or an admin or moderator of a space above it, but anyone who can see the space above it reaches it by id, short id or slug.
-- `"private"` makes a space seen only by its active members and the admins and moderators of the spaces above it. Everyone else — including users with a pending, banned or rejected membership, and a service key without `actingUserId` — gets `404`, as if it didn't exist, and so do the spaces under it (unless they are a member of one of those, or an admin or moderator of a space above it). A private space can't be joined by anyone who can't see it (an admin or moderator of a space above can see it, and join it): its moderators and admins add its members with [`useAddMember`](/v8/hooks/spaces/use-add-member).
-- Listings show a space only if it and every space above it are `"public"`. Where a space the viewer can't see would be embedded (`parentSpace`, an entity's `space`), it is `null`.
+- **Nobody can ask to join** a space they can't see. Its admins and moderators [add its members](/v8/sdk/spaces/membership#adding-members). Build that screen, or a private space stays empty.
+- **It is in no directory or search.** Its members find it in their own list, with [`useFetchMySpaces`](/v8/sdk/spaces/space-lists#my-spaces).
+- **The spaces under it are hidden as well**, except from their own members.
+- **Where it would appear inside something else, it is left out:** the `parentSpace` of a sub-space is `null`, and its place in a breadcrumb is `{ hidden: true }`.
 
-See the [Space data model](/v8/data-models/space#visibility) for the full rule.
+A member who leaves stops seeing it at once, and has to be added again to return. See [Visibility](/v8/data-models/space#visibility) for the full rules.
 
-## Hierarchy
+## Spaces Inside Spaces
 
-Spaces can be nested up to 10 levels deep. A child space is created by passing a `parentSpaceId` to `useCreateSpace`. Only admins of the parent space can create child spaces, including admins of a space above it. The new child space has one member, its creator, as admin.
+A space created with a `parentSpaceId` is a sub-space: a channel of a server, a course of a school. Spaces nest up to 10 levels below the top one, and a space can't be moved later.
 
-An active admin or moderator of a space has that power in every space below it, without being a member there: they see and read those spaces (private ones included), moderate them, manage their members and bans, and post wherever members may. Roles are changed one space at a time, and a ban in a space is copied to the spaces below it. To decide whether to show admin or moderation tools in a space, read `canModerate`, `isAdmin` and `isModerator` from `useSpace` or [`useCheckMyMembership`](/v8/hooks/spaces/use-check-my-membership), not a member's stored `role`. See [Power from above](/v8/data-models/space-member#power-from-above).
+- **Who creates them:** an admin of the parent space or of any space above it. The creator becomes the sub-space's admin and its only member. The whole tree keeps one owner, the top-level space's.
+- **Members are separate.** Joining a space doesn't join its sub-spaces, and a user can be in a sub-space without being in its parent.
+- **Power reaches down.** An admin or moderator of a space has that power in every space below it, private ones included, without being a member there. See [Power from Above](/v8/data-models/space-member#power-from-above).
+- **Some settings reach down.** Under a private space or a members-only one, the spaces below are closed to outsiders too. Under an NSFW space, they all count as NSFW. A ban covers the spaces below as well. See [What Reaches the Spaces Below](/v8/data-models/space#what-reaches-the-spaces-below).
 
-The space directory lists top-level spaces by default. Pass a space id as `parentSpaceId` to list that space's direct sub-spaces, or `"any"` to list spaces at every level. See [Space Lists](/v8/sdk/spaces/space-lists).
+To show the path to a space and its sub-spaces, see [Breadcrumb and Sub-Spaces](/v8/sdk/spaces/provider-and-hook#breadcrumb-and-sub-spaces).
 
-## What's Next
+## Content and Chat in a Space
 
-Start with the [Provider & Hook](/v8/sdk/spaces/provider-and-hook) to learn how to set up a space in your component tree, then explore membership and moderation features.
+- **Entities:** give [`useEntityList`](/v8/sdk/entity-lists/fetch-entities) the space's ID in `config.spaceId` to list what was posted there, and use its `createEntity` to post there. [The space page](/v8/sdk/spaces/provider-and-hook#content-in-the-space) shows both.
+- **Chat:** every space has one conversation, for its active members. [`useSpaceConversation`](/v8/hooks/chat/conversations/use-space-conversation) loads it. See [Space Conversations](/v8/sdk/chat/conversations#space-conversations).
+
+## In This Section
+
+<CardGroup cols={2}>
+  <Card title="SpaceProvider & useSpace" href="/v8/sdk/spaces/provider-and-hook">
+    Build a space's page: join and leave, controls by role, settings, breadcrumb and sub-spaces.
+  </Card>
+  <Card title="Membership" href="/v8/sdk/spaces/membership">
+    Build the members screen: requests, roles, adding people and bans.
+  </Card>
+  <Card title="Space Lists" href="/v8/sdk/spaces/space-lists">
+    Build the directory, with search, sorting and pages, and the user's own spaces.
+  </Card>
+  <Card title="Moderation" href="/v8/sdk/spaces/moderation">
+    Approve or remove content, and handle reports.
+  </Card>
+  <Card title="Rules" href="/v8/sdk/spaces/rules">
+    Write and show a space's rules.
+  </Card>
+</CardGroup>
+
+## Hooks
+
+<CardGroup cols={2}>
+  <Card title="useSpace" href="/v8/hooks/spaces/use-space">
+    The space a `SpaceProvider` holds, with what the user may do in it.
+  </Card>
+  <Card title="useSpaceList" href="/v8/hooks/space-lists/use-space-list">
+    The directory of spaces, filtered, sorted and in pages.
+  </Card>
+  <Card title="useCreateSpace" href="/v8/hooks/spaces/use-create-space">
+    Create a space or a sub-space.
+  </Card>
+  <Card title="useFetchMySpaces" href="/v8/hooks/spaces/use-fetch-my-spaces">
+    The spaces the signed-in user belongs to.
+  </Card>
+</CardGroup>
+
+## See Also
+
+- [Space data model](/v8/data-models/space)
+- [Space Member data model](/v8/data-models/space-member)
+- [Reputation](/v8/data-models/reputation): what users earn in each space
+- [Node SDK: Spaces](/v8/node-sdk/spaces)
+- [JS SDK: Spaces](/v8/js-sdk/spaces)

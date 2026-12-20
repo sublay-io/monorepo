@@ -1,6 +1,6 @@
 ---
 title: "Delete space"
-description: "Delete a space and all its associated data"
+description: "Permanently delete a space and everything in it"
 icon: "plug"
 ---
 
@@ -12,33 +12,83 @@ icon: "plug"
 
 ## Overview
 
-`useDeleteSpace` returns a callable function for deleting a space. Only the space's [owner](/v8/data-models/space#owner) can delete it (its `userId`: the top-level space's creator, or whoever inherited the tree when the owner's account was deleted, so whoever created a sub-space can't delete it), and not while they are banned from the space or from a space above it. A space with no owner can't be deleted through the API. Deletion cascades to all entities, members, child spaces, rules, and reports associated with the space.
+`useDeleteSpace` returns a function that permanently deletes a space and every space below it. The user must be signed in, and be the space's [owner](/v8/data-models/space#owner) (its `userId`): the creator of the top-level space, or whoever inherited it. Whoever created a sub-space is its admin, not its owner. A space with no owner can be deleted only from the dashboard.
 
-<Warning>Deleting a space is permanent. All entities, comments, members, child spaces, and rules belonging to the space are also deleted. The reputation users earned in the space and its sub-spaces is removed from their totals (see [Reputation](/v8/data-models/reputation#buckets)).</Warning>
+<Warning>
+  A deleted space can't be restored. All its entities, comments, reactions, events, chats, members, bans, rules, reports and files go with it, in the spaces below too, and the reputation users earned there is taken off their totals. To hide a space instead, [set its `visibility`](/v8/hooks/spaces/use-update-space) to `"private"`.
+</Warning>
+
+Members aren't notified. A project can turn space deletion off in the dashboard.
+
+The hook only sends the delete: a `SpaceProvider` and the lists that hold the space keep it. Take the user to another page afterwards. To also take it out of a list, use `deleteSpace` from [`useSpaceListActions`](/v8/hooks/space-lists/use-space-list-actions).
 
 ## Usage Example
 
 ```tsx
-import { useDeleteSpace } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useDeleteSpace, useUser, type Space } from "@sublay/react-js";
 
-function DeleteSpaceButton({ spaceId }: { spaceId: string }) {
+function DeleteSpaceButton({ space, onDeleted }: { space: Space; onDeleted: () => void }) {
+  const { user } = useUser();
   const deleteSpace = useDeleteSpace();
+  const [message, setMessage] = useState("");
 
   const handleDelete = async () => {
-    if (!confirm("Are you sure? This cannot be undone.")) return;
-    await deleteSpace({ spaceId });
+    if (!confirm(`Delete ${space.name} and everything in it? This can't be undone.`)) return;
+    setMessage("");
+    try {
+      await deleteSpace({ spaceId: space.id });
+      onDeleted(); // Leave the space's page.
+    } catch (err) {
+      if (isSublayError(err) && err.code === "space/deletion-disabled") {
+        setMessage("Spaces can't be deleted in this app.");
+      } else {
+        setMessage("Couldn't delete the space. Try again.");
+      }
+    }
   };
 
-  return <button onClick={handleDelete}>Delete Space</button>;
+  if (!user || space.userId !== user.id) return null;
+
+  return (
+    <>
+      <button onClick={handleDelete}>Delete space</button>
+      {message && <p>{message}</p>}
+    </>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="spaceId" type="string" required>
-  UUID of the space to delete.
+  The ID of the space to delete.
 </ParamField>
 
 ## Returns
 
-`Promise<void>`: resolves with nothing once the space is deleted.
+The function resolves to nothing (`Promise<void>`) once the space is deleted.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `spaceId`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `space/owner-required` | The user doesn't own the space, or it has no owner |
+| `space/deletion-disabled` | The project turned space deletion off |
+| `space/banned` | The owner is banned from the space, or from a space above it |
+| `space/not-found` | The space doesn't exist, or the user doesn't own it and can't see it |
+| `space/delete-failed` | Another request deleted the space at the same moment |
+
+See [Delete Space](/v8/api-reference/spaces/delete-space#error-responses) for the full list.
+
+## See Also
+
+- [Delete Space](/v8/api-reference/spaces/delete-space): the endpoint
+- [Leave space](/v8/hooks/spaces/use-leave-space)
+- [Update space](/v8/hooks/spaces/use-update-space)
+- [Use space list](/v8/hooks/space-lists/use-space-list)
+- [Owner](/v8/data-models/space#owner)

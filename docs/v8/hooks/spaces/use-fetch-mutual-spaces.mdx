@@ -1,6 +1,6 @@
 ---
 title: "Fetch mutual spaces"
-description: "Fetch spaces shared between the current user and another user"
+description: "Fetch the spaces the signed-in user shares with another user"
 icon: "plug"
 ---
 
@@ -12,60 +12,109 @@ icon: "plug"
 
 ## Overview
 
-`useFetchMutualSpaces` returns a callable function that fetches the spaces both the authenticated user and another user are active members of — their spaces in common. The response is a paginated list of [Space](/v8/data-models/space) objects.
+`useFetchMutualSpaces` returns a function that fetches one page of the spaces that the signed-in user and another user are both active members of, for example to show on a profile. The user must be signed in.
+
+Private and unlisted spaces are included, since both users are in them. Blocks between the two change nothing. The hook keeps nothing: each call sends a request.
 
 ## Usage Example
 
 ```tsx
-import { useFetchMutualSpaces } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useFetchMutualSpaces, useUser, type Space } from "@sublay/react-js";
 
 function MutualSpaces({ otherUserId }: { otherUserId: string }) {
+  const { user } = useUser();
   const fetchMutualSpaces = useFetchMutualSpaces();
+  const [spaces, setSpaces] = useState<Space[]>([]);
+  const [total, setTotal] = useState(0);
 
-  const loadMutual = async () => {
-    const result = await fetchMutualSpaces({ userId: otherUserId, page: 1, limit: 20 });
-    // result.data: Space[]
-    result.data.forEach((space) => {
-      console.log(space.name, space.membersCount);
-    });
-  };
+  useEffect(() => {
+    let current = true;
+    setSpaces([]);
+    setTotal(0);
+    // Nothing to compare when signed out or on the user's own profile.
+    if (!user?.id || user.id === otherUserId) return;
+    fetchMutualSpaces({ userId: otherUserId, limit: 5 })
+      .then((result) => {
+        if (!current) return;
+        setSpaces(result.data);
+        setTotal(result.pagination.totalItems);
+      })
+      .catch(() => {}); // Show nothing.
+    return () => {
+      current = false;
+    };
+  }, [fetchMutualSpaces, otherUserId, user?.id]);
+
+  if (spaces.length === 0) return null;
+
+  return (
+    <p>
+      {total} in common: {spaces.map((space) => space.name).join(", ")}
+      {total > spaces.length && "…"}
+    </p>
+  );
 }
 ```
 
 ## Parameters
 
-Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
+Passed to the returned function, as one object. Every optional field also takes `null`, meaning not set: the same as leaving it out.
 
 <ParamField body="userId" type="string" required>
-  The other user's ID. Mutual spaces are computed between this user and the authenticated user.
+  The other user's ID. An ID that matches no user gives an empty page, and the signed-in user's own ID lists all the spaces they are in.
 </ParamField>
 
-<ParamField body="page" type="number">
-  Page number. Defaults to `1`.
+<ParamField body="page" type="number | null" default={1}>
+  The page to fetch, starting at `1`.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Number of results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 space/invalid-query`, never lowered to `100`.
+<ParamField body="limit" type="number | null" default={20}>
+  Spaces per page: a whole number from `1` to `100`. A larger one is refused with `space/invalid-query`, never lowered to `100`.
 </ParamField>
 
-<ParamField body="sortBy" type="string">
-  Sort order: `"joinedAt"` (when you joined each space), `"createdAt"` (when the space was created), `"alphabetical"` (by name) or `"members"` (by active member count). Defaults to `"joinedAt"`.
+<ParamField body="sortBy" type='"joinedAt" | "createdAt" | "alphabetical" | "members" | null' default="joinedAt">
+  What to order by: `"joinedAt"` (when the signed-in user joined), `"createdAt"` (when the space was created), `"alphabetical"` (the name) or `"members"` (the number of active members).
 </ParamField>
 
-<ParamField body="sortDir" type="string">
-  Direction, `"asc"` or `"desc"`, for any `sortBy`. Left out: A–Z for `"alphabetical"`, otherwise newest / most first.
+<ParamField body="sortDir" type='"asc" | "desc" | null'>
+  The sort direction. Left out: A–Z for `"alphabetical"`, and newest or most first for the others.
 </ParamField>
 
-<ParamField body="include" type="SpaceIncludeParam">
-  Optional. A single value or an array; the only value is `"files"`. It adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Without it those keys are absent.
+<ParamField body="include" type="SpaceIncludeParam | null">
+  Extra data to add to each space, as a single value or an array. The only value is `"files"`: its `avatarFile` and `bannerFile`, each `null` when there is none, or without the `files-images` bundle. Left out, those keys are absent.
 </ParamField>
 
 ## Returns
 
+The function resolves to a `PaginatedResponse<Space>`:
+
 <ResponseField name="data" type="Space[]">
-  The spaces both users share ([Space](/v8/data-models/space)). Computed fields such as `membersCount` and `isMember` reflect the authenticated user.
+  The [spaces](/v8/data-models/space) on this page. `isMember`, `userStatus` and `childSpacesCount` are as the signed-in user sees them, not the other user. They carry no `memberPermissions`.
 </ResponseField>
 
-<ResponseField name="pagination" type="object">
-  Standard pagination metadata.
+<ResponseField name="pagination" type="{ page: number; pageSize: number; totalPages: number; totalItems: number; hasMore: boolean }">
+  Where this page sits in the list:
+
+  - `page`, `pageSize`: the page and the page size that were fetched.
+  - `totalPages`, `totalItems`: how many pages and how many matching spaces there are in all.
+  - `hasMore`: `true` when there is a next page.
 </ResponseField>
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `space/invalid-params` | `userId` isn't a UUID |
+| `space/invalid-query` | An option has a value it doesn't take, such as a `limit` above `100`. `param` names it |
+
+See [Fetch Mutual Spaces](/v8/api-reference/spaces/fetch-mutual-spaces#error-responses) for the full list.
+
+## See Also
+
+- [Fetch Mutual Spaces](/v8/api-reference/spaces/fetch-mutual-spaces): the endpoint
+- [Fetch my spaces](/v8/hooks/spaces/use-fetch-my-spaces)
+- [Fetch many spaces](/v8/hooks/spaces/use-fetch-many-spaces)
+- [Space data model](/v8/data-models/space)

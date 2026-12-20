@@ -1,37 +1,81 @@
 ---
 title: "Space Lists"
-description: "Browse, search, and paginate spaces with filtering and sorting"
+description: "Build a space directory with search, sorting and pages, and a user's own spaces"
 ---
 
-The `useSpaceList` hook provides a Redux-backed, paginated list of spaces with support for filtering, sorting, and search. It lists the space directory, for discovery and browse pages. For the spaces the current user is a member of, see [My spaces](#my-spaces) below. Spaces in a list carry no `memberPermissions`; to show what the current user may do in one, load it with [`SpaceProvider`](/v8/sdk/spaces/provider-and-hook) or [`useFetchSpace`](/v8/hooks/spaces/use-fetch-space).
+This guide shows how to build a directory where users search and browse spaces, a list of a space's sub-spaces, and a "My spaces" screen. You need the `spaces` [bundle](/v8/bundles) in your project. Everything here is exported by `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo`.
 
-## Basic Usage
+| To show | Use |
+|---|---|
+| The directory, or one space's sub-spaces | [`useSpaceList`](#a-space-directory) |
+| The same with avatars, or without NSFW spaces | [`useFetchManySpaces`](#a-directory-with-avatars) |
+| The spaces the signed-in user belongs to | [`useFetchMySpaces`](#my-spaces) |
+| The spaces two users share | [`useFetchMutualSpaces`](/v8/hooks/spaces/use-fetch-mutual-spaces) |
+
+## A Space Directory
+
+Give the list a `listId` and call `fetchSpaces` to load its first page. Nothing loads before that.
 
 ```tsx
-import { useSpaceList } from "@sublay/react-js";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { useSpaceList, useUser } from "@sublay/react-js";
 
-function SpaceDirectory() {
-  const {
-    spaces,
-    loading,
-    hasMore,
-    fetchSpaces,
-    loadMore,
-  } = useSpaceList({ listId: "directory" });
+const config = { limit: 20 };
 
+export function SpaceDirectory() {
+  const { user } = useUser();
+  const { spaces, loading, error, hasMore, sortBy, fetchSpaces, loadMore } =
+    useSpaceList({ listId: "directory" });
+  const [search, setSearch] = useState("");
+
+  // Runs again when the user signs in, signs out or switches accounts.
   useEffect(() => {
-    fetchSpaces({ filters: { sortBy: "createdAt" } });
-  }, []);
+    setSearch("");
+    fetchSpaces({
+      config,
+      options: { fetchImmediately: true, resetUnspecified: true },
+    });
+  }, [fetchSpaces, user?.id]);
 
   return (
     <div>
-      {spaces.map((space) => (
-        <div key={space.id}>{space.name}</div>
-      ))}
+      <input
+        type="search"
+        placeholder="Search spaces"
+        value={search}
+        onChange={(e) => {
+          setSearch(e.target.value);
+          fetchSpaces({ filters: { query: e.target.value }, config });
+        }}
+      />
+      <select
+        value={sortBy ?? "members"}
+        onChange={(e) =>
+          fetchSpaces({
+            filters: { sortBy: e.target.value as "members" | "createdAt" | "alphabetical" },
+            config,
+            options: { fetchImmediately: true },
+          })
+        }
+      >
+        <option value="members">Most members</option>
+        <option value="createdAt">Newest</option>
+        <option value="alphabetical">A–Z</option>
+      </select>
+
+      <ul>
+        {spaces.map((space) => (
+          <li key={space.id}>
+            <a href={`/spaces/${space.id}`}>{space.name}</a> {space.membersCount} members
+            {space.isMember && " (joined)"}
+          </li>
+        ))}
+      </ul>
+      {sortBy && !loading && !error && !hasMore && spaces.length === 0 && <p>No spaces found.</p>}
+      {error && <p>Couldn't load the spaces.</p>}
       {hasMore && (
-        <button onClick={loadMore} disabled={loading}>
-          Load more
+        <button onClick={() => loadMore()} disabled={loading}>
+          {error ? "Try again" : "Load more"}
         </button>
       )}
     </div>
@@ -39,130 +83,302 @@ function SpaceDirectory() {
 }
 ```
 
-## Filtering and Sorting
+The directory holds a space only if it and every space above it are `public`, whoever asks. Each space comes with the user's standing (`isMember`, `userStatus`) but not with what they may do in it: for that, open it in a [`SpaceProvider`](/v8/sdk/spaces/provider-and-hook).
+
+Components that call `useSpaceList` with the same `listId` share the list, so the search box and the results can be separate components. The list outlives them: when the user comes back to the page, it is still loaded, with its filters. The example starts over each time it mounts, with `resetUnspecified`.
+
+### What `fetchSpaces` Takes
+
+One object with three optional parts. It loads the first page. It returns nothing: follow `loading` and `error`.
+
+| Part | What it sets | When you leave something out |
+|------|-------------|------------------------------|
+| `filters` | `query`, `searchFields`, `parentSpaceId`, `sortBy` and `sortDir` | It stays as the list has it. `null` clears it |
+| `config` | `limit`: spaces per page, from 1 to 100 | `limit` goes back to `20`, so pass it every time |
+| `options` | How this one fetch runs, below | The default |
+
+<ParamField body="options.fetchImmediately" type="boolean" default={false}>
+  A call with `filters` waits 800 ms, and only the last of several calls is sent, so a search box can call it on every key. `true` sends this one at once. A call without `filters` never waits.
+</ParamField>
+
+<ParamField body="options.resetUnspecified" type="boolean" default={false}>
+  Sets every filter you didn't pass back to its default.
+</ParamField>
+
+<ParamField body="options.clearImmediately" type="boolean" default={false}>
+  Empties the list at once. Otherwise the loaded spaces stay until the new ones replace them.
+</ParamField>
+
+### Searching
+
+`query` finds spaces whose slug, name or description contains the text, in any letter case. A blank one means no search. Set `searchFields` to `"name"`, `"slug"` or `"description"` to look in one field only, and to `null` to look in all three again.
+
+To search by meaning instead of by text, see [`useSearchSpaces`](/v8/hooks/search/use-search-spaces).
+
+### Sorting
+
+| `sortBy` | Order | Reversed with |
+|-------|-------------|---|
+| `"members"` (default) | Most active members first | `sortDir: "asc"` |
+| `"createdAt"` | Newest first | `sortDir: "asc"` |
+| `"alphabetical"` | By name, A–Z | `sortDir: "desc"` |
+
+`sortDir` stays when you change `sortBy`. Pass `sortDir: null` with the new sort to get its own direction back.
+
+### Which Level to List
+
+`parentSpaceId` picks the spaces by their place in the tree, and holds for every page after:
+
+- `"none"`, the default: top-level spaces only. `null` goes back to it.
+- `"any"`: every level, sub-spaces included.
+- A space ID: that space's direct sub-spaces.
+
+## Sub-Spaces of a Space
+
+Pass the parent's ID, and give each parent a list of its own:
 
 ```tsx
-// Search by name
-fetchSpaces({ filters: { sortBy: "createdAt", query: "gaming", searchFields: "name" } });
+import { useEffect } from "react";
+import { useSpaceList, useUser } from "@sublay/react-js";
 
-// Search the slug, name and description (null clears a searchFields set by an earlier call)
-fetchSpaces({ filters: { sortBy: "createdAt", query: "design", searchFields: null } });
+export function SubSpaces({ parentSpaceId }: { parentSpaceId: string }) {
+  const { user } = useUser();
+  const { spaces, loading, error, hasMore, fetchSpaces, loadMore } =
+    useSpaceList({ listId: `sub-spaces-${parentSpaceId}` });
 
-// A space's sub-spaces the user can see (public ones, plus ones they're an active member of), A–Z
-fetchSpaces({ filters: { sortBy: "alphabetical", parentSpaceId: "parent-space-id" } });
+  useEffect(() => {
+    fetchSpaces({
+      filters: { parentSpaceId, sortBy: "alphabetical" },
+      config: { limit: 50 },
+      options: { fetchImmediately: true },
+    });
+  }, [fetchSpaces, parentSpaceId, user?.id]);
 
-// Spaces at every level, top-level and sub-spaces together
-fetchSpaces({ filters: { sortBy: "members", parentSpaceId: "any" } });
-
-// Back to top-level spaces only (the default; null does the same)
-fetchSpaces({ filters: { sortBy: "createdAt", parentSpaceId: "none" } });
+  return (
+    <>
+      <ul>
+        {spaces.map((space) => (
+          <li key={space.id}>
+            <a href={`/spaces/${space.id}`}>{space.name}</a>
+          </li>
+        ))}
+      </ul>
+      {error && <p>Couldn't load the sub-spaces.</p>}
+      {hasMore && (
+        <button onClick={() => loadMore()} disabled={loading}>
+          {error ? "Try again" : "Load more"}
+        </button>
+      )}
+    </>
+  );
+}
 ```
 
-A space list shows top-level spaces by default: it sends `parentSpaceId: "none"` on every page, including `loadMore` and a re-sort, until you name a parent or `"any"`.
+Here the user gets the sub-spaces they can see that are public, that they're an active member of, or that they run as an admin or moderator of a space above. The parent's `childSpacesCount` counts the same ones. A parent that doesn't exist gives an empty list, not an error.
 
-### Sort Options
+## A Directory with Avatars
 
-| Value | Description |
-|-------|-------------|
-| `"createdAt"` | Most recently created first |
-| `"members"` | Most members first. The default |
-| `"alphabetical"` | Sorted by name, A–Z |
-
-Pass `sortDir: "asc"` or `"desc"` to reverse any of them, for example `fetchSpaces({ filters: { sortBy: "createdAt", sortDir: "asc" } })` for oldest first. Left out, each sort uses the direction above.
-
-## Creating and Deleting from a List
-
-`useSpaceList` also exposes create and delete operations that automatically update the list state:
+Spaces in a `useSpaceList` carry `avatarFileId` but not the image itself. To show avatars, or to filter by NSFW, fetch the pages yourself with [`useFetchManySpaces`](/v8/hooks/spaces/use-fetch-many-spaces). It takes the same filters, with `include` and `nsfwFilter`:
 
 ```tsx
-const { createSpace, deleteSpace } = useSpaceList({ listId: "my-list" });
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useFetchManySpaces, useUser, type Space } from "@sublay/react-js";
+import { SpaceImage } from "./SpaceImage"; // from SpaceProvider & useSpace
 
-// Create a new space and insert it into the list
-const newSpace = await createSpace({
-  name: "New Space",
-  readingPermission: "anyone",
-  postingPermission: "members",
-  requireJoinApproval: true,
-  insertPosition: "first", // or "last"
-});
+export function AvatarDirectory({ query }: { query: string }) {
+  const { user } = useUser();
+  const fetchManySpaces = useFetchManySpaces();
+  const [spaces, setSpaces] = useState<Space[]>([]);
+  const [nextPage, setNextPage] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
+  const latest = useRef(0); // ignores answers to an older search
 
-// Delete a space and remove it from the list
-await deleteSpace({ spaceId: "space-id" });
+  const load = useCallback(
+    async (page: number) => {
+      const request = ++latest.current;
+      setFailed(false);
+      setNextPage(null);
+      try {
+        const { data, pagination } = await fetchManySpaces({
+          query, // blank: no search
+          page,
+          limit: 20,
+          nsfwFilter: "exclude",
+          include: "files",
+        });
+        if (request !== latest.current) return;
+        setSpaces((previous) => (page === 1 ? data : [...previous, ...data]));
+        setNextPage(pagination.hasMore ? page + 1 : null);
+      } catch {
+        if (request !== latest.current) return;
+        setFailed(true);
+        setNextPage(page); // try the same page again
+      }
+    },
+    [fetchManySpaces, query],
+  );
+
+  useEffect(() => {
+    setSpaces([]);
+    const timer = setTimeout(() => load(1), 300); // wait until typing stops
+    return () => {
+      clearTimeout(timer);
+      latest.current++;
+    };
+  }, [load, user?.id]);
+
+  return (
+    <div>
+      {spaces.map((space) => (
+        <a key={space.id} href={`/spaces/${space.id}`}>
+          <SpaceImage file={space.avatarFile} /> {space.name}
+        </a>
+      ))}
+      {failed && <p>Couldn't load the spaces.</p>}
+      {nextPage !== null && (
+        <button onClick={() => load(nextPage)}>{failed ? "Try again" : "Load more"}</button>
+      )}
+    </div>
+  );
+}
 ```
 
-## Multiple Independent Lists
-
-Each `useSpaceList` call uses a `listId` to maintain independent Redux state. You can have multiple lists on the same page without interference:
-
-```tsx
-const newest = useSpaceList({ listId: "newest" });
-const subSpaces = useSpaceList({ listId: "sub-spaces" });
-
-// Both lists are independent
-newest.fetchSpaces({ filters: { sortBy: "createdAt" } });
-subSpaces.fetchSpaces({ filters: { sortBy: "alphabetical", parentSpaceId: "parent-space-id" } });
-```
+`SpaceImage` is in [Setting Up SpaceProvider](/v8/sdk/spaces/provider-and-hook#setting-up-spaceprovider).
 
 ## My Spaces
 
-Across levels (`parentSpaceId` `"none"` or `"any"`), a space list includes a space only if it and every space above it are `public`. Under one parent (a space id), it includes the sub-spaces the user can see that are `public`, that they're an active member of, or that they're an active admin or moderator of a space above — the same ones the parent's `childSpaces` preview shows and its `childSpacesCount` counts. For a "my spaces" screen, use [`useFetchMySpaces`](/v8/hooks/spaces/use-fetch-my-spaces): it lists the spaces the current user is a member of, whatever their visibility, with their membership on each, and takes its own `query`, `searchFields`, `sortBy` (`"joinedAt"`, the default, `"createdAt"`, `"members"` or `"alphabetical"`) and `sortDir`.
-
-It also takes `parentSpaceId`: `"none"` for the user's memberships in top-level spaces only, or a space id for their memberships in that space's direct sub-spaces. `"any"`, left out or `null`: memberships at every level (the default, because membership is per space). `"none"` goes by where the space sits, not by what the user belongs to: a membership in a sub-space whose parent the user isn't in is not top-level, so `"none"` leaves it out.
+The directory leaves out private and unlisted spaces, even for their members. [`useFetchMySpaces`](/v8/hooks/spaces/use-fetch-my-spaces) lists every space the signed-in user belongs to, whatever its visibility, with their membership in each:
 
 ```tsx
-const fetchMySpaces = useFetchMySpaces();
+import { useEffect, useState } from "react";
+import { useFetchMySpaces, useUser, type MySpaceItem } from "@sublay/react-js";
 
-const { data } = await fetchMySpaces({ query: "design", sortBy: "alphabetical" });
-// data: { space, membership }[]
+export function MySpaces() {
+  const { user } = useUser();
+  const fetchMySpaces = useFetchMySpaces();
+  const [status, setStatus] = useState<"active" | "pending">("active");
+  const [page, setPage] = useState(1);
+  const [items, setItems] = useState<MySpaceItem[] | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [failed, setFailed] = useState(false);
 
-// The user's top-level spaces, then their sub-spaces of one of them
-const topLevel = await fetchMySpaces({ parentSpaceId: "none" });
-const children = await fetchMySpaces({ parentSpaceId: "parent-space-id" });
+  useEffect(() => {
+    let current = true;
+    setItems(null);
+    setFailed(false);
+    if (!user?.id) return;
+    fetchMySpaces({ status, page, limit: 20 })
+      .then(({ data, pagination }) => {
+        if (!current) return;
+        setItems(data);
+        setHasMore(pagination.hasMore);
+      })
+      .catch(() => current && setFailed(true));
+    return () => {
+      current = false;
+    };
+  }, [fetchMySpaces, status, page, user?.id]);
+
+  if (!user) return <p>Sign in to see your spaces.</p>;
+
+  const open = (next: "active" | "pending") => {
+    setStatus(next);
+    setPage(1);
+  };
+
+  return (
+    <div>
+      <button onClick={() => open("active")}>Joined</button>
+      <button onClick={() => open("pending")}>Waiting for approval</button>
+      {failed && <p>Couldn't load your spaces.</p>}
+      {items?.length === 0 && <p>No spaces yet.</p>}
+      <ul>
+        {items?.map(({ space, membership }) => (
+          <li key={membership.membershipId}>
+            <a href={`/spaces/${space.id}`}>{space.name}</a>
+            {membership.role !== "member" && ` (${membership.role})`}
+          </li>
+        ))}
+      </ul>
+      <button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
+      <button disabled={!items || !hasMore} onClick={() => setPage(page + 1)}>Next</button>
+    </div>
+  );
+}
 ```
 
-## Return Values
+It takes these as well:
 
-<ResponseField name="spaces" type="Space[]">
-  The current page of loaded spaces.
-</ResponseField>
+- `query` and `searchFields`: the same search as the directory, among the user's spaces.
+- `sortBy`: `"joinedAt"` (the default, last joined first), `"createdAt"`, `"members"` or `"alphabetical"`, with `sortDir`.
+- `role`: `"admin"`, `"moderator"`, `"member"`, or an array such as `["admin", "moderator"]` for the spaces the user runs.
+- `parentSpaceId`: `"any"` (the default) for every level, `"none"` for top-level spaces, or a space ID for that space's direct sub-spaces. `"none"` goes by where the space sits: a sub-space is left out even when the user isn't a member of its parent.
+- `include: "files"`: each space's `avatarFile` and `bannerFile`.
 
-<ResponseField name="loading" type="boolean">
-  `true` while fetching.
-</ResponseField>
+Only memberships count. A space the user runs only through a role in a space above isn't listed: reach it through [its parent's sub-spaces](#sub-spaces-of-a-space).
 
-<ResponseField name="error" type="SublayError | null">
-  The last load failure, or `null`. Cleared when the next load starts; `loadMore()` retries it. A [`SublayError`](/v8/hooks/overview#sublayerror).
-</ResponseField>
+## Creating and Deleting from a List
 
-<ResponseField name="hasMore" type="boolean">
-  `true` while `loadMore()` has something to fetch: a next page, or a load that failed.
-</ResponseField>
+`createSpace` and `deleteSpace` from `useSpaceList` also change the loaded list:
 
-<ResponseField name="fetchSpaces" type="({ filters?, config?, options? }) => void">
-  Trigger a new fetch with the given filters and configuration, as one object. Resets to page 1.
-</ResponseField>
+```tsx
+import { useState } from "react";
+import { useSpaceList, useUser } from "@sublay/react-js";
 
-<ResponseField name="loadMore" type="() => Promise<void>">
-  Fetch the next page of results and append it, or retry the load that failed. Never rejects: a failure lands in `error`.
-</ResponseField>
+export function QuickCreateSpace() {
+  const { user } = useUser();
+  const { createSpace } = useSpaceList({ listId: "directory" });
+  const [name, setName] = useState("");
+  const [failed, setFailed] = useState(false);
 
-<ResponseField name="refetch" type="() => Promise<void>">
-  Reload page 1 with the list's stored filters, sort and config. The loaded spaces stay until the new first page replaces them. Never rejects.
-</ResponseField>
+  if (!user) return null; // only signed-in users can create a space
 
-<ResponseField name="createSpace" type="function">
-  Create a new space and insert it into the list.
-</ResponseField>
+  const handleCreate = async () => {
+    const space = await createSpace({ name, requireJoinApproval: false });
+    setFailed(!space); // resolves to undefined when it fails
+    if (space) setName("");
+  };
 
-<ResponseField name="deleteSpace" type="function">
-  Delete a space and remove it from the list.
-</ResponseField>
+  return (
+    <>
+      <input value={name} onChange={(e) => setName(e.target.value)} />
+      <button onClick={handleCreate}>Create</button>
+      {failed && <p>Couldn't create it. Try again.</p>}
+    </>
+  );
+}
+```
+
+- **Placement.** The new space goes first in the list, or last with `insertPosition: "last"`, whatever the list's filters and sort, and even if it is private. To create a sub-space, pass `parentSpaceId`: it isn't taken from the list's filter.
+- **Deleting.** `deleteSpace({ spaceId })` removes the space from the list. Only its owner can delete a space, with every space below it, so show the button only where `space.userId` is the user's ID.
+- **Failures.** Neither rejects. A failure is logged, `createSpace` resolves to `undefined`, and `deleteSpace` leaves the space in the list. When you need the reason, use [`useCreateSpace`](/v8/hooks/spaces/use-create-space) and [`useDeleteSpace`](/v8/hooks/spaces/use-delete-space), then call `refetch()`.
+- **Images.** `createSpace` here sends none. The [form in the Overview](/v8/sdk/spaces/overview#creating-a-space) uploads an avatar and a banner.
+
+## What Updates by Itself
+
+| What happens | The lists |
+|---|---|
+| `createSpace` or `deleteSpace` from `useSpaceList` | That list is updated |
+| A space is created, edited or deleted with any other hook | Not updated |
+| The user joins or leaves a space | Not updated: `isMember` and `membersCount` stay as they were |
+| The user signs out or switches accounts | Every `useSpaceList` is emptied, and none is loaded again |
+| Someone else changes a space | Not updated |
+
+To bring a list up to date, call its `refetch()`: it loads the first page again with the same filters, and keeps the spaces on screen until then. Results from `useFetchManySpaces` and `useFetchMySpaces` are yours to fetch again.
 
 ## Hook Reference
 
-| Hook | Description |
+| Hook | What it does |
 |------|-------------|
-| [`useSpaceList`](/v8/hooks/space-lists/use-space-list) | Main hook for paginated space lists |
-| [`useSpaceListActions`](/v8/hooks/space-lists/use-space-list-actions) | Low-level list actions (used internally by `useSpaceList`) |
-| [`useFetchManySpaces`](/v8/hooks/spaces/use-fetch-many-spaces) | One-off fetch of multiple spaces |
-| [`useFetchMySpaces`](/v8/hooks/spaces/use-fetch-my-spaces) | Fetch, search and sort the spaces the current user is a member of |
+| [`useSpaceList`](/v8/hooks/space-lists/use-space-list) | A list of spaces with filters, sorting and pages, shared by `listId` |
+| [`useSpaceListActions`](/v8/hooks/space-lists/use-space-list-actions) | The list's own requests, for building a hook like `useSpaceList` |
+| [`useFetchManySpaces`](/v8/hooks/spaces/use-fetch-many-spaces) | One page of spaces, with avatars and an NSFW filter |
+| [`useFetchMySpaces`](/v8/hooks/spaces/use-fetch-my-spaces) | One page of the signed-in user's spaces |
+| [`useFetchMutualSpaces`](/v8/hooks/spaces/use-fetch-mutual-spaces) | One page of the spaces the user shares with someone |
+
+## See Also
+
+- [SpaceProvider & useSpace](/v8/sdk/spaces/provider-and-hook): the page each space opens
+- [Membership](/v8/sdk/spaces/membership)
+- [Space data model](/v8/data-models/space)
+- [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces): the endpoint

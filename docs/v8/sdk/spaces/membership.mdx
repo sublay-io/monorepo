@@ -1,165 +1,409 @@
 ---
 title: "Membership"
-description: "Join and leave spaces, manage members, handle approval workflows, and assign roles"
+description: "Let users join and leave spaces, and build the screen where a space's team runs its members"
 ---
 
-Each space has its own membership list. Members can be regular users, moderators, or admins. Spaces can require join approval, and moderators/admins can approve, decline, ban, or unban members. An admin or moderator of a space has that power in every space below it too, without being a member there ([power from above](/v8/data-models/space-member#power-from-above)).
+This guide shows how to let users join and leave spaces, and how to build a members screen: requests to approve, roles, adding people, and bans. You need the `spaces` [bundle](/v8/bundles) in your project. Everything here is exported by `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo`.
 
-<Note>
-  **Your own membership and other members' are separate routes.** Your own membership is `/spaces/:spaceId/members/me`: `GET` to check it ([`useCheckMyMembership`](/v8/hooks/spaces/use-check-my-membership)), `DELETE` to leave ([`useLeaveSpace`](/v8/hooks/spaces/use-leave-space)). `/spaces/:spaceId/members/:userId/…` (approve, decline, role, ban, unban) is for acting on **another** member, addressed by their **user id** (`user.id` on a member list entry), and refuses your own id with `400 space/own-member-id`.
+## How Membership Works
 
-  **The space's owner stays an admin.** The space's [owner](/v8/data-models/space#owner) is its `userId`: the top-level space's creator, or whoever inherited the tree when the owner's account was deleted. They can't step down or leave the space, their role can't be lowered, and they can't be banned in the tree they own (`403 space/target-is-owner`) — not by another admin, and not by a report on their own content.
-</Note>
+A user's membership in a space has a `status` and a `role`. Each space has its own: a member of a space isn't a member of its sub-spaces.
+
+| `status` | What it means |
+|---|---|
+| `"active"` | A member |
+| `"pending"` | Asked to join, and waits for an answer |
+| `"rejected"` | Their request was declined. They can ask again |
+| `"banned"` | Can't join, post or take part, here or in any space below |
+
+The `role` is `"member"`, `"moderator"` or `"admin"`:
+
+- **Moderators** answer requests, add people, moderate content, and ban and unban members.
+- **Admins** also ban moderators, change roles between member and moderator, and edit the space.
+- **The [owner](/v8/data-models/space#owner)** is the admin whose ID is the space's `userId`. Only they make, remove and ban admins. They can't leave, be banned, or lose the role.
+
+An admin or moderator of a space has the same power in every space below it, without being a member there. See [Power from Above](/v8/data-models/space-member#power-from-above).
 
 ## Joining and Leaving
 
-The simplest membership operations are exposed directly from `useSpace`:
+On a space's page, use `joinSpace` and `leaveSpace` from `useSpace`: they load the space again afterwards. [Joining and Leaving](/v8/sdk/spaces/provider-and-hook#joining-and-leaving) has the complete button.
+
+Where the page holds no `SpaceProvider`, such as a row in a list, call [`useJoinSpace`](/v8/hooks/spaces/use-join-space). It resolves with the membership and rejects on failure:
 
 ```tsx
-import { useSpace } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useJoinSpace, useUser, type Space } from "@sublay/react-js";
 
-function MembershipButton() {
-  const { isMember, isPending, joinSpace, leaveSpace } = useSpace();
+export function JoinRowButton({ space }: { space: Space }) {
+  const { user } = useUser();
+  const joinSpace = useJoinSpace();
+  const [status, setStatus] = useState(space.userStatus ?? null);
+  const [message, setMessage] = useState("");
 
-  if (isPending) return <p>Waiting for approval...</p>;
-  if (isMember) return <button onClick={leaveSpace}>Leave</button>;
-  return <button onClick={joinSpace}>Join</button>;
+  if (!user || status === "active" || status === "banned") return null;
+  if (status === "pending") return <span>Waiting for approval</span>;
+
+  const handleJoin = async () => {
+    setMessage("");
+    try {
+      const membership = await joinSpace({ spaceId: space.id });
+      setStatus(membership.status); // "active" or "pending"
+    } catch (err) {
+      setMessage(
+        isSublayError(err) && err.code === "user/suspended"
+          ? "Your account is suspended."
+          : "Couldn't join. Try again.",
+      );
+    }
+  };
+
+  return (
+    <>
+      <button onClick={handleJoin}>{space.requireJoinApproval ? "Ask to join" : "Join"}</button>
+      {message && <span>{message}</span>}
+    </>
+  );
 }
 ```
 
-When a space has `requireJoinApproval: true`, `joinSpace()` creates a `pending` membership that must be approved by a moderator or admin before the user becomes `active`.
+- **Approval.** With `requireJoinApproval: true`, the default, the membership is `"pending"` until someone answers. Nobody is notified of a request, so show the team how many are waiting, as [the members screen](#the-members-screen) does. The user can't take a request back.
+- **From above.** An admin or moderator of a space above gets in at once, as an active member with the `"member"` role.
+- **Private spaces** answer `space/not-found` to someone who can't see them. They take no requests: [add people](#adding-members) instead.
 
-A private space can't be joined by anyone who can't see it, and takes no join requests from them: joining a space the user can't see answers `404 space/not-found`, as if it didn't exist. Its moderators and admins add its members instead (see [Adding Members Directly](#adding-members-directly)).
+### Leaving the Spaces Below Too
 
-An admin or moderator of a space above gets in directly, as an active member, even where joining needs approval.
-
-`leaveSpace` leaves this space only: memberships in the spaces below it stay. To leave every space below too, call [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space) with `includeChildSpaces: true`:
-
-```tsx
-const leaveSpace = useLeaveSpace();
-await leaveSpace({ spaceId, includeChildSpaces: true });
-```
-
-## Fetching Members
-
-Use standalone hooks to fetch member lists:
+Leaving a space keeps the user's memberships in the spaces below it. To end those as well, call [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space) with `includeChildSpaces`:
 
 ```tsx
-import { useFetchSpaceMembers, useFetchSpaceTeam } from "@sublay/react-js";
+import { isSublayError, useLeaveSpace } from "@sublay/react-js";
 
-// Paginated list of all members
-const fetchMembers = useFetchSpaceMembers();
-const { data, pagination } = await fetchMembers({ spaceId, page: 1, limit: 20 });
-// data: SpaceMemberWithUser[]
+export function LeaveEverythingButton({ spaceId, onLeft }: { spaceId: string; onLeft: () => void }) {
+  const leaveSpace = useLeaveSpace();
 
-// All admins + moderators (no pagination)
-const fetchTeam = useFetchSpaceTeam();
-const { data: team } = await fetchTeam({ spaceId });
-// team: SpaceMemberWithUser[]
+  const handleLeave = async () => {
+    try {
+      await leaveSpace({ spaceId, includeChildSpaces: true });
+      onLeft();
+    } catch (err) {
+      window.alert(
+        isSublayError(err) && err.code === "space/last-admin"
+          ? "Make someone else an admin before you leave."
+          : "Couldn't leave. Try again.",
+      );
+    }
+  };
+
+  return <button onClick={handleLeave}>Leave this space and everything in it</button>;
+}
 ```
 
-Both lists are open to anyone who can read the space (its `memberPermissions.canRead`). The member list shows active members only, except to the space's admins and moderators, who see every status (`pending`, `active`, `banned`, `rejected`) and can filter by one with `status`. A members-only space, or a space under one, answers `403 space/membership-required` to a user who isn't an active member of that members-only space or of a space between it and this one, unless they're an admin or moderator of a space above. Both lists show each member's stored role in this space: admins and moderators of a space above aren't listed unless they hold a role here themselves.
+The owner can't leave (`space/owner-cannot-leave`), and neither can the last admin (`space/last-admin`). What the user posted stays.
 
-## Checking Membership Status
+## The Members Screen
 
-Check the current user's membership without loading the full space:
+This screen lists a space's members, its waiting requests and its banned people, one page at a time, with the actions the current user may take. Show it inside a `SpaceProvider` to users with `canModerate`:
 
 ```tsx
-import { useCheckMyMembership } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import {
+  isSublayError,
+  useApproveMember,
+  useBanMember,
+  useDeclineMember,
+  useFetchSpaceMembers,
+  useUnbanMember,
+  useUpdateMemberRole,
+  useUser,
+  type SpaceDetailed,
+  type SpaceMemberRole,
+  type SpaceMemberWithUser,
+} from "@sublay/react-js";
 
-const checkMembership = useCheckMyMembership();
-const result = await checkMembership({ spaceId });
-// result: { isMember, role?, status?, joinedAt?, permissions }
+type Tab = "active" | "pending" | "banned";
+
+const messages: Record<string, string> = {
+  "space/not-pending": "Someone already answered this request.",
+  "space/banned-in-parent": "They're banned in a space above this one.",
+  "space/target-has-power-above": "They run a space above this one, so they can't be banned here.",
+  "space/target-is-owner": "They own this space or one below it.",
+  "space/forbidden": "Only an admin can do this to a moderator.",
+  "space/owner-required": "Only the space's owner can do this to an admin.",
+  "space/last-admin": "A space needs at least one admin.",
+  "space/member-banned": "They're banned here or in a space below.",
+};
+
+export function MembersScreen({ space, isAdmin }: { space: SpaceDetailed; isAdmin: boolean }) {
+  const { user } = useUser();
+  const fetchMembers = useFetchSpaceMembers();
+  const approve = useApproveMember();
+  const decline = useDeclineMember();
+  const ban = useBanMember();
+  const unban = useUnbanMember();
+  const updateRole = useUpdateMemberRole();
+
+  const [tab, setTab] = useState<Tab>("active");
+  const [page, setPage] = useState(1);
+  const [members, setMembers] = useState<SpaceMemberWithUser[] | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [waiting, setWaiting] = useState(0);
+  const [version, setVersion] = useState(0); // fetches the list again
+  const [message, setMessage] = useState("");
+
+  const spaceId = space.id;
+  const isOwner = space.userId === user?.id;
+
+  useEffect(() => {
+    let current = true;
+    Promise.all([
+      fetchMembers({ spaceId, status: tab, page, limit: 20 }),
+      fetchMembers({ spaceId, status: "pending", limit: 1 }), // only for the count
+    ])
+      .then(([list, requests]) => {
+        if (!current) return;
+        setWaiting(requests.pagination.totalItems);
+        if (list.data.length === 0 && page > 1) {
+          setPage(page - 1); // the last row of this page was removed
+          return;
+        }
+        setMembers(list.data);
+        setHasMore(list.pagination.hasMore);
+      })
+      .catch(() => current && setMessage("Couldn't load the members."));
+    return () => {
+      current = false;
+    };
+  }, [fetchMembers, spaceId, tab, page, version]);
+
+  const run = async (action: () => Promise<unknown>) => {
+    setMessage("");
+    try {
+      await action();
+    } catch (err) {
+      const code = isSublayError(err) ? err.code : undefined;
+      setMessage((code && messages[code]) || "That didn't work. Try again.");
+    }
+    setVersion((v) => v + 1); // also after a failure: someone else may have acted
+  };
+
+  const openTab = (next: Tab) => {
+    if (next === tab) return;
+    setMessage("");
+    setMembers(null);
+    setTab(next);
+    setPage(1);
+  };
+
+  return (
+    <section>
+      <button onClick={() => openTab("active")}>Members</button>
+      <button onClick={() => openTab("pending")}>Requests ({waiting})</button>
+      <button onClick={() => openTab("banned")}>Banned</button>
+      {message && <p>{message}</p>}
+
+      {members?.length === 0 && <p>Nobody here.</p>}
+      <ul>
+        {members?.map(({ membershipId, role, user: person }) => {
+          if (!person) return <li key={membershipId}>Deleted user</li>;
+
+          const userId = person.id;
+          const name = person.name ?? person.username ?? "Someone";
+          // What the server allows: never yourself or the owner; a moderator
+          // acts on members, an admin also on moderators, the owner on everyone
+          const canAct =
+            userId !== user?.id &&
+            userId !== space.userId &&
+            (role === "member" || (role === "moderator" && isAdmin) || isOwner);
+
+          return (
+            <li key={membershipId}>
+              {name} ({role}){" "}
+              {tab === "pending" && (
+                <>
+                  <button onClick={() => run(() => approve({ spaceId, userId }))}>Approve</button>
+                  <button onClick={() => run(() => decline({ spaceId, userId }))}>Decline</button>
+                </>
+              )}
+              {tab === "active" && canAct && isAdmin && (
+                <select
+                  value={role}
+                  onChange={(e) => {
+                    const next = e.target.value as SpaceMemberRole;
+                    run(() => updateRole({ spaceId, userId, role: next }));
+                  }}
+                >
+                  <option value="member">Member</option>
+                  <option value="moderator">Moderator</option>
+                  {isOwner && <option value="admin">Admin</option>}
+                </select>
+              )}
+              {tab !== "banned" && canAct && (
+                <button
+                  onClick={() => {
+                    const banReason = window.prompt(`Why are you banning ${name}?`);
+                    if (banReason === null) return; // cancelled
+                    run(() => ban({ spaceId, userId, banReason }));
+                  }}
+                >
+                  Ban
+                </button>
+              )}
+              {tab === "banned" && canAct && (
+                <button onClick={() => run(() => unban({ spaceId, userId }))}>Unban</button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      <button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
+      <button disabled={!hasMore} onClick={() => setPage(page + 1)}>Next</button>
+    </section>
+  );
+}
 ```
 
-`role` and `joinedAt` are present only for an active member, and `status` only when the user has a membership record; a field that doesn't apply is left out rather than sent as `null`.
+- **People are addressed by their user ID**, `user.id`, not by `membershipId`. Approve, decline, role, ban and unban refuse the current user's own ID with `space/own-member-id`.
+- **The order** is admins, then moderators, then members, and within a role whoever joined last first.
+- **The role shown** is the one given in this space. Admins and moderators of a space above aren't listed, unless they're members here too.
+- **Pass `status`.** Without it, admins and moderators get people of every status. Anyone else who can read the space gets active members only, whatever they ask for, so the same hook makes a public member list. Someone who can't read it gets `space/membership-required`.
+- **Avatars.** Add `include: "files"` to get each user's `avatarFile`.
 
-A user with a membership in the space gets it back whatever its status (`pending`, `banned`, `rejected`), so a banned user learns they are banned. `isMember` and `status` are the same standing as the space's `isMember` and `userStatus`: a ban in a space above makes `status` `"banned"` here too. A user with no membership in a space they can't see gets `404 space/not-found`. `permissions` is the same calculation as a fetched space's [`memberPermissions`](/v8/data-models/space#spacememberpermissions), and `role` is the effective role. An admin or moderator of a space above who isn't a member here gets `isMember: false` with `permissions.canModerate` true: check `permissions`, not a stored role, to decide whether to show moderation tools.
+To show only the team, use [`useFetchSpaceTeam`](/v8/hooks/spaces/use-fetch-space-team): every admin and moderator of the space in one list, without pages.
 
-`useJoinSpace` resolves with the user's membership record and `useLeaveSpace` with nothing; neither carries permissions. `joinSpace` / `leaveSpace` from `useSpace` fetch the space again after the change, so its `memberPermissions`, `canPost` and `canRead` stay the server's answer: a pending request isn't membership, so in a `"members"` space it can't post yet, and a user who leaves keeps reading only what non-members may read.
+## Adding Members
 
-## Approving and Declining Requests
-
-Moderators and admins can process pending membership requests:
+An admin or moderator can make someone a member at once with [`useAddMember`](/v8/hooks/spaces/use-add-member). It is the only way for an outsider to get into a private space. This form finds the person by username:
 
 ```tsx
-import { useApproveMember, useDeclineMember } from "@sublay/react-js";
+import { useState, type FormEvent } from "react";
+import { isSublayError, useAddMember, useFetchUserByUsername } from "@sublay/react-js";
 
-const approve = useApproveMember();
-const decline = useDeclineMember();
+const messages: Record<string, string> = {
+  "user/not-found": "No one has that username.",
+  "space/user-not-found": "This person can't be added.",
+  "space/user-cannot-be-added": "This person can't be added.",
+  "space/member-banned": "They're banned from this space. Unban them instead.",
+  "space/banned-in-parent": "They're banned in a space above this one.",
+};
 
-await approve({ spaceId, userId });
-await decline({ spaceId, userId });
+export function AddMemberForm({ spaceId, onAdded }: { spaceId: string; onAdded: () => void }) {
+  const fetchUser = useFetchUserByUsername();
+  const addMember = useAddMember();
+  const [username, setUsername] = useState("");
+  const [message, setMessage] = useState("");
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    setMessage("");
+    try {
+      const person = await fetchUser({ username: username.trim() });
+      await addMember({ spaceId, userId: person.id });
+      setUsername("");
+      onAdded(); // fetch the member list again
+    } catch (err) {
+      const code = isSublayError(err) ? err.code : undefined;
+      setMessage((code && messages[code]) || "Couldn't add them. Try again.");
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit}>
+      <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Username" required />
+      <button>Add</button>
+      {message && <p>{message}</p>}
+    </form>
+  );
+}
 ```
 
-`userId` is the requesting user's id (`user.id` on an entry from `useFetchSpaceMembers`).
+They join with the `"member"` role. A request that was waiting or declined becomes active, and someone who is already a member stays as they are. A user who has a block with the person adding them, in either direction, can't be added.
 
-<Note>Both `useApproveMember` and `useDeclineMember` require the caller to be a moderator or admin of the space or of a space above it. An approved member gets the `"member"` role.</Note>
+## Changing Roles
 
-## Adding Members Directly
+[`useUpdateMemberRole`](/v8/hooks/spaces/use-update-member-role) sets a member's role in one space:
 
-A moderator or admin of the space, or of a space above it, can add a user to a space directly with `useAddMember`. The user becomes an active member at once, with no request or approval step, and gets a `space-member-added` notification. This is how users get into a private space, which can't be joined by anyone who can't see it (an admin or moderator of a space above can see it, and join it).
-
-```tsx
-import { useAddMember } from "@sublay/react-js";
-
-const addMember = useAddMember();
-
-await addMember({ spaceId, userId });
-```
-
-A `pending` or `rejected` membership becomes active, and an active member is left as they are. A banned user must be unbanned first (`409 space/member-banned`); a user banned in a parent space can't be added either (`409 space/banned-in-parent`). A user can't be added when there is a block between them and the adder, in either direction (`404 space/user-not-found`, the same answer as for a user who doesn't exist), or when they are suspended (`403 space/user-cannot-be-added`).
-
-## Role Management
-
-Admins can change a member's role:
-
-```tsx
-import { useUpdateMemberRole } from "@sublay/react-js";
-
-const updateRole = useUpdateMemberRole();
-await updateRole({ spaceId, userId, role: "moderator" });
-// Valid roles: "admin" | "moderator" | "member"
-```
-
-Only the space's owner can promote or demote admins, and nobody can lower the owner's role (`403 space/target-is-owner`).
-
-A role changes in one space only. Raising someone to admin or moderator gives them that power in every space below, and approves their pending join requests there as plain members; lowering it removes the power that came from this space, while a role given directly in a sub-space stays. Power a member has from a space above can only be removed there: lowering their role here doesn't change it.
+- **Raising** someone to moderator or admin gives them that power in every space below, and approves the requests they have waiting there, as plain members.
+- **Lowering** them ends the power that came from this space. A role they were given directly in a space below stays.
+- **Power from a space above** can only be taken away there. Lowering someone's role here doesn't change it.
+- Only active members can be raised: first approve a request, or lift a ban.
 
 ## Banning and Unbanning
 
-Moderators can ban and unban members:
+[`useBanMember`](/v8/hooks/spaces/use-ban-member) bans someone who has a membership in the space, also one that is pending or declined. The ban covers every space below, where their active memberships become `"banned"` too. It doesn't reach the spaces above.
+
+A banned person still reads what any non-member reads, and what they posted stays. `banReason` is kept in the space's ban log and never shown to them.
+
+[`useUnbanMember`](/v8/hooks/spaces/use-unban-member) makes them an active member again, with the role they had, also in the spaces below that this ban reached. A space below that banned them itself keeps its ban. A ban that came from a space above can't be lifted here (`space/banned-in-parent`).
+
+[Who Can Ban Whom](/v8/api-reference/spaces/membership/ban-member#who-can-ban-whom) lists every rule.
+
+## Checking the Current User's Membership
+
+To know where the user stands in a space without loading it, use [`useCheckMyMembership`](/v8/hooks/spaces/use-check-my-membership):
 
 ```tsx
-import { useBanMember, useUnbanMember } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useCheckMyMembership, useUser } from "@sublay/react-js";
 
-const banMember = useBanMember();
-const unban = useUnbanMember();
+export function ModeratorLink({ spaceId }: { spaceId: string }) {
+  const { user } = useUser();
+  const checkMembership = useCheckMyMembership();
+  const [canModerate, setCanModerate] = useState(false);
 
-await banMember({ spaceId, userId });
-await unban({ spaceId, userId });
+  useEffect(() => {
+    let current = true;
+    setCanModerate(false);
+    if (!user?.id) return;
+    checkMembership({ spaceId })
+      .then(({ permissions }) => current && setCanModerate(permissions.canModerate))
+      .catch(() => {}); // they can't see the space: no link
+    return () => {
+      current = false;
+    };
+  }, [checkMembership, spaceId, user?.id]);
+
+  return canModerate ? <a href={`/spaces/${spaceId}/members`}>Manage members</a> : null;
+}
 ```
 
-<Warning>Banning a member sets their status to `"banned"`, here and in the spaces below where they're an active member. Moderators can only ban regular members. Admins can ban moderators and regular members. Only the space's owner can ban admins. Someone who owns the space or a space below it can't be banned there (`403 space/target-is-owner`). An admin or moderator of a space above can't be banned in a space below it (`403 space/target-has-power-above`): lower their role, or ban them, in that space.</Warning>
+It resolves to `{ isMember, role?, status?, joinedAt?, permissions }`. A field that doesn't apply is left out.
 
-Unbanning lifts this space's ban and the copies it made in the spaces below. A space below that banned the member itself keeps its ban.
+- `permissions` has the same values as `useSpace`: decide by it what to show.
+- `role` counts power from a space above, and comes only with `isMember: true`.
+- Someone with any membership gets an answer even for a space they can no longer see, so a banned user can be told so. Anyone else who can't see it gets `space/not-found`.
 
-## Sub-spaces
+## Who Is Notified
 
-A new sub-space has one member: its creator, as admin. The parent's admins and moderators aren't copied in; they have their power there from above, and can create sub-spaces under it, moderate it and manage its members without being members of it. A ban in a sub-space, or in a space between it and theirs, cancels that power there. See [power from above](/v8/data-models/space-member#power-from-above).
+With the `notifications` bundle, a user gets a notification when their request is approved (`space-membership-approved`) and when someone adds them (`space-member-added`). Requests, declined requests, role changes, bans and unbans notify nobody.
+
+## What to Fetch Again
+
+The member hooks only send their request, and nothing here is live. After an action:
+
+- **Fetch the member list again**, as the screen above does after each one.
+- **The space in a `SpaceProvider`** keeps its old `membersCount`. To refresh it, see [What Updates by Itself](/v8/sdk/spaces/provider-and-hook#what-updates-by-itself).
+- **A person whose request was approved**, or who was banned, sees it when their app next loads the space.
 
 ## Hook Reference
 
-| Hook | Description |
-|------|-------------|
-| [`useFetchSpaceMembers`](/v8/hooks/spaces/use-fetch-space-members) | Paginated list of space members |
-| [`useFetchSpaceTeam`](/v8/hooks/spaces/use-fetch-space-team) | All admins and moderators (no pagination) |
-| [`useCheckMyMembership`](/v8/hooks/spaces/use-check-my-membership) | Current user's membership status |
-| [`useAddMember`](/v8/hooks/spaces/use-add-member) | Add a user to the space directly |
-| [`useApproveMember`](/v8/hooks/spaces/use-approve-member) | Approve a pending join request |
-| [`useDeclineMember`](/v8/hooks/spaces/use-decline-member) | Decline a pending join request |
-| [`useUpdateMemberRole`](/v8/hooks/spaces/use-update-member-role) | Change a member's role |
-| [`useBanMember`](/v8/hooks/spaces/use-ban-member) | Ban a member from the space |
-| [`useUnbanMember`](/v8/hooks/spaces/use-unban-member) | Unban a banned member |
-| [`useJoinSpace`](/v8/hooks/spaces/use-join-space) | Join a space |
-| [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space) | Leave a space, and optionally the spaces below it |
+| Hook | What it does | Who may call it |
+|------|-------------|---|
+| [`useJoinSpace`](/v8/hooks/spaces/use-join-space) | Joins a space, or asks to | Any signed-in user who can see it |
+| [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space) | Leaves a space, and optionally the spaces below it | Its active members, except the owner |
+| [`useCheckMyMembership`](/v8/hooks/spaces/use-check-my-membership) | The current user's standing and permissions | Any signed-in user |
+| [`useFetchSpaceMembers`](/v8/hooks/spaces/use-fetch-space-members) | One page of members | Anyone who can read the space |
+| [`useFetchSpaceTeam`](/v8/hooks/spaces/use-fetch-space-team) | The admins and moderators | Anyone who can read the space |
+| [`useAddMember`](/v8/hooks/spaces/use-add-member) | Adds a user at once | Admins and moderators |
+| [`useApproveMember`](/v8/hooks/spaces/use-approve-member) | Approves a request | Admins and moderators |
+| [`useDeclineMember`](/v8/hooks/spaces/use-decline-member) | Declines a request | Admins and moderators |
+| [`useUpdateMemberRole`](/v8/hooks/spaces/use-update-member-role) | Changes a member's role | Admins; to or from admin, the owner |
+| [`useBanMember`](/v8/hooks/spaces/use-ban-member) | Bans someone | Admins and moderators |
+| [`useUnbanMember`](/v8/hooks/spaces/use-unban-member) | Lifts a ban | Admins and moderators |
+
+## See Also
+
+- [SpaceProvider & useSpace](/v8/sdk/spaces/provider-and-hook)
+- [Moderation](/v8/sdk/spaces/moderation): content and reports
+- [Space Member data model](/v8/data-models/space-member): statuses, roles and power from above
+- [Node SDK: Space Members](/v8/node-sdk/spaces-members)
+- [JS SDK: Space Members](/v8/js-sdk/spaces-members)

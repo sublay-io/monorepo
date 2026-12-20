@@ -12,35 +12,84 @@ icon: "plug"
 
 ## Overview
 
-`useJoinSpace` returns a callable function for joining a space. If the space has `requireJoinApproval: true`, the membership is created with `status: "pending"` until approved by a moderator or admin. Otherwise, it is immediately `active`. An admin or moderator of a space above gets in directly, as an active member, even where the space requires approval ([power from above](/v8/data-models/space-member#power-from-above)). A private space can't be joined by anyone who can't see it: joining a space the user can't see answers `404 space/not-found`, and its moderators and admins add members with [`useAddMember`](/v8/hooks/spaces/use-add-member).
+`useJoinSpace` returns a function that makes the signed-in user a member of a space, or asks for it when the space needs approval.
 
-<Note>When using `SpaceProvider`, call `joinSpace` from `useSpace` — it then fetches the space again, so the space's `memberPermissions` and member count reflect the change.</Note>
+- **`requireJoinApproval: false`:** the membership is `active` at once.
+- **`requireJoinApproval: true`:** it is `pending` until an admin or moderator [approves](/v8/hooks/spaces/use-approve-member) or [declines](/v8/hooks/spaces/use-decline-member) it. They aren't notified of the request. An admin or moderator of a space above gets in directly ([power from above](/v8/data-models/space-member#power-from-above)).
+
+Joining gives the `"member"` role. Joining again, as a member or with a request already waiting, isn't an error and changes nothing. After a declined request it makes a new one. A private space can't be joined by someone who can't see it: its admins and moderators [add](/v8/hooks/spaces/use-add-member) its members.
+
+The user must be signed in. The hook only sends the request: a loaded space keeps its old `isMember`, `userStatus`, `memberPermissions` and `membersCount`, the one in a `SpaceProvider` included. Inside a `SpaceProvider`, call `joinSpace` from [`useSpace`](/v8/hooks/spaces/use-space) instead: it loads the space again after joining, but puts a failure in `error` instead of rejecting.
 
 ## Usage Example
 
 ```tsx
-import { useJoinSpace } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useJoinSpace, useUser } from "@sublay/react-js";
 
 function JoinButton({ spaceId }: { spaceId: string }) {
+  const { user } = useUser();
   const joinSpace = useJoinSpace();
+  const [message, setMessage] = useState("");
 
   const handleJoin = async () => {
-    const result = await joinSpace({ spaceId });
-    console.log(result.status); // "pending" or "active"
+    try {
+      const membership = await joinSpace({ spaceId });
+      setMessage(
+        membership.status === "active" ? "You're a member." : "Waiting for approval."
+      );
+    } catch (err) {
+      if (isSublayError(err) && err.code === "space/banned") {
+        setMessage("You can't join this space.");
+      } else {
+        setMessage("Couldn't join. Try again.");
+      }
+    }
   };
 
-  return <button onClick={handleJoin}>Join</button>;
+  if (!user) return <p>Sign in to join this space.</p>;
+
+  return (
+    <>
+      <button onClick={handleJoin}>Join</button>
+      {message && <p>{message}</p>}
+    </>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="spaceId" type="string" required>
-  UUID of the space to join.
+  The ID of the space to join.
 </ParamField>
 
 ## Returns
 
-Resolves with the user's membership record, as a [SpaceMember](/v8/data-models/space-member) object: `id`, `spaceId`, `userId`, `role` (`"member"` for a new membership, the existing role on a repeat join), `status` (`"pending"` or `"active"`), `joinedAt` and `createdAt`. Joining again as an active member, or with a request already awaiting approval, is not an error: it resolves with the existing membership, unchanged, the same record a fresh join gives. A banned user gets `403 space/banned`.
+The function resolves to the user's membership, as a [`SpaceMember`](/v8/data-models/space-member): `status` is `"active"` or `"pending"`, and `role` is `"member"`, or the role they had when they were already a member.
 
-The response carries no permissions. To read what the user may do in the space now, fetch the space again: its `isMember` and `userStatus` give the user's standing (a request awaiting approval reports `userStatus: "pending"` and `isMember: false`) and its `memberPermissions` what they may do. `joinSpace` from `useSpace` does this for you.
+It doesn't say what the user may do in the space. To find out, fetch the space again ([`useFetchSpace`](/v8/hooks/spaces/use-fetch-space)) or call [`useCheckMyMembership`](/v8/hooks/spaces/use-check-my-membership).
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `spaceId`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `space/banned` | The user is banned from this space, or from a space above it |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
+| `space/membership-changed` | Another request changed the membership at the same moment. Try again |
+| `space/not-found` | The space doesn't exist, or the user can't see it |
+
+See [Join Space](/v8/api-reference/spaces/membership/join-space#error-responses) for the full list.
+
+## See Also
+
+- [Join Space](/v8/api-reference/spaces/membership/join-space): the endpoint
+- [Leave space](/v8/hooks/spaces/use-leave-space)
+- [Use space](/v8/hooks/spaces/use-space)
+- [Fetch my spaces](/v8/hooks/spaces/use-fetch-my-spaces): the user's spaces, and their waiting requests
+- [Space membership](/v8/sdk/spaces/membership): the guide
+- [Space member data model](/v8/data-models/space-member)

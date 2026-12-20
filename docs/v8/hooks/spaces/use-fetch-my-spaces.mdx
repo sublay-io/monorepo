@@ -12,101 +12,160 @@ icon: "plug"
 
 ## Overview
 
-`useFetchMySpaces` returns a callable function that fetches the spaces where the authenticated user has a membership (active by default). The response includes membership metadata alongside each space. Every space the user is an active member of is listed, whatever its visibility, so this is the hook for a "my spaces" screen (a `pending`, `banned` or `rejected` membership of a space the user can't see is left out); [`useFetchManySpaces`](/v8/hooks/spaces/use-fetch-many-spaces) lists public spaces only. It can search within the user's spaces and sort them.
+`useFetchMySpaces` returns a function that fetches one page of the spaces the signed-in user has a membership in, each with that membership. Use it for a "My spaces" screen. The user must be signed in.
+
+By default it lists active memberships, whatever the space's visibility. With `status` it lists join requests waiting for approval, or the spaces the user is banned from; those two leave out any space the user can't see, such as a private one.
+
+Only memberships count. A user with [power from above](/v8/data-models/space-member#power-from-above) in a space isn't a member of it, so it isn't listed: show those with [`useFetchManySpaces`](/v8/hooks/spaces/use-fetch-many-spaces) and `parentSpaceId`.
+
+The hook keeps nothing. Fetch again after the user joins, leaves or creates a space.
 
 ## Usage Example
 
 ```tsx
-import { useFetchMySpaces } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useFetchMySpaces, useUser, type MySpaceItem } from "@sublay/react-js";
 
 function MySpaces() {
+  const { user } = useUser();
   const fetchMySpaces = useFetchMySpaces();
+  const [items, setItems] = useState<MySpaceItem[] | null>(null);
+  const [failed, setFailed] = useState(false);
 
-  const loadSpaces = async () => {
-    const result = await fetchMySpaces({ page: 1, limit: 20 });
-    // Search within them, A–Z: fetchMySpaces({ query: "design", sortBy: "alphabetical" })
-    // Top-level spaces only: fetchMySpaces({ parentSpaceId: "none" })
-    // result.data: MySpaceItem[]
-    result.data.forEach(({ space, membership }) => {
-      console.log(space.name, membership.role, membership.status);
-    });
-  };
+  useEffect(() => {
+    let current = true;
+    setItems(null);
+    setFailed(false);
+    if (!user?.id) return; // Signed out: there is nothing to list.
+    fetchMySpaces({ limit: 50 })
+      .then((result) => current && setItems(result.data))
+      .catch(() => current && setFailed(true));
+    return () => {
+      current = false;
+    };
+  }, [fetchMySpaces, user?.id]);
+
+  if (!user) return <p>Sign in to see your spaces.</p>;
+  if (failed) return <p>Couldn't load your spaces.</p>;
+  if (!items) return <p>Loading...</p>;
+  if (items.length === 0) return <p>You haven't joined a space yet.</p>;
+
+  return (
+    <ul>
+      {items.map(({ space, membership }) => (
+        <li key={space.id}>
+          {space.name} ({membership.role})
+        </li>
+      ))}
+    </ul>
+  );
 }
 ```
 
 ### Listing Every Space
 
-The list is always paged. To load every space the user is in, fetch page after page until `pagination.hasMore` is `false`. Add `role: ["admin", "moderator"]` to list only the spaces the user moderates:
+The list always comes in pages. To get every space, fetch page after page until `pagination.hasMore` is `false`. This hook collects the spaces the user is an admin or moderator of:
 
 ```tsx
-const fetchMySpaces = useFetchMySpaces();
+import { useCallback } from "react";
+import { useFetchMySpaces, type MySpaceItem } from "@sublay/react-js";
 
-async function fetchModeratedSpaces() {
-  const items = [];
-  for (let page = 1; ; page++) {
-    const result = await fetchMySpaces({ role: ["admin", "moderator"], limit: 100, page });
-    items.push(...result.data);
-    if (!result.pagination.hasMore) return items;
-  }
+function useFetchModeratedSpaces() {
+  const fetchMySpaces = useFetchMySpaces();
+
+  return useCallback(async () => {
+    const items: MySpaceItem[] = [];
+    for (let page = 1; ; page++) {
+      const result = await fetchMySpaces({ role: ["admin", "moderator"], limit: 100, page });
+      items.push(...result.data);
+      if (!result.pagination.hasMore) return items;
+    }
+  }, [fetchMySpaces]);
 }
 ```
 
 ## Parameters
 
-Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
+Passed to the returned function, as one object. Every optional field also takes `null`, meaning not set: the same as leaving it out. Call it with no argument for the first page of active memberships.
 
-<ParamField body="status" type="string">
-  Membership status to list: `"active"` (default), `"pending"`, or `"banned"`. Use `"pending"` to show join requests still awaiting approval.
+<ParamField body="status" type='"active" | "pending" | "banned" | null' default="active">
+  Which memberships to list: `"active"`, `"pending"` (join requests waiting for approval) or `"banned"`. Declined requests can't be listed.
 </ParamField>
 
-<ParamField body="page" type="number">
-  Page number (1-indexed), `1` or more. Defaults to `1`.
+<ParamField body="role" type="SpaceMemberRole | SpaceMemberRole[] | null">
+  Only memberships with this role: `"admin"`, `"moderator"` or `"member"`, or an array of them. It goes by the role stored on the membership, without power from above. See [Stored role and effective role](/v8/data-models/space-member#stored-role-and-effective-role).
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Number of results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 space/invalid-query` (`param: "limit"`), never lowered to `100`. See [Pagination](/v8/api-reference/getting-started#pagination).
+<ParamField body="parentSpaceId" type='string | "none" | "any" | null' default="any">
+  Where in the space tree the listed spaces sit:
+
+  - `"any"`: every level;
+  - `"none"`: top-level spaces only. It goes by the space's place in the tree, so a sub-space isn't listed even when the user isn't a member of its parent;
+  - a space ID: that space's direct sub-spaces.
 </ParamField>
 
-<ParamField body="role" type="SpaceMemberRole | SpaceMemberRole[]">
-  Only memberships with this role: `"admin"`, `"moderator"` or `"member"`, or an array of them. This is the stored role on each membership: power from a space above isn't counted (see [Stored role and effective role](/v8/data-models/space-member#stored-role-and-effective-role)).
+<ParamField body="page" type="number | null" default={1}>
+  The page to fetch, starting at `1`.
+</ParamField>
+
+<ParamField body="limit" type="number | null" default={20}>
+  Spaces per page: a whole number from `1` to `100`. A larger one is refused with `space/invalid-query`, never lowered to `100`.
+</ParamField>
+
+<ParamField body="sortBy" type='"joinedAt" | "createdAt" | "alphabetical" | "members" | null' default="joinedAt">
+  What to order by: `"joinedAt"` (when the user joined), `"createdAt"` (when the space was created), `"alphabetical"` (the name) or `"members"` (the number of active members).
+</ParamField>
+
+<ParamField body="sortDir" type='"asc" | "desc" | null'>
+  The sort direction. Left out: A–Z for `"alphabetical"`, and newest or most first for the others.
 </ParamField>
 
 <ParamField body="query" type="string | null">
-  Free-text search term, matched as a case-insensitive substring. A blank value is left out of the request, and `searchFields` with it.
+  Only spaces whose slug, name or description contains this text, in any letter case. A blank value is left out of the request, and `searchFields` with it.
 </ParamField>
 
 <ParamField body="searchFields" type='"slug" | "name" | "description" | null'>
-  The one field `query` is matched against. Leave it out to match the slug, the name or the description.
+  Match `query` against this one field only. Left out, all three are searched.
 </ParamField>
 
-<ParamField body="sortBy" type="string">
-  Sort order: `"joinedAt"` (when the user joined), `"createdAt"` (when the space was created), `"alphabetical"` (by name) or `"members"` (by active member count). Defaults to `"joinedAt"`.
-</ParamField>
-
-<ParamField body="sortDir" type="string">
-  Direction, `"asc"` or `"desc"`, for any `sortBy`. Left out: A–Z for `"alphabetical"`, otherwise newest / most first.
-</ParamField>
-
-<ParamField body="parentSpaceId" type='string | "none" | "any" | null'>
-  Narrows the list by where each space sits in the tree. `"none"`: the user's memberships in top-level spaces only. A space id: their memberships in that space's direct sub-spaces. `"any"`, left out or `null`: memberships at every level (the default). `null` is left out of the request, never sent as `"none"`.
-
-  A membership in a sub-space whose parent the user isn't a member of is not top-level, so `"none"` leaves it out.
-</ParamField>
-
-<ParamField body="include" type="SpaceIncludeParam">
-  Optional. A single value or an array; the only value is `"files"`. It adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Without it those keys are absent.
+<ParamField body="include" type="SpaceIncludeParam | null">
+  Extra data to add to each space, as a single value or an array. The only value is `"files"`: its `avatarFile` and `bannerFile`, each `null` when there is none, or without the `files-images` bundle. Left out, those keys are absent.
 </ParamField>
 
 ## Returns
 
+The function resolves to a page of `MySpaceItem`:
+
 <ResponseField name="data" type="MySpaceItem[]">
-  Each item contains a `space` ([Space](/v8/data-models/space)) and a `membership` object with `membershipId`, `role`, `status`, and `joinedAt`.
+  One item per membership:
+
+  - `space`: the [space](/v8/data-models/space), without `memberPermissions`. Its `userStatus` is `"banned"` when a ban in a space above covers it, even while `membership.status` is `"active"`.
+  - `membership`: `{ membershipId, role, status, joinedAt }`, the user's own [membership](/v8/data-models/space-member), with the stored role.
 </ResponseField>
 
-<ResponseField name="pagination" type="object">
-  Standard pagination metadata.
+<ResponseField name="pagination" type="{ page: number; pageSize: number; totalPages: number; totalItems: number; hasMore: boolean }">
+  Where this page sits in the list:
+
+  - `page`, `pageSize`: the page and the page size that were fetched.
+  - `totalPages`, `totalItems`: how many pages and how many matching spaces there are in all.
+  - `hasMore`: `true` when there is a next page.
 </ResponseField>
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `space/invalid-query` | An option has a value it doesn't take, such as a `limit` above `100` or a `status` of `rejected`. `param` names it |
+
+See [Fetch My Spaces](/v8/api-reference/spaces/fetch-my-spaces#error-responses) for the full list.
 
 ## See Also
 
-- [Fetch My Spaces](/v8/api-reference/spaces/fetch-my-spaces)
+- [Fetch My Spaces](/v8/api-reference/spaces/fetch-my-spaces): the endpoint
+- [Fetch many spaces](/v8/hooks/spaces/use-fetch-many-spaces)
+- [Fetch mutual spaces](/v8/hooks/spaces/use-fetch-mutual-spaces)
+- [Join space](/v8/hooks/spaces/use-join-space)
+- [Leave space](/v8/hooks/spaces/use-leave-space)
+- [Space member data model](/v8/data-models/space-member)

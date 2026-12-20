@@ -1,6 +1,6 @@
 ---
 title: "Fetch many spaces"
-description: "Fetch a paginated list of public spaces with filtering and sorting"
+description: "Fetch one page of the space directory, or of a space's sub-spaces"
 icon: "plug"
 ---
 
@@ -12,76 +12,155 @@ icon: "plug"
 
 ## Overview
 
-`useFetchManySpaces` returns a callable function for fetching multiple spaces. It supports searching by name, slug or description, filtering by parent space, and sorting.
+`useFetchManySpaces` returns a function that fetches one page of spaces: the space directory, or the sub-spaces of one space. It keeps no state: use it for a one-off fetch, or when you manage the pages yourself.
 
-For paginated, stateful lists with load-more support, use [`useSpaceList`](/v8/hooks/space-lists/use-space-list) instead.
+`parentSpaceId` picks which spaces, and with it who sees what:
 
-<Note>
-  This is a discovery surface: a space is listed only if it **and every space above it** are `public`, for every caller. `unlisted` and `private` spaces, and every space under one, are never listed here, not even to their members (whoever can see them reaches them by id, slug or short id). To list the spaces the current user is a member of, whatever their visibility, use [`useFetchMySpaces`](/v8/hooks/spaces/use-fetch-my-spaces). See [Space visibility](/v8/data-models/space#visibility).
-</Note>
+- **The directory** (left out, `"none"` or `"any"`): a space is listed only when it **and every space above it** are `public`. This is the same for every caller, members included.
+- **One space's sub-spaces** (a space ID): its direct sub-spaces that the user can see and that are `public`, that they are an active member of, or that they have [power from above](/v8/data-models/space-member#power-from-above) in. These are the ones its `childSpacesCount` counts.
+
+Use a sibling instead when you want:
+
+- a list on screen that keeps its pages, filters and loading state: [`useSpaceList`](/v8/hooks/space-lists/use-space-list). It has no `include` and no `nsfwFilter`, so fetch with this hook to show avatars or filter NSFW spaces;
+- the spaces the user is a member of, whatever their visibility: [`useFetchMySpaces`](/v8/hooks/spaces/use-fetch-my-spaces);
+- a search by meaning instead of by text: [`useSearchSpaces`](/v8/hooks/search/use-search-spaces).
+
+It works signed in or signed out.
 
 ## Usage Example
 
 ```tsx
-import { useFetchManySpaces } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useFetchManySpaces, useUser, type Space } from "@sublay/react-js";
 
-function SpaceSearch() {
-  const fetchSpaces = useFetchManySpaces();
+function SubSpaces({ parentSpaceId }: { parentSpaceId: string }) {
+  const { user } = useUser();
+  const fetchManySpaces = useFetchManySpaces();
+  const [spaces, setSpaces] = useState<Space[]>([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [failed, setFailed] = useState(false);
 
-  const handleSearch = async (query: string) => {
-    // Top-level spaces by default; add parentSpaceId: "any" to search every level.
-    const result = await fetchSpaces({ query, sortBy: "createdAt" });
-    console.log(result.data, result.pagination);
-  };
+  // Start over for another space or another user.
+  useEffect(() => {
+    setSpaces([]);
+    setPage(1);
+  }, [parentSpaceId, user?.id]);
+
+  useEffect(() => {
+    let current = true;
+    setFailed(false);
+    fetchManySpaces({ parentSpaceId, sortBy: "alphabetical", include: "files", page })
+      .then((result) => {
+        if (!current) return;
+        setSpaces((prev) => (page === 1 ? result.data : [...prev, ...result.data]));
+        setHasMore(result.pagination.hasMore);
+      })
+      .catch(() => current && setFailed(true));
+    return () => {
+      current = false;
+    };
+  }, [fetchManySpaces, parentSpaceId, page, user?.id]);
+
+  return (
+    <div>
+      <ul>
+        {spaces.map((space) => (
+          <li key={space.id}>
+            {space.avatarFile && (
+              <img
+                src={space.avatarFile.image?.variants.small?.publicPath ?? space.avatarFile.originalPath}
+                alt=""
+              />
+            )}
+            {space.name} ({space.membersCount} members)
+          </li>
+        ))}
+      </ul>
+      {failed && <p>Couldn't load the spaces.</p>}
+      {hasMore && <button onClick={() => setPage(page + 1)}>Load more</button>}
+    </div>
+  );
 }
 ```
 
+File links expire after a day or two. On a screen that stays open, render the avatar through [`useFileLinks`](/v8/hooks/storage/use-file-links).
+
 ## Parameters
 
-Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
+Passed to the returned function, as one object. Every optional field also takes `null`, meaning not set: the same as leaving it out. Call it with no argument for the first page of the directory.
 
-<ParamField body="page" type="number">
-  Page number to fetch. Defaults to `1`.
+<ParamField body="parentSpaceId" type='string | "none" | "any" | null' default="none">
+  Which level of the space tree to list:
+
+  - `"none"`: top-level spaces;
+  - `"any"`: spaces at every level;
+  - a space ID: that space's direct sub-spaces. An ID that matches no space gives an empty page, not an error.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Number of results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 space/invalid-query`, never lowered to `100`.
+<ParamField body="page" type="number | null" default={1}>
+  The page to fetch, starting at `1`.
 </ParamField>
 
-<ParamField body="sortBy" type="string">
-  Sort order: `"createdAt"` (when the space was created), `"members"` (by active member count) or `"alphabetical"` (by name). Defaults to `"members"`.
+<ParamField body="limit" type="number | null" default={20}>
+  Spaces per page: a whole number from `1` to `100`. A larger one is refused with `space/invalid-query`, never lowered to `100`.
 </ParamField>
 
-<ParamField body="sortDir" type="string">
-  Direction, `"asc"` or `"desc"`, for any `sortBy`. Left out: A–Z for `"alphabetical"`, otherwise newest / most first.
+<ParamField body="sortBy" type='"members" | "createdAt" | "alphabetical" | null' default="members">
+  What to order by: `"members"` (the number of active members), `"createdAt"` (when the space was created) or `"alphabetical"` (the name).
+</ParamField>
+
+<ParamField body="sortDir" type='"asc" | "desc" | null'>
+  The sort direction. Left out: A–Z for `"alphabetical"`, and newest or most first for the others.
 </ParamField>
 
 <ParamField body="query" type="string | null">
-  Free-text search term, matched as a case-insensitive substring. A blank value is left out of the request, and `searchFields` with it.
+  Only spaces whose slug, name or description contains this text, in any letter case. A blank value is left out of the request, and `searchFields` with it.
 </ParamField>
 
 <ParamField body="searchFields" type='"slug" | "name" | "description" | null'>
-  The one field `query` is matched against. Leave it out to match the slug, the name or the description.
+  Match `query` against this one field only. Left out, all three are searched.
 </ParamField>
 
-<ParamField body="parentSpaceId" type='string | "none" | "any" | null'>
-  Which level of the space tree to return. A space id returns that space's direct sub-spaces the viewer can see that are `public`, that the viewer is an active member of, or that the viewer is an admin or moderator of a space above — the same ones its `childSpaces` preview shows and its `childSpacesCount` counts; this is how to page through a space's sub-spaces (add `sortBy: "alphabetical"` to order them A–Z by name). An id that matches no space returns an empty page, not a 404. `"none"` returns top-level spaces only. `"any"` returns spaces at every level. Left out or `null`: nothing is sent, so the API's default applies: top-level spaces only.
+<ParamField body="nsfwFilter" type='"include-all" | "exclude" | "only" | null' default="include-all">
+  `"include-all"`, `"exclude"` (leave out NSFW spaces) or `"only"` (only NSFW ones). It goes by `nsfwEffective`: a space counts as NSFW when its own flag, or the flag of any space above it, is set. With `"only"`, a sub-space can be listed without its parent. See [NSFW Flagging](/v8/data-models/space#nsfw-flagging).
 </ParamField>
 
-<ParamField body="nsfwFilter" type='"include-all" | "exclude" | "only"'>
-  Filter by each space's `nsfwEffective` (own flag OR any ancestor). `"include-all"` (default) adds no predicate; `"exclude"` drops effective-NSFW spaces; `"only"` returns only them. Because the filter keys off effective status, `"only"` may return an NSFW child whose safe parent is omitted — results are not guaranteed to form a contiguous tree. See [Space NSFW flagging](/v8/data-models/space#nsfw-flagging).
-</ParamField>
-
-<ParamField body="include" type="SpaceIncludeParam">
-  Optional. A single value or an array; the only value is `"files"`. It adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Without it those keys are absent.
+<ParamField body="include" type="SpaceIncludeParam | null">
+  Extra data to add to each space, as a single value or an array. The only value is `"files"`: its `avatarFile` and `bannerFile`, each `null` when there is none, or without the `files-images` bundle. Left out, those keys are absent.
 </ParamField>
 
 ## Returns
 
+The function resolves to a `PaginatedResponse<Space>`:
+
 <ResponseField name="data" type="Space[]">
-  Array of [Space](/v8/data-models/space) objects.
+  The [spaces](/v8/data-models/space) on this page, with the user's `isMember` and `userStatus`. They carry no `memberPermissions`: to show what the user may do in one, load it with [`SpaceProvider`](/v8/sdk/spaces/provider-and-hook) or [`useFetchSpace`](/v8/hooks/spaces/use-fetch-space).
 </ResponseField>
 
-<ResponseField name="pagination" type="object">
-  Pagination metadata including `page`, `limit`, `total`, and `hasMore`.
+<ResponseField name="pagination" type="{ page: number; pageSize: number; totalPages: number; totalItems: number; hasMore: boolean }">
+  Where this page sits in the list:
+
+  - `page`, `pageSize`: the page and the page size that were fetched.
+  - `totalPages`, `totalItems`: how many pages and how many matching spaces there are in all.
+  - `hasMore`: `true` when there is a next page.
 </ResponseField>
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror).
+
+| Code | Meaning |
+|---|---|
+| `space/invalid-query` | An option has a value it doesn't take, such as a `limit` above `100` or a `parentSpaceId` that isn't a UUID. `param` names it |
+
+See [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces#error-responses) for the full list.
+
+## See Also
+
+- [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces): the endpoint
+- [Use space list](/v8/hooks/space-lists/use-space-list)
+- [Fetch my spaces](/v8/hooks/spaces/use-fetch-my-spaces)
+- [Search spaces](/v8/hooks/search/use-search-spaces)
+- [Visibility](/v8/data-models/space#visibility)
+- [Space data model](/v8/data-models/space)

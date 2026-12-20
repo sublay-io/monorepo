@@ -1,6 +1,6 @@
 ---
 title: "Fetch space members"
-description: "Fetch a paginated list of members in a space"
+description: "Fetch one page of a space's members"
 icon: "plug"
 ---
 
@@ -12,66 +12,147 @@ icon: "plug"
 
 ## Overview
 
-`useFetchSpaceMembers` returns a callable function that fetches the member list for a space. Each result includes embedded public user data. Results are paginated and can be filtered by role or status.
+`useFetchSpaceMembers` returns a function that fetches one page of a space's members, each with their user. Admins come first, then moderators, then members, and within each role whoever joined last comes first.
+
+Whoever can [read the space's content](/v8/data-models/space#who-can-read-content) can call it, signed-out visitors included when the space is open to anyone. Admins and moderators of the space, or of a space above it, can also list join requests, declined requests and bans with `status`.
+
+Only people with a membership in this space are listed, with the role stored on it. Admins and moderators of a space above, who have [power from above](/v8/data-models/space-member#power-from-above), aren't. Blocks don't change the list.
+
+The hook keeps nothing. Fetch again after you approve, ban, add or change a member.
 
 ## Usage Example
 
 ```tsx
-import { useFetchSpaceMembers } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import {
+  isSublayError,
+  useFetchSpaceMembers,
+  useUser,
+  type SpaceMemberWithUser,
+} from "@sublay/react-js";
 
 function MemberList({ spaceId }: { spaceId: string }) {
-  const fetchMembers = useFetchSpaceMembers();
+  const { user } = useUser();
+  const fetchSpaceMembers = useFetchSpaceMembers();
+  const [members, setMembers] = useState<SpaceMemberWithUser[]>([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [message, setMessage] = useState("");
 
-  const loadMembers = async () => {
-    const result = await fetchMembers({ spaceId, page: 1, limit: 20 });
-    result.data.forEach(({ user, role, status }) => {
-      console.log(user?.name ?? "Deleted user", role, status);
-    });
-  };
+  // Start over for another space or another user.
+  useEffect(() => {
+    setMembers([]);
+    setPage(1);
+  }, [spaceId, user?.id]);
+
+  useEffect(() => {
+    let current = true;
+    setMessage("");
+    // "active": without it, admins and moderators also get requests and bans.
+    fetchSpaceMembers({ spaceId, status: "active", page })
+      .then((result) => {
+        if (!current) return;
+        setMembers((prev) => (page === 1 ? result.data : [...prev, ...result.data]));
+        setHasMore(result.pagination.hasMore);
+      })
+      .catch((err) => {
+        if (!current) return;
+        setMessage(
+          isSublayError(err) && err.code === "space/membership-required"
+            ? "Only members can see who is in this space."
+            : "Couldn't load the members."
+        );
+      });
+    return () => {
+      current = false;
+    };
+  }, [fetchSpaceMembers, spaceId, page, user?.id]);
+
+  return (
+    <div>
+      <ul>
+        {members.map((member) => (
+          <li key={member.membershipId}>
+            {member.user?.name ?? member.user?.username ?? "Unknown user"} ({member.role})
+          </li>
+        ))}
+      </ul>
+      {message && <p>{message}</p>}
+      {hasMore && <button onClick={() => setPage(page + 1)}>Load more</button>}
+    </div>
+  );
 }
 ```
 
 ## Parameters
 
-Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
+Passed to the returned function, as one object. Every optional field also takes `null`, meaning not set: the same as leaving it out.
 
 <ParamField body="spaceId" type="string" required>
-  UUID of the space.
+  The ID of the space whose members to list.
 </ParamField>
 
-<ParamField body="page" type="number">
-  Page number. Defaults to `1`.
+<ParamField body="status" type='"active" | "pending" | "banned" | "rejected" | null'>
+  Only memberships with this [status](/v8/data-models/space-member#membership-statuses): `"pending"` for join requests waiting for approval, `"rejected"` for declined ones. Used only for admins and moderators of the space or of a space above it, who get **every** status when it is left out. Everyone else always gets active members, whatever they pass.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Number of members per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 space/invalid-query`, never lowered to `100`.
+<ParamField body="role" type='"admin" | "moderator" | "member" | null'>
+  Only memberships with this stored role.
 </ParamField>
 
-<ParamField body="status" type="string">
-  Filter by membership status: `"pending"`, `"active"`, `"banned"`, or `"rejected"` (declined join requests). Honoured only when the current user is an admin or moderator of the space or of a space above it. Admins and moderators who leave `status` out get members of every status. Anyone else always gets active members only, whatever `status` they send.
+<ParamField body="page" type="number | null" default={1}>
+  The page to fetch, starting at `1`.
 </ParamField>
 
-<ParamField body="role" type="string">
-  Filter by role: `"admin"`, `"moderator"`, or `"member"`.
+<ParamField body="limit" type="number | null" default={20}>
+  Members per page: a whole number from `1` to `100`. A larger one is refused with `space/invalid-query`, never lowered to `100`.
 </ParamField>
 
-<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
-  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+<ParamField body="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean } | null">
+  Adds a `spaceReputation` number to each returned `user`: their reputation in one space. Requires the `reputation` bundle. A space the signed-in user can't read counts as `0`, and so does one where the member has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
-  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+  - `spaceId`: a space ID, `"context"` for the space whose members are listed, or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the signed-in user can read. Only used with a space ID.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+  Extra data to add, as a single value or an array. The only value is `"files"`: the `avatarFile` of each `user`, `null` when they have none, or without the `files-images` bundle. Left out, the key is absent.
 </ParamField>
 
 ## Returns
 
+The function resolves to a page of members:
+
 <ResponseField name="data" type="SpaceMemberWithUser[]">
-  Array of [SpaceMemberWithUser](/v8/data-models/space-member) objects including embedded user details (`user` is `null` when the user record no longer exists). When `spaceReputation` is requested, each embedded user carries an added `spaceReputation` number. See [Reputation](/v8/data-models/reputation).
+  The [members](/v8/data-models/space-member#spacememberwithuser) on this page: `membershipId`, `role`, `status`, `joinedAt` and `user`. `user` is `null` when the account no longer exists. To act on a member, such as with [`useBanMember`](/v8/hooks/spaces/use-ban-member), pass `user.id`, not `membershipId`.
 </ResponseField>
 
-<ResponseField name="pagination" type="object">
-  Standard pagination metadata.
+<ResponseField name="pagination" type="{ page: number; pageSize: number; totalPages: number; totalItems: number; hasMore: boolean }">
+  Where this page sits in the list:
+
+  - `page`, `pageSize`: the page and the page size that were fetched.
+  - `totalPages`, `totalItems`: how many pages and how many matching members there are in all.
+  - `hasMore`: `true` when there is a next page.
 </ResponseField>
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `spaceId`.
+
+| Code | Meaning |
+|---|---|
+| `space/membership-required` | The user, or a signed-out visitor, can see the space but can't read its content |
+| `space/not-found` | The space doesn't exist, or the user can't see it |
+| `space/invalid-query` | An option has a value it doesn't take, such as a `limit` above `100`. `param` names it |
+
+See [List Space Members](/v8/api-reference/spaces/membership/list-members#error-responses) for the full list.
+
+## See Also
+
+- [List Space Members](/v8/api-reference/spaces/membership/list-members): the endpoint
+- [Fetch space team](/v8/hooks/spaces/use-fetch-space-team)
+- [Check my membership](/v8/hooks/spaces/use-check-my-membership)
+- [Approve member](/v8/hooks/spaces/use-approve-member)
+- [Ban member](/v8/hooks/spaces/use-ban-member)
+- [Update member role](/v8/hooks/spaces/use-update-member-role)
+- [Space member data model](/v8/data-models/space-member)

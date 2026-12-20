@@ -12,100 +12,181 @@ icon: "plug"
 
 ## Overview
 
-`useCreateSpace` returns a callable function for creating a new space. The request can include an avatar and a banner image (`avatarFile`, `bannerFile`). The creator is automatically added as an admin. A sub-space gets its parent space's [owner](/v8/data-models/space#owner) (its `userId`), not whoever created the sub-space: they are its admin, not its owner. Under a space with no owner, the new sub-space has no owner either. A new sub-space has one member, its creator; the parent space's admins and moderators have their power there from above (see [Power from above](/v8/data-models/space-member#power-from-above)).
+`useCreateSpace` returns a function that creates a space, with an avatar and a banner if you pass them. Without `parentSpaceId` it is a top-level space, which any signed-in user can create. With it, it is a sub-space, which needs the admin role in the parent or in a space above it.
+
+The user must be signed in. They become an admin of the new space, and its only member:
+
+- **The owner** (`userId`) of a top-level space is its creator. A sub-space gets its parent's [owner](/v8/data-models/space#owner) instead (or none, if the parent has none), so whoever creates a sub-space can't delete it unless they own the tree.
+- **The parent's admins and moderators** aren't added to a sub-space. They have their [power there from above](/v8/data-models/space-member#power-from-above).
+
+The hook adds the space to no list. To show it at once in a list on screen, use `createSpace` from [`useSpaceList`](/v8/hooks/space-lists/use-space-list), which can't upload images. Lists loaded with `useFetchManySpaces` or `useFetchMySpaces` show it when you fetch them again.
 
 ## Usage Example
 
 ```tsx
-import { useCreateSpace } from "@sublay/react-js";
+import { useState } from "react";
+import {
+  isSublayError,
+  useCreateSpace,
+  useUser,
+  type SpaceWithPermissions,
+} from "@sublay/react-js";
 
-function CreateSpaceForm() {
+function NewSpaceForm({ onCreated }: { onCreated: (space: SpaceWithPermissions) => void }) {
+  const { user } = useUser();
   const createSpace = useCreateSpace();
+  const [name, setName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [avatar, setAvatar] = useState<File | null>(null);
+  const [message, setMessage] = useState("");
 
-  const handleSubmit = async () => {
-    const space = await createSpace({
-      name: "Design Team",
-      slug: "design-team",
-      description: "A place for designers to share work and ideas.",
-      readingPermission: "anyone",
-      postingPermission: "members",
-      requireJoinApproval: false,
-    });
-    console.log("Created:", space.id);
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setMessage("");
+    try {
+      const space = await createSpace({
+        name,
+        slug, // Blank means no slug.
+        requireJoinApproval: false,
+        avatarFile: avatar ? { file: avatar } : undefined,
+      });
+      onCreated(space); // For example, open the space's page.
+    } catch (err) {
+      if (isSublayError(err) && err.code === "space/slug-taken") {
+        setMessage("Another space has this slug.");
+      } else if (isSublayError(err) && err.code === "space/invalid-body") {
+        setMessage(err.message); // Names the field and what is wrong with it.
+      } else {
+        setMessage("Couldn't create the space. Try again.");
+      }
+    }
   };
+
+  if (!user) return <p>Sign in to create a space.</p>;
+
+  return (
+    <form onSubmit={handleSubmit}>
+      <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+      <input placeholder="Slug" value={slug} onChange={(e) => setSlug(e.target.value)} />
+      <input
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        onChange={(e) => setAvatar(e.target.files?.[0] ?? null)}
+      />
+      <button type="submit" disabled={name.trim().length < 3}>
+        Create
+      </button>
+      {message && <p>{message}</p>}
+    </form>
+  );
 }
-```
-
-With an avatar:
-
-```tsx
-const space = await createSpace({
-  name: "Design Team",
-  avatarFile: { file }, // e.g. from an <input type="file">
-});
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object. Only `name` is required. A `null` field is the same as one left out.
+
 <ParamField body="name" type="string" required>
-  Display name for the space: 3–100 characters after trimming. Every space has a name; without one the server returns `400 space/invalid-body`.
+  The space's display name: 3–100 characters after trimming.
 </ParamField>
 
 <ParamField body="slug" type="string | null">
-  Optional URL slug. Must be unique per project. Supports letters, numbers, hyphens, and underscores (Unicode allowed). `null` or an empty string is the same as leaving it out.
+  A readable name for the space's URL, 3–50 characters: letters and numbers of any alphabet, with single hyphens or underscores between them. It is stored in lowercase, and no two spaces in the project can have the same one. `null` or a blank string means none. Check one while the user types with [`useCheckSlugAvailability`](/v8/hooks/spaces/use-check-slug-availability).
 </ParamField>
 
 <ParamField body="description" type="string | null">
-  Optional description. Up to 1,000 characters. `null` or an empty string is the same as leaving it out.
+  Up to 1,000 characters. `null` or a blank string means none.
 </ParamField>
 
-<ParamField body="avatarFile" type="{ file: UploadFileInput }">
-  Optional avatar image to upload, up to 50 MB. `file` is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. With an image, the request is sent as `multipart/form-data`.
+<ParamField body="visibility" type='"public" | "unlisted" | "private"' default="public">
+  Who can find and see the space. Separate from `readingPermission`, which decides who reads its content.
+
+  - `"public"`: listed in the directory and in search;
+  - `"unlisted"`: not listed there, but reachable by ID, short ID or slug;
+  - `"private"`: seen only by its active members and by the admins and moderators of the spaces above it. Nobody else can see or join it: its admins and moderators [add](/v8/hooks/spaces/use-add-member) its members.
+
+  See [Visibility](/v8/data-models/space#visibility).
 </ParamField>
 
-<ParamField body="bannerFile" type="{ file: UploadFileInput }">
-  Optional banner image to upload; same shape as `avatarFile`.
+<ParamField body="readingPermission" type='"anyone" | "members"' default="anyone">
+  Who can read the space's content:
+
+  - `"anyone"`: everyone who can see the space and read the space above it;
+  - `"members"`: its active members, and the admins and moderators of the spaces above it.
+
+  A sub-space of a members-only space is members-only too. See [Who can read content](/v8/data-models/space#who-can-read-content).
 </ParamField>
 
-<ParamField body="pathParts" type="string[]">
-  Sub-folders for the files this call uploads, under the project's base folder for the `spaces` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 space/client-folders-off` when the project's settings turn client sub-folders off for that kind; not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
+<ParamField body="postingPermission" type='"anyone" | "members" | "team"' default="members">
+  Who can post entities in the space:
+
+  - `"anyone"`: everyone who can read it;
+  - `"members"`: its active members;
+  - `"team"`: its admins and moderators.
+
+  Admins and moderators of the spaces above can post under any of them. Comments and reactions don't follow this setting. See [Who can post and take part](/v8/data-models/space#who-can-post-and-take-part).
 </ParamField>
 
-<ParamField body="readingPermission" type='"anyone" | "members"'>
-  Who can read content. Defaults to `"anyone"`.
+<ParamField body="requireJoinApproval" type="boolean" default={true}>
+  Whether [joining](/v8/hooks/spaces/use-join-space) makes a request that an admin or moderator must approve. With `false`, whoever joins is a member at once.
 </ParamField>
 
-<ParamField body="postingPermission" type='"anyone" | "members" | "team"'>
-  Who can post entities: `"anyone"`, `"members"` (active members), or `"team"` (the space's admins and moderators, including those of the spaces above it). Defaults to `"members"`.
-</ParamField>
-
-<ParamField body="visibility" type='"public" | "unlisted" | "private"'>
-  Who can find and see the space. Defaults to `"public"`. Independent of `readingPermission` (which governs content). `"unlisted"` keeps the space out of the directory and search, and out of sub-space lists for anyone who isn't a member of it or an admin or moderator of a space above it, but reachable by id, short id or slug; `"private"` makes it seen only by its active members and the admins and moderators of the spaces above it (everyone else gets `404`), and it can't be joined by anyone who can't see it (an admin or moderator of a space above can see it, and join it): members are [added](/v8/api-reference/spaces/membership/add-member) by its moderators and admins. See [Space visibility](/v8/data-models/space#visibility).
-</ParamField>
-
-<ParamField body="nsfw" type="boolean">
-  The space's own NSFW flag. Defaults to `false`. If the space is created under an NSFW parent, its effective NSFW status is `true` regardless of this value (a live rollup — see [Space NSFW flagging](/v8/data-models/space#nsfw-flagging)). Sublay labels and filters NSFW content; it does not blur or age-gate it.
-</ParamField>
-
-<ParamField body="requireJoinApproval" type="boolean">
-  Whether new members must be approved. Defaults to `true`.
-</ParamField>
-
-<ParamField body="metadata" type="Record<string, any>">
-  Optional custom metadata. Up to 64 KB.
+<ParamField body="nsfw" type="boolean" default={false}>
+  Flags the space as NSFW. The flag reaches every space and entity below it, through their `nsfwEffective`. A space under an NSFW space counts as NSFW even with `nsfw: false`. Sublay labels and filters NSFW content but doesn't blur or age-gate it. See [NSFW Flagging](/v8/data-models/space#nsfw-flagging).
 </ParamField>
 
 <ParamField body="parentSpaceId" type="string | null">
-  Optional UUID of a parent space. The creator must be an admin of the parent space, or of a space above it. Set at creation only: leave it out or pass `null` for a top-level space; an empty string is refused. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
+  The ID of the space to create this one under. `null` or left out, the space is top-level. Set at creation only. An empty string is refused, and so is the string `"none"`; see [Placement and parent ids](/v8/authentication#placement-and-parent-ids). Spaces nest up to 10 levels below the top one.
 </ParamField>
 
-With `avatarFile` or `bannerFile`, the request is `multipart/form-data`. On a create the SDK leaves `null` fields out, with or without a file; the result is the same.
+<ParamField body="metadata" type="Record<string, any>" default="{}">
+  Your own data to keep with the space, up to 64 KB as JSON. Everyone who can see the space can read it.
+</ParamField>
+
+<ParamField body="avatarFile" type="{ file: UploadFileInput }">
+  One image to upload as the space's avatar. `file` is a `File`, a `Blob` or a React Native file `{ uri, name, type? }`; a React Native file without `type` is sent as `image/jpeg`. Takes JPEG, PNG, WebP, AVIF or TIFF, up to 50 MB (or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits)). It is processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. Requires the `files-images` bundle.
+</ParamField>
+
+<ParamField body="bannerFile" type="{ file: UploadFileInput }">
+  One image to upload as the space's banner. The same shape and limits as `avatarFile`, processed as the upload settings set for banners.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the images this call uploads, such as `["albums", "2026"]`, under the project's base folder for the `spaces` kind ([Folders](/v8/sdk/storage/upload-settings#folders)). An upload with `pathParts` is refused with `space/client-folders-off` unless the project turned [client sub-folders](/v8/sdk/storage/upload-settings#client-sub-folders) on for that kind; they are off by default. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
+</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Sent automatically when the call uploads files, so the response carries them.
+  Extra data to add to the returned space. The only value is `"files"`: its `avatarFile` and `bannerFile`, each `null` when there is none, or without the `files-images` bundle. Added for you when the call uploads an image.
 </ParamField>
 
 ## Returns
 
-Returns the created [Space](/v8/data-models/space) object, with the creator's `isMember` and `userStatus`, plus `memberPermissions`: what the creator may do in the new space (see [SpaceMemberPermissions](/v8/data-models/space#spacememberpermissions)).
+The function resolves to the new space, as a `SpaceWithPermissions`: a [`Space`](/v8/data-models/space) with the creator's `isMember` (`true`), `userStatus` (`"active"`) and [`memberPermissions`](/v8/data-models/space#spacememberpermissions). It has no `parentSpace` or `childSpaces`: to open it in a [`SpaceProvider`](/v8/sdk/spaces/provider-and-hook), pass its `id` as `spaceId`.
 
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `space/invalid-body` | A field breaks its rules, such as a name under 3 characters. `message` says what is wrong and `param` names the field |
+| `space/slug-taken` | Another space in the project has this slug. It can be one the user can't see |
+| `space/parent-admin-required` | The user isn't an admin of the parent space, or of a space above it |
+| `space/parent-not-found` | The parent space doesn't exist, or the user can't see it |
+| `space/max-depth-exceeded` | The parent is already 10 levels below its top-level space |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
+| `space/webhook-validation-failed` | Your validation webhook rejected the space; `message` is the webhook's text |
+| `space/unsupported-file-type`, `space/file-too-large`, `space/invalid-image` | An uploaded image was refused |
+| `database/tables-not-available` | An image was uploaded without the `files-images` bundle |
+| `project/quota-reached` | The images would take the project past its plan's file-storage limit |
+
+See [Create Space](/v8/api-reference/spaces/create-space#error-responses) for the full list.
+
+## See Also
+
+- [Create Space](/v8/api-reference/spaces/create-space): the endpoint
+- [Update space](/v8/hooks/spaces/use-update-space)
+- [Check slug availability](/v8/hooks/spaces/use-check-slug-availability)
+- [Add member](/v8/hooks/spaces/use-add-member)
+- [Create rule](/v8/hooks/spaces/rules/use-create-rule)
+- [Space data model](/v8/data-models/space)

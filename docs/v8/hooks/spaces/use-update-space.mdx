@@ -12,106 +12,182 @@ icon: "plug"
 
 ## Overview
 
-`useUpdateSpace` returns a callable function for updating a space. Only space admins can update a space. Supports replacing the avatar and banner images (`avatarFile`, `bannerFile`) and removing them (`removeFileIds`).
+`useUpdateSpace` returns a function that changes a space's name, description, settings or images. The user must be signed in, and an admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); moderators can't.
 
-<Note>When using `SpaceProvider`, prefer calling `updateSpace` from `useSpace` — it handles state updates automatically.</Note>
+A change to `visibility`, `readingPermission` or `nsfw` also reaches every space below, at once. A space can't be moved to another parent or given to another owner.
+
+Inside a `SpaceProvider` that holds the same space, the provider takes the result by itself. So does `updateSpace` from [`useSpace`](/v8/hooks/spaces/use-space), which doesn't need the ID but puts a failure in `error` instead of rejecting. Use this hook to catch the error, or outside a provider. Space lists, and the `space` summary on entities you loaded, keep the old values until they are fetched again.
 
 ## Usage Example
 
 ```tsx
-import { useUpdateSpace } from "@sublay/react-js";
+import { useState } from "react";
+import {
+  isSublayError,
+  useUpdateSpace,
+  type Space,
+  type SpaceWithPermissions,
+} from "@sublay/react-js";
 
-function SpaceSettings({ spaceId }: { spaceId: string }) {
+function SpaceSettings({
+  space,
+  onSaved,
+}: {
+  space: Space;
+  onSaved: (space: SpaceWithPermissions) => void;
+}) {
   const updateSpace = useUpdateSpace();
+  const [name, setName] = useState(space.name);
+  const [avatar, setAvatar] = useState<File | null>(null);
+  const [message, setMessage] = useState("");
 
-  const handleSave = async (name: string, description: string) => {
-    const updated = await updateSpace({
-      spaceId,
-      name, description,
-    });
-    console.log("Updated:", updated.name);
+  const save = async (changes: Omit<Parameters<typeof updateSpace>[0], "spaceId">) => {
+    setMessage("");
+    try {
+      onSaved(await updateSpace({ spaceId: space.id, ...changes }));
+    } catch (err) {
+      if (isSublayError(err) && err.code === "space/admin-required") {
+        setMessage("Only an admin can change the space.");
+      } else {
+        setMessage("Couldn't save. Try again.");
+      }
+    }
   };
 
-  const removeAvatar = async (avatarFileId: string) => {
-    await updateSpace({ spaceId, removeFileIds: [avatarFileId] });
-  };
+  const avatarFileId = space.avatarFileId;
+
+  return (
+    <div>
+      <input value={name} onChange={(e) => setName(e.target.value)} />
+      <input
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        onChange={(e) => setAvatar(e.target.files?.[0] ?? null)}
+      />
+      <button onClick={() => save({ name, avatarFile: avatar ? { file: avatar } : undefined })}>
+        Save
+      </button>
+      {avatarFileId && (
+        <button onClick={() => save({ removeFileIds: [avatarFileId] })}>Remove avatar</button>
+      )}
+      {message && <p>{message}</p>}
+    </div>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object. The changes go next to `spaceId`, not inside an `update` object, which is refused before anything is sent. Leave a field out to keep it as it is.
+
 <ParamField body="spaceId" type="string" required>
-  UUID of the space to update.
+  The ID of the space to update.
 </ParamField>
 
-The changes go next to `spaceId`, all optional, not inside an `update` object (an `update` key throws a `SublayError` before anything is sent).
-
 <ParamField body="name" type="string">
-  New display name (3–100 characters after trimming). Leave it out to keep the current name; a name can't be removed.
+  The new display name: 3–100 characters after trimming. A name can't be cleared.
 </ParamField>
 
 <ParamField body="slug" type="string | null">
-  New URL slug. `null` or an empty string clears it. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
+  The new slug, 3–50 characters: letters and numbers of any alphabet, with single hyphens or underscores between them. It is stored in lowercase, and no two spaces in the project can have the same one. `null` or a blank string clears it. See [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 
   <Warning>
-    An empty value clears the slug, and another space can then take it. Leave the field out if you don't mean to change it.
+    Once a slug is cleared or changed, another space can take it, and links made from it stop working. Leave the field out if you don't mean to change it.
   </Warning>
 </ParamField>
 
 <ParamField body="description" type="string | null">
-  New description. `null` or an empty string clears it.
-</ParamField>
-
-<ParamField body="readingPermission" type='"anyone" | "members"'>
-  Updated reading permission.
-</ParamField>
-
-<ParamField body="postingPermission" type='"anyone" | "members" | "team"'>
-  Updated posting permission: `"anyone"`, `"members"` (active members), or `"team"` (the space's admins and moderators, including those of the spaces above it).
+  The new description, up to 1,000 characters. `null` or a blank string clears it.
 </ParamField>
 
 <ParamField body="visibility" type='"public" | "unlisted" | "private"'>
-  Updated visibility: who can find and see the space (and the spaces under it). Independent of `readingPermission`. See [Space visibility](/v8/data-models/space#visibility).
+  Who can find and see the space, and the spaces under it. Separate from `readingPermission`, which decides who reads its content.
+
+  - `"public"`: listed in the directory and in search;
+  - `"unlisted"`: not listed there, but reachable by ID, short ID or slug;
+  - `"private"`: seen only by its active members and by the admins and moderators of the spaces above it. Nobody else can see or join it: its admins and moderators [add](/v8/hooks/spaces/use-add-member) its members.
+
+  See [Visibility](/v8/data-models/space#visibility).
 </ParamField>
 
-<ParamField body="nsfw" type="boolean">
-  Updated NSFW own-flag. Toggling it recomputes this space's effective NSFW and cascades it top-down to every descendant space (and, live, to their entities) in the same transaction. See [Space NSFW flagging](/v8/data-models/space#nsfw-flagging).
+<ParamField body="readingPermission" type='"anyone" | "members"'>
+  Who can read the space's content:
+
+  - `"anyone"`: everyone who can see the space and read the space above it;
+  - `"members"`: its active members, and the admins and moderators of the spaces above it.
+
+  A sub-space of a members-only space is members-only too. See [Who can read content](/v8/data-models/space#who-can-read-content).
+</ParamField>
+
+<ParamField body="postingPermission" type='"anyone" | "members" | "team"'>
+  Who can post entities in the space:
+
+  - `"anyone"`: everyone who can read it;
+  - `"members"`: its active members;
+  - `"team"`: its admins and moderators.
+
+  Admins and moderators of the spaces above can post under any of them. Comments and reactions don't follow this setting. See [Who can post and take part](/v8/data-models/space#who-can-post-and-take-part).
 </ParamField>
 
 <ParamField body="requireJoinApproval" type="boolean">
-  Updated join approval requirement.
+  Whether joining makes a request that an admin or moderator must approve. It applies to joins from now on: requests already waiting stay waiting, until they are [approved](/v8/hooks/spaces/use-approve-member) or declined.
+</ParamField>
+
+<ParamField body="nsfw" type="boolean">
+  Flags the space as NSFW, or takes the flag off. The flag reaches every space and entity below it, through their `nsfwEffective`. A space under an NSFW space counts as NSFW even with `nsfw: false`. See [NSFW Flagging](/v8/data-models/space#nsfw-flagging).
 </ParamField>
 
 <ParamField body="metadata" type="Record<string, any>">
-  Updated metadata.
+  Your own data for the space, up to 64 KB as JSON. Replaces the stored metadata as a whole, with no merging; `{}` clears it.
 </ParamField>
 
 <ParamField body="avatarFile" type="{ file: UploadFileInput }">
-  New avatar image, replacing the current one. `file` is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. With an image, the request is sent as `multipart/form-data`.
+  One image to upload as the new avatar, replacing the current one, whose file is deleted. `file` is a `File`, a `Blob` or a React Native file `{ uri, name, type? }`; a React Native file without `type` is sent as `image/jpeg`. Takes JPEG, PNG, WebP, AVIF or TIFF, up to 50 MB (or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits)). It is processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. Requires the `files-images` bundle.
 </ParamField>
 
 <ParamField body="bannerFile" type="{ file: UploadFileInput }">
-  New banner image, replacing the current one; same shape as `avatarFile`.
+  One image to upload as the new banner, replacing the current one, whose file is deleted. The same shape and limits as `avatarFile`, processed as the upload settings set for banners.
 </ParamField>
 
 <ParamField body="pathParts" type="string[]">
-  Sub-folders for the files this call uploads, under the project's base folder for the `spaces` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 space/client-folders-off` when the project's settings turn client sub-folders off for that kind; not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
+  Sub-folders for the images this call uploads, such as `["albums", "2026"]`, under the project's base folder for the `spaces` kind ([Folders](/v8/sdk/storage/upload-settings#folders)). An upload with `pathParts` is refused with `space/client-folders-off` unless the project turned [client sub-folders](/v8/sdk/storage/upload-settings#client-sub-folders) on for that kind; they are off by default. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 <ParamField body="removeFileIds" type="string[]">
-  Files to remove: the space's `avatarFileId` and/or `bannerFileId`. Removing one clears that image. Any other id refuses the whole update (`400 space/invalid-remove-file-ids`).
-
-  At most 100.
+  Images to remove without putting a new one in their place: the space's `avatarFileId`, its `bannerFileId`, or both. At most 100. Any other ID refuses the whole update with `space/invalid-remove-file-ids`. Requires the `files-images` bundle.
 </ParamField>
 
-<Note>
-  Pass `null` to clear a field, with or without a file. With `avatarFile` or `bannerFile`, the SDK sends a cleared field as an empty value; the result is the same.
-</Note>
-
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Sent automatically when the call uploads or removes images, so a removed one comes back as `null`.
+  Extra data to add to the returned space. The only value is `"files"`: its `avatarFile` and `bannerFile` as they are after the update, each `null` when there is none, or without the `files-images` bundle. Added for you when the call uploads or removes an image.
 </ParamField>
 
 ## Returns
 
-Returns the updated [Space](/v8/data-models/space) object, with the user's `isMember` and `userStatus`, plus `memberPermissions`: what the user may do in the space after the update (see [SpaceMemberPermissions](/v8/data-models/space#spacememberpermissions)). It carries no `parentSpace` or `childSpaces`. Inside a `SpaceProvider` for the same space, the provider's space takes the update and the new `memberPermissions`, keeping its hierarchy (and its `isMember` / `userStatus` when the response has none).
+The function resolves to the updated space, as a `SpaceWithPermissions`: a [`Space`](/v8/data-models/space) with the user's `isMember`, `userStatus` and [`memberPermissions`](/v8/data-models/space#spacememberpermissions) after the update. It has no `parentSpace` or `childSpaces`: keep the ones you have when you replace a space in your own state. A `SpaceProvider` does that for you.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `spaceId`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `space/admin-required` | The user isn't an admin of the space, or of a space above it |
+| `space/not-found` | The space doesn't exist, or the user can't see it |
+| `space/invalid-body` | A field breaks its rules. `message` says what is wrong and `param` names the field |
+| `space/slug-taken` | Another space in the project has this slug. It can be one the user can't see |
+| `space/invalid-remove-file-ids` | `removeFileIds` names a file that isn't the space's avatar or banner |
+| `space/webhook-validation-failed` | Your validation webhook rejected the change; `message` is the webhook's text |
+| `space/unsupported-file-type`, `space/file-too-large`, `space/invalid-image` | An uploaded image was refused |
+| `database/tables-not-available` | An image was uploaded or removed without the `files-images` bundle |
+| `project/quota-reached` | The images would take the project past its plan's file-storage limit |
+
+See [Update Space](/v8/api-reference/spaces/update-space#error-responses) for the full list.
+
+## See Also
+
+- [Update Space](/v8/api-reference/spaces/update-space): the endpoint
+- [Use space](/v8/hooks/spaces/use-space)
+- [Check slug availability](/v8/hooks/spaces/use-check-slug-availability)
+- [Delete space](/v8/hooks/spaces/use-delete-space)
+- [Upload Settings](/v8/sdk/storage/upload-settings)
+- [Space data model](/v8/data-models/space)

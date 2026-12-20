@@ -12,42 +12,94 @@ icon: "plug"
 
 ## Overview
 
-`useFetchSpaceTeam` returns a callable function that fetches all admins and moderators of a space in a single non-paginated response. This is useful for displaying the space's leadership team.
+`useFetchSpaceTeam` returns a function that fetches a space's active admins and moderators, all at once. Admins come first, then moderators, and within each role whoever joined last comes first.
+
+Whoever can [read the space's content](/v8/data-models/space#who-can-read-content) can call it, signed-out visitors included when the space is open to anyone.
+
+Only people with the role in this space itself are listed. Admins and moderators of a space above have [power from above](/v8/data-models/space-member#power-from-above) without being listed, so a sub-space's team can be empty even though someone moderates it. To show them, fetch the team of the spaces above too.
+
+The hook keeps nothing. Fetch again after a role changes.
 
 ## Usage Example
 
 ```tsx
-import { useFetchSpaceTeam } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useFetchSpaceTeam, useUser, type SpaceMemberWithUser } from "@sublay/react-js";
 
 function SpaceTeam({ spaceId }: { spaceId: string }) {
-  const fetchTeam = useFetchSpaceTeam();
+  const { user } = useUser();
+  const fetchSpaceTeam = useFetchSpaceTeam();
+  const [team, setTeam] = useState<SpaceMemberWithUser[]>([]);
+  const [failed, setFailed] = useState(false);
 
-  const loadTeam = async () => {
-    const { data: team } = await fetchTeam({ spaceId });
-    team.forEach(({ user, role }) => {
-      console.log(user?.name ?? "Deleted user", role);
-    });
-  };
+  // Runs again when the user signs in, signs out or switches accounts.
+  useEffect(() => {
+    let current = true;
+    setTeam([]);
+    setFailed(false);
+    fetchSpaceTeam({ spaceId })
+      .then(({ data }) => current && setTeam(data))
+      .catch(() => current && setFailed(true));
+    return () => {
+      current = false;
+    };
+  }, [fetchSpaceTeam, spaceId, user?.id]);
+
+  if (failed) return <p>Couldn't load the team.</p>;
+
+  return (
+    <ul>
+      {team.map((member) => (
+        <li key={member.membershipId}>
+          {member.user?.name ?? member.user?.username ?? "Unknown user"} ({member.role})
+        </li>
+      ))}
+    </ul>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="spaceId" type="string" required>
-  UUID of the space.
+  The ID of the space whose team to list.
 </ParamField>
 
-<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
-  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+<ParamField body="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean } | null">
+  Adds a `spaceReputation` number to each returned `user`: their reputation in one space. Requires the `reputation` bundle. A space the signed-in user can't read counts as `0`, and so does one where the member has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
-  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+  - `spaceId`: a space ID, `"context"` for the space whose members are listed, or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the signed-in user can read. Only used with a space ID.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+  Extra data to add, as a single value or an array. The only value is `"files"`: the `avatarFile` of each `user`, `null` when they have none, or without the `files-images` bundle. Left out, the key is absent.
 </ParamField>
 
 ## Returns
 
-Returns `{ data: SpaceMemberWithUser[] }`, the server's response as is: under `data`, all admins and moderators with active status, including embedded user details (`user` is `null` when the user record no longer exists). When `spaceReputation` is requested, each embedded user carries an added `spaceReputation` number. See [SpaceMember](/v8/data-models/space-member) and [Reputation](/v8/data-models/reputation).
+The function resolves to an object:
+
+<ResponseField name="data" type="SpaceMemberWithUser[]">
+  The whole [team](/v8/data-models/space-member#spacememberwithuser), with no pages: `membershipId`, `role`, `status` (always `"active"`), `joinedAt` and `user` for each. `user` is `null` when the account no longer exists.
+</ResponseField>
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `spaceId`.
+
+| Code | Meaning |
+|---|---|
+| `space/membership-required` | The user, or a signed-out visitor, can see the space but can't read its content |
+| `space/not-found` | The space doesn't exist, or the user can't see it |
+
+See [List Space Team](/v8/api-reference/spaces/membership/list-team#error-responses) for the full list.
+
+## See Also
+
+- [List Space Team](/v8/api-reference/spaces/membership/list-team): the endpoint
+- [Fetch space members](/v8/hooks/spaces/use-fetch-space-members)
+- [Update member role](/v8/hooks/spaces/use-update-member-role)
+- [Space member data model](/v8/data-models/space-member)

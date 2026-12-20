@@ -12,36 +12,86 @@ icon: "plug"
 
 ## Overview
 
-`useLeaveSpace` returns a callable function for leaving a space (`DELETE /spaces/:spaceId/members/me`). The user's membership record is removed. By default only this space is left; pass `includeChildSpaces: true` to leave every space below it too. A ban in a child space stays either way. The space's [owner](/v8/data-models/space#owner) (its `userId`: the top-level space's creator, or whoever inherited the tree when the owner's account was deleted) can't leave (`409 space/owner-cannot-leave`).
+`useLeaveSpace` returns a function that ends the signed-in user's membership of a space, and of its chat. What they posted stays, and they can [join](/v8/hooks/spaces/use-join-space) again. Nobody is notified.
 
-<Note>When using `SpaceProvider`, call `leaveSpace` from `useSpace` — it then fetches the space again, so the space's `memberPermissions` and member count reflect the change.</Note>
+The user must be signed in, and an active member. These are refused:
+
+- **The space's [owner](/v8/data-models/space#owner)** (its `userId`) can't leave it.
+- **The last admin** can't leave until another member is [made an admin](/v8/hooks/spaces/use-update-member-role).
+- **A request still waiting for approval** can't be taken back.
+
+Leaving a space where the user is an admin or moderator also ends the power they had from it in the spaces below. Power they have here from a space above stays.
+
+The hook only sends the request: a loaded space keeps its old `isMember`, `userStatus`, `memberPermissions` and `membersCount`, the one in a `SpaceProvider` included. Inside a `SpaceProvider`, call `leaveSpace` from [`useSpace`](/v8/hooks/spaces/use-space) instead: it loads the space again after leaving, but puts a failure in `error` instead of rejecting, and doesn't take `includeChildSpaces`.
 
 ## Usage Example
 
 ```tsx
-import { useLeaveSpace } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useLeaveSpace } from "@sublay/react-js";
 
-function LeaveButton({ spaceId }: { spaceId: string }) {
+function LeaveButton({ spaceId, onLeft }: { spaceId: string; onLeft: () => void }) {
   const leaveSpace = useLeaveSpace();
+  const [message, setMessage] = useState("");
 
   const handleLeave = async () => {
-    await leaveSpace({ spaceId });
+    setMessage("");
+    try {
+      await leaveSpace({ spaceId });
+      onLeft();
+    } catch (err) {
+      if (isSublayError(err) && err.code === "space/last-admin") {
+        setMessage("Make someone else an admin before you leave.");
+      } else {
+        setMessage("Couldn't leave. Try again.");
+      }
+    }
   };
 
-  return <button onClick={handleLeave}>Leave</button>;
+  return (
+    <>
+      <button onClick={handleLeave}>Leave</button>
+      {message && <p>{message}</p>}
+    </>
+  );
 }
 ```
 
+Don't show the button to the owner, whose ID is the space's `userId`.
+
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="spaceId" type="string" required>
-  UUID of the space to leave.
+  The ID of the space to leave.
 </ParamField>
 
 <ParamField body="includeChildSpaces" type="boolean" default={false}>
-  Also leave every space below this one, at every level: the user's active, pending and rejected memberships there are removed, with their membership of those spaces' chats. Left out, only this space is left. `leaveSpace` from `useSpace` doesn't take it: call this hook to send it.
+  `true` also leaves every space below this one, at every level: the user's active, pending and rejected memberships there are removed, with the spaces' chats. Bans there stay. Otherwise they keep their memberships and roles in those spaces.
 </ParamField>
 
 ## Returns
 
-`Promise<void>`: resolves with nothing once the user has left. To read what the user may still do in the space, as a non-member, fetch the space again: its `memberPermissions` describe them. `leaveSpace` from `useSpace` does this for you.
+The function resolves to nothing (`Promise<void>`) once the user has left. To read what they may still do in the space as a non-member, [fetch it again](/v8/hooks/spaces/use-fetch-space); a private space then answers `space/not-found`.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `spaceId`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `space/membership-required` | The user isn't an active member: they have no membership, or a pending, rejected or banned one |
+| `space/owner-cannot-leave` | The user owns the space |
+| `space/last-admin` | The user is the last active admin of the space |
+| `space/not-found` | The space doesn't exist, or the user can't see it |
+
+See [Leave Space](/v8/api-reference/spaces/membership/leave-space#error-responses) for the full list.
+
+## See Also
+
+- [Leave Space](/v8/api-reference/spaces/membership/leave-space): the endpoint
+- [Join space](/v8/hooks/spaces/use-join-space)
+- [Use space](/v8/hooks/spaces/use-space)
+- [Delete space](/v8/hooks/spaces/use-delete-space): for the owner
+- [Space membership](/v8/sdk/spaces/membership): the guide

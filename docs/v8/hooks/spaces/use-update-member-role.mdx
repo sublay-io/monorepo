@@ -12,44 +12,121 @@ icon: "plug"
 
 ## Overview
 
-`useUpdateMemberRole` returns a callable function for changing a space member's role. Only admins can update roles: an admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)).
+`useUpdateMemberRole` returns a function that changes another member's role in a space.
 
-The role changes in this space only. An admin or moderator of a space has that power in every space below it, so raising someone here gives them power in the child spaces without a membership there, and approves their pending join requests in the child spaces (as plain members). Lowering it removes the power that came from this space; a role given directly in a child space stays. Raising someone who is banned in this space or a child space is refused (`409 space/member-banned`, with `bannedSpaceIds`); so is raising someone whose pending request below can't be approved because they're banned above it (`409 space/banned-in-parent`). See [Update Member Role](/v8/api-reference/spaces/membership/update-member-role) for every error.
+The user must be signed in, and an admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)):
 
-The space's [owner](/v8/data-models/space#owner) (its `userId`: the top-level space's creator, or whoever inherited the tree when the owner's account was deleted) stays an admin: only the space's owner can promote or demote admins, nobody can lower the owner's role (`403 space/target-is-owner`), and the owner can't change their own role.
+- **An admin** can make a member a moderator, and a moderator a member.
+- **Only the space's [owner](/v8/data-models/space#owner)** (its `userId`) can make someone an admin, or take the admin role away.
+- **Nobody** can lower the owner's role, or change their own.
+
+Only an active member can be raised. The member isn't notified.
+
+The role is stored in this space, and reaches the spaces below:
+
+- **Raising** someone to moderator or admin gives them that power in every space below, without a membership there. It also approves the join requests they have waiting there, as plain members, and they are notified of those approvals.
+- **Lowering** them takes away the power that came from this space. A role they were given in a space below stays.
+
+The hook only sends the request: a member or team list you loaded doesn't change by itself.
 
 ## Usage Example
 
 ```tsx
-import { useUpdateMemberRole } from "@sublay/react-js";
+import { useState } from "react";
+import {
+  isSublayError,
+  useUpdateMemberRole,
+  type SpaceMemberRole,
+  type SpaceMemberWithUser,
+} from "@sublay/react-js";
 
-function RoleSelector({ spaceId, userId }: { spaceId: string; userId: string }) {
-  const updateRole = useUpdateMemberRole();
+function RoleSelect({
+  spaceId,
+  member,
+  canManageAdmins,
+  onChanged,
+}: {
+  spaceId: string;
+  member: SpaceMemberWithUser;
+  canManageAdmins: boolean; // space.userId === user.id: the user owns the space
+  onChanged: (role: SpaceMemberRole) => void;
+}) {
+  const updateMemberRole = useUpdateMemberRole();
+  const [message, setMessage] = useState("");
+
+  const handleChange = async (role: SpaceMemberRole) => {
+    if (!member.user) return;
+    setMessage("");
+    try {
+      const updated = await updateMemberRole({ spaceId, userId: member.user.id, role });
+      onChanged(updated.role);
+    } catch (err) {
+      setMessage(isSublayError(err) && err.code ? err.message : "Couldn't change the role.");
+    }
+  };
+
+  if (member.role === "admin" && !canManageAdmins) return <span>Admin</span>;
 
   return (
-    <select onChange={(e) => updateRole({ spaceId, userId, role: e.target.value as any })}>
-      <option value="member">Member</option>
-      <option value="moderator">Moderator</option>
-      <option value="admin">Admin</option>
-    </select>
+    <>
+      <select
+        value={member.role}
+        onChange={(e) => handleChange(e.target.value as SpaceMemberRole)}
+      >
+        <option value="member">Member</option>
+        <option value="moderator">Moderator</option>
+        {canManageAdmins && <option value="admin">Admin</option>}
+      </select>
+      {message && <p>{message}</p>}
+    </>
   );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="spaceId" type="string" required>
-  UUID of the space.
+  The ID of the space.
 </ParamField>
 
 <ParamField body="userId" type="string" required>
-  UUID of the member's user — their user id, not a membership id. Must be another member: your own id is refused (`400 space/own-member-id`). Your own membership is [`useCheckMyMembership`](/v8/hooks/spaces/use-check-my-membership) / [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space).
+  The member whose role to change: `user.id` of an item in the member list. Their user ID, not a membership ID. The signed-in user's own ID is refused: they read their own membership with [`useCheckMyMembership`](/v8/hooks/spaces/use-check-my-membership) and end it with [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space).
 </ParamField>
 
 <ParamField body="role" type='"admin" | "moderator" | "member"' required>
-  The new role to assign.
+  The new role. See [Roles](/v8/data-models/space-member#roles). The role the member already has changes nothing and isn't an error.
 </ParamField>
 
 ## Returns
 
-Resolves with the updated membership record, as a [SpaceMember](/v8/data-models/space-member) object: `id`, `spaceId`, `userId`, `role`, `status`, `joinedAt` and `createdAt`. When the member already has the role, nothing changes and the record comes back as it is.
+The function resolves to the membership, as a [`SpaceMember`](/v8/data-models/space-member) with the new `role`. Its `status` is unchanged.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `role`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `space/admin-required` | The user isn't an admin of the space, or of a space above it |
+| `space/owner-required` | The member is being made an admin, or is one, and the user isn't the space's owner |
+| `space/target-is-owner` | The change would lower the role of the space's owner |
+| `space/last-admin` | The change would lower the last active admin of the space |
+| `space/member-not-active` | The member can't be raised: their request is pending or was declined |
+| `space/member-banned` | The member can't be raised: they are banned here or in a space below. `body.bannedSpaceIds` on the error lists where |
+| `space/banned-in-parent` | The member can't be raised: a request they have waiting in a space below can't be approved, because they are banned above it |
+| `space/membership-not-found` | The user in `userId` has no membership in this space |
+| `space/own-member-id` | `userId` is the signed-in user: the hook acts on other members only |
+| `space/not-found` | The space doesn't exist, or the user can't see it |
+
+See [Update Member Role](/v8/api-reference/spaces/membership/update-member-role#error-responses) for the full list.
+
+## See Also
+
+- [Update Member Role](/v8/api-reference/spaces/membership/update-member-role): the endpoint
+- [Fetch space members](/v8/hooks/spaces/use-fetch-space-members)
+- [Fetch space team](/v8/hooks/spaces/use-fetch-space-team)
+- [Ban member](/v8/hooks/spaces/use-ban-member)
+- [Roles](/v8/data-models/space-member#roles): what each role can do
+- [Space membership](/v8/sdk/spaces/membership): the guide

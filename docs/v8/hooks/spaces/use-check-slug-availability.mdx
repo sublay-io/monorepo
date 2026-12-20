@@ -1,6 +1,6 @@
 ---
 title: "Check slug availability"
-description: "Check whether a space slug is available for use"
+description: "Check whether a space slug is free to use"
 icon: "plug"
 ---
 
@@ -12,38 +12,87 @@ icon: "plug"
 
 ## Overview
 
-`useCheckSlugAvailability` returns a callable function that verifies whether a slug is available in the current project. Useful for live validation in a space creation or settings form.
+`useCheckSlugAvailability` returns a function that tells whether a space in the project already uses a slug, for live feedback in a form that creates or edits a space. It works signed in or signed out.
+
+It checks only that the slug is free, not that it is a valid one. [`useCreateSpace`](/v8/hooks/spaces/use-create-space) and [`useUpdateSpace`](/v8/hooks/spaces/use-update-space) can still refuse a slug that is free here:
+
+- with `space/invalid-body`, when it breaks the [slug rules](/v8/data-models/space#slugs-and-short-ids): 3–50 letters and numbers of any alphabet, with single hyphens or underscores between them;
+- with `space/slug-taken`, when another space took it in the meantime. Nothing reserves it.
+
+So handle both when you save, whatever this check said.
 
 ## Usage Example
 
 ```tsx
+import { useRef, useState } from "react";
 import { useCheckSlugAvailability } from "@sublay/react-js";
-import { useState } from "react";
 
-function SlugInput() {
-  const checkSlug = useCheckSlugAvailability();
+function SlugInput({
+  currentSlug,
+  onChange,
+}: {
+  currentSlug?: string | null; // The slug of the space being edited
+  onChange: (slug: string) => void;
+}) {
+  const checkSlugAvailability = useCheckSlugAvailability();
   const [available, setAvailable] = useState<boolean | null>(null);
+  const latest = useRef("");
 
-  const handleBlur = async (slug: string) => {
-    setAvailable(await checkSlug({ slug }));
+  const handleBlur = async (value: string) => {
+    const slug = value.trim().toLowerCase();
+    latest.current = slug;
+    setAvailable(null);
+    if (!slug || slug === currentSlug) return;
+    try {
+      const result = await checkSlugAvailability({ slug });
+      if (latest.current === slug) setAvailable(result); // Ignore an older answer.
+    } catch {
+      // Say nothing: saving the space checks the slug again.
+    }
   };
 
   return (
-    <div>
-      <input onBlur={(e) => handleBlur(e.target.value)} />
-      {available === false && <p>Slug is already taken.</p>}
-      {available === true && <p>Slug is available!</p>}
-    </div>
+    <>
+      <input
+        defaultValue={currentSlug ?? ""}
+        onChange={(e) => {
+          setAvailable(null);
+          onChange(e.target.value);
+        }}
+        onBlur={(e) => handleBlur(e.target.value)}
+      />
+      {available === false && <p>This slug is taken.</p>}
+      {available === true && <p>This slug is free.</p>}
+    </>
   );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="slug" type="string" required>
-  The slug to check. Must match the slug pattern: letters, numbers, hyphens, and underscores (Unicode supported).
+  The slug to check. It is compared as it would be stored, trimmed and in lowercase, so `Design` and `design` are the same slug.
 </ParamField>
 
 ## Returns
 
-Returns a `boolean`: `true` if the slug is not currently in use within the project.
+The function resolves to a `boolean`: `true` when no space in the project has this slug, `false` when one does. Every space counts, private ones included. When a space is being edited, its own current slug comes back as `false`, so don't check it.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `slug`.
+
+| Code | Meaning |
+|---|---|
+| `space/invalid-query` | `slug` holds only whitespace |
+
+See [Check Slug Availability](/v8/api-reference/spaces/check-slug#error-responses) for the full list.
+
+## See Also
+
+- [Check Slug Availability](/v8/api-reference/spaces/check-slug): the endpoint
+- [Create space](/v8/hooks/spaces/use-create-space)
+- [Update space](/v8/hooks/spaces/use-update-space)
+- [Fetch space by slug](/v8/hooks/spaces/use-fetch-space-by-slug)

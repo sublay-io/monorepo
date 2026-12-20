@@ -19,7 +19,7 @@ This endpoint accepts `multipart/form-data`. Requires an authenticated user.
 </ParamField>
 
 <ParamField body="pathParts" type="string">
-  Stringified JSON array of folder names: sub-folders for the image under the project's base folder for standalone images (`images` unless the project renamed or cleared it). The new file's id is always added after them, so the image and its variants are stored under `<base>/<pathParts>/<fileId>/`. Example: `["avatars", "user-123"]` → `images/avatars/user-123/<fileId>/<filename>`, the file name taking the stored format's extension (`photo.png` stored as WebP is `photo.webp`). Without it, or with an empty array, the image is stored directly under the base folder. Allowed unless the project's settings turn client sub-folders off for standalone images, which gets `400 storage/client-folders-off`. Folders follow the [folder rules](/v8/sdk/storage/upload-settings#folder-rules): converted to characters storage holds (`תמונות` → `tmvnvt`), and a folder that is or contains `.` or `..`, or that contains `?`, `#` or an encoded slash, is refused with `400 storage/invalid-body`, `param` `pathParts`, as are folders that, with the base folder, take more than 500 bytes (UTF-8) joined by `/`. The file name (without its extension) is shortened to 185 bytes when it is longer, keeping its start, so the name of every variant (`<variant>_<filename>`) stays within 255 bytes; the upload isn't refused for it.
+  Stringified JSON array of folder names: sub-folders for the image under the project's base folder for standalone images (`images` unless the project renamed or cleared it). The new file's id is always added after them, so the image and its variants are stored under `<base>/<pathParts>/<fileId>/`. Example: `["avatars", "user-123"]` → `images/avatars/user-123/<fileId>/<filename>`, the file name taking the stored format's extension (`photo.png` stored as WebP is `photo.webp`). Without it, or with an empty array, the image is stored directly under the base folder. Allowed unless the project's settings turn client sub-folders off for standalone images, which gets `400 storage/client-folders-off`. Folders follow the [folder rules](/v8/sdk/storage/upload-settings#folder-rules): converted to characters storage holds (`תמונות` → `tmvnvt`), and an empty or blank folder, or one that is or contains `.` or `..`, or that contains `?`, `#` or an encoded slash, is refused with `400 storage/invalid-body`, `param` `pathParts`, as are folders that, with the base folder, take more than 500 bytes (UTF-8) joined by `/`. The file name (without its extension) is shortened to 185 bytes when it is longer, keeping its start, so the name of every variant (`<variant>_<filename>`) stays within 255 bytes; the upload isn't refused for it.
 </ParamField>
 
 <ParamField body="metadata" type="string">
@@ -92,7 +92,7 @@ This endpoint accepts `multipart/form-data`. Requires an authenticated user.
 
     ```json
     {
-      "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind).",
+      "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.",
       "code": "storage/unsupported-param",
       "param": "file.options"
     }
@@ -157,6 +157,12 @@ This endpoint accepts `multipart/form-data`. Requires an authenticated user.
 
     ```json
     { "error": "pathParts: pathParts can't contain '.' or '..' segments, '?', '#' or encoded slashes.", "code": "storage/invalid-body", "param": "pathParts" }
+    ```
+
+    An empty or blank folder in `pathParts`:
+
+    ```json
+    { "error": "pathParts: pathParts can't contain an empty or blank folder.", "code": "storage/invalid-body", "param": "pathParts" }
     ```
 
     `pathParts` take more than 500 bytes together, joined by `/`, as sent or once converted (transliterating can lengthen a folder):

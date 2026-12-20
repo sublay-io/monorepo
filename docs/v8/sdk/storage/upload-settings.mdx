@@ -60,7 +60,7 @@ A custom rule replaces the area's default as a whole. It sets:
   | Original aspect | Each variant keeps the image's shape; its size is the longest side. |
   | Several aspect ratios | Each image takes the listed ratio closest to its own shape (1 to 10 ratios); each variant's size is set for that ratio. |
 
-- **Variants**: up to 10, each with a name and a size. Every side is 1–4096 px, the sides a ratio computes included. A name uses only letters, digits, `_`, `-` and `.`, is at most 64 characters, can't contain `..`, and can't be `original`.
+- **Variants**: up to 10, each with a name and a size. Every side is 1–4096 px, the sides a ratio computes included. A name uses only letters, digits, `_`, `-` and `.`, is at most 64 characters, can't contain `..`, and can't be `original`, `__proto__`, `constructor` or `prototype`.
 - **Fit**: how a variant fills its size: `inside` (fit within, no crop), `outside` (fill, no crop), `cover` (fill, cropping the overflow) or `contain` (fit whole, padding the rest). Original aspect takes only `inside` or `outside`.
 - **Format**: `webp`, `jpeg` or `png`. The stored original and every variant use it, whatever format was uploaded.
 - **Quality**: 1–100 (JPEG and WebP).
@@ -116,8 +116,9 @@ With the switch off, a request that stores a file and sends a non-empty `pathPar
 The same rules hold for a base folder and for `pathParts`, on every upload endpoint:
 
 - Folders may be nested. The base folder and `pathParts` together take at most 500 bytes (UTF-8), joined by `/`; more is `400 <area>/invalid-body` with `param` `pathParts`.
+- A folder in `pathParts` can't be empty or blank (`""` or only spaces): `400 <area>/invalid-body`, `param` `pathParts`.
 - A folder that is, or contains, a `.` or `..` segment (also written `%2e%2e`), or that contains `?`, `#` or an encoded slash (`%2f`, `%5c`), is refused with `400 <area>/invalid-body`, `param` `pathParts`.
-- Folders are stored using only letters, digits, spaces and `_ / ! . * ' ( ) & $ = @ ; : + , -`: letters outside ASCII are transliterated (`תמונות` → `tmvnvt`, `中文` → `Zhong Wen`), characters with no transliteration (emoji) are dropped, a folder left with none becomes `folder`, and any other character (such as `%`, `\`, `[` or `~`) becomes `_`. The rules above apply to the folders as sent and again once converted.
+- Folders are stored using only letters, digits, spaces and `_ / ! . * ' ( ) & $ = @ ; : + , -`: letters outside ASCII are transliterated (`תמונות` → `tmvnvt`, `中文` → `Zhong Wen`), characters with no transliteration (emoji) are dropped, a folder that has characters but converts to nothing (one made only of emoji, say) is stored as `folder`, and any other character (such as `%`, `\`, `[` or `~`) becomes `_`. The rules above apply to the folders as sent and again once converted.
 - A stored path takes at most 900 bytes. When the folders and ids leave less room than a file's name needs, the name is stored shortened, keeping its start and extension, and the upload isn't refused. `metadata.originalFilename` keeps the full name.
 
 ### Accepted file types
@@ -132,7 +133,7 @@ A restriction lists any mix of:
 A file is accepted when its category is listed, or its format matches a listed type. A restriction needs at least one entry. How a file's format is matched depends on what the server can tell from its contents:
 
 - **A format recognised from its contents** matches every name that format goes by: `pdf` accepts a PDF sent as `application/pdf` or `application/x-pdf`. A listed type also accepts formats the server can't tell apart from it: MP4, MOV and M4A files share one container, so listing `m4a` or `mov` accepts any file of that family.
-- **Office files** (`.docx`, `.xlsx`, `.pptx`, and the older `.doc` and `.xls`) are recognised only as their ZIP or legacy-Office container, so they're matched by the type the client declares. A ZIP declared as nothing more specific matches only `zip` (or the `archive` category), whatever its name; a legacy-Office file declared as nothing more specific matches no listed type, and only the `other` category accepts it.
+- **Office files** (`.docx`, `.xlsx`, `.pptx`, and the older `.doc` and `.xls`) and other formats built on a ZIP or legacy-Office container (OpenDocument, EPUB, Apple iWork) are recognised only as that container, so they're matched by the type the client declares, but only when that declared type is itself one of these container-based formats. A container declared as anything else is matched as the container it is: a ZIP sent as `text/csv` doesn't pass a rule that lists only `csv` or the `document` category. A ZIP declared as nothing more specific matches only `zip` (or the `archive` category), whatever its name; a legacy-Office file declared as nothing more specific matches no listed type, and only the `other` category accepts it.
 - **Formats with no content signature** (CSV, Markdown and other text formats, some app formats) can't be verified, so they're matched by what the client declares: the declared type, or the extension of the file's name as uploaded.
 - **A file the server doesn't recognise at all** never matches a listed type. Only the `other` category accepts it.
 
@@ -156,7 +157,7 @@ These come from any upload endpoint. `<area>` is the endpoint's own area (`user`
 
     ```json
     {
-      "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind).",
+      "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.",
       "code": "entity/unsupported-param",
       "param": "images.options"
     }
@@ -166,7 +167,7 @@ These come from any upload endpoint. `<area>` is the endpoint's own area (`user`
 
     ```json
     {
-      "error": "v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind).",
+      "error": "v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.",
       "code": "storage/unsupported-param",
       "param": "file.options"
     }
@@ -188,6 +189,12 @@ These come from any upload endpoint. `<area>` is the endpoint's own area (`user`
 
     ```json
     { "error": "pathParts: pathParts can't contain '.' or '..' segments, '?', '#' or encoded slashes.", "code": "entity/invalid-body", "param": "pathParts" }
+    ```
+
+    A folder in `pathParts` is empty or blank:
+
+    ```json
+    { "error": "pathParts: pathParts can't contain an empty or blank folder.", "code": "entity/invalid-body", "param": "pathParts" }
     ```
 
     The base folder and `pathParts` take more than 500 bytes together:

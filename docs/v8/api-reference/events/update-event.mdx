@@ -77,7 +77,7 @@ On `description`, `url`, `venueName`, `address`, `location` and `capacity`, and 
 </ParamField>
 
 <ParamField body="pathParts" type="string[]">
-  Sub-folders for every file this request stores, under the project's base folder for the `events` kind (`events` unless the project renamed or cleared it) and before the server's own structure ([Folders](/v8/sdk/storage/upload-settings#folders)). In a multipart body, send it as a JSON string (`'["albums", "2026"]'`). Refused with `400 event/client-folders-off` when the project's settings turn client sub-folders off for the `events` kind. A request that stores no file doesn't use it, but it's still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules): a folder that is, or contains, `.` or `..`, or that contains `?`, `#` or an encoded slash, gets `400 event/invalid-body` with `param` `pathParts`, as do folders that, with the base folder, take more than 500 bytes (UTF-8) joined by `/`.
+  Sub-folders for every file this request stores, under the project's base folder for the `events` kind (`events` unless the project renamed or cleared it) and before the server's own structure ([Folders](/v8/sdk/storage/upload-settings#folders)). In a multipart body, send it as a JSON string (`'["albums", "2026"]'`). Refused with `400 event/client-folders-off` when the project's settings turn client sub-folders off for the `events` kind. A request that stores no file doesn't use it, but it's still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules): an empty or blank folder, or one that is, or contains, `.` or `..`, or that contains `?`, `#` or an encoded slash, gets `400 event/invalid-body` with `param` `pathParts`, as do folders that, with the base folder, take more than 500 bytes (UTF-8) joined by `/`.
 </ParamField>
 
 New files come after the event's existing ones, images first and then files, each in upload order.
@@ -268,11 +268,11 @@ Returns the updated [Event](/v8/data-models/event) object. With `include: "files
   <Accordion title="Upload Options Sent — 400">
     The request sent `coverFile.options`, `images.options` or `files.options`. Uploads take no options: how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not the file itself was sent, and nothing is stored. `param` names the field.
     ```json
-    { "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind).", "code": "event/unsupported-param", "param": "coverFile.options" }
+    { "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.", "code": "event/unsupported-param", "param": "coverFile.options" }
     ```
     For `files.options`:
     ```json
-    { "error": "v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind).", "code": "event/unsupported-param", "param": "files.options" }
+    { "error": "v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.", "code": "event/unsupported-param", "param": "files.options" }
     ```
   </Accordion>
   <Accordion title="Client Folders Off — 400">
@@ -285,6 +285,10 @@ Returns the updated [Event](/v8/data-models/event) object. With `include: "files
     `pathParts` isn't a JSON array of strings, or breaks the [folder rules](/v8/sdk/storage/upload-settings#folder-rules). Nothing is stored.
     ```json
     { "error": "pathParts: pathParts can't contain '.' or '..' segments, '?', '#' or encoded slashes.", "code": "event/invalid-body", "param": "pathParts" }
+    ```
+    An empty or blank folder in `pathParts`:
+    ```json
+    { "error": "pathParts: pathParts can't contain an empty or blank folder.", "code": "event/invalid-body", "param": "pathParts" }
     ```
     The base folder and `pathParts` take more than 500 bytes together:
     ```json

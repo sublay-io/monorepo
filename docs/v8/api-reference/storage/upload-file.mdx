@@ -19,7 +19,7 @@ This endpoint accepts `multipart/form-data`. Requires an authenticated user.
 </ParamField>
 
 <ParamField body="pathParts" type="string">
-  Stringified JSON array of folder names: sub-folders for the file under the project's base folder for standalone files (`files` unless the project renamed or cleared it). The new file's id is always added after them, so the file is stored under `<base>/<pathParts>/<fileId>/<filename>`. Example: `["documents", "user-123"]` → `files/documents/user-123/<fileId>/<filename>`. Without it, or with an empty array, the file is stored directly under the base folder. Allowed unless the project's settings turn client sub-folders off for standalone files, which gets `400 storage/client-folders-off`. Folders follow the same [folder rules](/v8/sdk/storage/upload-settings#folder-rules) as every other upload: converted to characters storage holds (`תמונות` → `tmvnvt`), and a folder that is or contains `.` or `..`, or that contains `?`, `#` or an encoded slash, is refused with `400 storage/invalid-body`, `param` `pathParts`, as are folders that, with the base folder, take more than 500 bytes (UTF-8) joined by `/`.
+  Stringified JSON array of folder names: sub-folders for the file under the project's base folder for standalone files (`files` unless the project renamed or cleared it). The new file's id is always added after them, so the file is stored under `<base>/<pathParts>/<fileId>/<filename>`. Example: `["documents", "user-123"]` → `files/documents/user-123/<fileId>/<filename>`. Without it, or with an empty array, the file is stored directly under the base folder. Allowed unless the project's settings turn client sub-folders off for standalone files, which gets `400 storage/client-folders-off`. Folders follow the same [folder rules](/v8/sdk/storage/upload-settings#folder-rules) as every other upload: converted to characters storage holds (`תמונות` → `tmvnvt`), and an empty or blank folder, or one that is or contains `.` or `..`, or that contains `?`, `#` or an encoded slash, is refused with `400 storage/invalid-body`, `param` `pathParts`, as are folders that, with the base folder, take more than 500 bytes (UTF-8) joined by `/`.
 </ParamField>
 
 <Note>
@@ -79,7 +79,7 @@ The `type` field is one of: `image`, `video`, `audio`, `document`, `archive`, `o
 
     ```json
     {
-      "error": "v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind).",
+      "error": "v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.",
       "code": "storage/unsupported-param",
       "param": "file.options"
     }
@@ -134,6 +134,12 @@ The `type` field is one of: `image`, `video`, `audio`, `document`, `archive`, `o
 
     ```json
     { "error": "pathParts: pathParts can't contain '.' or '..' segments, '?', '#' or encoded slashes.", "code": "storage/invalid-body", "param": "pathParts" }
+    ```
+
+    An empty or blank folder in `pathParts`:
+
+    ```json
+    { "error": "pathParts: pathParts can't contain an empty or blank folder.", "code": "storage/invalid-body", "param": "pathParts" }
     ```
 
     `pathParts` take more than 500 bytes together, joined by `/`, as sent or once converted:

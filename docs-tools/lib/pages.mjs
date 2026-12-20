@@ -160,14 +160,14 @@ export function slug(text) {
     .replace(/\s/g, "-");
 }
 
-/** The address of an accordion, a step or a tab: words joined by single dashes. */
+/** The address of an accordion, a step, a tab or a field's name: words joined by single dashes. */
 function titleSlug(title) {
   return title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
 }
 
-/** `actingUserId` -> `acting-user-id`, as in a field's `#param-acting-user-id`. */
-export function kebab(name) {
-  return name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+/** `scoring.halfLifeHours` -> `scoring-half-life-hours`, as in a field's `#param-scoring-half-life-hours`. */
+function kebab(name) {
+  return titleSlug(name.replace(/([a-z0-9])([A-Z])/g, "$1-$2"));
 }
 
 /** Every anchor a link to this page can use. */

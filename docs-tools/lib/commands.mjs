@@ -1,26 +1,32 @@
 // Install commands on a page, wherever they are written.
 
-const COMMAND =
-  /\b(?:npm (?:i|install|add)|(?:pnpm|yarn|bun) (?:add|install|i)|expo install)\b[^\n`;|&#]*/g;
+// Between the manager and the verb: `--filter web`, `-w`, `workspace web`, `global`.
+const OPTIONS = String.raw`(?:[ \t]+(?:global|workspace[ \t]+[^\s\`;|&#]+|-[^\s\`;|&#]+(?:[ \t]+(?!(?:i|install|add)\b)[^\s\`;|&#-][^\s\`;|&#]*)?))*`;
+const COMMAND = new RegExp(String.raw`\b(?:(?:npm|pnpm|yarn|bun)${OPTIONS}[ \t]+(?:i|install|add)|expo[ \t]+install)\b[^\n\`;|&#]*`, "g");
+// In a sentence only options and scoped packages surely belong to the command:
+// "Run npm install first, then import from @sublay/node".
+const IN_PROSE = /^(?:.*?[ \t])??(?:i|install|add)\b(?:[ \t]+[@-][\w@/.^~=-]*)*/;
 
 /**
  * The commands as `{ start, text }`. One split over lines with backslashes is
  * one command; its text keeps the length, so positions in it stay right.
- * `codeOnly` leaves out commands written as plain prose, which have no clear end.
+ * `codeOnly` leaves out commands written as plain prose.
  */
 export function installCommandsIn(page, { codeOnly = false } = {}) {
   const text = joinLines(page.body);
-  const ranges = codeOnly
-    ? [...page.fences, ...inlineCode(page)].map(({ start, end }) => ({ start, end }))
-    : [{ start: 0, end: text.length }];
-  return ranges.flatMap(({ start, end }) =>
-    [...text.slice(start, end).matchAll(COMMAND)].map((m) => ({ start: start + m.index, text: m[0] })),
-  );
+  const code = [...page.fences, ...inlineCode(page)];
+  return [...text.matchAll(COMMAND)].flatMap((m) => {
+    const inCode = code.some((c) => c.start <= m.index && m.index < c.end);
+    if (codeOnly && !inCode) return [];
+    // A comment in code is a sentence too.
+    const comment = /(^|\s)(#|\/\/|\/?\*)/.test(text.slice(text.lastIndexOf("\n", m.index) + 1, m.index));
+    return [{ start: m.index, text: inCode && !comment ? m[0] : IN_PROSE.exec(m[0])[0] }];
+  });
 }
 
 /** Lines ending in a backslash joined with the next one, at the same length. */
 export function joinLines(text) {
-  return text.replace(/\\\n/g, "  ");
+  return text.replace(/\\[ \t]*\n/g, (m) => " ".repeat(m.length));
 }
 
 function inlineCode(page) {

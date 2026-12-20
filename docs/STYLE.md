@@ -8,7 +8,9 @@ Many readers are coding agents that fetch one page and build from it. Every page
 - Facts are in the page's text. Mintlify drops the `api:` frontmatter line from what agents receive, and can hand them a snippet's source code instead of its output. So repeat standard facts as plain text. Don't use snippets with variants.
 - Link to another page for depth, not for something the reader needs to make the call work.
 
-Strict parts are checked by the docs checker (`pnpm docs:check`). Rows marked *generated* are written from the code by script (`pnpm docs:tidy`, safe to run at any time): change the code or the generator, not the row.
+Strict parts are checked by the docs checker (`pnpm docs:check`). Rows marked *generated* are written from the code by script (`pnpm docs:tidy`): change the code or the generator, not the row.
+
+`pnpm docs:tidy` is safe to run at any time. Besides the generated parts it only moves whole blocks (standard sections, error entries, `actingUserId`) into order and adds missing `@beta` tags and dividers between functions. It never changes your wording, headings or field attributes; `pnpm docs:check` names the ones to fix. When a generated table or line has something added by hand, or text may point at a block it would move ("above", "the next section"), it leaves the page alone and says so. Only `api-reference/all-endpoints.mdx` is written whole every time, so never edit that page by hand.
 
 A passing check doesn't mean a page is right. Compare these with the code yourself:
 
@@ -27,7 +29,7 @@ A passing check doesn't mean a page is right. Compare these with the code yourse
 - **Headings** are title case: `## Error Responses`, `## See Also`.
 - **Fields** are `<ParamField>` for inputs and `<ResponseField>` for outputs. Mark required inputs `required`; leave optional ones unmarked, with no `optional` attribute. Give a default as `default="…"` for text, without inner quotes (`default="createdAt"`), and `default={10}` or `default={false}` for numbers and booleans. Endpoint pages use `path`, `query`, `body` or `header` for where the field goes; every other page uses `body`.
 - **Field text** says what the field does, then its limits, then what is refused and with which code. Name each allowed value.
-- **Field anchors.** A field's anchor is `#param-<name-in-kebab-case>`. Turning a heading into a field changes its anchor, so update the links to it.
+- **Field anchors.** A field's anchor is `#param-<name-in-kebab-case>`, with dots as dashes: `scoring.halfLifeHours` is `#param-scoring-half-life-hours`. Turning a heading into a field changes its anchor, so update the links to it.
 - **Dates** in responses are ISO strings: type them `string`, not `Date`. Use `Date` only for inputs that accept one.
 - **No repeated title** at the top of the body, and no `---` dividers except between function blocks on Node and JS module pages.
 - **Examples** are complete: imports included, variables defined, types valid against the current packages. Use realistic values.

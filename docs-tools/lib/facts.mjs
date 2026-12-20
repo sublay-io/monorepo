@@ -23,15 +23,53 @@ const SIGN_IN = {
   none: "None",
 };
 
+// Every row label the script writes.
+const LABEL = /\*\*(Sign-in|Bundle|Rate limit|Also in|Provider|Endpoint)\*\*/;
+
 /**
  * Every facts table on a page, as `{ start, end }`, wherever it is and even when
- * its header is written differently (`| **Request** |`).
+ * its header is written differently (`| **Request** |`). Another table that
+ * happens to start with a Request column isn't one: ours names one request or
+ * import in the header, or has our row labels.
  */
 export function factsTables(page) {
-  return [...page.noFences.matchAll(/^[ \t]*\|[ \t]*\**(?:Request|Import)\**[ \t]*\|.*(?:\n[ \t]*\|.*)*/gm)].map((m) => ({
-    start: m.index,
-    end: m.index + m[0].length,
-  }));
+  return [...page.noFences.matchAll(/^[ \t]*\|[ \t]*\**(?:Request|Import)\**[ \t]*\|(.*)(?:\n[ \t]*\|.*)*/gm)]
+    .filter((m) => /^[ \t]*`?(?:(?:GET|POST|PUT|PATCH|DELETE) \/|import )[^|]*\|?[ \t]*$/.test(m[1]) || LABEL.test(m[0]))
+    .map((m) => ({ start: m.index, end: m.index + m[0].length }));
+}
+
+// A list of links or names in code, such as "[`spaces`](/v8/bundles), `GET /x`".
+const ITEM = "(?:\\[`?[^`\\]]+`?\\]\\(/[^)\\s]*\\)|`[^`]+`)";
+const LIST = `${ITEM}(?:, ${ITEM})*`;
+const LIMIT = "\\d+ requests per (?:minute|\\d+ minutes) per IP(?: (?:when|for any other) `\\w+`(?: is `\\w+`)?)?";
+// What the script writes in each row. Keep these in step with the wording below.
+const CELLS = {
+  Request: /^`[A-Z]+ \/[^`]*`$/,
+  Import: /^`import [^`]*`$/,
+  Bundle: new RegExp(`^(?:None|${LIST})$`),
+  "Rate limit": new RegExp(`^(?:None|${LIMIT}(?:; ${LIMIT})*)$`),
+  "Also in": new RegExp(`^${LIST}$`),
+  Provider: new RegExp(`^${LIST}$`),
+  Endpoint: new RegExp(`^(?:None|${LIST})$`),
+};
+
+/** Whether the script wrote all of a facts table, so that nothing is lost by replacing it. */
+export function isGeneratedTable(text, signInNote) {
+  const signIn = Object.values(SIGN_IN).flatMap((s) => [s, withNote(s, signInNote)]);
+  return text.split("\n").every((line) => {
+    if (/^[ \t]*\|[ \t:|-]+\|[ \t]*$/.test(line)) return true;
+    const [, label, cell] = /^[ \t]*\|[ \t]*\**([^|*]+?)\**[ \t]*\|[ \t]*([^|]*?)[ \t]*\|[ \t]*$/.exec(line) ?? [];
+    return label === "Sign-in" ? signIn.includes(cell) : (CELLS[label]?.test(cell) ?? false);
+  });
+}
+
+/** Whether an `**Endpoint:**` line holds nothing but links to endpoints. */
+export function isGeneratedLine(line) {
+  return new RegExp(`^\\*\\*Endpoint:\\*\\* ${LIST}[ \\t]*$`).test(line);
+}
+
+function withNote(signIn, note) {
+  return note ? `${signIn}. ${note.replace(/\.$/, "")}` : signIn;
 }
 
 /** Where the body starts: after the frontmatter and any imports. */
@@ -79,7 +117,7 @@ export function createFacts({ routes, pages }) {
     return [
       `| Request | \`${route.method} ${route.path}\` |`,
       "|---|---|",
-      `| **Sign-in** | ${signIn}${route.signInNote ? `. ${route.signInNote.replace(/\.$/, "")}` : ""} |`,
+      `| **Sign-in** | ${withNote(signIn, route.signInNote)} |`,
       `| **Bundle** | ${bundles(route.bundles)} |`,
       `| **Rate limit** | ${rateLimits(route.rateLimits)} |`,
     ];

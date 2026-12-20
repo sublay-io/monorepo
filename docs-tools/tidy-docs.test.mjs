@@ -97,65 +97,95 @@ test("leaves a page alone when its facts table isn't first, or there are two", (
   assert.equal(tidy({ [ENDPOINT]: `${bold}\nText.\n` })[ENDPOINT], `${ENDPOINT_TABLE}\nText.\n`);
 });
 
-test("never edits or removes sentences", () => {
-  const sentences = `# Notes
+test("keeps whatever the writer wrote", () => {
+  const written = `# notes about npm
 
 Returns a note. Requires authentication. Requires the \`notes\` bundle.
 
-**Rate limit:** 10 requests per 5 minutes.
-
 **Authentication required.** See also: [A](/v8/a) · [B](/v8/b).
 
-[Get Followers](/v8/api-reference/users/follows/get-followers)
+A heading of two lines
+---
+
+Text.
+
+---
+
+## error codes
+
+<ParamField name="limit" type="string | number" default="10" optional placeholder="an optional note, name=5">
+  Text.
+</ParamField>
+
+<ParamField query="include" type="string" default='"user"' />
 
 ## Related
 
 <Card title="A" href="/v8/a">About a</Card>
 `;
-  assert.equal(tidy({ [ENDPOINT]: sentences })[ENDPOINT], `${ENDPOINT_TABLE}\n${sentences}`);
-  const title = "v8/api-reference/users/follows/get-followers";
-  assert.equal(tidy({ [title]: "Text.\n" })[title], "Text.\n");
+  assert.equal(tidy({ [ENDPOINT]: written })[ENDPOINT], `${ENDPOINT_TABLE}\n${written}`);
+  assert.equal(tidy({ [GUIDE]: written })[GUIDE], written);
+  const texts = new Map([[GUIDE, '---\ntitle: "notes"\ndescription: "About notes, lists, etc."\n---\n\nText.\n']]);
+  assert.equal(tidyDocs({ texts, docsJson, routes, surface }).texts.get(GUIDE), texts.get(GUIDE));
 });
 
-test("renames and orders the standard sections, and follows links to them", () => {
-  const out = tidy({
-    [HOOK]: "## Overview\n\nText.\n\n## Notes\n\nNote.\n\n## Return Values\n\nA note.\n\n## Props\n\nNone.\n",
-    [GUIDE]: "See [returns](/v8/hooks/notes/use-fetch-note#return-values) and [props](/v8/hooks/notes/use-fetch-note#props).\n",
-  });
+test("leaves a facts table alone when a person added to it", () => {
+  const old = ENDPOINT_TABLE.replace("10 requests", "20 requests");
+  for (const [from, to] of [
+    ["service key |", "service key. Drafts need more |"],
+    ["per IP |", "per IP, shared with lists |"],
+    ["| **Rate", "| **Cost** | 1 |\n| **Rate"],
+    ["/v8/bundles) |", "/v8/bundles) | Extra |"],
+  ]) {
+    const body = `${old.replace(from, to)}\nText.\n`;
+    const out = tidy({ [ENDPOINT]: body });
+    assert.equal(out[ENDPOINT], body);
+    assert.match(out.skipped.join(), /didn't write/);
+  }
+});
+
+test("replaces an Endpoint line only when it holds nothing but links", () => {
+  const page = (line) => `### fetchNote\n\nFetches a note.\n\n${line}\n\n**Returns:** \`Note\`\n`;
+  const right = "**Endpoint:** [`GET /notes/:noteId`](/v8/api-reference/notes/fetch-note)";
+  assert.equal(tidy({ [NODE]: page("**Endpoint:** [`GET /old`](/v8/old), `GET /older`") })[NODE], page(right));
+  for (const line of [`${right}. Needs a service key.`, "**Endpoint:** none yet"]) {
+    const out = tidy({ [NODE]: page(line) });
+    assert.equal(out[NODE], page(line));
+    assert.match(out.skipped.join(), /Endpoint line of `fetchNote`/);
+  }
+});
+
+test("orders the standard sections", () => {
+  const section = (name) => `## ${name}\n\nText.\n`;
+  const page = (...names) => `${HOOK_TABLE}\n${names.map(section).join("\n")}`;
   assert.equal(
-    out[HOOK],
-    `${HOOK_TABLE}\n## Overview\n\nText.\n\n## Parameters\n\nNone.\n\n## Returns\n\nA note.\n\n## Notes\n\nNote.\n`,
+    tidy({ [HOOK]: page("Overview", "Notes", "Returns", "Parameters") })[HOOK],
+    page("Overview", "Parameters", "Returns", "Notes"),
   );
-  assert.equal(
-    out[GUIDE],
-    "See [returns](/v8/hooks/notes/use-fetch-note#returns) and [props](/v8/hooks/notes/use-fetch-note#parameters).\n",
-  );
+  const named = page("Returns", "Overview", "Props");
+  const out = tidy({ [HOOK]: named });
+  assert.equal(out[HOOK], named);
+  assert.match(out.skipped.join(), /## Props/);
 });
 
-test("leaves sections alone when text points at one above or below", () => {
-  const body = "## Response\n\nSee the rules below.\n\n## Rules\n\nText.\n";
-  const out = tidy({ [ENDPOINT]: body });
-  assert.equal(out[ENDPOINT], `${ENDPOINT_TABLE}\n${body}`);
-  assert.match(out.skipped.join(), /rules below/);
-});
+const POINTERS = [
+  "See the rules below.",
+  "As in the previous one.",
+  "The next section has more.",
+  "The following applies.",
+  "As said earlier.",
+  "See the preceding part.",
+  "The last one wins.",
+  "As above.",
+];
 
-test("fixes field attributes", () => {
-  const body = `## Query Parameters
-
-<ParamField name="limit" type="number" default="10" optional>
-  Text.
-</ParamField>
-
-<ParamField query="include" type="string" default='"user"'>
-  <ParamField name="inner" type="string">Text.</ParamField>
-</ParamField>
-`;
-  const fixed = body
-    .replace('name="limit" type="number" default="10" optional', 'query="limit" type="number" default={10}')
-    .replace(`default='"user"'`, 'default="user"')
-    .replace('name="inner"', 'query="inner"');
-  assert.equal(tidy({ [ENDPOINT]: body })[ENDPOINT], `${ENDPOINT_TABLE}\n${fixed}`);
-  assert.equal(tidy({ [GUIDE]: '<ParamField path="a" type="string" />\n' })[GUIDE], '<ParamField body="a" type="string" />\n');
+test("leaves sections alone when text may point at another", () => {
+  for (const text of POINTERS) {
+    const body = `## Response\n\n${text}\n\n## Rules\n\nText.\n`;
+    const out = tidy({ [ENDPOINT]: body });
+    assert.equal(out[ENDPOINT], `${ENDPOINT_TABLE}\n${body}`);
+    assert.match(out.skipped.join(), /sections aren't reordered/, text);
+  }
 });
 
 const error = (title, text = "Text.") => `  <Accordion title="${title}">\n    ${text}\n  </Accordion>\n`;
@@ -168,9 +198,13 @@ test("sorts errors by status", () => {
   assert.equal(out[ENDPOINT], `${ENDPOINT_TABLE}\n${errors(error("Bad B — 400"), error("Bad A — 400"), error("Gone — 404"))}`);
 });
 
-test("doesn't sort errors whose text depends on the order", () => {
-  const body = errors(error("Gone — 404"), error("Bad — 400", "A key gets the `404` above."));
-  assert.equal(tidy({ [ENDPOINT]: body })[ENDPOINT], `${ENDPOINT_TABLE}\n${body}`);
+test("doesn't sort errors whose text may depend on the order", () => {
+  for (const text of [...POINTERS, "A key gets the `404` above.", "Checked in this order."]) {
+    const body = errors(error("Gone — 404"), error("Bad — 400", text));
+    const out = tidy({ [ENDPOINT]: body });
+    assert.equal(out[ENDPOINT], `${ENDPOINT_TABLE}\n${body}`);
+    assert.match(out.skipped.join(), /aren't sorted/, text);
+  }
 });
 
 test("moves actingUserId to the end of its section", () => {
@@ -180,6 +214,8 @@ test("moves actingUserId to the end of its section", () => {
     tidy({ [ENDPOINT]: page("actingUserId", "limit", "include") })[ENDPOINT],
     `${ENDPOINT_TABLE}\n${page("limit", "include", "actingUserId")}`,
   );
+  const pointing = page("actingUserId", "limit").replace("Text.", "Overrides the next field.");
+  assert.equal(tidy({ [ENDPOINT]: pointing })[ENDPOINT], `${ENDPOINT_TABLE}\n${pointing}`);
   // Fields that close themselves.
   const acting = '<ParamField query="actingUserId" type="string" />';
   const last = '<ParamField query="limit" type="number" />';
@@ -210,9 +246,11 @@ ${fence}
 `;
   const fixed = body
     .replace("Fetches a note.\n\n", "Fetches a note.\n\n**Endpoint:** [`GET /notes/:noteId`](/v8/api-reference/notes/fetch-note)\n\n")
-    
     .replace("### countNotes", "---\n\n### countNotes");
   assert.equal(tidy({ [NODE]: body })[NODE], fixed);
+  // Without a blank line, the divider would turn the line before it into a heading.
+  const tight = fixed.replace("---\n\n", "").replace("`Promise<Note>`\n\n", "`Promise<Note>`\n");
+  assert.equal(tidy({ [NODE]: tight })[NODE], fixed);
 });
 
 test("touches code only to add @beta to install commands", () => {
@@ -224,25 +262,21 @@ Run \`npm install x\`; \`@sublay/expo\` doesn't install it. See @sublay/js after
 
 ## Using npx
 
-Text.
-
----
-
 \`\`\`bash
-# comment
----
+# comment: run npm install first, then import from @sublay/node
 npm install @sublay/react-js @sublay/ui-core-react-js @sublay/cli @sublay/node@beta
-npm add left-pad \\
+npm add left-pad \\ 
   @sublay/core # not @sublay/expo
+pnpm --filter web add @sublay/node
+yarn workspace web add @sublay/node
 import "@sublay/js";
 \`\`\`
 
 ### Writing notes for \`aNote\`
 `;
   const fixed = body
-    .replace("Text.\n\n---\n\n", "Text.\n\n")
     .replace("@sublay/react-js ", "@sublay/react-js@beta ")
     .replace("@sublay/core #", "@sublay/core@beta #")
-    .replace("Writing notes for", "Writing Notes for");
+    .replaceAll("add @sublay/node", "add @sublay/node@beta");
   assert.equal(tidy({ [GUIDE]: body })[GUIDE], fixed);
 });

@@ -250,10 +250,32 @@ function bannedWords(page, report) {
   // These are wrong in code and addresses too.
   views[0][0] = page.body;
   for (const [text, line] of views) {
-    for (const m of text.matchAll(/\/dashboard\/|\/internal\/|\/v7\/|master[ _-]?keys?/gi)) {
-      report("word", `"${m[0]}": ${/^\/v7/.test(m[0]) ? "v8 pages use v8 addresses" : "not part of the API"}`, line(m.index));
+    const say = (m, message) => report("word", `"${m[0].replace(/\s+/g, " ")}": ${message}`, line(m.index));
+    for (const m of text.matchAll(OTHER_KEY)) say(m, "not part of the API");
+    for (const m of text.matchAll(/\/v7\//g)) say(m, "v8 pages use v8 addresses");
+    for (const m of text.matchAll(/\/v7\b(?!\/)/g)) {
+      // The bare name of a docs folder is fine; an address isn't.
+      const before = lineBefore(text, m.index);
+      if (OUR_ADDRESS.test(before) || /(\.\w+|:\d+|\})$/.test(before)) say(m, "v8 pages use v8 addresses");
+    }
+    for (const m of text.matchAll(/\/(dashboard|internal)\//g)) {
+      // A reader's app has paths like these too: `@/internal/x`, `router.push("/dashboard/x")`.
+      const before = lineBefore(text, m.index);
+      const inFence = text === page.body && page.fences.some((f) => f.start <= m.index && m.index < f.end);
+      if (OUR_ADDRESS.test(before) || (!inFence && /(^|[\s`(|>])$/.test(before))) say(m, "not part of the API");
     }
   }
+}
+
+// The key's name in any spelling, also with markup or a line break inside.
+const GAP = String.raw`(?:[^\S\n]|[_*\`~\[-]|&nbsp;|<[^>\n]*>)*`;
+const OTHER_KEY = new RegExp(`master${GAP}(?:\\n[ \\t>]*)?${GAP}(?:(?:api|service|secret)${GAP}(?:\\n[ \\t>]*)?${GAP})?keys?`, "gi");
+// What stands before a path of our API: its host, a variable holding that, a method, or the version.
+const OUR_ADDRESS =
+  /(sublay\.io|\$\{[^}]*(api|sublay)[^}]*\}|(api|sublay)\w*\s*\+\s*["'`]|\b(GET|POST|PUT|PATCH|DELETE)\s+["'`]?|\/v\d+(\/:?[\w-]+)?)$/i;
+
+function lineBefore(text, index) {
+  return text.slice(text.lastIndexOf("\n", index - 1) + 1, index);
 }
 
 function blankOut(text) {

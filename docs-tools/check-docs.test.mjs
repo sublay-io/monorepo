@@ -177,9 +177,20 @@ const CASES = [
   ["a link in a JSX expression", MODEL, "A note.", 'A <a href={"/v6/notes"}>note</a>.', "link", "/v6/notes: links start"],
   ["a key that isn't public, in code", NODE, "const ready", "const MASTER_KEYS = 1;\nconst ready", "word", '"MASTER_KEY'],
   ["a v7 address in code", ENDPOINT, '{ "id": "1" }', '{ "id": "https://api.sublay.io/v7/x" }', "word", "v8 addresses"],
+  ["a key that isn't public, over two lines", GUIDE, "loads a space.", "needs a master\nkey.", "word", '"master key"'],
+  ["a key that isn't public, with markup", GUIDE, "loads a space.", "needs a **master** <b>key</b>.", "word", "not part of the API"],
+  ["a key that isn't public, by a longer name", GUIDE, "loads a space.", "needs a master API key.", "word", '"master API key"'],
+  ["a v7 base address", ENDPOINT, '{ "id": "1" }', '{ "id": "https://api.sublay.io/v7" }', "word", "v8 addresses"],
+  ["a dashboard address in code", NODE, "const ready", 'fetch("https://api.sublay.io/dashboard/projects");\nconst ready', "word", "not part of the API"],
+  ["an internal request in code", ENDPOINT, "```json", "```http\nPOST /internal/notes\n```\n\n```json", "word", "not part of the API"],
+  ["an internal address after a variable", NODE, "const ready", "const API = 1;\nfetch(`${API}/internal/notes`);\nconst ready", "word", "not part of the API"],
   ["an internal address", GUIDE, "loads a space.", "calls `/v8/internal/x`.", "word", "not part of the API"],
   ["an input documented twice", ENDPOINT, '<ParamField body="actingUserId"', '<ParamField body="text" type="string" required>\n  Again.\n</ParamField>\n\n<ParamField body="actingUserId"', "field", "`text`: documented twice"],
   ["an install over two lines", "v8/node-sdk/overview", "@sublay/node@beta", "\\\n  @sublay/node", "install", "`@beta`"],
+  ["an install with a space after the backslash", "v8/node-sdk/overview", "@sublay/node@beta", "\\ \n  @sublay/node", "install", "`@beta`"],
+  ["an install into a pnpm workspace", "v8/node-sdk/overview", "npm install @sublay/node@beta", "pnpm --filter web add @sublay/node", "install", "`@beta`"],
+  ["an install into a yarn workspace", "v8/node-sdk/overview", "npm install @sublay/node@beta", "yarn workspace web add @sublay/node", "install", "`@beta`"],
+  ["an install in a sentence", GUIDE, "loads a space.", "needs npm install --save @sublay/node first.", "install", "`@beta`"],
   ["npm add", "v8/node-sdk/overview", "npm install @sublay/node@beta", "npm add @sublay/node", "install", "`@beta`"],
   ["a version 7 SDK in a package.json", ENDPOINT, '{ "id": "1" }', '{ "@sublay/react-js": "^7.0.0" }', "install", "version 8"],
   ["an SDK without a tag", "v8/node-sdk/overview", "@sublay/node@beta", "@sublay/node", "install", "`@beta`"],
@@ -235,6 +246,22 @@ test("a POST request and to post something aren't the noun", () => {
   const input = project();
   input.texts.set(GUIDE, input.texts.get(GUIDE).replace("loads a space.", "sends a POST. Members post a note; nobody posts `community`."));
   assert.deepEqual(run(input), []);
+});
+
+test("a reader's own paths, folder names and sentences pass", () => {
+  for (const text of [
+    "Pages are in `/v6`, `/v7` and `/v8`.",
+    "Run npm install first, then import from @sublay/node.",
+    "Import it from `@/internal/notes`, then call `router.push(\"/dashboard/notes\")`.",
+    "```ts title=\"fragment\"\nimport { x } from \"@/internal/x\";\nrouter.push(\"/dashboard/notes\");\n```",
+    "A webmaster keeps it. Master it. Key points:",
+    "| Request | What it does |\n|---|---|\n| `GET /notes` | Reads notes |",
+    "| Request | Import |\n|---|---|\n| One | Two |",
+  ]) {
+    const input = project();
+    for (const page of [GUIDE, ENDPOINT]) input.texts.set(page, input.texts.get(page).replace("## See Also", `${text}\n\n## See Also`));
+    assert.deepEqual(run(input), [], text);
+  }
 });
 
 test("every page is in the menu once, and every menu entry exists", () => {
@@ -317,6 +344,9 @@ test("anchors are the ones Mintlify gives", () => {
       .texts.get(GUIDE)
       .replace("## See Also", `${headings.map((h) => `## ${h}\n\nText.`).join("\n\n")}\n\n${links}\n\n## See Also`);
   input.texts.set(GUIDE, page(found.map((a) => `[x](#${a})`).join(" ")));
+  assert.deepEqual(run(input), []);
+  const field = '<ParamField body="scoring.halfLifeHours" type="number">\n  Hours.\n</ParamField>';
+  input.texts.set(MODEL, input.texts.get(MODEL).replace("## See Also", `${field}\n\n[x](#param-scoring-half-life-hours)\n\n## See Also`));
   assert.deepEqual(run(input), []);
   input.texts.set(GUIDE, page("[x](#server--sending)"));
   expect(run(input), GUIDE, "link", "#server--sending");

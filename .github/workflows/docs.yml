@@ -1,0 +1,80 @@
+# The v8 docs checks: docs pages against the server's route list, the SDK's
+# source and docs/STYLE.md (docs-tools/).
+#
+# packages/** and registry/** are watched because a code change can make a
+# page wrong without touching docs/. The checks read SDK source, never a
+# build, so nothing is built first.
+#
+# PRs into `main` are left out: it doesn't carry the v8 docs or docs-tools/
+# until v8 graduates. Add `main` to both lists then.
+name: Docs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+on:
+  pull_request:
+    branches:
+      - v8
+    paths:
+      - "docs/**"
+      - "docs-tools/**"
+      - "packages/**"
+      - "registry/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.json"
+      - ".github/workflows/docs.yml"
+  push:
+    branches:
+      - v8
+    paths:
+      - "docs/**"
+      - "docs-tools/**"
+      - "packages/**"
+      - "registry/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.json"
+      - ".github/workflows/docs.yml"
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Check the docs
+        # Also fails when docs-tools/sdk-surface.json is out of date.
+        run: pnpm docs:check
+
+      - name: Test the docs tools
+        run: pnpm docs:test
+
+      - name: Check that the list of known problems didn't grow
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --depth=1 origin "$BASE_REF"
+          if git show FETCH_HEAD:docs-tools/baseline.json > "$RUNNER_TEMP/baseline.json"; then
+            node docs-tools/check-baseline-size.mjs "$RUNNER_TEMP/baseline.json"
+          else
+            echo "The target branch has no baseline yet."
+          fi

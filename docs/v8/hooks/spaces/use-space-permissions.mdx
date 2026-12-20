@@ -4,6 +4,12 @@ description: "Compute resolved permissions for a user in a space"
 icon: "cube"
 ---
 
+| Import | `import { useSpacePermissions } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Endpoint** | None |
+
 ## Overview
 
 `useSpacePermissions` is a utility hook that turns a space's standing fields (`userStatus`, `isMember`) and its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) (the user's powers) into flat flags. Every flag comes from the server (see [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated)); the hook never works them out from the space's settings. While they are missing (for example while the space is loading), every flag is `false`. It is used internally by `useSpaceData` and exposed for cases where you need the flags outside of a `SpaceProvider`.
@@ -28,23 +34,23 @@ console.log(permissions.canPost, permissions.isAdmin);
 
 ## Parameters
 
-<ParamField path="memberPermissions" type="SpaceMemberPermissions | null | undefined" required>
+<ParamField body="memberPermissions" type="SpaceMemberPermissions | null | undefined" required>
   The space's `memberPermissions`, the user's powers, which every single-space fetch returns, for members and non-members alike. `null` or `undefined` makes every power flag (`isAdmin`, `isModerator`, `canPost`, `canModerate`, `canRead`) `false`.
 </ParamField>
 
-<ParamField path="userStatus" type='"pending" | "active" | "banned" | "rejected" | null | undefined'>
+<ParamField body="userStatus" type='"pending" | "active" | "banned" | "rejected" | null | undefined'>
   The space's `userStatus`: the user's standing, `"banned"` for a ban in this space or any space above it. `null` or `undefined` means no membership.
 </ParamField>
 
-<ParamField path="isMember" type="boolean | undefined">
+<ParamField body="isMember" type="boolean | undefined">
   The space's `isMember`. When left out, `isMember` is `true` only when `userStatus` is `"active"`.
 </ParamField>
 
-<ParamField path="postingPermission" type='"anyone" | "members" | "team"' required>
+<ParamField body="postingPermission" type='"anyone" | "members" | "team"' required>
   The space's posting permission setting. It doesn't change the flags.
 </ParamField>
 
-<ParamField path="readingPermission" type='"anyone" | "members"'>
+<ParamField body="readingPermission" type='"anyone" | "members"'>
   The space's reading permission setting. Defaults to `"anyone"`. It doesn't change the flags.
 </ParamField>
 

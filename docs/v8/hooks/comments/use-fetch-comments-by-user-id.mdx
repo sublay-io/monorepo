@@ -4,7 +4,11 @@ description: "Fetch a page of a user's comment history"
 icon: "plug"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Import | `import { useFetchCommentsByUserId } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`comments`](/v8/bundles) |
+| **Endpoint** | [`GET /users/:userId/comments`](/v8/api-reference/users/fetch-comments-by-user-id) |
 
 ## Overview
 
@@ -42,47 +46,52 @@ function LatestComments({ userId }: { userId: string }) {
 
 Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
 
-<ParamField path="userId" type="string" required>
+<ParamField body="userId" type="string" required>
   The user whose comments to fetch.
 </ParamField>
 
-<ParamField path="entityId" type="string">
+<ParamField body="entityId" type="string">
   Only comments on this entity.
 </ParamField>
 
-<ParamField path="sourceId" type='string | "none"'>
+<ParamField body="sourceId" type='string | "none"'>
   Only comments on entities from this source, or `"none"` for comments on entities with no source. Left out: any source.
 </ParamField>
 
-<ParamField path="blockedFilter" type='"exclude" | "include-outbound-blocked" | null'>
+<ParamField body="blockedFilter" type='"exclude" | "include-outbound-blocked" | null'>
   Server default `"exclude"`: comments by block-edged users are left out. `"include-outbound-blocked"` re-includes comments by users the signed-in user blocked, marked `isAuthorBlocked: true`.
 </ParamField>
 
-<ParamField path="limit" type="number">
+<ParamField body="limit" type="number">
   Comments per page. Server default `10`, max `100`.
 </ParamField>
 
-<ParamField path="cursor" type="string | null">
+<ParamField body="cursor" type="string | null">
   `pagination.nextCursor` from the previous response. Omit for the first page. Send the same sort as the request that returned it.
 </ParamField>
 
-<ParamField path="sortBy" type="CommentsSortByOptions">
+<ParamField body="sortBy" type="CommentsSortByOptions">
   `"createdAt"`, `"top"` (raw count of `sortByReaction`) or `"controversial"`. Server default `"createdAt"`.
 </ParamField>
 
-<ParamField path="sortDir" type='"asc" | "desc"'>
+<ParamField body="sortDir" type='"asc" | "desc"'>
   Applies to `"createdAt"` and `"top"`; not accepted with `"controversial"`, which ranks one way only. Server default `"desc"`.
 </ParamField>
 
-<ParamField path="sortByReaction" type="ReactionType">
+<ParamField body="sortByReaction" type="ReactionType">
   With `sortBy: "top"` only. Server default `"upvote"`. Ignored and not sent with any other sort.
 </ParamField>
 
-<ParamField path="include" type="CommentIncludeParam">
+<ParamField body="include" type="CommentIncludeParam">
   Related data to populate: `"user"`, `"entity"`, `"space"`, `"parent"`, `"grants"`, `"files"`. `"files"` adds every file record in the response: the comment's images and files, the `avatarFile` of its author and of the space it is in, and the own files of the parent comment and the entity when those are included (empty without the `files-images` bundle). The author is a [user summary](/v8/data-models/user#user-summary) and the space a [space summary](/v8/data-models/space#space-summary).
 </ParamField>
 
-<SpaceReputationParams variant="context" field="path" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 ## Returns
 

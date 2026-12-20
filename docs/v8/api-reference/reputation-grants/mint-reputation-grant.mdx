@@ -4,13 +4,17 @@ api: "POST /v8/:projectId/reputation-grants/mint"
 description: "Create reputation from nothing — or destroy it — and credit a user's bucket"
 ---
 
+| Request | `POST /v8/:projectId/reputation-grants/mint` |
+|---|---|
+| **Sign-in** | Required: a service key |
+| **Bundle** | [`reputation`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Mints reputation: it is created from nothing and credited to a user, with no sender and nothing debited. A mint is the app speaking, not a person — contest payouts, bounty settlements, staff picks, welcome bonuses.
 
 A mint may also be **negative**, which is the only way to take reputation away: a moderation clawback, a decay sweep, or a correction to a mistaken grant. A negative mint may drive a bucket below zero (buckets have no floor).
 
 **Service key only.** A user token never reaches this route. The mint always acts as the app: there is no sender, so `actingUserId` is refused (`400 reputation-grant/unsupported-param`). Blocks are ignored, suspension is not consulted, and a `message` target is not membership-checked — the app is trusted.
-
-Requires the `reputation` bundle.
 
 ## Body Parameters
 
@@ -65,6 +69,24 @@ A **positive** mint notifies the recipient when they can [read the content](/v8/
     ```
     The grant names a target and a `spaceId` that isn't the target's space: another space, or any space when the target is in none (an entity outside any space, a message in a group chat or DM). Omit `spaceId`, or send the target's own.
   </Accordion>
+  <Accordion title="Unsupported Parameter — 400">
+    The request sent `actingUserId`. This endpoint always acts as the app, so no caller may name a user.
+
+    ```json
+    { "error": "`actingUserId` isn't accepted here: this endpoint always acts as the app.", "code": "reputation-grant/unsupported-param", "param": "actingUserId" }
+    ```
+  </Accordion>
+  <Accordion title="Unsupported targetType — 400">
+    `targetType` was `"chat-message"` in the body or the query. A chat message is `message`.
+
+    ```json
+    {
+      "error": "`targetType` \"chat-message\" isn't supported in v8. A chat message is `message`.",
+      "code": "reputation-grant/unsupported-param",
+      "param": "targetType"
+    }
+    ```
+  </Accordion>
   <Accordion title="Elevated Auth Required — 403">
     ```json
     { "error": "Service key required.", "code": "auth/elevated-auth-required" }
@@ -105,26 +127,11 @@ A **positive** mint notifies the recipient when they can [read the content](/v8/
     { "error": "The grant conflicted with a concurrent write. Retry.", "code": "reputation-grant/conflict" }
     ```
   </Accordion>
-  <Accordion title="Unsupported Parameter — 400">
-    The request sent `actingUserId`. This endpoint always acts as the app, so no caller may name a user.
-
-    ```json
-    { "error": "`actingUserId` isn't accepted here: this endpoint always acts as the app.", "code": "reputation-grant/unsupported-param", "param": "actingUserId" }
-    ```
-  </Accordion>
-  <Accordion title="Unsupported targetType — 400">
-    `targetType` was `"chat-message"` in the body or the query. A chat message is `message`.
-
-    ```json
-    {
-      "error": "`targetType` \"chat-message\" isn't supported in v8. A chat message is `message`.",
-      "code": "reputation-grant/unsupported-param",
-      "param": "targetType"
-    }
-    ```
-  </Accordion>
 </AccordionGroup>
 
 **Rate limit:** 50 requests per 5 minutes per IP. Exceeding it returns `429` `request/rate-limited`.
 
-See also: [node-sdk `mintReputationGrant`](/v8/node-sdk/reputation) · [Create Reputation Grant](/v8/api-reference/reputation-grants/create-reputation-grant)
+## See Also
+
+- [node-sdk `mintReputationGrant`](/v8/node-sdk/reputation)
+- [Create Reputation Grant](/v8/api-reference/reputation-grants/create-reputation-grant)

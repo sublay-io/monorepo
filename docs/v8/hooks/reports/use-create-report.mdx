@@ -4,6 +4,12 @@ description: "Submit a report against an entity, comment, or chat message"
 icon: "plug"
 ---
 
+| Import | `import { useCreateReport } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`moderation`](/v8/bundles) |
+| **Endpoint** | [`POST /reports`](/v8/api-reference/reports/create-report) |
+
 ## Overview
 
 Returns a function to submit a content report on behalf of the authenticated user. Pass `targetType: "comment"`, `targetType: "entity"`, or `targetType: "message"` when calling the hook — the returned function is pre-configured for that target type.
@@ -38,9 +44,26 @@ function ReportEntityButton({ entityId }: { entityId: string }) {
 
 ## Parameters
 
-<ParamField path="targetType" type='"comment" | "entity" | "message"' required>
+<ParamField body="targetType" type='"comment" | "entity" | "message"' required>
   The target type this hook instance will report against. Determines the shape of the returned function.
 </ParamField>
+
+## Returns
+
+The returned function returns `Promise<CreateReportResponse>` — the user's own report of the target:
+
+```ts
+interface CreateReportResponse {
+  id: string;          // this user's report
+  targetId: string;
+  targetType: "comment" | "entity" | "message";
+  reason: ReportReasonKey;
+  details: string | null;
+  createdAt: string;
+}
+```
+
+It is never the shared report other reporters joined, and it is the same record whether this call filed it or the user had already reported the open report. See [Create Report](/v8/api-reference/reports/create-report).
 
 ## Returned Function
 
@@ -75,23 +98,6 @@ The hook returns `createCommentReport`, `createEntityReport`, or `createMessageR
 <ParamField body="details" type="string | null">
   Optional free-text elaboration on the reason. An empty string is stored as `null`.
 </ParamField>
-
-## Returns
-
-The returned function returns `Promise<CreateReportResponse>` — the user's own report of the target:
-
-```ts
-interface CreateReportResponse {
-  id: string;          // this user's report
-  targetId: string;
-  targetType: "comment" | "entity" | "message";
-  reason: ReportReasonKey;
-  details: string | null;
-  createdAt: string;
-}
-```
-
-It is never the shared report other reporters joined, and it is the same record whether this call filed it or the user had already reported the open report. See [Create Report](/v8/api-reference/reports/create-report).
 
 ## Notes
 

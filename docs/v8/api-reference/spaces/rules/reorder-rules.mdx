@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/spaces/:spaceId/rules/reorder"
 description: "Reorder the rules of a space"
 ---
 
+| Request | `POST /v8/:projectId/spaces/:spaceId/rules/reorder` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Rate limit** | 30 requests per 5 minutes per IP |
+
 Sets the display order of all rules for a space by providing a new ordered array of rule IDs. Only space admins can reorder rules.
 
 ## Path Parameters
@@ -61,10 +67,10 @@ Sets the display order of all rules for a space by providing a new ordered array
     { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "space/wrong-location", "param": "actingUserId" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+  <Accordion title="Invalid Rule IDs — 400">
+    One or more provided IDs do not exist in this space.
     ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
+    { "error": "Some rule IDs were not found in this space.", "code": "rule/invalid-ids", "param": "ruleIds", "missingIds": ["..."] }
     ```
   </Accordion>
   <Accordion title="Not an Admin — 403">
@@ -73,12 +79,14 @@ Sets the display order of all rules for a space by providing a new ordered array
     { "error": "Admin access required.", "code": "space/admin-required" }
     ```
   </Accordion>
-  <Accordion title="Invalid Rule IDs — 400">
-    One or more provided IDs do not exist in this space.
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
     ```json
-    { "error": "Some rule IDs were not found in this space.", "code": "rule/invalid-ids", "param": "ruleIds", "missingIds": ["..."] }
+    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
     ```
   </Accordion>
 </AccordionGroup>
 
-See also: [useReorderRules](/v8/hooks/spaces/rules/use-reorder-rules)
+## See Also
+
+- [useReorderRules](/v8/hooks/spaces/rules/use-reorder-rules)

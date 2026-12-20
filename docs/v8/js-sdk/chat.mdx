@@ -3,8 +3,6 @@ title: "Chat"
 description: "Conversations, messages, members, reactions, and read state"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
-
 The `chat` module powers direct, group, and space conversations — sending and
 editing messages (with file attachments), managing members, reacting, and tracking
 read state. All actions are performed as the logged-in user.
@@ -21,6 +19,8 @@ read state. All actions are performed as the logged-in user.
 ### fetchConversations
 
 Lists the user's conversations, newest activity first, with cursor pagination.
+
+**Endpoint:** [`GET /chat/conversations`](/v8/api-reference/chat/conversations/list-conversations)
 
 ```typescript
 const { data: conversations, pagination } = await sublay.chat.fetchConversations({
@@ -55,7 +55,7 @@ if (pagination.hasMore) {
   A single value or an array; the only value is `"files"`, which adds each conversation's `avatarFile`, the members' and last sender's `avatarFile`, and the last message's `files`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
-**Returns** — `Promise<CursorPaginatedResponse<ConversationPreview>>`: `{ data: ConversationPreview[]; pagination: { nextCursor: string | null; hasMore: boolean } }`. `nextCursor` is `null` when `hasMore` is `false`.
+**Returns:** `Promise<CursorPaginatedResponse<ConversationPreview>>`: `{ data: ConversationPreview[]; pagination: { nextCursor: string | null; hasMore: boolean } }`. `nextCursor` is `null` when `hasMore` is `false`.
 
 A `ConversationPreview` is the conversation's own fields plus:
 
@@ -69,6 +69,8 @@ A `ConversationPreview` is the conversation's own fields plus:
 ### createDirectConversation
 
 Returns the 1:1 direct conversation with another user, or creates it when there is none. Props type: `CreateDirectConversationProps`.
+
+**Endpoint:** [`POST /chat/conversations/direct`](/v8/api-reference/chat/conversations/create-direct)
 
 ```typescript
 const { conversation, created } = await sublay.chat.createDirectConversation({
@@ -84,13 +86,15 @@ const { conversation, created } = await sublay.chat.createDirectConversation({
   A single value or an array; the only value is `"files"`, which adds the conversation's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<CreateDirectConversationResult>`: `{ conversation: Conversation; created: boolean }`. `created` is `true` when this call created the conversation (HTTP `201`) and `false` when it already existed (HTTP `200`).
+**Returns:** `Promise<CreateDirectConversationResult>`: `{ conversation: Conversation; created: boolean }`. `created` is `true` when this call created the conversation (HTTP `201`) and `false` when it already existed (HTTP `200`).
 
 ---
 
 ### createGroupConversation
 
 Creates a group conversation.
+
+**Endpoint:** [`POST /chat/conversations`](/v8/api-reference/chat/conversations/create-group)
 
 ```typescript
 const conversation = await sublay.chat.createGroupConversation({
@@ -131,13 +135,15 @@ const conversation = await sublay.chat.createGroupConversation({
   A single value or an array; the only value is `"files"`, which adds the conversation's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<Conversation>`
+**Returns:** `Promise<Conversation>`
 
 ---
 
 ### fetchConversation
 
 Fetches a single conversation by ID.
+
+**Endpoint:** [`GET /chat/conversations/:conversationId`](/v8/api-reference/chat/conversations/fetch-conversation)
 
 ```typescript
 const conversation = await sublay.chat.fetchConversation({
@@ -153,13 +159,15 @@ const conversation = await sublay.chat.fetchConversation({
   A single value or an array; the only value is `"files"`, which adds the conversation's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<Conversation>`
+**Returns:** `Promise<Conversation>`
 
 ---
 
 ### updateConversation
 
 Updates a conversation's settings.
+
+**Endpoint:** [`PATCH /chat/conversations/:conversationId`](/v8/api-reference/chat/conversations/update-conversation)
 
 ```typescript
 const conversation = await sublay.chat.updateConversation({
@@ -208,13 +216,15 @@ Pass `null` to clear a field, with or without a file. With a file, the SDK sends
   A single value or an array; the only value is `"files"`, which adds the conversation's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key. Send it when you upload or remove the avatar, so a removed avatar comes back as `null`.
 </ParamField>
 
-**Returns** — `Promise<Conversation>`, with `memberCount` (active members) and `currentMember` (the signed-in user's own [member row](/v8/data-models/conversation-member), or `null` when they have none).
+**Returns:** `Promise<Conversation>`, with `memberCount` (active members) and `currentMember` (the signed-in user's own [member row](/v8/data-models/conversation-member), or `null` when they have none).
 
 ---
 
 ### deleteConversation
 
 Deletes a conversation.
+
+**Endpoint:** [`DELETE /chat/conversations/:conversationId`](/v8/api-reference/chat/conversations/delete-conversation)
 
 ```typescript
 await sublay.chat.deleteConversation({ conversationId: "cnv_abc123" });
@@ -224,7 +234,7 @@ await sublay.chat.deleteConversation({ conversationId: "cnv_abc123" });
   The conversation ID.
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 ---
 
@@ -233,17 +243,21 @@ await sublay.chat.deleteConversation({ conversationId: "cnv_abc123" });
 Returns the user's total unread message count and unread-conversation count. Takes
 no arguments.
 
+**Endpoint:** [`GET /chat/conversations/unread-count`](/v8/api-reference/chat/conversations/unread-count)
+
 ```typescript
 const { totalUnread, unreadConversationCount } = await sublay.chat.fetchUnreadCount();
 ```
 
-**Returns** — `Promise<{ totalUnread: number; unreadConversationCount: number }>`
+**Returns:** `Promise<{ totalUnread: number; unreadConversationCount: number }>`
 
 ---
 
 ### fetchConversationMembers
 
 Lists the members of a conversation (standard page-based pagination).
+
+**Endpoint:** [`GET /chat/conversations/:conversationId/members`](/v8/api-reference/chat/members/list-members)
 
 ```typescript
 const { data, pagination } = await sublay.chat.fetchConversationMembers({
@@ -269,19 +283,26 @@ const { data, pagination } = await sublay.chat.fetchConversationMembers({
   Filter members by role.
 </ParamField>
 
-<SpaceReputationParams variant="context" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds each member's `user.avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<ConversationMember>>`
+**Returns:** `Promise<PaginatedResponse<ConversationMember>>`
 
 ---
 
 ### addMember
 
 Adds a user as a member of a conversation.
+
+**Endpoint:** [`POST /chat/conversations/:conversationId/members`](/v8/api-reference/chat/members/add-member)
 
 ```typescript
 const member = await sublay.chat.addMember({
@@ -302,13 +323,15 @@ const member = await sublay.chat.addMember({
   A single value or an array; the only value is `"files"`, which adds the member's `user.avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<ConversationMember>`, with the member's `user` as a [user summary](/v8/data-models/user#user-summary).
+**Returns:** `Promise<ConversationMember>`, with the member's `user` as a [user summary](/v8/data-models/user#user-summary).
 
 ---
 
 ### removeMember
 
 Removes another member from a conversation. Passing the logged-in user's own id is refused with `400 chat/own-member-id`: to leave, use [leaveConversation](#leaveconversation).
+
+**Endpoint:** [`DELETE /chat/conversations/:conversationId/members/:userId`](/v8/api-reference/chat/members/remove-member)
 
 ```typescript
 await sublay.chat.removeMember({
@@ -325,13 +348,15 @@ await sublay.chat.removeMember({
   The member to remove (the target).
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 ---
 
 ### changeMemberRole
 
 Changes another member's role within a conversation. Passing the logged-in user's own id is refused with `400 chat/own-member-id`.
+
+**Endpoint:** [`PATCH /chat/conversations/:conversationId/members/:userId/role`](/v8/api-reference/chat/members/update-member-role)
 
 ```typescript
 const member = await sublay.chat.changeMemberRole({
@@ -357,13 +382,15 @@ const member = await sublay.chat.changeMemberRole({
   A single value or an array; the only value is `"files"`, which adds the member's `user.avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<ConversationMember>`, with the member's `user` as a [user summary](/v8/data-models/user#user-summary).
+**Returns:** `Promise<ConversationMember>`, with the member's `user` as a [user summary](/v8/data-models/user#user-summary).
 
 ---
 
 ### checkMyConversationMembership
 
 Reads the logged-in user's own membership in a conversation (`GET /chat/conversations/:conversationId/members/me`).
+
+**Endpoint:** [`GET /chat/conversations/:conversationId/members/me`](/v8/api-reference/chat/members/check-my-membership)
 
 ```typescript
 const membership = await sublay.chat.checkMyConversationMembership({
@@ -375,7 +402,7 @@ const membership = await sublay.chat.checkMyConversationMembership({
   The conversation ID.
 </ParamField>
 
-**Returns** — `Promise<CheckMyConversationMembershipResponse>`, a flat object where a field that doesn't apply is left out:
+**Returns:** `Promise<CheckMyConversationMembershipResponse>`, a flat object where a field that doesn't apply is left out:
 
 - an active member: `{ isMember: true, role, lastReadAt, mutedForever, mutedUntil }`
 - a user who left or was removed: `{ isMember: false, leftAt }`
@@ -389,6 +416,8 @@ A user who can't see the conversation gets the same error as reading it: `404 ch
 
 The logged-in user leaves a conversation (`DELETE /chat/conversations/:conversationId/members/me`).
 
+**Endpoint:** [`DELETE /chat/conversations/:conversationId/members/me`](/v8/api-reference/chat/members/leave-conversation)
+
 ```typescript
 await sublay.chat.leaveConversation({ conversationId: "cnv_abc123" });
 ```
@@ -397,13 +426,15 @@ await sublay.chat.leaveConversation({ conversationId: "cnv_abc123" });
   The conversation ID.
 </ParamField>
 
-**Returns** — `Promise<void>`. It resolves with no value once the user has left.
+**Returns:** `Promise<void>`. It resolves with no value once the user has left.
 
 ---
 
 ### fetchConversationMessages
 
 Lists messages in a conversation, a page at a time before or after a message.
+
+**Endpoint:** [`GET /chat/conversations/:conversationId/messages`](/v8/api-reference/chat/messages/list-messages)
 
 ```typescript
 const { data: messages, pagination } = await sublay.chat.fetchConversationMessages({
@@ -472,9 +503,14 @@ const withReplies = await sublay.chat.fetchConversationMessages({
   always returns an empty list — the response's `notice` field explains why.
 </ParamField>
 
-<SpaceReputationParams variant="context" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-**Returns** — `Promise<{ data: ChatMessage[]; pagination: { hasMore: boolean }; notice?: string }>`. `hasMore` says whether more messages exist past this page in the direction of travel: older with `before`, newer with `after`; with neither, older for `"desc"` and newer for `"asc"`. See [List Messages › Paging](/v8/api-reference/chat/messages/list-messages#paging).
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+**Returns:** `Promise<{ data: ChatMessage[]; pagination: { hasMore: boolean }; notice?: string }>`. `hasMore` says whether more messages exist past this page in the direction of travel: older with `before`, newer with `after`; with neither, older for `"desc"` and newer for `"asc"`. See [List Messages › Paging](/v8/api-reference/chat/messages/list-messages#paging).
 
 ---
 
@@ -484,6 +520,8 @@ Sends a message to a conversation, optionally with images and files. When `image
 or `files` is provided the request is sent as `multipart/form-data` (pass browser
 `File` / `Blob` objects); otherwise it is a plain JSON body. A message needs
 content, a GIF, or at least one image or file.
+
+**Endpoint:** [`POST /chat/conversations/:conversationId/messages`](/v8/api-reference/chat/messages/send-message)
 
 ```typescript
 const input = document.querySelector('input[type="file"]');
@@ -554,19 +592,26 @@ await sublay.chat.sendMessage({
   Sub-folders for the files this call uploads, under the project's base folder for the `chat` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 chat/client-folders-off` when the project's settings turn client sub-folders off for that kind. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
-<SpaceReputationParams variant="context" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the message's `files` and the `avatarFile` of its sender, plus the quoted message's `files` and its sender's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
-**Returns** — `Promise<SendMessageResponse>`: the created message as a `SentChatMessage` (a [ChatMessage](/v8/data-models/chat-message) without `reactionCounts`, `userReactions` and `grants`), with `localId` when you passed one.
+**Returns:** `Promise<SendMessageResponse>`: the created message as a `SentChatMessage` (a [ChatMessage](/v8/data-models/chat-message) without `reactionCounts`, `userReactions` and `grants`), with `localId` when you passed one.
 
 ---
 
 ### fetchMessage
 
 Fetches a single message by ID.
+
+**Endpoint:** [`GET /chat/conversations/:conversationId/messages/:messageId`](/v8/api-reference/chat/messages/fetch-message)
 
 ```typescript
 const message = await sublay.chat.fetchMessage({
@@ -587,15 +632,22 @@ const message = await sublay.chat.fetchMessage({
   A single value or an array: `"files"` adds the message's `files`, its sender's `avatarFile`, and the quoted message's `files` and sender's `avatarFile`; `"grants"` attaches the message's [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary) at `message.grants`. Without `"files"` the message has no `files` key.
 </ParamField>
 
-<SpaceReputationParams variant="context" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-**Returns** — `Promise<ChatMessage>`
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+**Returns:** `Promise<ChatMessage>`
 
 ---
 
 ### editMessage
 
 Edits an existing message.
+
+**Endpoint:** [`PATCH /chat/conversations/:conversationId/messages/:messageId`](/v8/api-reference/chat/messages/edit-message)
 
 ```typescript
 const message = await sublay.chat.editMessage({
@@ -635,13 +687,15 @@ const message = await sublay.chat.editMessage({
   A single value or an array; the only value is `"files"`, which adds the message's `files` and the `avatarFile` of its sender, plus the quoted message's `files` and its sender's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
-**Returns** — `Promise<SentChatMessage>`: the edited message, without `reactionCounts`, `userReactions` and `grants`.
+**Returns:** `Promise<SentChatMessage>`: the edited message, without `reactionCounts`, `userReactions` and `grants`.
 
 ---
 
 ### deleteMessage
 
 Deletes a message in a conversation. An author's delete erases the message's text, GIF, mentions, metadata, files and AI search entry, and keeps its sender, thread replies and reactions; a group admin's removal keeps the text. See [What an author's delete erases](/v8/api-reference/chat/messages/delete-message#what-an-authors-delete-erases).
+
+**Endpoint:** [`DELETE /chat/conversations/:conversationId/messages/:messageId`](/v8/api-reference/chat/messages/delete-message)
 
 ```typescript
 await sublay.chat.deleteMessage({
@@ -658,11 +712,11 @@ await sublay.chat.deleteMessage({
   The message ID.
 </ParamField>
 
-**Returns** — `Promise<void>`. It resolves with no value once the message is deleted.
+**Returns:** `Promise<void>`. It resolves with no value once the message is deleted.
 
 ---
 
-### Reporting a message
+### Reporting a Message
 
 Message reports go through the shared reports API, not a chat-specific
 function — the same call that reports entities and comments.
@@ -679,13 +733,15 @@ const report = await sublay.reports.createReport({
 `conversationId` is needed. The reporter must be a member of the conversation
 and cannot report their own message. See [createReport](/v8/js-sdk/reports).
 
-**Returns** — `Promise<CreateReportResponse>` — the user's own report of the message (see [createReport](/v8/js-sdk/reports#createreport)).
+**Returns:** `Promise<CreateReportResponse>` — the user's own report of the message (see [createReport](/v8/js-sdk/reports#createreport)).
 
 ---
 
 ### toggleReaction
 
 Toggles (adds or removes) an emoji reaction on a message for the logged-in user. A [deleted or removed message](/v8/data-models/chat-message#deleted-and-removed-messages) takes no new reaction: adding one fails with `404 chat/message-not-found`, while taking back your own still works.
+
+**Endpoint:** [`POST /chat/conversations/:conversationId/messages/:messageId/reactions`](/v8/api-reference/chat/messages/toggle-reaction)
 
 ```typescript
 const { reactionCounts, userReactions, delta } = await sublay.chat.toggleReaction({
@@ -708,13 +764,15 @@ const { reactionCounts, userReactions, delta } = await sublay.chat.toggleReactio
   The reaction emoji (1–10 characters).
 </ParamField>
 
-**Returns** — `Promise<{ reactionCounts: Record<string, number>; userReactions: string[]; delta: 1 | -1 }>`
+**Returns:** `Promise<{ reactionCounts: Record<string, number>; userReactions: string[]; delta: 1 | -1 }>`
 
 ---
 
 ### fetchReactions
 
 Lists the users who reacted to a message with a given emoji.
+
+**Endpoint:** [`GET /chat/conversations/:conversationId/messages/:messageId/reactions`](/v8/api-reference/chat/messages/fetch-reaction-users)
 
 ```typescript
 const { data, pagination } = await sublay.chat.fetchReactions({
@@ -748,13 +806,18 @@ const { data, pagination } = await sublay.chat.fetchReactions({
   By when each reaction was added. Defaults to `"desc"` (newest first).
 </ParamField>
 
-<SpaceReputationParams variant="context" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<{ data: MessageReaction[]; pagination: { page: number; pageSize: number; totalPages: number; totalItems: number; hasMore: boolean } }>`,
+**Returns:** `Promise<{ data: MessageReaction[]; pagination: { page: number; pageSize: number; totalPages: number; totalItems: number; hasMore: boolean } }>`,
 where `MessageReaction` is `{ emoji: string; user: UserSummary; createdAt: string }` and the user is a [user summary](/v8/data-models/user#user-summary) (its `avatarFile` with `include: "files"`, plus `spaceReputation` when requested).
 
 ---
@@ -762,6 +825,8 @@ where `MessageReaction` is `{ emoji: string; user: UserSummary; createdAt: strin
 ### markAsRead
 
 Marks a conversation as read up to a given message.
+
+**Endpoint:** [`POST /chat/conversations/:conversationId/read`](/v8/api-reference/chat/messages/mark-as-read)
 
 ```typescript
 await sublay.chat.markAsRead({
@@ -778,13 +843,15 @@ await sublay.chat.markAsRead({
   The message up to which the conversation is marked read.
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 ---
 
 ### muteConversation
 
 Sets or clears the signed-in user's mute on a conversation. Muting suppresses the `message` push for this conversation only; the message is still delivered and readable. See [Notification Preferences & Mute](/v8/notification-preferences).
+
+**Endpoint:** [`POST /chat/conversations/:conversationId/mute`](/v8/api-reference/chat/conversations/mute-conversation)
 
 ```typescript
 // Mute for 24 hours
@@ -808,7 +875,7 @@ await sublay.chat.muteConversation({
   The mute **duration choice**, or `null` to clear the mute. Send the choice, never a raw timestamp — the server resolves the window.
 </ParamField>
 
-**Returns** — `Promise<{ currentMember: ConversationMember }>` — the signed-in user's own member row.
+**Returns:** `Promise<{ currentMember: ConversationMember }>` — the signed-in user's own member row.
 
 <Info>
   **"Forever" is an explicit signal.** A `forever` mute returns `mutedForever: true` with `mutedUntil: null`; a timed mute returns `mutedForever: false` with a real ISO `mutedUntil`. Read the boolean — never string-match a far-future date.

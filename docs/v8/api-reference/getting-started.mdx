@@ -48,11 +48,11 @@ Content-Type: application/json
 }
 ```
 
-### Requests with a file
+### Requests with a File
 
 A `multipart/form-data` body sends every field as text, so it can't carry JSON `null`. An empty field (`""` or only whitespace) means "no value" instead: on an update it clears an optional field, on a create it is the same as leaving the field out, and on a required or defaulted field it is a `400`, exactly as `null` would be in a JSON body. A placement or parent id, such as `spaceId` on a create, refuses an empty field: leave it out for none. Fields sent as JSON text (`location`, `gif`, `metadata`, lists such as `keywords`) also read the text `null` as JSON `null`, so `location` and `gif` clear either way, while lists and `metadata` refuse both and take `[]` or `{}` to empty them. In a plain text field, the text `null` is the four letters. The SDKs handle this for you: pass `null` to clear a field, with or without a file. On an update with a file the SDK sends each `null` field as an empty field, and on a create it leaves `null` fields out. Request inputs such as `actingUserId` and `include` are never left out: a `null` there reaches the server, which refuses it. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set) for each kind of field.
 
-## `include` and files
+## `include` and Files
 
 Every endpoint that returns files, people or spaces takes `include`: a fixed list of extras that endpoint can add to its response. Each endpoint's page lists its values. It goes in the **query** on GET and DELETE, and in the **body** on POST, PATCH and PUT. In a `multipart/form-data` body it is a form field: a JSON array as text (`["files"]`), a comma string (`files,user`) or the field repeated. An unknown value is a `400` naming the allowed ones.
 
@@ -187,7 +187,7 @@ Two exceptions:
 - An access token that is missing, expired or invalid gets a bare `401 Unauthorized` / `403 Forbidden` with no JSON body. See [Authentication](/v8/api-reference/authentication).
 - The pages Sublay hosts for your users to open in a browser answer their errors as pages, not JSON: the [email verification link](/v8/api-reference/auth/verify-email-link) (its `429` is a plain sentence) and the password reset page.
 
-### Request errors
+### Request Errors
 
 These can come from any endpoint, because they are about the HTTP request itself rather than the resource. For a body the rule is: a `request/` code means the body couldn't be read at all; once it is read, anything wrong with its content gets the endpoint's own area code (`<area>/invalid-body`, the upload errors below).
 
@@ -204,7 +204,7 @@ These can come from any endpoint, because they are about the HTTP request itself
 | `429` | `request/rate-limited` | The endpoint's rate limit for your IP is exceeded. See [Rate Limiting](#rate-limiting). |
 | `500` | `request/server-error` | An unexpected failure outside any endpoint's own handling. |
 
-### Upload errors
+### Upload Errors
 
 Endpoints that take a file in a `multipart/form-data` body answer a refused file with a code in the endpoint's area (`entity`, `event`, `comment`, `space`, `user`, `auth`, `chat`, `storage`):
 
@@ -220,7 +220,7 @@ Endpoints that take a file in a `multipart/form-data` body answer a refused file
 
 The limits are per request, the same on every endpoint: at most 50 MB per file, 20 files in total, and 250 MB for the whole body. A project can set a lower per-file limit for each kind of upload, under the 50 MB ([Size limits](/v8/sdk/storage/upload-settings#size-limits)). A field that holds a list of files takes up to 20 of them; a field that holds one file (`avatarFile`, `bannerFile`, `coverFile`) takes one. They don't cap how many files a record holds: an update can add more. A record's files are sent in the same fields everywhere: one image in a slot (`avatarFile`, `bannerFile`, `coverFile`), and a list as `images` (processed into variants) and `files` (stored as uploaded). How images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)), so a file field takes no options. One optional top-level `pathParts` field (a JSON array of folder names) picks sub-folders for every file the request stores, when the project allows them. An update that holds files takes `removeFileIds`. Endpoints that process images add their own checks (for example `422 <area>/invalid-image` for a file that isn't a valid image in a format image fields take, including one that is cut off or corrupt, with `param` naming its field); an id in `removeFileIds` that isn't the record's own file gets `400 <area>/invalid-remove-file-ids`, and uploads that would take the project past its plan's file-storage limit get `429 project/quota-reached`. Each endpoint's page lists them.
 
-### File link errors
+### File Link Errors
 
 Loading a file through its link (an `originalPath` or `publicPath`, which is how `<img>` and image components load it) needs no credentials: the link itself is the proof. A link that doesn't work answers:
 
@@ -233,7 +233,7 @@ Loading a file through its link (an `originalPath` or `publicPath`, which is how
 | `400` | `project/invalid-id` | The project id in the link isn't a valid id. |
 | `404` | `project/not-found` | The project id in the link names no project. |
 
-### Same situation, same answer
+### Same Situation, Same Answer
 
 The same situation gets the same status and the same kind of code on every endpoint, so you can handle each one once:
 

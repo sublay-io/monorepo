@@ -4,9 +4,13 @@ api: "DELETE /v8/:projectId/comments/:commentId/reactions"
 description: "Remove the authenticated user's reaction from a comment"
 ---
 
-Removes the authenticated user's reaction from a comment. The comment's `reactionCounts` map is decremented for the removed reaction type.
+| Request | `DELETE /v8/:projectId/comments/:commentId/reactions` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`comments`](/v8/bundles), [`reactions`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
 
-**Authentication required.**
+Removes the authenticated user's reaction from a comment. The comment's `reactionCounts` map is decremented for the removed reaction type.
 
 ## Path Parameters
 
@@ -70,13 +74,6 @@ Returns the [Comment](/v8/data-models/comment) as you'd see it after the change 
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "comment/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "comment/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     Returned when the request sends `userId` in the query string. On this route the user a service key acts as is `actingUserId`.
 
@@ -105,6 +102,13 @@ Returns the [Comment](/v8/data-models/comment) as you'd see it after the change 
 
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "comment/missing-user-id" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "comment/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Not Found — 404">

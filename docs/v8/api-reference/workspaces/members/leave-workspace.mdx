@@ -4,6 +4,12 @@ api: "DELETE /v8/:projectId/workspaces/:workspaceId/members/me"
 description: "Remove your own membership on this node"
 ---
 
+| Request | `DELETE /v8/:projectId/workspaces/:workspaceId/members/me` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Removes the caller's own membership on **this node only** (self-service, no capability). Leaving a parent while still owning a child is fine — ownership is independent of membership. Fires `workspace.member.removed`.
 
 <Note>
@@ -31,23 +37,6 @@ Removes the caller's own membership on **this node only** (self-service, no capa
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Not Found — 404">
-    The workspace doesn't exist, or the acting user can't see it (no relation to it at all: not a member, not an owner, no reach from an ancestor), including when it was deleted while this request was being handled. A workspace you can't see answers exactly like one that doesn't exist.
-    ```json
-    { "error": "Workspace not found.", "code": "workspace/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Not a Member — 403">
-    The acting user can see the workspace but has no direct member row on it (for example, they only reach in from an ancestor), so there is nothing to leave.
-    ```json
-    { "error": "You are not a direct member of this workspace.", "code": "workspace/not-member" }
-    ```
-  </Accordion>
-  <Accordion title="Sole Owner — 409">
-    ```json
-    { "error": "The workspace owner cannot leave. Transfer ownership or delete the workspace first.", "code": "workspace/sole-owner" }
-    ```
-  </Accordion>
   <Accordion title="Missing Acting User — 400">
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "workspace/missing-user-id" }
@@ -66,16 +55,33 @@ Removes the caller's own membership on **this node only** (self-service, no capa
     ```
     A `DELETE` takes every field, `actingUserId` included, in the query string, so any request body is refused: a JSON object with keys, a non-empty array, or a non-JSON payload such as multipart (then `params` is omitted). An absent body and `{}` pass.
   </Accordion>
+  <Accordion title="Invalid Path Parameter — 400">
+    ```json
+    { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
+    ```
+    Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
+  </Accordion>
+  <Accordion title="Not a Member — 403">
+    The acting user can see the workspace but has no direct member row on it (for example, they only reach in from an ancestor), so there is nothing to leave.
+    ```json
+    { "error": "You are not a direct member of this workspace.", "code": "workspace/not-member" }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    The workspace doesn't exist, or the acting user can't see it (no relation to it at all: not a member, not an owner, no reach from an ancestor), including when it was deleted while this request was being handled. A workspace you can't see answers exactly like one that doesn't exist.
+    ```json
+    { "error": "Workspace not found.", "code": "workspace/not-found" }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
     ```
     Returned when a service key names an `actingUserId` that isn't a user in this project.
   </Accordion>
-  <Accordion title="Invalid Path Parameter — 400">
+  <Accordion title="Sole Owner — 409">
     ```json
-    { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
+    { "error": "The workspace owner cannot leave. Transfer ownership or delete the workspace first.", "code": "workspace/sole-owner" }
     ```
-    Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
   </Accordion>
 </AccordionGroup>

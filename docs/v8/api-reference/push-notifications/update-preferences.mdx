@@ -4,9 +4,15 @@ api: "PUT /v8/:projectId/push-notifications/preferences"
 description: "Set the authenticated user's disabled push notification types"
 ---
 
+| Request | `PUT /v8/:projectId/push-notifications/preferences` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`push`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Upserts the acting user's push notification preferences. The request **replaces** the whole disabled-types set — send the complete set you want stored, not a delta. Duplicates are collapsed; only valid event type names are accepted.
 
-Requires authentication. **Acting-user-scoped:** an end-user token (`Authorization: Bearer <accessToken>`) writes its own preferences. A service key acts on behalf of a named user via the body `actingUserId` — a service key without `actingUserId` is rejected, and an end-user token must not send it. Requires the `push` bundle.
+**Acting-user-scoped:** an end-user token (`Authorization: Bearer <accessToken>`) writes its own preferences. A service key acts on behalf of a named user via the body `actingUserId` — a service key without `actingUserId` is rejected, and an end-user token must not send it.
 
 ## Body Parameters
 
@@ -29,27 +35,11 @@ Returns `200` with the stored set (deduplicated).
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="No Credential — 401">
-    Plain-text `Unauthorized`, with no JSON body and no `code`. Returned when the
-    request carries no `Authorization` header at all.
-  </Accordion>
-  <Accordion title="Rejected Credential — 403">
-    Plain-text `Forbidden`, with no JSON body and no `code`. Returned when the
-    access token is malformed, has the wrong signature, or has **expired** — the
-    common case, since access tokens live 30 minutes. Refresh the access token
-    and retry.
-  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "notification-preferences/acting-user-not-allowed" }
     ```
     Returned when a user token sends `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
-  </Accordion>
-  <Accordion title="User Not Found — 404">
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "notification-preferences/user-not-found" }
-    ```
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
 
@@ -86,6 +76,16 @@ Returns `200` with the stored set (deduplicated).
     ```
     Returned when `disabledTypes` contains a value that is not a recognized event type name.
   </Accordion>
+  <Accordion title="No Credential — 401">
+    Plain-text `Unauthorized`, with no JSON body and no `code`. Returned when the
+    request carries no `Authorization` header at all.
+  </Accordion>
+  <Accordion title="Rejected Credential — 403">
+    Plain-text `Forbidden`, with no JSON body and no `code`. Returned when the
+    access token is malformed, has the wrong signature, or has **expired** — the
+    common case, since access tokens live 30 minutes. Refresh the access token
+    and retry.
+  </Accordion>
   <Accordion title="Bundle Not Installed — 403">
     ```json
     {
@@ -98,6 +98,20 @@ Returns `200` with the stored set (deduplicated).
     ```
     Returned when the `push` bundle is not installed for this project.
   </Accordion>
+  <Accordion title="User Not Found — 404">
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "notification-preferences/user-not-found" }
+    ```
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+  </Accordion>
+  <Accordion title="Server Error — 500">
+    ```json
+    {
+      "error": "Internal server error.",
+      "code": "notification-preferences/server-error"
+    }
+    ```
+  </Accordion>
   <Accordion title="Bundle Provisioning — 503">
     ```json
     {
@@ -108,14 +122,6 @@ Returns `200` with the stored set (deduplicated).
     }
     ```
     Returned while the `push` bundle is mid-install. Retry shortly.
-  </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    {
-      "error": "Internal server error.",
-      "code": "notification-preferences/server-error"
-    }
-    ```
   </Accordion>
 </AccordionGroup>
 

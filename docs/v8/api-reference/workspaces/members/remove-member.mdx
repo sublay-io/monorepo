@@ -4,6 +4,12 @@ api: "DELETE /v8/:projectId/workspaces/:workspaceId/members/:userId"
 description: "Remove a member (rank-bounded; sole-owner protected)"
 ---
 
+| Request | `DELETE /v8/:projectId/workspaces/:workspaceId/members/:userId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
+
 Removes a member from a workspace. Requires the `remove-member` capability and is **rank-bounded** (act only on strictly-lower ranks). Fires `workspace.member.removed`.
 
 <Note>
@@ -41,16 +47,6 @@ Removes a member from a workspace. Requires the `remove-member` capability and i
     ```
     `userId` is the acting user (the token's user, or the user named by `actingUserId`). This route acts on another member. Your own membership is [`GET /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/fetch-my-membership) to read it, [`PATCH /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/update-my-membership) to edit your title, and [`DELETE /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/leave-workspace) to leave.
   </Accordion>
-  <Accordion title="Insufficient Rank — 403">
-    ```json
-    { "error": "You may only remove members ranked strictly below you.", "code": "workspace/insufficient-rank" }
-    ```
-  </Accordion>
-  <Accordion title="Sole Owner — 409">
-    ```json
-    { "error": "The workspace owner cannot be removed. Transfer ownership first.", "code": "workspace/sole-owner" }
-    ```
-  </Accordion>
   <Accordion title="Missing Acting User — 400">
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "workspace/missing-user-id" }
@@ -69,17 +65,28 @@ Removes a member from a workspace. Requires the `remove-member` capability and i
     ```
     A `DELETE` takes every field, `actingUserId` included, in the query string, so any request body is refused: a JSON object with keys, a non-empty array, or a non-JSON payload such as multipart (then `params` is omitted). An absent body and `{}` pass.
   </Accordion>
-  <Accordion title="User Not Found — 404">
+  <Accordion title="Invalid Path Parameter — 400">
     ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
+    { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
     ```
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
+  </Accordion>
+  <Accordion title="Insufficient Rank — 403">
+    ```json
+    { "error": "You may only remove members ranked strictly below you.", "code": "workspace/insufficient-rank" }
+    ```
   </Accordion>
   <Accordion title="Forbidden — 403">
     ```json
     { "error": "Capability 'remove-member' required.", "code": "workspace/forbidden" }
     ```
     The acting user can see the workspace but has no `remove-member` capability on it.
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
+    ```
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
   </Accordion>
   <Accordion title="Not Found — 404">
     The workspace doesn't exist, or the acting user has no relation to it (not its owner, an ancestor owner, a member or a reach-holder): the two answer alike, with the same body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives. Also returned when the workspace is deleted while this request is being handled:
@@ -91,10 +98,9 @@ Removes a member from a workspace. Requires the `remove-member` capability and i
     { "error": "The target user is not a direct member of this workspace.", "code": "workspace/not-found" }
     ```
   </Accordion>
-  <Accordion title="Invalid Path Parameter — 400">
+  <Accordion title="Sole Owner — 409">
     ```json
-    { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
+    { "error": "The workspace owner cannot be removed. Transfer ownership first.", "code": "workspace/sole-owner" }
     ```
-    Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
   </Accordion>
 </AccordionGroup>

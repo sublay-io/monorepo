@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/push-notifications/devices/deregister"
 description: "Remove a device registration so the authenticated user stops receiving push notifications on it"
 ---
 
+| Request | `POST /v8/:projectId/push-notifications/devices/deregister` |
+|---|---|
+| **Sign-in** | Required: a user token. Service keys are refused |
+| **Bundle** | [`push`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Removes the calling user's push device registration. The device is identified the same way it was registered — by its token (iOS/Android) or subscription endpoint (Web).
 
 It is a `POST` with the device in the request body because a device token or web-push subscription doesn't belong in a URL, which gets logged; and your app knows its push token, not Sublay's device id.
@@ -13,8 +19,6 @@ It is a `POST` with the device in the request body because a device token or web
 Only the calling user's own binding is removed. A device can be registered by several accounts at once, so deregistering unbinds the caller's account from that device and leaves every other account's binding on the same device intact — callers cannot deregister devices they don't own.
 
 Requires end-user authentication. A service key is refused (`403 push-device/user-token-required`) for the same reason as [Register Device](/v8/api-reference/push-notifications/register-device#security-note).
-
-Requires the `push` bundle.
 
 ## Body Parameters
 

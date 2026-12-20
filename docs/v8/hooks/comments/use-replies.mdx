@@ -4,6 +4,12 @@ description: "Load and page through a comment's replies inside a comment section
 icon: "cube"
 ---
 
+| Import | `import { useReplies } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`comments`](/v8/bundles) |
+| **Endpoint** | [`GET /comments`](/v8/api-reference/comments/fetch-many-comments) |
+
 ## Overview
 
 `useReplies` gives you a comment's replies inside the nearest `CommentSectionProvider`, and a `loadMore` function that continues from whatever is already loaded — including replies the section brought in nested with the first page.
@@ -46,47 +52,21 @@ function CommentThread({ comment }: { comment: Comment }) {
 
 The same component works whether or not the section nests replies: with the provider's `replyDepth` above `0`, comments arrive with their first replies already loaded; with the default `replyDepth` of `0`, every comment starts with nothing loaded and the first click fetches its replies.
 
-## What a load fetches
+## Parameters
 
-The **first** load of a comment's replies nests, using the section's `replyDepth` and `replyLimit`. **Later** loads fetch plain pages. Every load continues after the replies already shown — including ones the section pre-loaded.
-
-With the provider at `replyDepth={2} replyLimit={3}` and `useReplies({ limit: 10 })`:
-
-| Before the click | The click loads |
-|---|---|
-| Nothing loaded (the comment was at the last nested level) | 10 replies, each with up to 3 of their own, 2 levels down |
-| Nothing loaded, and the section's `replyDepth` is `0` | 10 replies, no nesting |
-| 3 replies pre-loaded by the section | the next 10 after those 3, no nesting |
-| Already clicked before | the next 10, no nesting |
-
-You can override the rule for a thread or for a single click:
-
-```ts
-useReplies({ commentId, limit: 10, replyDepth: 1 }); // this thread's first-load depth
-loadMore();                    // default rule
-loadMore({ replyDepth: 2 });   // nest on this click
-loadMore({ limit: 25 });       // e.g. a "show all" button
-```
-
-Replies are always sorted by the section's reply sort (the provider's `replySortBy` / `replySortDir` / `replySortByReaction`, which default to oldest first, whatever the section's own sort; or the section's current sort with `repliesFollowSort`), so loading more continues in the same order as the pre-loaded replies.
-
-A request can return at most 500 comments (see [Request size limit](/v8/api-reference/comments/fetch-many-comments#request-size-limit)). If the **default** first-load nesting would go over it, `useReplies` lowers the depth until it fits and, outside production builds (in development and in test runs), logs a warning. A `replyDepth` you pass explicitly is sent as-is.
-
-## Props
-
-<ParamField path="commentId" type="string" required>
+<ParamField body="commentId" type="string" required>
   The ID of the comment whose replies to load.
 </ParamField>
 
-<ParamField path="limit" type="number">
+<ParamField body="limit" type="number">
   How many direct replies each load fetches. Default: `10`. Can be overridden per call with `loadMore({ limit })`.
 </ParamField>
 
-<ParamField path="replyDepth" type="number">
+<ParamField body="replyDepth" type="number">
   Levels of replies to nest on this comment's **first** load (`0`–`5`). Defaults to the section's `replyDepth`. Later loads don't nest unless you pass `loadMore({ replyDepth })`.
 </ParamField>
 
-## Return Values
+## Returns
 
 <ResponseField name="comment" type="Comment | undefined">
   The comment itself, from the section, once it's loaded.
@@ -123,3 +103,29 @@ A request can return at most 500 comments (see [Request size limit](/v8/api-refe
 <ResponseField name="refetch" type="(options?: { replyDepth?: number; limit?: number }) => Promise<void>">
   Reloads this comment's replies from the first page, nested as a first load is. The replies loaded so far stay until the new page replaces them, and the viewer's own new replies are kept. Never throws — failures land in `error`, and `loadMore()` retries the refetch.
 </ResponseField>
+
+## What a Load Fetches
+
+The **first** load of a comment's replies nests, using the section's `replyDepth` and `replyLimit`. **Later** loads fetch plain pages. Every load continues after the replies already shown — including ones the section pre-loaded.
+
+With the provider at `replyDepth={2} replyLimit={3}` and `useReplies({ limit: 10 })`:
+
+| Before the click | The click loads |
+|---|---|
+| Nothing loaded (the comment was at the last nested level) | 10 replies, each with up to 3 of their own, 2 levels down |
+| Nothing loaded, and the section's `replyDepth` is `0` | 10 replies, no nesting |
+| 3 replies pre-loaded by the section | the next 10 after those 3, no nesting |
+| Already clicked before | the next 10, no nesting |
+
+You can override the rule for a thread or for a single click:
+
+```ts
+useReplies({ commentId, limit: 10, replyDepth: 1 }); // this thread's first-load depth
+loadMore();                    // default rule
+loadMore({ replyDepth: 2 });   // nest on this click
+loadMore({ limit: 25 });       // e.g. a "show all" button
+```
+
+Replies are always sorted by the section's reply sort (the provider's `replySortBy` / `replySortDir` / `replySortByReaction`, which default to oldest first, whatever the section's own sort; or the section's current sort with `repliesFollowSort`), so loading more continues in the same order as the pre-loaded replies.
+
+A request can return at most 500 comments (see [Request size limit](/v8/api-reference/comments/fetch-many-comments#request-size-limit)). If the **default** first-load nesting would go over it, `useReplies` lowers the depth until it fits and, outside production builds (in development and in test runs), logs a warning. A `replyDepth` you pass explicitly is sent as-is.

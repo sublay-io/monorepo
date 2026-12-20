@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/auth/verify-external-user"
 description: "Verify or create a user from an external auth system JWT"
 ---
 
+| Request | `POST /v8/:projectId/auth/verify-external-user` |
+|---|---|
+| **Sign-in** | None |
+| **Bundle** | None |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Accepts a JWT signed by your own auth system and returns Sublay tokens. If the user does not exist in the project, they are created. If they have signed in this way before, the fields the token carries update their profile, and fields it leaves out are kept.
 
 A user who hasn't signed in this way before is matched by `email` to an existing user. Sublay trusts your auth system to have confirmed that email, so if the matched user never verified it, its password is removed, every provider linked to it is unlinked, and all of its sessions are signed out (an access token already issued stops working within 30 minutes and can't be used to add a password, a provider or a push device): whoever set that account up may not own the address. The matched user's profile then takes the token's `userData` as a whole: a profile field the token leaves out (`name`, `username`, `avatar`, `bio`, `location`, `birthdate`) is cleared, and a `metadata` or `secureMetadata` it leaves out becomes `{}`.
@@ -28,7 +34,7 @@ The `userJwt` must contain:
 | `iss` | Yes | Your Sublay project ID. Must match the request project. |
 | `userData` | No | Object with optional profile fields (see below). Left out or `null`, the token carries no profile fields. Anything else that isn't an object (a string, number, boolean or array) refuses the sign-in with `400 auth/invalid-body` naming `userData`. |
 
-### `userData` fields
+### `userData` Fields
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -46,11 +52,11 @@ A profile field (`email`, `name`, `bio`, `location`, `birthdate`) that isn't the
 
 `metadata` and `secureMetadata` must be JSON objects. A string, number, boolean or array refuses the whole sign-in with `400 auth/invalid-body` naming the field, and nothing about the user is created or changed. Leaving either out, or sending `null`, never breaks it: a new user gets `{}`, and an existing user's is kept or cleared as described at the top of this page.
 
-### The avatar rule
+### The Avatar Rule
 
 An `avatar` this request would store, a new user's or one that differs from the user's current avatar, must be a web link starting with `http://` or `https://`. Anything else (`javascript:`, `data:`, a relative path, a link with no scheme) refuses the whole sign-in with `400 auth/invalid-body` naming `userData.avatar`, and nothing about the user is created or changed. Leaving `avatar` out, or sending `null` or an empty string, never breaks it. A token carrying the avatar the user already has stores nothing, so it signs in whatever that avatar is.
 
-### The username rules
+### The Username Rules
 
 The rules apply to a username this request would store: a new user's, or one that differs from the user's current username. A username that breaks them refuses the whole sign-in with `400 auth/invalid-body` naming `userData.username`, and nothing about the user is created or changed. Leaving `username` out, or sending `null` or an empty string, never breaks them.
 

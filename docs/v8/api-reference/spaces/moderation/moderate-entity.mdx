@@ -4,6 +4,12 @@ api: "PATCH /v8/:projectId/spaces/:spaceId/entities/:entityId/moderation"
 description: "Approve or remove an entity within a space"
 ---
 
+| Request | `PATCH /v8/:projectId/spaces/:spaceId/entities/:entityId/moderation` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`entities`](/v8/bundles), [`spaces`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Takes a direct moderation action on an entity in a space. Requires the caller to be a moderator or admin.
 
 Removing an entity that's already removed succeeds and changes nothing: the first removal's record (who, when, why) stays. A soft-deleted entity (see [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes)) takes no moderation change at all, and the response carries its existing status. An entity deleted in ghost mode can still be removed, and the response returns it as a [deleted entity](/v8/data-models/entity#deleted-entities).
@@ -87,22 +93,10 @@ Removing an entity that's already removed succeeds and changes nothing: the firs
     { "error": "...", "code": "moderation/invalid-body", "param": "moderationReason" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Not a Moderator — 403">
     The caller (or the user named by `actingUserId`) is not a moderator or admin of the space or of a space above it.
     ```json
     { "error": "Moderator access required.", "code": "space/moderator-required" }
-    ```
-  </Accordion>
-  <Accordion title="Entity Not Found — 404">
-    No published entity with this id is in this space: the id names nothing, names an entity in another space, or names a draft (a draft is its author's private work, so moderators can't act on it). All answer the same way.
-    ```json
-    { "error": "Entity not found.", "code": "moderation/entity-not-found" }
     ```
   </Accordion>
   <Accordion title="Bundle Not Installed — 403">
@@ -117,6 +111,20 @@ Removing an entity that's already removed succeeds and changes nothing: the firs
     }
     ```
   </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Entity Not Found — 404">
+    No published entity with this id is in this space: the id names nothing, names an entity in another space, or names a draft (a draft is its author's private work, so moderators can't act on it). All answer the same way.
+    ```json
+    { "error": "Entity not found.", "code": "moderation/entity-not-found" }
+    ```
+  </Accordion>
 </AccordionGroup>
 
-See also: [useModerateSpaceEntity](/v8/hooks/spaces/use-moderate-space-entity)
+## See Also
+
+- [useModerateSpaceEntity](/v8/hooks/spaces/use-moderate-space-entity)

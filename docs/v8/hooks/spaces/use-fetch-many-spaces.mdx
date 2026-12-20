@@ -4,6 +4,12 @@ description: "Fetch a paginated list of public spaces with filtering and sorting
 icon: "plug"
 ---
 
+| Import | `import { useFetchManySpaces } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Endpoint** | [`GET /spaces`](/v8/api-reference/spaces/fetch-spaces) |
+
 ## Overview
 
 `useFetchManySpaces` returns a callable function for fetching multiple spaces. It supports searching by name, slug or description, filtering by parent space, and sorting.
@@ -34,39 +40,39 @@ function SpaceSearch() {
 
 Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
 
-<ParamField path="page" type="number">
+<ParamField body="page" type="number">
   Page number to fetch. Defaults to `1`.
 </ParamField>
 
-<ParamField path="limit" type="number">
+<ParamField body="limit" type="number">
   Number of results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 space/invalid-query`, never lowered to `100`.
 </ParamField>
 
-<ParamField path="sortBy" type="string">
+<ParamField body="sortBy" type="string">
   Sort order: `"createdAt"` (when the space was created), `"members"` (by active member count) or `"alphabetical"` (by name). Defaults to `"members"`.
 </ParamField>
 
-<ParamField path="sortDir" type="string">
+<ParamField body="sortDir" type="string">
   Direction, `"asc"` or `"desc"`, for any `sortBy`. Left out: A–Z for `"alphabetical"`, otherwise newest / most first.
 </ParamField>
 
-<ParamField path="query" type="string | null">
+<ParamField body="query" type="string | null">
   Free-text search term, matched as a case-insensitive substring. A blank value is left out of the request, and `searchFields` with it.
 </ParamField>
 
-<ParamField path="searchFields" type='"slug" | "name" | "description" | null'>
+<ParamField body="searchFields" type='"slug" | "name" | "description" | null'>
   The one field `query` is matched against. Leave it out to match the slug, the name or the description.
 </ParamField>
 
-<ParamField path="parentSpaceId" type='string | "none" | "any" | null'>
+<ParamField body="parentSpaceId" type='string | "none" | "any" | null'>
   Which level of the space tree to return. A space id returns that space's direct sub-spaces the viewer can see that are `public`, that the viewer is an active member of, or that the viewer is an admin or moderator of a space above — the same ones its `childSpaces` preview shows and its `childSpacesCount` counts; this is how to page through a space's sub-spaces (add `sortBy: "alphabetical"` to order them A–Z by name). An id that matches no space returns an empty page, not a 404. `"none"` returns top-level spaces only. `"any"` returns spaces at every level. Left out or `null`: nothing is sent, so the API's default applies: top-level spaces only.
 </ParamField>
 
-<ParamField path="nsfwFilter" type='"include-all" | "exclude" | "only"'>
+<ParamField body="nsfwFilter" type='"include-all" | "exclude" | "only"'>
   Filter by each space's `nsfwEffective` (own flag OR any ancestor). `"include-all"` (default) adds no predicate; `"exclude"` drops effective-NSFW spaces; `"only"` returns only them. Because the filter keys off effective status, `"only"` may return an NSFW child whose safe parent is omitted — results are not guaranteed to form a contiguous tree. See [Space NSFW flagging](/v8/data-models/space#nsfw-flagging).
 </ParamField>
 
-<ParamField path="include" type="SpaceIncludeParam">
+<ParamField body="include" type="SpaceIncludeParam">
   Optional. A single value or an array; the only value is `"files"`. It adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Without it those keys are absent.
 </ParamField>
 

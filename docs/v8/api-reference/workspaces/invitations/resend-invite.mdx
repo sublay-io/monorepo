@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/workspaces/:workspaceId/invites/:inviteId/resend"
 description: "Refresh a lapsed pending invitation and resend the email"
 ---
 
+| Request | `POST /v8/:projectId/workspaces/:workspaceId/invites/:inviteId/resend` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
+
 Refreshes a pending invitation — sets `expiresAt = now + 14 days` and resends the email. **Valid on any `pending` invite, including one past `expiresAt`** (resend = refresh a lapsed invite). An invite that was already answered or revoked (`accepted`/`declined`/`revoked`) → `409 workspace/not-pending`. Requires the `invite` capability (or owner).
 
 <Note>
@@ -37,36 +43,6 @@ Returns the refreshed [WorkspaceInvitation](/v8/data-models/workspace-invitation
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Forbidden — 403">
-    ```json
-    { "error": "Capability 'invite' required.", "code": "workspace/forbidden" }
-    ```
-    The acting user can see the workspace but has no `invite` capability on it.
-  </Accordion>
-  <Accordion title="Not Found — 404">
-    The workspace doesn't exist, or the acting user has no relation to it (not its owner, an ancestor owner, a member or a reach-holder): the two answer alike, with the same body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives.
-    ```json
-    { "error": "Workspace not found.", "code": "workspace/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Invite Not Found — 404">
-    ```json
-    { "error": "Invitation not found.", "code": "workspace/invite-not-found" }
-    ```
-    Returned when no invitation with that id exists on this workspace — including when the id belongs to a *different* workspace's invitation.
-  </Accordion>
-  <Accordion title="Missing Invite Accept URL — 409">
-    ```json
-    { "error": "This project has no workspaces.inviteAcceptUrl configured...", "code": "workspace/missing-invite-accept-url" }
-    ```
-    A **project misconfiguration**, not a bad request. The row is not touched — `expiresAt` is unchanged and no email is sent. Set [`workspaces.inviteAcceptUrl`](/v8/sdk/workspaces/overview#project-settings) and retry.
-  </Accordion>
-  <Accordion title="Not Pending — 409">
-    ```json
-    { "error": "This invitation is no longer pending.", "code": "workspace/not-pending" }
-    ```
-    The invitation is `accepted`, `declined`, or `revoked`. An invitation merely past its `expiresAt` is still pending here: resending one is the purpose of this endpoint.
-  </Accordion>
   <Accordion title="Invalid Path Parameter — 400">
     ```json
     { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
@@ -106,12 +82,45 @@ Returns the refreshed [WorkspaceInvitation](/v8/data-models/workspace-invitation
     ```
     A field this endpoint reads from the body was sent in the query string. `actingUserId` and every body field go in the JSON body.
   </Accordion>
+  <Accordion title="Forbidden — 403">
+    ```json
+    { "error": "Capability 'invite' required.", "code": "workspace/forbidden" }
+    ```
+    The acting user can see the workspace but has no `invite` capability on it.
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    The workspace doesn't exist, or the acting user has no relation to it (not its owner, an ancestor owner, a member or a reach-holder): the two answer alike, with the same body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives.
+    ```json
+    { "error": "Workspace not found.", "code": "workspace/not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Invite Not Found — 404">
+    ```json
+    { "error": "Invitation not found.", "code": "workspace/invite-not-found" }
+    ```
+    Returned when no invitation with that id exists on this workspace — including when the id belongs to a *different* workspace's invitation.
+  </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
     ```
     Returned when a service key names an `actingUserId` that isn't a user in this project.
   </Accordion>
+  <Accordion title="Missing Invite Accept URL — 409">
+    ```json
+    { "error": "This project has no workspaces.inviteAcceptUrl configured...", "code": "workspace/missing-invite-accept-url" }
+    ```
+    A **project misconfiguration**, not a bad request. The row is not touched — `expiresAt` is unchanged and no email is sent. Set [`workspaces.inviteAcceptUrl`](/v8/sdk/workspaces/overview#project-settings) and retry.
+  </Accordion>
+  <Accordion title="Not Pending — 409">
+    ```json
+    { "error": "This invitation is no longer pending.", "code": "workspace/not-pending" }
+    ```
+    The invitation is `accepted`, `declined`, or `revoked`. An invitation merely past its `expiresAt` is still pending here: resending one is the purpose of this endpoint.
+  </Accordion>
 </AccordionGroup>
 
-See also: [useResendWorkspaceInvite](/v8/hooks/workspaces/use-resend-workspace-invite) · [Project settings](/v8/sdk/workspaces/overview#project-settings)
+## See Also
+
+- [useResendWorkspaceInvite](/v8/hooks/workspaces/use-resend-workspace-invite)
+- [Project settings](/v8/sdk/workspaces/overview#project-settings)

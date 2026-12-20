@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/spaces/:spaceId/rules"
 description: "Create a new rule for a space"
 ---
 
+| Request | `POST /v8/:projectId/spaces/:spaceId/rules` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Rate limit** | 30 requests per 5 minutes per IP |
+
 Creates a rule for a space. Only space admins can create rules. The new rule is appended to the end of the existing rule list.
 
 ## Path Parameters
@@ -63,18 +69,20 @@ The created Rule object with all fields including the assigned `order` value.
     { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "space/wrong-location", "param": "actingUserId" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Not an Admin — 403">
     The caller (or the user named by `actingUserId`) is not an admin of the space or of a space above it.
     ```json
     { "error": "Admin access required.", "code": "space/admin-required" }
     ```
   </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
+    ```
+  </Accordion>
 </AccordionGroup>
 
-See also: [useCreateRule](/v8/hooks/spaces/rules/use-create-rule)
+## See Also
+
+- [useCreateRule](/v8/hooks/spaces/rules/use-create-rule)

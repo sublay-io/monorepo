@@ -4,9 +4,13 @@ api: "GET /v8/:projectId/comments/:commentId/reactions/me"
 description: "Get the authenticated user's reaction on a comment"
 ---
 
-Returns the authenticated user's current reaction on the specified comment, or `null` if they have not reacted. A comment on an entity in a space the user can't read (see [who can read content](/v8/data-models/space#who-can-read-content)) answers `404 comment/not-found`, and so does a comment whose entity is [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes). A comment a moderator removed still answers with the user's reaction: it stays theirs to see and to [remove](/v8/api-reference/comments/remove-reaction).
+| Request | `GET /v8/:projectId/comments/:commentId/reactions/me` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`comments`](/v8/bundles), [`reactions`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
 
-**Authentication required.**
+Returns the authenticated user's current reaction on the specified comment, or `null` if they have not reacted. A comment on an entity in a space the user can't read (see [who can read content](/v8/data-models/space#who-can-read-content)) answers `404 comment/not-found`, and so does a comment whose entity is [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes). A comment a moderator removed still answers with the user's reaction: it stays theirs to see and to [remove](/v8/api-reference/comments/remove-reaction).
 
 ## Path Parameters
 
@@ -49,13 +53,6 @@ or, if the user has no reaction:
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "comment/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "comment/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     Returned when the request sends `userId`. On this route the user a service key acts as is `actingUserId`.
 
@@ -84,6 +81,13 @@ or, if the user has no reaction:
 
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "comment/missing-user-id" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "comment/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Not Found — 404">

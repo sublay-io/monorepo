@@ -13,6 +13,8 @@ For membership management see [Space Members](/v8/node-sdk/spaces-members), and 
 
 Creates a new space.
 
+**Endpoint:** [`POST /spaces`](/v8/api-reference/spaces/create-space)
+
 ```typescript
 const space = await sublay.spaces.createSpace({
   actingUserId: "usr_abc123",
@@ -97,13 +99,15 @@ const space = await sublay.spaces.createSpace({
   A single value or an array; the only value is `"files"`, which adds the space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Send it with an upload to get the new images back.
 </ParamField>
 
-**Returns** — `Promise<SpaceWithPermissions>`: the created space, with the creator's `isMember` and `userStatus`, plus [`memberPermissions`](/v8/data-models/space#spacememberpermissions), what the creator may do in it.
+**Returns:** `Promise<SpaceWithPermissions>`: the created space, with the creator's `isMember` and `userStatus`, plus [`memberPermissions`](/v8/data-models/space#spacememberpermissions), what the creator may do in it.
 
 ---
 
 ### fetchSpace
 
 Fetches a space by its Sublay ID, including member counts and permission details.
+
+**Endpoint:** [`GET /spaces/:spaceId`](/v8/api-reference/spaces/fetch-space)
 
 ```typescript
 const space = await sublay.spaces.fetchSpace({ spaceId: "spc_abc123" });
@@ -121,13 +125,15 @@ const space = await sublay.spaces.fetchSpace({ spaceId: "spc_abc123" });
   The user to read as: exactly what their own access token would get (their role, `memberPermissions` and membership). Omit it for the anonymous view.
 </ParamField>
 
-**Returns** — `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (the space's `isMember` is then `false` and its `userStatus` `null`); without `actingUserId` the service key gets the anonymous view, which describes a viewer, not what your backend may write. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
+**Returns:** `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (the space's `isMember` is then `false` and its `userStatus` `null`); without `actingUserId` the service key gets the anonymous view, which describes a viewer, not what your backend may write. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
 
 ---
 
 ### fetchManySpaces
 
 Fetches a paginated list of public spaces (the space directory), with optional text search. For the spaces a user belongs to, whatever their visibility, use [fetchMySpaces](#fetchmyspaces).
+
+**Endpoint:** [`GET /spaces`](/v8/api-reference/spaces/fetch-spaces)
 
 ```typescript
 const { data, pagination } = await sublay.spaces.fetchManySpaces({
@@ -179,13 +185,15 @@ const { data, pagination } = await sublay.spaces.fetchManySpaces({
   The user to list as: exactly what their own access token would get (their membership on each space). Omit it for the anonymous view.
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<Space>>`
+**Returns:** `Promise<PaginatedResponse<Space>>`
 
 ---
 
 ### fetchSpaceBySlug
 
 Fetches a space by its unique slug.
+
+**Endpoint:** [`GET /spaces/by-slug`](/v8/api-reference/spaces/fetch-space-by-slug)
 
 ```typescript
 const space = await sublay.spaces.fetchSpaceBySlug({ slug: "photography" });
@@ -203,13 +211,15 @@ const space = await sublay.spaces.fetchSpaceBySlug({ slug: "photography" });
   The user to read as: exactly what their own access token would get (their role, `memberPermissions` and membership). Omit it for the anonymous view.
 </ParamField>
 
-**Returns** — `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (the space's `isMember` is then `false` and its `userStatus` `null`); without `actingUserId` the service key gets the anonymous view, which describes a viewer, not what your backend may write. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
+**Returns:** `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (the space's `isMember` is then `false` and its `userStatus` `null`); without `actingUserId` the service key gets the anonymous view, which describes a viewer, not what your backend may write. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
 
 ---
 
 ### fetchSpaceByShortId
 
 Fetches a space by its short, human-readable ID (used in share URLs).
+
+**Endpoint:** [`GET /spaces/by-short-id`](/v8/api-reference/spaces/fetch-space-by-short-id)
 
 ```typescript
 const space = await sublay.spaces.fetchSpaceByShortId({ shortId: "ph3x9" });
@@ -227,13 +237,15 @@ const space = await sublay.spaces.fetchSpaceByShortId({ shortId: "ph3x9" });
   The user to read as: exactly what their own access token would get (their role, `memberPermissions` and membership). Omit it for the anonymous view.
 </ParamField>
 
-**Returns** — `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (the space's `isMember` is then `false` and its `userStatus` `null`); without `actingUserId` the service key gets the anonymous view, which describes a viewer, not what your backend may write. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
+**Returns:** `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (the space's `isMember` is then `false` and its `userStatus` `null`); without `actingUserId` the service key gets the anonymous view, which describes a viewer, not what your backend may write. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
 
 ---
 
 ### fetchMySpaces
 
 Fetches the spaces the user named by `actingUserId` is a member of (`GET /spaces/mine`, acting as that user), with their membership on each. Every space the user is an active member of is listed, whatever its visibility; a `pending`, `banned` or `rejected` membership of a space the user can't see (a private space, or one under it) is left out. It can search within them and sort them.
+
+**Endpoint:** [`GET /spaces/mine`](/v8/api-reference/spaces/fetch-my-spaces)
 
 ```typescript
 const result = await sublay.spaces.fetchMySpaces({
@@ -291,7 +303,7 @@ const result = await sublay.spaces.fetchMySpaces({
   A single value or an array. The only value is `"files"`, which adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
-**Returns** — `Promise<MySpacesResponse>`
+**Returns:** `Promise<MySpacesResponse>`
 
 The list is always paged. To load every space the user is in, fetch page after page until `pagination.hasMore` is `false`; add `role: "admin,moderator"` to list only the spaces they moderate:
 
@@ -314,6 +326,8 @@ for (let page = 1; ; page++) {
 ### fetchMutualSpaces
 
 Fetches the spaces shared between two users — the spaces both are active members of.
+
+**Endpoint:** [`GET /spaces/mutual/:userId`](/v8/api-reference/spaces/fetch-mutual-spaces)
 
 ```typescript
 const result = await sublay.spaces.fetchMutualSpaces({
@@ -352,13 +366,15 @@ const result = await sublay.spaces.fetchMutualSpaces({
   A single value or an array. The only value is `"files"`, which adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<Space>>`
+**Returns:** `Promise<PaginatedResponse<Space>>`
 
 ---
 
 ### updateSpace
 
 Updates settings on an existing space.
+
+**Endpoint:** [`PATCH /spaces/:spaceId`](/v8/api-reference/spaces/update-space)
 
 ```typescript
 const space = await sublay.spaces.updateSpace({
@@ -440,13 +456,15 @@ const space = await sublay.spaces.updateSpace({
   A single value or an array; the only value is `"files"`, which adds the space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Send it when you upload or remove an image, so a removed one comes back as `null`.
 </ParamField>
 
-**Returns** — `Promise<SpaceWithPermissions>`: the updated space, with the acting user's `isMember` and `userStatus`, plus [`memberPermissions`](/v8/data-models/space#spacememberpermissions), what the acting user may do in it after the update (no `parentSpace` or `childSpaces`).
+**Returns:** `Promise<SpaceWithPermissions>`: the updated space, with the acting user's `isMember` and `userStatus`, plus [`memberPermissions`](/v8/data-models/space#spacememberpermissions), what the acting user may do in it after the update (no `parentSpace` or `childSpaces`).
 
 ---
 
 ### deleteSpace
 
 Permanently deletes a space and all its content. The reputation users earned in the space and its sub-spaces is removed from their totals (see [Reputation](/v8/data-models/reputation#buckets)).
+
+**Endpoint:** [`DELETE /spaces/:spaceId`](/v8/api-reference/spaces/delete-space)
 
 ```typescript
 await sublay.spaces.deleteSpace({
@@ -463,13 +481,15 @@ await sublay.spaces.deleteSpace({
   The user the request acts as, exactly as their own token would: only the space's [owner](/v8/data-models/space#owner) may delete it (its `userId`: the top-level space's creator, or whoever inherited the tree when the owner's account was deleted), and not while banned from the space or from a space above it (`403 space/owner-required`, `403 space/banned`).
 </ParamField>
 
-**Returns** — `Promise<void>`. It resolves with no value once the space is deleted.
+**Returns:** `Promise<void>`. It resolves with no value once the space is deleted.
 
 ---
 
 ### checkSlugAvailability
 
 Checks whether a slug is available for use.
+
+**Endpoint:** [`GET /spaces/check-slug`](/v8/api-reference/spaces/check-slug)
 
 ```typescript
 const { available } = await sublay.spaces.checkSlugAvailability({
@@ -481,13 +501,15 @@ const { available } = await sublay.spaces.checkSlugAvailability({
   The slug to check.
 </ParamField>
 
-**Returns** — `Promise<{ available: boolean }>`
+**Returns:** `Promise<{ available: boolean }>`
 
 ---
 
 ### fetchSpaceBreadcrumb
 
 Returns the path from the top-level space down to and including the specified space, root first, as the viewer may see it. Useful for rendering breadcrumb navigation. A space the viewer can't see is answered `404 space/not-found`. Each entry carries `hidden`: a space above that the viewer can't see (a private space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it) is exactly `{ hidden: true }`, with no other field. Apps can skip those entries, show "…", or start after the last hidden one. See [Fetch Space Breadcrumb](/v8/api-reference/spaces/fetch-breadcrumb).
+
+**Endpoint:** [`GET /spaces/:spaceId/breadcrumb`](/v8/api-reference/spaces/fetch-breadcrumb)
 
 ```typescript
 const { data: breadcrumb } = await sublay.spaces.fetchSpaceBreadcrumb({
@@ -509,4 +531,4 @@ const { data: breadcrumb } = await sublay.spaces.fetchSpaceBreadcrumb({
   A single value or an array; the only value is `"files"`, which adds each visible space's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<SpaceBreadcrumb>`: `{ data }`, where each `data` entry is either a visible space — a [space summary](/v8/data-models/space#space-summary) with `hidden: false` (its `avatarFile` with `include: "files"`) — or `{ hidden: true }`. The requested space is the last entry, so its depth is `data.length - 1`.
+**Returns:** `Promise<SpaceBreadcrumb>`: `{ data }`, where each `data` entry is either a visible space — a [space summary](/v8/data-models/space#space-summary) with `hidden: false` (its `avatarFile` with `include: "files"`) — or `{ hidden: true }`. The requested space is the last entry, so its depth is `data.length - 1`.

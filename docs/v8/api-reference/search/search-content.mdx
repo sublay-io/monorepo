@@ -4,13 +4,17 @@ api: "POST /v8/:projectId/search/content"
 description: "Semantic search over entities, comments, and messages"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Request | `POST /v8/:projectId/search/content` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`ai-search`](/v8/bundles) |
+| **Rate limit** | 30 requests per minute per IP |
 
 Performs vector-similarity search over project content (entities, comments, and chat messages) using AI embeddings. Returns the most semantically relevant results for the given query.
 
 **Requires a paid plan with semantic search enabled.**
 
-**Authentication required.** Send a user's access token as `Authorization: Bearer <token>` — missing token → `401`, invalid/expired token → `403` (refresh and retry). A service key is accepted too, and must name the user to search as in `actingUserId` (`400 search/missing-user-id` without it); it then gets exactly what that user's own token would get.
+Send a user's access token as `Authorization: Bearer <token>` — missing token → `401`, invalid/expired token → `403` (refresh and retry). A service key is accepted too, and must name the user to search as in `actingUserId` (`400 search/missing-user-id` without it); it then gets exactly what that user's own token would get.
 
 **AI needs a named user.** Every search runs as one user and counts against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps): the query's embedding tokens. A `query` longer than the project's question cap is refused (`400 search/query-too-long`), and a user over a limit gets `429 ai/user-limit-reached`.
 
@@ -28,7 +32,7 @@ Performs vector-similarity search over project content (entities, comments, and 
   Restrict search to a specific space. It narrows the search; it never widens what the user can read. Without `includeChildSpaces`, a space the user can't read (see [Spaces they can't read](#spaces-they-cant-read)), or one that doesn't exist, gives `{ "data": [] }`, not an error.
 </ParamField>
 
-<ParamField body="includeChildSpaces" type="boolean" default="false">
+<ParamField body="includeChildSpaces" type="boolean" default={false}>
   Only applies with a `spaceId`. When `true`, the search also includes every space nested under it — children, grandchildren, the whole subtree at any depth — not just the named space. Only the spaces in the subtree the user can read are searched: a readable sub-space is searched even when the user can't read the named space itself, whose own content is then left out. Ignored without a `spaceId`.
 </ParamField>
 
@@ -44,15 +48,27 @@ Performs vector-similarity search over project content (entities, comments, and 
   Service key only, and required with one: the user to search as. Results follow that user's access — their chats, their blocks — and the search counts against their AI limits. A service key without it gets `400 search/missing-user-id`. A user token always acts as its own user and must not send it (`400 search/acting-user-not-allowed`).
 </ParamField>
 
-<ParamField body="limit" type="number" default="20">
+<ParamField body="limit" type="number" default={20}>
   Maximum number of results to return. A whole number from `1` to `50`, sent as a JSON number. A value outside that range is rejected with `400 search/invalid-body` — a `limit` above `50` isn't lowered to `50`.
 </ParamField>
 
-### Space-scoped reputation
+### Space-scoped Reputation
 
 This endpoint has a space in context, so it accepts the opt-in reputation params, in the body with the other fields (`spaceReputationDescendants` as a JSON boolean). They add a `spaceReputation` field to each result record's populated `user`, alongside the always-present `reputation` total. Only spaces the viewer can read count: a space they can't read reads `0` (see [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation)). Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation) for the full contract.
 
-<SpaceReputationParams variant="context" field="body" rest />
+<ParamField body="spaceReputationId" type="string">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - A space ID: the reputation earned in that space.
+  - `none`: the reputation earned outside any space.
+  - `context`: the reputation earned in the space the request is about (in a list, each result's own space).
+
+  Any other value, an empty string included, is refused with a `400`.
+</ParamField>
+
+<ParamField body="spaceReputationDescendants" type="boolean" default={false}>
+  `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
+</ParamField>
 
 <Note>
   Every field goes in the body. A body field sent in the query string returns `400 search/wrong-location`.
@@ -79,15 +95,15 @@ Each result includes:
 - `similarity` — cosine similarity score between the query and the matched content.
 - `record` — the fully populated entity, comment, or chat message object. Entity records carry `commentsCount`. A record's `user` is the author as a [user summary](/v8/data-models/user#user-summary). Files and avatars come only with `include=files`.
 
-### What's left out
+### What's Left Out
 
-#### Spaces they can't read
+#### Spaces They Can't Read
 
 Entities and comments come only from spaces the user can read: they can see the space and either are an active member of it, or its `readingPermission` is `"anyone"` and they can read the space above it (see [Who can read content](/v8/data-models/space#who-can-read-content)). A comment counts as being in its entity's space. Content in no space is always included.
 
 The filter runs inside the similarity search, so a heavily filtered query can return fewer results than `limit`.
 
-#### Deleted, removed and blocked content
+#### Deleted, Removed and Blocked Content
 
 Comments their author deleted are never returned. Comments a moderator removed are never returned either — to anyone, including the removed comment's author and requests made with a service key.
 
@@ -102,9 +118,6 @@ Results are also filtered for the user — the signed-in user, or the `actingUse
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Authentication Required — 401 / 403">
-    The endpoint requires a user token or a service key. A missing token returns a bare `401`; an invalid or expired token returns a bare `403` — refresh the access token and retry.
-  </Accordion>
   <Accordion title="Invalid Body — 400">
     Returned when the body fails validation: `query` is missing or empty, `limit` isn't a whole number from `1` to `50`, `sourceTypes` contains a value other than `entity`, `comment` or `message`, `spaceId`, `conversationId` or `actingUserId` isn't a UUID, or `includeChildSpaces` isn't a boolean.
 
@@ -124,17 +137,6 @@ Results are also filtered for the user — the signed-in user, or the `actingUse
     ```
     Returned when a user token, or a request with no credentials, sends `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "search/user-not-found" }
-    ```
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-  </Accordion>
-  <Accordion title="Plan Required — 403">
-    ```json
-    { "error": "Semantic search requires a paid plan.", "code": "project/plan-required" }
-    ```
-  </Accordion>
   <Accordion title="Missing User ID — 400">
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "search/missing-user-id" }
@@ -146,6 +148,20 @@ Results are also filtered for the user — the signed-in user, or the `actingUse
     { "error": "The query is too long: this project allows at most 2000 characters.", "code": "search/query-too-long", "details": { "max": 2000 } }
     ```
     Returned when `query` is longer than the project's question cap (`maxQuestionChars`). Characters are counted as Unicode code points, so an emoji counts as one. `details.max` is the cap. Nothing is spent.
+  </Accordion>
+  <Accordion title="Authentication Required — 401 / 403">
+    The endpoint requires a user token or a service key. A missing token returns a bare `401`; an invalid or expired token returns a bare `403` — refresh the access token and retry.
+  </Accordion>
+  <Accordion title="Plan Required — 403">
+    ```json
+    { "error": "Semantic search requires a paid plan.", "code": "project/plan-required" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "search/user-not-found" }
+    ```
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
   </Accordion>
   <Accordion title="AI Limit Reached — 429">
     ```json

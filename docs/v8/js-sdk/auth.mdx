@@ -15,6 +15,8 @@ The `auth` module handles authentication for the current end user. Use it to reg
 
 Registers a new user and stores the returned tokens.
 
+**Endpoint:** [`POST /auth/sign-up`](/v8/api-reference/auth/sign-up)
+
 ```typescript
 const result = await sublay.auth.signUp({
   email: "user@example.com",
@@ -86,7 +88,7 @@ if ("accessToken" in result) {
   Sub-folders for the files this call uploads, under the project's base folder for the `users` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 auth/client-folders-off` when the project's settings turn client sub-folders off for that kind. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
-**Returns** — `Promise<SignUpResponse | EmailVerificationRequiredResponse>`: `{ success: true, user, accessToken, refreshToken }`, or, when the project requires email verification before sign-in, `{ success: true, emailVerificationRequired: true, verificationId? }` with no tokens. Tokens are stored only when they come back.
+**Returns:** `Promise<SignUpResponse | EmailVerificationRequiredResponse>`: `{ success: true, user, accessToken, refreshToken }`, or, when the project requires email verification before sign-in, `{ success: true, emailVerificationRequired: true, verificationId? }` with no tokens. Tokens are stored only when they come back.
 
 ```typescript
 const result = await sublay.auth.signUp({
@@ -107,6 +109,8 @@ if ("emailVerificationRequired" in result) {
 
 Authenticates with email/password and stores the returned tokens.
 
+**Endpoint:** [`POST /auth/sign-in`](/v8/api-reference/auth/sign-in)
+
 ```typescript
 const { user, accessToken, refreshToken } = await sublay.auth.signIn({
   email: "user@example.com",
@@ -126,7 +130,7 @@ const { user, accessToken, refreshToken } = await sublay.auth.signIn({
   How the new confirmation email is sent when sign-in is refused because the account's email isn't confirmed. Ignored when the project doesn't require email verification before sign-in.
 </ParamField>
 
-**Returns** — `Promise<{ success: true; user: AuthUser; accessToken: string; refreshToken: string }>`
+**Returns:** `Promise<{ success: true; user: AuthUser; accessToken: string; refreshToken: string }>`
 
 When the project requires email verification before sign-in and the account's email isn't confirmed, a correct password rejects with a `403` whose body is `EmailNotVerifiedErrorBody` (`{ error, code: "auth/email-not-verified", verificationId? }`), and a new confirmation email is sent (unless one went out in the last 10 minutes):
 
@@ -146,6 +150,8 @@ try {
 ### signOut
 
 Signs the user out (revokes the refresh token) and clears stored tokens.
+
+**Endpoint:** [`POST /auth/sign-out`](/v8/api-reference/auth/sign-out)
 
 ```typescript
 await sublay.auth.signOut();
@@ -207,7 +213,7 @@ await sublay.auth.signOut({
   this device, or when the server prunes the token as undeliverable.
 </Warning>
 
-**Returns** — `Promise<{ pushUnbindSkipped: boolean; pushUnbindSkipReason?: "no-refresh-token" | "push-unbind-status-unknown" }>`
+**Returns:** `Promise<{ pushUnbindSkipped: boolean; pushUnbindSkipReason?: "no-refresh-token" | "push-unbind-status-unknown" }>`
 
 `pushUnbindSkipped` is `true` whenever a `pushDevice` was supplied and the unbind did
 not happen, so this device's binding for that account may still be live. The sign-out
@@ -246,6 +252,8 @@ about it.
 
 Exchanges a host-issued user JWT for Sublay tokens and stores them. Use this when your app manages its own auth.
 
+**Endpoint:** [`POST /auth/verify-external-user`](/v8/api-reference/auth/verify-external-user)
+
 ```typescript
 const { user, accessToken, refreshToken } = await sublay.auth.verifyExternalUser({
   userJwt: signedJwt,
@@ -256,13 +264,15 @@ const { user, accessToken, refreshToken } = await sublay.auth.verifyExternalUser
   A JWT issued by your application, containing user identity claims.
 </ParamField>
 
-**Returns** — `Promise<{ success: true; user: AuthUser; accessToken: string; refreshToken: string }>`
+**Returns:** `Promise<{ success: true; user: AuthUser; accessToken: string; refreshToken: string }>`
 
 ---
 
 ### requestNewAccessToken
 
 Manually rotates the access token using a refresh token. In SDK-managed mode this happens automatically when a request fails with a `401` or `403` that has no error `code` (a missing or expired access token).
+
+**Endpoint:** [`POST /auth/request-new-access-token`](/v8/api-reference/auth/request-access-token)
 
 ```typescript
 const { accessToken, refreshToken, user } = await sublay.auth.requestNewAccessToken();
@@ -278,13 +288,15 @@ The whole argument is optional.
   The server rotates the refresh token on every refresh: the one sent stops working and a new one comes back. The SDK stores the new pair in SDK-managed mode; in host-managed mode, persist the returned `refreshToken` in place of the old one.
 </Note>
 
-**Returns** — `Promise<{ success: true; accessToken: string; refreshToken: string; user: AuthUser }>`
+**Returns:** `Promise<{ success: true; accessToken: string; refreshToken: string; user: AuthUser }>`
 
 ---
 
 ### requestPasswordReset
 
 Sends a password-reset email.
+
+**Endpoint:** [`POST /auth/request-password-reset`](/v8/api-reference/auth/request-password-reset)
 
 ```typescript
 await sublay.auth.requestPasswordReset({ email: "user@example.com" });
@@ -294,7 +306,7 @@ await sublay.auth.requestPasswordReset({ email: "user@example.com" });
   The email address to send the reset link to.
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 ---
 
@@ -303,6 +315,8 @@ await sublay.auth.requestPasswordReset({ email: "user@example.com" });
 Completes a password reset using a token from the email.
 
 This revokes **every** session for that user and removes **every** push binding they hold, on every device — a reset is the remedy for a suspected compromise, so nothing is spared and there is no field to spare one with. They sign in again everywhere, and each device re-binds for push on its own once it is next opened. Projects without the `push` bundle skip the binding step and are otherwise unaffected.
+
+**Endpoint:** [`POST /auth/reset-password`](/v8/api-reference/auth/reset-password)
 
 ```typescript
 await sublay.auth.resetPassword({
@@ -319,7 +333,7 @@ await sublay.auth.resetPassword({
   The new password to set for the account.
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 ---
 
@@ -328,6 +342,8 @@ await sublay.auth.resetPassword({
 Changes the authenticated user's password after verifying the current one. Use this for an authenticated "change password" flow, as opposed to the token-based `resetPassword`.
 
 A password change ends **every other session** for that user and deletes every push binding they hold — see [Change Password](/v8/api-reference/auth/change-password). The session making the call survives: the server reads which session is asking off the access token the request is already authenticated with, so nothing about it has to be sent.
+
+**Endpoint:** [`POST /auth/change-password`](/v8/api-reference/auth/change-password)
 
 ```typescript
 await sublay.auth.changePassword({
@@ -350,13 +366,15 @@ await sublay.auth.changePassword({
   Omit it and every push binding for the user is deleted, this device's included — and nothing re-binds it until the app cold-starts, switches accounts or rotates its token, so it stops notifying until then.
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 ---
 
 ### setPassword
 
 Sets an **initial** password for an OAuth-only user who has no password yet. Unlike `changePassword`, there is no current password to verify. Use this to let an OAuth-only user add a password (for example, so they can sign in with email/password, or unlink their last OAuth identity). If the user already has a password, this fails with `auth/already-password-authenticated` — use `changePassword` instead.
+
+**Endpoint:** [`POST /auth/set-password`](/v8/api-reference/auth/set-password)
 
 ```typescript
 await sublay.auth.setPassword({
@@ -368,13 +386,15 @@ await sublay.auth.setPassword({
   The password to set for the account.
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 ---
 
 ### sendVerificationEmail
 
 Sends (or re-sends) an email-verification message to the authenticated user, delivered as a code or a link.
+
+**Endpoint:** [`POST /auth/send-verification-email`](/v8/api-reference/auth/send-verification-email)
 
 ```typescript
 await sublay.auth.sendVerificationEmail({
@@ -409,13 +429,15 @@ The argument is required. `mode` defaults to `"code"`. In code mode `tokenFormat
   Must be an `https` address on one of your project's **Verified Domains** (Dashboard → Settings → Domains). Each entry covers exactly the host it names, never its subdomains: `example.com` allows `https://example.com/…` on any port, but not `www.example.com`, which needs its own entry. A full address such as `https://app.example.com` covers only that host and port. `localhost` and `*.localhost` are always allowed, over `http` too. Anything else, including a custom-scheme deep link such as `myapp://verified`, is refused with `400 auth/redirect-url-not-allowed` and no email is sent.
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 ---
 
 ### verifyEmail
 
 Verifies a user's email using a verification code.
+
+**Endpoint:** [`POST /auth/verify-email`](/v8/api-reference/auth/verify-email)
 
 ```typescript
 await sublay.auth.verifyEmail({ token: verificationToken });
@@ -432,13 +454,15 @@ await sublay.auth.verifyEmail({ token: code, verificationId });
   The `verificationId` returned with a sign-up code (by `signUp`, or in the body of a sign-in refused with `auth/email-not-verified`). Required to confirm such a code; leave it out for a code from `sendVerificationEmail`.
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 ---
 
 ### requestAccountDeletion
 
 Starts self-service deletion of the authenticated user's account by emailing them a one-time confirmation code (valid for 10 minutes). This does not delete anything on its own — pass the code to [`confirmAccountDeletion`](#confirmaccountdeletion) to finish.
+
+**Endpoint:** [`POST /auth/request-account-deletion`](/v8/api-reference/auth/request-account-deletion)
 
 ```typescript
 await sublay.auth.requestAccountDeletion();
@@ -448,13 +472,15 @@ Only works for accounts with an email on file. Accounts without one (e.g. anonym
 
 Takes no arguments.
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 ---
 
 ### confirmAccountDeletion
 
 Verifies the emailed code and **permanently deletes** the authenticated user's account. The cascade matches the service-key delete — published entities and comments are kept with no author and none of what they wrote (metadata, an entity's keywords and location included), marked deleted, so the entities read as [deleted entities](/v8/data-models/entity#deleted-entities) (which can't be edited or deleted through the API; only deleting their space, or the dashboard's **Database** editor, erases them), chat messages stay in their conversations as deleted (as if the user had deleted each one), and drafts and the user's other records are removed, except the spaces they own, which pass to someone else: each space tree goes to its top-level space's longest-serving active admin, or, with none, its longest-serving active moderator, who is made an admin; with nobody to take it, the spaces are left with no owner (see [Owner](/v8/data-models/space#owner)). Open reports on the user's content are closed (`status: "auto-closed"`, `actionTaken: "Its author's account was deleted."`) and kept as history.
+
+**Endpoint:** [`POST /auth/confirm-account-deletion`](/v8/api-reference/auth/confirm-account-deletion)
 
 ```typescript
 await sublay.auth.confirmAccountDeletion({ code: "048291" });
@@ -469,4 +495,4 @@ await sublay.auth.confirmAccountDeletion({ code: "048291" });
   The one-time confirmation code from the deletion email.
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`

@@ -4,15 +4,15 @@ api: "GET /v8/:projectId/users/:userId/comments"
 description: "Get a user's comment history — their comments at any depth, cursor-paginated"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
-
-<Note>
-  **Requires the `comments` bundle.** A project without the comments bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
-</Note>
+| Request | `GET /v8/:projectId/users/:userId/comments` |
+|---|---|
+| **Sign-in** | Optional: a user token, a service key, or neither |
+| **Bundle** | [`comments`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
 
 Returns a user's comments as one flat list — top-level comments and replies alike, across every entity — cursor-paginated. Use it for profile pages and activity views. To render a discussion, use [Fetch Many Comments](/v8/api-reference/comments/fetch-many-comments) instead.
 
-Authentication is optional. The history is read as the **caller**: the signed-in user, or — with a service key — the user named in `actingUserId`. Without one (no user token, or a key without `actingUserId`) the request is anonymous: deleted and moderator-removed comments are left out, no block rule applies, `isAuthorBlocked` and `isUnavailable` are always `false`, and `userReaction` isn't populated.
+The history is read as the **caller**: the signed-in user, or — with a service key — the user named in `actingUserId`. Without one (no user token, or a key without `actingUserId`) the request is anonymous: deleted and moderator-removed comments are left out, no block rule applies, `isAuthorBlocked` and `isUnavailable` are always `false`, and `userReaction` isn't populated.
 
 [Moderation details](/v8/data-models/comment#moderation-fields) (`moderationReason`, `moderatedById`, `moderatedByType`) follow the same reader: a key with `actingUserId` gets exactly what that user's own token would get, and a key naming nobody gets the anonymous view, with no moderation details.
 
@@ -33,7 +33,7 @@ An unknown `userId` returns an empty page.
 
 ## Query Parameters
 
-### Acting user
+### Acting User
 
 <ParamField query="actingUserId" type="string">
   Service key only: the user this request acts as, who reads the history. Leave it out to read anonymously. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 comment/acting-user-not-allowed`). With a key, the response is exactly what that user's own token would get: the rules below (own removed comments, blocks, `blockedFilter`, the `isAuthorBlocked` / `isUnavailable` flags and `userReaction`) and the moderation details apply from that user's perspective.
@@ -55,7 +55,7 @@ An unknown `userId` returns an empty page.
 
 ### Pagination
 
-<ParamField query="limit" type="number" default="10">
+<ParamField query="limit" type="number" default={10}>
   Comments per batch. A whole number of at least `1` — `0`, a negative number or a non-integer value returns `400 comment/invalid-query`. Values above `100` are treated as `100`.
 </ParamField>
 
@@ -77,7 +77,7 @@ An unknown `userId` returns an empty page.
   With `sortBy=top` only: the reaction to rank by (`upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry`, `funny`). Sending it with any other `sortBy` returns `400`.
 </ParamField>
 
-### Optional associations
+### Optional Associations
 
 <ParamField query="include" type="string">
   Associations to include in each comment, as a comma-separated value (`include=user,entity`) or repeated params. Values:
@@ -91,11 +91,23 @@ An unknown `userId` returns an empty page.
   `include` never changes which comments are returned. Matching ignores case; an unknown value returns `400 comment/invalid-query`.
 </ParamField>
 
-### Space-scoped reputation
+### Space-scoped Reputation
 
 This endpoint accepts the opt-in reputation params, resolved against each comment's space. They add a `spaceReputation` field to each populated author `user`, alongside the always-present `reputation` total. Only spaces the viewer can read count: a space they can't read reads `0` (see [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation)). Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation).
 
-<SpaceReputationParams variant="context" field="query" rest />
+<ParamField query="spaceReputationId" type="string">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - A space ID: the reputation earned in that space.
+  - `none`: the reputation earned outside any space.
+  - `context`: the reputation earned in the space the request is about (in a list, each result's own space).
+
+  An empty value is the same as leaving it out. Any other value is refused with a `400`.
+</ParamField>
+
+<ParamField query="spaceReputationDescendants" type="boolean" default={false}>
+  `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
+</ParamField>
 
 ## Response
 
@@ -120,7 +132,7 @@ This endpoint accepts the opt-in reputation params, resolved against each commen
 
 An embedded `parentComment` follows the same rules as everywhere else: a deleted or removed parent is a [placeholder](/v8/data-models/comment#placeholders), and a parent whose author blocked the caller is a placeholder with `isUnavailable: true`.
 
-### Your own comments on an unavailable entity
+### Your Own Comments on an Unavailable Entity
 
 When the caller lists their **own** history, their comments on an entity whose author has blocked them stay in the list, so they can still find and delete them. On those comments, everything belonging to the entity's author is blanked: `entity` (which carries `space`) and `parentComment` are `null` when requested.
 

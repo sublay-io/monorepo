@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/chat/conversations"
 description: "Create a new multi-member group conversation"
 ---
 
+| Request | `POST /v8/:projectId/chat/conversations` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`chat`](/v8/bundles) |
+| **Rate limit** | 20 requests per 5 minutes per IP |
+
 Creates a group conversation. The caller is automatically added as an `admin`. All provided `memberIds` are validated to belong to the project and added as `member`.
 
 Send a JSON body, or `multipart/form-data` when uploading the group's avatar with it. On a multipart request every field is a string: send `memberIds` and `metadata` as JSON strings.
@@ -53,19 +59,10 @@ Returns the created [Conversation](/v8/data-models/conversation) object with HTT
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Not signed in — 401 / 403">
-    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired. Checked before any uploaded file is read, so a request with no credentials gets `401` rather than a body or acting-user error.
-  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
-    ```
-  </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
@@ -108,33 +105,6 @@ Returns the created [Conversation](/v8/data-models/conversation) object with HTT
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    A user in `memberIds` doesn't exist, or a block runs either way between them and the creator. Both get the same answer, naming that user, so it never reveals a block. Nothing is created. A block between two of the other members doesn't stop the create.
-    ```json
-    { "error": "User '9b2f…' not found.", "code": "chat/user-not-found", "param": "memberIds" }
-    ```
-  </Accordion>
-  <Accordion title="Bundle Not Installed — 403">
-    Returned when an avatar is uploaded on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
-    ```json
-    { "error": "Conversation avatar uploads require the files-images bundle. Enable it for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
-    ```
-  </Accordion>
-  <Accordion title="Image Too Large — 413">
-    ```json
-    { "error": "`avatarFile` is over the 50 MB per-file limit.", "code": "chat/file-too-large", "param": "avatarFile" }
-    ```
-  </Accordion>
-  <Accordion title="Invalid Image — 422">
-    The file can't be read as an image.
-    ```json
-    { "error": "Avatar file is not a valid image.", "code": "chat/invalid-image", "param": "avatarFile" }
-    ```
-    An image over 10000 px on a side gets the same code. `error` gives its size:
-    ```json
-    { "error": "Avatar file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "chat/invalid-image", "param": "avatarFile" }
-    ```
-  </Accordion>
   <Accordion title="Upload Options Sent — 400">
     The request sent `avatarFile.options`. Uploads take no options: how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not the file itself was sent, and nothing is stored. `param` names the field.
     ```json
@@ -163,5 +133,41 @@ Returns the created [Conversation](/v8/data-models/conversation) object with HTT
   </Accordion>
   <Accordion title="Upload Refused — 400 / 413">
     A file was refused as the body was read: `chat/unsupported-file-type` or `chat/unexpected-file-field` (a file in another field, or a second file in `avatarFile`), with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 chat/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 chat/invalid-image`. See [Accepted files](/v8/data-models/file#accepted-files). A file over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `conversations` kind gets `413 chat/file-too-large`, naming the limit.
+  </Accordion>
+  <Accordion title="Not signed in — 401 / 403">
+    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired. Checked before any uploaded file is read, so a request with no credentials gets `401` rather than a body or acting-user error.
+  </Accordion>
+  <Accordion title="Bundle Not Installed — 403">
+    Returned when an avatar is uploaded on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
+    ```json
+    { "error": "Conversation avatar uploads require the files-images bundle. Enable it for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    A user in `memberIds` doesn't exist, or a block runs either way between them and the creator. Both get the same answer, naming that user, so it never reveals a block. Nothing is created. A block between two of the other members doesn't stop the create.
+    ```json
+    { "error": "User '9b2f…' not found.", "code": "chat/user-not-found", "param": "memberIds" }
+    ```
+  </Accordion>
+  <Accordion title="Image Too Large — 413">
+    ```json
+    { "error": "`avatarFile` is over the 50 MB per-file limit.", "code": "chat/file-too-large", "param": "avatarFile" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Image — 422">
+    The file can't be read as an image.
+    ```json
+    { "error": "Avatar file is not a valid image.", "code": "chat/invalid-image", "param": "avatarFile" }
+    ```
+    An image over 10000 px on a side gets the same code. `error` gives its size:
+    ```json
+    { "error": "Avatar file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "chat/invalid-image", "param": "avatarFile" }
+    ```
   </Accordion>
 </AccordionGroup>

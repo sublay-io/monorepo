@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/workspaces/:workspaceId/transfer-ownership"
 description: "Owner-only ownership transfer; titles and metadata stay with the people"
 ---
 
+| Request | `POST /v8/:projectId/workspaces/:workspaceId/transfer-ownership` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Rate limit** | 20 requests per 5 minutes per IP |
+
 Reassigns a workspace's `ownerId`. Doable by the workspace's **own owner OR any ancestor owner** (owners only — never a capability or reach). Runs in one transaction with a row lock to serialize concurrent transfers.
 
 - The new owner must be a **verified** user (any verified user in the tenant — need not already be a member).
@@ -53,29 +59,6 @@ Returns the updated [Workspace](/v8/data-models/workspace) object with the new `
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Forbidden — 403">
-    ```json
-    { "error": "Owner access required.", "code": "workspace/forbidden" }
-    ```
-    The acting user can see the workspace but is neither its owner nor an owner of a workspace above it.
-  </Accordion>
-  <Accordion title="Not Found — 404">
-    The workspace doesn't exist, or the acting user has no relation to it (not its owner, an ancestor owner, a member or a reach-holder): the two answer alike, with the same body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives. Also returned when the workspace is deleted before the transfer takes effect. A delete that arrives once the transfer is under way waits for it: the transfer succeeds and returns the workspace, and the delete is handled after it.
-    ```json
-    { "error": "Workspace not found.", "code": "workspace/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="New Owner Not Verified — 403">
-    ```json
-    { "error": "The new owner must have a verified email.", "code": "workspace/email-not-verified" }
-    ```
-  </Accordion>
-  <Accordion title="User Not Found — 404">
-    The new owner named in the body isn't a user in this project. Also returned when the new owner's account is deleted while the transfer is in progress: the transfer doesn't take effect and the workspace keeps its current owner.
-    ```json
-    { "error": "Target user not found.", "code": "workspace/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Relative Rank Not Accepted — 400">
     ```json
     {
@@ -123,6 +106,29 @@ Returns the updated [Workspace](/v8/data-models/workspace) object with the new `
     { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "workspace/wrong-location", "param": "actingUserId" }
     ```
     A field this endpoint reads from the body was sent in the query string. `actingUserId` and every body field go in the JSON body.
+  </Accordion>
+  <Accordion title="Forbidden — 403">
+    ```json
+    { "error": "Owner access required.", "code": "workspace/forbidden" }
+    ```
+    The acting user can see the workspace but is neither its owner nor an owner of a workspace above it.
+  </Accordion>
+  <Accordion title="New Owner Not Verified — 403">
+    ```json
+    { "error": "The new owner must have a verified email.", "code": "workspace/email-not-verified" }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    The workspace doesn't exist, or the acting user has no relation to it (not its owner, an ancestor owner, a member or a reach-holder): the two answer alike, with the same body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives. Also returned when the workspace is deleted before the transfer takes effect. A delete that arrives once the transfer is under way waits for it: the transfer succeeds and returns the workspace, and the delete is handled after it.
+    ```json
+    { "error": "Workspace not found.", "code": "workspace/not-found" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    The new owner named in the body isn't a user in this project. Also returned when the new owner's account is deleted while the transfer is in progress: the transfer doesn't take effect and the workspace keeps its current owner.
+    ```json
+    { "error": "Target user not found.", "code": "workspace/user-not-found" }
+    ```
   </Accordion>
   <Accordion title="User Not Found — 404">
     ```json

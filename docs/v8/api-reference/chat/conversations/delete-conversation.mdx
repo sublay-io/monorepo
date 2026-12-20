@@ -4,6 +4,12 @@ api: "DELETE /v8/:projectId/chat/conversations/:conversationId"
 description: "Delete a group or space conversation and all its messages"
 ---
 
+| Request | `DELETE /v8/:projectId/chat/conversations/:conversationId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`chat`](/v8/bundles) |
+| **Rate limit** | 10 requests per 5 minutes per IP |
+
 Permanently deletes a conversation and all associated messages, members, reactions, and file attachments. This action is irreversible.
 
 Direct conversations (`type: "direct"`) cannot be deleted. A conversation the acting user can't see answers `404 chat/not-found`, exactly like one that doesn't exist, ahead of that and every other check ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
@@ -37,12 +43,6 @@ Direct conversations (`type: "direct"`) cannot be deleted. A conversation the ac
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
 
@@ -72,13 +72,7 @@ Direct conversations (`type: "direct"`) cannot be deleted. A conversation the ac
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
-    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
-    ```json
-    { "error": "Conversation not found.", "code": "chat/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Cannot Delete DM — 400 Bad Request">
+  <Accordion title="Cannot Delete DM — 400">
     ```json
     { "error": "Direct conversations cannot be deleted.", "code": "chat/cannot-delete-dm" }
     ```
@@ -99,6 +93,18 @@ Direct conversations (`type: "direct"`) cannot be deleted. A conversation the ac
     The acting user is an active member of the space who isn't an admin of it or of a space above it.
     ```json
     { "error": "Only admins of the space, or of a space above it, can delete the space conversation.", "code": "chat/forbidden" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
+    ```json
+    { "error": "Conversation not found.", "code": "chat/not-found" }
     ```
   </Accordion>
 </AccordionGroup>

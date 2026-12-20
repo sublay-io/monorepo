@@ -4,15 +4,17 @@ api: "DELETE /v8/:projectId/users/:userId/connection"
 description: "Withdraw a connection request or disconnect a connection by user ID"
 ---
 
+| Request | `DELETE /v8/:projectId/users/:userId/connection` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`connections`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Removes the connection relationship between the authenticated user and the specified user. The behavior depends on the current connection state:
 
 - **Accepted** — either user can disconnect (record is deleted).
 - **A request the authenticated user sent** (pending, or declined by the receiver) — withdraws it (record is deleted). A new request after that notifies the receiver again.
 - **A request the authenticated user received** (pending or declined) — refused with `403 connection/forbidden`. To decline a pending request, use [Decline Connection](/v8/api-reference/connections/decline-connection). To stop hearing from the requester, block them: blocking deletes requests in both directions.
-
-<Note>
-  **Requires the `connections` bundle.** A project without the connections bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
-</Note>
 
 ## Path Parameters
 
@@ -51,25 +53,11 @@ On success, returns HTTP `204 No Content` with no body, for a withdrawal and a d
     }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "connection/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Self-Disconnect — 400">
     ```json
     {
       "error": "Cannot disconnect from yourself.",
       "code": "connection/self-disconnect"
-    }
-    ```
-  </Accordion>
-  <Accordion title="No Connection Found — 404">
-    ```json
-    {
-      "error": "No connection found between these users that can be removed.",
-      "code": "connection/not-found"
     }
     ```
   </Accordion>
@@ -79,6 +67,20 @@ On success, returns HTTP `204 No Content` with no body, for a withdrawal and a d
     {
       "error": "Only the requester can withdraw a connection request.",
       "code": "connection/forbidden"
+    }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "connection/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="No Connection Found — 404">
+    ```json
+    {
+      "error": "No connection found between these users that can be removed.",
+      "code": "connection/not-found"
     }
     ```
   </Accordion>

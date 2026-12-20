@@ -4,7 +4,11 @@ description: "Semantic search over entities, comments, and messages"
 icon: "plug"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Import | `import { useSearchContent } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`ai-search`](/v8/bundles) |
+| **Endpoint** | [`POST /search/content`](/v8/api-reference/search/search-content) |
 
 ## Overview
 
@@ -39,33 +43,38 @@ function Search() {
 
 This hook returns an object. Call `search` with:
 
-<ParamField path="query" type="string" required>
+<ParamField body="query" type="string" required>
   The natural language query string. At most the project's question cap (`maxQuestionChars`) long, counted in characters; a longer one fails with `400 search/query-too-long`.
 </ParamField>
 
-<ParamField path="sourceTypes" type='("entity" | "comment" | "message")[]'>
+<ParamField body="sourceTypes" type='("entity" | "comment" | "message")[]'>
   Limit results to specific content types. Omit to search all types.
 </ParamField>
 
-<ParamField path="spaceId" type="string">
+<ParamField body="spaceId" type="string">
   Scope results to a specific space.
 </ParamField>
 
-<ParamField path="includeChildSpaces" type="boolean" default="false">
+<ParamField body="includeChildSpaces" type="boolean" default={false}>
   Only applies with `spaceId`. When `true`, results also cover every space nested under it — children, grandchildren, the whole subtree at any depth — not just the named space. Ignored without `spaceId`.
 </ParamField>
 
-<ParamField path="conversationId" type="string">
+<ParamField body="conversationId" type="string">
   Scope results to a specific conversation.
 </ParamField>
 
-<ParamField path="limit" type="number">
+<ParamField body="limit" type="number">
   Maximum number of results to return.
 </ParamField>
 
-<SpaceReputationParams variant="context" field="path" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-<ParamField path="include" type="FilesIncludeParam">
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds each hit's own `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 

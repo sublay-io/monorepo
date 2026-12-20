@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/match/users"
 description: "Match people by activity-derived interest facets"
 ---
 
+| Request | `POST /v8/:projectId/match/users` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`interest-matching`](/v8/bundles) |
+| **Rate limit** | 10 requests per minute per IP when `mode` is `directed`; 30 requests per minute per IP for any other `mode` |
+
 Ranks other users against an asker's interests, using **activity-derived interest facets** — clusters of what each user has actually engaged with over time, not a static profile. The endpoint returns a structured match breakdown (who, how strongly, and on which facets), optionally with sample content that illustrates each overlap.
 
 Matching runs in two modes:
@@ -24,7 +30,7 @@ Every match is run for one user, the **asker**: the signed-in user, or — with 
 
 A key acting as a user gets exactly the matches that user's own token would get.
 
-## AI limits
+## AI Limits
 
 A `directed` match embeds its `query`, so it counts against the asker's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps): the query's embedding tokens. A `query` longer than the project's question cap is refused (`400 match/query-too-long`), and an asker who has reached their `embeddingTokens` limit gets `429 ai/user-limit-reached`. A `passive` match calls no AI model, so it has no question cap and counts against no limit.
 
@@ -38,10 +44,6 @@ A `directed` match embeds its `query`, so it counts against the asker's [per-use
   `files` — adds each matched user's `avatarFile` and `bannerFile` (`null` when there is none). Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null` and `bannerFile: null`. The only value. In the body, as a string or an array; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
-<ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user to find matches for. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 match/acting-user-not-allowed`).
-</ParamField>
-
 <ParamField body="mode" type="string" required>
   `"passive"` or `"directed"`.
 </ParamField>
@@ -50,7 +52,7 @@ A `directed` match embeds its `query`, so it counts against the asker's [per-use
   The free-text topic to match against. **Required in `directed` mode; rejected in `passive` mode.** At most the project's question cap (`maxQuestionChars`) long, counted in characters (`400 match/query-too-long` past it).
 </ParamField>
 
-<ParamField body="limit" type="number" default="20">
+<ParamField body="limit" type="number" default={20}>
   Maximum number of matched users to return. Maximum `50`.
 </ParamField>
 
@@ -58,16 +60,20 @@ A `directed` match embeds its `query`, so it counts against the asker's [per-use
   Restrict candidates to users active in this space. Without `includeChildSpaces`, a space the asker can't read (see [Spaces the asker can't read](#spaces-the-asker-cant-read)), or one that doesn't exist, gives `{ "data": [] }`, not an error.
 </ParamField>
 
-<ParamField body="includeChildSpaces" type="boolean" default="false">
+<ParamField body="includeChildSpaces" type="boolean" default={false}>
   Only applies with `spaceId`. When `true`, candidates active anywhere in the space's subtree are eligible, counting only the spaces in it the asker can read. A sub-space the asker can read counts even when they can't read the named space itself; activity in a space they can't read never counts. Ignored without `spaceId`.
 </ParamField>
 
-<ParamField body="includeSampleContent" type="boolean" default="false">
+<ParamField body="includeSampleContent" type="boolean" default={false}>
   Gate 2 of the two-gate sample exposure. When `true` **and** the project setting `interestMatching.exposeSampleContent` is on, each matched facet includes a few illustrative content snippets from the candidate. Requesting samples while the project setting is off returns `403 match/sample-content-disabled`.
 </ParamField>
 
-<ParamField body="excludeSelf" type="boolean" default="true">
+<ParamField body="excludeSelf" type="boolean" default={true}>
   Exclude the asker from the results.
+</ParamField>
+
+<ParamField body="actingUserId" type="string">
+  Service key only, and required with one: the user to find matches for. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 match/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -112,7 +118,7 @@ Each `user` is a full [User](/v8/data-models/user), with `avatarFile` and `banne
 
 The always-returned breakdown (users, scores, facet ids, similarities, hotness) carries **no readable content** — raw content appears only behind the two gates.
 
-## Spaces the asker can't read
+## Spaces the Asker Can't Read
 
 Match shows nothing from spaces the asker can't read. The asker can read a space when they can see it and either are an active member of it, or its `readingPermission` is `"anyone"` and they can read the space above it (see [Who can read content](/v8/data-models/space#who-can-read-content)). A comment counts as being in its entity's space; content in no space is always readable.
 
@@ -122,11 +128,11 @@ Match shows nothing from spaces the asker can't read. The asker can read a space
 
 Interest facets are learned from all of a user's content, including content in private and members-only spaces. So a candidate can be ranked on interests that come from activity in spaces the asker can't see. Match never shows that content: the breakdown carries no content, and samples follow the rules above.
 
-## Cold-start fallback
+## Cold-start Fallback
 
 In `passive` mode, if the asker has no facet above the significance threshold, the endpoint falls back to the asker's **bio embedding** (from `UserEmbeddings`) as a single pseudo-facet, so a brand-new user can still get matches. Cold-start matches omit `askerFacet` on the breakdown.
 
-## Candidate exclusions
+## Candidate Exclusions
 
 Candidates are excluded when they are: the asker (unless `excludeSelf: false`), users with a block between them and the asker in either direction (with the `moderation` bundle), users with an **active** suspension (a future-dated suspension does *not* count as active), and — for a space-scoped match — users **banned** in that space.
 
@@ -147,12 +153,11 @@ Candidates are excluded when they are: the asker (unless `excludeSelf: false`), 
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "match/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-
+  <Accordion title="Query Too Long — 400">
     ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "match/user-not-found" }
+    { "error": "The query is too long: this project allows at most 2000 characters.", "code": "match/query-too-long", "details": { "max": 2000 } }
     ```
+    `directed` mode only. Returned when `query` is longer than the project's question cap (`maxQuestionChars`). Characters are counted as Unicode code points, so an emoji counts as one. `details.max` is the cap. Nothing is spent.
   </Accordion>
   <Accordion title="Plan Required — 403">
     ```json
@@ -175,11 +180,12 @@ Candidates are excluded when they are: the asker (unless `excludeSelf: false`), 
     { "error": "This endpoint needs tables that aren't installed in this project (UserInterestFacets). Install their bundle from the dashboard.", "code": "database/tables-not-available", "missingTables": ["UserInterestFacets"], "bundleId": "interest-matching", "dashboardUrl": "https://…/<projectId>/database" }
     ```
   </Accordion>
-  <Accordion title="Query Too Long — 400">
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+
     ```json
-    { "error": "The query is too long: this project allows at most 2000 characters.", "code": "match/query-too-long", "details": { "max": 2000 } }
+    { "error": "No user with this actingUserId exists in this project.", "code": "match/user-not-found" }
     ```
-    `directed` mode only. Returned when `query` is longer than the project's question cap (`maxQuestionChars`). Characters are counted as Unicode code points, so an emoji counts as one. `details.max` is the cap. Nothing is spent.
   </Accordion>
   <Accordion title="AI Limit Reached — 429">
     ```json

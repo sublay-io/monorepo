@@ -4,7 +4,11 @@ description: "Fetch content reports for spaces the current user moderates"
 icon: "plug"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Import | `import { useFetchModeratedReports } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`moderation`](/v8/bundles), [`spaces`](/v8/bundles) |
+| **Endpoint** | [`GET /reports/moderated`](/v8/api-reference/reports/fetch-moderated-reports) |
 
 ## Overview
 
@@ -71,7 +75,12 @@ Every optional parameter also takes `null`, meaning not set: it is left out of t
   Items per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 report/invalid-query`, never lowered to `100`.
 </ParamField>
 
-<SpaceReputationParams variant="context" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 ## Returns
 
@@ -90,7 +99,7 @@ Returns `Promise<PaginatedResponse<Report>>`:
 }
 ```
 
-### Report object
+### Report Object
 
 <ResponseField name="id" type="string">UUID of the report record.</ResponseField>
 <ResponseField name="spaceId" type="string | null">Space the reported content belongs to.</ResponseField>

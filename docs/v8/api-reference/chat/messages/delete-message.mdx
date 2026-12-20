@@ -4,6 +4,12 @@ api: "DELETE /v8/:projectId/chat/conversations/:conversationId/messages/:message
 description: "Delete or moderate a chat message"
 ---
 
+| Request | `DELETE /v8/:projectId/chat/conversations/:conversationId/messages/:messageId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`chat`](/v8/bundles) |
+| **Rate limit** | 60 requests per 5 minutes per IP |
+
 Deletes a message. The behavior differs based on who is deleting:
 
 - **Author self-delete**: erases what the author wrote (see [What an author's delete erases](#what-an-authors-delete-erases)). The message stays in the conversation as a placeholder that still shows its sender.
@@ -11,7 +17,23 @@ Deletes a message. The behavior differs based on who is deleting:
 
 See [Deleted and removed messages](/v8/data-models/chat-message#deleted-and-removed-messages) for exactly what a placeholder carries.
 
-## What an author's delete erases
+## Path Parameters
+
+<ParamField path="conversationId" type="string" required>
+  The ID of the conversation.
+</ParamField>
+
+<ParamField path="messageId" type="string" required>
+  The ID of the message to delete.
+</ParamField>
+
+## Query Parameters
+
+<ParamField query="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as. Must be the message author or an active group `admin`. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
+</ParamField>
+
+## What an Author's Delete Erases
 
 **Erased:**
 
@@ -37,22 +59,6 @@ A conversation the caller can't see answers `404 chat/not-found`, exactly like o
 
 In a direct conversation where one of the two users has blocked the other, deleting answers `403 chat/conversation-read-only`. The conversation stays readable.
 
-## Path Parameters
-
-<ParamField path="conversationId" type="string" required>
-  The ID of the conversation.
-</ParamField>
-
-<ParamField path="messageId" type="string" required>
-  The ID of the message to delete.
-</ParamField>
-
-## Query Parameters
-
-<ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Must be the message author or an active group `admin`. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
-</ParamField>
-
 ## Response
 
 `204 No Content` on success, with no body, for an author self-delete and for an admin moderation delete alike.
@@ -66,12 +72,6 @@ An author self-delete also [closes](/v8/api-reference/reports/create-report) the
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
-    ```
-  </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
@@ -103,12 +103,6 @@ An author self-delete also [closes](/v8/api-reference/reports/create-report) the
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
-  <Accordion title="Conversation Not Found — 404">
-    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)). Here a space conversation is also visible to someone with a membership row in it, active or former, whose space they can still see, so someone who left the space can still delete their own messages there.
-    ```json
-    { "error": "Conversation not found.", "code": "chat/not-found" }
-    ```
-  </Accordion>
   <Accordion title="Forbidden — 403 (not a member)">
     The acting user can see the conversation but has no membership row in it: an active member of the space who hasn't opened its chat yet ([Get Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it).
     ```json
@@ -121,15 +115,27 @@ An author self-delete also [closes](/v8/api-reference/reports/create-report) the
     { "error": "Messages can't be sent in this conversation.", "code": "chat/conversation-read-only" }
     ```
   </Accordion>
+  <Accordion title="Forbidden — 403 (no permission)">
+    ```json
+    { "error": "You do not have permission to delete this message.", "code": "chat/forbidden" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Conversation Not Found — 404">
+    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)). Here a space conversation is also visible to someone with a membership row in it, active or former, whose space they can still see, so someone who left the space can still delete their own messages there.
+    ```json
+    { "error": "Conversation not found.", "code": "chat/not-found" }
+    ```
+  </Accordion>
   <Accordion title="Not Found — 404">
     No message has this ID in the conversation, or it was already deleted, or it was already removed and the caller isn't its author, or the caller is a former member and it was sent after they left.
     ```json
     { "error": "Message not found.", "code": "chat/message-not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Forbidden — 403 (no permission)">
-    ```json
-    { "error": "You do not have permission to delete this message.", "code": "chat/forbidden" }
     ```
   </Accordion>
 </AccordionGroup>

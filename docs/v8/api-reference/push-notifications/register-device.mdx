@@ -4,13 +4,17 @@ api: "POST /v8/:projectId/push-notifications/devices"
 description: "Register a device to receive push notifications for the authenticated user"
 ---
 
+| Request | `POST /v8/:projectId/push-notifications/devices` |
+|---|---|
+| **Sign-in** | Required: a user token. Service keys are refused |
+| **Bundle** | [`push`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Registers a push device for the currently authenticated user. Re-registering the same physical device for the same user updates the existing record instead of creating a duplicate.
 
 A device can serve several accounts at once. Registrations are unique per `(device, user)` pair, so registering a device that is already registered by a different user (e.g. a shared device, or a second account signed in on the same phone) **adds a second binding** — it does not reassign or replace the first user's registration. Each bound account then receives its own notifications on that device.
 
 Requires end-user authentication (`Authorization: Bearer <accessToken>`). A service key is refused (`403 push-device/user-token-required`) — this endpoint has no acting-as-a-user path by design (see [Security note](#security-note)).
-
-Requires the `push` bundle.
 
 ## Body Parameters
 
@@ -36,6 +40,10 @@ Requires the `push` bundle.
     </ParamField>
   </Expandable>
 </ParamField>
+
+## Security Note
+
+Unlike most other write endpoints, this endpoint takes no `actingUserId` and cannot be called with a service key. Allowing a backend to register an arbitrary token for an arbitrary user would let it redirect that user's push notifications to an attacker-controlled device. Registration must always come from the end user's own session.
 
 ## Response
 
@@ -131,10 +139,6 @@ Returns the stored device record: HTTP `201` when this call registers the device
 </AccordionGroup>
 
 **Rate limit:** 50 requests per 5 minutes per IP. Exceeding it returns `429` `request/rate-limited`.
-
-## Security note
-
-Unlike most other write endpoints, this endpoint takes no `actingUserId` and cannot be called with a service key. Allowing a backend to register an arbitrary token for an arbitrary user would let it redirect that user's push notifications to an attacker-controlled device. Registration must always come from the end user's own session.
 
 ## See Also
 

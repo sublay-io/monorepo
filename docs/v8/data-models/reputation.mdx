@@ -24,7 +24,7 @@ A few rules govern buckets:
 - **Deleting a space** removes every user's bucket for that space and for every sub-space deleted with it; each user's `reputation` changes by what they held there (down for a positive bucket, up for a negative one). [Grant records](/v8/data-models/reputation-grant) stay.
 - **A deleted space earns and costs nothing** — a reputation change aimed at a space that no longer exists is not recorded, so content left pointing at a deleted space earns and costs nothing.
 
-## Where reputation comes from
+## Where Reputation Comes From
 
 Reputation accrues two ways:
 
@@ -33,11 +33,11 @@ Reputation accrues two ways:
 
 Grants ship with this bundle — every project that has reputation has them, with no separate opt-in. A transfer never moves reputation between the general bucket and a space bucket: it lands in the recipient's bucket for the same space it left. See [ReputationGrant](/v8/data-models/reputation-grant) and the [Reputation Grants SDK overview](/v8/sdk/reputation/overview).
 
-## The maintained total
+## The Maintained Total
 
 Every user object still carries a `reputation` field, and default API responses are unchanged. `reputation` is the **maintained overall total** — the sum of all of that user's buckets (general plus every space). It is always present, whether or not a space is in context.
 
-## Reading space-scoped reputation
+## Reading Space-scoped Reputation
 
 Every user-returning endpoint accepts an opt-in **`spaceReputation`** object that adds a `spaceReputation` number to each returned user. The `reputation` total is always included regardless; the per-space `spaceReputation` field is purely additive and only appears when you ask for it.
 
@@ -45,7 +45,7 @@ Every user-returning endpoint accepts an opt-in **`spaceReputation`** object tha
 **Calling the REST API directly?** Send the two flat fields, `spaceReputationId` and `spaceReputationDescendants`: in the query on a GET, in the body on a POST. Over REST they are the only form; an object is ignored. The `spaceReputation` object below is how the SDKs take it — the only form they take — and they send it as those two fields.
 </Info>
 
-### The `spaceReputation` object
+### The `spaceReputation` Object
 
 Pass a single object. Its two fields express which bucket to read and whether to sum descendants:
 
@@ -56,11 +56,11 @@ spaceReputation: {
 }
 ```
 
-<ParamField path="spaceReputation" type="object">
+<ParamField body="spaceReputation" type="object">
   Opt-in. Adds a `spaceReputation` number to each returned user, scoped to a single space.
 
   <Expandable title="spaceReputation">
-    <ParamField name="spaceId" type='string | "none" | "context"' required>
+    <ParamField body="spaceId" type='string | "none" | "context"' required>
       Which bucket to read:
 
       - a space **`<uuid>`** — that user's reputation in that specific space;
@@ -69,7 +69,7 @@ spaceReputation: {
 
       A bucket that doesn't exist reads as `0`. Use `"none"` for the space-less bucket: on a GET, `spaceReputationId=null` and `spaceReputationId=undefined` are **rejected** with `400 <area>/unsupported-param`, which names `none` (see [Saying "no value"](/v8/authentication#saying-no-value)), and an empty `spaceReputationId=` is the same as leaving it out. In a request body, an empty string is rejected (400). The legacy `general` alias is **rejected (400)**.
     </ParamField>
-    <ParamField name="includeDescendants" type="boolean">
+    <ParamField body="includeDescendants" type="boolean">
       Only honored alongside an explicit space `<uuid>`. When `true`, `spaceReputation` is the **subtree sum** — the named space plus all of its descendant spaces (the root space's own bucket is included), counting only the spaces the viewer can read (see [Who sees space reputation](#who-sees-space-reputation)). Ignored for `"none"`; not allowed with `"context"`.
     </ParamField>
   </Expandable>
@@ -88,7 +88,7 @@ The resulting field appears on each user object as:
   The user's reputation in the requested space (or the space-less bucket), as the viewer may see it. Present only when the `spaceReputation` object (over REST, `spaceReputationId`) was supplied. Missing buckets, and spaces the viewer can't read, read as `0`.
 </ResponseField>
 
-### Where the params apply
+### Where the Params Apply
 
 The `spaceReputation` object is accepted on **every** user-returning endpoint, but the allowed values for `spaceId` depend on whether the endpoint has a space in context.
 
@@ -110,7 +110,7 @@ The `spaceReputation` object is accepted on **every** user-returning endpoint, b
 
 Project-wide user search (`search-users`) and the self-relative follows/connections lists are **not** enriched and ignore the param.
 
-### Who sees space reputation
+### Who Sees Space Reputation
 
 A user's reputation in a space shows what they did there, so it follows the space's [reading rules](/v8/data-models/space#who-can-read-content). The viewer — the signed-in user, or the user a service key names in `actingUserId` — gets a space's bucket only when they can read that space's content:
 
@@ -121,7 +121,7 @@ A user's reputation in a space shows what they did there, so it follows the spac
 
 The rule has no exception for the viewer's own reputation. Signed-out callers, and a service key without `actingUserId`, read only spaces whose content signed-out callers can read. Without the `spaces` bundle, every space id reads `0`, including the id of a space that existed before the bundle was uninstalled. The `reputation` total is never filtered.
 
-## Uninstalling is lossy
+## Uninstalling is Lossy
 
 Removing the `reputation` bundle drops the buckets table and the grants table — destroying all grant history — **and** zeroes the `reputation` column on every user. Reinstalling starts fresh from zero — past scores are not recomputed. Back up anything you need before uninstalling. See [Bundles](/v8/bundles).
 

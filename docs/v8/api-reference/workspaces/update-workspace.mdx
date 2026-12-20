@@ -4,6 +4,12 @@ api: "PATCH /v8/:projectId/workspaces/:workspaceId"
 description: "Edit a workspace's name and metadata"
 ---
 
+| Request | `PATCH /v8/:projectId/workspaces/:workspaceId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Edits a workspace's own `name` and/or `metadata`. Gated by the `edit-workspace` capability (or owner).
 
 <Note>
@@ -39,12 +45,6 @@ Returns the updated [Workspace](/v8/data-models/workspace) object.
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Forbidden — 403">
-    ```json
-    { "error": "Capability 'edit-workspace' required.", "code": "workspace/forbidden" }
-    ```
-    The acting user can see the workspace but has no `edit-workspace` capability on it.
-  </Accordion>
   <Accordion title="Invalid Path Parameter — 400">
     ```json
     { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
@@ -83,6 +83,12 @@ Returns the updated [Workspace](/v8/data-models/workspace) object.
     { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "workspace/wrong-location", "param": "actingUserId" }
     ```
     A field this endpoint reads from the body was sent in the query string. `actingUserId` and every body field go in the JSON body.
+  </Accordion>
+  <Accordion title="Forbidden — 403">
+    ```json
+    { "error": "Capability 'edit-workspace' required.", "code": "workspace/forbidden" }
+    ```
+    The acting user can see the workspace but has no `edit-workspace` capability on it.
   </Accordion>
   <Accordion title="User Not Found — 404">
     ```json

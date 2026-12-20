@@ -4,6 +4,12 @@ api: "PATCH /v8/:projectId/users/:userId"
 description: "Update a user's profile fields, including avatar and banner images"
 ---
 
+| Request | `PATCH /v8/:projectId/users/:userId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | None |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Updates one or more profile fields for the specified user. A user edits only their own profile. A service key edits a user by acting as that user: it must send `actingUserId` naming the user in the path, and the request then behaves exactly as that user's own token would.
 
 Uploads a new avatar or banner with `multipart/form-data`: the image is processed into the variants the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars or banners, and the file it replaces is deleted once the update is saved. `removeFileIds` removes the avatar or banner without a replacement.
@@ -12,10 +18,6 @@ Uploads a new avatar or banner with `multipart/form-data`: the image is processe
   Send `application/json` for text-only updates. Use `multipart/form-data`
   when uploading image files.
 </Note>
-
-## Authentication
-
-Requires a user access token whose user matches `:userId`, or a service key that sends `actingUserId` set to `:userId`.
 
 ## Path Parameters
 
@@ -93,6 +95,10 @@ All other fields are optional. Only the fields provided are updated. On `name`, 
 <ParamField body="removeFileIds" type="string[]">
   Files to remove from the user: their `avatarFileId` and/or `bannerFileId`, nothing else. Removing one clears that image (the pointer becomes `null` and the file is deleted). Works alone or with uploads in the same request; uploading a new avatar while listing the old one is a plain replace. On a multipart request, send it as a JSON string (`'["<fileId>"]'`). Any other id refuses the whole request with `400 user/invalid-remove-file-ids`. At most 100 items: more refuses the request with `400 user/invalid-body`.
 </ParamField>
+
+## Authentication
+
+Requires a user access token whose user matches `:userId`, or a service key that sends `actingUserId` set to `:userId`.
 
 ## Response
 

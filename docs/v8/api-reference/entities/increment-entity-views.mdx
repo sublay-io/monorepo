@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/entities/:entityId/increment-views"
 description: "Add to an entity's view count"
 ---
 
+| Request | `POST /v8/:projectId/entities/:entityId/increment-views` |
+|---|---|
+| **Sign-in** | Required: a service key |
+| **Bundle** | [`entities`](/v8/bundles) |
+| **Rate limit** | 1000 requests per 5 minutes per IP |
+
 Increments an entity's `views` counter and returns the updated entity.
 
 <Warning>
@@ -67,6 +73,14 @@ Returns the updated [Entity](/v8/data-models/entity) record (without `user`), wi
     ```
   </Accordion>
 
+  <Accordion title="Unsupported Parameter — 400">
+    The request sent `actingUserId`. This endpoint always acts as the app, so no caller may name a user.
+
+    ```json
+    { "error": "`actingUserId` isn't accepted here: this endpoint always acts as the app.", "code": "entity/unsupported-param", "param": "actingUserId" }
+    ```
+  </Accordion>
+
   <Accordion title="Elevated Auth Required — 403">
     ```json
     {
@@ -83,20 +97,12 @@ Returns the updated [Entity](/v8/data-models/entity) record (without `user`), wi
     { "error": "Entity not found.", "code": "entity/not-found" }
     ```
   </Accordion>
-
   <Accordion title="Server Error — 500">
     ```json
     {
       "error": "An error occurred while updating entity views.",
       "code": "entity/server-error"
     }
-    ```
-  </Accordion>
-  <Accordion title="Unsupported Parameter — 400">
-    The request sent `actingUserId`. This endpoint always acts as the app, so no caller may name a user.
-
-    ```json
-    { "error": "`actingUserId` isn't accepted here: this endpoint always acts as the app.", "code": "entity/unsupported-param", "param": "actingUserId" }
     ```
   </Accordion>
 </AccordionGroup>

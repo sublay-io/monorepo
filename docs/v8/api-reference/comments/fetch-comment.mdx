@@ -4,7 +4,11 @@ api: "GET /v8/:projectId/comments/:commentId"
 description: "Get a single comment by ID"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Request | `GET /v8/:projectId/comments/:commentId` |
+|---|---|
+| **Sign-in** | Optional: a user token, a service key, or neither |
+| **Bundle** | [`comments`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
 
 Returns a single comment by its Sublay UUID.
 
@@ -24,15 +28,23 @@ Returns a single comment by its Sublay UUID.
   Associations to include, as a comma-separated value (`include=user,parent`) or repeated params. Values: `user` (the author, as a [user summary](/v8/data-models/user#user-summary)), `entity`, `space` (`entity.space`, as a [space summary](/v8/data-models/space#space-summary)), `parent`, `grants` (the [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary)), `files` (every file record in the response: the comment's images and files, in upload order, images with their variants, `[]` on a placeholder; the author's and the space's `avatarFile`; and the own `files` of `parentComment` and `entity`. Empty values without the `files-images` bundle). Matching ignores case; an unknown value returns `400 comment/invalid-query`. With `entity` or `space`, `entity` is `null` when the entity isn't available to the caller (for example, removed by a moderator) — the comment is still returned, and there is no space. The included `entity` is the entity's stored record, without the fields an entity fetch computes or joins (such as `commentsCount`, `userReaction` and `nsfwEffective`) — see [The included entity](/v8/data-models/comment#the-included-entity). With `parent`, `parentComment` is `null` when the parent no longer exists or is on another entity.
 </ParamField>
 
-### Space-scoped reputation
+### Space-scoped Reputation
 
 This endpoint has a space in context, so it accepts the opt-in reputation params. They add a `spaceReputation` field to the populated author `user`, alongside the always-present `reputation` total. Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation) for the full contract.
 
-<SpaceReputationParams variant="context" field="query" rest />
+<ParamField query="spaceReputationId" type="string">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-## Response
+  - A space ID: the reputation earned in that space.
+  - `none`: the reputation earned outside any space.
+  - `context`: the reputation earned in the space the request is about (in a list, each result's own space).
 
-Returns a [Comment](/v8/data-models/comment) object, with `isAuthorBlocked` and `isUnavailable` flags. A deleted comment, or a moderator-removed one viewed by anyone but its author, is returned as a [placeholder](/v8/data-models/comment#placeholders) — the author and content are blanked, and the comment's `id`, `parentCommentId`, timestamps and counts are kept.
+  An empty value is the same as leaving it out. Any other value is refused with a `400`.
+</ParamField>
+
+<ParamField query="spaceReputationDescendants" type="boolean" default={false}>
+  `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
+</ParamField>
 
 ## Reading
 
@@ -52,6 +64,9 @@ An embedded `parentComment` follows the same placeholder and flag rules.
 
 **Your own comment on an unavailable entity:** when the entity's author has blocked the caller, the caller can still open their **own** comments there, so they can find and delete them. `entity` (which carries `space`) and `parentComment` are `null` on those comments when requested. They are read-and-delete only: replying under them, reacting to them, and editing them are refused (`404`). They aren't marked by a dedicated field: `entity: null` only means the entity isn't available to the caller, and doesn't say why.
 
+## Response
+
+Returns a [Comment](/v8/data-models/comment) object, with `isAuthorBlocked` and `isUnavailable` flags. A deleted comment, or a moderator-removed one viewed by anyone but its author, is returned as a [placeholder](/v8/data-models/comment#placeholders) — the author and content are blanked, and the comment's `id`, `parentCommentId`, timestamps and counts are kept.
 
 ## Error Responses
 
@@ -70,18 +85,18 @@ An embedded `parentComment` follows the same placeholder and flag rules.
     { "error": "include: Unknown include `replies`. Allowed: user, entity, space, parent, grants, files.", "code": "comment/invalid-query", "param": "include" }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
-    ```json
-    { "error": "Comment not found.", "code": "comment/not-found" }
-    ```
-    Also returned for a comment the caller can't read (see [Reading](#reading)) or on an entity whose author has blocked the caller (see [Blocks](#blocks)).
-  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
 
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "comment/acting-user-not-allowed" }
     ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    ```json
+    { "error": "Comment not found.", "code": "comment/not-found" }
+    ```
+    Also returned for a comment the caller can't read (see [Reading](#reading)) or on an entity whose author has blocked the caller (see [Blocks](#blocks)).
   </Accordion>
   <Accordion title="User Not Found — 404">
     Returned when a service key names an `actingUserId` that isn't a user in this project.

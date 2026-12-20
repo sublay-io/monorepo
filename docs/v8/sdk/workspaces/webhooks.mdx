@@ -5,7 +5,7 @@ description: "The workspace webhook event catalog, the member.* vs invite.* stre
 
 The Workspaces bundle emits webhooks across the invitation lifecycle, on workspace deletion, and on any roster change — so you can keep your own seat/roster mirror and workspace-tagged data in sync. Events use the existing [webhook mechanism](/v8/sdk/app-notifications/webhook-integration): HMAC-SHA256 signed, subscription-gated by the events you enable in the dashboard, fire-and-forget (no retry).
 
-## Event catalog
+## Event Catalog
 
 There are exactly **7** events:
 
@@ -25,7 +25,7 @@ Every event names the user who made the change in `actingUserId`, on the payload
   **There is no `workspace.invite.expired` event.** Expiry is lazy — a stale invite simply won't accept; there is no background sweep and thus no moment to fire it. Capability-change events are deliberately deferred, and **resend** emits no event (the status stays `pending` — no lifecycle transition).
 </Note>
 
-## `member.*` vs `invite.*` — two intentionally distinct streams
+## `member.*` vs `invite.*` — Two Intentionally Distinct Streams
 
 `invite.*` tracks the **invitation lifecycle**; `member.*` tracks **roster sync** — any membership row appearing or disappearing. **They are NOT redundant, and both are kept.**
 
@@ -37,7 +37,7 @@ Every event names the user who made the change in `actingUserId`, on the payload
 
 So if you dropped `member.*` in favor of `invite.*`, you would lose every targeted removal transition (leaves, removals, offboarding) — which is why `member.*` is the stream to mirror your live seat/roster set.
 
-## Deleting a workspace does NOT emit per-member events
+## Deleting a Workspace Does NOT Emit Per-member Events
 
 <Warning>
   **`DELETE /workspaces/:workspaceId` emits `workspace.deleted` once per node in the cascade, and nothing per membership row.** There is no `workspace.member.removed` for the memberships it tears down — not for the deleted workspace, and not for any descendant.
@@ -53,7 +53,7 @@ Note the asymmetry with **user-deletion cleanup**: deleting a *user* does still 
   The **idempotent already-member accept** is a no-op: it marks the invite `accepted` (so `invite.accepted` still fires) but creates no membership row, so **no** `member.added` fires.
 </Note>
 
-## Uninstalling the bundle
+## Uninstalling the Bundle
 
 The Workspaces bundle is purely additive — it touches no other bundle's tables, so uninstall has **empty cross-bundle actions**. Uninstalling drops the three workspace tables (invitations → members → workspaces) and the data in them.
 
@@ -61,7 +61,7 @@ The Workspaces bundle is purely additive — it touches no other bundle's tables
   **Uninstall fires NO per-workspace webhook.** Unlike deleting workspaces one at a time (which fires `workspace.deleted` per workspace), tearing the whole bundle out does not emit a `workspace.deleted` for each workspace. Your own data tagged with workspace ids is **your responsibility** — Sublay never touches it and does not notify you per-workspace on uninstall. Back up or reconcile before uninstalling.
 </Warning>
 
-## Related
+## See Also
 
 - [Webhook integration](/v8/sdk/app-notifications/webhook-integration)
 - [Delete Workspace API](/v8/api-reference/workspaces/delete-workspace)

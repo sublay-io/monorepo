@@ -4,7 +4,11 @@ description: "Fetch the followers of any user by their ID"
 icon: "plug"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Import | `import { useFetchFollowersByUserId } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`follows`](/v8/bundles) |
+| **Endpoint** | [`GET /users/:userId/followers`](/v8/api-reference/users/follows/get-followers) |
 
 ## Overview
 
@@ -43,29 +47,34 @@ Every optional parameter also takes `null`, meaning not set: it is left out of t
 
 The hook returns a function. That function accepts:
 
-<ParamField path="userId" type="string" required>
+<ParamField body="userId" type="string" required>
   The ID of the user whose followers to fetch.
 </ParamField>
 
-<ParamField path="page" type="number">
+<ParamField body="page" type="number">
   Page number to fetch. Defaults to `1`.
 </ParamField>
 
-<ParamField path="limit" type="number">
+<ParamField body="limit" type="number">
   Number of results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 follow/invalid-query`, never lowered to `100`.
 </ParamField>
 
-<ParamField path="query" type="string">
+<ParamField body="query" type="string">
   Optional search term. Filters the list to users whose username or name contains this text (case-insensitive). When omitted or blank, no filtering is applied: a blank `query` is left out of the request, and `searchFields` with it.
 </ParamField>
 
-<ParamField path="searchFields" type="string">
+<ParamField body="searchFields" type="string">
   Restricts which field `query` matches against — `username` or `name`. When omitted, `query` matches either field.
 </ParamField>
 
-<SpaceReputationParams variant="user" field="path" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-<ParamField path="include" type="FilesIncludeParam">
+  - `spaceId`: a space ID, or `"none"` for the reputation earned outside any space. `"context"` is refused with a `400`, because there is no space to take it from.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
@@ -92,7 +101,7 @@ Returns a `PaginatedResponse<FollowRow>`. Each entry is a [`FollowRow`](/v8/data
   Pagination metadata: `page`, `pageSize`, `totalPages`, `totalItems` and `hasMore`.
 </ResponseField>
 
-## Related
+## See Also
 
 - [useFetchFollowers](/v8/hooks/follows/use-fetch-followers) — fetch the current user's own followers
 - [useFetchFollowersCountByUserId](/v8/hooks/follows/use-fetch-followers-count-by-user-id) — get follower count for a user

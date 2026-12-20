@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/workspaces/:workspaceId/members/:userId/remove-from-su
 description: "Offboarding convenience — remove a user from this workspace and the descendants you can reach"
 ---
 
+| Request | `POST /v8/:projectId/workspaces/:workspaceId/members/:userId/remove-from-subtree` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Removes the target user's **direct** memberships on this workspace and every descendant **you can reach**, in one action. An **owner** (or ancestor owner) reaches the whole subtree via the god-path; a **non-owner** reaches a descendant when they hold `remove-member` there — which they may hold either by reaching in through an unbroken open inherit chain, or by holding a direct member row on that node. So sealing (`inheritsFromParent = false`) stops authority reaching in **from above**; it does not stop authority held **locally**. A non-owner who is a direct member of a sealed child with `remove-member` there does sweep it. **The credential does not widen this** — `actingUserId` is *required* here, so a service key always sweeps as the user it names, with that user's reach; act as the owner for a full sweep. Reach-based access auto-revokes with the relevant ancestor membership. Each membership-row deletion fires `workspace.member.removed`. Rank rules apply **per node** — the sweep is refused (`403 workspace/insufficient-rank`) if you are outranked by the target at any node where you both hold a direct member row.
 
 **Owned workspaces — block + report.** Because an owner is not a member of what they own, this sweep cannot offboard a user from a workspace they *own*. The check covers the **whole** subtree, including sealed descendants outside your reach, and runs after the rank check:
@@ -71,45 +77,11 @@ Nothing is removed when the sweep is refused. An owner of each workspace, or an 
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Forbidden — 403">
-    ```json
-    { "error": "Capability 'remove-member' required.", "code": "workspace/forbidden" }
-    ```
-    The acting user can see the workspace but has no `remove-member` capability on it.
-  </Accordion>
-  <Accordion title="Not Found — 404">
-    The workspace doesn't exist, or the acting user has no relation to it (not its owner, an ancestor owner, a member or a reach-holder): the two answer alike, with the same body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives.
-    ```json
-    { "error": "Workspace not found.", "code": "workspace/not-found" }
-    ```
-  </Accordion>
   <Accordion title="Own Member Id — 400">
     ```json
     { "error": "`POST /workspaces/:workspaceId/members/:userId/remove-from-subtree` acts on another member, not on yourself. Your own membership is at `/workspaces/:workspaceId/members/me`: GET to check it, PATCH to edit your title, DELETE to leave.", "code": "workspace/own-member-id" }
     ```
     `userId` is the acting user (the token's user, or the user named by `actingUserId`). This route acts on another member. Your own membership is [`GET /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/fetch-my-membership) to read it, [`PATCH /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/update-my-membership) to edit your title, and [`DELETE /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/leave-workspace) to leave.
-  </Accordion>
-  <Accordion title="Owns Descendants — 409">
-    ```json
-    {
-      "error": "The user owns workspaces in this subtree, including some you can't see. Ask an owner of this workspace to transfer or delete them first.",
-      "code": "workspace/owns-descendants",
-      "ownedWorkspaces": [
-        { "id": "ws_d", "name": "Client X" },
-        { "id": null, "name": null }
-      ]
-    }
-    ```
-    The target owns this workspace or one or more of its descendants. Nothing was removed.
-
-    `ownedWorkspaces` has one entry per reported owned workspace. Workspaces you have standing on carry `id` and `name` and are always reported. Workspaces you have no standing on come back as `{ id: null, name: null }` and are reported only when the target holds a membership this sweep would remove. Named entries come first, in tree order (this workspace, then its descendants level by level); the anonymous ones follow.
-
-    When every entry is named, `error` reads `"The user owns workspaces in this subtree. Transfer or delete them first."` Only an owner of a workspace (or an ancestor owner) can transfer it, so anonymous entries mean you need an owner of this workspace to resolve them.
-  </Accordion>
-  <Accordion title="Insufficient Rank — 403">
-    ```json
-    { "error": "You may only remove members ranked strictly below you.", "code": "workspace/insufficient-rank" }
-    ```
   </Accordion>
   <Accordion title="Missing Acting User — 400">
     ```json
@@ -129,16 +101,50 @@ Nothing is removed when the sweep is refused. An owner of each workspace, or an 
     ```
     A field this endpoint reads from the body was sent in the query string. `actingUserId` and every body field go in the JSON body.
   </Accordion>
+  <Accordion title="Invalid Path Parameter — 400">
+    ```json
+    { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
+    ```
+    Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
+  </Accordion>
+  <Accordion title="Forbidden — 403">
+    ```json
+    { "error": "Capability 'remove-member' required.", "code": "workspace/forbidden" }
+    ```
+    The acting user can see the workspace but has no `remove-member` capability on it.
+  </Accordion>
+  <Accordion title="Insufficient Rank — 403">
+    ```json
+    { "error": "You may only remove members ranked strictly below you.", "code": "workspace/insufficient-rank" }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    The workspace doesn't exist, or the acting user has no relation to it (not its owner, an ancestor owner, a member or a reach-holder): the two answer alike, with the same body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives.
+    ```json
+    { "error": "Workspace not found.", "code": "workspace/not-found" }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
     ```
     Returned when a service key names an `actingUserId` that isn't a user in this project.
   </Accordion>
-  <Accordion title="Invalid Path Parameter — 400">
+  <Accordion title="Owns Descendants — 409">
     ```json
-    { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
+    {
+      "error": "The user owns workspaces in this subtree, including some you can't see. Ask an owner of this workspace to transfer or delete them first.",
+      "code": "workspace/owns-descendants",
+      "ownedWorkspaces": [
+        { "id": "ws_d", "name": "Client X" },
+        { "id": null, "name": null }
+      ]
+    }
     ```
-    Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
+    The target owns this workspace or one or more of its descendants. Nothing was removed.
+
+    `ownedWorkspaces` has one entry per reported owned workspace. Workspaces you have standing on carry `id` and `name` and are always reported. Workspaces you have no standing on come back as `{ id: null, name: null }` and are reported only when the target holds a membership this sweep would remove. Named entries come first, in tree order (this workspace, then its descendants level by level); the anonymous ones follow.
+
+    When every entry is named, `error` reads `"The user owns workspaces in this subtree. Transfer or delete them first."` Only an owner of a workspace (or an ancestor owner) can transfer it, so anonymous entries mean you need an owner of this workspace to resolve them.
   </Accordion>
 </AccordionGroup>

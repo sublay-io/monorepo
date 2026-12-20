@@ -4,13 +4,15 @@ api: "POST /v8/:projectId/entities/:entityId/publish"
 description: "Publish a draft entity, making it publicly visible"
 ---
 
-<Note>
-  **Requires the `entities` bundle.** A project without the entities bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
-</Note>
+| Request | `POST /v8/:projectId/entities/:entityId/publish` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`entities`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
 
 Publishes a draft entity. After publishing, the entity appears in normal feeds and is visible to all users. The entity's `isDraft` field is set to `false` and `createdAt` is reset to the current time.
 
-**Authentication required.** Only the draft's author may publish it: with their own access token, or with a service key naming them in `actingUserId` — the request then runs exactly as theirs. A draft always has an author here: one without an author, which this API never creates, is answered as not found (`404 entity/not-found`) for every caller.
+Only the draft's author may publish it: with their own access token, or with a service key naming them in `actingUserId` — the request then runs exactly as theirs. A draft always has an author here: one without an author, which this API never creates, is answered as not found (`404 entity/not-found`) for every caller.
 
 A draft in a space is checked again at publish, since rights can change after the draft was saved: the author must still be allowed to post in the space (see [Who can post and take part](/v8/data-models/space#who-can-post-and-take-part)). A draft that's refused stays a draft.
 
@@ -45,31 +47,6 @@ Returns the published [Entity](/v8/data-models/entity) object with `isDraft: fal
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Not Found — 404">
-    ```json
-    { "error": "Draft entity not found.", "code": "entity/not-found" }
-    ```
-    Returned when no draft with this ID exists, the entity is not a draft, the draft has no author, or the draft is marked removed (`moderationStatus: "removed"`; it can't be published, as a removed entity can't be edited).
-  </Accordion>
-  <Accordion title="Forbidden — 403">
-    ```json
-    { "error": "Not authorized to publish this draft.", "code": "entity/forbidden" }
-    ```
-  </Accordion>
-  <Accordion title="Space Not Found — 404">
-    The draft's space is one the author can't see anymore (for example a `private` space they're no longer an active member of). The same body as a space that doesn't exist.
-
-    ```json
-    { "error": "Space not found.", "code": "entity/space-not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Posting Not Allowed — 403">
-    The author can see the draft's space but may no longer post in it: they can't read its content, they're banned in it or in a space above it, or its `postingPermission` doesn't include them. One answer for every cause.
-
-    ```json
-    { "error": "You can't post or take part in this space.", "code": "space/posting-not-allowed" }
-    ```
-  </Accordion>
   <Accordion title="Rejected by Validation Webhook — 400">
     ```json
     { "error": "Not now.", "code": "entity/webhook-validation-failed" }
@@ -88,6 +65,31 @@ Returns the published [Entity](/v8/data-models/entity) object with `isDraft: fal
 
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "entity/acting-user-not-allowed" }
+    ```
+  </Accordion>
+  <Accordion title="Forbidden — 403">
+    ```json
+    { "error": "Not authorized to publish this draft.", "code": "entity/forbidden" }
+    ```
+  </Accordion>
+  <Accordion title="Posting Not Allowed — 403">
+    The author can see the draft's space but may no longer post in it: they can't read its content, they're banned in it or in a space above it, or its `postingPermission` doesn't include them. One answer for every cause.
+
+    ```json
+    { "error": "You can't post or take part in this space.", "code": "space/posting-not-allowed" }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    ```json
+    { "error": "Draft entity not found.", "code": "entity/not-found" }
+    ```
+    Returned when no draft with this ID exists, the entity is not a draft, the draft has no author, or the draft is marked removed (`moderationStatus: "removed"`; it can't be published, as a removed entity can't be edited).
+  </Accordion>
+  <Accordion title="Space Not Found — 404">
+    The draft's space is one the author can't see anymore (for example a `private` space they're no longer an active member of). The same body as a space that doesn't exist.
+
+    ```json
+    { "error": "Space not found.", "code": "entity/space-not-found" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">

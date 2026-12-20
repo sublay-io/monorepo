@@ -1,6 +1,6 @@
 ---
 title: "Authentication"
-description: "How Sublay handles user identity — built-in auth, external JWT integration, and OAuth."
+description: "How Sublay handles user identity — built-in auth, external JWT integration, and OAuth"
 icon: "key"
 ---
 
@@ -17,8 +17,6 @@ Sublay supports three authentication models. You choose the one that fits how yo
     Your backend signs a JWT. Sublay verifies it and creates or matches a user automatically. Keep your existing auth stack.
   </Card>
 </CardGroup>
-
----
 
 ## Token Model
 
@@ -37,8 +35,6 @@ All three auth modes produce the same token pair: an **access token** and a **re
 
 The React/React Native SDK handles token storage and refresh automatically. When using the API directly, your code must exchange the refresh token for a new access token before each expiry.
 
----
-
 ## Built-in Auth
 
 Sublay provides a complete email/password authentication system out of the box. Use it when you do not have an existing user identity system and want Sublay to manage everything.
@@ -54,8 +50,6 @@ Sublay provides a complete email/password authentication system out of the box. 
 Users created through built-in auth can link OAuth providers to their account later — see the OAuth section below.
 
 See [SDK Reference → Authentication → Built-in](/v8/sdk/authentication/built-in) for implementation guidance, or [API Reference → Auth](/v8/api-reference/auth/sign-up) for the raw endpoint reference.
-
----
 
 ## External Auth
 
@@ -113,8 +107,6 @@ The private key must never leave your server. Signing happens server-side; the c
 
 See [SDK Reference → Authentication → External](/v8/sdk/authentication/external) for implementation guidance.
 
----
-
 ## OAuth
 
 OAuth allows users to sign in using a third-party provider. Sublay handles the full flow: PKCE generation, state management, callback processing, and user creation or linking.
@@ -164,8 +156,6 @@ An account whose email isn't confirmed can only link a provider whose verified e
 
 See [SDK Reference → Authentication → OAuth](/v8/sdk/authentication/oauth) for the full integration guide.
 
----
-
 ## Multi-Account Support
 
 The SDK supports multiple simultaneously signed-in accounts in a single app instance. This is separate from account linking — it means multiple distinct user sessions can be held at once, with the ability to switch between them.
@@ -173,8 +163,6 @@ The SDK supports multiple simultaneously signed-in accounts in a single app inst
 Use cases: apps where a person manages multiple accounts, shared devices, or testing flows.
 
 See [SDK Reference → Authentication → Multi-Account](/v8/sdk/authentication/multi-account) for the full guide.
-
----
 
 ## Authorization
 
@@ -185,7 +173,7 @@ Beyond authentication, Sublay enforces authorization on every request:
 - Space roles (owner, admin, moderator, member) control what is permitted within a space
 - Service API keys act either as a user they name (`actingUserId`), with exactly that user's permissions, or as your app, which owns the records created without a user (see [Acting as a user](#acting-as-a-user)). They are intended for server-side use only — see [Integration Options](/v8/integration-options#service-api-key-recommended-for-server-to-server)
 
-### Acting as a user
+### Acting as a User
 
 A request always acts as one user, or as the project itself:
 
@@ -209,7 +197,7 @@ A request always acts as one user, or as the project itself:
 { "error": "No user with this actingUserId exists in this project.", "code": "comment/user-not-found" }
 ```
 
-### Where each input goes
+### Where Each Input Goes
 
 Every endpoint reads each field from exactly one place, and the HTTP method decides which:
 
@@ -235,14 +223,14 @@ A field sent in the wrong place is refused with a `400` that names the right one
 
 `<area>` is the endpoint's own code prefix, for example `entity`, `space` or `chat`. A route v8 moved answers its old form with `400 <area>/unsupported-route`, whose `error` names the route to call instead.
 
-### Saying "no value"
+### Saying "No Value"
 
 "Nothing" is said one way for filters and one way for values you set:
 
 - **Filters** choose which records come back. A filter that can match "has none" takes the word `none`. A filter left out, or sent empty (`spaceId=`), takes its default, which is no filtering except where the table below says otherwise. The tree filters on lists (`parentSpaceId`, `parentWorkspaceId`) also take the word `any`, meaning every level. Filters are usually in the query string; on the few reads that are `POST`s (such as search) they're in the body, where leaving one out means no filter. `null` and `undefined` are never spellings of "none" in a URL. See [No value in filters](#no-value-in-filters).
 - **Values you set** on a create or update use JSON `null` for "no value", and an empty or whitespace-only string means the same, except in the [placement and parent ids](#placement-and-parent-ids), where `""` is refused. Leaving the field out means "don't set it" on create and "leave it unchanged" on update. What "no value" does depends on the kind of field: see [No value in fields you set](#no-value-in-fields-you-set). The string `"none"` is ordinary text there, except in the [placement and parent ids](#placement-and-parent-ids), where it is refused, and in an entity's `sourceId`, which refuses `"none"`, `"null"` and `"undefined"` (see [Create Entity](/v8/api-reference/entities/create-entity)).
 
-#### No value in filters
+#### No Value in Filters
 
 These query filters take `none`:
 
@@ -278,7 +266,7 @@ On those filters, `null` or `undefined` in the query string (exact, case-sensiti
 
 The SDKs follow the same rule: a filter set to `null` or `undefined` isn't set, so it's left out of the request, and `"none"` is sent only when you pass it.
 
-#### No value in fields you set
+#### No Value in Fields You Set
 
 Every field that sets a value stored on a record (a user's birthdate, an event's address, a grant's note) is one of these kinds:
 
@@ -328,7 +316,7 @@ These inputs only steer a request rather than set a stored value, so the rules a
 - Workspace invitation targets (`email`, `userId`, `username`): exactly one must be given.
 - `duration` when [muting a conversation](/v8/api-reference/chat/conversations/mute-conversation): required, and `null` there means "unmute".
 
-#### Placement and parent ids
+#### Placement and Parent IDs
 
 These fields decide where a record lives or what it answers. They are set when the record is created, and no endpoint changes them afterwards. Leave one out or send JSON `null` for none. `""` is refused with `400 <area>/invalid-body`, and the string `"none"` with `400 <area>/unsupported-param` naming `null`, so an empty picker in your app fails loudly instead of placing content somewhere you didn't mean.
 
@@ -350,14 +338,14 @@ These fields decide where a record lives or what it answers. They are set when t
 
 On `POST` routes `spaceReputationId` goes in the body, where `none` is a value (the space-less bucket), not a "no value" spelling.
 
-#### No value in requests with a file
+#### No Value in Requests with a File
 
 A `multipart/form-data` request sends every field as text, so it can't carry JSON `null`. An empty field does the same job: it clears an optional field, as the table above shows. Fields sent as JSON text also read the text `null` as JSON `null`: `location` and `gif` clear either way, while lists and `metadata` refuse both and take `[]` or `{}`. The SDKs handle this for you: pass `null` to clear a field, with or without a file. On an update with a file they send each `null` field as an empty field, and on every create they leave `null` fields out. Request inputs such as `actingUserId` and `include` are never left out: a `null` there reaches the server, which refuses it. See [Request Format](/v8/api-reference/getting-started#requests-with-a-file).
 
-#### No value in responses
+#### No Value in Responses
 
 In a response, an optional field with no value is `null`, never `""`. The one exception is an entity's `foreignId` or `sourceId` saved as `""` through v7: it comes back as stored, since your app looks records up by them.
 
-#### No value in webhooks
+#### No Value in Webhooks
 
 Validation webhooks receive the write as it will be saved. A create event leaves out every field of the new record that has no value, whether the request left it out, sent `null` or sent it blank (in `message.created`, the `message` object leaves them out; its `sender` can still hold `null`s). On `user.updated` and `entity.updated`, a cleared field is `null` and a field the request didn't touch is absent. See [Webhooks → Fields with no value](/v8/webhooks#fields-with-no-value).

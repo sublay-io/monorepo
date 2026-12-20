@@ -4,13 +4,15 @@ api: "GET /v8/:projectId/spaces/mine"
 description: "Get the spaces the signed-in user is a member of"
 ---
 
+| Request | `GET /v8/:projectId/spaces/mine` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Rate limit** | 200 requests per 5 minutes per IP |
+
 Returns a paginated list of spaces a user has a membership in — the signed-in user, or with a service key the user named by `actingUserId` — along with their membership details for each space. Every space the user is an active member of is listed, whatever its visibility (`public`, `unlisted` or `private`), so this is the endpoint for a "my spaces" screen. A `pending`, `banned` or `rejected` membership of a space the user can't see (a private space, or one under a private space they aren't a member of) is left out, and doesn't count toward the total; [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces) lists public spaces only. By default only active memberships are returned; use `status` to list pending join requests or spaces the user was banned from. `query` searches within the user's spaces. Only spaces the user has a membership in are listed: the spaces below one they're an admin or moderator of, where they have power without being a member, aren't. Browse down the tree with [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces) and `parentSpaceId` to show those.
 
 ## Query Parameters
-
-<ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as, whose spaces are listed. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
-</ParamField>
 
 <ParamField query="status" type="string">
   Membership status to list: `"active"` (default), `"pending"`, or `"banned"`.
@@ -59,7 +61,11 @@ Returns a paginated list of spaces a user has a membership in — the signed-in 
   Matching ignores case. An unknown value returns `400 space/invalid-query`.
 </ParamField>
 
-### Listing every space
+<ParamField query="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as, whose spaces are listed. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+</ParamField>
+
+### Listing Every Space
 
 The list is always paged. To read every space the user is in, request `page=1`, `page=2`, … with `limit` up to `100` until `pagination.hasMore` is `false`. To list only the spaces the user moderates, add `role=admin,moderator`:
 
@@ -87,9 +93,6 @@ GET /v8/:projectId/spaces/mine?role=admin,moderator&limit=100&page=1
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Not signed in — 401 / 403">
-    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired.
-  </Accordion>
   <Accordion title="Unsupported sort — 400">
     `sortBy=newest` is rejected with a pointer to the two sorts it could mean: `sortBy=createdAt` (newest spaces first) or `sortBy=joinedAt` (the default, most recently joined first).
 
@@ -142,12 +145,6 @@ GET /v8/:projectId/spaces/mine?role=admin,moderator&limit=100&page=1
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
 
@@ -180,6 +177,17 @@ GET /v8/:projectId/spaces/mine?role=admin,moderator&limit=100&page=1
     }
     ```
   </Accordion>
+  <Accordion title="Not signed in — 401 / 403">
+    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired.
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
+    ```
+  </Accordion>
 </AccordionGroup>
 
-See also: [useFetchMySpaces](/v8/hooks/spaces/use-fetch-my-spaces)
+## See Also
+
+- [useFetchMySpaces](/v8/hooks/spaces/use-fetch-my-spaces)

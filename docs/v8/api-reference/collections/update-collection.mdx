@@ -4,6 +4,12 @@ api: "PATCH /v8/:projectId/collections/:collectionId"
 description: "Rename a collection"
 ---
 
+| Request | `PATCH /v8/:projectId/collections/:collectionId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`collections`](/v8/bundles) |
+| **Rate limit** | 10 requests per 5 minutes per IP |
+
 Updates the name of a sub-collection. The root collection cannot be renamed (it has `parentCollectionId: null`, which this endpoint rejects).
 
 ## Path Parameters
@@ -35,17 +41,6 @@ Returns the updated [Collection](/v8/data-models/collection) object, with its [`
     { "error": "name: Invalid input: expected string, received undefined.", "code": "collection/invalid-body", "param": "name" }
     ```
   </Accordion>
-  <Accordion title="Collection Not Found — 404">
-    Returned when the collection doesn't exist, doesn't belong to the user, or is the root collection (which cannot be renamed).
-    ```json
-    { "error": "Collection not found.", "code": "collection/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    { "error": "Server error.", "code": "collection/server-error" }
-    ```
-  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -56,12 +51,6 @@ Returns the updated [Collection](/v8/data-models/collection) object, with its [`
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "collection/acting-user-not-allowed" }
-    ```
-  </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "collection/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
@@ -85,6 +74,23 @@ Returns the updated [Collection](/v8/data-models/collection) object, with its [`
       "code": "collection/unsupported-param",
       "param": "userId"
     }
+    ```
+  </Accordion>
+  <Accordion title="Collection Not Found — 404">
+    Returned when the collection doesn't exist, doesn't belong to the user, or is the root collection (which cannot be renamed).
+    ```json
+    { "error": "Collection not found.", "code": "collection/not-found" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "collection/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Server Error — 500">
+    ```json
+    { "error": "Server error.", "code": "collection/server-error" }
     ```
   </Accordion>
 </AccordionGroup>

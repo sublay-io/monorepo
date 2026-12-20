@@ -4,6 +4,12 @@ description: "Refresh a lapsed pending invitation and resend the email"
 icon: "plug"
 ---
 
+| Import | `import { useResendWorkspaceInvite } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Endpoint** | [`POST /workspaces/:workspaceId/invites/:inviteId/resend`](/v8/api-reference/workspaces/invitations/resend-invite) |
+
 ## Overview
 
 `useResendWorkspaceInvite` returns a callable that refreshes a pending [invitation](/v8/data-models/workspace-invitation) — it sets `expiresAt = now + 14 days` and resends the email. It is **valid on any `pending` invite, including one already past `expiresAt`** (resend = refresh a lapsed invite). An invite that was already answered or revoked (`accepted`/`declined`/`revoked`) fails with `409 workspace/not-pending`.
@@ -43,11 +49,11 @@ function ResendButton({
 
 ## Parameters
 
-<ParamField path="workspaceId" type="string" required>
+<ParamField body="workspaceId" type="string" required>
   The workspace UUID.
 </ParamField>
 
-<ParamField path="inviteId" type="string" required>
+<ParamField body="inviteId" type="string" required>
   The invitation UUID.
 </ParamField>
 
@@ -55,7 +61,7 @@ function ResendButton({
 
 Returns the refreshed [WorkspaceInvitation](/v8/data-models/workspace-invitation) object, with a reset `expiresAt`.
 
-## Error codes
+## Error Codes
 
 | Code | Status | Meaning |
 |------|--------|---------|
@@ -65,7 +71,7 @@ Returns the refreshed [WorkspaceInvitation](/v8/data-models/workspace-invitation
 | `workspace/not-pending` | 409 | The invitation is accepted / declined / revoked — create a new one instead. |
 | `workspace/missing-invite-accept-url` | 409 | The **project** has no [`workspaces.inviteAcceptUrl`](/v8/sdk/workspaces/overview#project-settings) configured. The invitation row is not touched. |
 
-## Related
+## See Also
 
 - [`useFetchWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-workspace-invites) — list what there is to resend
 - [`useRevokeWorkspaceInvite`](/v8/hooks/workspaces/use-revoke-workspace-invite)

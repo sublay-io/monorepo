@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/spaces/:spaceId/members/:userId/approve"
 description: "Approve a pending membership request"
 ---
 
+| Request | `POST /v8/:projectId/spaces/:spaceId/members/:userId/approve` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Sets a pending member's status to `"active"`, with the `"member"` role. Requires the caller to be a moderator or admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)).
 
 ## Path Parameters
@@ -34,7 +40,7 @@ The approved membership record, as a [SpaceMember](/v8/data-models/space-member)
 <ResponseField name="joinedAt" type="string">When the membership became active (ISO 8601).</ResponseField>
 <ResponseField name="createdAt" type="string">When the membership record was created (ISO 8601).</ResponseField>
 
-## Errors
+## Error Responses
 
 <AccordionGroup>
   <Accordion title="Invalid Id — 400">
@@ -73,16 +79,16 @@ The approved membership record, as a [SpaceMember](/v8/data-models/space-member)
     { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "space/wrong-location", "param": "actingUserId" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Not a Moderator — 403">
     The caller (or the user named by `actingUserId`) is not a moderator or admin of the space or of a space above it.
     ```json
     { "error": "Moderator access required.", "code": "space/moderator-required" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Not Found — 404">
@@ -105,4 +111,6 @@ The approved membership record, as a [SpaceMember](/v8/data-models/space-member)
   </Accordion>
 </AccordionGroup>
 
-See also: [useApproveMember](/v8/hooks/spaces/use-approve-member)
+## See Also
+
+- [useApproveMember](/v8/hooks/spaces/use-approve-member)

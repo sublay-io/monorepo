@@ -3,8 +3,6 @@ title: "Connections"
 description: "Read and manage the logged-in user's own connections and pending requests"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
-
 The `connections` module acts on the **logged-in user's own** mutual connections — bidirectional relationships, similar to "friends." Use it to list accepted connections, inspect outgoing and incoming pending requests, and accept, decline, or remove connections.
 
 <Tip>
@@ -18,6 +16,8 @@ The `connections` module acts on the **logged-in user's own** mutual connections
 ### fetchConnections
 
 Returns a paginated list of your accepted connections.
+
+**Endpoint:** [`GET /connections`](/v8/api-reference/connections/fetch-connections)
 
 ```typescript
 const { data, pagination } = await sublay.connections.fetchConnections({
@@ -42,13 +42,18 @@ const { data, pagination } = await sublay.connections.fetchConnections({
   Restricts which field `query` matches against — `username` or `name`. When omitted, `query` matches either field.
 </ParamField>
 
-<SpaceReputationParams variant="user" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, or `"none"` for the reputation earned outside any space. `"context"` is refused with a `400`, because there is no space to take it from.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<AcceptedConnectionRow>>`, where [`AcceptedConnectionRow`](/v8/data-models/connection#acceptedconnectionrow) is `{ id, user, status: "accepted", createdAt, respondedAt }` and `user` is the other user in the connection.
+**Returns:** `Promise<PaginatedResponse<AcceptedConnectionRow>>`, where [`AcceptedConnectionRow`](/v8/data-models/connection#acceptedconnectionrow) is `{ id, user, status: "accepted", createdAt, respondedAt }` and `user` is the other user in the connection.
 
 ---
 
@@ -56,17 +61,21 @@ const { data, pagination } = await sublay.connections.fetchConnections({
 
 Returns the number of your accepted connections.
 
+**Endpoint:** [`GET /connections/connections-count`](/v8/api-reference/connections/fetch-connections-count)
+
 ```typescript
 const { count } = await sublay.connections.fetchConnectionsCount();
 ```
 
-**Returns** — `Promise<{ count: number }>`
+**Returns:** `Promise<{ count: number }>`
 
 ---
 
 ### fetchSentPendingConnections
 
 Returns a paginated list of your outgoing connection requests that are still pending. A decline is silent, so a request the receiver declined is listed too, as pending.
+
+**Endpoint:** [`GET /connections/pending/sent`](/v8/api-reference/connections/fetch-sent-pending)
 
 ```typescript
 const { data, pagination } =
@@ -88,13 +97,15 @@ const { data, pagination } =
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<ConnectionRow>>`, where [`ConnectionRow`](/v8/data-models/connection#connectionrow) is `{ id, user, type, message, status, createdAt, respondedAt }`. Here `user` is the user the request was sent to, `type` is `"sent"`, `status` is `"pending"` and `respondedAt` is `null`.
+**Returns:** `Promise<PaginatedResponse<ConnectionRow>>`, where [`ConnectionRow`](/v8/data-models/connection#connectionrow) is `{ id, user, type, message, status, createdAt, respondedAt }`. Here `user` is the user the request was sent to, `type` is `"sent"`, `status` is `"pending"` and `respondedAt` is `null`.
 
 ---
 
 ### fetchReceivedPendingConnections
 
 Returns a paginated list of incoming connection requests you have received that are still pending. Requests you declined are not listed.
+
+**Endpoint:** [`GET /connections/pending/received`](/v8/api-reference/connections/fetch-received-pending)
 
 ```typescript
 const { data, pagination } =
@@ -116,13 +127,15 @@ const { data, pagination } =
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<ConnectionRow>>`. Here `user` is the user who sent the request, `type` is `"received"`, `status` is `"pending"` and `respondedAt` is `null`.
+**Returns:** `Promise<PaginatedResponse<ConnectionRow>>`. Here `user` is the user who sent the request, `type` is `"received"`, `status` is `"pending"` and `respondedAt` is `null`.
 
 ---
 
 ### acceptConnection
 
 Accepts an incoming connection request that is pending or that you declined earlier.
+
+**Endpoint:** [`POST /connections/:connectionId/accept`](/v8/api-reference/connections/accept-connection)
 
 ```typescript
 const result = await sublay.connections.acceptConnection({
@@ -138,13 +151,15 @@ const result = await sublay.connections.acceptConnection({
   A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<ConnectionRow>`: the accepted connection from your side (`user` is the requester, `type` is `"received"`, `status` is `"accepted"`). See [ConnectionRow](/v8/data-models/connection#connectionrow).
+**Returns:** `Promise<ConnectionRow>`: the accepted connection from your side (`user` is the requester, `type` is `"received"`, `status` is `"accepted"`). See [ConnectionRow](/v8/data-models/connection#connectionrow).
 
 ---
 
 ### declineConnection
 
 Declines a pending incoming connection request. A decline is silent: the requester keeps seeing the request as pending and is not notified.
+
+**Endpoint:** [`POST /connections/:connectionId/decline`](/v8/api-reference/connections/decline-connection)
 
 ```typescript
 const result = await sublay.connections.declineConnection({
@@ -160,13 +175,15 @@ const result = await sublay.connections.declineConnection({
   A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<ConnectionRow>`: the declined connection from your side (`user` is the requester, `type` is `"received"`, `status` is `"declined"`). See [ConnectionRow](/v8/data-models/connection#connectionrow).
+**Returns:** `Promise<ConnectionRow>`: the declined connection from your side (`user` is the requester, `type` is `"received"`, `status` is `"declined"`). See [ConnectionRow](/v8/data-models/connection#connectionrow).
 
 ---
 
 ### removeConnection
 
 Removes a connection by its connection ID: withdraws a request you sent (pending, or declined by the receiver), or disconnects an accepted connection (either user can). A request you received can't be removed: it rejects with `403 connection/forbidden`; decline it with `declineConnection` instead.
+
+**Endpoint:** [`DELETE /connections/:connectionId`](/v8/api-reference/connections/remove-connection)
 
 ```typescript
 await sublay.connections.removeConnection({ connectionId: "con_xyz789" });
@@ -176,4 +193,4 @@ await sublay.connections.removeConnection({ connectionId: "con_xyz789" });
   The connection ID to remove.
 </ParamField>
 
-**Returns** — `Promise<void>`. It resolves with no value once the connection is removed (the server answers `204 No Content`).
+**Returns:** `Promise<void>`. It resolves with no value once the connection is removed (the server answers `204 No Content`).

@@ -3,8 +3,6 @@ title: "Follows"
 description: "Read a user's follow graph and remove follows by ID from your server"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
-
 The `follows` module reads a user's follow graph — the users they follow and the users following them — and removes follow relationships by ID.
 
 <Note>
@@ -23,6 +21,8 @@ The `follows` module reads a user's follow graph — the users they follow and t
 ### fetchFollowing
 
 Returns a paginated list of the follow records for users the given user follows.
+
+**Endpoint:** [`GET /follows/following`](/v8/api-reference/follows/fetch-following)
 
 ```typescript
 const { data, pagination } = await sublay.follows.fetchFollowing({
@@ -52,19 +52,26 @@ const { data, pagination } = await sublay.follows.fetchFollowing({
   Restricts which field `query` matches against — `username` or `name`. When omitted, `query` matches either field.
 </ParamField>
 
-<SpaceReputationParams variant="user" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, or `"none"` for the reputation earned outside any space. `"context"` is refused with a `400`, because there is no space to take it from.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<FollowRow>>`, where each [`FollowRow`](/v8/data-models/follow#followrow) is `{ id, user, createdAt }`: `id` is the follow record's ID (what `deleteFollow` takes) and `user` is the followed user.
+**Returns:** `Promise<PaginatedResponse<FollowRow>>`, where each [`FollowRow`](/v8/data-models/follow#followrow) is `{ id, user, createdAt }`: `id` is the follow record's ID (what `deleteFollow` takes) and `user` is the followed user.
 
 ---
 
 ### fetchFollowers
 
 Returns a paginated list of the follow records for users that follow the given user.
+
+**Endpoint:** [`GET /follows/followers`](/v8/api-reference/follows/fetch-followers)
 
 ```typescript
 const { data, pagination } = await sublay.follows.fetchFollowers({
@@ -94,19 +101,26 @@ const { data, pagination } = await sublay.follows.fetchFollowers({
   Restricts which field `query` matches against — `username` or `name`. When omitted, `query` matches either field.
 </ParamField>
 
-<SpaceReputationParams variant="user" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, or `"none"` for the reputation earned outside any space. `"context"` is refused with a `400`, because there is no space to take it from.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<FollowRow>>`, where each [`FollowRow`](/v8/data-models/follow#followrow) is `{ id, user, createdAt }` and `user` is the follower.
+**Returns:** `Promise<PaginatedResponse<FollowRow>>`, where each [`FollowRow`](/v8/data-models/follow#followrow) is `{ id, user, createdAt }` and `user` is the follower.
 
 ---
 
 ### fetchFollowingCount
 
 Returns the number of users the given user follows.
+
+**Endpoint:** [`GET /follows/following-count`](/v8/api-reference/follows/fetch-following-count)
 
 ```typescript
 const { count } = await sublay.follows.fetchFollowingCount({
@@ -118,13 +132,15 @@ const { count } = await sublay.follows.fetchFollowingCount({
   The user the service key acts as.
 </ParamField>
 
-**Returns** — `Promise<{ count: number }>`
+**Returns:** `Promise<{ count: number }>`
 
 ---
 
 ### fetchFollowersCount
 
 Returns the number of users following the given user.
+
+**Endpoint:** [`GET /follows/followers-count`](/v8/api-reference/follows/fetch-followers-count)
 
 ```typescript
 const { count } = await sublay.follows.fetchFollowersCount({
@@ -136,13 +152,15 @@ const { count } = await sublay.follows.fetchFollowersCount({
   The user the service key acts as.
 </ParamField>
 
-**Returns** — `Promise<{ count: number }>`
+**Returns:** `Promise<{ count: number }>`
 
 ---
 
 ### deleteFollow
 
 Deletes a follow relationship by its follow record ID.
+
+**Endpoint:** [`DELETE /follows/:followId`](/v8/api-reference/follows/delete-follow)
 
 ```typescript
 await sublay.follows.deleteFollow({
@@ -159,4 +177,4 @@ await sublay.follows.deleteFollow({
   The user the service key acts as, on whose behalf the follow is removed (must be the follower).
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`

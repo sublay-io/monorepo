@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/workspaces"
 description: "Create a root or child workspace"
 ---
 
+| Request | `POST /v8/:projectId/workspaces` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Creates a workspace. The authenticated caller becomes the `ownerId`. Omit `parentWorkspaceId` to create a **root** workspace; pass it to create a **child**.
 
 - **Root creation** requires the creator to have a **verified email** (else `403 workspace/email-not-verified`). This is **not** a key-bypass gate: a service key acting as a named `actingUserId` still requires *that* user to be verified. On a purely external-auth project this makes root creation unavailable — see [the external-auth limitation](/v8/data-models/workspace-invitation#v1-external-auth-limitation).
@@ -40,24 +46,6 @@ Returns the created [Workspace](/v8/data-models/workspace) object.
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Email Not Verified — 403">
-    ```json
-    { "error": "A verified email is required to create a root workspace.", "code": "workspace/email-not-verified" }
-    ```
-    Also returned when a **service key** creates a root workspace on behalf of an unverified `actingUserId` — keys do not bypass this gate. Ownership has exactly three doors (create, accept an invite, receive a transfer) and all three enforce it identically, which is what guarantees every workspace participant has a confirmed email.
-  </Accordion>
-  <Accordion title="Forbidden — 403">
-    ```json
-    { "error": "The 'create-sub-workspace' capability on the parent is required.", "code": "workspace/forbidden" }
-    ```
-    The acting user can see the parent workspace but has no `create-sub-workspace` capability on it.
-  </Accordion>
-  <Accordion title="Parent Not Found — 404">
-    The parent workspace doesn't exist, or the acting user has no relation to it (the two answer alike).
-    ```json
-    { "error": "Parent workspace not found.", "code": "workspace/not-found" }
-    ```
-  </Accordion>
   <Accordion title="Max Depth Exceeded — 400">
     ```json
     { "error": "Maximum nesting depth (10) exceeded.", "code": "workspace/max-depth-exceeded" }
@@ -81,6 +69,24 @@ Returns the created [Workspace](/v8/data-models/workspace) object.
     ```
     A field this endpoint reads from the body was sent in the query string. `actingUserId` and every body field go in the JSON body.
   </Accordion>
+  <Accordion title="Email Not Verified — 403">
+    ```json
+    { "error": "A verified email is required to create a root workspace.", "code": "workspace/email-not-verified" }
+    ```
+    Also returned when a **service key** creates a root workspace on behalf of an unverified `actingUserId` — keys do not bypass this gate. Ownership has exactly three doors (create, accept an invite, receive a transfer) and all three enforce it identically, which is what guarantees every workspace participant has a confirmed email.
+  </Accordion>
+  <Accordion title="Forbidden — 403">
+    ```json
+    { "error": "The 'create-sub-workspace' capability on the parent is required.", "code": "workspace/forbidden" }
+    ```
+    The acting user can see the parent workspace but has no `create-sub-workspace` capability on it.
+  </Accordion>
+  <Accordion title="Parent Not Found — 404">
+    The parent workspace doesn't exist, or the acting user has no relation to it (the two answer alike).
+    ```json
+    { "error": "Parent workspace not found.", "code": "workspace/not-found" }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
@@ -95,4 +101,7 @@ Returns the created [Workspace](/v8/data-models/workspace) object.
   </Accordion>
 </AccordionGroup>
 
-See also: [useCreateWorkspace](/v8/hooks/workspaces/use-create-workspace) · [createWorkspace (node-sdk)](/v8/node-sdk/workspaces)
+## See Also
+
+- [useCreateWorkspace](/v8/hooks/workspaces/use-create-workspace)
+- [createWorkspace (node-sdk)](/v8/node-sdk/workspaces)

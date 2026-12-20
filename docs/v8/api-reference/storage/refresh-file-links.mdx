@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/files/links"
 description: "Get fresh signed links for files whose links expired"
 ---
 
+| Request | `POST /v8/:projectId/files/links` |
+|---|---|
+| **Sign-in** | Optional: a user token, a service key, or neither |
+| **Bundle** | [`files-images`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
+
 Every file link Sublay returns stops working at its File's `linksExpireAt`, 24 to 48 hours after it was read (see [File links](/v8/data-models/file#file-links)). This endpoint returns fresh Files, with new links, for files the viewer can still see: send the ids of the files whose links expired. Opened directly, a link shows the file in the browser only for an image (except SVG), audio, video, PDF or plain-text file; any other file downloads, and `<img>`, `<video>` and `<audio>` still load it ([Shown or downloaded](/v8/data-models/file#shown-or-downloaded)).
 
 A file the viewer can't see, or one that doesn't exist, is left out of the answer, with no reason given. A viewer who has lost access to a file's record gets no fresh link for it.
@@ -12,9 +18,7 @@ Open to a user token, a service key, or no credentials. A service key sees what 
 
 In React and React Native, [useFileLinks](/v8/hooks/storage/use-file-links) calls this for the Files rendered through it.
 
-**Rate limit**: 100 requests per 5 minutes.
-
-## Body
+## Body Parameters
 
 <ParamField body="fileIds" type="string[]" required>
   The ids of the files to refresh: 1 to 100 UUIDs. Each file's id is its `id`, and is also the second-to-last segment of every link to it.

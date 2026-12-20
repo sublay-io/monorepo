@@ -3,8 +3,6 @@ title: "Reports"
 description: "File content reports on behalf of a user and read the moderated report queue from your server"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
-
 The `reports` module lets a user report an entity, comment, or chat message, and lets moderators read the queue of reports they're responsible for.
 
 <Note>
@@ -18,6 +16,8 @@ The `reports` module lets a user report an entity, comment, or chat message, and
 ### createReport
 
 Files a report against an entity, comment, or chat message on behalf of a user. A user has at most one open report of a target: reporting it again returns that same report. Only content users posted can be reported: content with no author (the app's own, or a deleted account's) answers `400 report/no-author`, and content its author deleted or a moderator removed answers `404 report/target-not-found`. See [Create Report](/v8/api-reference/reports/create-report).
+
+**Endpoint:** [`POST /reports`](/v8/api-reference/reports/create-report)
 
 ```typescript
 const report = await sublay.reports.createReport({
@@ -59,7 +59,7 @@ const report = await sublay.reports.createReport({
 </Note>
 
 
-**Returns** — `Promise<CreateReportResponse>`
+**Returns:** `Promise<CreateReportResponse>`
 
 ```typescript
 {
@@ -79,6 +79,8 @@ The user's own report of the target, never the shared report other reporters joi
 ### fetchModeratedReports
 
 Returns a paginated list of reports in the spaces the user moderates. Each report is aggregated across all users who reported the same target, and is populated with the target content and space.
+
+**Endpoint:** [`GET /reports/moderated`](/v8/api-reference/reports/fetch-moderated-reports)
 
 ```typescript
 const { data, pagination } = await sublay.reports.fetchModeratedReports({
@@ -126,13 +128,18 @@ const { data, pagination } = await sublay.reports.fetchModeratedReports({
   The number of reports to return per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 report/invalid-query`, never lowered to `100`.
 </ParamField>
 
-<SpaceReputationParams variant="context" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds each report target's own `files` and the `avatarFile` of every person and space in the report. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<Report>>`. Each report carries every user's individual report in `userReports` (`{ id, reportId, userId, reason, details, createdAt, updatedAt }`), the moderator's `actionTaken` (or `null`), and:
+**Returns:** `Promise<PaginatedResponse<Report>>`. Each report carries every user's individual report in `userReports` (`{ id, reportId, userId, reason, details, createdAt, updatedAt }`), the moderator's `actionTaken` (or `null`), and:
 
 - `target` — the reported content, typed by `targetType`: the stored entity, comment or chat message record with its author as `user` (a [user summary](/v8/data-models/user#user-summary), or `null`), without the computed fields and associations a regular fetch adds. With `include: "files"` it also carries its own `files`. `null` when the content can no longer be found.
 - `space` — the space the report was filed in, as a [space summary](/v8/data-models/space#space-summary), or `null`.

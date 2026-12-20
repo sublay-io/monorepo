@@ -43,7 +43,7 @@ Events belong to the `events` bundle. They work standalone, but some behaviors d
 | `createdAt` | `string` | ISO timestamp when the event was created. |
 | `updatedAt` | `string` | ISO timestamp when the event was last updated. |
 
-## Event times
+## Event Times
 
 Every event is one of two kinds, told apart by which fields are set. There is no separate flag: an event is all-day when `startDate` is set.
 
@@ -59,7 +59,7 @@ Every event is one of two kinds, told apart by which fields are set. There is no
 
 Every event has an end. An event is never both kinds and never half of one: a create sends exactly one pair, and an update edits the pair of the event's kind or [switches the kind](/v8/api-reference/events/update-event#switching-kind) by sending the other kind's full pair.
 
-### Timezone names
+### Timezone Names
 
 A `timezone` sent to the API (an event's, the viewer's on [Fetch Many Events](/v8/api-reference/events/fetch-many-events), or the RSVPer's on [Set RSVP](/v8/api-reference/events/set-rsvp)) must be an IANA timezone name that both the database and the server know, written exactly as listed (case matters): `Europe/London`, `Asia/Kolkata`, `America/New_York`, `UTC`. Older alias names such as `Asia/Calcutta` and `US/Eastern` are accepted too, and stored as sent. Offsets such as `+05:00` and abbreviations such as `EST` are refused with `400 event/invalid-timezone`, and so is a name newer than the database's timezone data.
 
@@ -73,7 +73,7 @@ A backend listing events for a user passes that user's timezone.
 
 If the list of timezone names can't be checked at that moment, the request gets `503 event/timezone-check-unavailable` with a `Retry-After` header (in seconds). Nothing was changed; send the request again.
 
-### When an event starts and ends for a viewer
+### When an Event Starts and Ends for a Viewer
 
 [Fetch Many Events](/v8/api-reference/events/fetch-many-events) takes the viewer's `timezone` and places every event in time for that viewer:
 
@@ -85,7 +85,7 @@ If the list of timezone names can't be checked at that moment, the request gets 
 
 The time windows (`upcoming`, `ongoing`, `past`), the `startsAfter` / `startsBefore` range and both sorts use these moments, so timed and all-day events mix in one list. Days follow the local calendar, including days that daylight saving time makes 23 or 25 hours long.
 
-## Cover and files
+## Cover and Files
 
 An event holds one cover image and a list of any number of images and files, all of them [File](/v8/data-models/file) records with the event's `eventId`, returned together in `files` (with `include=files`). Find the cover in `files` by `coverImageId`.
 
@@ -125,7 +125,7 @@ On top of that, an event in a space follows the space's reading rules: you see i
 
 A service key sees exactly what the user it names in `actingUserId` sees, and only what an anonymous caller sees when it names nobody: there is no key bypass.
 
-## Owner and hosts
+## Owner and Hosts
 
 The user who creates an event is its **owner** (`userId`). The owner is always one of its hosts: they appear in `hostIds`, can't step down and can't be removed. Other hosts are added by the owner.
 
@@ -144,7 +144,7 @@ The user who creates an event is its **owner** (`userId`). The owner is always o
 
 **Events with no space** follow the same owner rules, with no membership requirement and no space admins or moderators.
 
-## Capacity & RSVP rules
+## Capacity & RSVP Rules
 
 - An RSVP can be `going`, `maybe`, or `not-going`. There is one RSVP per user per event.
 - RSVPs close when the event starts, and are rejected on `cancelled` events:
@@ -154,7 +154,7 @@ The user who creates an event is its **owner** (`userId`). The owner is always o
 - A `"maybe"` RSVP is rejected when `allowMaybe` is `false`.
 - A transition into `going` is rejected with `event/full` when `rsvpCounts.going` has reached `capacity`. Capacity is checked under a row-level lock, so concurrent RSVPs can never oversell the event.
 
-## Related
+## See Also
 
 - [EventRsvp data model](/v8/data-models/event-rsvp)
 - [EventInvite data model](/v8/data-models/event-invite)

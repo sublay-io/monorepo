@@ -4,6 +4,12 @@ api: "DELETE /v8/:projectId/connections/:connectionId"
 description: "Withdraw a pending request or disconnect an accepted connection by connection ID"
 ---
 
+| Request | `DELETE /v8/:projectId/connections/:connectionId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`connections`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Removes a connection record by its ID. The behavior depends on the connection's current status:
 
 - **Accepted** — either connected user can disconnect (record is deleted).
@@ -32,33 +38,6 @@ On success, returns HTTP `204 No Content` with no body.
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Not Found — 404">
-    No connection has this ID, or the acting user is neither its requester nor its receiver (the two answer alike). Also returned when the connection is removed while this request is in flight.
-    ```json
-    {
-      "error": "Connection not found.",
-      "code": "connection/not-found"
-    }
-    ```
-  </Accordion>
-  <Accordion title="Not Pending — 409">
-    The request was accepted while this request was in flight.
-    ```json
-    {
-      "error": "This connection request is no longer pending (it is accepted).",
-      "code": "connection/not-pending"
-    }
-    ```
-  </Accordion>
-  <Accordion title="Forbidden — 403">
-    The connection is a request (pending or declined) and the acting user is its receiver: only the requester can withdraw it. The receiver declines a pending request with [Decline Connection](/v8/api-reference/connections/decline-connection).
-    ```json
-    {
-      "error": "Only the requester can withdraw a connection request.",
-      "code": "connection/forbidden"
-    }
-    ```
-  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -75,12 +54,6 @@ On success, returns HTTP `204 No Content` with no body.
       "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.",
       "code": "connection/acting-user-not-allowed"
     }
-    ```
-  </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "connection/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
@@ -103,6 +76,39 @@ On success, returns HTTP `204 No Content` with no body.
       "error": "`userId` isn't accepted here: a user's own token always acts as that user.",
       "code": "connection/unsupported-param",
       "param": "userId"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Forbidden — 403">
+    The connection is a request (pending or declined) and the acting user is its receiver: only the requester can withdraw it. The receiver declines a pending request with [Decline Connection](/v8/api-reference/connections/decline-connection).
+    ```json
+    {
+      "error": "Only the requester can withdraw a connection request.",
+      "code": "connection/forbidden"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    No connection has this ID, or the acting user is neither its requester nor its receiver (the two answer alike). Also returned when the connection is removed while this request is in flight.
+    ```json
+    {
+      "error": "Connection not found.",
+      "code": "connection/not-found"
+    }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "connection/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Not Pending — 409">
+    The request was accepted while this request was in flight.
+    ```json
+    {
+      "error": "This connection request is no longer pending (it is accepted).",
+      "code": "connection/not-pending"
     }
     ```
   </Accordion>

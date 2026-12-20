@@ -4,6 +4,12 @@ api: "DELETE /v8/:projectId/workspaces/:workspaceId"
 description: "Owner-only delete that cascades the subtree"
 ---
 
+| Request | `DELETE /v8/:projectId/workspaces/:workspaceId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Rate limit** | 20 requests per 5 minutes per IP |
+
 Deletes a workspace. **Owner-only** (the workspace's own owner, or an ancestor owner via the god path). **There is no `delete-workspace` capability.**
 
 Deletion **cascades** the entire subtree in one transaction, bottom-up: invitations → members → workspaces. Every workspace actually deleted fires a `workspace.deleted` webhook (one per workspace).
@@ -37,18 +43,6 @@ Deletion **cascades** the entire subtree in one transaction, bottom-up: invitati
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Forbidden — 403">
-    ```json
-    { "error": "Owner access required.", "code": "workspace/forbidden" }
-    ```
-    The acting user can see the workspace but is neither its owner nor an owner of a workspace above it.
-  </Accordion>
-  <Accordion title="Not Found — 404">
-    The workspace doesn't exist, or the acting user has no relation to it (not its owner, an ancestor owner, a member or a reach-holder): the two answer alike, with the same body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives. Also returned when the workspace is deleted while this request is being handled.
-    ```json
-    { "error": "Workspace not found.", "code": "workspace/not-found" }
-    ```
-  </Accordion>
   <Accordion title="Invalid Path Parameter — 400">
     ```json
     { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
@@ -78,6 +72,18 @@ Deletion **cascades** the entire subtree in one transaction, bottom-up: invitati
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "workspace/acting-user-not-allowed" }
     ```
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+  </Accordion>
+  <Accordion title="Forbidden — 403">
+    ```json
+    { "error": "Owner access required.", "code": "workspace/forbidden" }
+    ```
+    The acting user can see the workspace but is neither its owner nor an owner of a workspace above it.
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    The workspace doesn't exist, or the acting user has no relation to it (not its owner, an ancestor owner, a member or a reach-holder): the two answer alike, with the same body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives. Also returned when the workspace is deleted while this request is being handled.
+    ```json
+    { "error": "Workspace not found.", "code": "workspace/not-found" }
+    ```
   </Accordion>
   <Accordion title="User Not Found — 404">
     ```json

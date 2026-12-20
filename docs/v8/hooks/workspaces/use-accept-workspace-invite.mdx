@@ -4,6 +4,12 @@ description: "Accept a workspace invitation — identity-matched + verified-emai
 icon: "plug"
 ---
 
+| Import | `import { useAcceptWorkspaceInvite } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Endpoint** | [`POST /workspace-invites/:inviteId/accept`](/v8/api-reference/workspaces/invitations/accept-invite) |
+
 ## Overview
 
 `useAcceptWorkspaceInvite` returns a callable that accepts an [invitation](/v8/data-models/workspace-invitation). The `inviteId` is non-secret. Accepting when you are already a member or the owner, or accepting again an invite you already accepted while you are still a member, succeeds without changing anything.
@@ -29,11 +35,11 @@ function AcceptButton({ inviteId }: { inviteId: string }) {
 
 ## Parameters
 
-<ParamField path="inviteId" type="string" required>
+<ParamField body="inviteId" type="string" required>
   The (non-secret) invitation UUID.
 </ParamField>
 
-<ParamField path="include" type="FilesIncludeParam">
+<ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
@@ -45,7 +51,7 @@ Your standing in the workspace, a `WorkspaceMemberStanding` — the same record 
   An unverified accept fails with `workspace/email-not-verified` — prompt the user to verify their email, then retry.
 </Note>
 
-## Error codes
+## Error Codes
 
 | Code | Status | Meaning |
 |------|--------|---------|
@@ -53,7 +59,7 @@ Your standing in the workspace, a `WorkspaceMemberStanding` — the same record 
 | `workspace/invite-not-found` | 404 | No such invitation, or it is not addressed to you. |
 | `workspace/not-pending` | 409 | Declined, revoked, accepted by another user, accepted by you before you left the workspace, or expired. An expired invitation can be [resent](/v8/hooks/workspaces/use-resend-workspace-invite); `error` says which. |
 
-## Related
+## See Also
 
 - [`useFetchMyWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-my-workspace-invites) — list the invites addressed to you
 - [Accept Invite API](/v8/api-reference/workspaces/invitations/accept-invite)

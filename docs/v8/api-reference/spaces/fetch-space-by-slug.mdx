@@ -4,6 +4,12 @@ api: "GET /v8/:projectId/spaces/by-slug"
 description: "Get a single space by its URL slug"
 ---
 
+| Request | `GET /v8/:projectId/spaces/by-slug` |
+|---|---|
+| **Sign-in** | Optional: a user token, a service key, or neither |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Rate limit** | 1000 requests per 5 minutes per IP |
+
 Fetches a space using its `slug`. Slugs are optional and unique per project.
 
 A space the viewer can't see — a private space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it — answers `404 space/not-found`, exactly like one that doesn't exist. `parentSpace` is `null` when the viewer can't see the parent, `childSpaces` lists the direct sub-spaces the viewer can see that are `public`, that the viewer is an active member of, or that the viewer is an admin or moderator of a space above, and `childSpacesCount` counts exactly those. See [Space visibility](/v8/data-models/space#visibility).
@@ -11,10 +17,6 @@ A space the viewer can't see — a private space they aren't an active member of
 `memberPermissions` is always present and reports what the viewer may do there, also for a user with no membership, a signed-out caller and a service key naming nobody (the last two get the anonymous view): `canRead` follows the reading rules of the spaces above it, and `canPost` also needs no ban in the space or above it and a `postingPermission` that lets them post. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
 
 ## Query Parameters
-
-<ParamField query="actingUserId" type="string">
-  Service key only: the user to read as. The response is exactly what that user's own access token would get (their role, `memberPermissions` and membership). Leave it out for the anonymous view. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 space/acting-user-not-allowed`).
-</ParamField>
 
 <ParamField query="slug" type="string" required>
   The URL slug of the space.
@@ -27,6 +29,10 @@ A space the viewer can't see — a private space they aren't an active member of
   Matching ignores case. An unknown value returns `400 space/invalid-query`.
 </ParamField>
 
+<ParamField query="actingUserId" type="string">
+  Service key only: the user to read as. The response is exactly what that user's own access token would get (their role, `memberPermissions` and membership). Leave it out for the anonymous view. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 space/acting-user-not-allowed`).
+</ParamField>
+
 ## Response
 
 Returns a [SpaceDetailed](/v8/data-models/space) object.
@@ -34,12 +40,6 @@ Returns a [SpaceDetailed](/v8/data-models/space) object.
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Not Found — 404">
-    The space doesn't exist, or the viewer can't see it.
-    ```json
-    { "error": "Space not found.", "code": "space/not-found" }
-    ```
-  </Accordion>
   <Accordion title="Invalid query — 400">
     Returned with code `space/invalid-query` for an unknown `include` value.
 
@@ -54,6 +54,12 @@ Returns a [SpaceDetailed](/v8/data-models/space) object.
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
     ```
   </Accordion>
+  <Accordion title="Not Found — 404">
+    The space doesn't exist, or the viewer can't see it.
+    ```json
+    { "error": "Space not found.", "code": "space/not-found" }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
     Returned when a service key names an `actingUserId` that isn't a user in this project.
 
@@ -63,4 +69,6 @@ Returns a [SpaceDetailed](/v8/data-models/space) object.
   </Accordion>
 </AccordionGroup>
 
-See also: [useFetchSpaceBySlug](/v8/hooks/spaces/use-fetch-space-by-slug)
+## See Also
+
+- [useFetchSpaceBySlug](/v8/hooks/spaces/use-fetch-space-by-slug)

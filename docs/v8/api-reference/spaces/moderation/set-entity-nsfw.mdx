@@ -4,6 +4,12 @@ api: "PATCH /v8/:projectId/spaces/:spaceId/entities/:entityId/nsfw"
 description: "Set or clear the NSFW flag on an entity within a space"
 ---
 
+| Request | `PATCH /v8/:projectId/spaces/:spaceId/entities/:entityId/nsfw` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`entities`](/v8/bundles), [`spaces`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Sets the `nsfw` flag on an entity in a space, including entities authored by other users. Requires the caller to be a moderator or admin of the space.
 
 <Note>
@@ -71,10 +77,9 @@ Requires the `entities` bundle in addition to `spaces`.
     { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "space/wrong-location", "param": "actingUserId" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+  <Accordion title="Invalid Body — 400">
     ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
+    { "error": "nsfw: Invalid input: expected boolean, received string.", "code": "moderation/invalid-body", "param": "nsfw" }
     ```
   </Accordion>
   <Accordion title="Not a Moderator — 403">
@@ -83,12 +88,6 @@ Requires the `entities` bundle in addition to `spaces`.
     { "error": "Moderator access required.", "code": "space/moderator-required" }
     ```
   </Accordion>
-  <Accordion title="Invalid Body — 400">
-    ```json
-    { "error": "nsfw: Invalid input: expected boolean, received string.", "code": "moderation/invalid-body", "param": "nsfw" }
-    ```
-  </Accordion>
-
   <Accordion title="Bundle Not Installed — 403">
     The project doesn't have the entities bundle. While it is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
     ```json
@@ -99,6 +98,13 @@ Requires the `entities` bundle in addition to `spaces`.
       "bundleId": "entities",
       "dashboardUrl": "https://…/<projectId>/database"
     }
+    ```
+  </Accordion>
+
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
     ```
   </Accordion>
 
@@ -120,4 +126,6 @@ Requires the `entities` bundle in addition to `spaces`.
   </Accordion>
 </AccordionGroup>
 
-See also: [useSetSpaceEntityNsfw](/v8/hooks/spaces/use-set-space-entity-nsfw)
+## See Also
+
+- [useSetSpaceEntityNsfw](/v8/hooks/spaces/use-set-space-entity-nsfw)

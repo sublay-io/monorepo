@@ -4,7 +4,11 @@ api: "GET /v8/:projectId/comments"
 description: "Get a comment thread: an entity's top-level comments, or a comment's replies, with optional nested replies"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Request | `GET /v8/:projectId/comments` |
+|---|---|
+| **Sign-in** | Optional: a user token, a service key, or neither |
+| **Bundle** | [`comments`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
 
 Returns one level of a comment thread, cursor-paginated:
 
@@ -17,7 +21,7 @@ Each request can also bring a few levels of replies nested inside every returned
 
 To list a user's comments across entities, use [Fetch Comments by User](/v8/api-reference/users/fetch-comments-by-user-id) instead.
 
-Authentication is optional. When there is a viewer — the signed-in user, or the user a service key names in `actingUserId` — comments by users they are [block-edged](/v8/sdk/moderation/overview#blocking) with are marked or shown as placeholders (see [Blocked authors](#blocked-authors)).
+When there is a viewer — the signed-in user, or the user a service key names in `actingUserId` — comments by users they are [block-edged](/v8/sdk/moderation/overview#blocking) with are marked or shown as placeholders (see [Blocked authors](#blocked-authors)).
 
 <Tip>
   For previews (for example, the best comment under an entity in a feed), use `include=topComments` on the entity fetch instead — it returns real content only. Thread fetches include placeholders.
@@ -25,7 +29,7 @@ Authentication is optional. When there is a viewer — the signed-in user, or th
 
 ## Query Parameters
 
-### Acting user
+### Acting User
 
 <ParamField query="actingUserId" type="string">
   Service key only: the user to list as. The page is exactly what that user's own access token would get: the [blocked-author rules](#blocked-authors) below apply to them, a moderator-removed comment of theirs is shown in full, and moderation details (`moderationReason`, `moderatedById`, `moderatedByType`) appear only where that user may see them. Leave it out for the anonymous view, with no moderation details. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 comment/acting-user-not-allowed`).
@@ -43,7 +47,7 @@ Authentication is optional. When there is a viewer — the signed-in user, or th
 
 ### Pagination
 
-<ParamField query="limit" type="number" default="10">
+<ParamField query="limit" type="number" default={10}>
   How many comments to return **at the level being fetched** (top-level comments for `entityId`, direct replies for `parentCommentId`). A whole number of at least `1` — `0`, a negative number or a non-integer value returns `400 comment/invalid-query`. Values above `100` are treated as `100`.
 </ParamField>
 
@@ -78,13 +82,13 @@ Authentication is optional. When there is a viewer — the signed-in user, or th
   For time order, use `createdAt` with `sortDir`.
 </Note>
 
-### Nested replies
+### Nested Replies
 
-<ParamField query="replyDepth" type="number" default="0">
+<ParamField query="replyDepth" type="number" default={0}>
   How many levels of replies to nest under each returned comment, from `0` (none) to `5`.
 </ParamField>
 
-<ParamField query="replyLimit" type="number" default="3">
+<ParamField query="replyLimit" type="number" default={3}>
   How many replies per comment **in the nested levels only**. Must be at least `1` — to nest nothing, use `replyDepth=0`. Values above `100` are treated as `100`.
 </ParamField>
 
@@ -102,7 +106,7 @@ Authentication is optional. When there is a viewer — the signed-in user, or th
 
 The params come in pairs: `limit` and `sortBy`/`sortDir`/`sortByReaction` describe the level you're asking for; `replyLimit` and `replySortBy`/`replySortDir`/`replySortByReaction` describe what's nested underneath. The reply sort has the same defaults as a `parentCommentId` request, so loading more of a nested level with the same sort params continues in the same order.
 
-#### Request size limit
+#### Request Size Limit
 
 Before running any query, the server computes the most comments a request could return:
 
@@ -112,7 +116,7 @@ limit × (1 + replyLimit + replyLimit² + … + replyLimit^replyDepth)
 
 using the values after `limit` and `replyLimit` are capped at 100. Requests above **500** are rejected with `400 comment/reply-budget-exceeded` — they are never silently trimmed. For example, `limit=10&replyDepth=2&replyLimit=3` can return up to 10 × 13 = 130 comments, while `limit=10&replyDepth=5&replyLimit=2` (10 × 63 = 630) is rejected.
 
-### Optional associations
+### Optional Associations
 
 <ParamField query="include" type="string">
   Associations to include, as a comma-separated value (`include=user,grants`) or repeated params, applied at every level (nested replies included). Values:
@@ -123,11 +127,62 @@ using the values after `limit` and `replyLimit` are capped at 100. Requests abov
   Matching ignores case. Every comment in a thread belongs to the entity you asked for, so `entity`, `space` and `parent` aren't available here: they return `400 comment/unsupported-param` (see [Unsupported parameters](#unsupported-parameters)). Any other unknown value returns `400 comment/invalid-query`.
 </ParamField>
 
-### Space-scoped reputation
+### Space-scoped Reputation
 
 This endpoint has a space in context, so it accepts the opt-in reputation params. They add a `spaceReputation` field to each populated author `user` (at every level), alongside the always-present `reputation` total. Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation) for the full contract.
 
-<SpaceReputationParams variant="context" field="query" rest />
+<ParamField query="spaceReputationId" type="string">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - A space ID: the reputation earned in that space.
+  - `none`: the reputation earned outside any space.
+  - `context`: the reputation earned in the space the request is about (in a list, each result's own space).
+
+  An empty value is the same as leaving it out. Any other value is refused with a `400`.
+</ParamField>
+
+<ParamField query="spaceReputationDescendants" type="boolean" default={false}>
+  `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
+</ParamField>
+
+## Reading
+
+A thread follows its entity's space. When the entity is in a space the caller can't read (see [who can read content](/v8/data-models/space#who-can-read-content)), a request with that `entityId`, or with the `parentCommentId` of any comment on that entity, returns the same empty page. A service key without `actingUserId` reads as a signed-out caller, so threads on entities in members-only and private spaces come back empty; name a member in `actingUserId` to read them.
+
+While the entity is [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes), a request with that `entityId`, or with the `parentCommentId` of any comment on that entity, returns the same empty page, for every caller, until the entity is [restored](/v8/api-reference/entities/restore-entity). Comments on an entity deleted in ghost mode (a [deleted entity](/v8/data-models/entity#deleted-entities)) work as usual.
+
+## Cursors
+
+A cursor is an opaque string. It records the sort it was created under and the last comment you received, and the next request continues right after that comment. Comments posted in the meantime don't shift what you get.
+
+- Send the same `sortBy`, `sortDir` and `sortByReaction` with a cursor as the request that returned it. A different sort returns `400 comment/cursor-sort-mismatch`; to change the sort, start over without a cursor.
+- A cursor doesn't record which entity or comment it came from. Sending it with a different `entityId` or `parentCommentId` just continues from the same sort position there.
+- **Continuing nested replies:** a `replies.pagination.nextCursor` was created under the **reply** sort. Continue it with a `parentCommentId` request for that comment, sending the reply sort as `sortBy` / `sortDir` / `sortByReaction` (for a `controversial` reply sort, leave `sortDir` out):
+
+  ```
+  GET /v8/:projectId/comments?parentCommentId=c1&cursor=<replies.pagination.nextCursor>&sortBy=<replySortBy>&sortDir=<replySortDir>
+  ```
+
+  The SDK's [`useReplies`](/v8/hooks/comments/use-replies) does this for you.
+- **Vote-ranked sorts can shift:** under `top` and `controversial`, a comment whose votes change between two requests can move past the cursor — it may be skipped (it shows up on refresh) or appear twice (de-duplicate by `id`). `createdAt` is exact.
+
+## Unsupported Parameters
+
+These parameters return `400` with code `comment/unsupported-param`, a `param` field naming the parameter, and an `error` message pointing to the replacement:
+
+| Sent | Use instead |
+|---|---|
+| `page` | Cursor pagination: leave `cursor` out on the first request, then pass `pagination.nextCursor`. |
+| `parentId` | `parentCommentId`. |
+| `userId` | [`GET /users/:userId/comments`](/v8/api-reference/users/fetch-comments-by-user-id). |
+| `blockedFilter` | Threads always include comments by users the caller blocked, marked `isAuthorBlocked: true`. `blockedFilter` is available on [`GET /users/:userId/comments`](/v8/api-reference/users/fetch-comments-by-user-id). |
+| `sourceId` | A thread already belongs to one entity. To filter a user's comments by source, use [`GET /users/:userId/comments?sourceId=…`](/v8/api-reference/users/fetch-comments-by-user-id). |
+| `include=entity`, `include=space` | Every comment in a thread belongs to the entity you requested. Supported values: `user`, `grants`, `files`. |
+| `include=parent` | Top-level comments have no parent, and replies all share the one you requested. Available on [`GET /users/:userId/comments`](/v8/api-reference/users/fetch-comments-by-user-id) and the single-comment fetches. |
+| `sortBy=new` | `sortBy=createdAt&sortDir=desc`. |
+| `sortBy=old` | `sortBy=createdAt&sortDir=asc`. |
+
+Other unknown query parameters are ignored.
 
 ## Response
 
@@ -174,7 +229,7 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
   Whether more comments exist after this batch. Exact — use it (not `repliesCount`) to decide whether to show a "load more" button.
 </ResponseField>
 
-### Nested replies
+### Nested Replies
 
 With `replyDepth` above `0`, each comment carries a `replies` field with the **same envelope** as the top level: `{ data, pagination }`. A nested `replies.pagination.nextCursor` continues that comment's replies — see [Cursors](#cursors).
 
@@ -186,11 +241,11 @@ With `replyDepth` above `0`, each comment carries a `replies` field with the **s
 
 `repliesCount` is the number of direct replies a comment has, for display. It counts every reply the thread contains — including deleted, removed and unavailable ones, which appear as placeholders — so it's the same number for every viewer and always matches what paging through the replies returns. Drive buttons from `hasMore`.
 
-### Deleted and removed comments
+### Deleted and Removed Comments
 
 Deleted and moderator-removed comments stay in the thread as **placeholders**, so the replies under them aren't lost. A placeholder keeps its position, `id`, `parentCommentId`, timestamps, `reactionCounts` and `repliesCount`, with the author and content blanked. A moderator-removed comment is shown in full to its own author. See [Placeholders](/v8/data-models/comment#placeholders).
 
-### Blocked authors
+### Blocked Authors
 
 Every comment carries two flags, `isAuthorBlocked` and `isUnavailable`. Both are always present, and always `false` when the caller isn't signed in or the `moderation` bundle isn't installed. Otherwise:
 
@@ -203,45 +258,6 @@ Every comment carries two flags, `isAuthorBlocked` and `isUnavailable`. Both are
 `isUnavailable` is deliberately neutral: it means the comment exists but can't be shown to this caller, without saying why. Replying to or reacting to an `isUnavailable` comment is refused, so hide those controls.
 
 When the **entity's** author has blocked the caller, the whole thread is unavailable to them: a request with that `entityId`, or with the `parentCommentId` of any comment on that entity, returns an empty page — exactly what an entity that doesn't exist returns.
-
-## Reading
-
-A thread follows its entity's space. When the entity is in a space the caller can't read (see [who can read content](/v8/data-models/space#who-can-read-content)), a request with that `entityId`, or with the `parentCommentId` of any comment on that entity, returns the same empty page. A service key without `actingUserId` reads as a signed-out caller, so threads on entities in members-only and private spaces come back empty; name a member in `actingUserId` to read them.
-
-While the entity is [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes), a request with that `entityId`, or with the `parentCommentId` of any comment on that entity, returns the same empty page, for every caller, until the entity is [restored](/v8/api-reference/entities/restore-entity). Comments on an entity deleted in ghost mode (a [deleted entity](/v8/data-models/entity#deleted-entities)) work as usual.
-
-## Cursors
-
-A cursor is an opaque string. It records the sort it was created under and the last comment you received, and the next request continues right after that comment. Comments posted in the meantime don't shift what you get.
-
-- Send the same `sortBy`, `sortDir` and `sortByReaction` with a cursor as the request that returned it. A different sort returns `400 comment/cursor-sort-mismatch`; to change the sort, start over without a cursor.
-- A cursor doesn't record which entity or comment it came from. Sending it with a different `entityId` or `parentCommentId` just continues from the same sort position there.
-- **Continuing nested replies:** a `replies.pagination.nextCursor` was created under the **reply** sort. Continue it with a `parentCommentId` request for that comment, sending the reply sort as `sortBy` / `sortDir` / `sortByReaction` (for a `controversial` reply sort, leave `sortDir` out):
-
-  ```
-  GET /v8/:projectId/comments?parentCommentId=c1&cursor=<replies.pagination.nextCursor>&sortBy=<replySortBy>&sortDir=<replySortDir>
-  ```
-
-  The SDK's [`useReplies`](/v8/hooks/comments/use-replies) does this for you.
-- **Vote-ranked sorts can shift:** under `top` and `controversial`, a comment whose votes change between two requests can move past the cursor — it may be skipped (it shows up on refresh) or appear twice (de-duplicate by `id`). `createdAt` is exact.
-
-## Unsupported parameters
-
-These parameters return `400` with code `comment/unsupported-param`, a `param` field naming the parameter, and an `error` message pointing to the replacement:
-
-| Sent | Use instead |
-|---|---|
-| `page` | Cursor pagination: leave `cursor` out on the first request, then pass `pagination.nextCursor`. |
-| `parentId` | `parentCommentId`. |
-| `userId` | [`GET /users/:userId/comments`](/v8/api-reference/users/fetch-comments-by-user-id). |
-| `blockedFilter` | Threads always include comments by users the caller blocked, marked `isAuthorBlocked: true`. `blockedFilter` is available on [`GET /users/:userId/comments`](/v8/api-reference/users/fetch-comments-by-user-id). |
-| `sourceId` | A thread already belongs to one entity. To filter a user's comments by source, use [`GET /users/:userId/comments?sourceId=…`](/v8/api-reference/users/fetch-comments-by-user-id). |
-| `include=entity`, `include=space` | Every comment in a thread belongs to the entity you requested. Supported values: `user`, `grants`, `files`. |
-| `include=parent` | Top-level comments have no parent, and replies all share the one you requested. Available on [`GET /users/:userId/comments`](/v8/api-reference/users/fetch-comments-by-user-id) and the single-comment fetches. |
-| `sortBy=new` | `sortBy=createdAt&sortDir=desc`. |
-| `sortBy=old` | `sortBy=createdAt&sortDir=asc`. |
-
-Other unknown query parameters are ignored.
 
 ## Error Responses
 

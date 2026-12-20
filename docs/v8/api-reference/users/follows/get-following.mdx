@@ -1,16 +1,16 @@
 ---
-title: "Get Following"
+title: "Fetch Following by User ID"
 api: "GET /v8/:projectId/users/:userId/following"
 description: "Get a paginated list of users that a specific user follows"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Request | `GET /v8/:projectId/users/:userId/following` |
+|---|---|
+| **Sign-in** | Optional: a user token, a service key, or neither |
+| **Bundle** | [`follows`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
 
-Returns a paginated list of users that the specified user follows. Authentication is optional — the endpoint works without a token. When the request has a viewer — the signed-in user, or the user a service key names in `actingUserId` — any user with a block between them and the viewer, in either direction, is excluded from the results. Block filtering requires the `moderation` bundle.
-
-<Note>
-  **Requires the `follows` bundle.** A project without the follows bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
-</Note>
+Returns a paginated list of users that the specified user follows. When the request has a viewer — the signed-in user, or the user a service key names in `actingUserId` — any user with a block between them and the viewer, in either direction, is excluded from the results. Block filtering requires the `moderation` bundle.
 
 ## Path Parameters
 
@@ -20,7 +20,7 @@ Returns a paginated list of users that the specified user follows. Authenticatio
 
 ## Query Parameters
 
-### Acting user
+### Acting User
 
 <ParamField query="include" type="string | string[]">
   `files` — adds each user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
@@ -46,11 +46,23 @@ Returns a paginated list of users that the specified user follows. Authenticatio
   Restricts which field `query` matches against — `username` or `name`. When omitted, `query` matches either field.
 </ParamField>
 
-### Space-scoped reputation
+### Space-scoped Reputation
 
 This endpoint has no space in context, so the opt-in `spaceReputationId` accepts a space **`<uuid>`** or **`none`** only — `context` is rejected (400). It adds a `spaceReputation` field to each returned user, alongside the always-present `reputation` total. Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation).
 
-<SpaceReputationParams variant="user" field="query" rest />
+<ParamField query="spaceReputationId" type="string">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - A space ID: the reputation earned in that space.
+  - `none`: the reputation earned outside any space.
+  - `context` is refused with a `400`, because there is no space to take it from.
+
+  An empty value is the same as leaving it out. Any other value is refused with a `400`.
+</ParamField>
+
+<ParamField query="spaceReputationDescendants" type="boolean" default={false}>
+  `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
+</ParamField>
 
 ## Response
 

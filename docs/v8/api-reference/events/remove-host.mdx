@@ -4,6 +4,12 @@ api: "DELETE /v8/:projectId/events/:eventId/hosts/:userId"
 description: "Revoke a user's host privileges on an event (owner-only), or step down as host"
 ---
 
+| Request | `DELETE /v8/:projectId/events/:eventId/hosts/:userId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`events`](/v8/bundles) |
+| **Rate limit** | 200 requests per 5 minutes per IP |
+
 Removes a user from the event's `hostIds`. A service key acts as the user it names in `actingUserId`. The mutation runs under a row-level lock.
 
 - **Removing another host** is **owner-only**: the caller must be the event's [owner](/v8/data-models/event#owner-and-hosts), and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it.
@@ -71,16 +77,13 @@ Returns the updated [Event](/v8/data-models/event) with the new `hostIds`. Its o
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "event/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+  <Accordion title="Unsupported Route — 400">
+    `DELETE /v8/:projectId/events/:eventId/hosts`, with the host in a request body, is not a v8 route. Once the request passes the checks that run ahead of it (such as the bundle check and id validation), it gets this error, with or without a body.
     ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "event/user-not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Not Found — 404">
-    The event doesn't exist, or the caller can't [see it](/v8/data-models/event#visibility) and isn't one of its hosts.
-    ```json
-    { "error": "Event not found.", "code": "event/not-found" }
+    {
+      "error": "`DELETE /events/:eventId/hosts` isn't supported in v8. Remove a host with `DELETE /events/:eventId/hosts/:userId`, with the host's user id in the path.",
+      "code": "event/unsupported-route"
+    }
     ```
   </Accordion>
   <Accordion title="Forbidden (not a host) — 403">
@@ -101,6 +104,18 @@ Returns the updated [Event](/v8/data-models/event) with the new `hostIds`. Its o
     { "error": "Hosts must be active members of this event's space, or admins or moderators of a space above it, and not banned from it or a space above it, to do this.", "code": "event/not-space-member" }
     ```
   </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "event/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    The event doesn't exist, or the caller can't [see it](/v8/data-models/event#visibility) and isn't one of its hosts.
+    ```json
+    { "error": "Event not found.", "code": "event/not-found" }
+    ```
+  </Accordion>
   <Accordion title="Owner Is Host — 409">
     The owner tried to step down. The owner can't be removed.
     ```json
@@ -113,15 +128,8 @@ Returns the updated [Event](/v8/data-models/event) with the new `hostIds`. Its o
     { "error": "An event must have at least one host.", "code": "event/last-host" }
     ```
   </Accordion>
-  <Accordion title="Unsupported Route — 400">
-    `DELETE /v8/:projectId/events/:eventId/hosts`, with the host in a request body, is not a v8 route. Once the request passes the checks that run ahead of it (such as the bundle check and id validation), it gets this error, with or without a body.
-    ```json
-    {
-      "error": "`DELETE /events/:eventId/hosts` isn't supported in v8. Remove a host with `DELETE /events/:eventId/hosts/:userId`, with the host's user id in the path.",
-      "code": "event/unsupported-route"
-    }
-    ```
-  </Accordion>
 </AccordionGroup>
 
-See also: [useRemoveHost](/v8/hooks/events/use-remove-host)
+## See Also
+
+- [useRemoveHost](/v8/hooks/events/use-remove-host)

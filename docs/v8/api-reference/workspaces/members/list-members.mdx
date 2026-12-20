@@ -4,6 +4,12 @@ api: "GET /v8/:projectId/workspaces/:workspaceId/members"
 description: "The unified roster — one entry per distinct user, each with a reasons array"
 ---
 
+| Request | `GET /v8/:projectId/workspaces/:workspaceId/members` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Rate limit** | 500 requests per 5 minutes per IP |
+
 Returns the roster as a **single unified array, one entry per distinct user**, each carrying a `reasons` array explaining *why* the user appears. Requires **roster visibility** — **any relation** to the workspace (owner, ancestor-owner, member, or reach-holder). A caller with no relation gets a `404`.
 
 **Always returned in full — never paginated.** `include` flags only *add* entries; they never change the shape. `countOnly` is the numbers-only escape hatch.
@@ -83,7 +89,7 @@ Each entry's `reasons[]` contains `{ type, ...detail }` objects. A user present 
   Sealing ("may I see this roster at all?") and the fence ("may I see its members' authority?") are two different tiers, and clearing the first does not clear the second. On any given node, `include=descendants` hands you exactly the authority fields that node's own roster read (`GET /workspaces/C/members`) would hand you — never more.
 </Note>
 
-## Response (full roster)
+## Response (Full Roster)
 
 The roster in full under `data`, one entry per distinct user.
 
@@ -178,4 +184,7 @@ Each entry's `user` is a [user summary](/v8/data-models/user#user-summary), or `
   </Accordion>
 </AccordionGroup>
 
-See also: [useFetchWorkspaceMembers](/v8/hooks/workspaces/use-fetch-workspace-members) · [Fetch Member Standing](/v8/api-reference/workspaces/members/fetch-member-standing)
+## See Also
+
+- [useFetchWorkspaceMembers](/v8/hooks/workspaces/use-fetch-workspace-members)
+- [Fetch Member Standing](/v8/api-reference/workspaces/members/fetch-member-standing)

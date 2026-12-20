@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/workspace-invites/:inviteId/decline"
 description: "Decline an invitation — identity-matched and verification-gated"
 ---
 
+| Request | `POST /v8/:projectId/workspace-invites/:inviteId/decline` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Declines an invitation. Identity-matched (the caller must be the invite's target) **and** verification-gated — a **verified email is required**, exactly as it is to [accept](/v8/api-reference/workspaces/invitations/accept-invite). Without that gate, someone who signed up with another person's address and never verified it could burn the real target's invite by moving it to the terminal `declined` state. This is **not** a key-bypass gate: a service key acting as a named `actingUserId` still requires *that* user to be verified.
 
 Marks the invite `declined` and fires `workspace.invite.declined`.
@@ -29,24 +35,6 @@ Marks the invite `declined` and fires `workspace.invite.declined`.
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Email Not Verified — 403">
-    ```json
-    { "error": "A verified email is required to decline an invitation.", "code": "workspace/email-not-verified" }
-    ```
-  </Accordion>
-  <Accordion title="Not the Target — 404">
-    A caller who is not the invitation's target receives the **same** `404` as a
-    non-existent invitation.
-    ```json
-    { "error": "Invitation not found.", "code": "workspace/invite-not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Not Pending — 409">
-    ```json
-    { "error": "This invitation is no longer pending.", "code": "workspace/not-pending" }
-    ```
-    The invitation is already `accepted`, `declined`, or `revoked`.
-  </Accordion>
   <Accordion title="Missing Acting User — 400">
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "workspace/missing-user-id" }
@@ -65,6 +53,24 @@ Marks the invite `declined` and fires `workspace.invite.declined`.
     ```
     A field this endpoint reads from the body was sent in the query string. `actingUserId` and every body field go in the JSON body.
   </Accordion>
+  <Accordion title="Invalid Path Parameter — 400">
+    ```json
+    { "error": "Invalid invitation id: expected a UUID.", "code": "workspace/invalid-params", "param": "inviteId" }
+    ```
+    Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
+  </Accordion>
+  <Accordion title="Email Not Verified — 403">
+    ```json
+    { "error": "A verified email is required to decline an invitation.", "code": "workspace/email-not-verified" }
+    ```
+  </Accordion>
+  <Accordion title="Not the Target — 404">
+    A caller who is not the invitation's target receives the **same** `404` as a
+    non-existent invitation.
+    ```json
+    { "error": "Invitation not found.", "code": "workspace/invite-not-found" }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
@@ -77,12 +83,14 @@ Marks the invite `declined` and fires `workspace.invite.declined`.
     ```
     The user behind the request no longer exists, for example a user token that outlived its user.
   </Accordion>
-  <Accordion title="Invalid Path Parameter — 400">
+  <Accordion title="Not Pending — 409">
     ```json
-    { "error": "Invalid invitation id: expected a UUID.", "code": "workspace/invalid-params", "param": "inviteId" }
+    { "error": "This invitation is no longer pending.", "code": "workspace/not-pending" }
     ```
-    Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
+    The invitation is already `accepted`, `declined`, or `revoked`.
   </Accordion>
 </AccordionGroup>
 
-See also: [useDeclineWorkspaceInvite](/v8/hooks/workspaces/use-decline-workspace-invite)
+## See Also
+
+- [useDeclineWorkspaceInvite](/v8/hooks/workspaces/use-decline-workspace-invite)

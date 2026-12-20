@@ -4,6 +4,12 @@ api: "GET /v8/:projectId/events/:eventId/invites"
 description: "List an event's invited users (hosts and the admins and moderators of the space or a space above it)"
 ---
 
+| Request | `GET /v8/:projectId/events/:eventId/invites` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`events`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
+
 Returns a paginated list of [EventInvite](/v8/data-models/event-invite) records, each with the invited `user` populated. Open to the event's hosts — for an event in a space, while they are active members of it (or admins or moderators of a space above it) and not banned in it or a space above it — and to the space's active admins and moderators. Anyone else who can see the event receives `403`; a missing event, or one the caller can't see and doesn't host, receives `404`. A service key acts as the user it names in `actingUserId`. Results are ordered by `invitedAt` descending.
 
 ## Path Parameters
@@ -65,18 +71,6 @@ Returns a paginated response: `{ data: EventInvite[], pagination: {...} }`. Each
     }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "event/user-not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Not Found — 404">
-    The event doesn't exist, or the caller can't [see it](/v8/data-models/event#visibility) and isn't one of its hosts.
-    ```json
-    { "error": "Event not found.", "code": "event/not-found" }
-    ```
-  </Accordion>
   <Accordion title="Forbidden — 403">
     The caller can see the event but isn't one of its hosts or an admin or moderator of its space or of a space above it.
     ```json
@@ -89,6 +83,20 @@ Returns a paginated response: `{ data: EventInvite[], pagination: {...} }`. Each
     { "error": "Hosts must be active members of this event's space, or admins or moderators of a space above it, and not banned from it or a space above it, to do this.", "code": "event/not-space-member" }
     ```
   </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "event/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    The event doesn't exist, or the caller can't [see it](/v8/data-models/event#visibility) and isn't one of its hosts.
+    ```json
+    { "error": "Event not found.", "code": "event/not-found" }
+    ```
+  </Accordion>
 </AccordionGroup>
 
-See also: [useFetchInvitees](/v8/hooks/events/use-fetch-invitees)
+## See Also
+
+- [useFetchInvitees](/v8/hooks/events/use-fetch-invitees)

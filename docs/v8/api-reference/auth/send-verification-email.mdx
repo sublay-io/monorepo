@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/auth/send-verification-email"
 description: "Send an email verification token or link to the authenticated user"
 ---
 
+| Request | `POST /v8/:projectId/auth/send-verification-email` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | None |
+| **Rate limit** | 3 requests per 15 minutes per IP |
+
 Sends a verification email to the authenticated user's registered email address. The token or link expires after **5 minutes**.
 
 This is for a signed-in user. When the project requires email verification before sign-in, unconfirmed users with a password can't be signed in; they get their confirmation email from [Sign Up](/v8/api-reference/auth/sign-up) and from a refused [Sign In](/v8/api-reference/auth/sign-in) instead, and that link or code lasts **24 hours**.
@@ -14,14 +20,14 @@ Requires a valid user access token, or a service key that names the user in `act
 
 All parameters are optional.
 
-<ParamField body="mode" type='"code" | "link"' default='"code"'>
+<ParamField body="mode" type='"code" | "link"' default="code">
   Delivery mode.
 
   - `"code"` — The email contains a short token the user types into your app. Call the [Verify Email](/v8/api-reference/auth/verify-email) endpoint to complete verification.
   - `"link"` — The email contains a button that opens a Sublay page where the user confirms; confirming verifies the email, then shows a success page that sends them on to `redirectUrl` (or stays there if none was given). See [Verify Email Link](/v8/api-reference/auth/verify-email-link).
 </ParamField>
 
-<ParamField body="tokenFormat" type='"hex" | "numeric" | "alpha" | "alphanumeric"' default='"hex"'>
+<ParamField body="tokenFormat" type='"hex" | "numeric" | "alpha" | "alphanumeric"' default="hex">
   Character set used to generate the token.
 
   | Value | Example | Notes |
@@ -32,7 +38,7 @@ All parameters are optional.
   | `"alphanumeric"` | `B4KR9Z` | Uppercase letters and digits. |
 </ParamField>
 
-<ParamField body="tokenLength" type="number" default="6">
+<ParamField body="tokenLength" type="number" default={6}>
   Length of the generated token. Must be an integer between `4` and `12`. Ignored when `tokenFormat` is `"hex"`.
 </ParamField>
 
@@ -54,7 +60,7 @@ All parameters are optional.
 
 `204 No Content` with no body whenever the request is processed without a server error, including when the user is already verified.
 
-## Error Codes
+## Error Responses
 
 | Code | Status | Description |
 |------|--------|-------------|

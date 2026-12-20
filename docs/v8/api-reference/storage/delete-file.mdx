@@ -4,9 +4,15 @@ api: "DELETE /v8/:projectId/storage/:fileId"
 description: "Delete a file and all its variants from storage"
 ---
 
+| Request | `DELETE /v8/:projectId/storage/:fileId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`files-images`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Deletes a file record and removes all associated storage objects. For image files, all generated variants are also deleted.
 
-Requires authentication. **The owner deletes:** a file with an owner is deleted only as that user — with their own access token, or with a service key naming them in `actingUserId`, and the request then runs exactly as theirs (suspension included). An app-owned file (uploaded without an `actingUserId`) is deleted only by a service key naming nobody; a user token gets `403`.
+**The owner deletes:** a file with an owner is deleted only as that user — with their own access token, or with a service key naming them in `actingUserId`, and the request then runs exactly as theirs (suspension included). An app-owned file (uploaded without an `actingUserId`) is deleted only by a service key naming nobody; a user token gets `403`.
 
 The owner can delete any of their files here except these, refused with `409 storage/file-attached`:
 
@@ -19,8 +25,6 @@ The owner can delete any of their files here except these, refused with `409 sto
 - an event's file, its cover included: remove it with `removeFileIds` on [Update Event](/v8/api-reference/events/update-event).
 
 A file whose comment was deleted belongs to nothing, as does a file whose record no longer exists: its owner deletes it here like any other file. (A ghost entity has no files left: its delete removed them.)
-
-**Rate limit**: 50 requests per 5 minutes.
 
 ## Path Parameters
 
@@ -47,15 +51,36 @@ A file whose comment was deleted belongs to nothing, as does a file whose record
     { "error": "Invalid file id: expected a UUID.", "code": "storage/invalid-params", "param": "fileId" }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
+  <Accordion title="Missing User ID — 400">
+    A service key sent no `actingUserId` for a file that has an owner. Name the owner: the request then runs exactly as their own.
+
     ```json
-    { "error": "File not found.", "code": "storage/file-not-found" }
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "storage/missing-user-id" }
+    ```
+  </Accordion>
+  <Accordion title="Acting User Not Allowed — 400">
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+
+    ```json
+    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "storage/acting-user-not-allowed" }
     ```
   </Accordion>
   <Accordion title="Forbidden — 403">
     Returned when the acting user doesn't own the file, or when a user token, or a service key naming a user, deletes an app-owned file.
     ```json
     { "error": "Only the file's owner can delete it.", "code": "storage/forbidden" }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    ```json
+    { "error": "File not found.", "code": "storage/file-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "storage/user-not-found" }
     ```
   </Accordion>
   <Accordion title="File Attached — 409">
@@ -86,27 +111,6 @@ A file whose comment was deleted belongs to nothing, as does a file whose record
     A conversation's avatar:
     ```json
     { "error": "This file belongs to a conversation's avatar, so it can't be deleted here. Remove it through the conversation's update: list its id in `removeFileIds`.", "code": "storage/file-attached" }
-    ```
-  </Accordion>
-  <Accordion title="Missing User ID — 400">
-    A service key sent no `actingUserId` for a file that has an owner. Name the owner: the request then runs exactly as their own.
-
-    ```json
-    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "storage/missing-user-id" }
-    ```
-  </Accordion>
-  <Accordion title="Acting User Not Allowed — 400">
-    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
-
-    ```json
-    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "storage/acting-user-not-allowed" }
-    ```
-  </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "storage/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Server Error — 500">

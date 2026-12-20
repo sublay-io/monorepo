@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/oauth/authorize"
 description: "Initiate an OAuth sign-in or sign-up flow"
 ---
 
+| Request | `POST /v8/:projectId/oauth/authorize` |
+|---|---|
+| **Sign-in** | None |
+| **Bundle** | None |
+| **Rate limit** | 20 requests per 5 minutes per IP |
+
 Initiates an OAuth 2.0 authorization flow for unauthenticated users (sign-in or sign-up). Returns an authorization URL that the client should redirect the browser to. Sublay sends the browser on to the provider, and after the user authenticates there, back to the `redirectAfterAuth` URL with tokens in the URL fragment.
 
 <Note>
@@ -24,24 +30,6 @@ Initiates an OAuth 2.0 authorization flow for unauthenticated users (sign-in or 
   of up to 2,000 characters and must be present in the provider's configured
   allowed redirect URIs.
 </ParamField>
-
-## Response
-
-<ResponseField name="authorizationUrl" type="string">
-  The URL to send the user's browser to, to begin the OAuth flow. It is a
-  one-time Sublay URL that redirects to the provider; it expires after 10
-  minutes.
-</ResponseField>
-
-<Note>
-  Open `authorizationUrl` as-is, in the browser (or auth session) that should
-  end up signed in. It points to Sublay first, which ties the sign-in to that
-  browser and then sends it on to the provider. A sign-in that returns to a
-  different browser is refused with `error=state_mismatch`, and so is the
-  older of two sign-ins started at the same time in one browser (in any app
-  that uses Sublay). An Apple sign-in doesn't affect one with another
-  provider, or the other way round.
-</Note>
 
 ## Callback
 
@@ -64,6 +52,24 @@ https://yourapp.com/callback?error=access_denied&error_description=...
 `error=account_email_not_confirmed` means the project requires email verification before sign-in and the Sublay account this sign-in leads to has a password and an email that isn't confirmed yet (the REST equivalent is `403 auth/email-not-verified`). No session is created. A confirmation link is emailed to the address on the account (unless one went out in the last 10 minutes), and `error_description` says so: "Confirm your email to sign in. We've sent a confirmation link to the email on this account." The two are different: `email_not_verified` is about the provider's email, `account_email_not_confirmed` about the Sublay account's own email.
 
 `error=link_needs_confirmed_email` comes from [linking](/v8/api-reference/oauth/link) a provider, not from a sign-in; see that page.
+
+## Response
+
+<ResponseField name="authorizationUrl" type="string">
+  The URL to send the user's browser to, to begin the OAuth flow. It is a
+  one-time Sublay URL that redirects to the provider; it expires after 10
+  minutes.
+</ResponseField>
+
+<Note>
+  Open `authorizationUrl` as-is, in the browser (or auth session) that should
+  end up signed in. It points to Sublay first, which ties the sign-in to that
+  browser and then sends it on to the provider. A sign-in that returns to a
+  different browser is refused with `error=state_mismatch`, and so is the
+  older of two sign-ins started at the same time in one browser (in any app
+  that uses Sublay). An Apple sign-in doesn't affect one with another
+  provider, or the other way round.
+</Note>
 
 ## Error Responses
 

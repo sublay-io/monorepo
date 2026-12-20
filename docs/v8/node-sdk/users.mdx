@@ -3,8 +3,6 @@ title: "Users"
 description: "Fetch, update and delete user profiles, check usernames, and query follow and connection graphs"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
-
 The `users` module provides server-side access to user profiles, social graph data (follows and connections), and username availability. All operations use your project API key and do not require a user access token. Reads that depend on who is looking (profiles, suggestions, follower, following and connection lists and counts, comment history) take an optional [`actingUserId`](/v8/node-sdk/overview#acting-on-behalf-of-a-user) to read as that user; without it they return the anonymous view. `updateUser` acts as the user being updated, so it requires `actingUserId` set to that user; `deleteUser` acts as your app and takes no `actingUserId`.
 
 ---
@@ -12,6 +10,8 @@ The `users` module provides server-side access to user profiles, social graph da
 ### fetchUser
 
 Fetches a user profile by their internal Sublay user ID.
+
+**Endpoint:** [`GET /users/:userId`](/v8/api-reference/users/fetch-user)
 
 ```typescript
 const user = await sublay.users.fetchUser({ userId: "usr_abc123" });
@@ -29,15 +29,22 @@ const user = await sublay.users.fetchUser({ userId: "usr_abc123" });
   Associations to populate, as a single value or an array. The only value is `"files"`, which populates `avatarFile` and `bannerFile`.
 </ParamField>
 
-<SpaceReputationParams variant="user" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-**Returns** — `Promise<User>`
+  - `spaceId`: a space ID, or `"none"` for the reputation earned outside any space. `"context"` is refused with a `400`, because there is no space to take it from.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+**Returns:** `Promise<User>`
 
 ---
 
 ### fetchUserByForeignId
 
 Fetches a user profile by your application's own user identifier. It only reads: a user that doesn't exist throws a `404`. To create the user when missing, use [`fetchOrCreateUserByForeignId`](#fetchorcreateuserbyforeignid).
+
+**Endpoint:** [`GET /users/by-foreign-id`](/v8/api-reference/users/fetch-user-by-foreign-id)
 
 ```typescript
 const user = await sublay.users.fetchUserByForeignId({
@@ -57,15 +64,22 @@ const user = await sublay.users.fetchUserByForeignId({
   Associations to populate, as a single value or an array. The only value is `"files"`, which populates `avatarFile` and `bannerFile`.
 </ParamField>
 
-<SpaceReputationParams variant="user" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-**Returns** — `Promise<User>`
+  - `spaceId`: a space ID, or `"none"` for the reputation earned outside any space. `"context"` is refused with a `400`, because there is no space to take it from.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+**Returns:** `Promise<User>`
 
 ---
 
 ### fetchOrCreateUserByForeignId
 
 Returns the user with your application's identifier, or creates them with the given profile when there is none. An existing user comes back unchanged: the profile fields are used only to create. The request sends everything in the body, so the profile never appears in a URL. Props type: `FetchOrCreateUserByForeignIdProps`. See [`POST /users/by-foreign-id`](/v8/api-reference/users/fetch-or-create-user-by-foreign-id).
+
+**Endpoint:** [`POST /users/by-foreign-id`](/v8/api-reference/users/fetch-or-create-user-by-foreign-id)
 
 ```typescript
 const { user, created } = await sublay.users.fetchOrCreateUserByForeignId({
@@ -112,15 +126,22 @@ const { user, created } = await sublay.users.fetchOrCreateUserByForeignId({
   Read as this user: a user who has blocked them comes back as `404`, and nothing is created. It never changes who creates: a user this call creates is always created by the app.
 </ParamField>
 
-<SpaceReputationParams variant="user" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-**Returns** — `Promise<FetchOrCreateUserByForeignIdResult>`: `{ user: User; created: boolean }`. `created` is `true` when this call created the user (HTTP `201`) and `false` when the user already existed (HTTP `200`, also when another call created them concurrently).
+  - `spaceId`: a space ID, or `"none"` for the reputation earned outside any space. `"context"` is refused with a `400`, because there is no space to take it from.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+**Returns:** `Promise<FetchOrCreateUserByForeignIdResult>`: `{ user: User; created: boolean }`. `created` is `true` when this call created the user (HTTP `201`) and `false` when the user already existed (HTTP `200`, also when another call created them concurrently).
 
 ---
 
 ### fetchUserByUsername
 
 Fetches a user profile by their username.
+
+**Endpoint:** [`GET /users/by-username`](/v8/api-reference/users/fetch-user-by-username)
 
 ```typescript
 const user = await sublay.users.fetchUserByUsername({ username: "alice" });
@@ -138,15 +159,22 @@ const user = await sublay.users.fetchUserByUsername({ username: "alice" });
   Associations to populate, as a single value or an array. The only value is `"files"`, which populates `avatarFile` and `bannerFile`.
 </ParamField>
 
-<SpaceReputationParams variant="user" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-**Returns** — `Promise<User>`
+  - `spaceId`: a space ID, or `"none"` for the reputation earned outside any space. `"context"` is refused with a `400`, because there is no space to take it from.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+**Returns:** `Promise<User>`
 
 ---
 
 ### updateUser
 
 Updates a user's profile fields. The update acts as that user: `actingUserId` must be the same user as `userId`, and the request behaves exactly as their own access token would (`403 user/forbidden` if the two differ).
+
+**Endpoint:** [`PATCH /users/:userId`](/v8/api-reference/users/update-user)
 
 ```typescript
 const updatedUser = await sublay.users.updateUser({
@@ -233,7 +261,7 @@ if (user.bannerFileId) {
 }
 ```
 
-**Returns** — `Promise<AuthUser>` — the updated user as they see themselves (see [AuthUser](/v8/data-models/user#authuser)).
+**Returns:** `Promise<AuthUser>` — the updated user as they see themselves (see [AuthUser](/v8/data-models/user#authuser)).
 
 ---
 
@@ -245,6 +273,8 @@ Permanently deletes a user and cascades cleanup across all of their related data
   This is a hard, irreversible delete — the user and their related data cannot be recovered.
 </Warning>
 
+**Endpoint:** [`DELETE /users/:userId`](/v8/api-reference/users/delete-user)
+
 ```typescript
 await sublay.users.deleteUser({ userId: "usr_abc123" });
 ```
@@ -253,13 +283,15 @@ await sublay.users.deleteUser({ userId: "usr_abc123" });
   The Sublay user ID to delete.
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 ---
 
 ### fetchUserSuggestions
 
 Returns users whose name or username matches a partial query string. Useful for mention autocomplete on the server.
+
+**Endpoint:** [`GET /users/suggestions`](/v8/api-reference/users/fetch-user-suggestions)
 
 ```typescript
 const { data: users } = await sublay.users.fetchUserSuggestions({ query: "ali" });
@@ -273,19 +305,26 @@ const { data: users } = await sublay.users.fetchUserSuggestions({ query: "ali" }
   Read as this user: the result is exactly what their own access token would get, so users block-edged with them are left out. Omit for the anonymous view.
 </ParamField>
 
-<SpaceReputationParams variant="user" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, or `"none"` for the reputation earned outside any space. `"context"` is refused with a `400`, because there is no space to take it from.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<{ data: UserSummary[] }>`: [user summaries](/v8/data-models/user#user-summary)
+**Returns:** `Promise<{ data: UserSummary[] }>`: [user summaries](/v8/data-models/user#user-summary)
 
 ---
 
 ### checkUsernameAvailability
 
 Checks whether a username is available for registration.
+
+**Endpoint:** [`GET /users/check-username`](/v8/api-reference/users/check-username-availability)
 
 ```typescript
 const { available } = await sublay.users.checkUsernameAvailability({
@@ -297,7 +336,7 @@ const { available } = await sublay.users.checkUsernameAvailability({
   The username to check.
 </ParamField>
 
-**Returns** — `Promise<{ available: boolean }>`
+**Returns:** `Promise<{ available: boolean }>`
 
 ---
 
@@ -308,6 +347,8 @@ Returns a user's comments — top-level comments and replies alike, across entit
 <Note>
   Pass `actingUserId` to read the history as that user: their own moderator-removed comments are included in full, the block rules and `blockedFilter` apply from their perspective (comments on an entity whose author blocked them are left out, except [their own](/v8/api-reference/users/fetch-comments-by-user-id#your-own-comments-on-an-unavailable-entity)), the `isAuthorBlocked` / `isUnavailable` flags are set, `userReaction` is populated, and the [moderation details](/v8/data-models/comment#moderation-fields) are what that user may see. Without it the read is anonymous: deleted and moderator-removed comments are left out, no block rule applies, `isAuthorBlocked` and `isUnavailable` are always `false`, `userReaction` isn't populated, and no moderation details are included.
 </Note>
+
+**Endpoint:** [`GET /users/:userId/comments`](/v8/api-reference/users/fetch-comments-by-user-id)
 
 ```typescript
 const { data, pagination } = await sublay.users.fetchCommentsByUserId({
@@ -368,15 +409,22 @@ const next = await sublay.users.fetchCommentsByUserId({
   Related data to populate: `"user"`, `"entity"`, `"space"`, `"parent"`, `"grants"`, `"files"` (every file record in the response: the comment's images and files, the `avatarFile` of its author and of `entity.space`, and the own files of the parent comment and the entity when those are included; empty values without the `files-images` bundle).
 </ParamField>
 
-<SpaceReputationParams variant="context" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-**Returns** — `Promise<CursorPaginatedResponse<Comment>>` — `{ data, pagination: { nextCursor, hasMore } }`
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+**Returns:** `Promise<CursorPaginatedResponse<Comment>>` — `{ data, pagination: { nextCursor, hasMore } }`
 
 ---
 
 ### fetchFollowersByUserId
 
 Returns a paginated list of the specified user's followers.
+
+**Endpoint:** [`GET /users/:userId/followers`](/v8/api-reference/users/follows/get-followers)
 
 ```typescript
 const { data, pagination } = await sublay.users.fetchFollowersByUserId({
@@ -410,19 +458,26 @@ const { data, pagination } = await sublay.users.fetchFollowersByUserId({
   Restricts which field `query` matches against — `username` or `name`. When omitted, `query` matches either field.
 </ParamField>
 
-<SpaceReputationParams variant="user" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, or `"none"` for the reputation earned outside any space. `"context"` is refused with a `400`, because there is no space to take it from.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<FollowRow>>` — each [`FollowRow`](/v8/data-models/follow#followrow) is `{ id, user, createdAt }`, where `user` is the follower.
+**Returns:** `Promise<PaginatedResponse<FollowRow>>` — each [`FollowRow`](/v8/data-models/follow#followrow) is `{ id, user, createdAt }`, where `user` is the follower.
 
 ---
 
 ### fetchFollowersCountByUserId
 
 Returns the total number of followers for a user.
+
+**Endpoint:** [`GET /users/:userId/followers-count`](/v8/api-reference/users/follows/get-followers-count)
 
 ```typescript
 const { count } = await sublay.users.fetchFollowersCountByUserId({
@@ -438,13 +493,15 @@ const { count } = await sublay.users.fetchFollowersCountByUserId({
   Read as this user: the result is exactly what their own access token would get, so users block-edged with them are left out. Omit for the anonymous view.
 </ParamField>
 
-**Returns** — `Promise<{ count: number }>`
+**Returns:** `Promise<{ count: number }>`
 
 ---
 
 ### fetchFollowingByUserId
 
 Returns a paginated list of users that the specified user is following.
+
+**Endpoint:** [`GET /users/:userId/following`](/v8/api-reference/users/follows/get-following)
 
 ```typescript
 const { data, pagination } = await sublay.users.fetchFollowingByUserId({
@@ -478,19 +535,26 @@ const { data, pagination } = await sublay.users.fetchFollowingByUserId({
   Restricts which field `query` matches against — `username` or `name`. When omitted, `query` matches either field.
 </ParamField>
 
-<SpaceReputationParams variant="user" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, or `"none"` for the reputation earned outside any space. `"context"` is refused with a `400`, because there is no space to take it from.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<FollowRow>>` — each [`FollowRow`](/v8/data-models/follow#followrow) is `{ id, user, createdAt }`, where `user` is the followed user.
+**Returns:** `Promise<PaginatedResponse<FollowRow>>` — each [`FollowRow`](/v8/data-models/follow#followrow) is `{ id, user, createdAt }`, where `user` is the followed user.
 
 ---
 
 ### fetchFollowingCountByUserId
 
 Returns the number of users the specified user is following.
+
+**Endpoint:** [`GET /users/:userId/following-count`](/v8/api-reference/users/follows/get-following-count)
 
 ```typescript
 const { count } = await sublay.users.fetchFollowingCountByUserId({
@@ -506,13 +570,15 @@ const { count } = await sublay.users.fetchFollowingCountByUserId({
   Read as this user: the result is exactly what their own access token would get, so users block-edged with them are left out. Omit for the anonymous view.
 </ParamField>
 
-**Returns** — `Promise<{ count: number }>`
+**Returns:** `Promise<{ count: number }>`
 
 ---
 
 ### fetchConnectionsByUserId
 
 Returns a paginated list of a user's accepted connections.
+
+**Endpoint:** [`GET /users/:userId/connections`](/v8/api-reference/users/connections/get-connections)
 
 ```typescript
 const { data, pagination } = await sublay.users.fetchConnectionsByUserId({
@@ -546,19 +612,26 @@ const { data, pagination } = await sublay.users.fetchConnectionsByUserId({
   Restricts which field `query` matches against — `username` or `name`. When omitted, `query` matches either field.
 </ParamField>
 
-<SpaceReputationParams variant="user" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, or `"none"` for the reputation earned outside any space. `"context"` is refused with a `400`, because there is no space to take it from.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<AcceptedConnectionRow>>` — each [`AcceptedConnectionRow`](/v8/data-models/connection#acceptedconnectionrow) is `{ id, user, status, createdAt, respondedAt }`, where `user` is the specified user's connection.
+**Returns:** `Promise<PaginatedResponse<AcceptedConnectionRow>>` — each [`AcceptedConnectionRow`](/v8/data-models/connection#acceptedconnectionrow) is `{ id, user, status, createdAt, respondedAt }`, where `user` is the specified user's connection.
 
 ---
 
 ### fetchConnectionsCountByUserId
 
 Returns the number of accepted connections for a user.
+
+**Endpoint:** [`GET /users/:userId/connections-count`](/v8/api-reference/users/connections/get-connections-count)
 
 ```typescript
 const { count } = await sublay.users.fetchConnectionsCountByUserId({
@@ -574,11 +647,11 @@ const { count } = await sublay.users.fetchConnectionsCountByUserId({
   Read as this user: the result is exactly what their own access token would get, so users block-edged with them are left out. Omit for the anonymous view.
 </ParamField>
 
-**Returns** — `Promise<{ count: number }>`
+**Returns:** `Promise<{ count: number }>`
 
 ---
 
-## Acting on a user's follows and connections
+## Acting on a User's Follows and Connections
 
 The functions above are read-only queries about a target user. The functions below **perform an action** on behalf of one user toward another, so they take both:
 
@@ -596,6 +669,8 @@ The functions above are read-only queries about a target user. The functions bel
 ### createFollow
 
 Makes one user follow another.
+
+**Endpoint:** [`POST /users/:userId/follow`](/v8/api-reference/users/follows/follow-user)
 
 ```typescript
 const follow = await sublay.users.createFollow({
@@ -616,13 +691,15 @@ const follow = await sublay.users.createFollow({
   A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<FollowRow>` — `{ id, user, createdAt }`, where `user` is the followed user. Following a user the acting user already follows is not an error: it resolves with the existing follow, the same record a new follow gives, so a repeat is safe.
+**Returns:** `Promise<FollowRow>` — `{ id, user, createdAt }`, where `user` is the followed user. Following a user the acting user already follows is not an error: it resolves with the existing follow, the same record a new follow gives, so a repeat is safe.
 
 ---
 
 ### deleteFollow
 
 Makes one user unfollow another.
+
+**Endpoint:** [`DELETE /users/:userId/follow`](/v8/api-reference/users/follows/unfollow-user)
 
 ```typescript
 await sublay.users.deleteFollow({
@@ -639,13 +716,15 @@ await sublay.users.deleteFollow({
   The user performing the unfollow (the follower).
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 ---
 
 ### fetchFollowStatus
 
 Checks whether the acting user follows the target user.
+
+**Endpoint:** [`GET /users/:userId/follow`](/v8/api-reference/users/follows/get-follow-status)
 
 ```typescript
 const status = await sublay.users.fetchFollowStatus({
@@ -669,7 +748,7 @@ if (status.isFollowing) {
   A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<FollowStatus>`
+**Returns:** `Promise<FollowStatus>`
 
 ```typescript
 type FollowStatus =
@@ -684,6 +763,8 @@ type FollowStatus =
 ### requestConnection
 
 Sends a connection request from the acting user to the target user.
+
+**Endpoint:** [`POST /users/:userId/connection`](/v8/api-reference/users/connections/request-connection)
 
 ```typescript
 const connection = await sublay.users.requestConnection({
@@ -709,7 +790,7 @@ const connection = await sublay.users.requestConnection({
   A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<ConnectionRow>` — the pending request, with `type: "sent"` and `user` = the target. See [ConnectionRow](/v8/data-models/connection#connectionrow).
+**Returns:** `Promise<ConnectionRow>` — the pending request, with `type: "sent"` and `user` = the target. See [ConnectionRow](/v8/data-models/connection#connectionrow).
 
 When a connection already exists, a request the acting user sent, or an accepted connection, resolves to that row, so a repeat is safe (the stored message is kept, and the target is not notified again). A decline is silent: a request the target declined resolves as pending, like any other sent request. A request the target already sent the acting user, pending or declined by the acting user, rejects with `409 connection/request-received`; the error body carries that request as `connection`, so you can accept it instead.
 
@@ -718,6 +799,8 @@ When a connection already exists, a request the acting user sent, or an accepted
 ### fetchConnectionStatus
 
 Returns the connection status between the acting user and the target user.
+
+**Endpoint:** [`GET /users/:userId/connection`](/v8/api-reference/users/connections/get-connection-status)
 
 ```typescript
 const status = await sublay.users.fetchConnectionStatus({
@@ -741,7 +824,7 @@ if ("connection" in status) {
   A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<ConnectionStatus>`
+**Returns:** `Promise<ConnectionStatus>`
 
 ```typescript
 type ConnectionStatus =
@@ -761,6 +844,8 @@ type ConnectionStatus =
 
 Removes the connection between the acting user and the target user: disconnects an accepted connection, or withdraws a request the acting user sent (pending, or declined by the target). Both delete the connection. A request the acting user received can't be removed this way: it rejects with `403 connection/forbidden`. To decline it, use [`connections.declineConnection`](/v8/node-sdk/connections#declineconnection).
 
+**Endpoint:** [`DELETE /users/:userId/connection`](/v8/api-reference/users/connections/remove-connection)
+
 ```typescript
 await sublay.users.removeConnectionByUserId({
   userId: "usr_target",
@@ -776,9 +861,9 @@ await sublay.users.removeConnectionByUserId({
   The user withdrawing or disconnecting.
 </ParamField>
 
-**Returns** — `Promise<void>`. It resolves with no value on success.
+**Returns:** `Promise<void>`. It resolves with no value on success.
 
-## Acting on a user's blocks
+## Acting on a User's Blocks
 
 User-to-user **blocking** is part of the trust & safety [moderation bundle](/v8/sdk/moderation/overview#blocking). These functions require that bundle; a project without it returns `403 database/tables-not-available`. Each acts on behalf of one user (the blocker) — pass that user's ID as `actingUserId`.
 
@@ -791,6 +876,8 @@ User-to-user **blocking** is part of the trust & safety [moderation bundle](/v8/
 ### createBlock
 
 Blocks one user on behalf of another. On a new block, existing follows and connections between the pair are torn down (both directions) in one transaction. Idempotent — re-blocking succeeds. Self-block is rejected.
+
+**Endpoint:** [`POST /users/:userId/block`](/v8/api-reference/users/blocks/block-user)
 
 ```typescript
 const block = await sublay.users.createBlock({
@@ -811,13 +898,15 @@ const block = await sublay.users.createBlock({
   A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<BlockRow>` — `{ id, user, createdAt }`, where `user` is the blocked user. Re-blocking returns the existing block. See [BlockRow](/v8/data-models/block#blockrow).
+**Returns:** `Promise<BlockRow>` — `{ id, user, createdAt }`, where `user` is the blocked user. Re-blocking returns the existing block. See [BlockRow](/v8/data-models/block#blockrow).
 
 ---
 
 ### deleteBlock
 
 Removes a block on behalf of the blocker. Idempotent; restores nothing.
+
+**Endpoint:** [`DELETE /users/:userId/block`](/v8/api-reference/users/blocks/unblock-user)
 
 ```typescript
 await sublay.users.deleteBlock({
@@ -834,13 +923,15 @@ await sublay.users.deleteBlock({
   The user performing the unblock (the blocker).
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 ---
 
 ### fetchBlockStatus
 
 Checks whether the acting user blocks the target user. **Outbound-only** — it never reveals whether the target has blocked the acting user.
+
+**Endpoint:** [`GET /users/:userId/block`](/v8/api-reference/users/blocks/get-block-status)
 
 ```typescript
 const { isBlocking } = await sublay.users.fetchBlockStatus({
@@ -861,7 +952,7 @@ const { isBlocking } = await sublay.users.fetchBlockStatus({
   A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<BlockStatus>`
+**Returns:** `Promise<BlockStatus>`
 
 ```typescript
 type BlockStatus =
@@ -876,6 +967,8 @@ type BlockStatus =
 ### fetchBlockedUsers
 
 Returns a paginated list of the users the acting user has blocked (their outbound blocks), each row carrying a public profile summary. This block list is **private** to the blocker.
+
+**Endpoint:** [`GET /blocks`](/v8/api-reference/blocks/fetch-blocks)
 
 ```typescript
 const { data, pagination } = await sublay.users.fetchBlockedUsers({
@@ -901,4 +994,4 @@ const { data, pagination } = await sublay.users.fetchBlockedUsers({
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<BlockRow>>`, where each [`BlockRow`](/v8/data-models/block#blockrow) is `{ id, user, createdAt }` and `user` is the blocked user.
+**Returns:** `Promise<PaginatedResponse<BlockRow>>`, where each [`BlockRow`](/v8/data-models/block#blockrow) is `{ id, user, createdAt }` and `user` is the blocked user.

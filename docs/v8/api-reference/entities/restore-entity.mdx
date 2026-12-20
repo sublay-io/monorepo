@@ -4,9 +4,11 @@ api: "POST /v8/:projectId/entities/:entityId/restore"
 description: "Bring back a soft-deleted entity"
 ---
 
-<Note>
-  **Requires the `entities` bundle.** A project without the entities bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
-</Note>
+| Request | `POST /v8/:projectId/entities/:entityId/restore` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`entities`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
 
 Brings back an entity that was soft-deleted (see [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes)). The restore brings back:
 
@@ -20,7 +22,7 @@ It doesn't bring back the entity's collection entries or its closed reports. A d
 
 Only a soft-deleted entity can be restored. A live entity, a missing one, one purged from the dashboard, and an entity deleted in ghost mode (it has no undo) answer `404 entity/not-found`. Restore works on every plan, whatever the project's current deletion mode.
 
-**Authentication required.** Only the entity's owner may restore it, as for [Delete Entity](/v8/api-reference/entities/delete-entity): an entity with an author only as that author — with their own access token, or with a service key naming them in `actingUserId`, and the request then runs exactly as theirs. An entity with no author belongs to your app: only a service key naming nobody may restore it. Anyone else gets `404 entity/not-found`, the same as a missing entity: an entity in the trash can't be read by anyone, so the answer doesn't confirm it exists.
+Only the entity's owner may restore it, as for [Delete Entity](/v8/api-reference/entities/delete-entity): an entity with an author only as that author — with their own access token, or with a service key naming them in `actingUserId`, and the request then runs exactly as theirs. An entity with no author belongs to your app: only a service key naming nobody may restore it. Anyone else gets `404 entity/not-found`, the same as a missing entity: an entity in the trash can't be read by anyone, so the answer doesn't confirm it exists.
 
 The restored entity has to be allowed in its space right now, the same rules [Create Entity](/v8/api-reference/entities/create-entity) applies: the author must be able to see the space, read its content and post in it (not banned there or in a space above it, and included in its `postingPermission`; see [Who can post and take part](/v8/data-models/space#who-can-post-and-take-part)), and must not be suspended. A restore that's refused leaves the entity in the trash. A service key naming nobody may restore an app-owned entity into any space.
 
@@ -49,40 +51,6 @@ The AI search entry is rebuilt in the background after the response, so the enti
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Not Found — 404">
-    The entity doesn't exist, isn't soft-deleted, was deleted in ghost mode, or the caller isn't its owner. Also returned when another request purged or restored it at the same time.
-
-    ```json
-    { "error": "Entity not found.", "code": "entity/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Space Not Found — 404">
-    The entity's space is one the author can't see (for example a `private` space they're no longer an active member of). The same body as a space that doesn't exist.
-
-    ```json
-    { "error": "Space not found.", "code": "entity/space-not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Posting Not Allowed — 403">
-    The author can see the entity's space but may not post in it: they can't read its content, they're banned in it or in a space above it, or its `postingPermission` doesn't include them. One answer for every cause.
-
-    ```json
-    { "error": "You can't post or take part in this space.", "code": "space/posting-not-allowed" }
-    ```
-  </Accordion>
-  <Accordion title="Suspended — 403">
-    The entity's author is suspended. Nothing is restored.
-
-    ```json
-    {
-      "error": "This account is suspended and cannot perform this action.",
-      "code": "user/suspended",
-      "reason": "...",
-      "endDate": "..."
-    }
-    ```
-    `reason` is `null` when none was given; `endDate` is `null` for a suspension with no end date.
-  </Accordion>
   <Accordion title="Invalid Body — 400">
     `include` holds a value other than `files`.
 
@@ -104,15 +72,49 @@ The AI search entry is rebuilt in the background after the response, so the enti
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "entity/acting-user-not-allowed" }
     ```
   </Accordion>
+  <Accordion title="Unauthorized — 401">
+    Returned when the request has no credentials.
+  </Accordion>
+  <Accordion title="Posting Not Allowed — 403">
+    The author can see the entity's space but may not post in it: they can't read its content, they're banned in it or in a space above it, or its `postingPermission` doesn't include them. One answer for every cause.
+
+    ```json
+    { "error": "You can't post or take part in this space.", "code": "space/posting-not-allowed" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The entity's author is suspended. Nothing is restored.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "...",
+      "endDate": "..."
+    }
+    ```
+    `reason` is `null` when none was given; `endDate` is `null` for a suspension with no end date.
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    The entity doesn't exist, isn't soft-deleted, was deleted in ghost mode, or the caller isn't its owner. Also returned when another request purged or restored it at the same time.
+
+    ```json
+    { "error": "Entity not found.", "code": "entity/not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Space Not Found — 404">
+    The entity's space is one the author can't see (for example a `private` space they're no longer an active member of). The same body as a space that doesn't exist.
+
+    ```json
+    { "error": "Space not found.", "code": "entity/space-not-found" }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
     Returned when a service key names an `actingUserId` that isn't a user in this project.
 
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "entity/user-not-found" }
     ```
-  </Accordion>
-  <Accordion title="Unauthorized — 401">
-    Returned when the request has no credentials.
   </Accordion>
 </AccordionGroup>
 

@@ -4,7 +4,11 @@ description: "Fetch a paginated list of members in a space"
 icon: "plug"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Import | `import { useFetchSpaceMembers } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Endpoint** | [`GET /spaces/:spaceId/members`](/v8/api-reference/spaces/membership/list-members) |
 
 ## Overview
 
@@ -31,29 +35,34 @@ function MemberList({ spaceId }: { spaceId: string }) {
 
 Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
 
-<ParamField path="spaceId" type="string" required>
+<ParamField body="spaceId" type="string" required>
   UUID of the space.
 </ParamField>
 
-<ParamField path="page" type="number">
+<ParamField body="page" type="number">
   Page number. Defaults to `1`.
 </ParamField>
 
-<ParamField path="limit" type="number">
+<ParamField body="limit" type="number">
   Number of members per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 space/invalid-query`, never lowered to `100`.
 </ParamField>
 
-<ParamField path="status" type="string">
+<ParamField body="status" type="string">
   Filter by membership status: `"pending"`, `"active"`, `"banned"`, or `"rejected"` (declined join requests). Honoured only when the current user is an admin or moderator of the space or of a space above it. Admins and moderators who leave `status` out get members of every status. Anyone else always gets active members only, whatever `status` they send.
 </ParamField>
 
-<ParamField path="role" type="string">
+<ParamField body="role" type="string">
   Filter by role: `"admin"`, `"moderator"`, or `"member"`.
 </ParamField>
 
-<SpaceReputationParams variant="context" field="path" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-<ParamField path="include" type="FilesIncludeParam">
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 

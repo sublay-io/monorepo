@@ -9,7 +9,7 @@ Grants are the primitive behind tipping, bounties, contest payouts, staff picks,
 
 Grants belong to the **`reputation`** bundle — every project with reputation has them, with no separate opt-in. See [Reputation](/v8/data-models/reputation) and [Bundles](/v8/bundles).
 
-## The two kinds of grant
+## The Two Kinds of Grant
 
 | `sourceType` | What it is | Who can issue it | Debits a sender |
 |--------------|-----------|------------------|-----------------|
@@ -37,7 +37,7 @@ Grants belong to the **`reputation`** bundle — every project with reputation h
 | `createdAt` | `string` | ISO timestamp when the grant was issued. |
 | `updatedAt` | `string` | ISO timestamp. It doesn't change: grants aren't updated, and clearing a deleted sender's `note` and `metadata` leaves it as it was. |
 
-## Which bucket moves
+## Which Bucket Moves
 
 A user's reputation lives in [buckets](/v8/data-models/reputation) — one per space, plus a project-general bucket. A grant always concerns exactly one bucket on each side, and the sender chooses which of *their* buckets pays:
 
@@ -49,7 +49,7 @@ The named space must exist. Both write paths check it before touching a balance 
 
 A transfer is rejected unless the source bucket holds at least the amount, evaluated at the moment of the transfer. A mint has no source, so it may drive a bucket below zero (buckets have no floor — downvotes can already take one negative).
 
-## The target is an annotation
+## The Target is an Annotation
 
 A grant may point at one entity, comment, or chat message, so your app can render it in place — "this answer earned 120 points from 4 people".
 
@@ -73,7 +73,7 @@ The summary covers **positive grants only**, and only the grants the viewer coul
 
 The full per-item list of individual grants comes from [Fetch Many Reputation Grants](/v8/api-reference/reputation-grants/fetch-many-reputation-grants), not from the summary.
 
-## Grants on chat messages are private
+## Grants on Chat Messages Are Private
 
 A grant row carries its `targetType`, `targetId` and the granter's free-text `note`, and a list read can hydrate both parties. On a `message` target those facts describe a private conversation — who is talking to whom, and what one of them said about it — so such a grant is exactly as private as the message it points at:
 
@@ -83,7 +83,7 @@ A grant row carries its `targetType`, `targetId` and the granter's free-text `no
 
 The inline summary on the chat reads follows the same rules: those endpoints refuse anyone who can't see the conversation (`404 chat/not-found`) or holds no membership row in it (`403 chat/not-a-member`) before they read a message, and a removed or deleted message's `grants` summary is zero for everyone, its author included.
 
-## A removed entity or comment takes its grants with it
+## A Removed Entity or Comment Takes its Grants with It
 
 A grant's recipient is normally the author of what was rewarded, so listing the grants on an entity or comment a moderator removed, a comment its author deleted, or a deleted entity, would name the author that the placeholder ([entity](/v8/data-models/entity#removed-entities), [comment](/v8/data-models/comment#placeholders)) or the [deleted entity](/v8/data-models/entity#deleted-entities) hides. Their grants therefore work like a removed or deleted message's, for everyone — its author, the grant's own sender and recipient, and a service key included:
 
@@ -95,7 +95,7 @@ The grants still count toward the recipient's reputation; they are only hidden.
 
 While an entity is [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes), its comments answer as not found, so the grants on them are hidden the same way, and those comments take no new grants (`404 reputation-grant/target-not-found`), until the entity is restored. The soft-deleted entity itself takes no new grants either.
 
-## Grants follow space reading
+## Grants Follow Space Reading
 
 A grant tied to a space, or given on an entity or comment in a space, says something about that space, so grants follow the space's [reading rules](/v8/data-models/space#who-can-read-content):
 
@@ -105,7 +105,7 @@ A grant tied to a space, or given on an entity or comment in a space, says somet
 
 Grants with no space and no target are listed for every caller.
 
-## Negative grants are private
+## Negative Grants Are Private
 
 A mint may be negative — a moderation clawback, a decay sweep, or a correction. Negative grants are deliberately invisible:
 

@@ -4,9 +4,11 @@ api: "GET /v8/:projectId/entities/by-short-id"
 description: "Get an entity by its short ID"
 ---
 
-<Note>
-  **Requires the `entities` bundle.** A project without the entities bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
-</Note>
+| Request | `GET /v8/:projectId/entities/by-short-id` |
+|---|---|
+| **Sign-in** | Optional: a user token, a service key, or neither |
+| **Bundle** | [`entities`](/v8/bundles) |
+| **Rate limit** | 1000 requests per 5 minutes per IP |
 
 Returns a single entity matching the given `shortId`. Short IDs are compact, URL-friendly identifiers automatically assigned to each entity. They are useful for building shareable deep links.
 
@@ -15,10 +17,6 @@ An entity a moderator removed is still returned, so a shared link keeps working:
 An entity in a space the viewer can't read (see [who can read content](/v8/data-models/space#who-can-read-content)) answers `404 entity/not-found`, exactly like an entity that doesn't exist. A service key without `actingUserId` reads as a signed-out caller, so it gets `404` for entities in members-only and private spaces; name a member in `actingUserId` to read them.
 
 ## Query Parameters
-
-<ParamField query="actingUserId" type="string">
-  Service key only: the user to read as. The response is exactly what that user's own access token would get — their own drafts, block filtering, `saved`, their own reaction, the top comments they may see, and [moderation details](/v8/data-models/entity#moderation-fields) (`moderationReason`, `moderatedById`, `moderatedByType`) appear only where that user may see them — and the read counts as their view. Leave it out for the anonymous view: drafts return `404`, there are no moderation details, and the read doesn't count as a view. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 entity/acting-user-not-allowed`).
-</ParamField>
 
 <ParamField query="shortId" type="string" required>
   The short ID of the entity to fetch.
@@ -34,12 +32,16 @@ An entity in a space the viewer can't read (see [who can read content](/v8/data-
   - `grants` — the [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary) for the entity
 </ParamField>
 
-<ParamField query="topCommentsLimit" type="number" default="1">
+<ParamField query="topCommentsLimit" type="number" default={1}>
   With `include=topComments`: how many top comments per entity. A whole number of at least `1` — `0`, a negative number or a non-integer value returns `400 entity/invalid-query`. Maximum `5` — larger values are treated as `5`.
 </ParamField>
 
 <ParamField query="topCommentsSortByReaction" type="string" default="upvote">
   With `include=topComments`: the reaction whose raw count ranks the top comments (ties newest first). One of `upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry`, `funny`.
+</ParamField>
+
+<ParamField query="actingUserId" type="string">
+  Service key only: the user to read as. The response is exactly what that user's own access token would get — their own drafts, block filtering, `saved`, their own reaction, the top comments they may see, and [moderation details](/v8/data-models/entity#moderation-fields) (`moderationReason`, `moderatedById`, `moderatedByType`) appear only where that user may see them — and the read counts as their view. Leave it out for the anonymous view: drafts return `404`, there are no moderation details, and the read doesn't count as a view. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 entity/acting-user-not-allowed`).
 </ParamField>
 
 `include` values are case-insensitive. An unknown value returns `400 entity/invalid-query`, as does sending `topCommentsLimit` or `topCommentsSortByReaction` without `include=topComments`. `topComments` lists real content only — deleted, removed and block-edged comments are left out — and is `[]` when nothing qualifies.
@@ -69,18 +71,18 @@ Returns an [Entity](/v8/data-models/entity) object.
     }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
-    ```json
-    { "error": "Entity not found.", "code": "entity/not-found" }
-    ```
-    Returned when no entity has this `shortId`, for another user's draft, and for an entity in a space the viewer can't read.
-  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
 
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "entity/acting-user-not-allowed" }
     ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    ```json
+    { "error": "Entity not found.", "code": "entity/not-found" }
+    ```
+    Returned when no entity has this `shortId`, for another user's draft, and for an entity in a space the viewer can't read.
   </Accordion>
   <Accordion title="User Not Found — 404">
     Returned when a service key names an `actingUserId` that isn't a user in this project.

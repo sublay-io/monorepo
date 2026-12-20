@@ -4,6 +4,12 @@ api: "PATCH /v8/:projectId/workspaces/:workspaceId/members/me"
 description: "Edit your own title on a workspace, and as its owner your metadata"
 ---
 
+| Request | `PATCH /v8/:projectId/workspaces/:workspaceId/members/me` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
+
 Edits the acting user's own profile on a workspace: the token's user, or the user a service key names in `actingUserId`. `me` in the path always means that user. It is self-service: **no capability is needed**.
 
 What you can edit depends on who you are on the workspace:
@@ -125,6 +131,12 @@ For the owner, it returns their [owner profile](/v8/data-models/workspace-member
     ```
     A field this endpoint reads from the body was sent in the query string.
   </Accordion>
+  <Accordion title="Not a Member — 403">
+    The acting user can see the workspace but is not its owner and has no direct member row on it (a user who only reaches in from an ancestor), including when the row was removed while this request was being handled:
+    ```json
+    { "error": "You are not a direct member of this workspace.", "code": "workspace/not-member" }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
@@ -137,12 +149,10 @@ For the owner, it returns their [owner profile](/v8/data-models/workspace-member
     { "error": "Workspace not found.", "code": "workspace/not-found" }
     ```
   </Accordion>
-  <Accordion title="Not a Member — 403">
-    The acting user can see the workspace but is not its owner and has no direct member row on it (a user who only reaches in from an ancestor), including when the row was removed while this request was being handled:
-    ```json
-    { "error": "You are not a direct member of this workspace.", "code": "workspace/not-member" }
-    ```
-  </Accordion>
 </AccordionGroup>
 
-See also: [useUpdateMyWorkspaceMembership](/v8/hooks/workspaces/use-update-my-workspace-membership) · [Fetch My Membership](/v8/api-reference/workspaces/members/fetch-my-membership) · [Update Member](/v8/api-reference/workspaces/members/update-member)
+## See Also
+
+- [useUpdateMyWorkspaceMembership](/v8/hooks/workspaces/use-update-my-workspace-membership)
+- [Fetch My Membership](/v8/api-reference/workspaces/members/fetch-my-membership)
+- [Update Member](/v8/api-reference/workspaces/members/update-member)

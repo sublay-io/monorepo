@@ -4,6 +4,12 @@ api: "DELETE /v8/:projectId/spaces/:spaceId/members/me"
 description: "Leave a space"
 ---
 
+| Request | `DELETE /v8/:projectId/spaces/:spaceId/members/me` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Removes the acting user's membership (the token's user, or the user a service key names in `actingUserId`) from a space, and ends their membership of its chat. By default only this space is left: memberships in its child spaces, and the roles that come with them, stay. With `includeChildSpaces=true` the user also leaves every space below it, at every level: their active, pending and rejected memberships there are removed, along with their membership of those spaces' chats. A ban in a child space is kept either way: leaving does not clear it.
 
 Leaving a space doesn't take away power the user has there from a space above ([power from above](/v8/data-models/space-member#power-from-above)): only lowering their role in that space does. Leaving a space they're an admin or moderator of removes that power from the spaces below, together with the membership. The space's [owner](/v8/data-models/space#owner) (its `userId`: the top-level space's creator, or whoever inherited the tree when the owner's account was deleted) can't leave: they stay an admin of the space for as long as it exists.
@@ -16,19 +22,19 @@ Leaving a space doesn't take away power the user has there from a space above ([
 
 ## Query Parameters
 
-<ParamField query="actingUserId" type="string">
-  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are an active member of the space, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+<ParamField query="includeChildSpaces" type="boolean" default={false}>
+  Also leave every space below this one. `true` or `false`; any other value returns `400 space/invalid-query` with `param: "includeChildSpaces"`.
 </ParamField>
 
-<ParamField query="includeChildSpaces" type="boolean" default="false">
-  Also leave every space below this one. `true` or `false`; any other value returns `400 space/invalid-query` with `param: "includeChildSpaces"`.
+<ParamField query="actingUserId" type="string">
+  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are an active member of the space, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
 `204 No Content` on success, with no body. To read the user's standing and permissions in the space now, as a non-member, fetch the space again ([Fetch Space](/v8/api-reference/spaces/fetch-space)): its `isMember` and `userStatus` give the standing and its `memberPermissions` the powers, for as long as the user can still see the space.
 
-## Errors
+## Error Responses
 
 <AccordionGroup>
   <Accordion title="Invalid Id — 400">
@@ -61,16 +67,16 @@ Leaving a space doesn't take away power the user has there from a space above ([
     { "error": "A DELETE request takes no body: send its fields in the query string. Received: `actingUserId`.", "code": "space/body-not-allowed", "params": ["actingUserId"] }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Not a Member — 403">
     The user is not an active member of the space (no membership, or one that is pending, banned or rejected), including when a service key acts for them.
     ```json
     { "error": "Space membership required.", "code": "space/membership-required" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Owner Cannot Leave — 409">
@@ -86,4 +92,6 @@ Leaving a space doesn't take away power the user has there from a space above ([
   </Accordion>
 </AccordionGroup>
 
-See also: [useLeaveSpace](/v8/hooks/spaces/use-leave-space)
+## See Also
+
+- [useLeaveSpace](/v8/hooks/spaces/use-leave-space)

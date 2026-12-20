@@ -17,6 +17,8 @@ Requires the `reputation` bundle. A `message` target additionally needs the `cha
 
 Transfers reputation from the logged-in user to another user. The amount leaves the sender's bucket and lands in the recipient's bucket **for the same space** — nothing is created, and reputation never crosses between the project-general bucket and a space bucket.
 
+**Endpoint:** [`POST /reputation-grants`](/v8/api-reference/reputation-grants/create-reputation-grant)
+
 ```typescript
 const grant = await sublay.reputation.createReputationGrant({
   recipientId: "usr_def456",
@@ -42,7 +44,7 @@ const grant = await sublay.reputation.createReputationGrant({
 </ParamField>
 <ParamField body="targetId" type="string | null">The rewarded record's ID. Supplied together with `targetType`, and must exist. `null` only together with `targetType: null`.</ParamField>
 
-**Returns** — `Promise<ReputationGrant>` with `sourceType: "user"`.
+**Returns:** `Promise<ReputationGrant>` with `sourceType: "user"`.
 
 Common rejections: `409 reputation-grant/insufficient-reputation` (the chosen bucket is short — nothing moved), `400 reputation-grant/self-grant`, `400 reputation-grant/space-mismatch` (a `spaceId` that isn't the target's space), `403 reputation-grant/user-grants-disabled` (the project has `settings.reputationGrants.allowUserInitiated` set to `false` and routes grants through its own backend instead), `404 reputation-grant/space-not-found`, `404 reputation-grant/target-not-found` (which is also the answer when an `entity` or `comment` target sits in a space whose content the sender can't read or its author has blocked the sender, or a `message` target in a conversation the sender isn't an active member of), `403 chat/conversation-read-only` (a `message` target in a direct conversation where one person has blocked the other), and `404 reputation-grant/user-not-found` (which is also the non-disclosing answer when the recipient has blocked the signed-in user; a grant to someone the signed-in user blocked goes through, and the recipient isn't notified).
 
@@ -55,6 +57,8 @@ Common rejections: `409 reputation-grant/insufficient-reputation` (the chosen bu
 ### fetchManyReputationGrants
 
 Lists grants. Exactly one filter shape per request — by recipient, by sender, or by target. The shapes are mutually exclusive and are not AND-ed; TypeScript accepts exactly one of them (`FetchManyReputationGrantsFilter`), and the server answers none or two with a `400`.
+
+**Endpoint:** [`GET /reputation-grants`](/v8/api-reference/reputation-grants/fetch-many-reputation-grants)
 
 ```typescript
 const { data, pagination, summary } = await sublay.reputation.fetchManyReputationGrants({
@@ -80,7 +84,7 @@ console.log(summary?.total, "points from", summary?.count, "people");
   Opt-in per-user space reputation on the hydrated users. `{ spaceId: "context" }` scores each user against that grant's own space. Only spaces the viewer can read count; others read `0`. See [Reputation](/v8/data-models/reputation#who-sees-space-reputation).
 </ParamField>
 
-**Returns** — `Promise<{ data: ReputationGrant[]; pagination; summary? }>`. The `summary` block (`{ total, count, viewerTotal }`) is returned **only** on the target filter shape — it's exactly what a standalone "who rewarded this" view needs, so you don't have to fetch the parent item to print the totals.
+**Returns:** `Promise<{ data: ReputationGrant[]; pagination; summary? }>`. The `summary` block (`{ total, count, viewerTotal }`) is returned **only** on the target filter shape — it's exactly what a standalone "who rewarded this" view needs, so you don't have to fetch the parent item to print the totals.
 
 <Note>
   **Grants on chat messages are private to their conversation.** With `targetType: "message"` the list is populated only when the token's user is a member of that conversation — having left it still counts; everyone else gets an empty list and a `{ total: 0, count: 0, viewerTotal: 0 }` summary rather than an error. The `recipientId` / `senderId` shapes run the same test per row, so the token holder's own "reputation I received" feed *does* carry the grants made on messages in their own conversations, while a grant on a conversation they are not in drops out of the page and out of `pagination.totalItems` together. On either shape, grants on a message moderation has removed or its author deleted are hidden. Grants tied to a space the viewer can't read, or given on an entity or comment they can't read, are left out of every shape and its `summary` — see [Grants follow space reading](/v8/data-models/reputation-grant#grants-follow-space-reading).
@@ -96,7 +100,7 @@ console.log(summary?.total, "points from", summary?.count, "people");
 
 ---
 
-## Reading totals inline
+## Reading Totals Inline
 
 For per-item totals, don't page through this module — ask the read that already returns the item. Entities, comments and chat messages all accept `"grants"` in their `include` (alone or in an array with others, e.g. `["files", "grants"]`). Each item then carries `grants: { total, count, viewerTotal }`. See [GrantSummary](/v8/data-models/reputation-grant#grantsummary).
 

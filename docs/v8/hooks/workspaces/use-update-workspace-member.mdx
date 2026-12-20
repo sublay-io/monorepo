@@ -4,6 +4,12 @@ description: "Edit a member's access or profile fields, with two capability tier
 icon: "plug"
 ---
 
+| Import | `import { useUpdateWorkspaceMember } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Endpoint** | [`PATCH /workspaces/:workspaceId/members/:userId`](/v8/api-reference/workspaces/members/update-member) |
+
 ## Overview
 
 `useUpdateWorkspaceMember` returns a callable that edits a direct [member](/v8/data-models/workspace-member) of a workspace.
@@ -51,37 +57,37 @@ function MemberRow({
 
 ## Parameters
 
-<ParamField path="workspaceId" type="string" required>
+<ParamField body="workspaceId" type="string" required>
   The workspace UUID.
 </ParamField>
 
-<ParamField path="targetUserId" type="string" required>
+<ParamField body="targetUserId" type="string" required>
   The **target** member's user id — a path param, not an acting user.
 </ParamField>
 
-<ParamField path="capabilities" type="WorkspaceCapability[]">
+<ParamField body="capabilities" type="WorkspaceCapability[]">
   New capability set (powerful — `edit-member-access`).
 </ParamField>
 
-<ParamField path="permissions" type="string[]">
+<ParamField body="permissions" type="string[]">
   New opaque permission set (powerful — `edit-member-access`). Each permission is up to 255 characters.
 
   At most 100.
 </ParamField>
 
-<ParamField path="rank" type="number">
+<ParamField body="rank" type="number">
   New **absolute** rank, `0` – `2147483647` (powerful — `edit-member-access` + rank rules). Mutually exclusive with `relativeRank`; omitting both leaves rank unchanged.
 </ParamField>
 
-<ParamField path="relativeRank" type="number">
+<ParamField body="relativeRank" type="number">
   New rank as an **offset from you**: `1` = one rung below me. Must be `1` – `2147483647`. Anchored on your own rank if you hold a member row on this workspace, apex otherwise. Resolved to an absolute number at write time and frozen — a **snapshot**, not a link to your rank. The resolved value is bounded too, so an offset that overflows once anchored is a `400`. No default: omitting both rank fields leaves rank unchanged.
 </ParamField>
 
-<ParamField path="title" type="string | null">
+<ParamField body="title" type="string | null">
   New cosmetic title (`edit-member-profile`): trimmed, up to 100 characters. `null` or an empty string clears it; see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set). Edit your own title with [`useUpdateMyWorkspaceMembership`](/v8/hooks/workspaces/use-update-my-workspace-membership).
 </ParamField>
 
-<ParamField path="metadata" type="Record<string, any>">
+<ParamField body="metadata" type="Record<string, any>">
   New cosmetic metadata (`edit-member-profile`).
 </ParamField>
 
@@ -89,7 +95,7 @@ function MemberRow({
 
 Returns the updated [WorkspaceMember](/v8/data-models/workspace-member) object.
 
-## Error codes
+## Error Codes
 
 | Code | Status | Meaning |
 |------|--------|---------|
@@ -98,7 +104,7 @@ Returns the updated [WorkspaceMember](/v8/data-models/workspace-member) object.
 | `workspace/insufficient-rank` | 403 | Two rules share this code: you may only **manage** members ranked strictly below you, and you may only **set** ranks strictly below your own. The second is also what refuses `rank: 0` to anyone holding a row on this workspace — there is no separate rank-0 guard. |
 | `workspace/no-escalation` | 403 | You tried to grant a capability/permission you do not hold. |
 
-## Related
+## See Also
 
 - [`useRemoveWorkspaceMember`](/v8/hooks/workspaces/use-remove-workspace-member)
 - [Update Member API](/v8/api-reference/workspaces/members/update-member)

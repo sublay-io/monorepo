@@ -4,9 +4,11 @@ api: "POST /v8/:projectId/entities"
 description: "Create a new entity, with optional file upload support"
 ---
 
-<Note>
-  **Requires the `entities` bundle.** A project without the entities bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
-</Note>
+| Request | `POST /v8/:projectId/entities` |
+|---|---|
+| **Sign-in** | Optional: a user token, a service key, or neither. A signed-out request creates an entity without an author, if the project's settings allow it |
+| **Bundle** | [`entities`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
 
 Creates a new entity in your project. Supports optional file uploads via `multipart/form-data`. When no files are attached, use `application/json`. The entity's author is the signed-in user, or the user a service key names in `actingUserId`; the create then runs under that user's own checks, such as suspension. Without a user, the entity has no author: it is app-owned, and only a service key naming nobody can later edit, publish or delete it.
 
@@ -134,26 +136,6 @@ Returns HTTP `201` with the created [Entity](/v8/data-models/entity) object, wit
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Author-less Creation Not Allowed — 403">
-    A request with no credentials, on a project whose **Who can create entities without an author** setting is **Signed-in users only** or **No one from the client**. A project admin can change the setting in the dashboard under **Settings → General → SDK**.
-
-    ```json
-    { "error": "This project doesn't allow anonymous callers to create entities without an author. A project admin can change \"Who can create entities without an author\" in the dashboard: Settings → General → SDK.", "code": "entity/authorless-creation-not-allowed" }
-    ```
-  </Accordion>
-  <Accordion title="Suspended — 403">
-    The entity's author is suspended: the signed-in user, or the user a service key names in `actingUserId`. Nothing is created.
-
-    ```json
-    {
-      "error": "This account is suspended and cannot perform this action.",
-      "code": "user/suspended",
-      "reason": "...",
-      "endDate": "..."
-    }
-    ```
-    `reason` is `null` when none was given; `endDate` is `null` for a suspension with no end date.
-  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
@@ -196,33 +178,6 @@ Returns HTTP `201` with the created [Entity](/v8/data-models/entity) object, wit
     ```
     Returned when your `entity.created` [validation webhook](/v8/webhooks) rejects the request. `error` carries the `message` your webhook returned. Nothing is stored.
   </Accordion>
-  <Accordion title="Foreign ID Taken — 409">
-    The request sent a `foreignId` that is taken. Another entity already has this `foreignId`, or had it: a `foreignId` is unique across the project's entities, deleted ones included, and a deleted entity's `foreignId` can't be reused. Nothing is created.
-
-    ```json
-    { "error": "An entity with this foreignId already exists.", "code": "entity/foreign-id-taken", "param": "foreignId" }
-    ```
-
-    When the entity holding it was deleted:
-
-    ```json
-    { "error": "An entity with this foreignId was deleted; its foreignId can't be reused.", "code": "entity/foreign-id-taken", "param": "foreignId" }
-    ```
-  </Accordion>
-  <Accordion title="Space Not Found — 404">
-    The space doesn't exist, or the author can't see it (for example a `private` space they aren't an active member of, banned there included). Both answer the same way. Nothing is created.
-
-    ```json
-    { "error": "Space not found.", "code": "entity/space-not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Posting Not Allowed — 403">
-    The author can see the space but may not post in it: they can't read its content, they're banned in it or in a space above it, or its `postingPermission` doesn't include them. One answer for every cause. Nothing is created. Checked before the suspension check.
-
-    ```json
-    { "error": "You can't post or take part in this space.", "code": "space/posting-not-allowed" }
-    ```
-  </Accordion>
   <Accordion title="Invalid Timestamp — 400">
     ```json
     { "error": "Cannot set updatedAt without also setting createdAt.", "code": "entity/invalid-timestamp" }
@@ -237,22 +192,6 @@ Returns HTTP `201` with the created [Entity](/v8/data-models/entity) object, wit
 
     ```json
     { "error": "createdAt can't be in the future.", "code": "entity/invalid-body", "param": "createdAt" }
-    ```
-  </Accordion>
-  <Accordion title="File Too Large — 413">
-    ```json
-    { "error": "`images` is over the 50 MB per-file limit.", "code": "entity/file-too-large", "param": "images" }
-    ```
-    A file is over 50 MB. `param` names its field (`images` or `files`).
-  </Accordion>
-  <Accordion title="Invalid Image — 422">
-    ```json
-    { "error": "File \"photo.png\" is not a valid image.", "code": "entity/invalid-image", "param": "images" }
-    ```
-    A file can't be read as an image. `error` names the file as it was uploaded.
-    An image over 10000 px on a side gets the same code. `error` gives its size:
-    ```json
-    { "error": "File \"photo.png\" is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "entity/invalid-image", "param": "images" }
     ```
   </Accordion>
   <Accordion title="Upload Options Sent — 400">
@@ -312,11 +251,83 @@ Returns HTTP `201` with the created [Entity](/v8/data-models/entity) object, wit
     { "error": "A draft needs an owner: create it with a user's token, or with a service key and actingUserId.", "code": "entity/draft-requires-user" }
     ```
   </Accordion>
+  <Accordion title="Upload Refused — 400 / 413">
+    A file was refused as the body was read: `entity/unsupported-file-type` or `entity/unexpected-file-field` (also for the old field names `images.files` and `files.files`), with `param` naming the field when there is one, or `413 entity/too-many-files` for more than 20 files in the request. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 entity/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 entity/invalid-image`. A file in `files` that is a program, script, installer, disk image or Office file with macros, or that couldn't be checked, refuses the whole request with `400 entity/unsupported-file-type`, `param` `files` and `error` naming the file (for example ``"Programs, scripts and files with macros can't be uploaded: `invoice.exe`."``). See [Accepted files](/v8/data-models/file#accepted-files). A file over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `entities` kind gets `413 entity/file-too-large`, naming the limit. A file in `files` that isn't among the [file types](/v8/sdk/storage/upload-settings#accepted-file-types) the project accepts for the `entities` kind gets `400 entity/unsupported-file-type` ("This project doesn't accept application/zip files for entities uploads.").
+  </Accordion>
+  <Accordion title="Author-less Creation Not Allowed — 403">
+    A request with no credentials, on a project whose **Who can create entities without an author** setting is **Signed-in users only** or **No one from the client**. A project admin can change the setting in the dashboard under **Settings → General → SDK**.
+
+    ```json
+    { "error": "This project doesn't allow anonymous callers to create entities without an author. A project admin can change \"Who can create entities without an author\" in the dashboard: Settings → General → SDK.", "code": "entity/authorless-creation-not-allowed" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The entity's author is suspended: the signed-in user, or the user a service key names in `actingUserId`. Nothing is created.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "...",
+      "endDate": "..."
+    }
+    ```
+    `reason` is `null` when none was given; `endDate` is `null` for a suspension with no end date.
+  </Accordion>
+  <Accordion title="Posting Not Allowed — 403">
+    The author can see the space but may not post in it: they can't read its content, they're banned in it or in a space above it, or its `postingPermission` doesn't include them. One answer for every cause. Nothing is created. Checked before the suspension check.
+
+    ```json
+    { "error": "You can't post or take part in this space.", "code": "space/posting-not-allowed" }
+    ```
+  </Accordion>
+  <Accordion title="Bundle Not Installed — 403">
+    Returned when a file or image is uploaded on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
+    ```json
+    { "error": "File and image uploads require the files-images bundle. Enable it for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
+    ```
+  </Accordion>
+  <Accordion title="Space Not Found — 404">
+    The space doesn't exist, or the author can't see it (for example a `private` space they aren't an active member of, banned there included). Both answer the same way. Nothing is created.
+
+    ```json
+    { "error": "Space not found.", "code": "entity/space-not-found" }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
     Returned when a service key names an `actingUserId` that isn't a user in this project.
 
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "entity/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Foreign ID Taken — 409">
+    The request sent a `foreignId` that is taken. Another entity already has this `foreignId`, or had it: a `foreignId` is unique across the project's entities, deleted ones included, and a deleted entity's `foreignId` can't be reused. Nothing is created.
+
+    ```json
+    { "error": "An entity with this foreignId already exists.", "code": "entity/foreign-id-taken", "param": "foreignId" }
+    ```
+
+    When the entity holding it was deleted:
+
+    ```json
+    { "error": "An entity with this foreignId was deleted; its foreignId can't be reused.", "code": "entity/foreign-id-taken", "param": "foreignId" }
+    ```
+  </Accordion>
+  <Accordion title="File Too Large — 413">
+    ```json
+    { "error": "`images` is over the 50 MB per-file limit.", "code": "entity/file-too-large", "param": "images" }
+    ```
+    A file is over 50 MB. `param` names its field (`images` or `files`).
+  </Accordion>
+  <Accordion title="Invalid Image — 422">
+    ```json
+    { "error": "File \"photo.png\" is not a valid image.", "code": "entity/invalid-image", "param": "images" }
+    ```
+    A file can't be read as an image. `error` names the file as it was uploaded.
+    An image over 10000 px on a side gets the same code. `error` gives its size:
+    ```json
+    { "error": "File \"photo.png\" is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "entity/invalid-image", "param": "images" }
     ```
   </Accordion>
   <Accordion title="Records Quota Reached — 429">
@@ -338,15 +349,6 @@ Returns HTTP `201` with the created [Entity](/v8/data-models/entity) object, wit
     }
     ```
     The uploaded files would take the project past its plan's file-storage limit. Nothing is created or stored.
-  </Accordion>
-  <Accordion title="Bundle Not Installed — 403">
-    Returned when a file or image is uploaded on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
-    ```json
-    { "error": "File and image uploads require the files-images bundle. Enable it for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
-    ```
-  </Accordion>
-  <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `entity/unsupported-file-type` or `entity/unexpected-file-field` (also for the old field names `images.files` and `files.files`), with `param` naming the field when there is one, or `413 entity/too-many-files` for more than 20 files in the request. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 entity/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 entity/invalid-image`. A file in `files` that is a program, script, installer, disk image or Office file with macros, or that couldn't be checked, refuses the whole request with `400 entity/unsupported-file-type`, `param` `files` and `error` naming the file (for example ``"Programs, scripts and files with macros can't be uploaded: `invoice.exe`."``). See [Accepted files](/v8/data-models/file#accepted-files). A file over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `entities` kind gets `413 entity/file-too-large`, naming the limit. A file in `files` that isn't among the [file types](/v8/sdk/storage/upload-settings#accepted-file-types) the project accepts for the `entities` kind gets `400 entity/unsupported-file-type` ("This project doesn't accept application/zip files for entities uploads.").
   </Accordion>
   <Accordion title="Server Error — 500">
     ```json

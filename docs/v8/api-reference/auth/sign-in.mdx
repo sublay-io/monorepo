@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/auth/sign-in"
 description: "Authenticate a user with email and password"
 ---
 
+| Request | `POST /v8/:projectId/auth/sign-in` |
+|---|---|
+| **Sign-in** | None |
+| **Bundle** | None |
+| **Rate limit** | 25 requests per 5 minutes per IP |
+
 Authenticates an existing user by email and password. Returns an access token, refresh token, and the user's profile.
 
 ## Body Parameters
@@ -28,7 +34,7 @@ Authenticates an existing user by email and password. Returns an access token, r
   </Expandable>
 </ParamField>
 
-## Email verification required
+## Email Verification Required
 
 When the project requires email verification before sign-in (Dashboard → Settings → SDK), an account that has a password must confirm its email before it can sign in. Once the password is confirmed correct, an unconfirmed account is refused with `403 auth/email-not-verified` and sent a new confirmation email (unless one went out in the last 10 minutes). A wrong password or an unknown email still gets the single `401` below, so the new error only appears after a correct password.
 
@@ -78,25 +84,6 @@ The emails sent to one address are limited to one every 10 minutes and five a da
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Invalid Credentials — 401">
-    ```json
-    {
-      "error": "Email or password is incorrect.",
-      "code": "auth/invalid-credentials"
-    }
-    ```
-    The same answer for an email with no account, an account with no password (e.g. one created through OAuth), and a wrong password, so sign-in never reveals whether an email has an account. To offer "create an account" or "sign in with Google" after a failure, show those options alongside the error rather than choosing between them.
-  </Accordion>
-  <Accordion title="Email Not Verified — 403">
-    ```json
-    {
-      "error": "Confirm your email to sign in.",
-      "code": "auth/email-not-verified",
-      "verificationId": "9f2c…"
-    }
-    ```
-    The password is correct, but the project requires email verification before sign-in and the account's email isn't confirmed. A new confirmation email is sent, unless one went out in the last 10 minutes or the per-address limit is reached. In code mode the body carries `verificationId`: send it with the emailed code to [Verify Email](/v8/api-reference/auth/verify-email), then sign in again. When no new email was sent, `verificationId` is the one for the code already sent; if no code is outstanding, it's absent.
-  </Accordion>
   <Accordion title="Redirect URL Not Allowed — 400">
     ```json
     {
@@ -126,6 +113,25 @@ The emails sent to one address are limited to one every 10 minutes and five a da
     }
     ```
     A missing or malformed `email` or `password`. `param` names the field.
+  </Accordion>
+  <Accordion title="Invalid Credentials — 401">
+    ```json
+    {
+      "error": "Email or password is incorrect.",
+      "code": "auth/invalid-credentials"
+    }
+    ```
+    The same answer for an email with no account, an account with no password (e.g. one created through OAuth), and a wrong password, so sign-in never reveals whether an email has an account. To offer "create an account" or "sign in with Google" after a failure, show those options alongside the error rather than choosing between them.
+  </Accordion>
+  <Accordion title="Email Not Verified — 403">
+    ```json
+    {
+      "error": "Confirm your email to sign in.",
+      "code": "auth/email-not-verified",
+      "verificationId": "9f2c…"
+    }
+    ```
+    The password is correct, but the project requires email verification before sign-in and the account's email isn't confirmed. A new confirmation email is sent, unless one went out in the last 10 minutes or the per-address limit is reached. In code mode the body carries `verificationId`: send it with the emailed code to [Verify Email](/v8/api-reference/auth/verify-email), then sign in again. When no new email was sent, `verificationId` is the one for the code already sent; if no code is outstanding, it's absent.
   </Accordion>
   <Accordion title="Server Error — 500">
     ```json

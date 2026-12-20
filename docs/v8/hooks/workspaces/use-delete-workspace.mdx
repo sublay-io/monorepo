@@ -4,6 +4,12 @@ description: "Owner-only delete that cascades the whole subtree"
 icon: "plug"
 ---
 
+| Import | `import { useDeleteWorkspace } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Endpoint** | [`DELETE /workspaces/:workspaceId`](/v8/api-reference/workspaces/delete-workspace) |
+
 ## Overview
 
 `useDeleteWorkspace` returns a callable that deletes a [workspace](/v8/data-models/workspace). Deletion **cascades the entire subtree** in one transaction, bottom-up: invitations → members → workspaces. Each deleted workspace fires `workspace.deleted` — and **no** `workspace.member.removed` events for the memberships it tears down. Treat `workspace.deleted` as removing that workspace's whole roster; see [Webhooks & lifecycle](/v8/sdk/workspaces/webhooks#deleting-a-workspace-does-not-emit-per-member-events).
@@ -32,7 +38,7 @@ function DangerZone({ workspaceId }: { workspaceId: string }) {
 
 ## Parameters
 
-<ParamField path="workspaceId" type="string" required>
+<ParamField body="workspaceId" type="string" required>
   The workspace UUID.
 </ParamField>
 
@@ -40,14 +46,14 @@ function DangerZone({ workspaceId }: { workspaceId: string }) {
 
 `Promise<void>`: resolves with nothing once the workspace and its subtree are deleted.
 
-## Error codes
+## Error Codes
 
 | Code | Status | Meaning |
 |------|--------|---------|
 | `workspace/forbidden` | 403 | You can see the workspace but are not its owner or an ancestor owner. |
 | `workspace/not-found` | 404 | No such workspace, or you have no relation to it (answered alike), or it was deleted while the request ran. |
 
-## Related
+## See Also
 
 - [`useTransferWorkspaceOwnership`](/v8/hooks/workspaces/use-transfer-workspace-ownership) — hand it over instead of deleting
 - [Delete Workspace API](/v8/api-reference/workspaces/delete-workspace)

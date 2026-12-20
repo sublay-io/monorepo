@@ -3,8 +3,6 @@ title: "Comments"
 description: "Create, fetch, update, delete comments, and manage reactions from your server"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
-
 The `comments` module provides full server-side control over comments on entities. Use it to seed content, build moderation pipelines, or integrate comment data into your backend logic.
 
 ---
@@ -111,6 +109,8 @@ const comment = await sublay.comments.createComment({
 
 Fetches a single comment by its Sublay ID.
 
+**Endpoint:** [`GET /comments/:commentId`](/v8/api-reference/comments/fetch-comment)
+
 ```typescript
 const comment = await sublay.comments.fetchComment({ commentId: "cmt_abc123" });
 ```
@@ -127,15 +127,22 @@ const comment = await sublay.comments.fetchComment({ commentId: "cmt_abc123" });
   Associations to populate, as a single value or an array: `"user"`, `"entity"`, `"space"`, `"parent"`, `"grants"`, `"files"` (every file record in the response: the comment's images and files, the `avatarFile` of its author and of `entity.space`, and the own files of the parent comment and the entity when those are included; empty values without the `files-images` bundle).
 </ParamField>
 
-<SpaceReputationParams variant="context" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-**Returns** — `Promise<Comment>`
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+**Returns:** `Promise<Comment>`
 
 ---
 
 ### fetchCommentByForeignId
 
 Fetches a comment by your application's own identifier.
+
+**Endpoint:** [`GET /comments/by-foreign-id`](/v8/api-reference/comments/fetch-comment-by-foreign-id)
 
 ```typescript
 const comment = await sublay.comments.fetchCommentByForeignId({
@@ -155,15 +162,22 @@ const comment = await sublay.comments.fetchCommentByForeignId({
   Associations to populate, as a single value or an array: `"user"`, `"entity"`, `"space"`, `"parent"`, `"grants"`, `"files"` (every file record in the response: the comment's images and files, the `avatarFile` of its author and of `entity.space`, and the own files of the parent comment and the entity when those are included; empty values without the `files-images` bundle).
 </ParamField>
 
-<SpaceReputationParams variant="context" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-**Returns** — `Promise<Comment>`
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+**Returns:** `Promise<Comment>`
 
 ---
 
 ### updateComment
 
 Updates the content or metadata of an existing comment, as its author.
+
+**Endpoint:** [`PATCH /comments/:commentId`](/v8/api-reference/comments/update-comment)
 
 ```typescript
 const comment = await sublay.comments.updateComment({
@@ -193,13 +207,15 @@ const comment = await sublay.comments.updateComment({
   A single value or an array; the only value is `"files"`, which adds the comment's `files` (`[]` without the files-images bundle). Without it there is no `files` key.
 </ParamField>
 
-**Returns** — `Promise<Comment>`
+**Returns:** `Promise<Comment>`
 
 ---
 
 ### deleteComment
 
 Deletes a comment as its author. The comment stays in its thread as a [placeholder](/v8/data-models/comment#placeholders). Its text, GIF, mentions, attachments, metadata, files and AI search entry are erased; its replies and reactions stay. See [What a delete erases](/v8/api-reference/comments/delete-comment#what-a-delete-erases).
+
+**Endpoint:** [`DELETE /comments/:commentId`](/v8/api-reference/comments/delete-comment)
 
 ```typescript
 await sublay.comments.deleteComment({ commentId: "cmt_abc123", actingUserId: "usr_abc123" });
@@ -213,13 +229,15 @@ await sublay.comments.deleteComment({ commentId: "cmt_abc123", actingUserId: "us
   The user this delete acts as. Required when the comment has an author: pass the author, and the request runs exactly as their own (`400 comment/missing-user-id` without it). Anyone else gets what their own token gets: `403`, or `404 comment/not-found` when the author of the comment's entity has blocked them. Omit it only for an app-owned comment.
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 ---
 
 ### fetchManyComments
 
 Fetches one level of a comment thread, cursor-paginated: an entity's top-level comments (`entityId`) or a comment's direct replies (`parentCommentId`). Exactly one of the two is required; the props type refuses neither and both. Optionally nests a few levels of replies inside each returned comment. See [Fetch Many Comments](/v8/api-reference/comments/fetch-many-comments) for the full contract — placeholders, block flags and the request size limit.
+
+**Endpoint:** [`GET /comments`](/v8/api-reference/comments/fetch-many-comments)
 
 ```typescript
 const { data, pagination } = await sublay.comments.fetchManyComments({
@@ -302,15 +320,22 @@ For a user's comments across entities, use [`users.fetchCommentsByUserId`](/v8/n
   Related data to populate, at every level. `"files"` adds every file record in the response: each comment's images and files, and its author's `avatarFile` (with `"user"`); empty without the `files-images` bundle (`files: []`, `avatarFile: null`). The author is a [user summary](/v8/data-models/user#user-summary).
 </ParamField>
 
-<SpaceReputationParams variant="context" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-**Returns** — `Promise<CursorPaginatedResponse<Comment>>` — `{ data, pagination: { nextCursor, hasMore } }`. With `replyDepth` above `0`, each comment carries nested `replies` in the same shape.
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+**Returns:** `Promise<CursorPaginatedResponse<Comment>>` — `{ data, pagination: { nextCursor, hasMore } }`. With `replyDepth` above `0`, each comment carries nested `replies` in the same shape.
 
 ---
 
 ### addReaction
 
 Adds a reaction from a user to a comment.
+
+**Endpoint:** [`POST /comments/:commentId/reactions`](/v8/api-reference/comments/add-reaction)
 
 ```typescript
 const comment = await sublay.comments.addReaction({
@@ -336,13 +361,15 @@ const comment = await sublay.comments.addReaction({
   A single value or an array; the only value is `"files"`, which adds the comment's `files` (`[]` without the files-images bundle). Without it there is no `files` key.
 </ParamField>
 
-**Returns** — `Promise<Comment>` — the updated comment, as the reacting user sees it: `userReaction` and `reactionCounts` reflect the new reaction.
+**Returns:** `Promise<Comment>` — the updated comment, as the reacting user sees it: `userReaction` and `reactionCounts` reflect the new reaction.
 
 ---
 
 ### removeReaction
 
 Removes a user's existing reaction from a comment. It sends `DELETE /comments/:commentId/reactions` with `actingUserId` in the query and no body.
+
+**Endpoint:** [`DELETE /comments/:commentId/reactions`](/v8/api-reference/comments/remove-reaction)
 
 ```typescript
 const comment = await sublay.comments.removeReaction({
@@ -363,13 +390,15 @@ const comment = await sublay.comments.removeReaction({
   A single value or an array; the only value is `"files"`, which adds the comment's `files` (`[]` without the files-images bundle). Without it there is no `files` key.
 </ParamField>
 
-**Returns** — `Promise<Comment>` — the updated comment, as that user sees it. When the user has no reaction on the comment, the comment comes back unchanged.
+**Returns:** `Promise<Comment>` — the updated comment, as that user sees it. When the user has no reaction on the comment, the comment comes back unchanged.
 
 ---
 
 ### fetchReactions
 
 Fetches a paginated list of reactions on a comment, optionally filtered by reaction type.
+
+**Endpoint:** [`GET /comments/:commentId/reactions`](/v8/api-reference/comments/fetch-reactions)
 
 ```typescript
 const { data, pagination } = await sublay.comments.fetchReactions({
@@ -404,19 +433,26 @@ const { data, pagination } = await sublay.comments.fetchReactions({
   Sort direction: `"asc"` or `"desc"`.
 </ParamField>
 
-<SpaceReputationParams variant="context" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<Reaction>>`
+**Returns:** `Promise<PaginatedResponse<Reaction>>`
 
 ---
 
 ### fetchMyReaction
 
 Checks what reaction (if any) a specific user has left on a comment.
+
+**Endpoint:** [`GET /comments/:commentId/reactions/me`](/v8/api-reference/comments/get-user-reaction)
 
 ```typescript
 const { reactionType } = await sublay.comments.fetchMyReaction({
@@ -434,4 +470,4 @@ const { reactionType } = await sublay.comments.fetchMyReaction({
   The user the service key acts as, whose reaction is checked.
 </ParamField>
 
-**Returns** — `Promise<{ reactionType: ReactionType | null }>`. Rejects with `404 comment/not-found` when the comment doesn't exist, or is on an entity whose author has blocked the user (the user's own comments excepted).
+**Returns:** `Promise<{ reactionType: ReactionType | null }>`. Rejects with `404 comment/not-found` when the comment doesn't exist, or is on an entity whose author has blocked the user (the user's own comments excepted).

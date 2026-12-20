@@ -4,6 +4,12 @@ api: "DELETE /v8/:projectId/db/tables/:tableName"
 description: "Permanently drop a custom table and all of its rows"
 ---
 
+| Request | `DELETE /v8/:projectId/db/tables/:tableName` |
+|---|---|
+| **Sign-in** | Required: a service key |
+| **Bundle** | None |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Drops a custom table.
 
 <Warning>
@@ -11,7 +17,7 @@ Drops a custom table.
 </Warning>
 
 <Warning>
-  **Service key required.** The request always acts as your app, so `actingUserId` is refused (`400 database/unsupported-param`).
+  The request always acts as your app, so `actingUserId` is refused (`400 database/unsupported-param`).
 </Warning>
 
 ## Path Parameters
@@ -38,6 +44,13 @@ Drops a custom table.
     { "error": "\"orders\" is not a custom table.", "code": "database/not-a-custom-table" }
     ```
   </Accordion>
+  <Accordion title="Unsupported Parameter — 400">
+    The request sent `actingUserId`. This endpoint always acts as the app, so no caller may name a user.
+
+    ```json
+    { "error": "`actingUserId` isn't accepted here: this endpoint always acts as the app.", "code": "database/unsupported-param", "param": "actingUserId" }
+    ```
+  </Accordion>
   <Accordion title="Elevated Auth Required — 403">
     ```json
     {
@@ -60,13 +73,6 @@ Drops a custom table.
   <Accordion title="Server Error — 500">
     ```json
     { "error": "Something went wrong.", "code": "database/server-error" }
-    ```
-  </Accordion>
-  <Accordion title="Unsupported Parameter — 400">
-    The request sent `actingUserId`. This endpoint always acts as the app, so no caller may name a user.
-
-    ```json
-    { "error": "`actingUserId` isn't accepted here: this endpoint always acts as the app.", "code": "database/unsupported-param", "param": "actingUserId" }
     ```
   </Accordion>
 </AccordionGroup>

@@ -4,6 +4,12 @@ api: "GET /v8/:projectId/chat/conversations/:conversationId"
 description: "Fetch a single conversation by ID"
 ---
 
+| Request | `GET /v8/:projectId/chat/conversations/:conversationId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`chat`](/v8/bundles) |
+| **Rate limit** | 120 requests per minute per IP |
+
 Returns a [Conversation](/v8/data-models/conversation) object with the caller's membership row and active member count included. Anyone who can see the conversation can fetch it: a member of a direct or group conversation, current or former, and an active member of a space chat's space, including before they open it for the first time (`currentMember` is then `null`). A conversation the caller can't see answers `404 chat/not-found`, exactly like one that doesn't exist: a direct or group conversation they were never in, or a space chat whose space they aren't an active member of or can't see ([visibility](/v8/data-models/space#visibility)), even if they opened it before: a pending, rejected or banned member, and someone who left or was removed from the space. See [who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation).
 
 ## Path Parameters
@@ -43,12 +49,6 @@ Returns a [Conversation](/v8/data-models/conversation) (with `avatarFile` when `
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
 
@@ -76,6 +76,12 @@ Returns a [Conversation](/v8/data-models/conversation) (with `avatarFile` when `
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Not Found — 404">

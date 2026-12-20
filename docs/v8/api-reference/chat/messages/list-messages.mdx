@@ -4,7 +4,11 @@ api: "GET /v8/:projectId/chat/conversations/:conversationId/messages"
 description: "Fetch messages in a conversation or thread"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Request | `GET /v8/:projectId/chat/conversations/:conversationId/messages` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`chat`](/v8/bundles) |
+| **Rate limit** | 300 requests per minute per IP |
 
 Returns a cursor-paginated list of [ChatMessage](/v8/data-models/chat-message) objects. By default returns the main conversation stream (excludes thread replies). Pass `parentMessageId` to fetch replies for a specific thread.
 
@@ -76,11 +80,23 @@ The anchor must be a message of this conversation at the same thread level as th
 
 A former member only gets messages from before they left, whatever the anchor.
 
-### Space-scoped reputation
+### Space-scoped Reputation
 
 This endpoint has a space in context, so it accepts the opt-in reputation params. They add a `spaceReputation` field to each message sender's `user`, alongside the always-present `reputation` total. Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation) for the full contract.
 
-<SpaceReputationParams variant="context" field="query" rest />
+<ParamField query="spaceReputationId" type="string">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - A space ID: the reputation earned in that space.
+  - `none`: the reputation earned outside any space.
+  - `context`: the reputation earned in the space the request is about (in a list, each result's own space).
+
+  An empty value is the same as leaving it out. Any other value is refused with a `400`.
+</ParamField>
+
+<ParamField query="spaceReputationDescendants" type="boolean" default={false}>
+  `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
+</ParamField>
 
 ## Response
 
@@ -107,12 +123,6 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
-    ```
-  </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
@@ -164,10 +174,13 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
     }
     ```
   </Accordion>
-  <Accordion title="Conversation Not Found — 404">
-    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
+  <Accordion title="Invalid Query — 400">
+    For example `sortDir` other than `asc`/`desc`, both `before` and `after`, a `limit` outside 1–100, `sort` (not accepted; use `sortDir`), or an unknown `include` value. `error` starts with the field name.
     ```json
-    { "error": "Conversation not found.", "code": "chat/not-found" }
+    { "error": "sort: 'sort' is not accepted in v8; use 'sortDir'.", "code": "chat/invalid-query", "param": "sort" }
+    ```
+    ```json
+    { "error": "include: Unknown include `reactions`. Allowed: files, grants.", "code": "chat/invalid-query", "param": "include" }
     ```
   </Accordion>
   <Accordion title="Forbidden — 403">
@@ -176,13 +189,16 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
     { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
     ```
   </Accordion>
-  <Accordion title="Invalid Query — 400">
-    For example `sortDir` other than `asc`/`desc`, both `before` and `after`, a `limit` outside 1–100, `sort` (not accepted; use `sortDir`), or an unknown `include` value. `error` starts with the field name.
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
     ```json
-    { "error": "sort: 'sort' is not accepted in v8; use 'sortDir'.", "code": "chat/invalid-query", "param": "sort" }
+    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
+  </Accordion>
+  <Accordion title="Conversation Not Found — 404">
+    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
     ```json
-    { "error": "include: Unknown include `reactions`. Allowed: files, grants.", "code": "chat/invalid-query", "param": "include" }
+    { "error": "Conversation not found.", "code": "chat/not-found" }
     ```
   </Accordion>
 </AccordionGroup>

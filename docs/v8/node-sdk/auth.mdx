@@ -17,6 +17,8 @@ Changing or setting a password, self-service account deletion, and linking or li
 
 Creates a new user account and returns credentials.
 
+**Endpoint:** [`POST /auth/sign-up`](/v8/api-reference/auth/sign-up)
+
 ```typescript
 const result = await sublay.auth.signUp({
   email: "user@example.com",
@@ -88,13 +90,15 @@ if ("accessToken" in result) {
   Sub-folders for the files this call uploads, under the project's base folder for the `users` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 auth/client-folders-off` when the project's settings turn client sub-folders off for that kind; a service key follows the setting like any caller. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
-**Returns** — `Promise<SignUpResponse | EmailVerificationRequiredResponse>`: `{ success: true, user, accessToken, refreshToken }`, or, when the project requires email verification before sign-in, `{ success: true, emailVerificationRequired: true, verificationId? }` with no tokens.
+**Returns:** `Promise<SignUpResponse | EmailVerificationRequiredResponse>`: `{ success: true, user, accessToken, refreshToken }`, or, when the project requires email verification before sign-in, `{ success: true, emailVerificationRequired: true, verificationId? }` with no tokens.
 
 ---
 
 ### signIn
 
 Authenticates an existing user and returns fresh credentials.
+
+**Endpoint:** [`POST /auth/sign-in`](/v8/api-reference/auth/sign-in)
 
 ```typescript
 const { user, accessToken, refreshToken } = await sublay.auth.signIn({
@@ -115,7 +119,7 @@ const { user, accessToken, refreshToken } = await sublay.auth.signIn({
   How the new confirmation email is sent when sign-in is refused because the account's email isn't confirmed. Ignored when the project doesn't require email verification before sign-in.
 </ParamField>
 
-**Returns** — `Promise<{ success: true; user: AuthUser; accessToken: string; refreshToken: string }>` (see [AuthUser](/v8/data-models/user#authuser))
+**Returns:** `Promise<{ success: true; user: AuthUser; accessToken: string; refreshToken: string }>` (see [AuthUser](/v8/data-models/user#authuser))
 
 When the project requires email verification before sign-in and the account's email isn't confirmed, a correct password rejects with a `403` whose body is `EmailNotVerifiedErrorBody` (`{ error, code: "auth/email-not-verified", verificationId? }`, read from `err.response.data`), and a new confirmation email is sent (unless one went out in the last 10 minutes).
 
@@ -124,6 +128,8 @@ When the project requires email verification before sign-in and the account's em
 ### signOut
 
 Invalidates a refresh token, ending the user's session.
+
+**Endpoint:** [`POST /auth/sign-out`](/v8/api-reference/auth/sign-out)
 
 ```typescript
 await sublay.auth.signOut({ refreshToken });
@@ -160,13 +166,15 @@ await sublay.auth.signOut({
   [`POST /auth/sign-out`](/v8/api-reference/auth/sign-out#response).
 </Warning>
 
-**Returns** — `Promise<SignOutPushUnbindSkipped | null>`: `null` when signed out (`204`), or `{ pushUnbindSkipped: true, code: "auth/push-unbind-status-unknown", message }` (`200`) when signed out without the requested push unbind.
+**Returns:** `Promise<SignOutPushUnbindSkipped | null>`: `null` when signed out (`204`), or `{ pushUnbindSkipped: true, code: "auth/push-unbind-status-unknown", message }` (`200`) when signed out without the requested push unbind.
 
 ---
 
 ### requestNewAccessToken
 
 Exchanges a valid refresh token for a new access token. The refresh token rotates: store the returned `refreshToken` in place of the one you sent.
+
+**Endpoint:** [`POST /auth/request-new-access-token`](/v8/api-reference/auth/request-access-token)
 
 ```typescript
 const result = await sublay.auth.requestNewAccessToken({ refreshToken });
@@ -179,13 +187,15 @@ if (result.accessToken) {
   A valid, non-expired refresh token.
 </ParamField>
 
-**Returns** — `Promise<RequestNewAccessTokenResponse>`: `{ success: true, accessToken, refreshToken, user: AuthUser }`, or `{ user: null, accessToken: null }` when `refreshToken` is empty.
+**Returns:** `Promise<RequestNewAccessTokenResponse>`: `{ success: true, accessToken, refreshToken, user: AuthUser }`, or `{ user: null, accessToken: null }` when `refreshToken` is empty.
 
 ---
 
 ### verifyExternalUser
 
 Verifies a signed JWT representing an externally-authenticated user and returns Sublay credentials. Use this when your application manages its own auth and you want to associate users with Sublay.
+
+**Endpoint:** [`POST /auth/verify-external-user`](/v8/api-reference/auth/verify-external-user)
 
 ```typescript
 const { user, accessToken, refreshToken } = await sublay.auth.verifyExternalUser({
@@ -197,13 +207,15 @@ const { user, accessToken, refreshToken } = await sublay.auth.verifyExternalUser
   A JWT signed with your project's signing secret, containing user identity claims.
 </ParamField>
 
-**Returns** — `Promise<{ success: true; user: AuthUser; accessToken: string; refreshToken: string }>` (see [AuthUser](/v8/data-models/user#authuser))
+**Returns:** `Promise<{ success: true; user: AuthUser; accessToken: string; refreshToken: string }>` (see [AuthUser](/v8/data-models/user#authuser))
 
 ---
 
 ### requestPasswordReset
 
 Sends a password reset email to the specified address.
+
+**Endpoint:** [`POST /auth/request-password-reset`](/v8/api-reference/auth/request-password-reset)
 
 ```typescript
 await sublay.auth.requestPasswordReset({ email: "user@example.com" });
@@ -213,7 +225,7 @@ await sublay.auth.requestPasswordReset({ email: "user@example.com" });
   The email address to send the reset link to.
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 ---
 
@@ -222,6 +234,8 @@ await sublay.auth.requestPasswordReset({ email: "user@example.com" });
 Completes a password reset using a token from the reset email.
 
 This revokes **every** session for that user and removes **every** push binding they hold, on every device — a reset is the remedy for a suspected compromise, so nothing is spared and there is no field to spare one with. The user signs in again everywhere, and each device re-binds for push on its own once it is next opened. Projects without the `push` bundle skip the binding step and are otherwise unaffected. Contrast [Change Password](/v8/api-reference/auth/change-password), which a user calls with their own access token: it keeps their current session and can keep one device's binding.
+
+**Endpoint:** [`POST /auth/reset-password`](/v8/api-reference/auth/reset-password)
 
 ```typescript
 await sublay.auth.resetPassword({
@@ -238,13 +252,15 @@ await sublay.auth.resetPassword({
   The new password to set for the account.
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 ---
 
 ### verifyEmail
 
 Marks a user's email address as verified using a code from the verification email.
+
+**Endpoint:** [`POST /auth/verify-email`](/v8/api-reference/auth/verify-email)
 
 ```typescript
 await sublay.auth.verifyEmail({ token: verificationToken });
@@ -261,13 +277,15 @@ await sublay.auth.verifyEmail({ token: code, verificationId });
   The `verificationId` returned with a sign-up code (by `signUp`, or in the body of a sign-in refused with `auth/email-not-verified`). Required to confirm such a code; leave it out for a code from `sendVerificationEmail`.
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 ---
 
 ### sendVerificationEmail
 
 Sends (or re-sends) an email-verification message to a user. Verification can be delivered as a short code or as a clickable link.
+
+**Endpoint:** [`POST /auth/send-verification-email`](/v8/api-reference/auth/send-verification-email)
 
 ```typescript
 await sublay.auth.sendVerificationEmail({
@@ -307,4 +325,4 @@ await sublay.auth.sendVerificationEmail({
   Must be an `https` address on one of your project's **Verified Domains** (Dashboard → Settings → Domains). Each entry covers exactly the host it names, never its subdomains: `example.com` allows `https://example.com/…` on any port, but not `www.example.com`, which needs its own entry. A full address such as `https://app.example.com` covers only that host and port. `localhost` and `*.localhost` are always allowed, over `http` too. Anything else, including a custom-scheme deep link such as `myapp://verified`, is refused with `400 auth/redirect-url-not-allowed` and no email is sent.
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`

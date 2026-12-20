@@ -4,13 +4,13 @@ api: "GET /v8/:projectId/entities/:entityId/reactions/me"
 description: "Get the authenticated user's reaction on an entity"
 ---
 
-<Note>
-  **Requires the `entities` bundle.** A project without the entities bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
-</Note>
+| Request | `GET /v8/:projectId/entities/:entityId/reactions/me` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`entities`](/v8/bundles), [`reactions`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
 
 Returns the authenticated user's current reaction on the specified entity, or `null` if they have not reacted. An entity that doesn't exist, is in a space the user can't read (see [who can read content](/v8/data-models/space#who-can-read-content)), or whose author has blocked the user answers `404 entity/not-found`. The block rule requires the `moderation` bundle. An entity a moderator removed still answers with the user's reaction: it stays theirs to see and to [remove](/v8/api-reference/entities/remove-reaction).
-
-**Authentication required.**
 
 ## Path Parameters
 
@@ -51,18 +51,6 @@ or, if the user has no reaction:
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "entity/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "entity/user-not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Not Found — 404">
-    Returned when the entity doesn't exist, its author has blocked the user, or it is in a space the user can't read.
-    ```json
-    { "error": "Entity not found.", "code": "entity/not-found" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
 
@@ -84,6 +72,18 @@ or, if the user has no reaction:
       "code": "entity/unsupported-param",
       "param": "userId"
     }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "entity/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    Returned when the entity doesn't exist, its author has blocked the user, or it is in a space the user can't read.
+    ```json
+    { "error": "Entity not found.", "code": "entity/not-found" }
     ```
   </Accordion>
 </AccordionGroup>

@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/chat/conversations/:conversationId/messages/:messageId
 description: "Add or remove an emoji reaction on a chat message"
 ---
 
+| Request | `POST /v8/:projectId/chat/conversations/:conversationId/messages/:messageId/reactions` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`chat`](/v8/bundles) |
+| **Rate limit** | 120 requests per minute per IP |
+
 Toggles an emoji reaction on a message. If the current user has not yet reacted with this emoji, the reaction is added. If they already have, it is removed. The caller must be an active member.
 
 A [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages) message takes no new reaction, from anyone: adding one answers `404 chat/message-not-found`, as editing it does. Taking back your own reaction still works. Its existing reactions stay, in its `reactionCounts` and in [Fetch Reaction Users](/v8/api-reference/chat/messages/fetch-reaction-users).
@@ -59,12 +65,6 @@ The `emoji` must be exactly one grapheme cluster (a single visible character, in
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
 
@@ -94,7 +94,7 @@ The `emoji` must be exactly one grapheme cluster (a single visible character, in
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
-  <Accordion title="Blank or NUL Emoji — 400 Bad Request">
+  <Accordion title="Blank or NUL Emoji — 400">
     `emoji` is `""`, or only characters that draw nothing: whitespace, invisible or control characters such as a zero-width space, or accent marks with no letter under them.
     ```json
     { "error": "emoji: Emoji is required.", "code": "chat/invalid-body", "param": "emoji" }
@@ -104,15 +104,9 @@ The `emoji` must be exactly one grapheme cluster (a single visible character, in
     { "error": "emoji: Emoji can't contain a NUL character (\\u0000).", "code": "chat/invalid-body", "param": "emoji" }
     ```
   </Accordion>
-  <Accordion title="Invalid Emoji — 400 Bad Request">
+  <Accordion title="Invalid Emoji — 400">
     ```json
     { "error": "Emoji must be exactly one grapheme cluster.", "code": "chat/invalid-emoji", "param": "emoji" }
-    ```
-  </Accordion>
-  <Accordion title="Conversation Not Found — 404">
-    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
-    ```json
-    { "error": "Conversation not found.", "code": "chat/not-found" }
     ```
   </Accordion>
   <Accordion title="Forbidden — 403">
@@ -131,6 +125,18 @@ The `emoji` must be exactly one grapheme cluster (a single visible character, in
     The caller is an active member of the chat's space but is banned in a space above it. Banned in the space itself answers `404 chat/not-found` instead.
     ```json
     { "error": "You are banned from this space or a space above it.", "code": "chat/banned" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Conversation Not Found — 404">
+    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
+    ```json
+    { "error": "Conversation not found.", "code": "chat/not-found" }
     ```
   </Accordion>
   <Accordion title="Not Found — 404">

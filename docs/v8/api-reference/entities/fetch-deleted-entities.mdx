@@ -4,13 +4,15 @@ api: "GET /v8/:projectId/entities/deleted"
 description: "List the soft-deleted entities the caller may restore"
 ---
 
-<Note>
-  **Requires the `entities` bundle.** A project without the entities bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
-</Note>
+| Request | `GET /v8/:projectId/entities/deleted` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`entities`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
 
 Returns a paginated list of soft-deleted entities (see [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes)): the ones the caller may bring back with [Restore Entity](/v8/api-reference/entities/restore-entity). Soft-deleted drafts are included (`isDraft: true`). Entities deleted in ghost mode can't be restored, so they aren't listed. Works on every plan, whatever the project's current deletion mode.
 
-**Authentication required.** Who sees what follows who may restore:
+Who sees what follows who may restore:
 
 - A user's own access token, or a service key naming them in `actingUserId`: that user's own soft-deleted entities.
 - A service key naming nobody: the app-owned (author-less) soft-deleted entities only.
@@ -19,11 +21,11 @@ No request lists every user's deleted entities: that view is only in the dashboa
 
 ## Query Parameters
 
-<ParamField query="page" type="number" default="1">
+<ParamField query="page" type="number" default={1}>
   Page number (1-indexed): a whole number, `1` or more. Defaults to `1`. Any other value returns `400 entity/invalid-query` with `param: "page"`.
 </ParamField>
 
-<ParamField query="limit" type="number" default="10">
+<ParamField query="limit" type="number" default={10}>
   Entities per page: a whole number from `1` to `100`. Defaults to `10`. A larger value returns `400 entity/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
@@ -70,14 +72,14 @@ Each item is an [Entity](/v8/data-models/entity) with `deletedAt` set. Results a
     { "error": "page: Page must be a whole number of 1 or more.", "code": "entity/invalid-query", "param": "page" }
     ```
   </Accordion>
-  <Accordion title="Unauthorized — 401">
-    Returned when the request has no credentials.
-  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "entity/acting-user-not-allowed" }
     ```
+  </Accordion>
+  <Accordion title="Unauthorized — 401">
+    Returned when the request has no credentials.
   </Accordion>
   <Accordion title="User Not Found — 404">
     Returned when a service key names an `actingUserId` that isn't a user in this project.

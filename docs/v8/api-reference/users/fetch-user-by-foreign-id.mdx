@@ -4,7 +4,11 @@ api: "GET /v8/:projectId/users/by-foreign-id"
 description: "Look up a user by your own system's external user ID"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Request | `GET /v8/:projectId/users/by-foreign-id` |
+|---|---|
+| **Sign-in** | Optional: a user token, a service key, or neither |
+| **Bundle** | None |
+| **Rate limit** | 100 requests per 5 minutes per IP |
 
 Finds a user within the project by their `foreignId` — the external identifier you provided when creating or syncing the user. This endpoint only reads: a user that doesn't exist is `404` for every caller. To fetch a user or create them when missing, use [Fetch or Create User by Foreign ID](/v8/api-reference/users/fetch-or-create-user-by-foreign-id) (`POST`, service key only), which takes the profile in the request body.
 
@@ -16,7 +20,7 @@ Finds a user within the project by their `foreignId` — the external identifier
 
 ## Query Parameters
 
-### Acting user
+### Acting User
 
 <ParamField query="actingUserId" type="string">
   Service key only: the user to read as. The response is exactly what that user's own access token would get — a profile whose owner blocked them returns `404`. Leave it out for the anonymous view. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 user/acting-user-not-allowed`).
@@ -33,11 +37,23 @@ Finds a user within the project by their `foreignId` — the external identifier
   Matching ignores case. An unknown value returns `400 user/invalid-query`.
 </ParamField>
 
-### Space-scoped reputation
+### Space-scoped Reputation
 
 This endpoint has no space in context, so the opt-in `spaceReputationId` accepts a space **`<uuid>`** or **`none`** only — `context` is rejected (400). It adds a `spaceReputation` field to each returned user, alongside the always-present `reputation` total. Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation).
 
-<SpaceReputationParams variant="user" field="query" rest />
+<ParamField query="spaceReputationId" type="string">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - A space ID: the reputation earned in that space.
+  - `none`: the reputation earned outside any space.
+  - `context` is refused with a `400`, because there is no space to take it from.
+
+  An empty value is the same as leaving it out. Any other value is refused with a `400`.
+</ParamField>
+
+<ParamField query="spaceReputationDescendants" type="boolean" default={false}>
+  `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
+</ParamField>
 
 ## Response
 
@@ -96,14 +112,6 @@ Returns HTTP `200` with the user object:
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="User Not Found — 404">
-    ```json
-    {
-      "error": "User not found.",
-      "code": "user/not-found"
-    }
-    ```
-  </Accordion>
   <Accordion title="Invalid Query — 400">
     Returned for an invalid query: a missing or blank `foreignId` (`foreignId: Foreign ID is required`), or an unknown `include` value.
 
@@ -142,6 +150,14 @@ Returns HTTP `200` with the user object:
     {
       "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.",
       "code": "user/acting-user-not-allowed"
+    }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    ```json
+    {
+      "error": "User not found.",
+      "code": "user/not-found"
     }
     ```
   </Accordion>

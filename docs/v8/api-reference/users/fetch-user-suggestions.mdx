@@ -4,7 +4,11 @@ api: "GET /v8/:projectId/users/suggestions"
 description: "Search for users by username prefix — for @mention autocomplete"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Request | `GET /v8/:projectId/users/suggestions` |
+|---|---|
+| **Sign-in** | Optional: a user token, a service key, or neither |
+| **Bundle** | None |
+| **Rate limit** | 100 requests per 5 minutes per IP |
 
 Returns up to 5 users whose usernames contain the provided query string, ranked by prefix match first, then alphabetically. Designed for `@mention` autocomplete and user search UIs. When the request has a viewer — the signed-in user, or the user a service key names in `actingUserId` — users with a block between them and the viewer, in either direction, are left out. Block filtering requires the `moderation` bundle.
 
@@ -15,7 +19,7 @@ Returns up to 5 users whose usernames contain the provided query string, ranked 
 
 ## Query Parameters
 
-### Acting user
+### Acting User
 
 <ParamField query="include" type="string | string[]">
   `files` — adds each suggested user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
@@ -31,11 +35,23 @@ Returns up to 5 users whose usernames contain the provided query string, ranked 
   first.
 </ParamField>
 
-### Space-scoped reputation
+### Space-scoped Reputation
 
 This endpoint has no space in context, so the opt-in `spaceReputationId` accepts a space **`<uuid>`** or **`none`** only — `context` is rejected (400). It adds a `spaceReputation` field to each returned user, alongside the always-present `reputation` total. Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation).
 
-<SpaceReputationParams variant="user" field="query" rest />
+<ParamField query="spaceReputationId" type="string">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - A space ID: the reputation earned in that space.
+  - `none`: the reputation earned outside any space.
+  - `context` is refused with a `400`, because there is no space to take it from.
+
+  An empty value is the same as leaving it out. Any other value is refused with a `400`.
+</ParamField>
+
+<ParamField query="spaceReputationDescendants" type="boolean" default={false}>
+  `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
+</ParamField>
 
 ## Response
 

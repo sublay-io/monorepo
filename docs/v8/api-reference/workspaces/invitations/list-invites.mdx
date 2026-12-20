@@ -4,6 +4,12 @@ api: "GET /v8/:projectId/workspaces/:workspaceId/invites"
 description: "List a workspace's live pending invites"
 ---
 
+| Request | `GET /v8/:projectId/workspaces/:workspaceId/invites` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Rate limit** | 200 requests per 5 minutes per IP |
+
 Returns the workspace's **live** pending invites (`status = 'pending' AND expiresAt > now` — effectively-expired rows are excluded). Requires the `invite` capability (or owner).
 
 ## Path Parameters
@@ -31,18 +37,6 @@ This is a workspace's **outbox**. For the invites addressed **to** a user, see [
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Forbidden — 403">
-    ```json
-    { "error": "Capability 'invite' required.", "code": "workspace/forbidden" }
-    ```
-    The acting user can see the workspace but has no `invite` capability on it.
-  </Accordion>
-  <Accordion title="Not Found — 404">
-    The workspace doesn't exist, or the acting user has no relation to it (not its owner, an ancestor owner, a member or a reach-holder): the two answer alike, with the same body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives.
-    ```json
-    { "error": "Workspace not found.", "code": "workspace/not-found" }
-    ```
-  </Accordion>
   <Accordion title="Invalid Path Parameter — 400">
     ```json
     { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
@@ -67,6 +61,18 @@ This is a workspace's **outbox**. For the invites addressed **to** a user, see [
     ```
     A `GET` takes every field, `actingUserId` included, in the query string, so any request body is refused: a JSON object with keys, a non-empty array, or a non-JSON payload such as multipart (then `params` is omitted). An absent body and `{}` pass.
   </Accordion>
+  <Accordion title="Forbidden — 403">
+    ```json
+    { "error": "Capability 'invite' required.", "code": "workspace/forbidden" }
+    ```
+    The acting user can see the workspace but has no `invite` capability on it.
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    The workspace doesn't exist, or the acting user has no relation to it (not its owner, an ancestor owner, a member or a reach-holder): the two answer alike, with the same body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives.
+    ```json
+    { "error": "Workspace not found.", "code": "workspace/not-found" }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
@@ -75,4 +81,6 @@ This is a workspace's **outbox**. For the invites addressed **to** a user, see [
   </Accordion>
 </AccordionGroup>
 
-See also: [useFetchWorkspaceInvites](/v8/hooks/workspaces/use-fetch-workspace-invites)
+## See Also
+
+- [useFetchWorkspaceInvites](/v8/hooks/workspaces/use-fetch-workspace-invites)

@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/collections/:collectionId/entities"
 description: "Save an entity into a collection"
 ---
 
+| Request | `POST /v8/:projectId/collections/:collectionId/entities` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`collections`](/v8/bundles), [`entities`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Saves an entity into the specified collection. Saving an entity that is already in the collection is not an error: it answers `200` with the same body and creates no duplicate (unless the user can no longer read it, which answers `404` as below, and leaves it saved). A new save answers `201`. Two saves of the same entity sent at the same time get one `201` and one `200`, with the same summary, never a server error.
 
 An entity the user can't read can't be saved: one in a space the user can't read (see [who can read content](/v8/data-models/space#who-can-read-content)), or one whose author has blocked the user. It answers `404 entity/not-found`, the same as a missing entity. So does a soft-deleted entity, and an entity deleted in ghost mode (a [deleted entity](/v8/data-models/entity#deleted-entities)): it can't be newly saved, though collections that already hold it keep it.
@@ -43,23 +49,6 @@ The collection's summary after the save, the same body either way: `201` when th
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Collection Not Found — 404">
-    ```json
-    { "error": "Collection not found.", "code": "collection/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Entity Not Found — 404">
-    The entity doesn't exist, is soft-deleted or a deleted entity, it's in a space the user can't read, or its author has blocked the user.
-
-    ```json
-    { "error": "Entity not found.", "code": "entity/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    { "error": "Internal server error.", "code": "collection/server-error" }
-    ```
-  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -70,12 +59,6 @@ The collection's summary after the save, the same body either way: `201` when th
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "collection/acting-user-not-allowed" }
-    ```
-  </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "collection/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
@@ -101,6 +84,24 @@ The collection's summary after the save, the same body either way: `201` when th
     }
     ```
   </Accordion>
+  <Accordion title="Collection Not Found — 404">
+    ```json
+    { "error": "Collection not found.", "code": "collection/not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Entity Not Found — 404">
+    The entity doesn't exist, is soft-deleted or a deleted entity, it's in a space the user can't read, or its author has blocked the user.
+
+    ```json
+    { "error": "Entity not found.", "code": "entity/not-found" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "collection/user-not-found" }
+    ```
+  </Accordion>
   <Accordion title="Records Quota Reached — 429">
     ```json
     {
@@ -110,5 +111,10 @@ The collection's summary after the save, the same body either way: `201` when th
     }
     ```
     The project is at its plan's stored-records limit, on a plan that blocks at its limits. This check runs before any other, so it can answer before an auth or validation error would. Nothing is added.
+  </Accordion>
+  <Accordion title="Server Error — 500">
+    ```json
+    { "error": "Internal server error.", "code": "collection/server-error" }
+    ```
   </Accordion>
 </AccordionGroup>

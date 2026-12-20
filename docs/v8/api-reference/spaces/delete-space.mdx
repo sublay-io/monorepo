@@ -4,6 +4,12 @@ api: "DELETE /v8/:projectId/spaces/:spaceId"
 description: "Delete a space and all its associated data"
 ---
 
+| Request | `DELETE /v8/:projectId/spaces/:spaceId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Rate limit** | 10 requests per 5 minutes per IP |
+
 Permanently deletes a space. All entities (soft-deleted ones included), members, child spaces, rules, and reports belonging to the space are also deleted, and so is the space chat of the space and of every child space. Whoever has one of those chats open gets [`conversation:deleted`](/v8/sdk/chat/real-time), as when a conversation is [deleted](/v8/api-reference/chat/conversations/delete-conversation) directly. The reputation users earned in the space and its sub-spaces is removed from their totals (see [Reputation](/v8/data-models/reputation#buckets)). Only the space's **owner** (its `userId`) can perform this action: the top-level space's creator, for that space and every space below it, or whoever inherited the tree when the owner's account was deleted (see [Owner](/v8/data-models/space#owner)). Whoever created a sub-space is its admin, not its owner, so they can't delete it unless they also own the top-level space. A space with no owner can't be deleted through the API; delete it from the dashboard. The owner can't delete it while they are banned from the space or from a space above it. A service key must name the user it acts as in `actingUserId`; the request then behaves exactly as that user's own token.
 
 <Warning>This operation is irreversible. All associated data including child spaces will be permanently deleted.</Warning>
@@ -45,12 +51,6 @@ Permanently deletes a space. All entities (soft-deleted ones included), members,
     { "error": "A DELETE request takes no body: send its fields in the query string. Received: `actingUserId`.", "code": "space/body-not-allowed", "params": ["actingUserId"] }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Invalid Acting User — 400">
     `actingUserId` is not a user id.
     ```json
@@ -69,12 +69,6 @@ Permanently deletes a space. All entities (soft-deleted ones included), members,
     ```
     The project turned space deletion off in the dashboard. Turning it off needs a paid plan; a project that leaves its paid plan stays with deletion off until it turns it back on.
   </Accordion>
-  <Accordion title="Not Found — 404">
-    The space doesn't exist, or the caller doesn't own it and can't see it (see [Space visibility](/v8/data-models/space#visibility)).
-    ```json
-    { "error": "Space not found.", "code": "space/not-found" }
-    ```
-  </Accordion>
   <Accordion title="Owner Required — 403">
     The caller (or the user named by `actingUserId`) isn't the space's [owner](/v8/data-models/space#owner), or the space has no owner.
     ```json
@@ -87,6 +81,20 @@ Permanently deletes a space. All entities (soft-deleted ones included), members,
     { "error": "You are banned from this space.", "code": "space/banned" }
     ```
   </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    The space doesn't exist, or the caller doesn't own it and can't see it (see [Space visibility](/v8/data-models/space#visibility)).
+    ```json
+    { "error": "Space not found.", "code": "space/not-found" }
+    ```
+  </Accordion>
 </AccordionGroup>
 
-See also: [useDeleteSpace](/v8/hooks/spaces/use-delete-space)
+## See Also
+
+- [useDeleteSpace](/v8/hooks/spaces/use-delete-space)

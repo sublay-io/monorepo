@@ -4,6 +4,12 @@ description: "One user's full resolved standing on a workspace, addressed by use
 icon: "plug"
 ---
 
+| Import | `import { useFetchWorkspaceMemberStanding } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Endpoint** | [`GET /workspaces/:workspaceId/members/:userId`](/v8/api-reference/workspaces/members/fetch-member-standing) |
+
 ## Overview
 
 `useFetchWorkspaceMemberStanding` returns a callable that reads another user's full standing on a workspace, addressed by **user id** (not a membership-row id, so it works even for users with no direct row). It returns the same unified shape as one roster row, computed on demand for **any** relation — direct `member`, this workspace's `owner`, an `ancestor-owner`, or a `reach-holder`.
@@ -41,15 +47,15 @@ function MemberDetail({
 
 ## Parameters
 
-<ParamField path="workspaceId" type="string" required>
+<ParamField body="workspaceId" type="string" required>
   The workspace UUID.
 </ParamField>
 
-<ParamField path="targetUserId" type="string" required>
+<ParamField body="targetUserId" type="string" required>
   The **target** user whose standing to read — a path param, not an acting user. Must be another user, not you.
 </ParamField>
 
-<ParamField path="include" type="FilesIncludeParam">
+<ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
@@ -72,14 +78,14 @@ function MemberDetail({
   **Only `user.id` is guaranteed.** The server returns a user summary when the user row still exists, and falls back to `{ id }` alone when it does not — a deleted user with a lingering membership row is a reachable case. The SDK type reflects this: `id` is required and every other field is optional, so read the rest defensively (`standing.user.username ?? "Deleted user"`).
 </Note>
 
-## Error codes
+## Error Codes
 
 | Code | Status | Meaning |
 |------|--------|---------|
 | `workspace/own-member-id` | 400 | `targetUserId` is your own id. Use [`useFetchMyWorkspaceMembership`](/v8/hooks/workspaces/use-fetch-my-workspace-membership). |
 | `workspace/not-found` | 404 | No such workspace, or you have no relation to it (answered alike). |
 
-## Related
+## See Also
 
 - [`useFetchWorkspaceMembers`](/v8/hooks/workspaces/use-fetch-workspace-members) — the whole roster
 - [`useFetchMyWorkspaceMembership`](/v8/hooks/workspaces/use-fetch-my-workspace-membership) — the same record, for yourself

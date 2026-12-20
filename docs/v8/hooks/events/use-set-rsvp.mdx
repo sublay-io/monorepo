@@ -4,6 +4,12 @@ description: "Set or change the logged-in user's RSVP to an event"
 icon: "plug"
 ---
 
+| Import | `import { useSetRsvp } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`events`](/v8/bundles) |
+| **Endpoint** | [`POST /events/:eventId/rsvp`](/v8/api-reference/events/set-rsvp) |
+
 ## Overview
 
 `useSetRsvp` returns a callable that sets or changes the logged-in user's RSVP. The event's `rsvpCounts` update atomically. A transition into `going` is capacity-checked. RSVPs are rejected on cancelled events, and `"maybe"` is rejected when `allowMaybe` is `false`. RSVPs close when the event starts: a timed event at `startTime`, an all-day event at midnight starting its first day in its `timezone`, or for a [floating](/v8/data-models/event#event-times) one in the `timezone` passed here (without one, when that day begins anywhere on earth); then the request is refused with `409 event/rsvp-closed`.
@@ -39,11 +45,11 @@ function GoingButton({ eventId }: { eventId: string }) {
 
 ## Parameters
 
-<ParamField path="eventId" type="string" required>The event ID.</ParamField>
-<ParamField path="status" type='"going" | "maybe" | "not-going"' required>The RSVP response.</ParamField>
-<ParamField path="timezone" type="string | null">The logged-in user's IANA timezone name, e.g. `Intl.DateTimeFormat().resolvedOptions().timeZone` (see [Timezone names](/v8/data-models/event#timezone-names)). Optional. Read only for a floating all-day event: RSVPs to it close at midnight starting its first day in this timezone. An unsupported name is refused with `400 event/invalid-timezone`.</ParamField>
+<ParamField body="eventId" type="string" required>The event ID.</ParamField>
+<ParamField body="status" type='"going" | "maybe" | "not-going"' required>The RSVP response.</ParamField>
+<ParamField body="timezone" type="string | null">The logged-in user's IANA timezone name, e.g. `Intl.DateTimeFormat().resolvedOptions().timeZone` (see [Timezone names](/v8/data-models/event#timezone-names)). Optional. Read only for a floating all-day event: RSVPs to it close at midnight starting its first day in this timezone. An unsupported name is refused with `400 event/invalid-timezone`.</ParamField>
 
-<ParamField path="include" type="FilesIncludeParam">
+<ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 

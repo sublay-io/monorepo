@@ -24,6 +24,8 @@ Supported providers (`OAuthProvider`): `"google"`, `"github"`, `"apple"`, `"face
 Begins an **unauthenticated** OAuth sign-in / sign-up flow and returns the
 URL to send the browser to (Sublay redirects it on to the provider).
 
+**Endpoint:** [`POST /oauth/authorize`](/v8/api-reference/oauth/authorize)
+
 ```typescript
 const { authorizationUrl } = await sublay.oauth.authorize({
   provider: "google",
@@ -42,7 +44,7 @@ window.location.href = authorizationUrl; // hand off to the provider
   allowed redirect URIs, up to 2,000 characters.
 </ParamField>
 
-**Returns** — `Promise<{ authorizationUrl: string }>`
+**Returns:** `Promise<{ authorizationUrl: string }>`
 
 ---
 
@@ -52,6 +54,8 @@ Links a new OAuth provider to the **current authenticated user** and returns the
 URL to send the browser to. Sublay first shows a page naming the account the
 provider will be connected to, then continues to the provider. The user is taken
 from the auth token, never the body.
+
+**Endpoint:** [`POST /oauth/link`](/v8/api-reference/oauth/link)
 
 ```typescript
 const { authorizationUrl } = await sublay.oauth.linkIdentity({
@@ -71,7 +75,7 @@ window.location.href = authorizationUrl;
   allowed redirect URIs, up to 2,000 characters.
 </ParamField>
 
-**Returns** — `Promise<{ authorizationUrl: string }>`
+**Returns:** `Promise<{ authorizationUrl: string }>`
 
 ---
 
@@ -79,11 +83,13 @@ window.location.href = authorizationUrl;
 
 Lists the current user's linked OAuth identities. Takes no arguments.
 
+**Endpoint:** [`GET /oauth/identities`](/v8/api-reference/oauth/list-identities)
+
 ```typescript
 const { data: identities, hasPassword } = await sublay.oauth.fetchIdentities();
 ```
 
-**Returns** — `Promise<{ data: OAuthIdentity[]; hasPassword: boolean }>`, where each `OAuthIdentity`
+**Returns:** `Promise<{ data: OAuthIdentity[]; hasPassword: boolean }>`, where each `OAuthIdentity`
 is `{ id, provider, providerAccountId, email, name, avatar, isVerified, createdAt }`, oldest first. `hasPassword` is whether the user has a password set (`false` for an OAuth-only account) — check it before letting them unlink their last identity.
 
 ---
@@ -91,6 +97,8 @@ is `{ id, provider, providerAccountId, email, name, avatar, isVerified, createdA
 ### unlinkIdentity
 
 Unlinks one of the current user's OAuth identities by ID.
+
+**Endpoint:** [`DELETE /oauth/identities/:identityId`](/v8/api-reference/oauth/unlink-identity)
 
 ```typescript
 await sublay.oauth.unlinkIdentity({
@@ -102,7 +110,7 @@ await sublay.oauth.unlinkIdentity({
   The linked-identity ID to remove.
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 <Note>
   The server refuses to remove the last remaining identity if the user has no

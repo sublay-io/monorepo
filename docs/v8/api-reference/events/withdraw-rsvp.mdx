@@ -4,7 +4,13 @@ api: "DELETE /v8/:projectId/events/:eventId/rsvp"
 description: "Remove the caller's RSVP from an event"
 ---
 
-Removes the caller's RSVP. The RSVP row is deleted and the matching `rsvpCounts` entry is decremented. Requires authentication.
+| Request | `DELETE /v8/:projectId/events/:eventId/rsvp` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`events`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
+Removes the caller's RSVP. The RSVP row is deleted and the matching `rsvpCounts` entry is decremented.
 
 The caller can always withdraw their own RSVP, also from an event they can no longer [see](/v8/data-models/event#visibility) (for example after leaving its space). Withdrawing when there is no RSVP succeeds and changes nothing if the caller can see the event, and answers `404` if they can't.
 
@@ -59,12 +65,6 @@ Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts`. Its owne
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "event/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "event/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     The request sent `userId` in the query string. On this route the user a service key acts as is `actingUserId`.
 
@@ -88,6 +88,12 @@ Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts`. Its owne
     }
     ```
   </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "event/user-not-found" }
+    ```
+  </Accordion>
   <Accordion title="Not Found / No Access — 404">
     ```json
     { "error": "Event not found.", "code": "event/not-found" }
@@ -95,4 +101,6 @@ Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts`. Its owne
   </Accordion>
 </AccordionGroup>
 
-See also: [useWithdrawRsvp](/v8/hooks/events/use-withdraw-rsvp)
+## See Also
+
+- [useWithdrawRsvp](/v8/hooks/events/use-withdraw-rsvp)

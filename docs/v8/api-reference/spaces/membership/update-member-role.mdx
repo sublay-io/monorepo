@@ -4,6 +4,12 @@ api: "PATCH /v8/:projectId/spaces/:spaceId/members/:userId/role"
 description: "Update a member's role within a space"
 ---
 
+| Request | `PATCH /v8/:projectId/spaces/:spaceId/members/:userId/role` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Rate limit** | 30 requests per 5 minutes per IP |
+
 Changes a member's role in this space. Only space admins can perform this action: an active admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)).
 
 The role is written on the member's row in this space only. Their rows in the child spaces aren't created, raised, lowered or reactivated. An admin or moderator of a space has that power in every space below it, so raising someone's role here also gives them that power in the child spaces, without giving them a membership there. Lowering it removes the power that came from this space; a role they were given directly in a child space stays. Giving someone the role they already have changes nothing.
@@ -44,7 +50,7 @@ The updated membership record, as a [SpaceMember](/v8/data-models/space-member) 
 <ResponseField name="joinedAt" type="string">When the membership became active (ISO 8601).</ResponseField>
 <ResponseField name="createdAt" type="string">When the membership record was created (ISO 8601).</ResponseField>
 
-## Errors
+## Error Responses
 
 <AccordionGroup>
   <Accordion title="Invalid Id — 400">
@@ -83,22 +89,10 @@ The updated membership record, as a [SpaceMember](/v8/data-models/space-member) 
     { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "space/wrong-location", "param": "actingUserId" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Not an Admin — 403">
     The caller (or the user named by `actingUserId`) is not an admin of the space or of a space above it.
     ```json
     { "error": "Admin access required.", "code": "space/admin-required" }
-    ```
-  </Accordion>
-  <Accordion title="Membership Not Found — 404">
-    `userId` has no membership in this space.
-    ```json
-    { "error": "Membership not found.", "code": "space/membership-not-found" }
     ```
   </Accordion>
   <Accordion title="Target Is Owner — 403">
@@ -111,6 +105,18 @@ The updated membership record, as a [SpaceMember](/v8/data-models/space-member) 
     Someone other than the space's owner promoting a member to, or demoting them from, `"admin"`.
     ```json
     { "error": "Only the space's owner can promote or demote admins.", "code": "space/owner-required" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Membership Not Found — 404">
+    `userId` has no membership in this space.
+    ```json
+    { "error": "Membership not found.", "code": "space/membership-not-found" }
     ```
   </Accordion>
   <Accordion title="Last Admin — 409">
@@ -139,4 +145,6 @@ The updated membership record, as a [SpaceMember](/v8/data-models/space-member) 
   </Accordion>
 </AccordionGroup>
 
-See also: [useUpdateMemberRole](/v8/hooks/spaces/use-update-member-role)
+## See Also
+
+- [useUpdateMemberRole](/v8/hooks/spaces/use-update-member-role)

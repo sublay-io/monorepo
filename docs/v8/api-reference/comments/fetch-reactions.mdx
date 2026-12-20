@@ -4,13 +4,17 @@ api: "GET /v8/:projectId/comments/:commentId/reactions"
 description: "Get a paginated list of reactions on a comment"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Request | `GET /v8/:projectId/comments/:commentId/reactions` |
+|---|---|
+| **Sign-in** | Optional: a user token, a service key, or neither |
+| **Bundle** | [`comments`](/v8/bundles), [`reactions`](/v8/bundles) |
+| **Rate limit** | 200 requests per 5 minutes per IP |
 
 Returns a paginated list of reactions for a comment, each with the reacting user's profile. Useful for displaying "reacted by" lists or per-type reaction breakdowns.
 
 A comment on an entity in a space the viewer can't read (see [who can read content](/v8/data-models/space#who-can-read-content)) answers `404 comment/not-found`, exactly like a comment that doesn't exist. So does a comment whose entity is [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes), until the entity is [restored](/v8/api-reference/entities/restore-entity).
 
-Authentication is optional — the endpoint works without a token. When there is a viewer (the signed-in user, or the user a service key names in `actingUserId`), reactions from users with a block between them and the viewer, in either direction, are excluded from both the results and the count. Block filtering requires the `moderation` bundle.
+When there is a viewer (the signed-in user, or the user a service key names in `actingUserId`), reactions from users with a block between them and the viewer, in either direction, are excluded from both the results and the count. Block filtering requires the `moderation` bundle.
 
 ## Path Parameters
 
@@ -28,11 +32,11 @@ Authentication is optional — the endpoint works without a token. When there is
   Service key only: the user to list as, exactly as their own access token: their block filtering, and `404` for a comment on an entity whose author blocked them. Leave it out for the anonymous view. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 comment/acting-user-not-allowed`).
 </ParamField>
 
-<ParamField query="page" type="number" default="1">
+<ParamField query="page" type="number" default={1}>
   Page number (1-indexed): a whole number, `1` or more. Defaults to `1`. Any other value returns `400 comment/invalid-query` with `param: "page"`.
 </ParamField>
 
-<ParamField query="limit" type="number" default="20">
+<ParamField query="limit" type="number" default={20}>
   Reactions per page: a whole number from `1` to `100`. Defaults to `20`. A larger value returns `400 comment/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
@@ -44,11 +48,23 @@ Authentication is optional — the endpoint works without a token. When there is
   Sort by creation time, `"asc"` or `"desc"` (either case).
 </ParamField>
 
-### Space-scoped reputation
+### Space-scoped Reputation
 
 This endpoint has a space in context, so it accepts the opt-in reputation params. They add a `spaceReputation` field to each reactor's `user`, alongside the always-present `reputation` total. Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation) for the full contract.
 
-<SpaceReputationParams variant="context" field="query" rest />
+<ParamField query="spaceReputationId" type="string">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - A space ID: the reputation earned in that space.
+  - `none`: the reputation earned outside any space.
+  - `context`: the reputation earned in the space the request is about (in a list, each result's own space).
+
+  An empty value is the same as leaving it out. Any other value is refused with a `400`.
+</ParamField>
+
+<ParamField query="spaceReputationDescendants" type="boolean" default={false}>
+  `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
+</ParamField>
 
 ## Response
 
@@ -105,18 +121,18 @@ Each `user` is a [user summary](/v8/data-models/user#user-summary); with `includ
     { "error": "page: Page must be a whole number of 1 or more.", "code": "comment/invalid-query", "param": "page" }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
-    Returned when the comment doesn't exist, a moderator removed it, it is on an entity whose author has blocked the caller (the caller's own comments excepted), or it is on an entity in a space the caller can't read.
-
-    ```json
-    { "error": "Comment not found.", "code": "comment/not-found" }
-    ```
-  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
 
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "comment/acting-user-not-allowed" }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    Returned when the comment doesn't exist, a moderator removed it, it is on an entity whose author has blocked the caller (the caller's own comments excepted), or it is on an entity in a space the caller can't read.
+
+    ```json
+    { "error": "Comment not found.", "code": "comment/not-found" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">

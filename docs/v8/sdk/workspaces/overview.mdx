@@ -11,14 +11,14 @@ description: "Build SaaS/team workspaces with invitations, per-member authority,
 
 The React/React Native surface is a set of plain hooks re-exported from `@sublay/core` (there is **no** `WorkspaceProvider`). The one stateful hook is the workspace list, [`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list), which keeps each list in the Redux store under a `listId`.
 
-## Key concepts
+## Key Concepts
 
 - **[capabilities vs permissions](/v8/data-models/workspace-member#the-two-arrays-capabilities-vs-permissions)** — Sublay enforces the closed `capabilities` vocabulary; it is blind to your opaque `permissions`.
 - **[Ownership](/v8/data-models/workspace#ownership)** — one owner per workspace (the creator); ancestor owners are gods over descendants.
 - **[Reach & the wall/door rule](/v8/data-models/workspace#reach-and-the-wall-door-rule)** — strict per-node by default; opt-in downward reach via the child-owned `inheritsFromParent` flag.
 - **[Invitations](/v8/data-models/workspace-invitation#acceptance-model)** — identity-matched + verified-email, **no token**.
 
-## Project settings
+## Project Settings
 
 Three project-level settings configure this bundle. They live under `workspaces` in your project's `settings` blob — set them in the dashboard under **Settings → project settings**, or via the update-project-settings endpoint. All three are **absent by default**, and absent means the strict behavior in the table below.
 
@@ -48,7 +48,7 @@ Three project-level settings configure this bundle. They live under `workspaces`
   The accept link carries **nothing secret**. Acceptance is identity-matched — the signed-in caller must *be* the invitation's target and have a verified email — so there is no token to leak and no domain allowlist to maintain. The email is a plain nudge into your app. See the [acceptance model](/v8/data-models/workspace-invitation#acceptance-model).
 </Note>
 
-## What a client app can do
+## What a Client App Can Do
 
 **All 22 workspace endpoints are callable from a browser or mobile app with a normal signed-in user's bearer token** — including every management operation: editing a workspace, deleting it, transferring ownership, flipping the inherit flag, editing a member's capabilities/rank, removing a member, offboarding across a subtree, and the full invite lifecycle (create, list, revoke, resend). Every one of these is exposed as a `@sublay/core` hook and as a `@sublay/js` function. **A members-management panel needs no server-side code and no hand-rolled `fetch`.**
 
@@ -84,7 +84,7 @@ With a client token, every endpoint in the bundle resolves the actor from that t
   Note that a **target**-identifying `userId` is a different thing and is fully available on the client: the invitee `userId` on [`useCreateWorkspaceInvite`](/v8/hooks/workspaces/use-create-workspace-invite), and the `targetUserId` path param on the member hooks.
 </Note>
 
-## Acting on behalf of a user
+## Acting on Behalf of a User
 
 One rule governs every workspace endpoint, with no exceptions:
 
@@ -107,7 +107,7 @@ A plain user token has only one mode: itself. It must not send `actingUserId` at
 
 Naming an acting user is not a hint or an audit field. It **binds**: if the named user would be refused, so are you. That covers the capability gate, the owner-only gate, the rank guard, [no-escalation](/v8/data-models/workspace-member#no-privilege-escalation), roster/standing [fencing](#what-a-client-app-can-do), and the visibility `404` on a workspace the named user has no relation to.
 
-### Acting with full authority
+### Acting with Full Authority
 
 Backends that need to do something a normal member could not — reset a team, seed an org, repair a bad grant — act **as the workspace owner**:
 
@@ -131,7 +131,7 @@ The owner resolves the full capability vocabulary and apex rank, so nothing is o
 
 The [node SDK](/v8/node-sdk/workspaces) types `actingUserId` as required on every workspace function, `fetchWorkspace` included: a key always uses it, since naming nobody there only ever gets the anonymous `404`.
 
-### Shapes the server rejects
+### Shapes the Server Rejects
 
 The shapes below are refused outright rather than ignored, all of them `400`s. Most carry `workspace/invalid-body` or `workspace/invalid-query`, depending on which side of the request the offending field sat on; a field in the wrong place carries `workspace/body-not-allowed` or `workspace/wrong-location`, and a malformed path parameter carries `workspace/invalid-params`.
 
@@ -333,7 +333,7 @@ Between the two, on the routes that check the acting user's standing before anyt
   Read the code, not the status: both are `400`, and only the code tells you whether to add an actor or repair the request.
 </Note>
 
-### Consequence: accepting an invite on someone's behalf
+### Consequence: Accepting an Invite on Someone's Behalf
 
 [`acceptWorkspaceInvite`](/v8/api-reference/workspaces/invitations/accept-invite) is bound like everything else, so a backend auto-join flow must satisfy the invitee's own gates:
 
@@ -342,7 +342,7 @@ Between the two, on the routes that check the acting user's standing before anyt
 
 The same two gates apply to [`declineWorkspaceInvite`](/v8/api-reference/workspaces/invitations/decline-invite). There is no key bypass for either: ownership and membership have exactly three doors (create, accept an invite, receive a transfer) and all three enforce verification identically.
 
-### Consequence: a tier cannot grow itself
+### Consequence: a Tier Cannot Grow Itself
 
 Rank is strict — you may only act on, and invite at, a rank **strictly below** your own (smaller number = more senior). So a rank-5 manager can mint rank 6, 7, 8… but **not another rank 5**. Minting a peer requires someone *above* that tier:
 
@@ -354,7 +354,7 @@ Rank is strict — you may only act on, and invite at, a rank **strictly below**
 
 If your "add a manager" button is server-driven, act as the owner for it. The floor applies only to an actor with a **direct member row** on the workspace, so it is skipped for an owner or ancestor owner, and for a cross-node [reach](/v8/data-models/workspace#reach-and-the-wall-door-rule) holder with no direct row. A key always names its actor on these routes, so it faces exactly that actor's floors.
 
-## Choosing a rank
+## Choosing a Rank
 
 Almost every rule the ladder enforces is **relative** — act only on someone strictly below you, assign only strictly below yourself (minting rank 0 is the one absolute exception, below) — so rank can be named in either coordinate, on [Create Invite](/v8/api-reference/workspaces/invitations/create-invite) and [Update Member](/v8/api-reference/workspaces/members/update-member) alike:
 
@@ -378,7 +378,7 @@ Reads return **both**. The roster and member-standing reads each carry `rank` (a
   **`relativeRank: 1` is the happy path, and the invite default.** Omit *both* rank fields on an invite and the server applies `relativeRank: 1` — one rung below the inviter. That is well defined for every actor (an inviter with no member row here anchors at apex, so their default lands on rank 0) and, by construction, it can never fail the rank floor. There is no equivalent default on [Update Member](/v8/api-reference/workspaces/members/update-member): omitting both there means **rank unchanged**, so editing someone's capabilities never quietly moves them on the ladder.
 </Info>
 
-### The anchor is your member row, not your job title
+### The Anchor is Your Member Row, Not Your Job Title
 
 An offset is measured from **your own rank on this workspace if you hold a member row here**, and from **apex** (one step above rank 0) if you do not.
 
@@ -402,7 +402,7 @@ There is **no separate "only the owner may assign rank 0" check** — owners are
   **The milder version applies to in-ladder inviters.** A lead at rank 0 who invites six people with no rank field gets six rank-1 members — and equals cannot act on equals, so none of those six can manage each other. Only the lead can manage any of them. That is often exactly right for a flat team. But if your product has tiers, say so on the invite instead of discovering the flat layer later.
 </Warning>
 
-### When you want absolute instead
+### When You Want Absolute Instead
 
 `rank` is the escape hatch, and it is the right call whenever the number means something in your product rather than something about the caller. It buys more freedom and costs more care: naming a rank you are not entitled to grant is a `403 workspace/insufficient-rank`, and `rank: 0` is simply the extreme case of that — no one holding a row on this workspace can name it. A relative offset clears the **rank floor** by construction — but that is the floor specifically, not a blanket exemption from the rank checks.
 
@@ -416,7 +416,7 @@ await createWorkspaceInvite({ workspaceId, email, rank: TIER.MANAGER });
 
 Apps built this way will naturally prefer absolute input — they already know the number they want, and computing `TIER.MANAGER - myRank` just to send it relatively would be a detour. That is precisely why absolute stays. Apps whose hierarchy is a real chain of command, where "under me" is the actual intent, are better served by `relativeRank`. Neither is deprecated.
 
-## Quick start
+## Quick Start
 
 ```tsx
 import {
@@ -438,7 +438,7 @@ function CreateTeam() {
 }
 ```
 
-## Workspace lists
+## Workspace Lists
 
 [`GET /workspaces`](/v8/api-reference/workspaces/fetch-workspaces) lists the caller's workspaces, and [`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list) keeps such a list in the Redux store with load-more. Three filters shape it:
 
@@ -448,7 +448,7 @@ function CreateTeam() {
 
 Every row carries `reasons`, the user's standing on it: `owner`, `member`, `ancestor-owner` or `reach-holder`, with `viaWorkspaceId` naming the ancestor for the last two. They are the same entries the [authority read](/v8/hooks/workspaces/use-fetch-workspace-authority) returns, so a list can show *why* each workspace is there without a request per row.
 
-### Everything you can open
+### Everything You Can Open
 
 The defaults — `relation: "reachable"`, every level, newest first — list every workspace the user can open. Use `reasons` to group or label the rows: a workspace whose only reason is `ancestor-owner` is one the user oversees from above but was never added to, and one whose only reason is `reach-holder` is one they work in through a capability granted on a parent.
 
@@ -481,7 +481,7 @@ function AllWorkspaces() {
 }
 ```
 
-### Building a workspace switcher
+### Building a Workspace Switcher
 
 A switcher usually shows the workspaces the user is actually **in** — the ones they own or were added to — not every workspace they could open from above. That is `relation: "direct"` with `parentWorkspaceId: "any"`, so sub-workspaces they were added to show up even when they aren't in the parent.
 
@@ -539,13 +539,13 @@ function WorkspaceSwitcher() {
 
 Creating a workspace from the switcher with the list's [`createWorkspace`](/v8/hooks/workspace-lists/use-workspace-list) adds it in the right place: last under oldest first (once every page is loaded), first under newest first.
 
-### Workspaces in common
+### Workspaces in Common
 
 [`useFetchMutualWorkspaces`](/v8/hooks/workspaces/use-fetch-mutual-workspaces) lists the workspaces the current user shares with another user, under the same `relation` and `sortDir` — for example, on a profile page, "Workspaces you share". Each row's `reasons` is the current user's standing.
 
 ## Hooks
 
-### Workspace lifecycle & ownership
+### Workspace Lifecycle & Ownership
 
 | Hook | Purpose | Authorization |
 |------|---------|---------------|

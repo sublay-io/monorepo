@@ -4,6 +4,12 @@ api: "DELETE /v8/:projectId/follows/:followId"
 description: "Remove a follow relationship by its follow ID"
 ---
 
+| Request | `DELETE /v8/:projectId/follows/:followId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`follows`](/v8/bundles) |
+| **Rate limit** | 75 requests per 5 minutes per IP |
+
 Removes a follow relationship by the follow record ID. Only the follower (the user who created the follow) can delete it. Use [Unfollow User](/v8/api-reference/users/follows/unfollow-user) instead if you only have the target user's ID.
 
 ## Path Parameters
@@ -25,22 +31,6 @@ On success, returns HTTP `204` with no body.
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Follow Not Found — 404">
-    ```json
-    {
-      "error": "Follow relationship does not exist.",
-      "code": "follow/not-found"
-    }
-    ```
-  </Accordion>
-  <Accordion title="Forbidden — 403">
-    ```json
-    {
-      "error": "You do not have permission to delete this follow relationship.",
-      "code": "follow/forbidden"
-    }
-    ```
-  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -57,12 +47,6 @@ On success, returns HTTP `204` with no body.
       "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.",
       "code": "follow/acting-user-not-allowed"
     }
-    ```
-  </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "follow/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
@@ -86,6 +70,28 @@ On success, returns HTTP `204` with no body.
       "code": "follow/unsupported-param",
       "param": "userId"
     }
+    ```
+  </Accordion>
+  <Accordion title="Forbidden — 403">
+    ```json
+    {
+      "error": "You do not have permission to delete this follow relationship.",
+      "code": "follow/forbidden"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Follow Not Found — 404">
+    ```json
+    {
+      "error": "Follow relationship does not exist.",
+      "code": "follow/not-found"
+    }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "follow/user-not-found" }
     ```
   </Accordion>
 </AccordionGroup>

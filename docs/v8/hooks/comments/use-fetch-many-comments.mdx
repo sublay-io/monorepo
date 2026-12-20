@@ -4,7 +4,11 @@ description: "Fetch one level of a comment thread, cursor-paginated, with option
 icon: "plug"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Import | `import { useFetchManyComments } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`comments`](/v8/bundles) |
+| **Endpoint** | [`GET /comments`](/v8/api-reference/comments/fetch-many-comments) |
 
 ## Overview
 
@@ -59,59 +63,64 @@ Every optional parameter also takes `null`, meaning not set: it is left out of t
 
 Pass exactly one of `entityId` or `parentCommentId`; the props type refuses neither and both. A replies fetch takes `parentCommentId` alone, since the parent decides the entity.
 
-<ParamField path="entityId" type="string">
+<ParamField body="entityId" type="string">
   Fetch this entity's top-level comments.
 </ParamField>
 
-<ParamField path="parentCommentId" type="string">
+<ParamField body="parentCommentId" type="string">
   Fetch this comment's direct replies.
 </ParamField>
 
-<ParamField path="limit" type="number">
+<ParamField body="limit" type="number">
   How many comments at the level being fetched. Server default `10`, max `100`.
 </ParamField>
 
-<ParamField path="cursor" type="string | null">
+<ParamField body="cursor" type="string | null">
   `pagination.nextCursor` from the previous response. Omit for the first page. Send the same sort as the request that returned it.
 </ParamField>
 
-<ParamField path="sortBy" type="CommentsSortByOptions">
+<ParamField body="sortBy" type="CommentsSortByOptions">
   `"createdAt"`, `"top"` (raw count of `sortByReaction`) or `"controversial"`. Server default `"createdAt"`.
 </ParamField>
 
-<ParamField path="sortDir" type='"asc" | "desc"'>
+<ParamField body="sortDir" type='"asc" | "desc"'>
   Applies to `"createdAt"` and `"top"`; not accepted with `"controversial"`, which ranks one way only. Server default `"desc"` (newest or most first) for an `entityId` fetch; for a `parentCommentId` fetch, `"asc"` (oldest first) with `"createdAt"` and `"desc"` with `"top"`.
 </ParamField>
 
-<ParamField path="sortByReaction" type="ReactionType">
+<ParamField body="sortByReaction" type="ReactionType">
   With `sortBy: "top"` only: the reaction to rank by. Server default `"upvote"`. Ignored and not sent with any other sort.
 </ParamField>
 
-<ParamField path="replyDepth" type="number">
+<ParamField body="replyDepth" type="number">
   Levels of replies to nest under each returned comment (`0`–`5`). Server default `0`.
 </ParamField>
 
-<ParamField path="replyLimit" type="number">
+<ParamField body="replyLimit" type="number">
   Replies per comment in the nested levels (at least `1`). Server default `3`.
 </ParamField>
 
-<ParamField path="replySortBy" type="CommentReplySortByOptions">
+<ParamField body="replySortBy" type="CommentReplySortByOptions">
   Sort for the nested levels: `"createdAt"`, `"top"` or `"controversial"`, independent of `sortBy`. Server default `"createdAt"`.
 </ParamField>
 
-<ParamField path="replySortDir" type='"asc" | "desc"'>
+<ParamField body="replySortDir" type='"asc" | "desc"'>
   Sort direction for the nested levels. Server default `"asc"` (oldest first) for `"createdAt"`, `"desc"` (most first) for `"top"`. Not sent with `replySortBy: "controversial"`, which ranks one way only.
 </ParamField>
 
-<ParamField path="replySortByReaction" type="ReactionType">
+<ParamField body="replySortByReaction" type="ReactionType">
   With `replySortBy: "top"` only: the reaction the nested levels rank by. Server default `"upvote"`. Ignored and not sent with any other `replySortBy` (or none).
 </ParamField>
 
-<ParamField path="include" type='"user" | "grants" | "files" | ("user" | "grants" | "files")[]'>
+<ParamField body="include" type='"user" | "grants" | "files" | ("user" | "grants" | "files")[]'>
   Related data to populate, at every level. `"user"` adds each author as a [user summary](/v8/data-models/user#user-summary); `"files"` adds the comment's images and files and the author's `avatarFile` (empty without the `files-images` bundle).
 </ParamField>
 
-<SpaceReputationParams variant="context" field="path" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 A request can return at most 500 comments, nested replies included — see [Request size limit](/v8/api-reference/comments/fetch-many-comments#request-size-limit).
 

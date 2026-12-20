@@ -4,7 +4,11 @@ description: "Stateless fetcher for conversation messages — no Redux, no socke
 icon: "plug"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Import | `import { useFetchConversationMessages } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`chat`](/v8/bundles) |
+| **Endpoint** | [`GET /chat/conversations/:conversationId/messages`](/v8/api-reference/chat/messages/list-messages) |
 
 ## Overview
 
@@ -42,39 +46,44 @@ function MessagesWithReplies({ conversationId }: { conversationId: string }) {
 
 Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
 
-<ParamField path="conversationId" type="string" required>
+<ParamField body="conversationId" type="string" required>
   The ID of the conversation to query.
 </ParamField>
 
-<ParamField path="parentMessageId" type="string | null">
+<ParamField body="parentMessageId" type="string | null">
   Restrict to thread replies of this message.
 </ParamField>
 
-<ParamField path="before" type="string | null">
+<ParamField body="before" type="string | null">
   A message id: the `limit` messages just before it. Pass the oldest message you hold to load older ones. It must be a message of this conversation at the same thread level (`parentMessageId`), or the request fails with `400 chat/invalid-cursor`. Mutually exclusive with `after`. See [List Messages › Paging](/v8/api-reference/chat/messages/list-messages#paging).
 </ParamField>
 
-<ParamField path="after" type="string | null">
+<ParamField body="after" type="string | null">
   A message id: the `limit` messages just after it. Pass the newest message you hold to load newer ones. Same rules as `before`. Mutually exclusive with `before`.
 </ParamField>
 
-<ParamField path="limit" type="number">
+<ParamField body="limit" type="number">
   Page size (1–100). Defaults to `50`.
 </ParamField>
 
-<ParamField path="sortDir" type='"asc" | "desc"'>
+<ParamField body="sortDir" type='"asc" | "desc"'>
   The order of the page by creation time. Defaults to `"desc"` for the main stream and `"asc"` for a thread. With `before` or `after`, the anchor decides which messages are in the page; `sortDir` only orders them.
 </ParamField>
 
-<ParamField path="include" type="ChatMessageListIncludeParam">
+<ParamField body="include" type="ChatMessageListIncludeParam">
   Fields to add to each message, as a single value or an array:
   - `"files"` — each message's `files`, its sender's `avatarFile`, and the quoted message's `files` and sender's `avatarFile`.
   - `"grants"` — the [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary) at `message.grants`: `{ total, count, viewerTotal }` over positive grants. Populated by the `reputation` bundle; on a project without it the summary comes back zero-filled rather than missing.
 </ParamField>
 
-<SpaceReputationParams variant="context" field="path" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-<ParamField path="filters" type="MessageFilters">
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+<ParamField body="filters" type="MessageFilters">
   Optional filters. `filters.hasReplies` (boolean): when `true`, returns only messages that have thread replies (`threadReplyCount > 0`); when `false`, only messages with none. Filters by thread replies, not quotings.
 
   <Note>Threads are one level deep, so `hasReplies: true` together with `parentMessageId` always returns an empty list — the response's `notice` field explains why.</Note>

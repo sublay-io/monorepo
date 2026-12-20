@@ -1,6 +1,6 @@
 ---
 title: "Semantic Search & AI"
-description: "Automatic content embedding and semantic search across entities, comments, messages, users, and spaces — plus an AI-powered ask endpoint."
+description: "Automatic content embedding and semantic search across entities, comments, messages, users, and spaces — plus an AI-powered ask endpoint"
 icon: "magnifying-glass"
 ---
 
@@ -15,8 +15,6 @@ When semantic search is enabled for your project, Sublay automatically generates
   The search, ask and match endpoints also **need a named user**: call them with a user access token, or with a service key that names the user in `actingUserId` (`400 <resource>/missing-user-id` without it). Requests without a valid token are rejected (`401` when missing, `403` when expired — refresh and retry). The SDK hooks handle this for you. Every request counts against that user's [per-user AI limits](#per-user-limits-and-caps).
 </Note>
 
----
-
 ## What Gets Embedded
 
 Sublay embeds the following content types automatically, with no configuration required beyond enabling the feature:
@@ -30,8 +28,6 @@ Sublay embeds the following content types automatically, with no configuration r
 | **Spaces** | Space name, description, and related metadata |
 
 Embeddings are generated asynchronously after content is created or updated.
-
----
 
 ## Semantic Search
 
@@ -61,8 +57,6 @@ Searches spaces by semantic similarity.
 - **Who sees what:** only spaces that are `public`, with every space above them `public` too, are returned, for everyone. The user searching changes only each result's `childSpacesCount`, which counts the sub-spaces that user can see.
 
 Results across all three endpoints include a `similarity` field (cosine similarity, 0–1) alongside the hydrated record, so you can display or filter by relevance score.
-
----
 
 ## AI Ask
 
@@ -135,7 +129,7 @@ for await (const chunk of readLines(reader, decoder)) {
 | `conversationId` | `string` | No | Scope retrieval to a specific conversation |
 | `limit` | `number` | No | Max number of source records to return |
 
-## Per-user limits and caps
+## Per-user Limits and Caps
 
 Every AI request runs as one user — the signed-in user, or the user a service key names in `actingUserId` — and counts against that user's AI limits. **Monthly active users:** a request naming `actingUserId` counts that user. The project sets the limits, and two caps on single requests, in the dashboard under **Settings → General → SDK → AI Usage Limits**:
 
@@ -152,7 +146,7 @@ Every AI request runs as one user — the signed-in user, or the user a service 
 - **Clearing a limit removes it.** A limit or cap you clear (**Unlimited** / **No cap**) is gone: that kind isn't limited at all. Without an answer cap, an answer can run to the model's own maximum. A limit of `0` means no AI of that kind for users.
 - **Every kind is counted, even without a limit,** so a limit you turn on mid-period starts from the user's real usage.
 
-### How limits are checked
+### How Limits Are Checked
 
 - **Before spending.** Each request is checked against what the user has left before it calls an AI model. A request that wouldn't fit is refused with `429 ai/user-limit-reached`, and nothing is spent. A search or `directed` match is checked against `embeddingTokens` before its query is embedded. A `passive` match calls no AI model and counts against no limit.
 - **Ask is checked twice.** First before the question is embedded (the question's embedding, and the prompt without context), then again once its context is retrieved: the full prompt must fit in the user's remaining `readTokens`, and at least one `writtenTokens` must be left. The context is never trimmed to fit. A refusal at the second check comes after the question's embedding, which is spent and counts.
@@ -184,11 +178,11 @@ The `429` names the limit reached and when it resets:
 | `429` | `ai/user-limit-reached` | The request doesn't fit in what the user has left of a limit |
 | `503` | `ai/limits-unavailable` | The user's usage can't be checked and the project has a limit set |
 
-### Reading a user's usage
+### Reading a User's Usage
 
 [`GET /ai/usage`](/v8/api-reference/ai/usage) returns how much of each limit a user has used this period, each limit (`max: null` when there is none), and `resetsAt`. In the SDKs: [`useFetchAiUsage`](/v8/hooks/ai/use-fetch-ai-usage), `sublay.ai.fetchAiUsage()` in the [JavaScript SDK](/v8/js-sdk/search#fetchaiusage), and `sublay.ai.fetchAiUsage({ actingUserId })` in the [Node SDK](/v8/node-sdk/search#fetchaiusage). Reading usage spends nothing.
 
-### Why an answer stopped
+### Why an Answer Stopped
 
 An Ask's `done` event carries `finishReason`:
 
@@ -199,8 +193,6 @@ An Ask's `done` event carries `finishReason`:
 | `answerCap` | The answer reached the project's answer cap (`maxAnswerTokens`). |
 | `modelLimit` | The answer reached the model's own output maximum (the project has no answer cap). |
 | `contentFilter` | The model's content filter stopped the answer. |
-
----
 
 ## SDK Integration
 

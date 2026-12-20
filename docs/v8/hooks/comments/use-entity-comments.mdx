@@ -4,6 +4,12 @@ description: "Load and page through an entity's top-level comments, with optiona
 icon: "cube"
 ---
 
+| Import | `import { useEntityComments } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`comments`](/v8/bundles) |
+| **Endpoint** | [`GET /comments`](/v8/api-reference/comments/fetch-many-comments) |
+
 ## Overview
 
 `useEntityComments` is a lower-level hook that loads an entity's top-level comments, cursor-paginated, with optional nested replies. It is used internally by `CommentSectionProvider`. Use it directly when you need the comment list without the rest of the provider (reply state, comment creation, highlighted comments).
@@ -48,59 +54,59 @@ function CommentList({ entityId }: { entityId: string }) {
 }
 ```
 
-## Props
+## Parameters
 
-<ParamField path="entityId" type="string | null | undefined" required>
+<ParamField body="entityId" type="string | null | undefined" required>
   The entity whose comments to load. Nothing is fetched until it's set.
 </ParamField>
 
-<ParamField path="limit" type="number">
+<ParamField body="limit" type="number">
   Top-level comments per page. Default: `10`.
 </ParamField>
 
-<ParamField path="defaultSortBy" type="CommentsSortByOptions">
+<ParamField body="defaultSortBy" type="CommentsSortByOptions">
   Initial sort: `"createdAt"`, `"top"` or `"controversial"`. Default: `"createdAt"`. Changeable at runtime with `setSortBy`.
 </ParamField>
 
-<ParamField path="defaultSortDir" type='"asc" | "desc"'>
+<ParamField body="defaultSortDir" type='"asc" | "desc"'>
   Initial sort direction for `"createdAt"` and `"top"`; ignored (not sent) for `"controversial"`, which ranks one way only. Default: `"desc"`. Changeable with `setSortDir`.
 </ParamField>
 
-<ParamField path="defaultSortByReaction" type="ReactionType">
+<ParamField body="defaultSortByReaction" type="ReactionType">
   The reaction `"top"` ranks by (raw count). Server default: `"upvote"`. Changeable with `setSortByReaction`.
 </ParamField>
 
-<ParamField path="replyDepth" type="number">
+<ParamField body="replyDepth" type="number">
   Levels of replies to nest under every top-level comment, on every page (`0`–`5`). Default: `0` — replies load on demand through `useReplies`.
 </ParamField>
 
-<ParamField path="replyLimit" type="number">
+<ParamField body="replyLimit" type="number">
   Replies per comment in the nested levels. Default: `3`.
 </ParamField>
 
-<ParamField path="replySortBy" type="CommentReplySortByOptions">
+<ParamField body="replySortBy" type="CommentReplySortByOptions">
   Sort for replies: `"createdAt"`, `"top"` or `"controversial"`, independent of the section's sort. Default: `"createdAt"`. Not changeable at runtime.
 </ParamField>
 
-<ParamField path="replySortDir" type='"asc" | "desc"'>
+<ParamField body="replySortDir" type='"asc" | "desc"'>
   Sort direction for replies. Default: `"asc"` (oldest first) for `"createdAt"`, `"desc"` (most first) for `"top"`; ignored (not sent) when `replySortBy` is `"controversial"`. Not changeable at runtime.
 </ParamField>
 
-<ParamField path="replySortByReaction" type="ReactionType">
+<ParamField body="replySortByReaction" type="ReactionType">
   The reaction replies rank by. Used only with `replySortBy: "top"` (ignored otherwise). Default: `"upvote"`. Not changeable at runtime.
 </ParamField>
 
-<ParamField path="repliesFollowSort" type="boolean">
+<ParamField body="repliesFollowSort" type="boolean">
   Replies use the section's current sort, at every level, and change with it (`setSortBy`, `setSortDir`, `setSortByReaction`), as on Reddit. `replySortBy`, `replySortDir` and `replySortByReaction` are then ignored. Default: `false` (replies keep their own sort, oldest first).
 </ParamField>
 
-<ParamField path="include" type='"user" | "grants" | "files" | ("user" | "grants" | "files")[]'>
+<ParamField body="include" type='"user" | "grants" | "files" | ("user" | "grants" | "files")[]'>
   Related data to populate, at every level. `"user"` adds each author as a [user summary](/v8/data-models/user#user-summary); `"files"` adds the comment's images and files and the author's `avatarFile` (empty without the `files-images` bundle). Default: `"user"`.
 </ParamField>
 
 A page can return at most 500 comments, nested replies included (see [Request size limit](/v8/api-reference/comments/fetch-many-comments#request-size-limit)). The hook sends `limit`, `replyDepth` and `replyLimit` as given; a combination over the limit fails with an error in `error`, and outside production builds (in development and in test runs) the SDK logs which values to lower.
 
-## Return Values
+## Returns
 
 <ResponseField name="comments" type="Comment[]">
   Loaded top-level comments, in sort order (not including ones added this session).

@@ -21,7 +21,7 @@ Pages describe how things work now: no changelogs and no "previously". Say "spac
 
 ## Checks
 
-Run from the repo root. CI runs the first two on every PR into `v8` that touches docs, packages or the registry.
+Run from the repo root. On every PR into `v8` that touches docs, packages or the registry, CI runs `docs:check` and `docs:test`, and checks that the baseline didn't grow.
 
 ```bash
 pnpm docs:check                   # every v8 page; add page or folder paths to check only those

@@ -204,7 +204,7 @@ A refused request rejects with the HTTP client's error (an `AxiosError`). Sublay
 ```typescript
 try {
   await sublay.comments.createComment({
-    entityId: "ent_abc123",
+    entityId: "0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30",
     content: "Nice work!",
   });
 } catch (error: any) {
@@ -218,7 +218,7 @@ try {
 
 - `error.response` is `undefined` when no answer came back, for example when the network failed.
 - `error.response.data` is the text `Unauthorized` or `Forbidden`, with no `code`, when the user is signed out or the access token is expired or invalid. You only see it when the SDK [couldn't refresh the token](#authentication): ask the user to sign in again.
-- Endpoints where sign-in is optional don't reject an expired token, so the SDK doesn't refresh it. Reads return the signed-out view, and `entities.createEntity` creates an entity with no author if the project allows it. After a long idle period, call [`auth.requestNewAccessToken`](/v8/js-sdk/auth#requestnewaccesstoken) first. If you pass `getToken`, return a fresh token from it.
+- Endpoints where sign-in is optional don't reject an expired token, so the SDK doesn't refresh it. Reads return the signed-out view, and `entities.createEntity` creates an entity with no author if the project allows it. After a long idle period, when a user is signed in, await [`auth.requestNewAccessToken`](/v8/js-sdk/auth#requestnewaccesstoken) before other calls. If you pass `getToken`, return a fresh token from it.
 - [`search.askContent`](/v8/js-sdk/search#askcontent) doesn't reject when the server refuses the request. It yields one `error` event with `error`, `status` and, when the server sent one, `code`.
 - [`auth.signOut`](/v8/js-sdk/auth#signout) rejects only with `auth/device-deregistration-failed` or `auth/sign-out-failed`. After any other failure it clears the tokens and resolves.
 

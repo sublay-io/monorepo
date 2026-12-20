@@ -9,9 +9,10 @@ Pass them as `filters` to `fetchEntities` of [`useEntityList`](/v8/hooks/entity-
 
 ```tsx
 import { useEffect } from "react";
-import { useEntityList } from "@sublay/react-js";
+import { useEntityList, useUser } from "@sublay/react-js";
 
 export function Tutorials() {
+  const { user } = useUser();
   const { entities, fetchEntities } = useEntityList({ listId: "tutorials" });
 
   useEffect(() => {
@@ -24,7 +25,8 @@ export function Tutorials() {
       sort: { sortBy: "top" },
       options: { fetchImmediately: true },
     });
-  }, [fetchEntities]);
+    // Runs again when the user signs in, signs out or switches accounts.
+  }, [fetchEntities, user?.id]);
 
   return (
     <ul>
@@ -43,7 +45,7 @@ An entity must match every filter you send, so different filters narrow the list
 
 `useEntityList` keeps a filter until you change it: a later call with other filters adds to it. Pass `null` to clear one filter, or `options: { resetFilters: true }` to clear them all. To limit a list to a source or a space, use `config` instead; see [List Settings](/v8/sdk/entity-lists/fetch-entities#list-settings).
 
-The other samples on this page are the `filters` object alone.
+The other samples on this page show the `filters` object alone; write it inside the call, as above.
 
 ## `timeFrame`
 

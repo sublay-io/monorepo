@@ -13,9 +13,10 @@ Lists are built with [`useEntityList`](/v8/hooks/entity-lists/use-entity-list). 
 
 ```tsx
 import { useEffect } from "react";
-import { useEntityList } from "@sublay/react-js";
+import { useEntityList, useUser } from "@sublay/react-js";
 
 export function Feed() {
+  const { user } = useUser();
   const { entities, loading, hasMore, fetchEntities, loadMore } = useEntityList({
     listId: "main-feed",
   });
@@ -26,7 +27,8 @@ export function Feed() {
       config: { limit: 20 },
       options: { fetchImmediately: true },
     });
-  }, [fetchEntities]);
+    // Runs again when the user signs in, signs out or switches accounts.
+  }, [fetchEntities, user?.id]);
 
   return (
     <div>

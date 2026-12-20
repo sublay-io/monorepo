@@ -5,7 +5,7 @@ description: "Create, fetch, update and delete entities, and manage drafts, reac
 
 The `entities` module creates, fetches, updates and deletes entities, publishes drafts, and manages reactions and view counts, with your service key. Use it to import content, keep entities in step with your own records, or read entity data in your backend. It needs the [`entities`](/v8/bundles) bundle; the reaction functions also need [`reactions`](/v8/bundles).
 
-Writes run as the user in `actingUserId`, under the same rules as that user's own access token: space access, bans and suspensions included. Without it, a write acts as your app, which can create, update, delete and restore only entities that have no author. Reads take it optionally; without it they return what a signed-out visitor sees.
+Writes run as the user in `actingUserId`, under the same rules as that user's own access token: space access, bans and suspensions included. Without it, a write acts as your app, which can create, update, delete and restore only entities that have no author. Reads take it optionally; without it they return what a signed-out visitor sees, except [`fetchDeletedEntities`](#fetchdeletedentities), which then lists the deleted entities that have no author. [`fetchDrafts`](#fetchdrafts), [`publishDraft`](#publishdraft), [`addReaction`](#addreaction), [`removeReaction`](#removereaction) and [`fetchMyReaction`](#fetchmyreaction) always need it.
 
 ---
 
@@ -463,7 +463,7 @@ const { data, pagination } = await sublay.entities.fetchManyEntities({
 
 ### fetchDrafts
 
-Fetches one page of a user's drafts, most recently updated first. A draft a moderator removed (`moderationStatus: "removed"`) is listed too; it can't be edited or published, only deleted.
+Fetches one page of a user's drafts, most recently updated first.
 
 **Endpoint:** [`GET /entities/drafts`](/v8/api-reference/entities/fetch-drafts)
 
@@ -495,7 +495,7 @@ const { data, pagination } = await sublay.entities.fetchDrafts({
   Extra data to add to every entity, as a single value or an array:
 
   - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary).
-  - `"space"`: the space the entity is in, as a [space summary](/v8/data-models/space#space-summary). `null` when it is in none.
+  - `"space"`: the space the entity is in, as a [space summary](/v8/data-models/space#space-summary). `null` when it is in none, or when the user can no longer see that space.
   - `"files"`: the entity's `files`, and the `avatarFile` of its author and its space. Empty without the `files-images` bundle.
   - `"grants"`: its [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
 </ParamField>
@@ -536,7 +536,7 @@ const { data, pagination } = await sublay.entities.fetchDeletedEntities({
   Extra data to add to every entity, as a single value or an array:
 
   - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary).
-  - `"space"`: the space the entity is in, as a [space summary](/v8/data-models/space#space-summary). `null` when it is in none.
+  - `"space"`: the space the entity is in, as a [space summary](/v8/data-models/space#space-summary). `null` when it is in none, or when the user can no longer see that space.
   - `"files"`: the entity's `files`, and the `avatarFile` of its author and its space. Empty without the `files-images` bundle.
   - `"grants"`: its [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
 </ParamField>
@@ -626,7 +626,7 @@ const entity = await sublay.entities.updateEntity({
   The user this edit acts as: the entity's author, and the request runs exactly as their own. Without it only an entity with no author can be updated; one with an author is refused with `400 entity/missing-user-id`.
 </ParamField>
 
-**Returns:** `Promise<Entity>`, the updated [entity](/v8/data-models/entity), its author (`user`) a [user summary](/v8/data-models/user#user-summary).
+**Returns:** `Promise<Entity>`, the updated [entity](/v8/data-models/entity), its author (`user`) a [user summary](/v8/data-models/user#user-summary). Its `userReaction` is always `null`: keep the value you have.
 
 **Errors:** `403 entity/forbidden` (the acting user isn't the author), `403 user/suspended`, `403 space/posting-not-allowed` (the author can't post in the entity's space), `404 entity/not-found` (missing, deleted, removed by a moderator, also for its author, or in a space the author can no longer read), `400 entity/webhook-validation-failed`, `404 entity/user-not-found` (no user matches `actingUserId`). See [Update Entity](/v8/api-reference/entities/update-entity#error-responses) for the full list.
 
@@ -690,7 +690,7 @@ const entity = await sublay.entities.restoreEntity({
   The user this restore acts as: the entity's author, and the request runs exactly as their own. Without it only an entity with no author can be restored; one with an author is refused with `400 entity/missing-user-id`.
 </ParamField>
 
-**Returns:** `Promise<Entity>`, the restored [entity](/v8/data-models/entity) with `deletedAt: null`, its author (`user`) a [user summary](/v8/data-models/user#user-summary).
+**Returns:** `Promise<Entity>`, the restored [entity](/v8/data-models/entity) with `deletedAt: null`, its author (`user`) a [user summary](/v8/data-models/user#user-summary). Its `userReaction` is always `null`: fetch the entity to get it.
 
 **Errors:** `404 entity/not-found` (it isn't soft-deleted, was deleted in ghost mode, or isn't the acting user's own), `403 space/posting-not-allowed`, `404 entity/space-not-found` (the author can no longer see the space), `403 user/suspended`, `404 entity/user-not-found` (no user matches `actingUserId`).
 
@@ -760,7 +760,7 @@ const entity = await sublay.entities.incrementEntityViews({
 
 ### addReaction
 
-Adds a user's reaction to an entity, or changes it to another type. Sending the reaction the user already has changes nothing. A new reaction notifies the entity's author and changes their reputation by the [reaction's effect](/v8/data-models/reaction#reactiontype), when the `notifications` and `reputation` bundles are installed.
+Adds a user's reaction to an entity, or changes it to another type. Sending the reaction the user already has changes nothing. A new reaction, or a change of type, notifies the entity's author and changes their reputation by the [reaction's effect](/v8/data-models/reaction#reactiontype), when the `notifications` and `reputation` bundles are installed.
 
 **Endpoint:** [`POST /entities/:entityId/reactions`](/v8/api-reference/entities/add-reaction)
 

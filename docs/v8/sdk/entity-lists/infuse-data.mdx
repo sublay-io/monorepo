@@ -13,7 +13,7 @@ Pass an `infuseData` function to [`useEntityList`](/v8/hooks/entity-lists/use-en
 
 ```tsx
 import { useEffect } from "react";
-import { useEntityList } from "@sublay/react-js";
+import { useEntityList, useUser } from "@sublay/react-js";
 
 async function fetchProductDetails(productId: string) {
   const res = await fetch(`/api/products/${productId}`);
@@ -22,6 +22,7 @@ async function fetchProductDetails(productId: string) {
 }
 
 export function ProductFeed() {
+  const { user } = useUser();
   const { infusedEntities, loading, fetchEntities, hasMore, loadMore } = useEntityList({
     listId: "products",
     infuseData: fetchProductDetails,
@@ -29,7 +30,8 @@ export function ProductFeed() {
 
   useEffect(() => {
     fetchEntities({ config: { limit: 20 } });
-  }, [fetchEntities]);
+    // Runs again when the user signs in, signs out or switches accounts.
+  }, [fetchEntities, user?.id]);
 
   return (
     <div>

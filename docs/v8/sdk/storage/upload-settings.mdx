@@ -115,10 +115,10 @@ With the switch off, a request that stores a file and sends a non-empty `pathPar
 
 The same rules hold for a base folder and for `pathParts`, on every upload endpoint:
 
-- Folders may be nested. The base folder and `pathParts` together take at most 500 bytes (UTF-8), joined by `/`; more is `400 <area>/invalid-body` with `param` `pathParts`.
-- A folder in `pathParts` can't be empty or blank (`""` or only spaces): `400 <area>/invalid-body`, `param` `pathParts`.
+- Folders may be nested, also inside one `pathParts` entry (`"a/b"`). The base folder and `pathParts` together take at most 500 bytes (UTF-8), joined by `/`; more is `400 <area>/invalid-body` with `param` `pathParts`.
+- A folder in `pathParts` can't be empty or blank, wherever it appears (`""`, `" "`, `"/"`, `"a//b"`, `"a/"`): `400 <area>/invalid-body`, `param` `pathParts`.
 - A folder that is, or contains, a `.` or `..` segment (also written `%2e%2e`), or that contains `?`, `#` or an encoded slash (`%2f`, `%5c`), is refused with `400 <area>/invalid-body`, `param` `pathParts`.
-- Folders are stored using only letters, digits, spaces and `_ / ! . * ' ( ) & $ = @ ; : + , -`: letters outside ASCII are transliterated (`תמונות` → `tmvnvt`, `中文` → `Zhong Wen`), characters with no transliteration (emoji) are dropped, a folder that has characters but converts to nothing (one made only of emoji, say) is stored as `folder`, and any other character (such as `%`, `\`, `[` or `~`) becomes `_`. The rules above apply to the folders as sent and again once converted.
+- Folders are stored using only letters, digits, spaces and `_ / ! . * ' ( ) & $ = @ ; : + , -`: letters outside ASCII are transliterated (`תמונות` → `tmvnvt`, `中文` → `Zhong Wen`), characters with no transliteration (emoji) are dropped, an entry that has characters but converts to nothing (one made only of emoji, say) is stored as `folder` (nested inside a `pathParts` entry, as in `"a/😀"`, it counts as empty and is refused), and any other character (such as `%`, `\`, `[` or `~`) becomes `_`. The rules above apply to the folders as sent and again once converted.
 - A stored path takes at most 900 bytes. When the folders and ids leave less room than a file's name needs, the name is stored shortened, keeping its start and extension, and the upload isn't refused. `metadata.originalFilename` keeps the full name.
 
 ### Accepted file types

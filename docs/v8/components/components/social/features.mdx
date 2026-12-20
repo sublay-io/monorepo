@@ -21,13 +21,19 @@ Comment 2
   └─ Reply to Comment 2
 ```
 
-Replying to a reply posts under the same top-level comment and starts the text with an @mention of the author being replied to. A "Replying to …" banner shows above the input until the reply is posted or the banner is closed.
+Replying to a reply posts under the same top-level comment and starts the text with an @mention of the author being replied to. An author without a username can't be mentioned: the reply still works, and `userCantBeMentionedCallback` is called.
+
+When replying to a top-level comment, a "Replying to …" banner shows above the input until the reply is sent or the banner is closed. Closing it makes the text a top-level comment again. A reply to a reply shows no banner, only the mention.
 
 ### Writing a Comment
 
-The form has a text input with an emoji bar above it, a **Post** button, and a [GIF button](#gif-support-optional). On web, Enter posts and Shift+Enter or Ctrl+Enter starts a new line. The user's own comment shows immediately, before the server answers.
+The form has a text input with an emoji bar above it, a **Post** button, and a [GIF button](#gif-support-optional). On web, Enter posts and Shift+Enter or Ctrl+Enter leaves the key to the browser, so Shift+Enter starts a new line. On React Native and Expo the input has one line and the keyboard's return key posts. Picking a GIF posts it right away, as a comment of its own.
 
-Posting and liking need a signed-in user with a username. Anyone else triggers `loginRequiredCallback` or `usernameRequiredCallback`, which you edit in [`use-social-comments.tsx`](/v8/components/components/social/file-structure#use-social-comments-tsx).
+The user's own comment shows immediately, before the server answers: a top-level comment at the top of the list, a reply after the comment's other replies.
+
+A comment needs at least two characters, or a GIF. A shorter one calls `commentTooShortCallback`.
+
+Posting and liking need a signed-in user with a username. Anyone else triggers `loginRequiredCallback` or `usernameRequiredCallback` instead, which you edit in [`use-social-comments.tsx`](/v8/components/components/social/file-structure#use-social-comments-tsx).
 
 ### Likes
 
@@ -43,7 +49,14 @@ Top-level comments load 10 at a time, with a **Load more comments** button on we
 
 Replies load on demand, 5 at a time: a "View more replies (N)" button ("View N more replies" on React Native) under each comment loads them in place, then the next batch while there are more, and "Hide replies" collapses them once all are loaded. The count subtracts the replies the user just posted, which are already shown.
 
-The section does not update live. Other users' new comments, replies and likes appear the next time the section loads, for example when the page is opened again or the user changes the sort.
+The section does not update live, and it doesn't check for new comments on its own. Other users' new comments, replies and likes appear when the list loads again from the first page:
+
+- the section is opened again
+- the user changes the sort
+- the user signs in, signs out or switches accounts
+- the section is given another entity
+
+To reload it yourself, for example from a refresh button, call `refetch` from [`useCommentSection`](/v8/sdk/comments/comment-section#usecommentsection-return-values) in a component inside the section. It keeps the replies already loaded under each comment as they are.
 
 ### Sorting
 
@@ -57,10 +70,10 @@ Replies keep their own order whatever the section's sort: oldest first, so a con
 
 ### @ Mentions
 
-Typing `@` and at least three more characters suggests users to tag, in comments and in replies.
+Typing `@` and at least three more characters suggests up to five users whose username contains them, about a second after the user stops typing. It works in comments and in replies.
 
 - A mention in a posted comment is clickable: it calls `otherUserClickCallback` with the user's ID, or `currentUserClickCallback` for the user's own.
-- A user without a username can't be mentioned; picking one calls `userCantBeMentionedCallback`.
+- Only users with a username are suggested.
 - A mentioned user who can see the entity gets a [notification](/v8/sdk/app-notifications/overview), when the project has the `notifications` bundle.
 
 ## Moderation
@@ -73,7 +86,7 @@ There is no option to edit a comment. To add one, call `updateComment` from [`us
 
 ### Reporting
 
-The same menu on another user's comment has **Report**. The user picks one of nine reasons (spam, inappropriate content, harassment, misinformation, hate speech, violence, illegal activity, self-harm, other) and submits. Reports appear in the [Sublay dashboard](https://dash.sublay.io) for review.
+The same menu on another user's comment has **Report**. The user picks one of nine reasons (spam, inappropriate content, harassment, misinformation, hate speech, violence, illegal activity, self-harm, other) and submits, and the form closes. A signed-out user can open the form, but submitting it calls `loginRequiredCallback`. Reports appear in the [Sublay dashboard](https://dash.sublay.io) for review.
 
 A comment with no author (your app's own, or one a deleted account left behind) has no menu, since only content users posted can be reported.
 
@@ -121,7 +134,7 @@ When posting a comment or a reply fails, a short muted message appears by the co
 - **Replying to a comment a moderator removed in the meantime** — "This comment was removed, so you can't reply to it."
 - **Any other failure** — "Couldn't post your comment. Try again."
 
-The text you typed stays in the input, and the message goes away when you edit the text or send again. A GIF that fails to post keeps the text and mentions in the input too. In the first two cases the comment also turns into its `[deleted]` / `[removed]` row (or, for its author, the removed-note row), which has no Reply. The "Replying to …" banner stays, as after any failed reply; close it to post the text as a top-level comment instead.
+The text you typed stays in the input, and the message goes away when you edit the text or send again. A GIF that fails to post keeps the text and mentions in the input too. In the first two cases the comment also turns into its `[deleted]` / `[removed]` row (or, for its author, the removed-note row), which has no Reply. The text is still a reply to the same comment. If the "Replying to …" banner was showing, it stays, as after any failed reply; close it to post the text as a top-level comment instead.
 
 The messages are chosen in `utils/comment-create-error.ts`, worded in `utils/strings.ts` and rendered in `new-comment-form.tsx`, from the section's [`createError`](/v8/sdk/comments/comment-section#usecommentsection-return-values).
 

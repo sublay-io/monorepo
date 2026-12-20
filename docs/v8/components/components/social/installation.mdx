@@ -31,7 +31,9 @@ The Sublay CLI copies the source of the social comment section into your project
     }
     ```
 
-    `platform` is `react`, `react-native` or `expo`, and `style` is `tailwind` or `styled` (inline styles). `init` asks its questions in an interactive terminal and stops with an error without one, so in a script, or when a coding agent runs the setup, create `sublay.json` yourself. All four fields are needed.
+    `platform` is `react`, `react-native` or `expo`, and `style` is `tailwind` or `styled` (inline styles). `init` sets `typescript` itself: `true` when the project has a `tsconfig.json` or the `typescript` package.
+
+    `init` asks its questions in an interactive terminal and stops with an error without one, so in a script, or when a coding agent runs the setup, create `sublay.json` yourself. All four fields are needed.
   </Step>
 
   <Step title="Install the Sublay SDK">
@@ -72,7 +74,9 @@ npx @sublay/cli add comments-social --ref v8 --lang es
 
 See [Languages & Right-to-Left](/v8/components/customization/languages-rtl) for the codes. With a code it doesn't know, `add` lists the available ones and installs nothing.
 
-`add` also checks your `package.json` for the packages the component needs and offers to install the missing ones. Outside an interactive terminal it prints the install command for you to run instead.
+`add` also checks your `package.json` for the packages the component needs and offers to install the ones that are missing or too old. Outside an interactive terminal it prints the install command for you to run instead.
+
+Running `add` again replaces the component's files without asking, your edits included. Commit your changes first.
 
 ## What Gets Installed
 
@@ -83,134 +87,7 @@ See [Languages & Right-to-Left](/v8/components/customization/languages-rtl) for 
 
 These are the component's own files and the shared pieces it is built from, in `shared/`. Every file is yours to edit, the shared pieces included. They go in the components folder from `sublay.json`. With `"typescript": false` the same files are written as `.js` and `.jsx`.
 
-<Tabs>
-  <Tab title="React (Web)">
-    ```
-    src/components/comments-social/
-    ├── index.ts                                  # Barrel export (entry point)
-    ├── components/
-    │   ├── social-comment-section.tsx            # Main component
-    │   ├── new-comment-form.tsx                  # Comment form
-    │   ├── reply-banner.tsx                      # Shows who you're replying to
-    │   ├── mention-suggestions.tsx               # @ mention autocomplete
-    │   ├── sort-by-button.tsx                    # Top/New/Old sort control
-    │   ├── comments-feed/
-    │   │   ├── comments-feed.tsx                 # Feed container
-    │   │   ├── loaded-comments.tsx               # Renders the comment list
-    │   │   ├── fetching-comments-skeletons.tsx   # Loading state
-    │   │   ├── no-comments-placeholder.tsx       # Empty state
-    │   │   └── comment/
-    │   │       ├── comment.tsx                   # Individual comment
-    │   │       ├── heart-button.tsx              # Heart icon button
-    │   │       ├── index.ts                      # Barrel export
-    │   │       └── replies/
-    │   │           ├── replies.tsx               # Reply list
-    │   │           ├── show-hide-button.tsx      # View / hide replies row
-    │   │           └── index.ts                  # Barrel export
-    │   └── modals/
-    │       ├── comment-menu-modal/
-    │       │   ├── comment-menu-modal.tsx        # Menu for other users' comments
-    │       │   ├── main-content.tsx              # Menu options
-    │       │   └── report-content.tsx            # Report form
-    │       └── comment-menu-modal-owner/
-    │           └── comment-menu-modal-owner.tsx  # Menu for your own comments
-    ├── hooks/
-    │   ├── use-social-comments.tsx               # Provider props and callbacks
-    │   └── use-ui-state.tsx                      # Reads the UI state context
-    ├── utils/
-    │   ├── prop-comparison.ts                    # Memoization helpers
-    │   ├── comment-create-error.ts               # Messages shown when posting fails
-    │   ├── env.ts                                # Where the Giphy API key is read from
-    │   └── strings.ts                            # Every piece of text the component shows
-    ├── context/
-    │   └── ui-state-context.tsx                  # Modal & theme context
-    └── shared/
-        ├── cn.ts                                 # Joins class names (Tailwind variant only)
-        ├── ellipsis-icon.tsx                     # Three-dots icon
-        ├── emoji-suggestions.tsx                 # Emoji bar above the input
-        ├── flag-icon.tsx                         # Report icon
-        ├── from-now.tsx                          # Relative time ("5 minutes ago")
-        ├── get-user-avatar.ts                    # Generated avatar for users without one
-        ├── giphy-container.tsx                   # GIF picker
-        ├── heart-full-icon.tsx                   # Filled heart icon
-        ├── heart-icon.tsx                        # Outline heart icon
-        ├── magnifying-glass-icon.tsx             # Search icon of the GIF picker
-        ├── modal.tsx                             # Modal dialog
-        ├── parse-content-with-mentions.tsx       # Makes @mentions clickable
-        ├── pick-avatar-source.ts                 # Picks which avatar image to show
-        ├── reset-styles.ts                       # Style resets
-        ├── skeleton.tsx                          # Loading skeletons
-        ├── theme.ts                              # Light and dark colors of these files
-        ├── use-textarea-cursor-indicator.tsx     # Cursor position in the textarea
-        └── user-avatar.tsx                       # User avatar
-    ```
-  </Tab>
-  <Tab title="React Native / Expo">
-    ```
-    src/components/comments-social/
-    ├── index.ts                                 # Barrel export (entry point)
-    ├── components/
-    │   ├── social-comment-section.tsx           # Main component
-    │   ├── sort-by-button/
-    │   │   └── sort-by-button.tsx               # Top/New/Old sort control
-    │   ├── new-comment-form/
-    │   │   └── new-comment-form.tsx             # Comment form
-    │   ├── reply-banner/
-    │   │   └── reply-banner.tsx                 # Shows who you're replying to
-    │   ├── mention-suggestions/
-    │   │   └── mention-suggestions.tsx          # @ mention autocomplete
-    │   ├── comments-feed/
-    │   │   ├── comments-feed.tsx                # Feed container
-    │   │   ├── loaded-comments.tsx              # Renders the comment list
-    │   │   ├── fetching-comments-skeletons.tsx  # Loading state
-    │   │   ├── no-comments-placeholder.tsx      # Empty state
-    │   │   ├── comments-footer-component.tsx    # Loading / retry row under the list
-    │   │   └── comment/
-    │   │       ├── comment.tsx                  # Individual comment
-    │   │       ├── heart-button.tsx             # Heart icon button
-    │   │       ├── index.ts                     # Barrel export
-    │   │       └── replies/
-    │   │           ├── replies.tsx              # Reply list
-    │   │           ├── show-hide-button.tsx     # View / hide replies row
-    │   │           └── index.ts                 # Barrel export
-    │   └── sheets/
-    │       ├── comment-options-sheet.tsx        # Menu for other users' comments
-    │       ├── comment-options-sheet-owner.tsx  # Menu for your own comments
-    │       └── report-comment-sheet.tsx         # Report form
-    ├── hooks/
-    │   ├── use-social-comments.tsx              # Provider props and callbacks
-    │   └── use-ui-state.tsx                     # Reads the UI state context
-    ├── utils/
-    │   ├── prop-comparison.ts                   # Memoization helpers
-    │   ├── comment-create-error.ts              # Messages shown when posting fails
-    │   ├── env.ts                               # Where the Giphy API key is read from
-    │   └── strings.ts                           # Every piece of text the component shows
-    ├── context/
-    │   └── ui-state-context.tsx                 # Modal & theme context
-    └── shared/
-        ├── custom-button.tsx                    # Button
-        ├── emoji-suggestions.tsx                # Emoji bar above the input
-        ├── flag-icon.tsx                        # Report icon
-        ├── from-now.tsx                         # Relative time ("5 minutes ago")
-        ├── get-image-component.tsx              # expo-image when installed, else Image
-        ├── get-user-avatar.ts                   # Generated avatar for users without one
-        ├── giphy-container.tsx                  # GIF picker
-        ├── heart-full-icon.tsx                  # Filled heart icon
-        ├── heart-icon.tsx                       # Outline heart icon
-        ├── magnifying-glass-icon.tsx            # Search icon of the GIF picker
-        ├── parse-content-with-mentions.tsx      # Makes @mentions clickable
-        ├── pick-avatar-source.ts                # Picks which avatar image to show
-        ├── reset-styles.ts                      # Style resets (inline styles variant only)
-        ├── skeleton.tsx                         # Loading skeletons
-        ├── theme.ts                             # Light and dark colors of these files
-        ├── trash-icon.tsx                       # Delete icon
-        ├── use-text-input-cursor-indicator.tsx  # Cursor position in the input
-        └── user-avatar.tsx                      # User avatar
-    ```
-  </Tab>
-</Tabs>
-
-See [Social Comments File Structure](/v8/components/components/social/file-structure) for what to edit in which file.
+`index.ts` in `src/components/comments-social/` exports `SocialCommentSection`. See [Social Comments File Structure](/v8/components/components/social/file-structure) for every file, what it does and which one to edit.
 
 ## Using the Component
 
@@ -255,7 +132,7 @@ See [Social Comments File Structure](/v8/components/components/social/file-struc
 
         The sheets (the comment menu and the report form) need the whole app inside `GestureHandlerRootView`. Without it they don't open or drag.
 
-        `react-native-reanimated` needs its Babel setup too. Expo's preset does it for you; on React Native, follow [Reanimated's install steps](https://docs.swmansion.com/react-native-reanimated/docs/fundamentals/getting-started/).
+        `react-native-reanimated` needs its Babel setup too. Expo's preset does it for you; on React Native, follow [Reanimated's install steps](https://docs.swmansion.com/react-native-reanimated/docs/fundamentals/getting-started/). Reanimated 4 and later also need `react-native-worklets`, which `add` installs with it on Expo only.
 
         The Tailwind variant needs NativeWind set up in your app, or the components render unstyled. See [Tailwind on React Native and Expo](/v8/components/customization/styling-variants#tailwind-on-react-native-and-expo).
       </Tab>
@@ -302,7 +179,7 @@ See [Social Comments File Structure](/v8/components/components/social/file-struc
   </Step>
 
   <Step title="Connect your app's navigation">
-    What happens when a signed-out user tries to comment, or when someone taps a profile, is a placeholder until you edit `hooks/use-social-comments.tsx`. See [the callbacks](/v8/components/components/social/file-structure#use-social-comments-tsx).
+    What happens when a signed-out user tries to comment, or when someone clicks a profile, is a placeholder until you edit `hooks/use-social-comments.tsx`. See [the callbacks](/v8/components/components/social/file-structure#use-social-comments-tsx).
   </Step>
 </Steps>
 

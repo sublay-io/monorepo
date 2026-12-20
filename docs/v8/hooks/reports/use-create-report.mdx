@@ -44,30 +44,11 @@ function ReportEntityButton({ entityId }: { entityId: string }) {
 
 ## Parameters
 
+`targetType` is passed to the hook. The rest are passed to the returned function, as one object.
+
 <ParamField body="targetType" type='"comment" | "entity" | "message"' required>
-  The target type this hook instance will report against. Determines the shape of the returned function.
+  What the returned function reports: a comment, an entity or a chat message. The function takes the same inputs for each.
 </ParamField>
-
-## Returns
-
-The returned function returns `Promise<CreateReportResponse>` — the user's own report of the target:
-
-```ts
-interface CreateReportResponse {
-  id: string;          // this user's report
-  targetId: string;
-  targetType: "comment" | "entity" | "message";
-  reason: ReportReasonKey;
-  details: string | null;
-  createdAt: string;
-}
-```
-
-It is never the shared report other reporters joined, and it is the same record whether this call filed it or the user had already reported the open report. See [Create Report](/v8/api-reference/reports/create-report).
-
-## Returned Function
-
-The hook returns `createCommentReport`, `createEntityReport`, or `createMessageReport` depending on the `targetType` argument. All three accept the same parameters:
 
 <ParamField body="targetId" type="string" required>
   The ID of the comment, entity, or chat message being reported. For messages
@@ -99,6 +80,23 @@ The hook returns `createCommentReport`, `createEntityReport`, or `createMessageR
   Optional free-text elaboration on the reason. An empty string is stored as `null`.
 </ParamField>
 
+## Returns
+
+The returned function returns `Promise<CreateReportResponse>` — the user's own report of the target:
+
+```ts
+interface CreateReportResponse {
+  id: string;          // this user's report
+  targetId: string;
+  targetType: "comment" | "entity" | "message";
+  reason: ReportReasonKey;
+  details: string | null;
+  createdAt: string;
+}
+```
+
+It is never the shared report other reporters joined, and it is the same record whether this call filed it or the user had already reported the open report. See [Create Report](/v8/api-reference/reports/create-report).
+
 ## Notes
 
 - If the target has an open report this user already filed, the function resolves with that existing report instead of filing a second one. After that report is resolved, the same user may report the target again.
@@ -106,3 +104,9 @@ The hook returns `createCommentReport`, `createEntityReport`, or `createMessageR
 - Reporting a message requires membership of its conversation, current or former. A message in a conversation the user can't see, or one sent after a former member left, answers `report/target-not-found`, like a message that doesn't exist; an active member of a space who hasn't opened its chat yet gets `chat/not-a-member`.
 - Where a message report lands depends on the conversation: reports on **space** conversations reach space moderators via [`useFetchModeratedReports`](/v8/hooks/reports/use-fetch-moderated-reports); reports on **DMs and group chats** have no space, so they are project-level and appear only in the Sublay dashboard.
 - Reports are scoped to the space the content belongs to, enabling space moderators to action them. See [`useFetchModeratedReports`](/v8/hooks/reports/use-fetch-moderated-reports).
+
+## See Also
+
+- [Create Report](/v8/api-reference/reports/create-report): the endpoint
+- [Fetch moderated reports](/v8/hooks/reports/use-fetch-moderated-reports)
+- [Moderation](/v8/sdk/moderation/overview)

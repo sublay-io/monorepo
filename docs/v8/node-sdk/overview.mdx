@@ -128,7 +128,7 @@ Functions resolve to the server's response body as-is. Fetch-or-create functions
 
 ## Paginated Responses
 
-Functions that return lists use a shared `PaginatedResponse<T>` shape:
+Most functions that return lists use a shared `PaginatedResponse<T>` shape:
 
 ```typescript
 {
@@ -143,4 +143,47 @@ Functions that return lists use a shared `PaginatedResponse<T>` shape:
 }
 ```
 
-Pass `page` and `limit` to any list function to control pagination. `search.searchContent`, `searchUsers` and `searchSpaces` are not paginated: they resolve to a plain array of results, most similar first, capped by `limit`.
+Pass `page` and `limit` to control pagination. These use other shapes:
+
+- **Comment lists and `chat.fetchConversations`** page by `cursor`: `{ data, pagination: { nextCursor, hasMore } }`.
+- **`chat.fetchConversationMessages`** pages before or after a message id: `{ data, pagination: { hasMore } }`.
+- **Lists without pages** resolve to `{ data }`. Among them are `search.searchContent`, `searchUsers`, `searchSpaces` and `matchUsers` (best match first, capped by `limit`), and a space's rules.
+
+## Errors
+
+A refused request rejects with the HTTP client's error (an `AxiosError`). Sublay's answer is on `error.response`:
+
+| Property | What it holds |
+|---|---|
+| `error.response.status` | The HTTP status |
+| `error.response.data.code` | The stable code to branch on, such as `comment/entity-not-found` |
+| `error.response.data.error` | Text for people. It can change, so don't branch on it |
+| `error.response.data.param` | The input at fault, when there is one |
+
+```typescript
+try {
+  await sublay.comments.createComment({
+    entityId: "ent_abc123",
+    actingUserId: "usr_abc123",
+    content: "Nice work!",
+  });
+} catch (error: any) {
+  if (error.response?.data?.code === "comment/entity-not-found") {
+    console.log("That entity doesn't exist, or this user can't see it.");
+  } else {
+    throw error;
+  }
+}
+```
+
+- `error.response` is `undefined` when no answer came back, for example when the network failed.
+- `error.response.data` is the text `Forbidden`, with no `code`, when the service key isn't valid for the project. Endpoints that don't require sign-in don't reject a bad key: they answer as if nobody were signed in.
+- `SublayClient.init` checks the key and the project ID, and throws a plain `Error` when it can't verify them, whatever the reason.
+
+Each endpoint's page lists its codes, and [Shared errors](/v8/api-reference/getting-started#shared-errors) covers the ones most endpoints have in common.
+
+## See Also
+
+- [JavaScript SDK](/v8/js-sdk/overview): the SDK for browsers and other user-side code
+- [Acting as a user](/v8/authentication#acting-as-a-user)
+- [API Reference](/v8/api-reference/getting-started)

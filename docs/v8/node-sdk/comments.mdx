@@ -272,44 +272,44 @@ For a user's comments across entities, use [`users.fetchCommentsByUserId`](/v8/n
   Fetch this comment's direct replies. Pass it without `entityId`: the parent decides the entity.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  How many comments at the level being fetched. Server default `10`, max `100`.
+<ParamField body="limit" type="number" default={10}>
+  How many comments at the level being fetched. At most `100`.
 </ParamField>
 
 <ParamField body="cursor" type="string | null">
   `pagination.nextCursor` from the previous response, passed as returned. Omit it, or pass `null`, for the first page. Send the same `sortBy`, `sortDir` and `sortByReaction` as the request that returned it.
 </ParamField>
 
-<ParamField body="sortBy" type='"createdAt" | "top" | "controversial"'>
-  Sort for the level being fetched. `"top"` ranks by the raw count of `sortByReaction`. Server default `"createdAt"`.
+<ParamField body="sortBy" type='"createdAt" | "top" | "controversial"' default="createdAt">
+  Sort for the level being fetched. `"top"` ranks by the raw count of `sortByReaction`.
 </ParamField>
 
 <ParamField body="sortDir" type='"asc" | "desc"'>
   Applies to `"createdAt"` and `"top"`; not accepted with `"controversial"`, which ranks one way only. Server default `"desc"` (newest or most first) for an `entityId` fetch; for a `parentCommentId` fetch, `"asc"` (oldest first) with `"createdAt"` and `"desc"` with `"top"`.
 </ParamField>
 
-<ParamField body="sortByReaction" type="ReactionType">
-  With `sortBy: "top"` only: the reaction to rank by. Server default `"upvote"`. Ignored and not sent with any other sort.
+<ParamField body="sortByReaction" type="ReactionType" default="upvote">
+  With `sortBy: "top"` only: the reaction to rank by. One of `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"`, `"funny"`. Ignored and not sent with any other sort.
 </ParamField>
 
-<ParamField body="replyDepth" type="number">
-  Levels of replies to nest under each returned comment (`0`–`5`). Server default `0`.
+<ParamField body="replyDepth" type="number" default={0}>
+  Levels of replies to nest under each returned comment (`0`–`5`).
 </ParamField>
 
-<ParamField body="replyLimit" type="number">
-  Replies per comment in the nested levels (at least `1`). Server default `3`.
+<ParamField body="replyLimit" type="number" default={3}>
+  Replies per comment in the nested levels (at least `1`).
 </ParamField>
 
-<ParamField body="replySortBy" type='"createdAt" | "top" | "controversial"'>
-  Sort for the nested levels, independent of `sortBy`. Server default `"createdAt"`.
+<ParamField body="replySortBy" type='"createdAt" | "top" | "controversial"' default="createdAt">
+  Sort for the nested levels, independent of `sortBy`.
 </ParamField>
 
 <ParamField body="replySortDir" type='"asc" | "desc"'>
   Sort direction for the nested levels. Server default `"asc"` (oldest first) for `"createdAt"`, `"desc"` (most first) for `"top"`. Not sent with `replySortBy: "controversial"`, which ranks one way only.
 </ParamField>
 
-<ParamField body="replySortByReaction" type="ReactionType">
-  With `replySortBy: "top"` only: the reaction the nested levels rank by. Server default `"upvote"`. Ignored and not sent with any other `replySortBy` (or none).
+<ParamField body="replySortByReaction" type="ReactionType" default="upvote">
+  With `replySortBy: "top"` only: the reaction the nested levels rank by. Ignored and not sent with any other `replySortBy` (or none).
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
@@ -418,15 +418,15 @@ const { data, pagination } = await sublay.comments.fetchReactions({
 </ParamField>
 
 <ParamField body="reactionType" type="ReactionType">
-  Filter to a specific reaction type.
+  Only reactions of this type. One of `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"`, `"funny"`.
 </ParamField>
 
-<ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
+<ParamField body="page" type="number" default={1}>
+  Page number (1-indexed).
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 comment/invalid-query`, never lowered to `100`.
+<ParamField body="limit" type="number" default={20}>
+  Results per page: a whole number from `1` to `100`. A larger value is rejected with `400 comment/invalid-query`, never lowered to `100`.
 </ParamField>
 
 <ParamField body="sortDir" type="string">

@@ -36,6 +36,10 @@
 // names, so match them to the server's route list by position. `via` names an
 // exported hook a call goes through. `viaProvider` marks a hook that only reads
 // a context: the calls are the ones its provider makes.
+//
+// `bundles` is on the hooks whose endpoints don't answer which bundles they
+// need: those that call none, and those whose endpoints need different ones.
+// It comes from hook-bundles.json, written by hand.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -46,6 +50,8 @@ import { createShapes } from "./lib/shapes.mjs";
 import { formatJson } from "./lib/format-json.mjs";
 
 const OUTPUT = join(ROOT, "docs-tools/sdk-surface.json");
+
+const HOOK_BUNDLES = join(ROOT, "docs-tools/hook-bundles.json");
 
 const CORE = "core";
 const PLATFORMS = ["react-js", "react-native", "expo"];
@@ -77,6 +83,7 @@ export function extractSurface() {
   packages["@sublay/core"] = { counts: count(core.exports), ...core };
   for (const dir of PLATFORMS) packages[`@sublay/${dir}`] = describePlatform(dir);
   for (const dir of CLIENTS) packages[`@sublay/${dir}`] = describeClient(dir);
+  addBundles(packages, JSON.parse(readFileSync(HOOK_BUNDLES, "utf8")));
   return {
     note: "Generated from packages/*/src by `pnpm docs:sdk-surface`. Don't edit by hand.",
     packages,
@@ -278,6 +285,21 @@ export function extractSurface() {
       return checker.getExportsOfModule(symbol).some((s) => isValue(resolveAlias(s)));
     }
     return Boolean(symbol.flags & ts.SymbolFlags.Value);
+  }
+}
+
+/** Puts the hand-written bundles on their hooks. An entry without a hook is an error. */
+export function addBundles(packages, hookBundles) {
+  const exports = Object.values(packages).flatMap((p) => [...(p.exports ?? []), ...(p.added ?? [])]);
+  const hooks = new Map(exports.filter((e) => e.kind === "hook").map((e) => [e.name, e]));
+  for (const [name, { bundles, reason }] of Object.entries(hookBundles)) {
+    if (!hooks.has(name)) {
+      throw new Error(`hook-bundles.json lists ${name}, which no package exports. Remove or rename the entry.`);
+    }
+    if (!Array.isArray(bundles) || !reason) {
+      throw new Error(`hook-bundles.json: ${name} needs \`bundles\` (a list) and a \`reason\`.`);
+    }
+    hooks.get(name).bundles = bundles;
   }
 }
 

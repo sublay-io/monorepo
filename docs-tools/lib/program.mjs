@@ -47,21 +47,21 @@ export function loadProgram(rootNames) {
     },
   });
 
-  // A module that doesn't resolve turns its types into `any` without a word.
-  const missing = [];
+  // A type that doesn't resolve becomes `any` without a word and its fields
+  // vanish from the list, so any type error in the SDK source stops the run.
+  const errors = [];
   for (const file of program.getSourceFiles()) {
     if (!isSdkSource(file)) continue;
     for (const diagnostic of program.getSemanticDiagnostics(file)) {
-      if ([2307, 2792, 7016].includes(diagnostic.code)) {
-        missing.push(
-          `${sourcePath(file)}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, " ")}`,
-        );
-      }
+      const line = file.getLineAndCharacterOfPosition(diagnostic.start ?? 0).line + 1;
+      errors.push(
+        `${sourcePath(file)}:${line}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, " ")}`,
+      );
     }
   }
-  if (missing.length > 0) {
+  if (errors.length > 0) {
     throw new Error(
-      `Some imports don't resolve, so types would be wrong. Run \`pnpm install\` first.\n${missing.join("\n")}`,
+      `The SDK source has type errors, so the list would be wrong. If imports don't resolve, run \`pnpm install\` first.\n${errors.join("\n")}`,
     );
   }
   return { program, checker: program.getTypeChecker() };

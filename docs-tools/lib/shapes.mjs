@@ -58,10 +58,12 @@ export function createShapes(checker) {
   /**
    * The fields of an options object. For a union of objects, every field of
    * every member, optional unless each member requires it; `variants` then
-   * says which fields go together.
+   * says which fields go together. Members that aren't SDK objects (a browser
+   * `File`, a plain string) have no fields to list; `type` still names them.
    */
-  function objectFields(objects, depth, seen) {
-    if (objects.length === 0 || !objects.every(isOwnObject)) return null;
+  function objectFields(members, depth, seen) {
+    const objects = members.filter(isOwnObject);
+    if (objects.length === 0) return null;
     if (objects.some(isRecord)) return null;
     if (depth >= MAX_DEPTH || objects.some((t) => seen.has(t))) return null;
     const nextSeen = new Set([...seen, ...objects]);
@@ -121,9 +123,14 @@ export function createShapes(checker) {
     return objectFields(items, depth + 1, seen);
   }
 
-  /** The allowed strings or numbers of a literal union, e.g. `"asc" | "desc"`. */
+  /**
+   * The allowed strings or numbers of a literal union, e.g. `"asc" | "desc"`,
+   * also when the input takes one of them or an array of them.
+   */
   function literalValues(types) {
-    const all = types.flatMap(present);
+    const all = types
+      .flatMap(present)
+      .flatMap((t) => (checker.isArrayType(t) ? present(checker.getTypeArguments(t)[0]) : [t]));
     if (all.length === 0) return null;
     if (!all.every((t) => t.isStringLiteral() || t.isNumberLiteral())) return null;
     return [...new Set(all.map((t) => t.value))].sort();

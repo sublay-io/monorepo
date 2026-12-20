@@ -85,6 +85,8 @@ function SaveButton({ entity }: { entity: Entity }) {
 
 The button doesn't keep the saved state itself: once the request succeeds, the entity in the list changes and the button follows.
 
+Use it only on entities fetched with `include: "saved"`. Entities listed from a collection don't carry `saved`, so the button would show "Save" on all of them. There, show a remove button instead, as in [List What Is Saved](#list-what-is-saved).
+
 `addToCollection` and `removeFromCollection` reject when the server refuses. A user can't save an entity they can't see, or a draft: the code is `entity/not-found`. The hook's page has the [other codes](/v8/hooks/collections/use-collections#error-codes).
 
 ### What Updates After a Change
@@ -101,14 +103,17 @@ Fetch the entity with `include: "saved"`:
 
 ```tsx
 import { useEffect, useState } from "react";
-import { useFetchEntity, type Entity } from "@sublay/react-js";
+import { useFetchEntity, useUser, type Entity } from "@sublay/react-js";
 
 export function SavedIn({ entityId }: { entityId: string }) {
+  const { user } = useUser();
   const fetchEntity = useFetchEntity();
   const [entity, setEntity] = useState<Entity | null>(null);
 
+  // Runs again when the user signs in, signs out or switches accounts.
   useEffect(() => {
     let active = true;
+    setEntity(null);
     fetchEntity({ entityId, include: "saved" })
       .then((result) => {
         if (active) setEntity(result);
@@ -119,7 +124,7 @@ export function SavedIn({ entityId }: { entityId: string }) {
     return () => {
       active = false;
     };
-  }, [fetchEntity, entityId]);
+  }, [fetchEntity, entityId, user?.id]);
 
   if (!entity?.saved?.isSaved) return null;
   return <p>Saved in {entity.saved.collections.map((c) => c.name).join(", ")}</p>;
@@ -183,7 +188,7 @@ import { useState } from "react";
 import { useCollections } from "@sublay/react-js";
 
 export function NewCollection() {
-  const { currentCollection, subCollections, createCollection } = useCollections();
+  const { currentCollection, subCollections, loading, createCollection } = useCollections();
   const [name, setName] = useState("");
 
   const trimmed = name.trim();
@@ -198,7 +203,7 @@ export function NewCollection() {
       }}
     >
       <input value={name} onChange={(e) => setName(e.target.value)} maxLength={255} />
-      <button disabled={!currentCollection || !trimmed || taken}>Create</button>
+      <button disabled={!currentCollection || loading || !trimmed || taken}>Create</button>
       {taken && <p>You already have a collection with this name here.</p>}
     </form>
   );
@@ -211,14 +216,23 @@ Rename with `updateCollection` and delete with `deleteCollection`:
 import { useCollections, type Collection } from "@sublay/react-js";
 
 export function CollectionActions({ collection }: { collection: Collection }) {
-  const { updateCollection, deleteCollection } = useCollections();
+  const { subCollections, updateCollection, deleteCollection } = useCollections();
 
   // The root collection can't be renamed or deleted.
   if (collection.isRoot) return null;
 
   const rename = async () => {
     const name = window.prompt("New name", collection.name)?.trim();
-    if (name) await updateCollection({ collectionId: collection.id, name });
+    if (!name || name === collection.name) return;
+    const taken = subCollections.some(
+      (other) =>
+        other.parentCollectionId === collection.parentCollectionId && other.name === name,
+    );
+    if (taken) {
+      window.alert("You already have a collection with this name here.");
+      return;
+    }
+    await updateCollection({ collectionId: collection.id, name });
   };
 
   const remove = async () => {
@@ -238,7 +252,7 @@ export function CollectionActions({ collection }: { collection: Collection }) {
 
 Deleting a collection deletes every collection inside it, with no undo. The saved entities themselves stay. If the open collection was deleted, the last one opened before it that still exists is opened.
 
-When the server refuses one of these three, the function doesn't reject: the failure is logged and nothing changes. `deleteCollection` resolves to `undefined` then, and to `{ deletedCollectionIds }` when it worked. The other two resolve to nothing either way.
+When the server refuses one of these three, the function doesn't reject: the failure is logged and nothing changes. `deleteCollection` resolves to `undefined` then, and to `{ deletedCollectionIds }` when it worked. The other two resolve to nothing either way: after a failed create the open collection stays the same instead of changing to the new one, and after a failed rename the old name stays.
 
 ## List What Is Saved
 
@@ -304,6 +318,8 @@ export function RefreshCounts() {
   );
 }
 ```
+
+This refreshes the collections inside the open one. To refresh the open collection's own count, pass its `parentCollectionId` instead or, when it is the root, call `fetchRootCollection` of `useCollectionsActions`.
 
 The same call brings in collections the user created on another device.
 

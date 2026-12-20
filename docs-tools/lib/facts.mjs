@@ -19,7 +19,7 @@ const SIGN_IN = {
   required: "Required: a user token or a service key",
   "user-token-only": "Required: a user token. Service keys are refused",
   "service-key-only": "Required: a service key",
-  optional: "Optional: the response depends on who is asking",
+  optional: "Optional: a user token, a service key, or neither",
   none: "None",
 };
 

@@ -19,7 +19,7 @@ Strict parts are checked by the docs checker. Rows marked *generated* are writte
 - **Titles.** Endpoint titles use the action in title case, with "Fetch" for reads ("Fetch Comment"). Hook titles say what the hook does in sentence case ("Create comment").
 - **Description** is one line without a final period.
 - **Headings** are title case: `## Error Responses`, `## See Also`.
-- **Fields** are `<ParamField>` for inputs and `<ResponseField>` for outputs. Mark required inputs `required`; leave optional ones unmarked, with no `optional` attribute. Give a default as `default="…"` for text and `default={10}` or `default={false}` for numbers and booleans. Endpoint pages use `path`, `query` or `body` for where the field goes; every other page uses `body`.
+- **Fields** are `<ParamField>` for inputs and `<ResponseField>` for outputs. Mark required inputs `required`; leave optional ones unmarked, with no `optional` attribute. Give a default as `default="…"` for text, without inner quotes (`default="createdAt"`), and `default={10}` or `default={false}` for numbers and booleans. Endpoint pages use `path`, `query`, `body` or `header` for where the field goes; every other page uses `body`.
 - **Field text** says what the field does, then its limits, then what is refused and with which code. Name each allowed value.
 - **Field anchors.** A field's anchor is `#param-<name-in-kebab-case>`. Turning a heading into a field changes its anchor, so update the links to it.
 - **Dates** in responses are ISO strings: type them `string`, not `Date`. Use `Date` only for inputs that accept one.
@@ -57,7 +57,7 @@ Sign-in row wording (generated):
 | required | Required: a user token or a service key |
 | user token only | Required: a user token. Service keys are refused |
 | service key only | Required: a service key |
-| optional | Optional: the response depends on who is asking |
+| optional | Optional: a user token, a service key, or neither |
 | none | None |
 
 A route with a special rule adds one sentence after that text. Bundle with nothing required: `None`. No limit: `None`.
@@ -98,7 +98,7 @@ Path: `hooks/<area>/use-<name>.mdx`. Frontmatter: `title`, `description`, `icon`
    | **Endpoint** | [`POST /comments`](/v8/api-reference/comments/create-comment) |
    ```
 
-   A hook that only reads a provider names the provider in place of endpoints: `| **Provider** | [CommentSectionProvider](/v8/sdk/comments/comment-section) |`.
+   A hook that calls nothing has `None` as its endpoint. A hook that only reads a provider names the provider in place of endpoints: `| **Provider** | [CommentSectionProvider](/v8/sdk/comments/comment-section) |`.
 
 2. `## Overview`: what it does, when to use it and when to use a sibling instead, and whether the user must be signed in.
 3. `## Usage Example`: one complete component.

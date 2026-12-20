@@ -1,8 +1,9 @@
 // Endpoint pages against the server's list of public routes.
 
+import { ALL_ENDPOINTS, allEndpointsPage } from "../lib/all-endpoints.mjs";
 import { inputNames } from "../lib/pages.mjs";
 
-export function checkEndpoints({ pages, routes, facts, internal, routeOfPage }, report) {
+export function checkEndpoints({ texts, pages, docsJson, routes, facts, internal, routeOfPage }, report) {
   const pagesOfRoute = new Map(routes.map((r) => [r, []]));
 
   for (const page of pages.filter((p) => p.type === "endpoint")) {
@@ -24,6 +25,10 @@ export function checkEndpoints({ pages, routes, facts, internal, routeOfPage }, 
     for (const page of found.slice(1)) {
       report(page.path, "endpoint-page", `${name} already has a page: ${found[0].path}`, 1);
     }
+  }
+
+  if (texts.get(ALL_ENDPOINTS) !== allEndpointsPage({ texts, routes, docsJson })) {
+    report(ALL_ENDPOINTS, "all-endpoints", "doesn't match the endpoint pages and the menu: run `pnpm docs:tidy`", 1);
   }
 }
 

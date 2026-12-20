@@ -42,6 +42,8 @@ const surface = {
   },
 };
 
+const docsJson = { navigation: { versions: [{ version: "8.0.0", tabs: [{ groups: [{ group: "Notes", pages: [ENDPOINT] }] }] }] } };
+
 const ENDPOINT_TABLE = `| Request | \`GET /v8/:projectId/notes/:noteId\` |
 |---|---|
 | **Sign-in** | Required: a user token or a service key |
@@ -63,8 +65,8 @@ const front = (path) =>
 /** Runs the script over the given bodies, checks that a second run changes nothing, and returns the new bodies. */
 function tidy(bodies) {
   const texts = new Map([[ENDPOINT, "Text.\n"], ...Object.entries(bodies)].map(([p, body]) => [p, front(p) + body]));
-  const first = tidyDocs({ texts, routes, surface });
-  assert.deepEqual(tidyDocs({ texts: first.texts, routes, surface }).changes, [], "a second run changed something");
+  const first = tidyDocs({ texts, docsJson, routes, surface });
+  assert.deepEqual(tidyDocs({ texts: first.texts, docsJson, routes, surface }).changes, [], "a second run changed something");
   const out = Object.fromEntries([...first.texts].map(([path, text]) => [path, text.slice(front(path).length)]));
   return { ...out, skipped: first.skipped.map((s) => s.reason) };
 }
@@ -74,6 +76,11 @@ test("writes the facts table and corrects a wrong row", () => {
   const wrong = ENDPOINT_TABLE.replace("10 requests", "20 requests");
   assert.equal(tidy({ [ENDPOINT]: `${wrong}\nText.\n` })[ENDPOINT], `${ENDPOINT_TABLE}\nText.\n`);
   assert.equal(tidy({ [HOOK]: "## Overview\n\nText.\n" })[HOOK], `${HOOK_TABLE}\n## Overview\n\nText.\n`);
+});
+
+test("lists every endpoint, grouped like the menu", () => {
+  const list = tidy({})["v8/api-reference/all-endpoints"];
+  assert.match(list, /\n## Notes\n\n\| Endpoint \| What it does \|\n\|---\|---\|\n\| \[`GET \/notes\/:noteId`\]\(\/v8\/api-reference\/notes\/fetch-note\) \| Get a note \|\n\n## See Also/);
 });
 
 test("removes sentences that only repeat the table", () => {

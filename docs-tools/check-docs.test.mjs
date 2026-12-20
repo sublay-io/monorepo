@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { checkDocs } from "./check-docs.mjs";
 import { addBundles } from "./extract-sdk-surface.mjs";
+import { ALL_ENDPOINTS, allEndpointsPage } from "./lib/all-endpoints.mjs";
 import { compareWithBaseline, group, withoutFixed } from "./lib/baseline.mjs";
 
 const FIXTURES = join(import.meta.dirname, "fixtures");
@@ -46,7 +47,7 @@ function project() {
   return {
     texts,
     docsJson: {
-      navigation: { versions: [{ version: "8.0.0", tabs: [{ groups: [{ pages: [...texts.keys()] }] }] }] },
+      navigation: { versions: [{ version: "8.0.0", tabs: [{ groups: [{ group: "Pages", pages: [...texts.keys(), ALL_ENDPOINTS] }] }] }] },
       redirects: [{ source: "/v8/old-page", destination: "/v8/bundles" }],
     },
     routes: [
@@ -97,6 +98,8 @@ function project() {
 }
 
 function run(input, options) {
+  // Written last, like the script does, so it follows whatever a test changed.
+  input.texts.set(ALL_ENDPOINTS, allEndpointsPage(input));
   return checkDocs({ ...input, typecheck: false, ...options }).failures;
 }
 
@@ -117,7 +120,9 @@ function expect(failures, page, rule, message) {
 }
 
 test("the fixture pages pass, samples included", () => {
-  const { failures, samples } = checkDocs(project());
+  const input = project();
+  input.texts.set(ALL_ENDPOINTS, allEndpointsPage(input));
+  const { failures, samples } = checkDocs(input);
   assert.deepEqual(failures, []);
   assert.deepEqual(samples.map((s) => s.kind).sort(), ["complete", "wrapped", "wrapped", "wrapped", "wrapped"]);
 });
@@ -254,6 +259,12 @@ test("every export is documented or internal with a reason", () => {
   expect(run(input), "internal.json", "internal-list", "useGone");
   input.internal.exports[0].reason = "";
   assert.throws(() => run(input), /needs names and a reason/);
+});
+
+test("an out-of-date list of endpoints fails", () => {
+  const input = project();
+  input.texts.set(ALL_ENDPOINTS, allEndpointsPage(input).replace("Create a note", "Make a note"));
+  expect(checkDocs({ ...input, typecheck: false }).failures, ALL_ENDPOINTS, "all-endpoints", "docs:tidy");
 });
 
 test("a page for a hook or function that isn't exported fails", () => {

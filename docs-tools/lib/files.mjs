@@ -28,3 +28,7 @@ export function address(path) {
 export function readJson(name) {
   return JSON.parse(readFileSync(join(TOOLS, name), "utf8"));
 }
+
+export function readDocsJson() {
+  return JSON.parse(readFileSync(join(DOCS, "docs.json"), "utf8"));
+}

@@ -17,11 +17,11 @@
 //
 // Exit code 0 when the docs match the baseline exactly, 1 otherwise.
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { compareWithBaseline, group, withoutFixed } from "./lib/baseline.mjs";
 import { createFacts } from "./lib/facts.mjs";
-import { DOCS, TOOLS, address, loadTexts, readJson } from "./lib/files.mjs";
+import { TOOLS, address, loadTexts, readDocsJson, readJson } from "./lib/files.mjs";
 import { createInternal } from "./lib/internal.mjs";
 import { headingOf, parsePage } from "./lib/pages.mjs";
 import { checkEndpoints } from "./rules/endpoints.mjs";
@@ -42,6 +42,7 @@ export function checkDocs({ texts, docsJson, routes, surface, internal: lists, i
   const internal = createInternal(lists);
   const byApi = new Map(routes.map((r) => [`${r.method} ${r.path}`, r]));
   const context = {
+    texts,
     pages,
     byPath,
     docsJson,
@@ -83,7 +84,7 @@ function main(args) {
 
   const { failures, samples } = checkDocs({
     texts,
-    docsJson: JSON.parse(readFileSync(join(DOCS, "docs.json"), "utf8")),
+    docsJson: readDocsJson(),
     routes: readJson("v8-routes.json"),
     surface: readJson("sdk-surface.json"),
     internal: readJson("internal.json"),

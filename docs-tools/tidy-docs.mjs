@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Rewrites the v8 docs pages where docs/STYLE.md leaves nothing to decide:
 // generated facts, names and order of the standard sections, field attributes,
-// install commands. Running it again changes nothing.
+// install commands, and the list of all endpoints. Running it again changes nothing.
 //
 //   pnpm docs:tidy            rewrite the pages
 //   pnpm docs:tidy --report   also list, per kind of change, the pages it changed
@@ -10,7 +10,8 @@
 
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DOCS, loadTexts, readJson } from "./lib/files.mjs";
+import { ALL_ENDPOINTS, allEndpointsPage } from "./lib/all-endpoints.mjs";
+import { DOCS, loadTexts, readDocsJson, readJson } from "./lib/files.mjs";
 import { createFacts } from "./lib/facts.mjs";
 import { parsePage, slug } from "./lib/pages.mjs";
 import { spaceReputationFields } from "./lib/space-reputation.mjs";
@@ -36,7 +37,7 @@ const TITLES = {
  * `changes` (one per page and kind, with the text before and after) and what
  * was `skipped`, with the reason.
  */
-export function tidyDocs({ texts, routes, surface }) {
+export function tidyDocs({ texts, docsJson, routes, surface }) {
   const out = new Map(texts);
   const changes = [];
   const skipped = [];
@@ -60,6 +61,10 @@ export function tidyDocs({ texts, routes, surface }) {
       out.set(path, after);
     }
   }
+  const before = out.get(ALL_ENDPOINTS);
+  const after = allEndpointsPage({ texts: out, routes, docsJson });
+  if (after !== before) changes.push({ kind: "list of all endpoints", page: ALL_ENDPOINTS, before, after });
+  out.set(ALL_ENDPOINTS, after);
   return { texts: out, changes, skipped };
 }
 
@@ -546,8 +551,12 @@ function withoutImports(text) {
 
 function main(args) {
   const texts = loadTexts();
-  const routes = readJson("v8-routes.json");
-  const result = tidyDocs({ texts, routes, surface: readJson("sdk-surface.json") });
+  const result = tidyDocs({
+    texts,
+    docsJson: readDocsJson(),
+    routes: readJson("v8-routes.json"),
+    surface: readJson("sdk-surface.json"),
+  });
   for (const [path, text] of result.texts) {
     if (text !== texts.get(path)) writeFileSync(join(DOCS, `${path}.mdx`), text);
   }

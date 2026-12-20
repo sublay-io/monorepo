@@ -1,20 +1,141 @@
 ---
 title: "Managing Collections"
-description: "Navigating, creating, and managing the collection hierarchy"
+description: "Add a save button to a feed, and let users browse and organize what they saved"
 ---
 
-## Overview
+This guide shows how to add a save button to a feed, let users browse, create, rename and delete collections, and list what is saved in one. You need the `collections` [bundle](/v8/bundles) in your project, and a signed-in user.
 
-The `useCollections` hook gives you a navigable view of the user's collection tree. It automatically fetches the root collection on mount and loads sub-collections as you navigate deeper.
+## How the Open Collection Works
 
-## Setting Up
+[`useCollections`](/v8/hooks/collections/use-collections) keeps one collection open, the user's root collection at first. The open collection is shared by the whole app: when the user opens "Recipes" in a side panel, every component that calls the hook sees "Recipes", and a save button that saves into the open collection saves there.
 
-`useCollections` requires a logged-in user. It reads the user and project context from the nearest `SublayProvider`.
+To act on a fixed collection instead, pass its ID to the functions of [`useCollectionsActions`](/v8/hooks/collections/use-collections-actions).
+
+## Add a Save Button to a Feed
+
+Load the feed with `"saved"` in `include`. Each entity then carries `saved`: whether the user saved it, and in which collections. The button saves into the open collection, and takes a saved entity out of every collection that holds it:
+
+```tsx
+import { useEffect, useState } from "react";
+import {
+  useCollections,
+  useCollectionsActions,
+  useEntityList,
+  useUser,
+  type Entity,
+} from "@sublay/react-js";
+
+export function Feed() {
+  const { user } = useUser();
+  const { entities, fetchEntities } = useEntityList({ listId: "main-feed" });
+
+  // Runs again when the user signs in, signs out or switches accounts.
+  useEffect(() => {
+    fetchEntities({
+      config: { limit: 20, include: "saved" },
+      options: { fetchImmediately: true },
+    });
+  }, [fetchEntities, user?.id]);
+
+  return (
+    <ul>
+      {entities.map((entity) => (
+        <li key={entity.id}>
+          {entity.title} <SaveButton entity={entity} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function SaveButton({ entity }: { entity: Entity }) {
+  const { currentCollection, addToCollection } = useCollections();
+  const { removeFromCollection } = useCollectionsActions();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const isSaved = entity.saved?.isSaved ?? false;
+
+  const toggle = async () => {
+    setBusy(true);
+    setFailed(false);
+    try {
+      if (isSaved) {
+        for (const { id } of entity.saved?.collections ?? []) {
+          await removeFromCollection({ collectionId: id, entityId: entity.id });
+        }
+      } else {
+        await addToCollection({ entity });
+      }
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // There is no open collection while it loads, and when nobody is signed in.
+  return (
+    <button onClick={toggle} disabled={busy || !currentCollection}>
+      {failed ? "Try again" : isSaved ? "Saved" : "Save"}
+    </button>
+  );
+}
+```
+
+The button doesn't keep the saved state itself: once the request succeeds, the entity in the list changes and the button follows.
+
+`addToCollection` and `removeFromCollection` reject when the server refuses. A user can't save an entity they can't see, or a draft: the code is `entity/not-found`. The hook's page has the [other codes](/v8/hooks/collections/use-collections#error-codes).
+
+### What Updates After a Change
+
+After a save, a removal, a rename or a delete of a collection:
+
+- **`saved` updates by itself** in every list loaded with [`useEntityList`](/v8/hooks/entity-lists/use-entity-list) and `include: "saved"`, and in an `EntityProvider` given an entity of such a list. A list loaded without `"saved"` doesn't gain it.
+- **`saved` doesn't update** in an `EntityProvider` that fetched the entity itself, in lists of [`useFetchManyEntitiesWrapper`](/v8/hooks/entities/use-fetch-many-entities-wrapper), or on entities you fetched and keep yourself. Fetch those again.
+- **`entityCount`** of the loaded collections doesn't update after a save or a removal. See [Refreshing Counts](#refreshing-counts).
+
+## Check a Single Entity
+
+Fetch the entity with `include: "saved"`:
+
+```tsx
+import { useEffect, useState } from "react";
+import { useFetchEntity, type Entity } from "@sublay/react-js";
+
+export function SavedIn({ entityId }: { entityId: string }) {
+  const fetchEntity = useFetchEntity();
+  const [entity, setEntity] = useState<Entity | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchEntity({ entityId, include: "saved" })
+      .then((result) => {
+        if (active) setEntity(result);
+      })
+      .catch(() => {
+        if (active) setEntity(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchEntity, entityId]);
+
+  if (!entity?.saved?.isSaved) return null;
+  return <p>Saved in {entity.saved.collections.map((c) => c.name).join(", ")}</p>;
+}
+```
+
+The root collection's name is `"root"`, so you may want to show your own word for it. See [Saved State](/v8/data-models/entity#saved-state).
+
+## Browse Collections
+
+`useCollections` loads the root collection by itself, and the collections inside each one you open:
 
 ```tsx
 import { useCollections } from "@sublay/react-js";
 
-function CollectionsPanel() {
+export function CollectionsPanel() {
   const {
     currentCollection,
     subCollections,
@@ -22,134 +143,175 @@ function CollectionsPanel() {
     openCollection,
     goBack,
     goToRoot,
-    createCollection,
-    updateCollection,
-    deleteCollection,
-    addToCollection,
-    removeFromCollection,
   } = useCollections();
 
-  if (loading) return <p>Loading...</p>;
-  if (!currentCollection) return null;
+  if (!currentCollection) {
+    return loading ? <p>Loading...</p> : null;
+  }
 
   return (
     <div>
-      <h2>{currentCollection.name}</h2>
+      <h2>{currentCollection.isRoot ? "Saved" : currentCollection.name}</h2>
+      {!currentCollection.isRoot && (
+        <>
+          <button onClick={goBack}>Back</button>
+          <button onClick={goToRoot}>All collections</button>
+        </>
+      )}
       <ul>
-        {subCollections.map((col) => (
-          <li key={col.id} onClick={() => openCollection(col)}>
-            {col.name} ({col.entityCount} items)
+        {subCollections.map((collection) => (
+          <li key={collection.id}>
+            <button onClick={() => openCollection(collection)}>
+              {collection.name} ({collection.entityCount})
+            </button>
           </li>
         ))}
       </ul>
-      {currentCollection.parentCollectionId && (
-        <button onClick={goBack}>Back</button>
+    </div>
+  );
+}
+```
+
+`goBack` returns to the collection that was open before. `goToRoot` jumps to the top and forgets the way back.
+
+## Create, Rename and Delete
+
+A new collection goes inside the open one, the root included, and is then opened itself. Two collections in the same parent can't have the same name, so check it first:
+
+```tsx
+import { useState } from "react";
+import { useCollections } from "@sublay/react-js";
+
+export function NewCollection() {
+  const { currentCollection, subCollections, createCollection } = useCollections();
+  const [name, setName] = useState("");
+
+  const trimmed = name.trim();
+  const taken = subCollections.some((collection) => collection.name === trimmed);
+
+  return (
+    <form
+      onSubmit={async (event) => {
+        event.preventDefault();
+        await createCollection({ name: trimmed });
+        setName("");
+      }}
+    >
+      <input value={name} onChange={(e) => setName(e.target.value)} maxLength={255} />
+      <button disabled={!currentCollection || !trimmed || taken}>Create</button>
+      {taken && <p>You already have a collection with this name here.</p>}
+    </form>
+  );
+}
+```
+
+Rename with `updateCollection` and delete with `deleteCollection`:
+
+```tsx
+import { useCollections, type Collection } from "@sublay/react-js";
+
+export function CollectionActions({ collection }: { collection: Collection }) {
+  const { updateCollection, deleteCollection } = useCollections();
+
+  // The root collection can't be renamed or deleted.
+  if (collection.isRoot) return null;
+
+  const rename = async () => {
+    const name = window.prompt("New name", collection.name)?.trim();
+    if (name) await updateCollection({ collectionId: collection.id, name });
+  };
+
+  const remove = async () => {
+    if (!window.confirm(`Delete "${collection.name}" and everything inside it?`)) return;
+    const result = await deleteCollection({ collection });
+    if (!result) window.alert("Couldn't delete it. Try again.");
+  };
+
+  return (
+    <>
+      <button onClick={rename}>Rename</button>
+      <button onClick={remove}>Delete</button>
+    </>
+  );
+}
+```
+
+Deleting a collection deletes every collection inside it, with no undo. The saved entities themselves stay. If the open collection was deleted, the last one opened before it that still exists is opened.
+
+When the server refuses one of these three, the function doesn't reject: the failure is logged and nothing changes. `deleteCollection` resolves to `undefined` then, and to `{ deletedCollectionIds }` when it worked. The other two resolve to nothing either way.
+
+## List What Is Saved
+
+[`useFetchCollectionEntitiesWrapper`](/v8/hooks/collections/use-fetch-collection-entities-wrapper) lists the entities of a collection. Without a `collectionId` it follows the open one, so it fits next to the panel above:
+
+```tsx
+import { useCollections, useFetchCollectionEntitiesWrapper } from "@sublay/react-js";
+
+export function OpenCollectionEntities() {
+  const { removeFromCollection } = useCollections();
+  const { entities, loading, error, hasMore, loadMore, refetch } =
+    useFetchCollectionEntitiesWrapper({ limit: 20 });
+
+  const remove = async (entityId: string) => {
+    try {
+      await removeFromCollection({ entityId });
+      await refetch(); // keeps the pages in step with the server
+    } catch {
+      window.alert("Couldn't remove it. Try again.");
+    }
+  };
+
+  return (
+    <div>
+      <ul>
+        {entities.map((entity) => (
+          <li key={entity.id}>
+            {entity.userDeletedAt ? "[deleted]" : entity.title}{" "}
+            <button onClick={() => remove(entity.id)}>Remove</button>
+          </li>
+        ))}
+      </ul>
+      {error && <p>Couldn't load the list.</p>}
+      {hasMore && (
+        <button onClick={() => loadMore()} disabled={loading}>
+          {error ? "Try again" : "Load more"}
+        </button>
       )}
     </div>
   );
 }
 ```
 
-## Navigating the Tree
+The most recently saved come first; pass `defaultSortBy` for another order. Use this hook once per collection at a time: two of them on the same collection replace each other's entities.
 
-The hook maintains a navigation stack. Calling `openCollection` pushes a collection onto the stack and fetches its sub-collections. `goBack` pops the stack; `goToRoot` resets to the root.
+## Refreshing Counts
 
-```tsx
-// Navigate into a sub-collection
-openCollection(subCollection);
-
-// Go up one level
-goBack();
-
-// Jump back to the root
-goToRoot();
-```
-
-## Creating Sub-collections
-
-`createCollection` creates a new sub-collection inside the current collection.
+A collection's [`entityCount`](/v8/data-models/collection#entitycount) counts the entities the user can see in it. The loaded collections keep the count they were loaded with, so after saving or removing entities, load them again with their parent's ID:
 
 ```tsx
-await createCollection({ name: "To Read" });
-```
+import { useCollections, useCollectionsActions } from "@sublay/react-js";
 
-<Note>You cannot create a collection at the root of `useCollections` — there is no concept of "creating inside root" vs "creating inside a sub-collection" from the hook's perspective. The current collection is always the parent.</Note>
+export function RefreshCounts() {
+  const { currentCollection } = useCollections();
+  const { fetchSubCollections } = useCollectionsActions();
 
-## Renaming a Collection
-
-```tsx
-await updateCollection({
-  collectionId: collection.id,
-  name: "New Name",
-});
-```
-
-The root collection cannot be renamed.
-
-## Deleting a Collection
-
-```tsx
-await deleteCollection({ collection });
-```
-
-Deleting a collection also deletes every collection under it. The root collection cannot be deleted. If the current collection is among the deleted ones, navigation moves back to the most recent collection in the history that wasn't deleted; otherwise it stays where it is. `deleteCollection` resolves to `{ deletedCollectionIds }`, the deleted collection and every collection under it, or to `undefined` when the delete fails.
-
-## Saving and Removing Entities
-
-`addToCollection` saves an entity into the current collection. `removeFromCollection` removes it.
-
-```tsx
-// Save entity to the currently viewed collection
-await addToCollection({ entity });
-
-// Remove entity from the currently viewed collection
-await removeFromCollection({ entityId: entity.id });
-```
-
-An entity in a space the user can't read (see [who can read content](/v8/data-models/space#who-can-read-content)) can't be saved: the request fails with `404 entity/not-found`, like a missing entity.
-
-### Entity Counts
-
-A collection's `entityCount` counts the entities the user can see in it, by the same rule as the total of its entities list, so the two always match: entities that are deleted, removed by moderation, back in drafts, or in a space the user can no longer read aren't counted or listed, though they stay saved. See [Collection → entityCount](/v8/data-models/collection#entitycount).
-
-## Checking If an Entity Is Saved
-
-Fetch the entity with `include: "saved"` to get `entity.saved`: whether it is saved anywhere in the user's collections, and which collections hold it. It works on lists too, so each entity in a feed carries its own saved state.
-
-```tsx
-const fetchEntity = useFetchEntity();
-
-const entity = await fetchEntity({ entityId, include: "saved" });
-// entity.saved?.isSaved — true if saved in any collection
-// entity.saved?.collections — { id, name } for each collection containing it
-
-const inThisCollection = entity.saved?.collections.some((c) => c.id === collection.id);
-```
-
-Adding an entity to a collection or removing it from one through `useCollections` updates `saved` on the entity in every entity list that carries it, so a feed fetched with `include: "saved"` shows the change without fetching again. Renaming a collection updates its name in `saved` the same way, and deleting a collection drops it, and every collection under it, from `saved.collections`; `isSaved` stays `true` only while another collection is listed. These updates, like those for reactions, edits and comment counts, reach lists loaded with [`useEntityList`](/v8/hooks/entity-lists/use-entity-list), and an `EntityProvider` given one of their entities. They don't reach an `EntityProvider` that fetched the entity itself, or entities held by [`useFetchManyEntitiesWrapper`](/v8/hooks/entities/use-fetch-many-entities-wrapper); fetch those again to see the change.
-
-See [Saved state](/v8/data-models/entity#saved-state).
-
-## Displaying Collection Entities
-
-Use [useFetchCollectionEntitiesWrapper](/v8/hooks/collections/use-fetch-collection-entities-wrapper) to fetch the paginated list of entities saved in a collection.
-
-```tsx
-import { useFetchCollectionEntitiesWrapper } from "@sublay/react-js";
-
-function CollectionFeed({ collectionId }) {
-  const { entities, loading, hasMore, loadMore } = useFetchCollectionEntitiesWrapper({
-    collectionId,
-    defaultSortBy: "addedAt",
-  });
+  if (!currentCollection) return null;
 
   return (
-    <ul>
-      {entities.map((entity) => (
-        <li key={entity.id}>{entity.title}</li>
-      ))}
-      {hasMore && <button onClick={loadMore}>Load more</button>}
-    </ul>
+    <button onClick={() => fetchSubCollections({ collectionId: currentCollection.id })}>
+      Refresh
+    </button>
   );
 }
 ```
+
+The same call brings in collections the user created on another device.
+
+## See Also
+
+- [Use collections](/v8/hooks/collections/use-collections)
+- [Use collections actions](/v8/hooks/collections/use-collections-actions)
+- [Fetch collection entities](/v8/hooks/collections/use-fetch-collection-entities-wrapper)
+- [Fetching Entities](/v8/sdk/entity-lists/fetch-entities): the guide to feeds
+- [Saved state](/v8/data-models/entity#saved-state)
+- [Collection data model](/v8/data-models/collection)

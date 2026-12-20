@@ -10,53 +10,78 @@ description: "Rename a collection"
 | **Bundle** | [`collections`](/v8/bundles) |
 | **Rate limit** | 10 requests per 5 minutes per IP |
 
-Updates the name of a sub-collection. The root collection cannot be renamed (it has `parentCollectionId: null`, which this endpoint rejects).
+Renames a collection. Only its owner may, and the name is the only thing that can be changed: a collection can't be moved to another parent.
+
+The root collection can't be renamed: it answers `404 collection/not-found`. Names are unique within a parent: two collections under the same parent can't have the same name. The comparison is exact, so `Recipes` and `recipes` are different names, and the same name can be used under another parent. A rename to a name already used there fails and changes nothing.
 
 ## Path Parameters
 
 <ParamField path="collectionId" type="string" required>
-  The ID of the collection to update.
+  The UUID of the collection to rename.
 </ParamField>
 
 ## Body Parameters
 
 <ParamField body="name" type="string" required>
-  The new name for the collection. Trimmed; must be 1 to 255 characters after trimming.
+  The new name: 1 to 255 characters after surrounding spaces are trimmed.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Must own the collection. A user token always acts as its own user and must not send it (`400 collection/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. Must own the collection: anyone else's answers `404 collection/not-found`. A user token always acts as its own user and must not send it (`400 collection/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns the updated [Collection](/v8/data-models/collection) object, with its [`entityCount`](/v8/data-models/collection#entitycount).
+Returns the updated [Collection](/v8/data-models/collection).
+
+```json
+{
+  "id": "c1f0a7b2-5d48-4e39-9b6a-3f2e1d0c8b7a",
+  "userId": "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
+  "parentCollectionId": "2d7c9f40-1b3e-4a6d-8c52-7e9f0a1b2c3d",
+  "name": "Favorite recipes",
+  "isRoot": false,
+  "entityCount": 5,
+  "createdAt": "2026-01-15T10:00:00.000Z",
+  "updatedAt": "2026-01-20T16:30:00.000Z"
+}
+```
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
+  <Accordion title="Invalid Params — 400">
+    `collectionId` isn't a UUID.
+
+    ```json
+    { "error": "Invalid collection id: expected a UUID.", "code": "collection/invalid-params", "param": "collectionId" }
+    ```
+  </Accordion>
   <Accordion title="Invalid Body — 400">
-    Returned when `name` is missing, blank after trimming, or longer than 255 characters. The `error` message names the offending field.
+    `name` is missing, isn't a string, is blank or is longer than 255 characters, or `actingUserId` isn't a UUID. `param` names the field.
+
     ```json
     { "error": "name: Invalid input: expected string, received undefined.", "code": "collection/invalid-body", "param": "name" }
     ```
   </Accordion>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
+
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "collection/missing-user-id" }
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "collection/acting-user-not-allowed" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
-    The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
-
-    With a service key:
+    The request sent `userId`. The user a service key acts as is `actingUserId`. With a service key:
 
     ```json
     {
@@ -76,21 +101,38 @@ Returns the updated [Collection](/v8/data-models/collection) object, with its [`
     }
     ```
   </Accordion>
+  <Accordion title="Suspended — 403">
+    The user is suspended, also when a service key acts as them. Nothing is changed. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
   <Accordion title="Collection Not Found — 404">
-    Returned when the collection doesn't exist, doesn't belong to the user, or is the root collection (which cannot be renamed).
+    The collection doesn't exist, isn't the user's own, or is the root collection.
+
     ```json
     { "error": "Collection not found.", "code": "collection/not-found" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "collection/user-not-found" }
     ```
   </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    { "error": "Server error.", "code": "collection/server-error" }
-    ```
-  </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useCollections`](/v8/hooks/collections/use-collections): the React hook
+- [`collections.updateCollection` in the Node SDK](/v8/node-sdk/collections#updatecollection)
+- [`collections.updateCollection` in the JS SDK](/v8/js-sdk/collections#updatecollection)
+- [Delete Collection](/v8/api-reference/collections/delete-collection)
+- [Fetch Sub-Collections](/v8/api-reference/collections/fetch-sub-collections)

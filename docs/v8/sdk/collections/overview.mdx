@@ -1,44 +1,53 @@
 ---
 title: "Overview"
-description: "Personal hierarchical bookmark system for saving entities"
+description: "Let users save entities and organize them into private folders"
 ---
 
-## What Are Collections?
+**Collections** let each user save entities for later and sort them into folders: a reading list, a wishlist, bookmarks. With the SDK you can add a save button to any entity, show which ones are saved, and let users browse and organize what they saved.
 
-Collections are a personal bookmarking system built into Sublay. Each authenticated user has a private library of named folders — called collections — where they can save entities for later reference.
-
-<Note>
-  **Requires the `collections` bundle.** Collections are only available when the `collections` bundle is installed on your project. See [Bundles](/v8/bundles) to add it.
-</Note>
-
-Collections are hierarchical: every user starts with a root collection and can create unlimited sub-collections nested inside it or inside each other.
-
-<Note>Collections are private. They belong to and are only visible to the user who created them.</Note>
+You need the `collections` [bundle](/v8/bundles) in your project, which needs `entities`, and a [`SublayProvider`](/v8/quick-start) above your components. Without the bundle, every request about collections fails with `403 database/tables-not-available`. Everything here is exported by `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo`.
 
 ## How It Works
 
-1. **Root collection** — automatically created the first time a user accesses their collections. Acts as the top-level folder and cannot be renamed or deleted.
-2. **Sub-collections** — folders created inside the root or inside other sub-collections. Can be renamed and deleted.
-3. **Entities** — saved into the current collection. The same entity can appear in multiple collections.
+1. **Every user has one root collection.** It is created the first time it is read, which `useCollections` does by itself. It can hold entities, and can't be renamed or deleted. An app that needs a single "Saved" list can use it alone.
+2. **Users create more collections inside it**, nested to any depth, and can rename and delete them. Two collections in the same parent can't have the same name.
+3. **Entities are saved into a collection.** The same entity can be in several, and saving it doesn't change it or notify its author.
+
+Collections are private: only their owner sees them, and they can't be shared. The user must be signed in. A [suspended](/v8/sdk/moderation/suspensions) user can browse their collections but not change them.
+
+An entity can become unavailable after it was saved, for example when the user leaves its space. [Unavailable Entities](/v8/api-reference/collections/fetch-entities#unavailable-entities) says what the collection shows then.
+
+## Showing What Is Saved
+
+To show on an entity whether the user saved it, fetch it with `include: "saved"` and read `entity.saved`. It works for a single entity and for a whole feed. See [Add a Save Button to a Feed](/v8/sdk/collections/managing-collections#add-a-save-button-to-a-feed).
+
+## In This Section
+
+<CardGroup cols={2}>
+  <Card title="Managing Collections" href="/v8/sdk/collections/managing-collections">
+    Browse collections, create and delete them, save entities from a feed, and list what is saved.
+  </Card>
+</CardGroup>
 
 ## Hooks
 
 <CardGroup cols={2}>
   <Card title="useCollections" href="/v8/hooks/collections/use-collections">
-    Navigate the collection hierarchy and perform CRUD operations on the current collection context.
+    Browse the user's collections, change them, and save into the open one.
   </Card>
   <Card title="useCollectionsActions" href="/v8/hooks/collections/use-collections-actions">
-    Lower-level actions for fetching, creating, updating, and deleting collections.
+    The same actions on a collection you name, whichever one is open.
   </Card>
   <Card title="useFetchCollectionEntitiesWrapper" href="/v8/hooks/collections/use-fetch-collection-entities-wrapper">
-    Fetch paginated entities saved in a specific collection with sort and load-more support.
+    The entities saved in a collection, sorted and in pages.
   </Card>
 </CardGroup>
 
-<Note>
-  To read whether an entity is saved, and in which of the user's collections, fetch it with `include: "saved"` and read `entity.saved`. See [Saved state](/v8/data-models/entity#saved-state).
-</Note>
+## See Also
 
-## Data Model
-
-See [Collection](/v8/data-models/collection) for the full field reference.
+- [Collection data model](/v8/data-models/collection)
+- [Saved state](/v8/data-models/entity#saved-state)
+- [Entities](/v8/sdk/entities/overview)
+- [Node SDK: Collections](/v8/node-sdk/collections)
+- [JS SDK: Collections](/v8/js-sdk/collections)
+- [Add Entity to Collection](/v8/api-reference/collections/add-entity): the endpoint

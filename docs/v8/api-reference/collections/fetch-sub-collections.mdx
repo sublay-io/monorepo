@@ -10,38 +10,40 @@ description: "List all direct child collections of a given collection"
 | **Bundle** | [`collections`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Returns all sub-collections directly under the specified collection, owned by the authenticated user.
+Returns the user's collections directly inside a collection, all in one response. To show a whole tree, call it again for each collection you open.
+
+Collections are private: each belongs to one user, and only that user, or a service key naming them, can read or change it. A `collectionId` that doesn't exist, or isn't the user's own, isn't an error: it answers `200` with an empty list.
 
 ## Path Parameters
 
 <ParamField path="collectionId" type="string" required>
-  The ID of the parent collection whose direct children should be returned.
+  The UUID of the parent collection.
 </ParamField>
 
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Must own the collection. A user token always acts as its own user and must not send it (`400 collection/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. Their collections are returned. A user token always acts as its own user and must not send it (`400 collection/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-On success, returns HTTP `200` with the sub-collections under `data`, in creation order (oldest first; ties break on `id`).
-
 <ResponseField name="data" type="Collection[]">
-  The direct child collections. Each item is a [Collection](/v8/data-models/collection) with its [`entityCount`](/v8/data-models/collection#entitycount).
+  The [collections](/v8/data-models/collection) directly inside the parent, oldest first (ties break on `id`), each with its `entityCount`. `[]` when there are none.
 </ResponseField>
 
 ```json
 {
   "data": [
     {
-      "id": "col_abc",
-      "name": "To Read",
-      "parentCollectionId": "col_root",
+      "id": "c1f0a7b2-5d48-4e39-9b6a-3f2e1d0c8b7a",
+      "userId": "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
+      "parentCollectionId": "2d7c9f40-1b3e-4a6d-8c52-7e9f0a1b2c3d",
+      "name": "Read later",
+      "isRoot": false,
       "entityCount": 5,
-      "createdAt": "2025-01-15T10:00:00.000Z",
-      "updatedAt": "2025-01-15T10:00:00.000Z"
+      "createdAt": "2026-01-15T10:00:00.000Z",
+      "updatedAt": "2026-01-15T10:00:00.000Z"
     }
   ]
 }
@@ -49,23 +51,39 @@ On success, returns HTTP `200` with the sub-collections under `data`, in creatio
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Invalid Params — 400">
+    `collectionId` isn't a UUID.
+
+    ```json
+    { "error": "Invalid collection id: expected a UUID.", "code": "collection/invalid-params", "param": "collectionId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Query — 400">
+    `actingUserId` isn't a UUID.
+
+    ```json
+    { "error": "actingUserId: Invalid UUID format.", "code": "collection/invalid-query", "param": "actingUserId" }
+    ```
+  </Accordion>
+  <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
+
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "collection/missing-user-id" }
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "collection/acting-user-not-allowed" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
-    The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
-
-    With a service key:
+    The request sent `userId`. The user a service key acts as is `actingUserId`. With a service key:
 
     ```json
     {
@@ -86,14 +104,19 @@ On success, returns HTTP `200` with the sub-collections under `data`, in creatio
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "collection/user-not-found" }
     ```
   </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    { "error": "Server error.", "code": "collection/server-error" }
-    ```
-  </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useCollections`](/v8/hooks/collections/use-collections): the React hook
+- [`collections.fetchSubCollections` in the Node SDK](/v8/node-sdk/collections#fetchsubcollections)
+- [`collections.fetchSubCollections` in the JS SDK](/v8/js-sdk/collections#fetchsubcollections)
+- [Fetch Root Collection](/v8/api-reference/collections/fetch-root)
+- [Fetch Collection Entities](/v8/api-reference/collections/fetch-entities)
+- [Create Sub-Collection](/v8/api-reference/collections/create-sub-collection)

@@ -44,12 +44,12 @@ The Sublay CLI copies the source of the social comment section into your project
 
     **React Native:**
     ```bash
-    npm install @sublay/react-native@beta
+    npm install @sublay/react-native@beta react-native-keychain@9 @reduxjs/toolkit react-redux
     ```
 
     **Expo:**
     ```bash
-    npm install @sublay/expo@beta
+    npx expo install @sublay/expo@beta expo-secure-store expo-web-browser expo-linking @reduxjs/toolkit react-redux
     ```
 
     The component's other packages are listed under [Required Dependencies](/v8/components/components/social/overview#required-dependencies).
@@ -74,7 +74,7 @@ npx @sublay/cli add comments-social --ref v8 --lang es
 
 See [Languages & Right-to-Left](/v8/components/customization/languages-rtl) for the codes. With a code it doesn't know, `add` lists the available ones and installs nothing.
 
-`add` also checks your `package.json` for the packages the component needs and offers to install the ones that are missing or too old. Outside an interactive terminal it prints the install command for you to run instead.
+`add` also checks your `package.json` for the packages the component needs and offers to install the missing ones, and to upgrade a `@sublay` package that is too old. It doesn't check the versions of other packages. Outside an interactive terminal it prints the install command for you to run instead.
 
 Running `add` again replaces the component's files without asking, your edits included. Commit your changes first.
 
@@ -156,24 +156,31 @@ These are the component's own files and the shared pieces it is built from, in `
         ```
 
         The section fills the height of its container, and its comment list scrolls inside it. In a container without a height, it grows with the page.
+
+        In the Next.js App Router, start the file that renders `SublayProvider` and the file that renders the section with `"use client"`. The installed files don't include it.
       </Tab>
 
       <Tab title="React Native / Expo">
         ```tsx
         // src/EntityScreen.tsx
-        import { View } from "react-native";
+        import { KeyboardAvoidingView, Platform } from "react-native";
         import { SocialCommentSection } from "./components/comments-social";
 
         export function EntityScreen({ entityId }: { entityId: string }) {
           return (
-            <View style={{ flex: 1 }}>
+            <KeyboardAvoidingView
+              style={{ flex: 1 }}
+              behavior={Platform.OS === "ios" ? "padding" : "height"}
+            >
               <SocialCommentSection entityId={entityId} />
-            </View>
+            </KeyboardAvoidingView>
           );
         }
         ```
 
         The section fills its container and scrolls its own list, which also loads more comments at the end. Don't put it inside a `ScrollView`: that stops both.
+
+        The section doesn't move for the keyboard itself; `KeyboardAvoidingView` keeps the input visible. Under a navigation header, set its `keyboardVerticalOffset` to the header's height.
       </Tab>
     </Tabs>
   </Step>

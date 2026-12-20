@@ -52,7 +52,7 @@ describe("chat hooks always ask for files (S#451)", () => {
     await act(async () => {
       await result.current({
         content: "pic",
-        images: { files: [png()], options: { mode: "original" } } as never,
+        images: { files: [png()] },
       });
     });
 
@@ -177,7 +177,7 @@ describe("create and update hooks send include (S#451)", () => {
       await result.current({
         entityId: "entity-1",
         content: "upload",
-        images: { files: [png()], options: { mode: "original" } } as never,
+        images: { files: [png()] },
       });
     });
 

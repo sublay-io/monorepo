@@ -1,5 +1,5 @@
 ---
-title: "useFetchDeletedEntitiesWrapper"
+title: "Use deleted entities"
 description: "Stateful, paginated list of the signed-in user's soft-deleted entities, with restore"
 icon: "plug"
 ---
@@ -12,54 +12,103 @@ icon: "plug"
 
 ## Overview
 
-`useFetchDeletedEntitiesWrapper` wraps [`useFetchDeletedEntities`](/v8/hooks/entities/use-fetch-deleted-entities) into a ready-to-render trash list: it holds the accumulated `entities` (most recently deleted first), tracks `loading` / `hasMore`, and exposes `loadMore`, `refetch` and `restoreEntity`. See [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes) for what a soft delete keeps and what a restore brings back.
+`useFetchDeletedEntitiesWrapper` lists the signed-in user's soft-deleted entities, most recently deleted first, and restores them. It keeps the list and the paging for you; to fetch one page at a time, use [`useFetchDeletedEntities`](/v8/hooks/entities/use-fetch-deleted-entities).
 
-The hook stays idle while nobody is signed in. Changing `limit` or `include`, the project or the signed-in user reloads the list from page 1.
+It lists entities deleted while the project's [deletion mode](/v8/api-reference/entities/delete-entity#deletion-modes) was **Soft**, drafts included. Entities deleted in the other modes can't be restored, so they aren't listed.
+
+While nobody is signed in, the hook fetches nothing: `entities` is empty and `loading` is `false`. The list starts over from the first page when `limit` or `include` changes, and when the project or the signed-in user changes. An entity deleted while the list is on screen doesn't appear by itself: call `refetch()`.
 
 ## Usage Example
 
 ```tsx
+import { useState } from "react";
 import { useFetchDeletedEntitiesWrapper } from "@sublay/react-js";
 
-function Trash() {
-  const { entities, loading, hasMore, loadMore, restoreEntity } =
+function RecentlyDeleted() {
+  const { entities, loading, error, hasMore, loadMore, restoreEntity } =
     useFetchDeletedEntitiesWrapper({ limit: 20 });
+  const [message, setMessage] = useState("");
+
+  const handleRestore = async (entityId: string) => {
+    setMessage("");
+    try {
+      await restoreEntity({ entityId });
+    } catch {
+      setMessage("Couldn't restore it. Try again.");
+    }
+  };
 
   return (
-    <>
-      {entities.map((e) => (
-        <div key={e.id}>
-          {e.title || "Untitled"}
-          <button onClick={() => restoreEntity({ entityId: e.id })}>Restore</button>
-        </div>
-      ))}
-      {hasMore && <button disabled={loading} onClick={loadMore}>Load more</button>}
-    </>
+    <div>
+      <ul>
+        {entities.map((entity) => (
+          <li key={entity.id}>
+            {entity.title ?? "Untitled"}
+            <button onClick={() => handleRestore(entity.id)}>Restore</button>
+          </li>
+        ))}
+      </ul>
+      {error && <p>Couldn't load your deleted items.</p>}
+      {hasMore && (
+        <button onClick={() => loadMore()} disabled={loading}>
+          {error ? "Try again" : "Load more"}
+        </button>
+      )}
+      <p>{message}</p>
+    </div>
   );
 }
 ```
 
 ## Parameters
 
-<ParamField body="limit" type="number">
-  Page size: a whole number from `1` to `100`. Defaults to `10`. A larger value is rejected with `400 entity/invalid-query`, never lowered to `100`.
+<ParamField body="limit" type="number" default={10}>
+  Entities per page. A whole number from `1` to `100`. A larger one is refused with `entity/invalid-query`, never lowered to `100`.
 </ParamField>
-<ParamField body="include" type="DeletedEntityIncludeParam">Associations to expand, as a single value or an array: `"user"`, `"space"`, `"files"`, `"grants"`.</ParamField>
+
+<ParamField body="include" type="DeletedEntityIncludeParam">
+  Extra data added to every entity, as a single value or an array:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary).
+  - `"space"`: the space the entity is in, as a [space summary](/v8/data-models/space#space-summary) with the signed-in user's `isMember` and `userStatus`. `null` when it is in none, or when the user can no longer see that space.
+  - `"files"`: the entity's `files`, and the `avatarFile` of its author and its space. Empty without the `files-images` bundle.
+  - `"grants"`: its [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
+</ParamField>
 
 ## Returns
 
-<ResponseField name="entities" type="Entity[]">The accumulated soft-deleted entities, most recently deleted first.</ResponseField>
-<ResponseField name="loading" type="boolean">`true` while fetching.</ResponseField>
-<ResponseField name="error" type="SublayError | null">The last load failure, or `null`. Cleared when the next load starts; `loadMore()` retries it. A [`SublayError`](/v8/hooks/overview#sublayerror).</ResponseField>
-<ResponseField name="hasMore" type="boolean">`true` while `loadMore()` has something to fetch: a next page, or a load that failed.</ResponseField>
-<ResponseField name="loadMore" type="() => Promise<void>">Load the next page and append it, or retry the load that failed. Does nothing while a load is running or when there is nothing more. Never rejects: a failure lands in `error`.</ResponseField>
-<ResponseField name="refetch" type="() => Promise<void>">Reload from page 1. Never rejects: a failure lands in `error`.</ResponseField>
-<ResponseField name="restoreEntity" type="({ entityId, include? }) => Promise<Entity>">
-  Restore one of the listed entities, as [`useRestoreEntity`](/v8/hooks/entities/use-restore-entity) does, and take it out of the list. When more pages remain, the list reloads from page 1 instead, so no entity is skipped. Resolves with the restored entity; rejects when the restore is refused, leaving the list as it was.
+<ResponseField name="entities" type="Entity[]">
+  The loaded [entities](/v8/data-models/entity), each with `deletedAt` set. Each `loadMore` appends the next page.
+</ResponseField>
+
+<ResponseField name="loading" type="boolean">
+  `true` while a page is loading.
+</ResponseField>
+
+<ResponseField name="error" type="SublayError | null">
+  The last failure loading the list, as a [`SublayError`](/v8/hooks/overview#sublayerror). Cleared when the next load starts.
+</ResponseField>
+
+<ResponseField name="hasMore" type="boolean">
+  `true` when `loadMore` has something to fetch: a next page, or the page that failed.
+</ResponseField>
+
+<ResponseField name="loadMore" type="() => Promise<void>">
+  Loads the next page, or retries the page that failed, including a first page. Does nothing while a page is loading or when `hasMore` is `false`. Never rejects: failures land in `error`.
+</ResponseField>
+
+<ResponseField name="refetch" type="() => Promise<void>">
+  Reloads from the first page with the current parameters. The loaded entities stay until the new first page replaces them. Never rejects: failures land in `error`.
+</ResponseField>
+
+<ResponseField name="restoreEntity" type="(props: RestoreEntityProps) => Promise<Entity>">
+  Restores one of the listed entities, as [`useRestoreEntity`](/v8/hooks/entities/use-restore-entity) does, and takes it out of the list. Takes `{ entityId, include? }`. When more pages remain, the list reloads from the first page instead, so none is skipped. Resolves to the restored entity. Rejects when the restore is refused, with the codes of [`useRestoreEntity`](/v8/hooks/entities/use-restore-entity#error-codes), and the list stays as it was.
 </ResponseField>
 
 ## See Also
 
-- [useFetchDeletedEntities](/v8/hooks/entities/use-fetch-deleted-entities)
-- [useRestoreEntity](/v8/hooks/entities/use-restore-entity)
-- [Fetch Deleted Entities API](/v8/api-reference/entities/fetch-deleted-entities)
+- [Fetch Deleted Entities](/v8/api-reference/entities/fetch-deleted-entities): the endpoint
+- [Fetch deleted entities](/v8/hooks/entities/use-fetch-deleted-entities)
+- [Restore entity](/v8/hooks/entities/use-restore-entity)
+- [Delete entity](/v8/hooks/entities/use-delete-entity)
+- [Entity data model](/v8/data-models/entity)

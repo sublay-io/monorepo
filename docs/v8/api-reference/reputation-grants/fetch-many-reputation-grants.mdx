@@ -10,96 +10,52 @@ description: "List positive reputation grants by recipient, by sender, or by rew
 | **Bundle** | [`reputation`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Returns a paginated list of reputation grants, newest first. Requires authentication (user token or service key) and the `reputation` bundle. A service key may name a viewer in `actingUserId` and then gets exactly that user's list; naming nobody, it gets what a signed-in user in no conversation gets.
+Returns a paginated list of reputation grants, newest first: what a user received, what they sent, or who rewarded one entity, comment or chat message.
 
-<Warning>
-  **Only positive grants are ever returned — for every caller.** The `amount > 0` filter is baked into the query, so negative grants (your app's private moderation deductions) are unreachable here for a service key exactly as they are for a user token. No API route returns them; they are visible only in a user's grant history in the [dashboard](https://dash.sublay.io).
-</Warning>
+Only positive grants are returned, to every caller. Amounts your app took away with a negative [mint](/v8/api-reference/reputation-grants/mint-reputation-grant) aren't returned by any API route, to a service key either; they are visible only in the user's grant history in the [dashboard](https://dash.sublay.io).
+
+The viewer is the signed-in user, or the user a service key names in `actingUserId`. Grants on chat messages and on content in spaces are listed only to a viewer who can see that message or read that space.
 
 ## Query Parameters
 
-<ParamField query="page" type="number">
-  Page number (1-indexed): a whole number, `1` or more. Defaults to `1`. Any other value returns `400 reputation-grant/invalid-query` with `param: "page"`.
-</ParamField>
-
-<ParamField query="limit" type="number">
-  Results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value returns `400 reputation-grant/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
-</ParamField>
+Send exactly one filter: `recipientId`, `senderId`, or `targetType` with `targetId`. See [One Filter per Request](#one-filter-per-request).
 
 <ParamField query="recipientId" type="string">
-  UUID. Grants credited to this user.
+  The UUID of a user: the grants they received.
 </ParamField>
 
 <ParamField query="senderId" type="string">
-  UUID. Grants sent by this user.
+  The UUID of a user: the grants they sent.
 </ParamField>
 
 <ParamField query="targetType" type="string">
-  `"entity"`, `"comment"`, or `"message"` (a chat message). Values match exactly. Supplied together with `targetId`.
+  The kind of content to list grants for: `entity`, `comment` or `message` (a chat message). Values match exactly. Sent together with `targetId`.
 </ParamField>
 
 <ParamField query="targetId" type="string">
-  UUID of the rewarded record. Supplied together with `targetType`.
+  The UUID of that entity, comment or chat message. Sent together with `targetType`.
 </ParamField>
 
-<ParamField query="include" type="string">
-  Associations to expand, as a comma-separated value or repeated params. Values:
-  - `user` — hydrates **both** the sender and the recipient on every row, as [user summaries](/v8/data-models/user#user-summary)
-  - `files` — adds each hydrated party's `avatarFile` (with `user`; `null` without one or without the `files-images` bundle)
+<ParamField query="include" type="string | string[]">
+  Extra data to add to each grant, as a comma-separated value or a repeated param, in any letter case:
 
-  Matching ignores case. An unknown value returns `400 reputation-grant/invalid-query`.
+  - `user`: the `sender` and the `recipient`, as [user summaries](/v8/data-models/user#user-summary). The `sender` of a minted grant is `null`.
+  - `files`: together with `user`, adds the `avatarFile` of both users (`null` for none and without the `files-images` bundle).
+
+  Any other value is refused with `400 reputation-grant/invalid-query`.
 </ParamField>
 
-<ParamField query="actingUserId" type="string">
-  Service key only: the user to list as. The page and summary are exactly what that user's own access token would get: grants on chat messages only where they can read the message, and `viewerTotal` is their own. Leave it out to list as a signed-in user in no conversation: no grants on chat messages, and `viewerTotal` is `0`. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 reputation-grant/acting-user-not-allowed`).
+<ParamField query="page" type="number" default={1}>
+  Page number, starting at `1`: a whole number. Any other value is refused with `400 reputation-grant/invalid-query`.
 </ParamField>
 
-## One Filter Shape per Request
-
-Exactly one filter is required, and the three shapes are **mutually exclusive** — they are not AND-ed:
-
-| Shape | Parameters | Answers |
-|-------|-----------|---------|
-| By recipient | `recipientId` | What this user received. |
-| By sender | `senderId` | What this user sent. |
-| By target | `targetType` + `targetId` | Who rewarded this item. |
-
-Grants pointing at a **chat message** are private to that conversation, which is what makes the choice of shape matter — see [Chat message targets](#chat-message-targets-are-private) below.
-
-Supplying none, more than one, or only half of the target pair returns `400 reputation-grant/invalid-query`, with `param` naming the field to fix. Combining shapes is rejected rather than intersected, because a target list narrowed by sender would render rows that no longer reconcile with the `summary` printed above them.
-
-## Chat Message Targets Are Private
-
-A grant row carries `targetType`, `targetId` and the granter's free-text `note`, and `include=user` hydrates both parties. On a `message` target those facts describe a private conversation — who is talking to whom, and what one of them said about it — so the grant is exactly as private as the message it points at. Both filter shapes ask the same question — *can this caller see the underlying message?* — and answer it the same way:
-
-- **The target shape is gated on conversation membership.** `targetType=message` returns rows only to a caller who is a **member** of the message's conversation. The membership test is the one [Fetch Message](/v8/api-reference/chat/messages/fetch-message) applies: an active member sees the grants on any message, and a user who has left the conversation sees them only on messages sent before they left, the ones chat itself still returns to them. In a space chat, the caller must also be an active member of the chat's space and able to see it ([visibility](/v8/data-models/space#visibility)), as on every chat route; anyone else is answered like a non-member, here and on the user-keyed shapes. Everyone else gets `200` with an empty `data` array, `totalItems: 0`, and the zero summary `{ "total": 0, "count": 0, "viewerTotal": 0 }` — never a `403`, because an error would itself confirm the message exists. That covers a user who was never a member, and every user token on a project without the `chat` bundle, where there is no membership to have. The answer is byte-identical to the one a completely made-up message ID returns.
-- **The `recipientId` and `senderId` shapes carry the same test into the query.** A grant on a chat message stays in these feeds for a caller who can see the message, and is excluded from both the page and `totalItems` for one who cannot. The predicate rides the same `where` clause the `COUNT` uses, so a filtered page and a filtered total always move together and `hasMore` never asserts rows the caller may not read. A user's own "reputation I received / sent" feed therefore includes the grants made on messages in their own conversations, and reconciles with the reputation shown on their profile.
-- **A message removed by moderation or deleted by its author takes its grants with it.** Chat shows it as a placeholder (a `removed` one in full to its author), with a zero `grants` summary for everyone, so both shapes hide its grants: the target shape answers the same empty page, and the user-keyed shapes drop the rows from the page and `totalItems`. That holds for a member of the conversation as much as for a stranger.
-
-A service key gets no exemption: it is tested as the user it names in `actingUserId`, exactly as that user's token. Naming nobody, it is tested as a signed-in user in no conversation, so it gets no grants on chat messages on either shape.
-
-An entity or comment removed by moderation, a comment its author deleted, and a [deleted entity](/v8/data-models/entity#deleted-entities) (deleted in ghost mode, or left by a deleted user account) takes its grants with it too, for everyone: its author is hidden and its `grants` summary is zero, so the target shape answers the empty page with the zero summary and the user-keyed shapes drop its grants from the page and `totalItems`. See [A removed entity or comment takes its grants with it](/v8/data-models/reputation-grant#a-removed-entity-or-comment-takes-its-grants-with-it). The grants on the comments of a [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes) entity are left out the same way, for everyone, until the entity is restored.
-
-Grants with no target at all are returned by every shape, subject only to [space reading](#grants-follow-space-reading).
-
-<Note>
-  The inline `grants` summary on the chat surfaces needs none of this. [List Messages](/v8/api-reference/chat/messages/list-messages) and [Fetch Message](/v8/api-reference/chat/messages/fetch-message) already refuse anyone who can't see the conversation (`404 chat/not-found`) or holds no membership row in it (`403 chat/not-a-member`) before they read a message, so `include=grants` there is behind the conversation gate already.
-</Note>
-
-## Grants Follow Space Reading
-
-Every shape also leaves out grants that would reveal content of a space the viewer can't read (see [Who can read content](/v8/data-models/space#who-can-read-content)):
-
-- a grant whose own `spaceId` is in a space the viewer can't read;
-- a grant on an entity or comment that sits in a space the viewer can't read (a comment goes by its entity's space).
-
-The filter rides the same query as `totalItems`, so the page and the total always agree. A grant whose `spaceId` names a space that no longer exists — the space was deleted, or the `spaces` bundle uninstalled — is left out for everyone. The reputation it moved went with the space's buckets when the space was deleted; after a `spaces` uninstall, totals don't change. Grants on entities and comments that were permanently deleted (the record is gone: a hard entity delete takes its comments with it), and on entities and comments in no space, are still listed. That includes a removed or deleted comment whose record a later permanent delete removed: its grants are listed again.
-
-On the target shape, an entity or comment in a space the viewer can't read answers `200` with an empty `data` array, `totalItems: 0` and the zero summary, the same as a hidden chat message. On a target the viewer can read, the `summary` counts exactly the grants the list shows.
+<ParamField query="limit" type="number" default={20}>
+  Grants per page: a whole number from `1` to `100`. Any other value is refused with `400 reputation-grant/invalid-query`; a larger one isn't lowered to `100`. See [Pagination](/v8/api-reference/getting-started#pagination).
+</ParamField>
 
 ### Space-scoped Reputation
 
-Grants carry their own `spaceId`, so this is a **context** endpoint: `spaceReputationId=context` scores each hydrated user against *that grant's own* space. The same granter appearing on two grants in different spaces therefore gets two correct numbers rather than one overwriting the other. Only spaces the viewer can read count; others read `0` (see [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation)). Requires the `reputation` bundle — which this endpoint already does.
+These add a `spaceReputation` field to each `sender` and `recipient`, so they need `include=user`. With `context`, each grant's users get their reputation in that grant's own space, so the same user can show a different number on two grants.
 
 <ParamField query="spaceReputationId" type="string">
   Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
@@ -115,73 +71,146 @@ Grants carry their own `spaceId`, so this is a **context** endpoint: `spaceReput
   `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
 </ParamField>
 
-## Response
+### Acting User
 
-Returns `200` with the standard paginated envelope:
+<ParamField query="actingUserId" type="string">
+  Service key only: the user this request acts as. Without it, the list has no grants on chat messages and only what signed-out visitors can read in spaces, and `viewerTotal` is `0`. With it, the list and the `summary` are exactly what that user's own token gets. An id that matches no user gets `404 reputation-grant/user-not-found`. A user token always acts as its own user and must not send it (`400 reputation-grant/acting-user-not-allowed`).
+</ParamField>
+
+## One Filter per Request
+
+| Filter | Returns |
+|-------|---------|
+| `recipientId` | What this user received. |
+| `senderId` | What this user sent. |
+| `targetType` + `targetId` | Who rewarded this entity, comment or chat message, with a `summary` of the totals. |
+
+Filters don't combine. None, more than one, or only half of the target pair answers `400 reputation-grant/invalid-query`, with `param` naming the field to fix.
+
+## Chat Message Targets Are Private
+
+A grant on a chat message is as private as the message: it names who talks with whom, and can carry a note. The viewer gets it only when they can read the message itself, by the same rule as [Fetch Message](/v8/api-reference/chat/messages/fetch-message):
+
+- An active member of the conversation gets the grants on any of its messages. A user who left gets them only on messages sent before they left.
+- In a space chat, the viewer must also be an active member of the chat's space and able to see it ([visibility](/v8/data-models/space#visibility)).
+
+For anyone else:
+
+- **The target filter** answers `200` with no grants, `totalItems: 0` and a `summary` of zeros, exactly as for a message that doesn't exist.
+- **`recipientId` and `senderId`** leave those grants out of both the page and `totalItems`.
+
+A user's own lists of what they received and sent include the grants on messages in their conversations. A service key gets no exemption: it sees what the user in `actingUserId` sees.
+
+On a project without the `chat` bundle, no grants on chat messages are listed.
+
+## Grants Follow Space Reading
+
+Every filter also leaves out grants that would reveal content of a space the viewer can't read (see [Who can read content](/v8/data-models/space#who-can-read-content)):
+
+- a grant whose own `spaceId` is a space the viewer can't read;
+- a grant on an entity or comment in a space the viewer can't read (a comment goes by its entity's space). The target filter answers no grants and a `summary` of zeros.
+
+A grant whose `spaceId` names a space that no longer exists (the space was deleted, or the `spaces` bundle uninstalled) is left out for everyone.
+
+## Deleted and Removed Targets
+
+A deleted or removed target [takes its grants with it](/v8/data-models/reputation-grant#a-removed-entity-or-comment-takes-its-grants-with-it), for everyone, members of the conversation and the target's author included. The target filter answers no grants and a `summary` of zeros; the other two leave its grants out of the page and `totalItems`. This covers:
+
+- an entity a moderator removed, and a [deleted entity](/v8/data-models/entity#deleted-entities);
+- a comment its author deleted or a moderator removed;
+- a chat message its author deleted or a moderator removed;
+- a comment on a [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes) entity, until the entity is restored. The grants on the soft-deleted entity itself are listed.
+
+A grant whose entity or comment was permanently deleted, so that the record is gone, is listed. That includes one that was hidden while the record was still there. Grants with no target are listed by `recipientId` and `senderId`.
+
+## Blocks
+
+Blocks don't filter this list: the grants of a blocked user are listed, so the amounts always add up to the totals you show.
+
+## Response
 
 ```json
 {
-  "data": [ /* ReputationGrant[] */ ],
+  "data": [
+    {
+      "id": "uuid",
+      "sourceType": "user",
+      "senderId": "uuid",
+      "recipientId": "uuid",
+      "amount": 25,
+      "spaceId": null,
+      "targetType": "comment",
+      "targetId": "uuid",
+      "note": "Great answer",
+      "metadata": {},
+      "createdAt": "2025-01-01T00:00:00.000Z",
+      "updatedAt": "2025-01-01T00:00:00.000Z"
+    }
+  ],
   "pagination": {
     "page": 1,
     "pageSize": 20,
-    "totalPages": 3,
-    "totalItems": 47,
-    "hasMore": true
-  }
-}
-```
-
-On the **target** shape only, a `summary` block rides alongside the envelope, so a standalone "who rewarded this" view doesn't have to fetch the parent item just to learn the totals:
-
-```json
-{
-  "data": [ /* ... */ ],
-  "pagination": { /* ... */ },
+    "totalPages": 1,
+    "totalItems": 4,
+    "hasMore": false
+  },
   "summary": { "total": 120, "count": 4, "viewerTotal": 20 }
 }
 ```
 
-`viewerTotal` is the viewer's own summed grants on the target: the signed-in user, or the user a service key names in `actingUserId`. It is `0` for a service key naming nobody. The other two shapes return no `summary` key at all.
+Each item is a [ReputationGrant](/v8/data-models/reputation-grant). `sender` and `recipient` come only with `include=user`.
 
-See [ReputationGrant](/v8/data-models/reputation-grant) for the row shape and [GrantSummary](/v8/data-models/reputation-grant#grantsummary) for the summary.
-
-<Note>
-  **Grant reads are never block-filtered.** Unlike entity and comment feeds, this endpoint has no `blockedFilter` and applies no block exclusion. Hiding a blocked granter's row while still counting their amount in the total would produce a "120 total, 70 shown" discrepancy no app can explain — so nothing is hidden, and the amounts you display always reconcile with the totals you display.
-</Note>
+The target filter adds `summary`, a [GrantSummary](/v8/data-models/reputation-grant#grantsummary) that counts exactly the grants the list shows. `viewerTotal` is what the viewer gave on this target. The other two filters return no `summary` key.
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Filter Shape — 400">
-    No filter was supplied; `param` is `recipientId`:
+  <Accordion title="Invalid Query — 400">
+    A query param is missing or has a value it doesn't take. `param` names it.
+
+    `limit` is over `100`:
+
+    ```json
+    { "error": "limit: Limit must be at most 100.", "code": "reputation-grant/invalid-query", "param": "limit" }
+    ```
+
+    `include` has an unknown value:
+
+    ```json
+    { "error": "include: Unknown include `sender`. Allowed: user, files.", "code": "reputation-grant/invalid-query", "param": "include" }
+    ```
+
+    No filter was sent:
+
     ```json
     { "error": "One filter is required: recipientId, senderId, or targetType + targetId.", "code": "reputation-grant/invalid-query", "param": "recipientId" }
     ```
-    More than one was supplied; `param` names the second (`senderId`, or `targetType` for the target pair):
+
+    More than one filter was sent. `param` names the second:
+
     ```json
     { "error": "Filters are mutually exclusive: supply recipientId, senderId, or targetType + targetId — not more than one.", "code": "reputation-grant/invalid-query", "param": "senderId" }
     ```
-    Only one half of the target pair was supplied; `param` names the missing half:
+
+    Only half of the target pair was sent. `param` names the missing half:
+
     ```json
     { "error": "targetType and targetId must be supplied together.", "code": "reputation-grant/invalid-query", "param": "targetId" }
     ```
   </Accordion>
-  <Accordion title="Invalid Query — 400">
-    ```json
-    { "error": "limit: Limit must be at most 100.", "code": "reputation-grant/invalid-query", "param": "limit" }
-    ```
-    Shape failures from the query schema: a `page` or `limit` that breaks the [pagination rule](/v8/api-reference/getting-started#pagination) (`param` names it), a malformed UUID (`"recipientId: Invalid UUID format"`), a `targetType` outside the three accepted values, or an unknown `include` value (``"include: Unknown include `sender`. Allowed: user."``). The field path prefixes the message, so `error` reads `"<path>: <message>"`.
-  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
 
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "reputation-grant/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Unsupported targetType — 400">
-    `targetType` was `"chat-message"` in the query. A chat message is `message`.
+  <Accordion title="Unsupported Parameter — 400">
+    The request sent a value this endpoint doesn't take. `param` names the field.
+
+    `targetType` was `"chat-message"`. A chat message is `message`:
 
     ```json
     {
@@ -190,21 +219,19 @@ See [ReputationGrant](/v8/data-models/reputation-grant) for the row shape and [G
       "param": "targetType"
     }
     ```
-  </Accordion>
-  <Accordion title="Tables Not Available — 403">
+
+    `spaceReputationId` was `null` or `undefined`. Send `none`, or leave it out:
+
     ```json
     {
-      "error": "This endpoint needs tables that aren't installed in this project (ReputationBuckets, ReputationGrants). Install their bundle from the dashboard.",
-      "code": "database/tables-not-available",
-      "missingTables": ["ReputationBuckets", "ReputationGrants"],
-      "bundleId": "reputation",
-      "dashboardUrl": "https://…/<projectId>/database"
+      "error": "`spaceReputationId=null` isn't supported. Use `spaceReputationId=none` for reputation earned outside any space, or leave it out to skip space reputation.",
+      "code": "reputation-grant/unsupported-param",
+      "param": "spaceReputationId"
     }
     ```
-    The route names both of the `reputation` bundle's tables, so a project without the bundle is told about both.
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
 
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "reputation-grant/user-not-found" }
@@ -212,11 +239,12 @@ See [ReputationGrant](/v8/data-models/reputation-grant) for the row shape and [G
   </Accordion>
 </AccordionGroup>
 
-**Rate limit:** 100 requests per 5 minutes per IP. Exceeding it returns `429` `request/rate-limited`.
-
 ## See Also
 
-- [useFetchManyReputationGrants](/v8/hooks/reputation/use-fetch-many-reputation-grants)
-- [useFetchManyReputationGrantsWrapper](/v8/hooks/reputation/use-fetch-many-reputation-grants-wrapper)
-- [node-sdk](/v8/node-sdk/reputation)
-- [js-sdk](/v8/js-sdk/reputation)
+- [`useFetchManyReputationGrants`](/v8/hooks/reputation/use-fetch-many-reputation-grants): the React hook
+- [`useFetchManyReputationGrantsWrapper`](/v8/hooks/reputation/use-fetch-many-reputation-grants-wrapper): the React hook that holds the list
+- [`reputation.fetchManyReputationGrants` in the Node SDK](/v8/node-sdk/reputation#fetchmanyreputationgrants)
+- [`reputation.fetchManyReputationGrants` in the JS SDK](/v8/js-sdk/reputation#fetchmanyreputationgrants)
+- [Reputation grants guide](/v8/sdk/reputation/overview)
+- [Create Reputation Grant](/v8/api-reference/reputation-grants/create-reputation-grant)
+- [ReputationGrant data model](/v8/data-models/reputation-grant)

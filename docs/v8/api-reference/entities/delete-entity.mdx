@@ -10,9 +10,13 @@ description: "Delete an entity"
 | **Bundle** | [`entities`](/v8/bundles) |
 | **Rate limit** | 10 requests per 5 minutes per IP |
 
-Deletes an entity. What a delete does depends on the project's [deletion mode](#deletion-modes): permanent (the default), soft or ghost. Only the entity's author may delete it: with their own access token, or with a service key naming them in `actingUserId` — the request then runs exactly as theirs. An entity with no author belongs to your app: only a service key naming nobody may delete it, and a user token gets `403`. A draft with no author is answered as not found (`404 entity/not-found`) for every caller. Deleting a published entity takes back the author's reputation for creating it, once: not for a draft, and not again for an entity already deleted.
+Deletes an entity. What a delete does depends on the project's [deletion mode](#deletion-modes): permanent (the default), soft or ghost.
 
-The author may delete their own entity even after losing read access to its space, or while banned there. Anyone else gets `404 entity/not-found` for an entity in a space they can't read, the same as a missing entity, and `403` otherwise.
+Only the entity's author may delete it: with their own access token, or with a service key naming them in `actingUserId` (the request then runs exactly as theirs). A suspended author can't (`403 user/suspended`). An entity with no author belongs to your app: only a service key naming nobody may delete it, and a user token gets `403 entity/forbidden`. A draft with no author answers `404 entity/not-found` for every caller.
+
+The author may delete their own entity even after losing read access to its space, while banned there, or after a moderator removed it. Anyone else gets `404 entity/not-found` for an entity in a space they can't read, the same as a missing entity, and `403 entity/forbidden` otherwise.
+
+Deleting a published entity takes back the author's reputation for creating it, once: not for a draft, and not again for an entity already deleted.
 
 ## Path Parameters
 
@@ -22,11 +26,11 @@ The author may delete their own entity even after losing read access to its spac
 
 ## Query Parameters
 
-<ParamField query="actingUserId" type="string">
-  Service key only: the user this delete acts as. Required when the entity has an author: name the author, and the request runs exactly as their own access token's (naming anyone else gets what their token gets, `403`). Leave it out only for an app-owned entity (no author). A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 entity/acting-user-not-allowed`).
-</ParamField>
+No other query parameter is accepted: any other key, such as `force`, is refused with `400 entity/invalid-query`.
 
-No other query parameter is accepted: any other key, such as `force`, returns `400 entity/invalid-query`.
+<ParamField query="actingUserId" type="string">
+  Service key only: the user this request acts as. Without it, the key acts as your app, which may delete only an app-owned entity (one with no author); for an entity with an author it gets `400 entity/missing-user-id`. With it, the request runs exactly as that user's own token's, so name the author: naming anyone else gets what their token gets. An id that matches no user gets `404 entity/user-not-found`. A user token always acts as its own user and must not send it (`400 entity/acting-user-not-allowed`).
+</ParamField>
 
 ## Deletion Modes
 
@@ -91,12 +95,21 @@ Returns `204 No Content` on success. A permanent delete removes the entity's rep
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Invalid Query — 400">
-    The query carries a key other than `actingUserId`, such as `force`. The project's deletion mode decides every delete.
+  <Accordion title="Invalid Params — 400">
+    `entityId` isn't a UUID.
 
     ```json
-    { "error": "...", "code": "entity/invalid-query" }
+    { "error": "Invalid entity id: expected a UUID.", "code": "entity/invalid-params", "param": "entityId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Query — 400">
+    The query has a key other than `actingUserId`, such as `force` (the project's deletion mode decides every delete), or `actingUserId` isn't a UUID. `param` names the key.
+
+    ```json
+    { "error": "Unrecognized key: \"force\".", "code": "entity/invalid-query", "param": "force" }
     ```
   </Accordion>
   <Accordion title="Missing User ID — 400">
@@ -107,7 +120,7 @@ Returns `204 No Content` on success. A permanent delete removes the entity's rep
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
 
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "entity/acting-user-not-allowed" }
@@ -120,24 +133,46 @@ Returns `204 No Content` on success. A permanent delete removes the entity's rep
     { "error": "Not authorized to delete this entity.", "code": "entity/forbidden" }
     ```
   </Accordion>
+  <Accordion title="Suspended — 403">
+    The entity's author is suspended, also when a service key acts as them. Nothing is deleted. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
   <Accordion title="Not Found — 404">
-    The entity doesn't exist or is soft-deleted, or the caller isn't its author and can't read its space.
+    The entity doesn't exist, is soft-deleted or is a draft with no author, or the caller isn't its author and can't read its space.
 
     ```json
     { "error": "Entity not found.", "code": "entity/not-found" }
     ```
   </Accordion>
   <Accordion title="Already Deleted — 404">
+    The entity is already a [deleted entity](/v8/data-models/entity#deleted-entities) (deleted in ghost mode, or left by an account deletion and deleted with a service key naming nobody), or another request deleted it at the same time.
+
     ```json
     { "error": "Entity not found or already deleted.", "code": "entity/delete-failed" }
     ```
-    Returned when the entity is already a [deleted entity](/v8/data-models/entity#deleted-entities) (deleted in ghost mode, or left by an account deletion and deleted with a service key naming nobody), or was deleted by another request at the same time.
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
 
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "entity/user-not-found" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useDeleteEntity`](/v8/hooks/entities/use-delete-entity): the React hook
+- [`entities.deleteEntity` in the Node SDK](/v8/node-sdk/entities#deleteentity)
+- [`entities.deleteEntity` in the JS SDK](/v8/js-sdk/entities#deleteentity)
+- [Restore Entity](/v8/api-reference/entities/restore-entity)
+- [Fetch Deleted Entities](/v8/api-reference/entities/fetch-deleted-entities)
+- [Handling erasure requests](/v8/erasure-requests)

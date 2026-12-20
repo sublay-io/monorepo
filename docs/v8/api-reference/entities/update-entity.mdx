@@ -10,13 +10,13 @@ description: "Update an entity's content and metadata, and add or remove its fil
 | **Bundle** | [`entities`](/v8/bundles) |
 | **Rate limit** | 200 requests per 5 minutes per IP |
 
-Updates the fields of an existing entity. Only the fields you include in the request body are updated — omitted fields are left unchanged. Only the entity's author may update it: with their own access token, or with a service key naming them in `actingUserId` — the request then runs exactly as theirs. An entity with no author belongs to your app: only a service key naming nobody may update it, and a user token gets `403`. A draft with no author is answered as not found (`404 entity/not-found`) for every caller.
+Updates an entity. Only the fields you send change. Only the entity's author may update it: with their own access token, or with a service key naming them in `actingUserId` (the request then runs exactly as theirs). A suspended author can't (`403 user/suspended`). An entity with no author belongs to your app: only a service key naming nobody may update it, and a user token gets `403 entity/forbidden`. Drafts are updated the same way, but a draft with no author answers `404 entity/not-found` for every caller.
 
-Editing an entity in a space is posting there, so the author must still be allowed to post in it, by the same rules as [creating](/v8/api-reference/entities/create-entity) (see [Who can post and take part](/v8/data-models/space#who-can-post-and-take-part)). An author who can no longer read the space's content (they left a space whose `readingPermission` is `"members"`, or were banned in one) gets `404 entity/not-found`. An author who can still read it but may not post — banned in the space or a space above it, or left out by its `postingPermission` (for example after it changed to `"team"`) — gets `403 space/posting-not-allowed`. Deleting stays allowed. App-owned entities, edited by a service key naming nobody, aren't checked.
+An entity a moderator removed can't be updated, not even by its author (`404 entity/not-found`).
 
-Anyone other than the author gets `404 entity/not-found` for an entity in a space they can't read, the same as a missing entity, and `403` otherwise.
+Files can change in the same request: `images` and `files` are added after the entity's existing files, and `removeFileIds` deletes existing ones.
 
-Files can be changed in the same request: `images` and `files` are **appended** after the entity's existing files, and `removeFileIds` deletes existing ones by File ID. Uploads are sent as `multipart/form-data`; without files, use `application/json`. Any file change requires the `files-images` bundle.
+An edit sends no mention notifications and keeps no earlier version.
 
 ## Path Parameters
 
@@ -26,99 +26,144 @@ Files can be changed in the same request: `images` and `files` are **appended** 
 
 ## Body Parameters
 
-<ParamField body="actingUserId" type="string">
-  Service key only: the user this edit acts as. Required when the entity has an author: name the author, and the request runs exactly as their own access token's (naming anyone else gets what their token gets, `403`). Leave it out only for an app-owned entity (no author). A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 entity/acting-user-not-allowed`).
-</ParamField>
+Send `application/json`, or `multipart/form-data` to upload `images` or `files` (see [File Uploads](#file-uploads)). The fields below are the only ones an edit can change: `foreignId`, `sourceId`, `spaceId`, `isDraft` and `createdAt` are ignored if sent. To publish a draft, use [Publish Entity](/v8/api-reference/entities/publish-entity).
 
 <ParamField body="title" type="string | null">
-  New title for the entity. Up to 300 characters. `null` or an empty string clears it; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
+  The new title, up to 300 characters. `null` or an empty string clears it; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 <ParamField body="content" type="string | null">
-  New content body for the entity. Up to 100,000 characters. `null` or an empty string clears it.
+  The new main text, up to 100,000 characters. `null` or an empty string clears it.
 </ParamField>
 
 <ParamField body="attachments" type="object[]">
-  Replaces the entity's `attachments` array with the provided value. At most 50 items: more refuses the request with `400 entity/invalid-body`.
+  Replaces the entity's `attachments`; `[]` clears them. At most 50 items. More, or `null`, is refused with `400 entity/invalid-body`.
+</ParamField>
+
+<ParamField body="images" type="file[]">
+  Images to add after the entity's existing files, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for entity images. Multipart only. Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)), up to 50 MB each (or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits)) and 10000 px on each side. A request takes at most 20 files over `images` and `files` together. Requires the `files-images` bundle.
+</ParamField>
+
+<ParamField body="files" type="file[]">
+  Files to add after the entity's existing ones and any new `images`, stored as they are. Multipart only. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Takes any file except programs, scripts, installers, disk images and Office files with macros ([Accepted files](/v8/data-models/file#accepted-files)), unless the project [accepts fewer types](/v8/sdk/storage/upload-settings#accepted-file-types) for entities. Same size and count limits as `images`. Requires the `files-images` bundle.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for every file this request stores, such as `["albums", "2026"]`. They go under the project's base folder for the `entities` kind (`entities` unless the project renamed or cleared it) and before the server's own structure ([Folders](/v8/sdk/storage/upload-settings#folders)).
+
+  Accepted only when the project turned [client sub-folders](/v8/sdk/storage/upload-settings#client-sub-folders) on for the `entities` kind; they are off by default. Otherwise a request that stores a file is refused with `400 entity/client-folders-off`.
+
+  Always checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules), even when the request stores no file and so doesn't use it. An empty or blank folder, one that is, or contains, `.` or `..`, one that contains `?`, `#` or an encoded slash, and folders that take more than 500 bytes (UTF-8) with the base folder, joined by `/`, are refused with `400 entity/invalid-body`, `param` `pathParts`.
+</ParamField>
+
+<ParamField body="removeFileIds" type="string[]">
+  The ids of files to delete from the entity, as found in its `files`. At most 100. Works alone or with uploads in the same request. An id that isn't one of this entity's files refuses the whole request with `400 entity/invalid-remove-file-ids`. Requires the `files-images` bundle.
 </ParamField>
 
 <ParamField body="keywords" type="string[]">
-  Replaces the entity's `keywords` array. At most 50 items, each up to 500 characters: more refuses the request with `400 entity/invalid-body`.
+  Replaces the entity's `keywords`; `[]` clears them. At most 50 items, each up to 500 characters. More, or `null`, is refused with `400 entity/invalid-body`.
 </ParamField>
 
 <ParamField body="mentions" type="object[]">
-  Replaces the entity's `mentions` array. At most 50 items: more refuses the request with `400 entity/invalid-body`. Each item is:
-  - `{ type: "user", id: string, username: string, foreignId?: string }`
+  Replaces the entity's `mentions`; `[]` clears them. Nobody is notified. At most 50 items. More, an item of another shape, or `null`, is refused with `400 entity/invalid-body`. Each item is one of:
+
+  - `{ type: "user", id: string, username: string, foreignId?: string | null }`
   - `{ type: "space", id: string, slug: string }`
 </ParamField>
 
 <ParamField body="location" type="object | null">
-  New geographic coordinates. `null` or an empty string clears it; in a multipart request, so does the text `null`.
+  The new coordinates: `latitude` (-90 to 90) and `longitude` (-180 to 180), both numbers and both required. `null` or an empty string clears the location; in a multipart body, so does the text `null`.
+
   ```json
   { "latitude": 40.7128, "longitude": -74.0060 }
   ```
 </ParamField>
 
 <ParamField body="metadata" type="object">
-  Replaces the entity's `metadata` object entirely. Up to 64 KB as JSON.
+  Replaces the entity's whole `metadata` object; `{}` clears it. Up to 64 KB as JSON. A larger object, or `null`, is refused with `400 entity/invalid-body`.
 </ParamField>
 
 <ParamField body="nsfw" type="boolean">
-  The entity's own NSFW flag. On a multipart request, send `"true"` or `"false"`.
-</ParamField>
-
-<ParamField body="removeFileIds" type="string[]">
-  Files to remove from the entity: ids in its `files`. Each file and its blobs are deleted. Works alone or with uploads in the same request. On a multipart request, send it as a JSON string (`'["<fileId>"]'`). Any id that isn't one of this entity's files refuses the whole request with `400 entity/invalid-remove-file-ids`. At most 100 items: more refuses the request with `400 entity/invalid-body`.
+  The entity's own NSFW flag. An entity in an NSFW space counts as NSFW whatever its own flag says; see [NSFW flagging](/v8/data-models/entity#nsfw-flagging).
 </ParamField>
 
 <ParamField body="include" type="string | string[]">
-  What the response adds: `files`, the entity's images and files as they now are, in order, images with their variants, and the author's `user.avatarFile` (empty values without the `files-images` bundle; see [`include` and files](/v8/api-reference/getting-started#include-and-files)). A comma-separated value or an array; in a multipart body also a JSON-string array such as `'["files"]'`. Matching ignores case. In the body like every other field (JSON, or a multipart field such as `include=files`), never the query. Without it the response has no `files`, even when the update uploaded or removed files. Without the files-images bundle it adds `files: []` and `avatarFile: null`.
+  Extra data to add to the response. The only value is `files`, in any letter case: it adds the entity's `files` as they now are (images with their variants, `[]` for none) and its author's `user.avatarFile`. Without it those keys aren't returned, even when the update uploaded or deleted files. Without the `files-images` bundle they are empty (`files: []`, `avatarFile: null`).
+
+  Any other value is refused with `400 entity/invalid-body`. In a multipart body, send `files`, a JSON array as text (`["files"]`) or a repeated field. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
-### File Uploads (multipart/form-data)
-
-On a multipart request every field is a string: send `attachments`, `keywords`, `mentions`, `location`, `metadata` and `removeFileIds` as JSON strings.
-
-<ParamField body="images" type="file[]">
-  Images to append, up to 50 MB each, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for entity images. A request takes at most 20 files over `images` and `files` together (see [Upload errors](/v8/api-reference/getting-started#upload-errors)). Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)).
+<ParamField body="actingUserId" type="string">
+  Service key only: the user this request acts as. Without it, the key acts as your app, which may update only an app-owned entity (one with no author); for an entity with an author it gets `400 entity/missing-user-id`. With it, the request runs exactly as that user's own token's, so name the author: naming anyone else gets what their token gets. An id that matches no user gets `404 entity/user-not-found`. A user token always acts as its own user and must not send it (`400 entity/acting-user-not-allowed`).
 </ParamField>
 
-<ParamField body="files" type="file[]">
-  Files to append, stored as uploaded, up to 50 MB each. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Takes any file except programs, scripts, installers, disk images and Office files with macros ([Accepted files](/v8/data-models/file#accepted-files)).
-</ParamField>
+## File Uploads
 
-<ParamField body="pathParts" type="string[]">
-  Sub-folders for every file this request stores, under the project's base folder for the `entities` kind (`entities` unless the project renamed or cleared it) and before the server's own structure ([Folders](/v8/sdk/storage/upload-settings#folders)). In a multipart body, send it as a JSON string (`'["albums", "2026"]'`). Refused with `400 entity/client-folders-off` when the project's settings turn client sub-folders off for the `entities` kind. A request that stores no file doesn't use it, but it's still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules): an empty or blank folder, or one that is, or contains, `.` or `..`, or that contains `?`, `#` or an encoded slash, gets `400 entity/invalid-body` with `param` `pathParts`, as do folders that, with the base folder, take more than 500 bytes (UTF-8) joined by `/`.
-</ParamField>
+Send the update as `multipart/form-data` to upload files with it. Every other field is then text: send `attachments`, `keywords`, `mentions`, `location`, `metadata`, `removeFileIds` and `pathParts` as JSON strings (`'["<fileId>"]'`), and `nsfw` as `"true"` or `"false"`.
 
-New files come after the entity's existing ones, images first and then files, each in upload order.
+New files come after the entity's existing ones, images first and then files, each in upload order. The whole body can be up to 250 MB. [Create Entity](/v8/api-reference/entities/create-entity#file-uploads) has a full example.
+
+## Spaces
+
+Editing an entity in a space is posting there, so the author must still be allowed to post in it, by the same rules as [creating](/v8/api-reference/entities/create-entity#spaces) (see [Who can post and take part](/v8/data-models/space#who-can-post-and-take-part)):
+
+- **An author who can no longer read the space's content** (they left a space whose `readingPermission` is `"members"`, or were banned in one) gets `404 entity/not-found`.
+- **An author who can read it but may not post** (banned in the space or a space above it, or left out by its `postingPermission`, for example after it changed to `"team"`) gets `403 space/posting-not-allowed`. They can still [delete](/v8/api-reference/entities/delete-entity) the entity.
+- **Anyone else** gets `404 entity/not-found` for an entity in a space they can't read, the same as a missing entity, and `403 entity/forbidden` otherwise.
+
+App-owned entities, edited by a service key naming nobody, aren't checked.
 
 ## Response
 
-Returns the updated [Entity](/v8/data-models/entity) object, with its author (`user`) as a [user summary](/v8/data-models/user#user-summary). With `include: "files"` it also carries `files`, the entity's files as they now are, images with their variants, and the author's `avatarFile`. To show a file change without fetching the entity again, send `include: "files"` with it.
+Returns the updated [Entity](/v8/data-models/entity), with its author (`user`) as a [user summary](/v8/data-models/user#user-summary), `null` for an app-owned entity. With `include: "files"` it also carries `files` as they now are, so a file change can be shown without fetching the entity again. Its `userReaction` is always `null`, also when the author has reacted: keep the value you have.
 
-An edit keeps no earlier version. When it changes `title` or `content`, the old text's [AI search](/v8/semantic-search-ai) entry is removed as part of the edit, and the new text is indexed after the response (when the project's plan includes AI search), so it can take a moment to become searchable. A draft is never indexed; publishing it indexes it.
+When an edit changes `title` or `content`, the old text's [AI search](/v8/semantic-search-ai) entry is removed as part of the edit, and the new text is indexed after the response (when the project's plan includes AI search), so it can take a moment to become searchable. A draft is never indexed; publishing it indexes it.
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Invalid Include — 400">
-    `include` names a value this endpoint doesn't add. The only value is `files`.
+  <Accordion title="Invalid Params — 400">
+    `entityId` isn't a UUID.
+
+    ```json
+    { "error": "Invalid entity id: expected a UUID.", "code": "entity/invalid-params", "param": "entityId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Body — 400">
+    A field fails validation. `error` names the field and the problem, and `param` the field:
+
+    - `actingUserId` isn't a UUID;
+    - `title` or `content` is too long;
+    - `attachments`, `keywords` or `mentions` is `null` or has more than 50 items, or a keyword is longer than 500 characters;
+    - a `mentions` item doesn't match one of the two shapes;
+    - `location` is missing a coordinate, or one is out of range;
+    - `metadata` isn't an object, or is larger than 64 KB;
+    - `nsfw` isn't a boolean;
+    - `removeFileIds` isn't an array of UUIDs, or has more than 100;
+    - `include` has a value other than `files`;
+    - `pathParts` isn't an array of strings, or breaks the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
+
     ```json
     { "error": "include: Unknown include `user`. Allowed: files.", "code": "entity/invalid-body", "param": "include" }
     ```
-  </Accordion>
-  <Accordion title="Include in the Query — 400">
-    `include` was sent in the query string. On this endpoint it goes in the request body, with the other fields.
+
     ```json
-    { "error": "`include` goes in the request body on this endpoint.", "code": "entity/wrong-location", "param": "include" }
+    { "error": "metadata: Invalid input: expected record, received null.", "code": "entity/invalid-body", "param": "metadata" }
     ```
-  </Accordion>
-  <Accordion title="Rejected by Validation Webhook — 400">
+
     ```json
-    { "error": "Edits are not allowed.", "code": "entity/webhook-validation-failed" }
+    { "error": "pathParts: pathParts can't contain '.' or '..' segments, '?', '#' or encoded slashes.", "code": "entity/invalid-body", "param": "pathParts" }
     ```
-    Returned when your `entity.updated` [validation webhook](/v8/webhooks) rejects the request. `error` carries the `message` your webhook returned. The entity is unchanged.
+
+    ```json
+    { "error": "pathParts: pathParts can't contain an empty or blank folder.", "code": "entity/invalid-body", "param": "pathParts" }
+    ```
+
+    ```json
+    { "error": "Together with this project's base folder for entities uploads, pathParts can take at most 500 bytes, joined by '/'.", "code": "entity/invalid-body", "param": "pathParts" }
+    ```
   </Accordion>
   <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId` for an entity that has an author. Name the author: the request then runs exactly as their own.
@@ -128,51 +173,86 @@ An edit keeps no earlier version. When it changes `title` or `content`, the old 
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token sent `actingUserId`, even naming its own user.
 
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "entity/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Invalid File Ids — 400">
-    `removeFileIds` names a file that isn't one of this entity's files. `invalidIds` lists those ids. Checked before anything is uploaded, so nothing is stored or removed.
+  <Accordion title="Unsupported Parameter — 400">
+    The request sent upload options. `param` names the field.
+
+    `images.options` or `files.options`: uploads take no options, since how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not a file was sent.
+
     ```json
-    { "error": "`removeFileIds` may name only this entity's own files (the files in its `files`).", "code": "entity/invalid-remove-file-ids", "param": "removeFileIds", "invalidIds": ["9b2f…"] }
+    {
+      "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.",
+      "code": "entity/unsupported-param",
+      "param": "images.options"
+    }
     ```
-    A `removeFileIds` that isn't an array of file ids gets `400 entity/invalid-body` instead.
+
+    ```json
+    {
+      "error": "v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.",
+      "code": "entity/unsupported-param",
+      "param": "files.options"
+    }
+    ```
   </Accordion>
-  <Accordion title="Upload Options Sent — 400">
-    The request sent `images.options` or `files.options`. Uploads take no options: how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not the file itself was sent, and nothing is stored. `param` names the field.
+  <Accordion title="Unsupported File Type — 400">
+    One file of a type that isn't accepted refuses the whole request. `param` names its field.
+
+    In `images`, a file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF. `error` names the formats or, for a GIF or HEIC, says why:
+
     ```json
-    { "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.", "code": "entity/unsupported-param", "param": "images.options" }
+    { "error": "GIF images can't be uploaded as images: processing would drop the animation. Upload GIFs as files instead (the `files` field, or `POST /storage`).", "code": "entity/unsupported-file-type", "param": "images" }
     ```
-    For `files.options`:
+
+    In `files`, a program, script, installer, disk image or Office file with macros, or a file that couldn't be checked (see [Accepted files](/v8/data-models/file#accepted-files)). `error` names the file:
+
     ```json
-    { "error": "v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.", "code": "entity/unsupported-param", "param": "files.options" }
+    { "error": "Programs, scripts and files with macros can't be uploaded: `invoice.exe`.", "code": "entity/unsupported-file-type", "param": "files" }
+    ```
+
+    In `files`, a type that isn't among the [file types](/v8/sdk/storage/upload-settings#accepted-file-types) the project accepts for entities:
+
+    ```json
+    { "error": "This project doesn't accept application/zip files for entities uploads.", "code": "entity/unsupported-file-type", "param": "files" }
+    ```
+  </Accordion>
+  <Accordion title="Unexpected File Field — 400">
+    A file was sent in a field other than `images` and `files` (`images.files` and `files.files` included). `param` names the field.
+
+    ```json
+    { "error": "Unexpected file field `photo`: this endpoint doesn't take a file there, or not that many.", "code": "entity/unexpected-file-field", "param": "photo" }
     ```
   </Accordion>
   <Accordion title="Client Folders Off — 400">
-    The request stores a file and sent `pathParts`, but the project's settings turn client sub-folders off for the `entities` kind. Nothing is stored.
+    The request stores a file and sent `pathParts`, but [client sub-folders](/v8/sdk/storage/upload-settings#client-sub-folders) are off for the `entities` kind, as they are by default. Nothing is stored.
+
     ```json
     { "error": "Custom sub-folders are turned off for entities uploads in this project's settings.", "code": "entity/client-folders-off", "param": "pathParts" }
     ```
   </Accordion>
-  <Accordion title="Invalid Folders — 400">
-    `pathParts` isn't a JSON array of strings, or breaks the [folder rules](/v8/sdk/storage/upload-settings#folder-rules). Nothing is stored.
+  <Accordion title="Invalid File Ids — 400">
+    `removeFileIds` names a file that isn't one of this entity's files. `invalidIds` lists those ids. Nothing is stored or deleted.
+
     ```json
-    { "error": "pathParts: pathParts can't contain '.' or '..' segments, '?', '#' or encoded slashes.", "code": "entity/invalid-body", "param": "pathParts" }
-    ```
-    An empty or blank folder in `pathParts`:
-    ```json
-    { "error": "pathParts: pathParts can't contain an empty or blank folder.", "code": "entity/invalid-body", "param": "pathParts" }
-    ```
-    The base folder and `pathParts` take more than 500 bytes together:
-    ```json
-    { "error": "Together with this project's base folder for entities uploads, pathParts can take at most 500 bytes, joined by '/'.", "code": "entity/invalid-body", "param": "pathParts" }
+    {
+      "error": "`removeFileIds` may name only this entity's own files (the files in its `files`).",
+      "code": "entity/invalid-remove-file-ids",
+      "param": "removeFileIds",
+      "invalidIds": ["9b2f4c1e-7a3d-4e58-b6c0-1f2a3b4c5d6e"]
+    }
     ```
   </Accordion>
-  <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `entity/unsupported-file-type` or `entity/unexpected-file-field` (a file in another field, the old `images.files` and `files.files` included), with `param` naming the field when there is one, or `413 entity/too-many-files` for more than 20 files in the request. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 entity/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 entity/invalid-image`. A file in `files` that is a program, script, installer, disk image or Office file with macros, or that couldn't be checked, refuses the whole request with `400 entity/unsupported-file-type`, `param` `files` and `error` naming the file (for example ``"Programs, scripts and files with macros can't be uploaded: `invoice.exe`."``). See [Accepted files](/v8/data-models/file#accepted-files). A file over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `entities` kind gets `413 entity/file-too-large`, naming the limit. A file in `files` that isn't among the [file types](/v8/sdk/storage/upload-settings#accepted-file-types) the project accepts for the `entities` kind gets `400 entity/unsupported-file-type` ("This project doesn't accept application/zip files for entities uploads.").
+  <Accordion title="Rejected by Webhook — 400">
+    Your project's `entity.updated` [validation webhook](/v8/webhooks#validation-events-blocking) didn't approve the edit, couldn't be reached, or sent a response without a valid signature. The entity is unchanged. `error` is the `message` your webhook responded with, when it sent one.
+
+    ```json
+    { "error": "Edits are not allowed.", "code": "entity/webhook-validation-failed" }
+    ```
   </Accordion>
   <Accordion title="Forbidden — 403">
     The caller isn't the author, and can read the entity.
@@ -182,56 +262,98 @@ An edit keeps no earlier version. When it changes `title` or `content`, the old 
     ```
   </Accordion>
   <Accordion title="Posting Not Allowed — 403">
-    The author can read the entity's space but may not post in it anymore: banned in it or a space above it, or its `postingPermission` doesn't include them. One answer for every cause. The entity is unchanged.
+    The author can read the entity's space but may not post in it (see [Spaces](#spaces)). The entity is unchanged.
 
     ```json
     { "error": "You can't post or take part in this space.", "code": "space/posting-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Bundle Not Installed — 403">
-    Returned when files are uploaded or `removeFileIds` is sent on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
+  <Accordion title="Suspended — 403">
+    The entity's author is suspended, also when a service key acts as them. The entity is unchanged. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
     ```json
-    { "error": "File and image uploads require the files-images bundle. Enable it for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Bundle Not Installed — 403">
+    Files were uploaded, or `removeFileIds` was sent, on a project without the `files-images` bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
+
+    ```json
+    {
+      "error": "File and image uploads require the files-images bundle. Enable it for this project.",
+      "code": "database/tables-not-available",
+      "missingTables": ["Files", "Images"],
+      "bundleId": "files-images",
+      "dashboardUrl": "https://…/<projectId>/database"
+    }
     ```
   </Accordion>
   <Accordion title="Not Found — 404">
-    The entity doesn't exist, is soft-deleted or a [deleted entity](/v8/data-models/entity#deleted-entities), or it's in a space the caller can't read (the author included).
+    The entity doesn't exist, is soft-deleted or a [deleted entity](/v8/data-models/entity#deleted-entities), was removed by a moderator, is a draft with no author, or is in a space the caller can't read (the author included).
 
     ```json
     { "error": "Entity not found.", "code": "entity/not-found" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
 
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "entity/user-not-found" }
     ```
   </Accordion>
+  <Accordion title="Too Many Files — 413">
+    The request carries more than 20 files, counting `images` and `files` together.
+
+    ```json
+    { "error": "A request takes at most 20 files, over all its file fields together.", "code": "entity/too-many-files" }
+    ```
+  </Accordion>
   <Accordion title="File Too Large — 413">
+    A file is over 50 MB, or over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `entities` kind. `error` gives the limit and `param` the field (`images` or `files`).
+
     ```json
     { "error": "`images` is over the 50 MB per-file limit.", "code": "entity/file-too-large", "param": "images" }
     ```
-    A file is over 50 MB. `param` names its field (`images` or `files`).
+
+    ```json
+    { "error": "`images` is over this project's 5 MB per-file limit for entities uploads.", "code": "entity/file-too-large", "param": "images" }
+    ```
   </Accordion>
   <Accordion title="Invalid Image — 422">
+    A file in `images` can't be read as an image in an accepted format, or is over 10000 px on a side. `error` names the file as it was uploaded.
+
     ```json
     { "error": "File \"photo.png\" is not a valid image.", "code": "entity/invalid-image", "param": "images" }
     ```
-    A file in `images` can't be read as an image. `error` names the file as it was uploaded.
-    An image over 10000 px on a side gets the same code. `error` gives its size:
+
     ```json
     { "error": "File \"photo.png\" is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "entity/invalid-image", "param": "images" }
     ```
   </Accordion>
   <Accordion title="Storage Quota Reached — 429">
+    The uploaded files would take the project past its plan's file-storage limit. The entity is unchanged and nothing is stored.
+
     ```json
     {
-      "error": "Quota reached for storageFileBytes. Current: …, Action size: …, Limit: ….",
+      "error": "Quota reached for storageFileBytes. Current: 1073000000, Action size: 2400000, Limit: 1073741824.",
       "code": "project/quota-reached",
-      "details": { "current": 0, "actionSize": 0, "limit": 0, "metric": "storageFileBytes" }
+      "details": { "current": 1073000000, "actionSize": 2400000, "limit": 1073741824, "metric": "storageFileBytes" }
     }
     ```
-    The uploaded files would take the project past its plan's file-storage limit. The entity is unchanged and nothing is stored.
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useUpdateEntity`](/v8/hooks/entities/use-update-entity): the React hook
+- [`entities.updateEntity` in the Node SDK](/v8/node-sdk/entities#updateentity)
+- [`entities.updateEntity` in the JS SDK](/v8/js-sdk/entities#updateentity)
+- [Create Entity](/v8/api-reference/entities/create-entity)
+- [Publish Entity](/v8/api-reference/entities/publish-entity)
+- [Delete Entity](/v8/api-reference/entities/delete-entity)

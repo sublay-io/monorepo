@@ -20,13 +20,15 @@ It works signed in or signed out. A signed-in user also gets what only they can 
 
 ```tsx
 import { useEffect, useState } from "react";
-import { useFetchCommentByForeignId, type Comment } from "@sublay/react-js";
+import { useFetchCommentByForeignId, useUser, type Comment } from "@sublay/react-js";
 
 function LinkedComment({ foreignId }: { foreignId: string }) {
+  const { user } = useUser();
   const fetchComment = useFetchCommentByForeignId();
   const [comment, setComment] = useState<Comment | null>(null);
   const [failed, setFailed] = useState(false);
 
+  // Runs again when the user signs in, signs out or switches accounts.
   useEffect(() => {
     let current = true;
     setComment(null);
@@ -37,7 +39,7 @@ function LinkedComment({ foreignId }: { foreignId: string }) {
     return () => {
       current = false;
     };
-  }, [fetchComment, foreignId]);
+  }, [fetchComment, foreignId, user?.id]);
 
   if (failed) return <p>This comment isn't available.</p>;
   if (!comment) return <p>Loading...</p>;

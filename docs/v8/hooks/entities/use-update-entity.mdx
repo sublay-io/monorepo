@@ -1,6 +1,6 @@
 ---
 title: "Update entity"
-description: "Update an existing entity's content fields, and add or remove its files"
+description: "Change an entity's fields, and add or remove its files"
 icon: "plug"
 ---
 
@@ -12,109 +12,159 @@ icon: "plug"
 
 ## Overview
 
-`useUpdateEntity` returns a function that updates an entity's content fields, and adds or removes its files. Pass `images` and `files` to **append** files (the request is then sent as multipart) and `removeFileIds` to remove the entity's files. After a successful update, the nearest `EntityProvider` shows the edit when it holds the same entity (one holding another entity is left as it is), and so does every loaded entity list holding it: the response's fields replace those of the provider's and the list's copy, and fields the response doesn't carry or doesn't fill for the viewer (such as `saved`, `space`, the viewer's `userReaction` and the author's files) are kept. The response carries the entity's `files` only with `include: "files"`; then they replace the copy's. The hook sends `include: "files"` itself when the update uploads or removes files (and you passed no `include`), so the copies get the new list; a response without `files` leaves the copies' files as they are.
+`useUpdateEntity` returns a function that changes an entity's fields, and adds or removes its files. Only the entity's author can update it, drafts included, so the user must be signed in.
+
+After a successful update, the copies of the entity on screen show the edit:
+
+- the one held by the nearest [`EntityProvider`](/v8/sdk/entities/provider-and-hook), when it holds this entity;
+- the one in every loaded [`useEntityList`](/v8/hooks/entity-lists/use-entity-list) list.
+
+Fields the response doesn't carry, such as `saved`, `space` and `topComments`, keep their values in those copies, and so do the author and the user's own `userReaction`. Lists held by [`useFetchManyEntitiesWrapper`](/v8/hooks/entities/use-fetch-many-entities-wrapper) and entities in your own state aren't changed: call its `refetch()`, or use the returned entity.
+
+Inside an `EntityProvider` you can also use `updateEntity` from [`useEntity`](/v8/hooks/entities/use-entity), which needs no `entityId` but doesn't reject when the update fails.
+
+An entity's `foreignId`, `sourceId`, `spaceId` and draft state can't be changed here. An edit doesn't notify anyone, not even users it newly mentions.
 
 ## Usage Example
 
 ```tsx
-import { useUpdateEntity } from "@sublay/react-js";
+import { useState } from "react";
+import { useUpdateEntity, type Entity } from "@sublay/react-js";
 
-function EditPost({ entityId }: { entityId: string }) {
+function EditEntity({ entity }: { entity: Entity }) {
   const updateEntity = useUpdateEntity();
+  const [title, setTitle] = useState(entity.title ?? "");
+  const [failed, setFailed] = useState(false);
 
-  const handleSave = async (newContent: string) => {
-    const updated = await updateEntity({
-      entityId,
-      content: newContent,
-    });
-    console.log("Updated:", updated.id);
+  const run = async (save: () => Promise<Entity>) => {
+    setFailed(false);
+    try {
+      await save();
+    } catch {
+      setFailed(true);
+    }
   };
 
-  // Append an image and remove an old file in one request.
-  const replacePhoto = async (photo: File, oldFileId: string) => {
-    await updateEntity({
-      entityId,
-      images: { files: [photo] },
-      removeFileIds: [oldFileId],
-    });
-  };
+  const saveTitle = () => run(() => updateEntity({ entityId: entity.id, title }));
 
-  return <button onClick={() => handleSave("Revised content")}>Save</button>;
+  // Adds the new photo and removes the entity's current files in one request.
+  const replacePhoto = (photo: File) =>
+    run(() =>
+      updateEntity({
+        entityId: entity.id,
+        images: { files: [photo] },
+        removeFileIds: (entity.files ?? []).map((file) => file.id),
+      }),
+    );
+
+  return (
+    <>
+      <input value={title} onChange={(e) => setTitle(e.target.value)} />
+      <button onClick={saveTitle}>Save title</button>
+      <input
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        onChange={(e) => {
+          const photo = e.target.files?.[0];
+          if (photo) replacePhoto(photo);
+        }}
+      />
+      {failed && <p>Couldn't save your edit. Try again.</p>}
+    </>
+  );
 }
 ```
 
+`entity.files` is there only when the entity was fetched with `include: "files"`.
+
 ## Parameters
+
+Passed to the returned function, as one object. The changes go next to `entityId`, not inside an `update` object. Leave a field out to keep it as it is.
 
 <ParamField body="entityId" type="string" required>
   The ID of the entity to update.
 </ParamField>
 
-The changes go next to `entityId`, all optional, not inside an `update` object (an `update` key throws a `SublayError` before anything is sent).
-
 <ParamField body="title" type="string | null">
-  New title. Up to 300 characters. `null` or an empty string clears it. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
+  The new title, up to 300 characters. `null` or a blank string clears it. See [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 <ParamField body="content" type="string | null">
-  New content body. Up to 100,000 characters. `null` or an empty string clears it.
+  The new text, up to 100,000 characters. `null` or a blank string clears it.
 </ParamField>
 
 <ParamField body="attachments" type="Record<string, any>[]">
-  Replacement attachments array.
-
-  At most 50.
+  The new attachments, replacing the stored ones. At most 50. `[]` removes them all. Uploaded files are separate: see `images`, `files` and `removeFileIds`.
 </ParamField>
 
 <ParamField body="keywords" type="string[]">
-  Replacement keywords array.
-
-  At most 50, each up to 500 characters.
+  The new keywords, replacing the stored ones. At most 50, each up to 500 characters. `[]` removes them all.
 </ParamField>
 
 <ParamField body="location" type="{ latitude: number; longitude: number } | null">
-  New geographic location. `null` clears it.
+  The new location. `null` clears it.
 </ParamField>
 
 <ParamField body="metadata" type="Record<string, any>">
-  Replacement metadata object.
+  Your own data for the entity, up to 64 KB as JSON. Replaces the stored metadata as a whole, with no merging; `{}` clears it.
 </ParamField>
 
 <ParamField body="mentions" type="Mention[]">
-  Updated mentions array.
-
-  At most 50.
+  Users or spaces mentioned in the entity: `{ type: "user", id, username, foreignId? }` or `{ type: "space", id, slug }`. Replaces the stored mentions. At most 50. `[]` removes them all.
 </ParamField>
 
 <ParamField body="nsfw" type="boolean">
-  Updated NSFW own-flag. Subject to the same owner / service authorization as the rest of the update. To flag another user's entity, a space moderator uses [useSetSpaceEntityNsfw](/v8/hooks/spaces/use-set-space-entity-nsfw) instead. See [Entity NSFW flagging](/v8/data-models/entity#nsfw-flagging).
+  The entity's own NSFW flag. Turning it off doesn't make an entity safe while its space counts as NSFW. To flag another user's entity, a space moderator uses [`useSetSpaceEntityNsfw`](/v8/hooks/spaces/use-set-space-entity-nsfw). See [NSFW Flagging](/v8/data-models/entity#nsfw-flagging).
 </ParamField>
 
 <ParamField body="images" type="{ files: UploadFileInput[] }">
-  Images to append after the entity's files, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for entity images. Each file is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. Sends multipart. Requires the `files-images` bundle.
+  Images to upload, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for entity images. Each item is a `File`, a `Blob` or a React Native file `{ uri, name, type? }`; a React Native file without `type` is sent as `image/jpeg`. Takes JPEG, PNG, WebP, AVIF or TIFF, up to 50 MB each (or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits)). At most 20 files in one call, over `images` and `files` together. Requires the `files-images` bundle. New images are added after the files the entity already has.
 </ParamField>
 
 <ParamField body="files" type="{ files: UploadFileInput[] }">
-  Files to append after the entity's files, stored as uploaded. Sends multipart. Requires the `files-images` bundle.
+  Files to upload, stored as they are. Items are the same as for `images`; a React Native file without `type` is sent as `application/octet-stream`. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Takes any file except programs, scripts, installers, disk images and Office files with macros ([Accepted files](/v8/data-models/file#accepted-files)), unless the project [accepts fewer types](/v8/sdk/storage/upload-settings#accepted-file-types) for entities. Requires the `files-images` bundle. New files are added after the ones the entity already has.
 </ParamField>
 
 <ParamField body="pathParts" type="string[]">
-  Sub-folders for the files this call uploads, under the project's base folder for the `entities` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 entity/client-folders-off` when the project's settings turn client sub-folders off for that kind; not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
-</ParamField>
-
-Pass `null` to clear a field, with or without `images` or `files`. With a file, the SDK sends a cleared field as an empty value; the result is the same.
-
-<ParamField body="include" type='"files" | "files"[]'>
-  What the response adds: `"files"`, the entity's files as they now are and its author's `avatarFile`. Defaults to `"files"` when the update uploads or removes files; otherwise the response has no `files`.
+  Sub-folders for the files this call uploads, such as `["albums", "2026"]`, under the project's base folder for the `entities` kind ([Folders](/v8/sdk/storage/upload-settings#folders)). An upload with `pathParts` is refused with `entity/client-folders-off` unless the project turned [client sub-folders](/v8/sdk/storage/upload-settings#client-sub-folders) on for that kind; they are off by default. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 <ParamField body="removeFileIds" type="string[]">
-  Ids of the entity's files to remove (ids in its `files`). Works alone or with uploads. Any other id refuses the whole update (`400 entity/invalid-remove-file-ids`, with `invalidIds`).
+  The IDs of files to delete, from the entity's `files`. At most 100. Works alone or with uploads. An ID that isn't one of this entity's files refuses the whole update with `entity/invalid-remove-file-ids`.
+</ParamField>
 
-  At most 100.
+<ParamField body="include" type="FilesIncludeParam">
+  Extra data to add to the returned entity. The only value is `"files"`: it adds the entity's `files` as they are after the update, and its author's `avatarFile`. Added for you when the call uploads or removes files.
 </ParamField>
 
 ## Returns
 
-<ResponseField name="Entity" type="Entity">
-  The updated entity. See [Entity data model](/v8/data-models/entity).
+The function resolves to the updated [`Entity`](/v8/data-models/entity).
+
+<ResponseField name="entity" type="Entity">
+  The entity after the update, with its author (`user`) as a [user summary](/v8/data-models/user#user-summary). It doesn't carry the user's own reaction: keep the `userReaction` you have when you replace an entity in your own state. `files` and the author's `avatarFile` are present only with `"files"` in `include`, which is added for you when the call uploads or removes files.
 </ResponseField>
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror).
+
+| Code | Meaning |
+|---|---|
+| `entity/not-found` | The entity doesn't exist, was deleted, was removed by a moderator (also for its author), or is in a space the user can no longer read |
+| `entity/forbidden` | The signed-in user isn't the entity's author |
+| `space/posting-not-allowed` | The user can't post in the entity's space |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
+| `entity/invalid-remove-file-ids` | `removeFileIds` names a file that isn't this entity's |
+| `entity/webhook-validation-failed` | Your validation webhook rejected the edit; `message` is the webhook's text |
+| `entity/unsupported-file-type`, `entity/file-too-large`, `entity/too-many-files`, `entity/invalid-image` | An uploaded file was refused |
+
+See [Update Entity](/v8/api-reference/entities/update-entity#error-responses) for the full list.
+
+## See Also
+
+- [Update Entity](/v8/api-reference/entities/update-entity): the endpoint
+- [Use entity](/v8/hooks/entities/use-entity)
+- [Create entity](/v8/hooks/entities/use-create-entity)
+- [Delete entity](/v8/hooks/entities/use-delete-entity)
+- [Entity data model](/v8/data-models/entity)

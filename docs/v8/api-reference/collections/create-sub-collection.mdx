@@ -10,39 +10,88 @@ description: "Create a new sub-collection inside an existing collection"
 | **Bundle** | [`collections`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Creates a new named sub-collection under the specified parent collection. Returns `400` if the parent collection doesn't exist or isn't one of the user's own collections.
+Creates a collection inside one of the user's collections. Collections are private: each belongs to one user, and only that user, or a service key naming them, can read or change it.
+
+The parent can be the [root collection](/v8/api-reference/collections/fetch-root) or any collection under it: there is no limit on depth, or on how many collections a user has. Names are unique within a parent: two collections under the same parent can't have the same name. The comparison is exact, so `Recipes` and `recipes` are different names, and the same name can be used under another parent. A create that repeats a name fails and creates nothing, so check the names under the parent first.
 
 ## Path Parameters
 
 <ParamField path="collectionId" type="string" required>
-  The ID of the parent collection. Use the root collection's ID to create a top-level folder.
+  The UUID of the parent collection. Use the root collection's ID for a top-level one. A collection that doesn't exist, or isn't the user's own, is refused with `400 collection/invalid-parent`.
 </ParamField>
 
 ## Body Parameters
 
 <ParamField body="name" type="string" required>
-  The name for the new collection. Trimmed; must be 1 to 255 characters after trimming.
+  The collection's name: 1 to 255 characters after surrounding spaces are trimmed.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Must own the parent collection; the new collection belongs to them. A user token always acts as its own user and must not send it (`400 collection/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. Must own the parent collection, and owns the new one. A user token always acts as its own user and must not send it (`400 collection/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns the newly created [Collection](/v8/data-models/collection) object with `status 201`. Its [`entityCount`](/v8/data-models/collection#entitycount) is `0`.
+Returns the new [Collection](/v8/data-models/collection) with status `201`. Its `entityCount` is `0`.
+
+```json
+{
+  "id": "c1f0a7b2-5d48-4e39-9b6a-3f2e1d0c8b7a",
+  "userId": "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
+  "parentCollectionId": "2d7c9f40-1b3e-4a6d-8c52-7e9f0a1b2c3d",
+  "name": "Recipes",
+  "isRoot": false,
+  "entityCount": 0,
+  "createdAt": "2026-01-15T10:00:00.000Z",
+  "updatedAt": "2026-01-15T10:00:00.000Z"
+}
+```
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
+  <Accordion title="Invalid Params — 400">
+    `collectionId` isn't a UUID.
+
+    ```json
+    { "error": "Invalid collection id: expected a UUID.", "code": "collection/invalid-params", "param": "collectionId" }
+    ```
+  </Accordion>
   <Accordion title="Invalid Body — 400">
-    Returned when `name` is missing, blank after trimming, or longer than 255 characters. The `error` message names the offending field.
+    `name` is missing, isn't a string, is blank or is longer than 255 characters, or `actingUserId` isn't a UUID. `param` names the field.
+
     ```json
     { "error": "name: Too small: expected string to have >=1 characters.", "code": "collection/invalid-body", "param": "name" }
     ```
   </Accordion>
-  <Accordion title="Unsupported collectionName — 400">
-    The request sent `collectionName` (in the body or the query). The collection's name is `name`.
+  <Accordion title="Invalid Parent — 400">
+    The parent collection doesn't exist, or isn't the user's own.
+
+    ```json
+    { "error": "Invalid parent collection ID for sub-collection.", "code": "collection/invalid-parent", "param": "collectionId" }
+    ```
+  </Accordion>
+  <Accordion title="Missing User ID — 400">
+    A service key sent no `actingUserId`.
+
+    ```json
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "collection/missing-user-id" }
+    ```
+  </Accordion>
+  <Accordion title="Acting User Not Allowed — 400">
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
+    ```json
+    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "collection/acting-user-not-allowed" }
+    ```
+  </Accordion>
+  <Accordion title="Unsupported Parameter — 400">
+    The request sent a field this endpoint doesn't take. `param` names it.
+
+    `collectionName`, in the body or the query: the collection's name is `name`.
+
     ```json
     {
       "error": "`collectionName` isn't supported in v8. Send the collection's name as `name`.",
@@ -50,28 +99,8 @@ Returns the newly created [Collection](/v8/data-models/collection) object with `
       "param": "collectionName"
     }
     ```
-  </Accordion>
-  <Accordion title="Invalid Parent — 400">
-    ```json
-    { "error": "Invalid parent collection ID for sub-collection.", "code": "collection/invalid-parent", "param": "collectionId" }
-    ```
-  </Accordion>
-  <Accordion title="Missing User — 400">
-    A service key sent no `actingUserId`.
-    ```json
-    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "collection/missing-user-id" }
-    ```
-  </Accordion>
-  <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
-    ```json
-    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "collection/acting-user-not-allowed" }
-    ```
-  </Accordion>
-  <Accordion title="Unsupported Parameter — 400">
-    The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
 
-    With a service key:
+    `userId`: the user a service key acts as is `actingUserId`. With a service key:
 
     ```json
     {
@@ -91,15 +120,32 @@ Returns the newly created [Collection](/v8/data-models/collection) object with `
     }
     ```
   </Accordion>
+  <Accordion title="Suspended — 403">
+    The user is suspended, also when a service key acts as them. Nothing is created. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "collection/user-not-found" }
     ```
   </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    { "error": "Server error.", "code": "collection/server-error" }
-    ```
-  </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useCollections`](/v8/hooks/collections/use-collections): the React hook
+- [`collections.createNewCollection` in the Node SDK](/v8/node-sdk/collections#createnewcollection)
+- [`collections.createNewCollection` in the JS SDK](/v8/js-sdk/collections#createnewcollection)
+- [Fetch Root Collection](/v8/api-reference/collections/fetch-root)
+- [Fetch Sub-Collections](/v8/api-reference/collections/fetch-sub-collections)
+- [Add Entity to Collection](/v8/api-reference/collections/add-entity)

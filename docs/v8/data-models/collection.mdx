@@ -1,55 +1,49 @@
 ---
 title: "Collection"
-description: "A named folder in a user's personal save library for organizing entities"
+description: "Every field of the Collection object returned by the API and the SDKs"
 ---
 
-## Overview
+A collection is a private folder a user saves [entities](/v8/data-models/entity) into. Each user has one root collection, and can create others inside it, nested to any depth. The same entity can be in any number of collections. Collections need the `collections` [bundle](/v8/bundles), which needs `entities`.
 
-A `Collection` is a user-owned, hierarchical folder used to save and organize entities. Every user has a single root collection created automatically on first access. Users can create any number of sub-collections nested under the root or under other sub-collections.
+The SDKs export this type as `Collection`. Dates are ISO 8601 strings, for example `"2026-03-14T09:26:53.589Z"`.
 
-Collections are private — each collection belongs to one user and is not visible to others.
+## Properties
 
-## Fields
+| Property | Type | Description |
+|----------|------|-------------|
+| `id` | `string` | Unique collection identifier (UUID). |
+| `userId` | `string` | The ID of the user who owns the collection. |
+| `parentCollectionId` | `string \| null` | The ID of the collection this one is in. `null` for the root collection. Set when the collection is created: a collection can't be moved. |
+| `name` | `string` | The collection's name, 1 to 255 characters. Unique among the collections in the same parent, case included. The root collection is always named `"root"`. |
+| `isRoot` | `boolean` | `true` for the user's root collection, `false` for every other. |
+| `entityCount` | `number` | How many entities the owner sees in this collection, not counting the collections inside it. See [entityCount](#entitycount). |
+| `createdAt` | `string` | When the collection was created. |
+| `updatedAt` | `string` | When the collection was last renamed, or an entity was last saved into it or taken out of it, which includes a saved entity being deleted permanently or in soft mode. |
 
-<ResponseField name="id" type="string">
-  Unique identifier for the collection (UUID).
-</ResponseField>
+Saving or removing an entity returns a short summary instead of the full record: `{ id, name, entityCount }`.
 
-<ResponseField name="userId" type="string">
-  The user who owns this collection.
-</ResponseField>
+## The Root Collection
 
-<ResponseField name="parentCollectionId" type="string | null">
-  The ID of the parent collection. `null` for the root collection.
-</ResponseField>
+The root collection is created the first time it is read, with [Fetch Root Collection](/v8/api-reference/collections/fetch-root). It holds entities like any other collection, so an app that needs only one "Saved" list can use it alone. It can't be renamed or deleted.
 
-<ResponseField name="name" type="string">
-  Display name of the collection, at most 255 characters. The root collection is always named `"root"`.
-</ResponseField>
+## Who Can See a Collection
 
-<ResponseField name="isRoot" type="boolean">
-  `true` on the user's root collection, `false` on every sub-collection.
-</ResponseField>
+Only its owner. Collections can't be shared or made public, and no other user, moderators included, can read or change them. Your backend can act on a user's collections with a service key that names the user in `actingUserId`. A collection that belongs to someone else gets the same answer as one that doesn't exist.
 
-<ResponseField name="entityCount" type="number">
-  Number of entities directly saved in this collection (not counting sub-collections) that the collection's owner can see in it: entities that are deleted, removed by moderation or turned back into drafts aren't counted, and neither are entities in a space the owner can't read (see [who can read content](/v8/data-models/space#who-can-read-content)) or entities whose author has blocked the owner. Computed on every response, by the same rule as `totalItems` on [Fetch Collection Entities](/v8/api-reference/collections/fetch-entities), so the two always match. See [entityCount](#entitycount).
-</ResponseField>
-
-<ResponseField name="createdAt" type="string (ISO 8601)">
-  Timestamp when the collection was created.
-</ResponseField>
-
-<ResponseField name="updatedAt" type="string (ISO 8601)">
-  Timestamp when the collection was last modified.
-</ResponseField>
+A [suspended](/v8/sdk/moderation/suspensions) user can read their collections but can't change them (`403 user/suspended`). Deleting a user account deletes the user's collections.
 
 ## entityCount
 
-A collection's `entityCount` is worked out when it's returned, from the entities the owner can see in it. Saving or removing an entity returns the count after that change. An entity the owner can no longer see stays saved but isn't counted or listed: one in a space they lost read access to (for example after leaving a members-only space), or one whose author blocked them after they saved it. It comes back if they regain access, or the author unblocks them. An entity whose author the owner blocked is still listed and counted. Such an entity can still be removed from the collection.
+`entityCount` is worked out each time a collection is returned. It counts the entities the owner can see in the collection, by the same rule as [Fetch Collection Entities](/v8/api-reference/collections/fetch-entities), so it always equals that list's `totalItems`.
 
-## Notes
+- **Not counted or listed, but still saved:** an entity in a space the owner can't read (see [who can read content](/v8/data-models/space#who-can-read-content)), by an author who blocked the owner, or removed by a moderator. It comes back when the owner regains access, the author unblocks them, or the removal is undone. The owner can still take it out of the collection.
+- **Counted and listed:** an entity by an author the owner blocked, and a [deleted entity](/v8/data-models/entity#deleted-entities) (deleted in ghost mode, or left by a deleted account), which is listed without its author and content.
+- **Gone from the collection:** an entity deleted permanently or in [soft mode](/v8/api-reference/entities/delete-entity#deletion-modes). Restoring it doesn't save it again.
 
-- The root collection is created lazily on the first call to `GET /v8/:projectId/collections/root`.
-- The root collection cannot be renamed or deleted.
-- Sub-collections can be nested to any depth.
-- Entities are linked to collections via a junction table — the same entity can be saved in multiple collections.
+## See Also
+
+- [Collections](/v8/sdk/collections/overview): the guide
+- [Saved state](/v8/data-models/entity#saved-state): which of the user's collections hold an entity
+- [Fetch Root Collection](/v8/api-reference/collections/fetch-root)
+- [Node SDK: Collections](/v8/node-sdk/collections)
+- [JS SDK: Collections](/v8/js-sdk/collections)

@@ -1,19 +1,51 @@
 ---
 title: "Collections"
-description: "Organize the logged-in user's saved entities into a tree of collections"
+description: "Read and change the folders the signed-in user saves entities into"
 ---
 
-The `collections` module organizes the logged-in user's saved content. Every user has a single **root collection**, under which they can nest sub-collections and into which they can save entities.
+The `collections` module reads and changes the signed-in user's collections, the private folders they save entities into. It needs the [`collections`](/v8/bundles) bundle, which needs `entities`. Every function needs a signed-in user, and works only on that user's own collections: another user's answers as if it didn't exist.
 
-<Note>
-  A collection's `entityCount` counts the entities the user can see in it, by the same rule as the `totalItems` of its entities list, so the two always match: entities that are deleted, removed by moderation, back in drafts, or in a space they can't read (see [who can read content](/v8/data-models/space#who-can-read-content)) aren't counted or listed, though they stay saved. Saving an entity in a space they can't read fails with `404 entity/not-found`. See [Collection → entityCount](/v8/data-models/collection#entitycount).
-</Note>
+Each user has one root collection, with any others nested under it. To show whether the user saved an entity, and where, fetch the entity or the feed with `include: "saved"` ([`fetchEntity`](/v8/js-sdk/entities#fetchentity), [`fetchManyEntities`](/v8/js-sdk/entities#fetchmanyentities)).
+
+---
+
+### createNewCollection
+
+Creates a collection inside another one. There is no limit on depth.
+
+**Endpoint:** [`POST /collections/:collectionId/sub-collections`](/v8/api-reference/collections/create-sub-collection)
+
+```typescript
+import { SublayClient } from "@sublay/js";
+
+const sublay = await SublayClient.init({ projectId: "YOUR_PROJECT_ID" });
+await sublay.auth.signIn({ email: "jane@example.com", password: "correct-horse-battery" });
+
+const root = await sublay.collections.fetchRootCollection();
+
+const recipes = await sublay.collections.createNewCollection({
+  collectionId: root.id,
+  name: "Recipes",
+});
+```
+
+<ParamField body="collectionId" type="string" required>
+  The ID of the parent collection: the root for a top-level one, or any collection under it.
+</ParamField>
+
+<ParamField body="name" type="string" required>
+  The collection's name: 1 to 255 characters after trimming. No other collection in the same parent may have it, case included: a repeated name fails and creates nothing.
+</ParamField>
+
+**Returns:** `Promise<Collection>`, the new [collection](/v8/data-models/collection), with an `entityCount` of `0`.
+
+**Errors:** `400 collection/invalid-parent` (the parent doesn't exist, or isn't the signed-in user's), `400 collection/invalid-body` (`name` is blank or too long), `403 user/suspended`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`. See [Create Sub-Collection](/v8/api-reference/collections/create-sub-collection#error-responses) for the full list.
 
 ---
 
 ### fetchRootCollection
 
-Fetches the logged-in user's root collection.
+Fetches the signed-in user's root collection, the top of their collection tree. The first call creates it. Its ID never changes: keep it instead of fetching it before every call, because the endpoint allows 10 requests per 5 minutes per IP.
 
 **Endpoint:** [`GET /collections/root`](/v8/api-reference/collections/fetch-root)
 
@@ -21,202 +53,202 @@ Fetches the logged-in user's root collection.
 const root = await sublay.collections.fetchRootCollection();
 ```
 
-**Returns:** `Promise<Collection>`
+**Returns:** `Promise<Collection>`, the root [collection](/v8/data-models/collection): `isRoot` is `true` and `parentCollectionId` is `null`.
 
 ---
 
 ### fetchSubCollections
 
-Fetches the immediate sub-collections of a collection.
+Fetches the collections directly inside a collection, all at once.
 
 **Endpoint:** [`GET /collections/:collectionId/sub-collections`](/v8/api-reference/collections/fetch-sub-collections)
 
 ```typescript
 const { data: subCollections } = await sublay.collections.fetchSubCollections({
-  collectionId: "col_root123",
+  collectionId: "2d7c9f40-1b3e-4a6d-8c52-7e9f0a1b2c3d",
 });
 ```
 
 <ParamField body="collectionId" type="string" required>
-  The parent collection ID.
+  The ID of the parent collection.
 </ParamField>
 
-**Returns:** `Promise<{ data: Collection[] }>` — the direct children, oldest first, each with its `entityCount`.
-
----
-
-### createNewCollection
-
-Creates a sub-collection under a parent collection.
-
-**Endpoint:** [`POST /collections/:collectionId/sub-collections`](/v8/api-reference/collections/create-sub-collection)
-
-```typescript
-const collection = await sublay.collections.createNewCollection({
-  collectionId: "col_root123",
-  name: "Recipes",
-});
-```
-
-<ParamField body="collectionId" type="string" required>
-  The parent collection under which to create the sub-collection.
-</ParamField>
-
-<ParamField body="name" type="string" required>
-  The name of the new collection. Trimmed; 1 to 255 characters after trimming.
-</ParamField>
-
-**Returns:** `Promise<Collection>`
+**Returns:** `Promise<{ data: Collection[] }>`, oldest first, each with its `entityCount`. `data` is `[]` when there are none, and also when the parent doesn't exist or isn't the signed-in user's.
 
 ---
 
 ### fetchCollectionEntities
 
-Fetches the entities within a collection, paginated.
+Fetches a page of the entities saved in a collection, not those in the collections under it. Entities the signed-in user can no longer see are left out but stay saved, and an entity its author deleted can be listed without its content: see [Unavailable Entities](/v8/api-reference/collections/fetch-entities#unavailable-entities). The read doesn't count as viewing the entities.
 
 **Endpoint:** [`GET /collections/:collectionId/entities`](/v8/api-reference/collections/fetch-entities)
 
 ```typescript
-const { data, pagination } = await sublay.collections.fetchCollectionEntities({
-  collectionId: "col_abc123",
-  sortBy: "addedAt",
-  sortDir: "desc",
+const { data: entities, pagination } = await sublay.collections.fetchCollectionEntities({
+  collectionId: "c1f0a7b2-5d48-4e39-9b6a-3f2e1d0c8b7a",
+  include: "user",
+  limit: 50,
 });
 ```
 
 <ParamField body="collectionId" type="string" required>
-  The collection ID.
+  The ID of the collection.
 </ParamField>
 
-<ParamField body="page" type="number">
-  The page number to fetch.
+<ParamField body="page" type="number" default={1}>
+  Page number, starting at `1`.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  The number of entities to return per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 collection/invalid-query`, never lowered to `100`.
+<ParamField body="limit" type="number" default={20}>
+  Entities per page: a whole number from `1` to `100`. A larger one is refused with `400 collection/invalid-query`, never lowered to `100`.
 </ParamField>
 
-<ParamField body="sortBy" type="string">
-  Sort order: `"createdAt"` (creation date), `"addedAt"` (when saved), `"top"` (reaction count), `"hot"` (engagement score), `"controversial"` (close up/down split), or `"metadata.<property>"` (a metadata field). Server default `"addedAt"` (most recently saved first).
+<ParamField body="sortBy" type="string" default="addedAt">
+  What to sort by:
+
+  - `"addedAt"`: when the entity was saved into this collection, most recent first.
+  - `"createdAt"`: when the entity was created, newest first.
+  - `"top"`: the count of one reaction (`sortByReaction`), highest first.
+  - `"hot"`: an engagement score that fades with age. See [Hot Ranking](/v8/sdk/entity-lists/fetch-entities#hot-ranking).
+  - `"controversial"`: many up and down votes with a close split first.
+  - `"metadata.<property>"`: a metadata field, such as `"metadata.price"`.
 </ParamField>
 
-<ParamField body="sortType" type="string">
-  With a `metadata.<property>` sort, the field's type: `"auto"` (default), `"numeric"`, `"text"`, `"boolean"` or `"timestamp"`.
+<ParamField body="sortDir" type='"asc" | "desc"' default="desc">
+  The sort direction. Not accepted with `"hot"` or `"controversial"`, which always rank highest first: the call is refused with `400 collection/invalid-query`.
 </ParamField>
 
-<ParamField body="sortByReaction" type="string">
-  Which reaction `top` ranks by: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"`, or `"funny"`. Defaults to `"upvote"`. Only used with `sortBy: "top"`; with any other sort it is ignored and not sent.
+<ParamField body="sortByReaction" type="string" default="upvote">
+  The reaction `"top"` ranks by: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. With any other sort it isn't sent.
 </ParamField>
 
-<ParamField body="sortDir" type='"asc" | "desc"'>
-  Sort direction. Not accepted with `"hot"` or `"controversial"`, which rank one way only.
+<ParamField body="sortType" type="string" default="auto">
+  How a metadata sort reads the values: `"auto"` (by their own type), `"numeric"`, `"text"`, `"boolean"` or `"timestamp"`. See [`sortType`](/v8/api-reference/collections/fetch-entities#param-sort-type).
 </ParamField>
 
 <ParamField body="include" type="CollectionEntityIncludeParam">
-  Associations to populate: `"user"`, `"space"`, `"topComments"`, `"files"`, `"grants"` (a single value or an array). `"saved"` isn't accepted — every returned entity is in this collection.
+  Extra data to add to each entity, as a single value or an array:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary). `null` for an entity with no author.
+  - `"space"`: the space the entity is in, as a [space summary](/v8/data-models/space#space-summary) with the signed-in user's `isMember` and `userStatus`. `null` when it is in none.
+  - `"topComments"`: its best top-level comments, each with its author. See [Top Comments](/v8/data-models/entity#top-comments).
+  - `"files"`: every file record in the response: the entity's `files`, the `avatarFile` of its author and its space, and the files and avatars of its top comments. Empty without the `files-images` bundle.
+  - `"grants"`: its [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
+
+  `"saved"` isn't accepted: every entity listed is saved. To find all the collections that hold one, fetch it with `include: "saved"`.
 </ParamField>
 
-<ParamField body="topCommentsLimit" type="number">
-  With `include` containing `"topComments"`: how many top comments per entity. Server default `1`, maximum `5`. Rejected (`400`) without `"topComments"` in `include`.
+<ParamField body="topCommentsLimit" type="number" default={1}>
+  How many top comments to bring for each entity, from `1`. A number above `5` is treated as `5`. Needs `"topComments"` in `include`; without it the call is refused with `400 collection/invalid-query`.
 </ParamField>
 
-<ParamField body="topCommentsSortByReaction" type="ReactionType">
-  With `include` containing `"topComments"`: the reaction whose raw count ranks the top comments. Server default `"upvote"`. Rejected (`400`) without `"topComments"` in `include`.
+<ParamField body="topCommentsSortByReaction" type="ReactionType" default="upvote">
+  The reaction whose count ranks the top comments: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Needs `"topComments"` in `include`; without it the call is refused with `400 collection/invalid-query`.
 </ParamField>
 
-**Returns:** `Promise<PaginatedResponse<Entity>>`
+**Returns:** `Promise<PaginatedResponse<Entity>>`: `{ data, pagination: { page, pageSize, totalPages, totalItems, hasMore } }`, where `data` holds [entities](/v8/data-models/entity). `totalItems` always equals the collection's `entityCount`.
+
+**Errors:** `404 collection/not-found` (missing, or not the signed-in user's).
+
+---
+
+### updateCollection
+
+Renames a collection. The name is the only thing that can be changed, and the root collection can't be renamed.
+
+**Endpoint:** [`PATCH /collections/:collectionId`](/v8/api-reference/collections/update-collection)
+
+```typescript
+const collection = await sublay.collections.updateCollection({
+  collectionId: "c1f0a7b2-5d48-4e39-9b6a-3f2e1d0c8b7a",
+  name: "Favorite recipes",
+});
+```
+
+<ParamField body="collectionId" type="string" required>
+  The ID of the collection.
+</ParamField>
+
+<ParamField body="name" type="string" required>
+  The new name, under the same rules as in [`createNewCollection`](#createnewcollection). A name already used in the same parent fails and changes nothing.
+</ParamField>
+
+**Returns:** `Promise<Collection>`, the updated [collection](/v8/data-models/collection).
+
+**Errors:** `404 collection/not-found` (missing, not the signed-in user's, or the root collection), `400 collection/invalid-body` (`name` is blank or too long), `403 user/suspended`.
+
+---
+
+### deleteCollection
+
+Deletes a collection, every collection under it at any depth, and the saves they hold. The saved entities themselves aren't deleted. There is no undo, and the root collection can't be deleted.
+
+**Endpoint:** [`DELETE /collections/:collectionId`](/v8/api-reference/collections/delete-collection)
+
+```typescript
+const { deletedCollectionIds } = await sublay.collections.deleteCollection({
+  collectionId: "c1f0a7b2-5d48-4e39-9b6a-3f2e1d0c8b7a",
+});
+```
+
+<ParamField body="collectionId" type="string" required>
+  The ID of the collection.
+</ParamField>
+
+**Returns:** `Promise<{ deletedCollectionIds: string[] }>`: the deleted collection first, then every collection under it.
+
+**Errors:** `404 collection/not-found` (missing, not the signed-in user's, or the root collection), `403 user/suspended`.
 
 ---
 
 ### addEntityToCollection
 
-Adds an entity to a collection.
+Saves an entity into a collection. Saving one that is already there isn't an error and adds no second copy, so a repeat is safe. The entity's author isn't notified.
 
 **Endpoint:** [`POST /collections/:collectionId/entities`](/v8/api-reference/collections/add-entity)
 
 ```typescript
-const result = await sublay.collections.addEntityToCollection({
-  collectionId: "col_abc123",
-  entityId: "ent_222",
+const { entityCount } = await sublay.collections.addEntityToCollection({
+  collectionId: "c1f0a7b2-5d48-4e39-9b6a-3f2e1d0c8b7a",
+  entityId: "0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30",
 });
 ```
 
 <ParamField body="collectionId" type="string" required>
-  The collection ID.
+  The ID of the collection to save into.
 </ParamField>
 
 <ParamField body="entityId" type="string" required>
-  The ID of the entity to add.
+  The ID of the entity to save.
 </ParamField>
 
-**Returns:** `Promise<{ id: string; name: string; entityCount: number }>`: the collection's summary after the save. The same whether the entity was just added or already in the collection, so a repeat save is safe.
+**Returns:** `Promise<{ id: string; name: string; entityCount: number }>`: the collection's ID, name and count after the save, not the full record.
+
+**Errors:** `404 entity/not-found` (the entity doesn't exist, or [can't be saved](/v8/api-reference/collections/add-entity#unavailable-entities) by the signed-in user: a draft, removed by a moderator, deleted, in a space they can't read, or by an author who blocked them), `404 collection/not-found` (missing, or not the signed-in user's), `403 user/suspended`, `429 project/quota-reached` (the project is at its plan's stored-records limit).
 
 ---
 
 ### removeEntityFromCollection
 
-Removes an entity from a collection.
+Takes an entity out of one collection; it stays in the others. Removing one that isn't there isn't an error. The user can remove an entity they can no longer see.
 
 **Endpoint:** [`DELETE /collections/:collectionId/entities/:entityId`](/v8/api-reference/collections/remove-entity)
 
 ```typescript
-const result = await sublay.collections.removeEntityFromCollection({
-  collectionId: "col_abc123",
-  entityId: "ent_222",
+const { entityCount } = await sublay.collections.removeEntityFromCollection({
+  collectionId: "c1f0a7b2-5d48-4e39-9b6a-3f2e1d0c8b7a",
+  entityId: "0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30",
 });
 ```
 
 <ParamField body="collectionId" type="string" required>
-  The collection ID.
+  The ID of the collection to take it out of.
 </ParamField>
 
 <ParamField body="entityId" type="string" required>
   The ID of the entity to remove.
 </ParamField>
 
-**Returns:** `Promise<{ id: string; name: string; entityCount: number }>`: the collection's summary after the removal, whether or not the entity was in it.
+**Returns:** `Promise<{ id: string; name: string; entityCount: number }>`: the collection's ID, name and count after the removal.
 
----
-
-### updateCollection
-
-Renames a collection.
-
-**Endpoint:** [`PATCH /collections/:collectionId`](/v8/api-reference/collections/update-collection)
-
-```typescript
-const collection = await sublay.collections.updateCollection({
-  collectionId: "col_abc123",
-  name: "Favorite Recipes",
-});
-```
-
-<ParamField body="collectionId" type="string" required>
-  The collection ID.
-</ParamField>
-
-<ParamField body="name" type="string" required>
-  The new collection name. Must be a non-empty string.
-</ParamField>
-
-**Returns:** `Promise<Collection>`
-
----
-
-### deleteCollection
-
-Deletes a collection and every collection under it, at any depth. The root collection can't be deleted.
-
-**Endpoint:** [`DELETE /collections/:collectionId`](/v8/api-reference/collections/delete-collection)
-
-```typescript
-const { deletedCollectionIds } = await sublay.collections.deleteCollection({
-  collectionId: "col_abc123",
-});
-```
-
-<ParamField body="collectionId" type="string" required>
-  The collection ID.
-</ParamField>
-
-**Returns:** `Promise<{ deletedCollectionIds: string[] }>`: the deleted collection and every collection under it. See [Delete Collection](/v8/api-reference/collections/delete-collection).
+**Errors:** `404 collection/not-found` (missing, or not the signed-in user's), `403 user/suspended`.

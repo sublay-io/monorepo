@@ -12,30 +12,52 @@ icon: "plug"
 
 ## Overview
 
-`useFetchDeletedEntities` returns a function that fetches one page of the signed-in user's soft-deleted entities (see [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes)), most recently deleted first. These are the entities the user can bring back with [`useRestoreEntity`](/v8/hooks/entities/use-restore-entity). Soft-deleted drafts are included; entities deleted in ghost mode aren't, since they can't be restored.
+`useFetchDeletedEntities` returns a function that fetches one page of the signed-in user's soft-deleted entities, most recently deleted first. The user can bring them back with [`useRestoreEntity`](/v8/hooks/entities/use-restore-entity). The user must be signed in, and gets only their own.
 
-For a list that keeps its pages and handles restoring, use [`useFetchDeletedEntitiesWrapper`](/v8/hooks/entities/use-fetch-deleted-entities-wrapper).
+It lists entities deleted while the project's [deletion mode](/v8/api-reference/entities/delete-entity#deletion-modes) was **Soft**, drafts included. Entities deleted in the other modes can't be restored, so they aren't listed.
 
-<Note>Requires an authenticated user. Only the user's own deleted entities are returned.</Note>
+The hook keeps no list of its own. For a list that keeps its pages and handles restoring, use [`useFetchDeletedEntitiesWrapper`](/v8/hooks/entities/use-fetch-deleted-entities-wrapper).
 
 ## Usage Example
 
 ```tsx
-import { useFetchDeletedEntities } from "@sublay/react-js";
 import { useEffect, useState } from "react";
+import { useFetchDeletedEntities, useAuth, useUser, type Entity } from "@sublay/react-js";
 
-function Trash() {
+function RecentlyDeleted() {
+  const { initialized } = useAuth();
+  const { user } = useUser();
   const fetchDeletedEntities = useFetchDeletedEntities();
-  const [entities, setEntities] = useState([]);
+  const [entities, setEntities] = useState<Entity[]>([]);
+  const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
 
+  // Runs again when the user signs in, signs out or switches accounts.
   useEffect(() => {
-    fetchDeletedEntities({ page: 1, limit: 10 }).then((res) => setEntities(res.data));
-  }, []);
+    let current = true;
+    setEntities([]);
+    setStatus("loading");
+    if (!user) return;
+    fetchDeletedEntities({ page: 1, limit: 20 })
+      .then((result) => {
+        if (!current) return;
+        setEntities(result.data);
+        setStatus("ready");
+      })
+      .catch(() => current && setStatus("failed"));
+    return () => {
+      current = false;
+    };
+  }, [fetchDeletedEntities, user?.id]);
+
+  if (!initialized) return <p>Loading...</p>;
+  if (!user) return <p>Sign in to see your deleted items.</p>;
+  if (status === "loading") return <p>Loading...</p>;
+  if (status === "failed") return <p>Couldn't load your deleted items.</p>;
 
   return (
     <ul>
-      {entities.map((e) => (
-        <li key={e.id}>{e.title || "Untitled"}</li>
+      {entities.map((entity) => (
+        <li key={entity.id}>{entity.title ?? "Untitled"}</li>
       ))}
     </ul>
   );
@@ -44,46 +66,56 @@ function Trash() {
 
 ## Parameters
 
-Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
+Passed to the returned function, as one object. Every field is optional, and `null` is the same as leaving it out.
 
-<ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
+<ParamField body="page" type="number" default={1}>
+  The page to fetch, starting at `1`.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Results per page: a whole number from `1` to `100`. Defaults to `10`. A larger value is rejected with `400 entity/invalid-query`, never lowered to `100`.
+<ParamField body="limit" type="number" default={10}>
+  Entities per page. A whole number from `1` to `100`. A larger one is refused with `entity/invalid-query`, never lowered to `100`.
 </ParamField>
 
 <ParamField body="include" type="DeletedEntityIncludeParam">
-  Populate related fields, as a single value or an array: `"user"`, `"space"`, `"files"`, `"grants"`. Any other value is rejected by the server with `400 entity/invalid-query`.
+  Extra data added to every entity, as a single value or an array:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary).
+  - `"space"`: the space the entity is in, as a [space summary](/v8/data-models/space#space-summary) with the signed-in user's `isMember` and `userStatus`. `null` when it is in none, or when the user can no longer see that space.
+  - `"files"`: the entity's `files`, and the `avatarFile` of its author and its space. Empty without the `files-images` bundle.
+  - `"grants"`: its [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
 </ParamField>
 
 ## Returns
 
+The function resolves to one page of entities:
+
 <ResponseField name="data" type="Entity[]">
-  The soft-deleted entities on this page, each with `deletedAt` set.
+  The soft-deleted [entities](/v8/data-models/entity) on this page, each with `deletedAt` set.
 </ResponseField>
 
-<ResponseField name="pagination.page" type="number">
-  Current page number.
+<ResponseField name="pagination" type="{ page: number; pageSize: number; totalPages: number; totalItems: number; hasMore: boolean }">
+  Where this page sits in the list:
+
+  - `page`, `pageSize`: the page and the page size that were fetched.
+  - `totalPages`, `totalItems`: how many pages and how many deleted entities there are in all.
+  - `hasMore`: `true` when there is a next page.
 </ResponseField>
 
-<ResponseField name="pagination.pageSize" type="number">
-  Number of results per page.
-</ResponseField>
+## Error Codes
 
-<ResponseField name="pagination.totalPages" type="number">
-  Total number of pages.
-</ResponseField>
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror).
 
-<ResponseField name="pagination.totalItems" type="number">
-  Total count of the user's soft-deleted entities.
-</ResponseField>
+| Code | Meaning |
+|---|---|
+| None, `status` is `401` | Nobody is signed in |
+| `entity/invalid-query` | `limit` is above `100`, or another field has a value it doesn't take |
 
-<ResponseField name="pagination.hasMore" type="boolean">
-  `true` if there are additional pages available.
-</ResponseField>
+See [Fetch Deleted Entities](/v8/api-reference/entities/fetch-deleted-entities#error-responses) for the full list.
 
 ## See Also
 
-- [Fetch Deleted Entities API](/v8/api-reference/entities/fetch-deleted-entities)
+- [Fetch Deleted Entities](/v8/api-reference/entities/fetch-deleted-entities): the endpoint
+- [Use deleted entities](/v8/hooks/entities/use-fetch-deleted-entities-wrapper)
+- [Restore entity](/v8/hooks/entities/use-restore-entity)
+- [Delete entity](/v8/hooks/entities/use-delete-entity)
+- [Entity data model](/v8/data-models/entity)

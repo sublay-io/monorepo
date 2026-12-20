@@ -2,6 +2,8 @@
 
 How pages under `docs/v8` are written. Not published (see `.mintignore`). v7 and older pages are not covered.
 
+The page templates are settled. Change one only in a way a script can apply to every page, in the same pull request.
+
 Many readers are coding agents that fetch one page and build from it. Every page has to work on its own:
 
 - It states the request or import, who may call it, every input, what comes back, and how it fails.

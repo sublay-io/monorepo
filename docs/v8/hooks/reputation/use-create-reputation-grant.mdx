@@ -1,6 +1,6 @@
 ---
-title: "useCreateReputationGrant"
-description: "Transfer reputation from the logged-in user to another user"
+title: "Create reputation grant"
+description: "Give reputation from the signed-in user to another user"
 icon: "plug"
 ---
 
@@ -12,89 +12,131 @@ icon: "plug"
 
 ## Overview
 
-`useCreateReputationGrant` returns a callable that transfers reputation from the logged-in user to another user. The amount leaves the sender's bucket and lands in the recipient's bucket **for the same space** — nothing is created, and reputation never crosses between the project-general bucket and a space bucket.
+`useCreateReputationGrant` returns a function that gives some of the signed-in user's reputation to another user. The amount leaves the sender's [bucket](/v8/data-models/reputation#buckets) and lands in the recipient's bucket for the same space. The recipient is notified, with the `notifications` bundle, unless the sender has blocked them or they can't read the content the grant is about.
 
-There is no actor argument: the sender is always the user the token belongs to. Naming a different sender requires a service key, which the React SDK never holds — see [`@sublay/node`](/v8/node-sdk/reputation).
+It needs a signed-in user, who is always the sender. To send as another user, or to give reputation nobody pays for, use the [Node SDK](/v8/node-sdk/reputation) on your backend.
+
+Each call that succeeds moves reputation again, and a grant can't be undone. Disable the button while a call is running, as below.
 
 ## Usage Example
 
 ```tsx
-import { useCreateReputationGrant } from "@sublay/react-js";
+import { useState } from "react";
+import {
+  useCreateReputationGrant,
+  SublayError,
+  useUser,
+  type Comment,
+} from "@sublay/react-js";
 
-function RewardAnswer({ answer }) {
+function RewardButton({ comment }: { comment: Comment }) {
+  const { user } = useUser();
   const createReputationGrant = useCreateReputationGrant();
+  const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
+  const [message, setMessage] = useState("");
+
+  const recipientId = comment.userId;
+  if (!user || !recipientId || recipientId === user.id) return null;
 
   const handleReward = async () => {
-    const grant = await createReputationGrant({
-      recipientId: answer.userId,
-      amount: 50,
-      spaceId: answer.spaceId,
-      note: "Best answer",
-      targetType: "comment",
-      targetId: answer.id,
-    });
-    console.log("Granted:", grant.id);
+    setStatus("sending");
+    setMessage("");
+    try {
+      await createReputationGrant({
+        recipientId,
+        amount: 50,
+        note: "Best answer",
+        targetType: "comment",
+        targetId: comment.id,
+      });
+      setStatus("sent");
+    } catch (err) {
+      setStatus("idle");
+      const short =
+        err instanceof SublayError &&
+        err.code === "reputation-grant/insufficient-reputation";
+      setMessage(short ? "You don't have enough reputation." : "Couldn't send it.");
+    }
   };
 
-  return <button onClick={handleReward}>Reward 50</button>;
+  return (
+    <>
+      <button onClick={handleReward} disabled={status !== "idle"}>
+        {status === "sent" ? "Rewarded" : "Reward 50"}
+      </button>
+      {message && <p>{message}</p>}
+    </>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="recipientId" type="string" required>
-  The user receiving the reputation. Cannot be the logged-in user.
+  The ID of the user who receives the reputation. Not the signed-in user.
 </ParamField>
+
 <ParamField body="amount" type="number" required>
-  Whole number from `1` to `2147483647` (the signed 32-bit maximum, which is also the width of a reputation balance). A transfer can never be zero, negative, or fractional, and it can never exceed what the sender holds in the source bucket.
+  A whole number from `1` to `2147483647`, and no more than the sender holds in the bucket it comes from.
 </ParamField>
+
 <ParamField body="spaceId" type="string | null">
-  The bucket both legs move in. Set at creation only: leave it out or pass `null` for the project-general bucket; an empty string is refused (see [Placement and parent ids](/v8/authentication#placement-and-parent-ids)). The space is validated before anything moves: an ID naming no space, or a space whose content the sender can't read (a private or members-only space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it), rejects with `404 reputation-grant/space-not-found`, and naming one at all on a project without the `spaces` bundle rejects with `403 database/tables-not-available`.
+  The ID of a space. Moves reputation the sender holds in this space, into the recipient's bucket in the same space. Leave it out, or pass `null`, for the general bucket: reputation outside any space. An empty string is refused (see [Placement and parent ids](/v8/authentication#placement-and-parent-ids)). An unknown space, or one whose content the sender can't read, fails with `reputation-grant/space-not-found`. Needs the `spaces` bundle.
 </ParamField>
+
 <ParamField body="note" type="string | null">
-  Free-text note. Trimmed, up to 2000 characters. `null` or an empty string for no note.
+  Free text, trimmed, up to 2000 characters. `null` or an empty string for none.
 </ParamField>
-<ParamField body="metadata" type="Record<string, any>">
-  Arbitrary key-value data. Up to 64 KB. Omit when unused.
+
+<ParamField body="metadata" type="Record<string, any>" default="{}">
+  Your own key-value data, up to 64 KB.
 </ParamField>
+
 <ParamField body="targetType" type='"entity" | "comment" | "message" | null'>
-  What the grant is for. Must be supplied together with `targetId`. For no target, leave both out or pass `null` for both; either way neither is sent. Half a pair, such as a `targetType` with `targetId: null`, doesn't compile. It need not be authored by the recipient. A grant with a `spaceId` must use the target's space (an entity's space, a comment's entity's space, a message's space chat's space; none for a target in no space), or it is rejected with `400 reputation-grant/space-mismatch` — see [The target is an annotation](/v8/data-models/reputation-grant#the-target-is-an-annotation).
+  What the grant is for: an entity, a comment or a chat message. Pass it together with `targetId`; leave both out, or pass `null` for both, for no target. With a target, `spaceId` must be the target's own space or be left out. The recipient doesn't have to be the target's author. See [The target is an annotation](/v8/data-models/reputation-grant#the-target-is-an-annotation).
 </ParamField>
+
 <ParamField body="targetId" type="string | null">
-  The rewarded record's ID. Must be supplied together with `targetType`, and must exist. `null` only together with `targetType: null`.
+  The ID of that entity, comment or chat message. It must exist.
 </ParamField>
 
 ## Returns
 
-Returns a `Promise<ReputationGrant>` — the created [ReputationGrant](/v8/data-models/reputation-grant), with `sourceType: "user"`.
+The function resolves to the new [`ReputationGrant`](/v8/data-models/reputation-grant), with `sourceType: "user"`.
 
-## Failure Modes
+## Error Codes
 
-The hook validates locally before the round trip and throws for a missing `projectId`, a missing `recipientId` or `amount`, or a half-filled target (`targetType` without `targetId`, or vice versa).
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror), and nothing moves. It has no `code` when the SDK stopped the call before sending it: no `recipientId`, no `amount`, or only one of `targetType` and `targetId`.
 
-Server rejections surface as a [`SublayError`](/v8/hooks/overview#sublayerror) carrying the `status` and `code`, most usefully:
+When the network fails, the grant may still have gone through. Check before sending it again.
 
-| Status | Code | Meaning |
-|--------|------|---------|
-| `400` | `reputation-grant/invalid-body` | The body failed schema validation. `error` is the field path followed by the message, e.g. `"amount: Too small: expected number to be >=1"`. |
-| `400` | `reputation-grant/self-grant` | The recipient is the logged-in user. |
-| `400` | `reputation-grant/space-mismatch` | The grant names a target and a `spaceId` that isn't the target's space (or any `spaceId` when the target is in no space). Omit `spaceId`, or send the target's own. |
-| `403` | `reputation-grant/user-grants-disabled` | The project has `settings.reputationGrants.allowUserInitiated` set to `false` (**Settings → SDK** in the dashboard). Route the grant through your backend with a service key instead. |
-| `403` | `database/tables-not-available` | The project lacks a table the grant needs — `spaces` for a `spaceId`, or the target's bundle for a `targetType`. `missingTables` (on the error's `body`) names them. |
-| `403` | `chat/conversation-read-only` | The `message` target is in a direct conversation where one of the two people has blocked the other. Nothing moved. |
-| `403` | `user/suspended` | A suspended user cannot send grants (they can still receive them). |
-| `404` | `reputation-grant/user-not-found` | The recipient doesn't exist — or the recipient has blocked the logged-in user. The two answers are identical on purpose. (A grant to someone the logged-in user blocked goes through, and the recipient isn't notified.) |
-| `404` | `reputation-grant/space-not-found` | The `spaceId` names no space in this project, or one whose content the sender can't read. Checked before any balance is touched. |
-| `404` | `reputation-grant/target-not-found` | The target doesn't exist, or it is an entity or comment in a space whose content the sender can't read or whose author (for a comment, also its entity's author) has blocked the sender, or a chat message in a conversation the sender isn't an active member of. The answers are identical on purpose. |
-| `409` | `reputation-grant/insufficient-reputation` | The chosen bucket is short. Nothing moved. |
-| `409` | `reputation-grant/conflict` | Concurrent write. Retryable. |
+| Code | Meaning |
+|---|---|
+| `reputation-grant/insufficient-reputation` | The sender holds less than `amount` in the bucket that pays |
+| `reputation-grant/self-grant` | The recipient is the signed-in user |
+| `reputation-grant/user-not-found` | The recipient doesn't exist, or has blocked the signed-in user |
+| `reputation-grant/space-not-found` | The space doesn't exist, or the user can't read its content |
+| `reputation-grant/target-not-found` | The target doesn't exist, takes no grants, or isn't available to this user |
+| `reputation-grant/space-mismatch` | `spaceId` isn't the target's own space |
+| `reputation-grant/user-grants-disabled` | The project turned user grants off. Send it through your backend instead |
+| `chat/conversation-read-only` | The target is a message in a direct conversation where one person has blocked the other |
+| `database/tables-not-available` | `spaceId` or the target needs a bundle that isn't installed |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
+| `reputation-grant/conflict` | Another write hit the same balances. Nothing moved: try again |
 
-<Warning>
-  **Grant creation is not idempotent.** A retried request creates a second grant and moves the points a second time. Disable your button while the promise is in flight.
-</Warning>
+See [Create Reputation Grant](/v8/api-reference/reputation-grants/create-reputation-grant#error-responses) for the full list.
+
+## What Updates After a Grant
+
+A grant on a chat message updates the message's `grants` summary live, for everyone who has the conversation open under [`ChatProvider`](/v8/sdk/chat/real-time).
+
+Nothing else updates by itself. After a grant, reload what you show: call `refetch()` on a [list of grants](/v8/hooks/reputation/use-fetch-many-reputation-grants-wrapper), and fetch the entity, the comment or the user again for a new `grants` summary or `reputation`.
 
 ## See Also
 
-- [Reputation Grants Overview](/v8/sdk/reputation/overview)
-- [Create Reputation Grant API](/v8/api-reference/reputation-grants/create-reputation-grant)
+- [Create Reputation Grant](/v8/api-reference/reputation-grants/create-reputation-grant): the endpoint
+- [Use reputation grants](/v8/hooks/reputation/use-fetch-many-reputation-grants-wrapper)
+- [Reputation grants guide](/v8/sdk/reputation/overview)
 - [ReputationGrant data model](/v8/data-models/reputation-grant)

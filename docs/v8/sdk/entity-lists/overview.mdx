@@ -1,46 +1,65 @@
 ---
 title: "Overview"
-description: "Paginated, filtered, sorted feeds of entities with infinite scroll support"
+description: "Feeds, search results and other lists of entities, with sorting, filters and pages"
 ---
 
-Entity Lists is the system for building feeds, search results, and any paginated collection of entities. It handles pagination state, sorting, filtering, and infinite scroll through a Redux-backed architecture.
+With entity lists you can build feeds, search results and any other page of entities, with sorting, filters and "load more". The SDK keeps each list's pages, filters and loading state for you.
+
+You need the `entities` [bundle](/v8/bundles) in your project, and a [`SublayProvider`](/v8/quick-start) above your components. Everything here is exported by `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo`.
 
 ## The Core Hook
 
-The primary entry point is `useEntityList`. You call it with a unique `listId` — this is how multiple independent lists can exist on the same page without conflicting state.
+Lists are built with [`useEntityList`](/v8/hooks/entity-lists/use-entity-list). Give each list its own `listId`, so several can be on one page, and call `fetchEntities` to fill it:
 
 ```tsx
-import { useEntityList } from "@sublay/react-js";
+import { useEffect } from "react";
+import { useEntityList, useUser } from "@sublay/react-js";
 
-function Feed() {
+export function Feed() {
+  const { user } = useUser();
   const { entities, loading, hasMore, fetchEntities, loadMore } = useEntityList({
     listId: "main-feed",
   });
 
   useEffect(() => {
-    fetchEntities({ sort: { sortBy: "hot" }, config: { limit: 20 } });
-  }, []);
+    fetchEntities({
+      sort: { sortBy: "hot" },
+      config: { limit: 20 },
+      options: { fetchImmediately: true },
+    });
+    // Runs again when the user signs in, signs out or switches accounts.
+  }, [fetchEntities, user?.id]);
 
   return (
     <div>
-      {entities.map((entity) => <EntityCard key={entity.id} entity={entity} />)}
-      {hasMore && <button onClick={loadMore}>Load more</button>}
+      {entities.map((entity) => (
+        <h2 key={entity.id}>{entity.title}</h2>
+      ))}
+      {hasMore && (
+        <button onClick={() => loadMore()} disabled={loading}>
+          Load more
+        </button>
+      )}
     </div>
   );
 }
 ```
 
+Components that call `useEntityList` with the same `listId` share one list. It shows the user's own reactions, edits, comments and saves as they make them.
+
+For a list that only one component needs, [`useFetchManyEntitiesWrapper`](/v8/hooks/entities/use-fetch-many-entities-wrapper) is simpler: it loads by itself and reloads when its parameters change.
+
 ## In This Section
 
 <CardGroup cols={2}>
   <Card title="Fetching Entities" href="/v8/sdk/entity-lists/fetch-entities">
-    How to call `fetchEntities`, paginate with `loadMore`, and create or delete entities within a list.
-  </Card>
-  <Card title="Infusing Data" href="/v8/sdk/entity-lists/infuse-data">
-    Merge Sublay entities with data from your own system using the `infuseData` callback.
+    Fill, sort and page a list, and create or delete entities in it.
   </Card>
   <Card title="Filters" href="/v8/sdk/entity-lists/filters">
-    Complete reference for keywords, title, content, metadata, attachments, and location filters.
+    Every filter a list takes: author, age, keywords, text, metadata, location and more.
+  </Card>
+  <Card title="Infusing Data" href="/v8/sdk/entity-lists/infuse-data">
+    Show each entity with a record from your own database.
   </Card>
 </CardGroup>
 
@@ -48,12 +67,24 @@ function Feed() {
 
 <CardGroup cols={2}>
   <Card title="useEntityList" href="/v8/hooks/entity-lists/use-entity-list">
-    Main hook for consuming and managing a paginated entity list.
+    A shared list of entities with filters, sorting and pages.
+  </Card>
+  <Card title="useFetchManyEntitiesWrapper" href="/v8/hooks/entities/use-fetch-many-entities-wrapper">
+    The same for a list that lives in one component.
+  </Card>
+  <Card title="useFetchManyEntities" href="/v8/hooks/entities/use-fetch-many-entities">
+    Fetch one page and keep it yourself.
   </Card>
   <Card title="useEntityListActions" href="/v8/hooks/entity-lists/use-entity-list-actions">
-    Low-level actions hook for fetch, create, and delete operations.
+    Fetch, create and delete in any list by its ID.
   </Card>
   <Card title="useInfusedData" href="/v8/hooks/entity-lists/use-infused-data">
-    Merges entity arrays with data from your own backend.
+    Add your own records to any array of entities.
   </Card>
 </CardGroup>
+
+## See Also
+
+- [Entities overview](/v8/sdk/entities/overview)
+- [Fetch Many Entities](/v8/api-reference/entities/fetch-many-entities): the endpoint
+- [Entity data model](/v8/data-models/entity)

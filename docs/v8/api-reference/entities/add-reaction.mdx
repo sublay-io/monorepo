@@ -10,9 +10,14 @@ description: "Add or update a reaction on an entity"
 | **Bundle** | [`entities`](/v8/bundles), [`reactions`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Adds a reaction of the specified type to an entity. If the user already has a reaction on this entity, it is replaced with the new type. The entity's `reactionCounts` map is updated accordingly. Sending the reaction the user already has changes nothing: the response is the same `200` with the entity, counts stay as they are, and no notification is sent.
+Sets the user's reaction on an entity. A user has one reaction per entity: if they already reacted with another type, the new type replaces it. The entity's `reactionCounts` change with it. Sending the reaction the user already has changes nothing: the response is the same `200` with the entity, and no notification is sent.
 
-Reacting to an entity in a space takes part in it (see [Who can post and take part](/v8/data-models/space#who-can-post-and-take-part)): the user must be able to read the space's content, and not be banned in it or any space above it. The space's `postingPermission` isn't consulted.
+The user must be able to read the entity, must not be banned from its space (see [Spaces](#spaces)), and must not be suspended.
+
+A new or changed reaction also:
+
+- **Changes the reputation of the entity's author** by the [reaction's effect](/v8/data-models/reaction#reactiontype) (such as +1 for `upvote`, -1 for `downvote`), when the `reputation` bundle is installed. It counts in the entity's space, or outside any space for an entity with none. Changing the type takes back the old reaction's effect. An entity with no author changes nobody's reputation.
+- **Notifies the entity's author**, when the `notifications` bundle is installed: of the reaction, and of a milestone when the count of that type, or of all reactions together, reaches 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000 or 10000. Authors aren't notified of their own reactions, nor when they can no longer read the entity's space.
 
 ## Path Parameters
 
@@ -23,45 +28,66 @@ Reacting to an entity in a space takes part in it (see [Who can post and take pa
 ## Body Parameters
 
 <ParamField body="reactionType" type="string" required>
-  The type of reaction to add. One of: `upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry`, `funny`.
+  The type of reaction to add: `upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry` or `funny`.
 </ParamField>
 
 <ParamField body="include" type="string | string[]">
-  `files` — adds the entity's `files` and its author's `user.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. In the body, as a string or an array; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  Extra data to add to the response. The only value is `files`, in any letter case, as a string or an array: it adds the entity's `files` (images with their variants, `[]` for none) and its author's `user.avatarFile`. Without it those keys aren't returned. Without the `files-images` bundle they are empty (`files: []`, `avatarFile: null`). Any other value is refused with `400 entity/invalid-body`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as, who the reaction is attributed to. Useful for backfilling reactions from an external system. A user token always acts as its own user and must not send it (`400 entity/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, who the reaction belongs to. Without it, a service key gets `400 entity/missing-user-id`; an id that matches no user gets `404 entity/user-not-found`. A user token always acts as its own user and must not send it (`400 entity/acting-user-not-allowed`).
 </ParamField>
 
 ## Blocks
 
 When the `moderation` bundle is installed:
 
-- **If the user blocked the entity's author**, the reaction is allowed — the block is their own choice. The author gets no reaction notification for it; if the reaction completes a milestone, the milestone notification is still sent, with the user left out of its `lastThreeUsers`.
+- **If the user blocked the entity's author**, the reaction is allowed: the block is their own choice. The author gets no reaction notification for it. If the reaction completes a milestone, the milestone notification is still sent, with the user left out of its `lastThreeUsers`.
 - **If the entity's author blocked the user** (or both blocked each other), the request returns `404 entity/not-found`, exactly like a missing entity, and nothing is written.
 
 Milestone notifications never list someone who has a block with the author, in either direction, including a user who reacted before the block.
 
+## Spaces
+
+Reacting to an entity in a space takes part in it (see [Who can post and take part](/v8/data-models/space#who-can-post-and-take-part)). The user must be able to read the space's content (otherwise `404 entity/not-found`) and must not be banned in the space or any space above it (`403 space/posting-not-allowed`). The space's `postingPermission` isn't consulted. Both are checked before anything is written.
+
+## Drafts, Deleted and Removed Entities
+
+A draft, a soft-deleted entity, a [deleted entity](/v8/data-models/entity#deleted-entities) and one a moderator removed can't be reacted to. The request returns `404 entity/not-found` for everyone, the entity's author included, and changing an existing reaction to another type is refused too.
+
+A reaction already on a deleted or removed entity can still be taken off with [Remove Entity Reaction](/v8/api-reference/entities/remove-reaction).
+
 ## Response
 
-Returns the updated [Entity](/v8/data-models/entity) object with the new `reactionCounts` map, with its author (`user`) as a [user summary](/v8/data-models/user#user-summary). `files` and the author's `avatarFile` come only with `include=files`.
-
-<Note>
-  The entity owner receives an in-app notification when someone reacts to their entity. Milestone notifications are also sent at reaction count thresholds (e.g., 10, 50, 100 reactions).
-</Note>
+Returns the updated [Entity](/v8/data-models/entity) with the new `reactionCounts`, the user's own `userReaction`, and its author (`user`) as a [user summary](/v8/data-models/user#user-summary). `files` and the author's `avatarFile` come only with `include: "files"`.
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Invalid Params — 400">
+    `entityId` isn't a UUID.
+
     ```json
-    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "entity/missing-user-id" }
+    { "error": "Invalid entity id: expected a UUID.", "code": "entity/invalid-params", "param": "entityId" }
     ```
-    Returned when a service key sends no `actingUserId`.
+  </Accordion>
+  <Accordion title="Invalid Body — 400">
+    `reactionType` is missing or isn't one of the eight types, `include` has a value other than `files`, or `actingUserId` isn't a UUID.
+
+    ```json
+    {
+      "error": "reactionType: Invalid option: expected one of \"upvote\"|\"downvote\"|\"like\"|\"love\"|\"wow\"|\"sad\"|\"angry\"|\"funny\".",
+      "code": "entity/invalid-body",
+      "param": "reactionType"
+    }
+    ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "entity/acting-user-not-allowed" }
     ```
@@ -89,6 +115,25 @@ Returns the updated [Entity](/v8/data-models/entity) object with the new `reacti
     }
     ```
   </Accordion>
+  <Accordion title="Missing User — 400">
+    A service key sent no `actingUserId`.
+
+    ```json
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "entity/missing-user-id" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The user is suspended, also when a service key acts as them. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
   <Accordion title="Posting Not Allowed — 403">
     The user can read the entity but is banned in its space or in a space above it. Nothing is written.
 
@@ -97,16 +142,28 @@ Returns the updated [Entity](/v8/data-models/entity) object with the new `reacti
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "entity/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Not Found — 404">
-    Returned when the entity doesn't exist, is soft-deleted, is a [deleted entity](/v8/data-models/entity#deleted-entities) (a reaction already on it can still be [removed](/v8/api-reference/entities/remove-reaction)), or a moderator removed it, its author has blocked the user (see [Blocks](#blocks)), or it is in a space the user can't read (see [who can read content](/v8/data-models/space#who-can-read-content)). Nothing is written.
+    The entity doesn't exist, can't take reactions (see [Drafts, Deleted and Removed Entities](#drafts-deleted-and-removed-entities)), is in a space the user can't read (see [Spaces](#spaces)), or its author has blocked the user (see [Blocks](#blocks)). Nothing is written.
 
     ```json
     { "error": "Entity not found.", "code": "entity/not-found" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useAddReaction`](/v8/hooks/reactions/use-add-reaction): the React hook
+- [`useReactionToggle`](/v8/hooks/reactions/use-reaction-toggle): adds, changes or removes the user's reaction
+- [`entities.addReaction` in the Node SDK](/v8/node-sdk/entities#addreaction)
+- [`entities.addReaction` in the JS SDK](/v8/js-sdk/entities#addreaction)
+- [Remove Entity Reaction](/v8/api-reference/entities/remove-reaction)
+- [Fetch Entity Reactions](/v8/api-reference/entities/fetch-reactions)
+- [Fetch User Reaction](/v8/api-reference/entities/get-user-reaction)
+- [Reaction data model](/v8/data-models/reaction)

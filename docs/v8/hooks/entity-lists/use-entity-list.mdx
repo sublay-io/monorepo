@@ -1,6 +1,6 @@
 ---
 title: "Use entity list"
-description: "Manage a paginated entity feed with filtering, sorting, and infinite scroll"
+description: "A shared list of entities with filters, sorting and pages"
 icon: "cube"
 ---
 
@@ -12,36 +12,66 @@ icon: "cube"
 
 ## Overview
 
-`useEntityList` is the primary hook for building entity feeds. Each call receives a unique `listId` that namespaces its Redux state, so multiple independent lists can coexist on the same page.
+`useEntityList` keeps a list of entities with its filters, sort and pages, under a `listId` you choose. Every component that calls it with the same `listId` shows and controls the same list, and the list is still there when the user leaves the page and comes back.
 
-See [Fetching Entities](/v8/sdk/entity-lists/fetch-entities) for a full guide on using this hook.
+Nothing loads until you call `fetchEntities`. The guide [Fetching Entities](/v8/sdk/entity-lists/fetch-entities) covers its filters, sort, list settings and timing; this page lists what the hook takes and returns.
 
-Loaded lists stay current with changes the user makes through these hooks: saving an entity to a collection or removing it from one (`addToCollection` / `removeFromCollection` of `useCollections` or `useCollectionsActions`) updates its `saved` in every list that carries `saved`; reacting to an entity (`useReactionToggle`, `useAddReaction`, `useRemoveReaction`) updates its `userReaction` and `reactionCounts`; editing it (`useUpdateEntity`) updates the edited fields; posting a comment through a comment section updates its `commentsCount`; renaming a collection (`updateCollection`) updates its name in `saved`; and deleting a collection (`deleteCollection`) drops it, and every collection under it, from `saved.collections`, with `isSaved` staying `true` only while another collection is listed. An `EntityProvider` given an entity from the list follows these updates. They don't reach an `EntityProvider` that fetched the entity itself, or entities held by [`useFetchManyEntitiesWrapper`](/v8/hooks/entities/use-fetch-many-entities-wrapper); fetch those again to see the change.
+Use a sibling instead when you want:
+
+- a list kept in one component, that loads by itself: [`useFetchManyEntitiesWrapper`](/v8/hooks/entities/use-fetch-many-entities-wrapper);
+- one page at a time, kept by you: [`useFetchManyEntities`](/v8/hooks/entities/use-fetch-many-entities).
+
+It works signed in or signed out. Signing out or switching accounts empties every list, and no change of user reloads one: call `fetchEntities` again, as the example does. Every entity on a fetched page counts as viewed.
+
+### What Updates by Itself
+
+Every loaded list shows the changes the user makes through these hooks:
+
+- reacting to an entity (`useReactionToggle`, `useAddReaction`, `useRemoveReaction`) updates its `userReaction` and `reactionCounts`;
+- editing it with [`useUpdateEntity`](/v8/hooks/entities/use-update-entity), or `updateEntity` of `useEntity`, updates the edited fields;
+- posting a comment in a [comment section](/v8/sdk/comments/comment-section) updates its `commentsCount`;
+- saving it to a collection, or removing it from one (`useCollections`, `useCollectionsActions`), updates its `saved`, in lists fetched with `"saved"` in `include`. Renaming a collection renames it there, and deleting one takes it, and every collection under it, out of `saved.collections`.
+
+An `EntityProvider` given an entity from the list follows these updates. They don't reach an `EntityProvider` that fetched the entity itself, or entities held by [`useFetchManyEntitiesWrapper`](/v8/hooks/entities/use-fetch-many-entities-wrapper).
+
+Changes by other users, new entities included, don't appear until you call `refetch` or `fetchEntities`. An entity deleted elsewhere stays in the list too: only this hook's `deleteEntity` takes it out.
 
 ## Usage Example
 
 ```tsx
-import { useEntityList } from "@sublay/react-js";
 import { useEffect } from "react";
+import { useEntityList, useUser } from "@sublay/react-js";
 
 function Feed() {
-  const {
-    entities,
-    loading,
-    hasMore,
-    fetchEntities,
-    loadMore,
-  } = useEntityList({ listId: "main-feed" });
+  const { user } = useUser();
+  const { entities, loading, error, hasMore, fetchEntities, loadMore } =
+    useEntityList({ listId: "main-feed" });
 
+  // Runs again when the user signs in, signs out or switches accounts.
   useEffect(() => {
-    fetchEntities({ sort: { sortBy: "hot" }, config: { limit: 20, include: ["user"] } });
-  }, []);
+    fetchEntities({
+      sort: { sortBy: "hot" },
+      config: { limit: 20, include: "user" },
+      options: { fetchImmediately: true },
+    });
+  }, [fetchEntities, user?.id]);
 
   return (
-    <>
-      {entities.map((e) => <div key={e.id}>{e.title}</div>)}
-      {hasMore && <button onClick={loadMore}>Load more</button>}
-    </>
+    <div>
+      <ul>
+        {entities.map((entity) => (
+          <li key={entity.id}>
+            {entity.title} by {entity.user?.username ?? "someone"}
+          </li>
+        ))}
+      </ul>
+      {error && <p>Couldn't load the list.</p>}
+      {hasMore && (
+        <button onClick={() => loadMore()} disabled={loading}>
+          {error ? "Try again" : "Load more"}
+        </button>
+      )}
+    </div>
   );
 }
 ```
@@ -49,132 +79,129 @@ function Feed() {
 ## Parameters
 
 <ParamField body="listId" type="string" required>
-  Unique identifier for this list. Used to namespace Redux state. Must be stable across renders.
+  The name of the list, such as `"main-feed"`. Use a different one for each list, and the same one in every component that shows it.
 </ParamField>
 
 <ParamField body="infuseData" type="(foreignId: string) => Promise<Record<string, any> | null>">
-  Optional. A function called for each entity with a `foreignId`. Its result is merged into the entity under an `infusion` key. See [Infusing Data](/v8/sdk/entity-lists/infuse-data).
+  Brings a record of your own for each entity that has a `foreignId`. The results are in `infusedEntities`. See [Infusing Data](/v8/sdk/entity-lists/infuse-data).
 </ParamField>
 
 ## Returns
 
 <ResponseField name="entities" type="Entity[]">
-  The current list of loaded entities.
+  The loaded [entities](/v8/data-models/entity). `[]` before the first `fetchEntities`.
 </ResponseField>
 
 <ResponseField name="infusedEntities" type="(Entity & { infusion: Record<string, any> })[]">
-  Entities merged with data from `infuseData`. Empty array if `infuseData` was not provided.
+  The entities with your own record for each as `infusion`. `[]` without `infuseData`.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` while a fetch or load-more is in progress.
+  `true` while a page is loading. `false` before the first `fetchEntities`.
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The last load failure, or `null`. Cleared when the next load starts; `loadMore()` retries it. Shared by every mounted hook on the same `listId`. A [`SublayError`](/v8/hooks/overview#sublayerror).
+  The last failure loading the list, as a [`SublayError`](/v8/hooks/overview#sublayerror). Cleared when the next load starts. Shared by every component on the same `listId`.
 </ResponseField>
 
 <ResponseField name="hasMore" type="boolean">
-  `true` while `loadMore()` has something to fetch: a next page, or a load that failed.
+  `true` when `loadMore` has something to fetch: a next page, or the page that failed. `false` before the first `fetchEntities`.
 </ResponseField>
 
-<ResponseField name="fetchEntities" type="({ filters?, sort?, config?, options? }) => void">
-  Loads the first page with the given filters, sort, and config, passed as one object: `filters` merge into the list's current filters, `sort` and `config` are the list's settings, and `options` control this fetch. Debounced by default (800ms). See [Fetching Entities](/v8/sdk/entity-lists/fetch-entities) for the full parameter reference.
+<ResponseField name="fetchEntities" type="(props?: EntityListFetchEntitiesProps) => void">
+  Loads the first page. Takes `{ filters?, sort?, config?, options? }`. The filters and the sort you pass are added to the ones the list has; `config` replaces the whole list settings. A call with `filters` or `sort` waits 800 ms before it fetches, unless `options.fetchImmediately` is `true`. Returns nothing: follow `loading` and `error`. See [Fetching Entities](/v8/sdk/entity-lists/fetch-entities).
 </ResponseField>
 
 <ResponseField name="loadMore" type="() => Promise<void>">
-  Load the next page of entities and append it, or retry the load that failed (a failed first page is retried as the first page). Does nothing before the first `fetchEntities`, while a load is running on this list, while a debounced filter change is waiting to be fetched, or when there is nothing more. Never rejects: a failure lands in `error`.
+  Loads the next page and appends it, or retries the page that failed, including a first page. An entity already in the list isn't added twice. Does nothing before the first `fetchEntities`, while a page is loading, while a `fetchEntities` call is waiting, or when `hasMore` is `false`. Never rejects: failures land in `error`.
 </ResponseField>
 
 <ResponseField name="refetch" type="() => Promise<void>">
-  Reload page 1 with the list's stored filters, sort and config; a debounced filter change still waiting runs now instead. The loaded entities stay until the new first page replaces them. Does nothing before the first `fetchEntities`. Never rejects: a failure lands in `error`.
+  Reloads from the first page with the list's current filters, sort and settings. A `fetchEntities` call that is waiting runs now instead. The loaded entities stay until the new first page replaces them. Does nothing before the first `fetchEntities`. Never rejects: failures land in `error`.
 </ResponseField>
 
 <ResponseField name="createEntity" type="(props: EntityListCreateEntityProps) => Promise<Entity | undefined>">
-  Creates a new entity and inserts it into the list. Accepts `foreignId`, `title`, `content`, `attachments`, `keywords`, `location` and `metadata`, plus `insertPosition: "first" | "last"`; the source and space come from the list. On `foreignId`, `title`, `content` and `location`, `null` is the same as leaving the field out, and so is an empty string on the text fields. JSON only: it takes no `images` or `files`. To create an entity with uploads, use [`useCreateEntity`](/v8/hooks/entities/use-create-entity).
+  Creates an entity and adds it to the list, whatever the list's filters and sort. Call it after the first `fetchEntities`: before that there is no list to add to.
+
+  Takes `foreignId`, `title`, `content`, `attachments`, `keywords`, `location` and `metadata`, as [`useCreateEntity`](/v8/hooks/entities/use-create-entity#parameters) does, and `insertPosition`: `"first"` (the default) or `"last"`. The entity gets the source and the space the list is limited to; a list limited to `"none"` gives it none. To send images, files, mentions, an NSFW flag or a draft, use `useCreateEntity`.
+
+  A refused or failed create doesn't reject: it is logged and the promise resolves to `undefined`. To show the reason, call `useCreateEntity` yourself.
 </ResponseField>
 
 <ResponseField name="deleteEntity" type="(props: { entityId: string }) => Promise<void>">
-  Deletes an entity and removes it from the local list state.
+  Deletes an entity and takes it out of this list. Other lists that hold it keep it.
+
+  A refused or failed delete doesn't reject: it is logged and the entity stays in the list. To show the reason, call [`useDeleteEntity`](/v8/hooks/entities/use-delete-entity) yourself.
 </ResponseField>
 
-<ResponseField name="sortBy" type='"createdAt" | "hot" | "top" | "controversial" | "metadata.field" | null'>
-  Current sort algorithm. Starts as `"createdAt"` (newest first), the same default as [`GET /entities`](/v8/api-reference/entities/fetch-many-entities).
-</ResponseField>
+### Current Sort and Filters
 
-<ResponseField name="sortByReaction" type='"upvote" | "downvote" | "like" | "love" | "wow" | "sad" | "angry" | "funny" | null'>
-  Current reaction sort type. Only sent while `sortBy` is `"top"`.
+What the list is sorted and filtered by now, to show in your controls. Change them with `fetchEntities`.
+
+<ResponseField name="sortBy" type="EntityListSortByOptions | null">
+  The sort. `null` before the first `fetchEntities`, then `"createdAt"` until you set one.
 </ResponseField>
 
 <ResponseField name="sortDir" type='"asc" | "desc" | null'>
-  Current sort direction. Not sent with `"hot"` or `"controversial"`, which rank one way only.
+  The sort direction. `null` when you set none: highest or newest first.
 </ResponseField>
 
-<ResponseField name="sortType" type='"auto" | "numeric" | "text" | "boolean" | "timestamp" | null'>
-  Current sort type hint for metadata sorts.
+<ResponseField name="sortByReaction" type="SortByReaction | null">
+  The reaction `"top"` ranks by.
 </ResponseField>
 
-<ResponseField name="timeFrame" type='"day" | "week" | "month" | "year" | null'>
-  Active time frame filter.
+<ResponseField name="sortType" type="SortType | null">
+  How a metadata sort reads the values.
 </ResponseField>
 
-<ResponseField name="sourceId" type='string | "none" | null'>
-  The source filter in use (from config): a source id, `"none"` (entities with no source), or `null` when no source filter is set (every entity).
+<ResponseField name="timeFrame" type="TimeFrame | null">
+  The time window: `"hour"`, `"day"`, `"week"`, `"month"` or `"year"`.
 </ResponseField>
 
 <ResponseField name="userId" type="string | null">
-  Active user ID filter.
+  The author filter.
 </ResponseField>
 
 <ResponseField name="followedOnly" type="boolean">
-  Whether the followed-only filter is active.
+  Whether the list shows only entities by users the signed-in user follows.
+</ResponseField>
+
+<ResponseField name="sourceId" type='string | "none" | null'>
+  The source the list is limited to, from `config`. `"none"` means entities with no source, `null` no source filter.
 </ResponseField>
 
 <ResponseField name="keywordsFilters" type="KeywordsFilters | null">
-  Active keywords filter.
+  The [keyword filter](/v8/sdk/entity-lists/filters#keywordsfilters).
 </ResponseField>
 
 <ResponseField name="titleFilters" type="TitleFilters | null">
-  Active title filter.
+  The [title filter](/v8/sdk/entity-lists/filters#titlefilters).
 </ResponseField>
 
 <ResponseField name="contentFilters" type="ContentFilters | null">
-  Active content filter.
+  The [content filter](/v8/sdk/entity-lists/filters#contentfilters).
 </ResponseField>
 
 <ResponseField name="attachmentsFilters" type="AttachmentsFilters | null">
-  Active attachments filter.
+  The [attachments filter](/v8/sdk/entity-lists/filters#attachmentsfilters).
 </ResponseField>
 
 <ResponseField name="locationFilters" type="LocationFilters | null">
-  Active location filter.
+  The [location filter](/v8/sdk/entity-lists/filters#locationfilters).
 </ResponseField>
 
 <ResponseField name="metadataFilters" type="MetadataFilters | null">
-  Active metadata filter.
+  The [metadata filter](/v8/sdk/entity-lists/filters#metadatafilters).
 </ResponseField>
 
-## Source and Space
+The space and the NSFW filter in use aren't returned: keep them in your own state when a control shows them.
 
-By default the list has no source or space filter, so it shows every entity. The `config` object passed to `fetchEntities` narrows it:
+## See Also
 
-<ParamField body="config.sourceId" type='string | "none" | null'>
-  Only entities from this source, or `"none"` for entities with no source. `null` or left out: no source filter (the default), so entities from any source, or none.
-</ParamField>
-
-<ParamField body="config.spaceId" type='string | "none" | null'>
-  Only entities in this space, or `"none"` for entities in no space. `null` or left out: no space filter (the default).
-</ParamField>
-
-A filter set to `null` is left out of the request; `"none"` is sent only when you pass it (see [Saying "no value"](/v8/authentication#saying-no-value)). `createEntity` gives the new entity the list's source and space; a list filtered to `"none"` creates it with no source or no space.
-
-## Reputation
-
-The `config` object passed to `fetchEntities` accepts an optional `spaceReputation` object that opts each row's embedded author into an added `spaceReputation` number. Only spaces the viewer can read count: a space they can't read reads `0` (see [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation)).
-
-<ParamField body="config.spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
-  Adds a `spaceReputation` number to each row's embedded author: their reputation in one space. Requires the `reputation` bundle. `null` or left out: none. Like the rest of `config`, it applies to this fetch and the `loadMore` calls after it; a later `fetchEntities` call without it drops it.
-
-  - `spaceId`: a space ID, `"context"` for each row's own space, or `"none"` for the reputation earned outside any space. Any other value is refused with a `400`.
-  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
-</ParamField>
+- [Fetching Entities](/v8/sdk/entity-lists/fetch-entities): the guide to filling, sorting and paging a list
+- [Filters](/v8/sdk/entity-lists/filters)
+- [Infusing Data](/v8/sdk/entity-lists/infuse-data)
+- [Use entity list actions](/v8/hooks/entity-lists/use-entity-list-actions)
+- [Fetch Many Entities](/v8/api-reference/entities/fetch-many-entities): the endpoint
+- [Entity data model](/v8/data-models/entity)
+- [Managing Collections](/v8/sdk/collections/managing-collections#add-a-save-button-to-a-feed): a save button for a feed

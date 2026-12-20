@@ -1,76 +1,84 @@
 ---
 title: "Infusing Data"
-description: "Merging Sublay entity data with data from your own backend"
+description: "Show each entity with the record it stands for in your own database"
 ---
 
-**Data infusion** lets you merge Sublay entity data with records from your own system at the point of display. This is useful when your entities are linked to content in your own database (via `foreignId`) and you want to render a combined view without duplicating data in Sublay.
+With data infusion you can show each entity together with the record it stands for in your own database, such as a product's price and stock, without copying that record into Sublay. It works for entities that have a `foreignId`: your own ID for the record.
 
-## How It Works
-
-Pass an `infuseData` function to `useEntityList`. For each entity that has a `foreignId`, the hook calls your function with that `foreignId` and merges the result into the entity under an `infusion` key.
-
-Records are cached by `foreignId`, so one that has loaded isn't fetched again while the list is mounted.
-
-To infuse entities that don't come from `useEntityList`, such as a collection or search results, use [`useInfusedData`](/v8/hooks/entity-lists/use-infused-data).
+You need the `entities` [bundle](/v8/bundles) in your project, and an endpoint of your own that returns a record by its ID.
 
 ## Usage Example
 
+Pass an `infuseData` function to [`useEntityList`](/v8/hooks/entity-lists/use-entity-list). It is called with each entity's `foreignId`, and what it returns is on the entity as `infusion`:
+
 ```tsx
-import { useEntityList } from "@sublay/react-js";
 import { useEffect } from "react";
+import { useEntityList, useUser } from "@sublay/react-js";
 
 async function fetchProductDetails(productId: string) {
   const res = await fetch(`/api/products/${productId}`);
   if (!res.ok) return null;
-  return res.json(); // { price, stock, category, ... }
+  return res.json(); // { price, stock }
 }
 
-function ProductFeed() {
-  const { infusedEntities, fetchEntities, hasMore, loadMore } = useEntityList({
+export function ProductFeed() {
+  const { user } = useUser();
+  const { infusedEntities, loading, fetchEntities, hasMore, loadMore } = useEntityList({
     listId: "products",
     infuseData: fetchProductDetails,
   });
 
   useEffect(() => {
-    fetchEntities({ sort: { sortBy: "createdAt" }, config: { limit: 20 } });
-  }, []);
+    fetchEntities({ config: { limit: 20 } });
+    // Runs again when the user signs in, signs out or switches accounts.
+  }, [fetchEntities, user?.id]);
 
   return (
-    <ul>
-      {infusedEntities.map((entity) => (
-        <li key={entity.id}>
-          <strong>{entity.title}</strong>
-          {/* infusion fields from your own backend */}
-          <span>{entity.infusion.price ?? "Price unavailable"}</span>
-          <span>{entity.infusion.stock ?? 0} in stock</span>
-        </li>
-      ))}
-    </ul>
+    <div>
+      <ul>
+        {infusedEntities.map((entity) => (
+          <li key={entity.id}>
+            <strong>{entity.title}</strong>
+            <span>{entity.infusion.price ?? "Price unavailable"}</span>
+            <span>{entity.infusion.stock ?? 0} in stock</span>
+          </li>
+        ))}
+      </ul>
+      {hasMore && (
+        <button onClick={() => loadMore()} disabled={loading}>
+          Load more
+        </button>
+      )}
+    </div>
   );
 }
 ```
 
-## `infuseData` Signature
+To add your records to entities that don't come from `useEntityList`, such as a collection or search results, use [`useInfusedData`](/v8/hooks/entity-lists/use-infused-data).
 
-```ts
-infuseData: (foreignId: string) => Promise<Record<string, any> | null>
-```
+## The `infuseData` Function
 
-- Called with the `foreignId` of each entity in the list. A record it returns is kept for the life of the list; after `null` or an error, the next change to the list asks again
-- Return `null` if the record is not found — the entity will still be included with an empty `infusion: {}` object
-- Errors thrown inside `infuseData` are caught and logged; the entity is included with empty infusion data
+Its type is `(foreignId: string) => Promise<Record<string, any> | null>`.
 
-## `infusedEntities` vs `entities`
+- **A record it returns** is kept while the component is mounted, and not fetched again. Another component on the same list loads its own.
+- **Return `null`** when there is no record. The entity is still in the list, with `infusion: {}`.
+- **An error it throws** is logged. That entity gets `infusion: {}`, and the others aren't affected.
 
-`useEntityList` returns two arrays:
+After `null` or an error, the function is called again for that entity the next time the list changes.
 
-| Property | Type | Description |
+## `infusedEntities` and `entities`
+
+| Property | Type | What it holds |
 |----------|------|-------------|
-| `entities` | `Entity[]` | Raw entities from Sublay |
-| `infusedEntities` | `(Entity & { infusion: Record<string, any> })[]` | Entities merged with your external data |
+| `entities` | `Entity[]` | The entities as Sublay returned them |
+| `infusedEntities` | `(Entity & { infusion: Record<string, any> })[]` | The same entities, each with your record as `infusion` |
 
-Use `infusedEntities` when rendering — once the lookups for the current list have settled it has the same items as `entities`, each with an `infusion` object (empty if there is no `foreignId`, or if `infuseData` returned `null` or threw). While they run it keeps the previous items.
+`infusedEntities` updates once the lookups for the list have finished; until then it keeps the previous items, or `[]` the first time. `infusion` is `{}` for an entity with no `foreignId`. Without an `infuseData` function, `infusedEntities` is always `[]`: render `entities`.
 
-<Note>
-  If `infuseData` is not passed to `useEntityList`, `infusedEntities` will be an empty array. Always use `entities` when you do not need infusion.
-</Note>
+## See Also
+
+- [useInfusedData](/v8/hooks/entity-lists/use-infused-data)
+- [useEntityList](/v8/hooks/entity-lists/use-entity-list)
+- [Fetching Entities](/v8/sdk/entity-lists/fetch-entities)
+- [Link entities to records you already have](/v8/sdk/entities/overview#link-entities-to-records-you-already-have)
+- [Entity data model](/v8/data-models/entity)

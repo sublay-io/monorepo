@@ -12,34 +12,38 @@ icon: "cube"
 
 ## Overview
 
-`useFetchEntityReactionsWrapper` is a stateful wrapper around [`useFetchEntityReactions`](/v8/hooks/reactions/use-fetch-entity-reactions) that manages pagination and reaction list state for you. Use it to build "who reacted" UIs — for example, a modal showing all users who upvoted an entity, with infinite scroll.
+`useFetchEntityReactionsWrapper` holds a list of the reactions on an entity, each with the user who reacted, and loads more pages for you. Use it for a "who reacted" list. For one page at a time, or for each user's reputation in a space, use [`useFetchEntityReactions`](/v8/hooks/reactions/use-fetch-entity-reactions).
 
-By default the hook does not fetch on mount. Set `autoFetch: true` to start fetching immediately, or call `refetch()` manually when you're ready (e.g., when a modal opens).
+It works signed in or signed out. For a signed-in user, reactions by users with a block between them, in either direction, are left out (with the `moderation` bundle).
+
+Nothing loads until you call `refetch()` or `loadMore()`, for example when a dialog opens. Set `autoFetch: true` to load the first page right away.
+
+The list is cleared when a parameter, the project or the signed-in user changes. It then loads again by itself only with `autoFetch: true`. It doesn't update when someone reacts, the signed-in user included: call `refetch()`.
 
 ## Usage Example
 
 ```tsx
 import { useFetchEntityReactionsWrapper } from "@sublay/react-js";
 
-function WhoReacted({ entityId }: { entityId: string }) {
-  const { reactions, loading, hasMore, loadMore, refetch } =
+function WhoUpvoted({ entityId }: { entityId: string }) {
+  const { reactions, loading, error, hasMore, loadMore } =
     useFetchEntityReactionsWrapper({
       entityId,
       reactionType: "upvote",
-      limit: 20,
       autoFetch: true,
     });
 
   return (
     <div>
       <ul>
-        {reactions.map((r) => (
-          <li key={r.id}>{r.user?.username}</li>
+        {reactions.map((reaction) => (
+          <li key={reaction.id}>{reaction.user.username}</li>
         ))}
       </ul>
+      {error && <p>Couldn't load the reactions.</p>}
       {hasMore && (
-        <button onClick={loadMore} disabled={loading}>
-          Load more
+        <button onClick={() => loadMore()} disabled={loading}>
+          {error ? "Try again" : "Load more"}
         </button>
       )}
     </div>
@@ -50,51 +54,59 @@ function WhoReacted({ entityId }: { entityId: string }) {
 ## Parameters
 
 <ParamField body="entityId" type="string" required>
-  The entity to fetch reactions for.
+  The entity whose reactions to list. Nothing loads while it is an empty string.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Number of reactions per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 entity/invalid-query`, never lowered to `100`.
+<ParamField body="limit" type="number" default={20}>
+  Reactions per page: a whole number from `1` to `100`. A larger value is refused with `entity/invalid-query`, not lowered to `100`.
 </ParamField>
 
 <ParamField body="reactionType" type="ReactionType">
-  Filter to a specific reaction type. When omitted, all reaction types are returned.
+  Only reactions of this type: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Left out: all types.
 </ParamField>
 
-<ParamField body="sortDir" type='"asc" | "desc"'>
-  Sort direction by creation date. Default: `"desc"`.
-</ParamField>
-
-<ParamField body="autoFetch" type="boolean">
-  If `true`, fetch automatically on mount. Default: `false`.
+<ParamField body="sortDir" type='"asc" | "desc"' default="desc">
+  Sort by when the user first reacted: `"desc"` for newest first, `"asc"` for oldest first.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+  Extra data to add to each user, as a single value or an array. The only value is `"files"`: the user's `avatarFile` (`null` for none and without the `files-images` bundle). Without it there is no `avatarFile` key.
+</ParamField>
+
+<ParamField body="autoFetch" type="boolean" default={false}>
+  `true` loads the first page right away, and again whenever the list is cleared.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="reactions" type="Reaction[]">
-  The current list of fetched reactions. Appended to on each `loadMore` call.
+  The [reactions](/v8/data-models/reaction) loaded so far. Each `user` is a [user summary](/v8/data-models/user#user-summary). `loadMore` adds the next page.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` while fetching the initial page or loading more.
+  `true` while a page is loading.
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The last load failure, or `null`. Cleared when the next load starts; `loadMore()` retries it. A [`SublayError`](/v8/hooks/overview#sublayerror).
+  The last failure, as a [`SublayError`](/v8/hooks/overview#sublayerror). Cleared when the next load starts.
 </ResponseField>
 
 <ResponseField name="hasMore" type="boolean">
-  `true` while `loadMore()` has something to fetch: a next page, or a load that failed.
+  `true` when `loadMore` has something to fetch: a next page, or the page that failed. Also `true` before the first page is loaded.
 </ResponseField>
 
 <ResponseField name="loadMore" type="() => Promise<void>">
-  Load the next page of reactions and append it, or retry the load that failed. With `autoFetch` off, the first call loads page 1. Does nothing while a load is running or when there is nothing more. Never rejects: a failure lands in `error`.
+  Loads the next page, the first one if nothing is loaded yet, or retries the page that failed. Does nothing while a page is loading or when `hasMore` is `false`. Never rejects: failures land in `error`.
 </ResponseField>
 
 <ResponseField name="refetch" type="() => Promise<void>">
-  Reload from page 1. The loaded reactions stay until the new first page replaces them. Never rejects: a failure lands in `error`.
+  Reloads from the first page. The loaded reactions stay until the new first page replaces them. Never rejects: failures land in `error`.
 </ResponseField>
+
+## See Also
+
+- [Fetch Entity Reactions](/v8/api-reference/entities/fetch-reactions): the endpoint
+- [Fetch entity reactions](/v8/hooks/reactions/use-fetch-entity-reactions): one page at a time
+- [Use comment reactions](/v8/hooks/reactions/use-fetch-comment-reactions-wrapper)
+- [Reactions guide](/v8/sdk/reactions/overview)
+- [Reaction data model](/v8/data-models/reaction)

@@ -1,113 +1,184 @@
 ---
 title: "Overview"
-description: "The central content unit in Sublay — posts, articles, products, listings, and anything else your app centers around"
+description: "Create, show and manage the content your app is built around"
 ---
 
-<Note>
-  **Requires the `entities` bundle.** A project without the entities bundle returns `403 database/tables-not-available` for entity endpoints. `comments` and `collections` build on entities and require it too. See [Bundles](/v8/bundles).
-</Note>
+An **entity** is a piece of content in your app: whatever your users react to, comment on and save, such as an article, a product, a photo or a question. With the SDK you can create, show, edit and delete entities, list them, and link them to records you already keep.
 
-An **entity** is the central content unit in Sublay. It represents whatever your app centers around — a blog post, a product listing, a forum thread, a photo, or any other item that users react to, comment on, collect or vote on.
+You need the `entities` [bundle](/v8/bundles) in your project, and a [`SublayProvider`](/v8/quick-start) above your components. Without the bundle, every request about entities fails with `403 database/tables-not-available`. The `comments` and `collections` bundles need it too. Everything here is exported by `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo`.
 
 Entities can be:
-- Created by your users (or your backend) directly in Sublay, which stores and serves them
-- Organized into [Spaces](/v8/sdk/spaces/overview)
-- Published immediately or saved as **drafts** for later publishing
-- Enriched with file attachments, images, keywords, mentions, location, and custom metadata
-- Linked to records you already keep in your own database, through a `foreignId`
+
+- Created by your users, or by your backend with the [Node SDK](/v8/node-sdk/entities)
+- Placed in [spaces](/v8/sdk/spaces/overview)
+- Published at once, or kept as [drafts](/v8/sdk/entities/drafts-and-publishing) first
+- Given images, files, keywords, mentions, a location and metadata of your own
+- Linked to records in your own database, through a `foreignId`
 
 ## Creating Entities
 
-An entity starts in Sublay. `useCreateEntity` creates one; a signed-in user's entity is theirs:
+`useCreateEntity` creates one. A signed-in user is the author of the entities they create:
 
 ```tsx
+import { useState } from "react";
 import { useCreateEntity } from "@sublay/react-js";
 
-function NewEntityButton() {
+export function NewEntityButton({ onCreated }: { onCreated: (entityId: string) => void }) {
   const createEntity = useCreateEntity();
+  const [failed, setFailed] = useState(false);
 
   const handleCreate = async () => {
-    const entity = await createEntity({ title: "Hello World", content: "My first entity" });
-    console.log("Created:", entity.id);
+    setFailed(false);
+    try {
+      const entity = await createEntity({ title: "Hello World", content: "My first entity" });
+      onCreated(entity.id);
+    } catch {
+      setFailed(true);
+    }
   };
 
-  return <button onClick={handleCreate}>Create</button>;
+  return (
+    <>
+      <button onClick={handleCreate}>Create</button>
+      {failed && <p>Couldn't create it. Try again.</p>}
+    </>
+  );
 }
 ```
 
-Everything else then refers to the entity by its `id` — loading it, listing it, commenting on it, reacting to it. For a complete walkthrough, see [Build your first Sublay app](/v8/quick-start).
+Show this only to signed-in users. By default a signed-out visitor can create an entity too, but it has no author, so nobody can edit or delete it from the app. See [Without a Signed-in User](/v8/hooks/entities/use-create-entity#without-a-signed-in-user).
 
-## How Entities Work
+Everything else refers to the entity by its `id`: loading it, commenting on it, reacting to it. For a complete walkthrough, see [Build your first Sublay app](/v8/quick-start).
 
-The standard pattern for working with a single entity is via the `EntityProvider` + `useEntity` pair. Wrap a component tree with `EntityProvider` (for example `<EntityProvider entityId={entity.id}>`) to load and provide entity state, then access that state from any child component using `useEntity`.
+## Showing Entities
 
-For browsing lists of entities, use `useEntityList`. See [Entity Lists](/v8/sdk/entity-lists/overview).
+- **One entity:** wrap the page in an `EntityProvider` and read it with `useEntity` from any component inside. See [EntityProvider & useEntity](/v8/sdk/entities/provider-and-hook).
+- **A list:** use `useEntityList`, with sorting, filters and pages. See [Entity Lists](/v8/sdk/entity-lists/overview).
 
 ## Link Entities to Records You Already Have
 
-When the item your users interact with already lives in your own database — an article in your CMS, a product in your catalog — give its Sublay entity a `foreignId`: your own ID for that record. You can then find the entity by that ID instead of storing Sublay's `id` next to your record.
+When the content already lives in your own database, such as an article in your CMS or a product in your catalog, give its entity a `foreignId`: your own ID for that record. You then find the entity by that ID, and don't have to store Sublay's `id` next to your record.
 
 ```tsx
-<EntityProvider foreignId={article.id} createIfNotFound>
-  <ArticleReactions />
-</EntityProvider>
+import { EntityProvider } from "@sublay/react-js";
+import { ArticleReactions } from "./ArticleReactions"; // your component, reading useEntity()
+
+export function ArticleFooter({ article }: { article: { id: string } }) {
+  return (
+    <EntityProvider foreignId={article.id} createIfNotFound>
+      <ArticleReactions />
+    </EntityProvider>
+  );
+}
 ```
 
-`createIfNotFound` creates the entity the first time it's looked up. That entity has no author, and the project's **Who can create entities without an author** setting decides who may create one. See [`useFetchOrCreateEntityByForeignId`](/v8/hooks/entities/use-fetch-or-create-entity-by-foreign-id). Comment sections take `foreignId` and `createIfNotFound` the same way.
+`createIfNotFound` creates the entity the first time it's looked up. That entity has no author, and the project's **Who can create entities without an author** setting decides who may create one. See [Fetch or create entity by foreign ID](/v8/hooks/entities/use-fetch-or-create-entity-by-foreign-id#who-may-create-one). Comment sections take `foreignId` and `createIfNotFound` the same way.
+
+To show the record itself next to the entity in a list, see [Infusing Data](/v8/sdk/entity-lists/infuse-data).
+
+## The `include` Parameter
+
+By default an entity comes without its author, space and files. Ask for related data with `include`, as one value or an array. The fetch hooks, `EntityProvider` and the lists take it:
+
+| Value | What it adds |
+|-------|-------------|
+| `"user"` | `user`: the author, as a [user summary](/v8/data-models/user#user-summary) |
+| `"space"` | `space`: the entity's space, as a [space summary](/v8/data-models/space#space-summary) |
+| `"topComments"` | `topComments`: the entity's best top-level comments. Set how many with `topCommentsLimit` (`1` by default, at most `5`), and the reaction that ranks them with `topCommentsSortByReaction` (`"upvote"` by default). See [Top Comments](/v8/data-models/entity#top-comments) |
+| `"saved"` | `saved`: whether the signed-in user saved the entity, and in which of their collections. See [Saved State](/v8/data-models/entity#saved-state) |
+| `"files"` | Every file record in the response: the entity's `files`, the `avatarFile` of its author and space, and, with `"topComments"`, the files and authors' avatars of those comments |
+| `"grants"` | `grants`: the entity's [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary) |
+
+```tsx
+import { EntityProvider } from "@sublay/react-js";
+import { EntityDetail } from "./EntityDetail"; // your component, reading useEntity()
+
+export function EntityPage({ entityId }: { entityId: string }) {
+  return (
+    <EntityProvider
+      entityId={entityId}
+      include={["user", "topComments"]}
+      topCommentsLimit={3}
+    >
+      <EntityDetail />
+    </EntityProvider>
+  );
+}
+```
+
+Some requests take fewer values: drafts and deleted entities take no `"topComments"` or `"saved"`, a collection's entities take no `"saved"`, and creating, updating, publishing and restoring take only `"files"`. Any other value is refused with a `400`.
 
 ## In This Section
 
 <CardGroup cols={2}>
   <Card title="EntityProvider & useEntity" href="/v8/sdk/entities/provider-and-hook">
-    Load a single entity by ID, foreign ID, or short ID. Access its state and perform updates and deletes from any child component.
+    Load one entity, and show, edit or delete it from any component below.
   </Card>
   <Card title="Drafts & Publishing" href="/v8/sdk/entities/drafts-and-publishing">
-    Create entities as drafts, list the current user's drafts, and publish them when ready.
+    Save entities as drafts, list them, and publish them when they are ready.
   </Card>
 </CardGroup>
 
 ## Hooks
 
 <CardGroup cols={2}>
+  <Card title="useEntity" href="/v8/hooks/entities/use-entity">
+    The entity an `EntityProvider` holds, with update and delete.
+  </Card>
+  <Card title="useEntityData" href="/v8/hooks/entities/use-entity-data">
+    The same for a single component, without a provider.
+  </Card>
+  <Card title="useFetchEntity" href="/v8/hooks/entities/use-fetch-entity">
+    Fetch one entity by its ID.
+  </Card>
+  <Card title="useFetchEntityByForeignId" href="/v8/hooks/entities/use-fetch-entity-by-foreign-id">
+    Fetch one entity by your own ID for it.
+  </Card>
+  <Card title="useFetchOrCreateEntityByForeignId" href="/v8/hooks/entities/use-fetch-or-create-entity-by-foreign-id">
+    The same, creating the entity when there is none.
+  </Card>
+  <Card title="useFetchEntityByShortId" href="/v8/hooks/entities/use-fetch-entity-by-short-id">
+    Fetch one entity by the short ID in a share link.
+  </Card>
+  <Card title="useFetchManyEntities" href="/v8/hooks/entities/use-fetch-many-entities">
+    Fetch one page of entities, filtered and sorted.
+  </Card>
+  <Card title="useFetchManyEntitiesWrapper" href="/v8/hooks/entities/use-fetch-many-entities-wrapper">
+    A list of entities that lives in one component.
+  </Card>
   <Card title="useCreateEntity" href="/v8/hooks/entities/use-create-entity">
-    Create a new entity with optional file and image uploads.
+    Create an entity, with images and files.
   </Card>
   <Card title="useUpdateEntity" href="/v8/hooks/entities/use-update-entity">
-    Update an entity's title, content, keywords, attachments or metadata, and add or remove its images and files.
+    Change an entity's fields, and add or remove its files.
   </Card>
   <Card title="useDeleteEntity" href="/v8/hooks/entities/use-delete-entity">
     Delete an entity.
   </Card>
   <Card title="useRestoreEntity" href="/v8/hooks/entities/use-restore-entity">
-    Restore one of the current user's soft-deleted entities.
+    Bring back a soft-deleted entity.
   </Card>
   <Card title="useFetchDeletedEntities" href="/v8/hooks/entities/use-fetch-deleted-entities">
-    Fetch one page of the current user's soft-deleted entities.
+    Fetch one page of the user's soft-deleted entities.
   </Card>
   <Card title="useFetchDeletedEntitiesWrapper" href="/v8/hooks/entities/use-fetch-deleted-entities-wrapper">
-    A paginated list of the current user's soft-deleted entities, with restore built in.
+    A list of the user's soft-deleted entities, with restore built in.
+  </Card>
+  <Card title="useFetchDrafts" href="/v8/hooks/entities/use-fetch-drafts">
+    Fetch one page of the user's drafts.
+  </Card>
+  <Card title="usePublishDraft" href="/v8/hooks/entities/use-publish-draft">
+    Publish a draft.
   </Card>
 </CardGroup>
 
-## The `include` Parameter
+## See Also
 
-The entity fetch hooks accept an optional `include` parameter that populates related data: one value or an array of values. Each endpoint accepts only the values it supports — drafts don't take `"topComments"` or `"saved"`, collection entities don't take `"saved"` — and an unknown value is rejected with `400`:
-
-| Value | What it adds |
-|-------|-------------|
-| `"user"` | The entity author, as a [user summary](/v8/data-models/user#user-summary) |
-| `"space"` | The entity's space, as a [space summary](/v8/data-models/space#space-summary) |
-| `"topComments"` | The entity's best top-level comments, as full `Comment` objects. Tune with `topCommentsLimit` (default `1`, max `5`) and `topCommentsSortByReaction` (default `"upvote"`). See [Top comments](/v8/data-models/entity#top-comments). |
-| `"saved"` | `saved: { isSaved, collections }` — whether the current user saved the entity, and which of their collections hold it. See [Saved state](/v8/data-models/entity#saved-state) |
-| `"files"` | Every file record in the response: the entity's `files`, the `avatarFile` of its author and space, and (with `"topComments"`) the top comments' files and authors' avatars |
-| `"grants"` | The entity's [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary) — `{ total, count, viewerTotal }` |
-
-```tsx
-const entity = await fetchEntity({ entityId, include: ["user", "topComments"], topCommentsLimit: 3 });
-```
-
-`EntityProvider` takes the same `include`, `topCommentsLimit` and `topCommentsSortByReaction` props for the entity it fetches. See [Loading related data](/v8/sdk/entities/provider-and-hook#loading-related-data).
-
-## Entity Data Model
-
-See the [Entity data model](/v8/data-models/entity) for the complete field reference.
+- [Entity data model](/v8/data-models/entity)
+- [Entity Lists](/v8/sdk/entity-lists/overview)
+- [Comments](/v8/sdk/comments/overview)
+- [Node SDK: Entities](/v8/node-sdk/entities)
+- [JS SDK: Entities](/v8/js-sdk/entities)
+- [Create Entity](/v8/api-reference/entities/create-entity): the endpoint
+- [Reactions](/v8/sdk/reactions/overview)
+- [Managing Collections](/v8/sdk/collections/managing-collections#add-a-save-button-to-a-feed): a save button for a feed

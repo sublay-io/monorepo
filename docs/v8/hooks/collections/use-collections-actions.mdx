@@ -1,6 +1,6 @@
 ---
 title: "Use collections actions"
-description: "Low-level actions for fetching, creating, updating, and deleting collections"
+description: "Act on any collection by its ID, and load collections again"
 icon: "cube"
 ---
 
@@ -12,21 +12,40 @@ icon: "cube"
 
 ## Overview
 
-`useCollectionsActions` exposes every collection action as a standalone callable function. It is used internally by `useCollections` but can also be used directly when you need fine-grained control over collection operations without the navigation state. Every action works in the project of the nearest `SublayProvider`.
+`useCollectionsActions` gives you every collection action as a function, acting on the collection you name. Use it to save into a fixed collection, to remove an entity from a collection that isn't open, or to load collections again.
 
-<Note>For most use cases, prefer `useCollections` — it combines these actions with navigation state. Use `useCollectionsActions` only when you need to perform actions independently of a navigation context.</Note>
+To browse collections, use [`useCollections`](/v8/hooks/collections/use-collections) instead. It is built on this hook and shares its state: the open collection and the loaded ones are the same for both. This hook loads nothing by itself and returns only functions, so read the collections with `useCollections`.
+
+The user must be signed in.
 
 ## Usage Example
 
 ```tsx
-import { useCollectionsActions } from "@sublay/react-js";
+import { useState } from "react";
+import { useCollectionsActions, type Entity } from "@sublay/react-js";
 
-function QuickSaveButton({ entity, collectionId }) {
+export function SaveToButton({
+  entity,
+  collectionId,
+}: {
+  entity: Entity;
+  collectionId: string;
+}) {
   const { addToCollection } = useCollectionsActions();
+  const [status, setStatus] = useState<"idle" | "saved" | "failed">("idle");
+
+  const handleSave = async () => {
+    try {
+      await addToCollection({ collectionId, entity });
+      setStatus("saved");
+    } catch {
+      setStatus("failed");
+    }
+  };
 
   return (
-    <button onClick={() => addToCollection({ collectionId, entity })}>
-      Save
+    <button onClick={handleSave}>
+      {status === "saved" ? "Saved" : status === "failed" ? "Try again" : "Save"}
     </button>
   );
 }
@@ -34,54 +53,73 @@ function QuickSaveButton({ entity, collectionId }) {
 
 ## Returns
 
-### Navigation
+### Saving Entities
+
+Both show at once in a list of the collection's entities, and are undone there if the request fails. They then reject with a [`SublayError`](/v8/hooks/overview#sublayerror); the codes are on [`useCollections`](/v8/hooks/collections/use-collections#error-codes).
+
+<ResponseField name="addToCollection" type="(props: { collectionId: string; entity: Entity }) => Promise<void>">
+  Saves an entity into a collection. Takes the whole [entity](/v8/data-models/entity), not its ID. Saving one that is already there changes nothing. In lists loaded with [`useEntityList`](/v8/hooks/entity-lists/use-entity-list) and `include: "saved"`, the entity's `saved` then shows the collection.
+</ResponseField>
+
+<ResponseField name="removeFromCollection" type="(props: { collectionId: string; entityId: string }) => Promise<void>">
+  Takes an entity out of one collection; it stays in the others. Removing one that isn't there isn't an error. In `useEntityList` lists the collection leaves the entity's `saved.collections`, and `isSaved` stays `true` only while another collection is listed.
+</ResponseField>
+
+### Changing Collections
+
+These three don't reject when the server refuses the change: the failure is logged and nothing changes.
+
+<ResponseField name="createCollection" type="(props: { parentCollectionId: string; name: string }) => Promise<void>">
+  Creates a collection inside the parent you name, and opens it when `useCollections` has a collection open. `name` is 1 to 255 characters after trimming, and no other collection in the same parent may have it. The promise resolves to nothing, also after a failure.
+
+  If the collections inside that parent weren't loaded yet, call `fetchSubCollections` for the parent afterwards; otherwise only the new one is listed in it.
+</ResponseField>
+
+<ResponseField name="updateCollection" type="(props: { collectionId: string; name: string }) => Promise<void>">
+  Renames a collection, under the same rules for `name`. Pass the new name next to `collectionId`. The root can't be renamed. The new name shows in `useCollections`, and in `saved.collections` of entities in `useEntityList` lists.
+</ResponseField>
+
+<ResponseField name="deleteCollection" type="(props: { collection: Collection }) => Promise<{ deletedCollectionIds: string[] } | undefined>">
+  Deletes a collection and every collection inside it, at any depth. Takes the whole [collection](/v8/data-models/collection). The entities saved in them aren't deleted. The root can't be deleted.
+
+  Resolves to the IDs of all the deleted collections, or to `undefined` when the delete failed. If the open collection was deleted, the last one opened before it that still exists is opened. Entities in `useEntityList` lists drop the deleted collections from `saved.collections`; `isSaved` stays `true` only while another collection is listed.
+</ResponseField>
+
+### Loading
+
+The results show in `useCollections`; the functions themselves resolve to nothing. They don't reject: a failure is logged.
+
+<ResponseField name="fetchRootCollection" type="() => Promise<void>">
+  Loads the user's root collection, creating it if they have none, and opens it. `useCollections` does this by itself. Call it to try again after a failure, or to refresh the root's `entityCount` while the root is open. The endpoint allows 10 requests per 5 minutes per IP.
+</ResponseField>
+
+<ResponseField name="fetchSubCollections" type="(props: { collectionId: string }) => Promise<void>">
+  Loads the collections directly inside a collection, with fresh `entityCount`s, replacing the ones loaded before. It doesn't open anything.
+</ResponseField>
+
+### Moving Around
+
+These move the open collection of `useCollections`, everywhere in the app.
 
 <ResponseField name="openCollection" type="(collection: Collection) => void">
-  Push a collection onto the Redux navigation stack.
+  Opens a collection and remembers the one that was open, for `goBack`.
 </ResponseField>
 
 <ResponseField name="goBack" type="() => void">
-  Pop the current collection from the navigation stack.
+  Returns to the collection that was open before. Does nothing at the start.
 </ResponseField>
 
 <ResponseField name="goToRoot" type="() => void">
-  Reset navigation to the root collection.
+  Returns to the root collection and forgets the way back.
 </ResponseField>
-
-### Data Fetching
-
-<ResponseField name="fetchRootCollection" type="() => Promise<void>">
-  Fetch and set the user's root collection in Redux state.
-</ResponseField>
-
-<ResponseField name="fetchSubCollections" type="({ collectionId }: { collectionId: string }) => Promise<void>">
-  Fetch sub-collections for a given collection and update Redux state.
-</ResponseField>
-
-### CRUD Operations
-
-<ResponseField name="createCollection" type="({ parentCollectionId, name }: { parentCollectionId: string; name: string }) => Promise<void>">
-  Create a new sub-collection under the specified parent collection. Navigates into the new collection after creation.
-</ResponseField>
-
-<ResponseField name="updateCollection" type="({ collectionId, name }: { collectionId: string; name: string }) => Promise<void>">
-  Update a collection's `name`, passed next to `collectionId`. Loaded entity lists that list the collection in `saved` show the new name.
-</ResponseField>
-
-<ResponseField name="deleteCollection" type="({ collection }: { collection: Collection }) => Promise<{ deletedCollectionIds: string[] } | undefined>">
-  Delete a collection and every collection under it. Once it succeeds, it resolves to `{ deletedCollectionIds }` (the deleted collection and every collection under it), and the deleted collections leave Redux state. If the current collection is one of them, navigation moves back to the most recent collection in the history that wasn't deleted; otherwise it stays where it is. Entity lists loaded with `useEntityList` that carry `saved` drop the deleted collections from each entity's `saved.collections`, with `isSaved` staying `true` only while another collection is listed. Resolves to `undefined` when the delete fails.
-</ResponseField>
-
-<ResponseField name="addToCollection" type="({ collectionId, entity }: { collectionId: string; entity: Entity }) => Promise<void>">
-  Add an entity to a collection by creating a junction table entry. Once it succeeds, loaded entity lists that carry `saved` (fetched with `include=saved`) add the collection, with the name the response gives, to the entity's `saved.collections` and set `isSaved` to `true`.
-</ResponseField>
-
-<ResponseField name="removeFromCollection" type="({ collectionId, entityId }: { collectionId: string; entityId: string }) => Promise<void>">
-  Remove an entity from a collection. Once it succeeds, loaded entity lists that carry `saved` drop the collection from the entity's `saved.collections`; `isSaved` stays `true` only while another collection is listed.
-</ResponseField>
-
-### Utility
 
 <ResponseField name="resetCollections" type="() => void">
-  Clear all collections state from Redux (e.g., on sign-out).
+  Forgets every loaded collection, the open one, and the loaded entities of every collection. A mounted `useCollections` then starts again from the root. A list that was given its own `collectionId` stays empty until its `refetch` is called. You don't need this on sign-out: signing out and switching accounts already clear everything.
 </ResponseField>
+
+## See Also
+
+- [Use collections](/v8/hooks/collections/use-collections)
+- [Managing Collections](/v8/sdk/collections/managing-collections): the guide
+- [Fetch collection entities](/v8/hooks/collections/use-fetch-collection-entities-wrapper)
+- [Collection data model](/v8/data-models/collection)

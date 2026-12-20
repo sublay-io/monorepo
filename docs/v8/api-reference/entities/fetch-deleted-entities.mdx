@@ -10,46 +10,52 @@ description: "List the soft-deleted entities the caller may restore"
 | **Bundle** | [`entities`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Returns a paginated list of soft-deleted entities (see [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes)): the ones the caller may bring back with [Restore Entity](/v8/api-reference/entities/restore-entity). Soft-deleted drafts are included (`isDraft: true`). Entities deleted in ghost mode can't be restored, so they aren't listed. Works on every plan, whatever the project's current deletion mode.
+Lists the [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes) entities the caller may bring back with [Restore Entity](/v8/api-reference/entities/restore-entity), most recently deleted first:
 
-Who sees what follows who may restore:
-
-- A user's own access token, or a service key naming them in `actingUserId`: that user's own soft-deleted entities.
-- A service key naming nobody: the app-owned (author-less) soft-deleted entities only.
+- **A user's own token, or a service key naming them in `actingUserId`**: that user's own soft-deleted entities.
+- **A service key naming nobody**: the app-owned ones only (entities with no author).
 
 No request lists every user's deleted entities: that view is only in the dashboard's **Database** editor (the Entities table with **Show deleted** on).
+
+Soft-deleted drafts are included (`isDraft: true`). Entities deleted in ghost mode can't be restored, so they aren't listed. The endpoint works on every plan, whatever the project's current deletion mode. Listing entities here doesn't count views.
 
 ## Query Parameters
 
 <ParamField query="page" type="number" default={1}>
-  Page number (1-indexed): a whole number, `1` or more. Defaults to `1`. Any other value returns `400 entity/invalid-query` with `param: "page"`.
+  Page number, starting at `1`: a whole number of `1` or more. Any other value is refused with `400 entity/invalid-query`.
 </ParamField>
 
 <ParamField query="limit" type="number" default={10}>
-  Entities per page: a whole number from `1` to `100`. Defaults to `10`. A larger value returns `400 entity/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
+  Entities per page: a whole number from `1` to `100`. Any other value, larger ones included, is refused with `400 entity/invalid-query`. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
 <ParamField query="include" type="string">
-  Associations to include. Pass it as one comma-separated value (`include=user,space`) or as repeated params (`include=user&include=space`). Values:
-  - `user` — the author, as a [user summary](/v8/data-models/user#user-summary)
-  - `space` — the space the entity belongs to, as a [space summary](/v8/data-models/space#space-summary) with the viewer's `isMember` and `userStatus` (`null` when the viewer can't see that space)
-  - `files` — every file record in the response: the entity's `files`, the author's and the space's `avatarFile` (with `user` / `space`). Without the `files-images` bundle, `files: []` and `avatarFile: null`. See [`include` and files](/v8/api-reference/getting-started#include-and-files)
-  - `grants` — the [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary) for the entity
+  Extra data to add to each entity, as a comma-separated value (`include=user,space`) or repeated params, in any letter case:
 
-  Values are case-insensitive. Any other value returns `400 entity/invalid-query`.
+  - `user`: the author, as a [user summary](/v8/data-models/user#user-summary). `null` for an entity with no author.
+  - `space`: the entity's space, as a [space summary](/v8/data-models/space#space-summary) with the viewer's `isMember` and `userStatus`. `null` when the entity is in no space, or the viewer can't see that space.
+  - `files`: every file record in the response: the entity's `files`, and the author's and the space's `avatarFile` (with `user` and `space`). Without the `files-images` bundle, `files: []` and `avatarFile: null`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  - `grants`: the [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
+
+  Any other value is refused with `400 entity/invalid-query`. `topComments` and `saved` aren't accepted here.
 </ParamField>
 
 <ParamField query="actingUserId" type="string">
-  Service key only: the user whose soft-deleted entities are listed; the request runs exactly as their own access token's. Leave it out to list the app-owned ones. A user token always acts as its own user and must not send it (`400 entity/acting-user-not-allowed`).
+  Service key only: the user this request acts as. Without it, the app-owned entities are listed; with it, that user's own. An id that matches no user gets `404 entity/user-not-found`. A user token always acts as its own user and must not send it (`400 entity/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns a paginated response:
-
 ```json
 {
-  "data": [ ...Entity[] ],
+  "data": [
+    {
+      "id": "9b2f4c1e-7a3d-4e58-b6c0-1f2a3b4c5d6e",
+      "title": "Sunset over the bay",
+      "deletedAt": "2026-01-15T09:30:00.000Z",
+      "…": "…"
+    }
+  ],
   "pagination": {
     "page": 1,
     "pageSize": 10,
@@ -60,29 +66,34 @@ Returns a paginated response:
 }
 ```
 
-Each item is an [Entity](/v8/data-models/entity) with `deletedAt` set. Results are ordered by most recently deleted first.
+Each item in `data` is an [Entity](/v8/data-models/entity) with `deletedAt` set.
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
   <Accordion title="Invalid Query — 400">
-    Returned when `page` or `limit` breaks the [pagination rule](/v8/api-reference/getting-started#pagination) (`param` names it), or `include` contains a value that isn't accepted here.
+    `page` or `limit` breaks the [pagination rule](/v8/api-reference/getting-started#pagination), `include` has a value that isn't accepted here, or `actingUserId` isn't a UUID. `param` names the field.
 
     ```json
     { "error": "page: Page must be a whole number of 1 or more.", "code": "entity/invalid-query", "param": "page" }
     ```
+
+    ```json
+    { "error": "include: Unknown include `saved`. Allowed: user, space, files, grants.", "code": "entity/invalid-query", "param": "include" }
+    ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "entity/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Unauthorized — 401">
-    Returned when the request has no credentials.
-  </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "entity/user-not-found" }
     ```
@@ -91,5 +102,9 @@ Each item is an [Entity](/v8/data-models/entity) with `deletedAt` set. Results a
 
 ## See Also
 
-- [Delete Entity](/v8/api-reference/entities/delete-entity)
+- [`useFetchDeletedEntities`](/v8/hooks/entities/use-fetch-deleted-entities): the React hook
+- [`entities.fetchDeletedEntities` in the Node SDK](/v8/node-sdk/entities#fetchdeletedentities)
+- [`entities.fetchDeletedEntities` in the JS SDK](/v8/js-sdk/entities#fetchdeletedentities)
 - [Restore Entity](/v8/api-reference/entities/restore-entity)
+- [Delete Entity](/v8/api-reference/entities/delete-entity)
+- [Entity data model](/v8/data-models/entity)

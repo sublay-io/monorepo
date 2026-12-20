@@ -12,46 +12,85 @@ icon: "plug"
 
 ## Overview
 
-`useRestoreEntity` returns a function that restores one of the signed-in user's soft-deleted entities (see [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes)). The entity, its comments, its files and the reputation for creating it come back; its collection entries and closed reports don't. A draft comes back as a draft.
+`useRestoreEntity` returns a function that brings back one of the signed-in user's soft-deleted entities. Entities can be restored only when they were deleted while the project's [deletion mode](/v8/api-reference/entities/delete-entity#deletion-modes) was **Soft**.
 
-The restore is refused (`404 entity/not-found`) for an entity that isn't soft-deleted, was deleted in ghost mode, or isn't the user's own. It also follows the posting rules of the entity's space: a user who can no longer post there, or who is suspended, gets the refusal [Restore Entity](/v8/api-reference/entities/restore-entity#error-responses) describes, and the entity stays in the trash.
+The entity, its comments, its files and the reputation its author earned for creating it come back. Its collection entries and closed reports don't. A draft comes back as a draft.
 
-To show a list of deleted entities with a restore button, [`useFetchDeletedEntitiesWrapper`](/v8/hooks/entities/use-fetch-deleted-entities-wrapper) also takes the restored entity out of its list.
+The restore follows the posting rules of the entity's space: a user who can no longer post there can't restore the entity, and it stays deleted.
+
+Nothing on screen changes by itself. To show a list of deleted entities with a restore button, use [`useFetchDeletedEntitiesWrapper`](/v8/hooks/entities/use-fetch-deleted-entities-wrapper): its `restoreEntity` also takes the entity out of the list.
 
 ## Usage Example
 
 ```tsx
-import { useRestoreEntity } from "@sublay/react-js";
+import { useState } from "react";
+import { useRestoreEntity, type Entity } from "@sublay/react-js";
 
-function RestoreButton({ entityId }: { entityId: string }) {
+function RestoreButton({
+  entityId,
+  onRestored,
+}: {
+  entityId: string;
+  onRestored: (entity: Entity) => void;
+}) {
   const restoreEntity = useRestoreEntity();
+  const [failed, setFailed] = useState(false);
 
   const handleRestore = async () => {
-    const entity = await restoreEntity({ entityId });
-    console.log("Restored:", entity.id);
+    setFailed(false);
+    try {
+      onRestored(await restoreEntity({ entityId }));
+    } catch {
+      setFailed(true);
+    }
   };
 
-  return <button onClick={handleRestore}>Restore</button>;
+  return (
+    <>
+      <button onClick={handleRestore}>Restore</button>
+      {failed && <p>Couldn't restore it. Try again.</p>}
+    </>
+  );
 }
 ```
 
 ## Parameters
+
+Passed to the returned function, as one object.
 
 <ParamField body="entityId" type="string" required>
   The ID of the soft-deleted entity.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the entity's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+  Extra data to add to the returned entity. The only value is `"files"`: it adds the entity's `files` (`[]` for none and without the `files-images` bundle) and its author's `avatarFile`. Without it those keys are absent.
 </ParamField>
 
 ## Returns
 
-<ResponseField name="Entity" type="Entity">
-  The restored entity, with its author as `user`. See [Entity data model](/v8/data-models/entity).
+The function resolves to the restored [`Entity`](/v8/data-models/entity).
+
+<ResponseField name="entity" type="Entity">
+  The entity with `deletedAt: null` and its author (`user`) as a [user summary](/v8/data-models/user#user-summary). Its `userReaction` is always `null`: fetch the entity to get the user's own reaction.
 </ResponseField>
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `entityId`.
+
+| Code | Meaning |
+|---|---|
+| `entity/not-found` | The entity isn't soft-deleted, was deleted in ghost mode, or isn't the user's own |
+| `space/posting-not-allowed` | The user can no longer post in the entity's space |
+| `entity/space-not-found` | The entity's space is gone, or the user can't see it |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
+
+See [Restore Entity](/v8/api-reference/entities/restore-entity#error-responses) for the full list.
 
 ## See Also
 
-- [Restore Entity API](/v8/api-reference/entities/restore-entity)
-- [useFetchDeletedEntitiesWrapper](/v8/hooks/entities/use-fetch-deleted-entities-wrapper)
+- [Restore Entity](/v8/api-reference/entities/restore-entity): the endpoint
+- [Use deleted entities](/v8/hooks/entities/use-fetch-deleted-entities-wrapper)
+- [Fetch deleted entities](/v8/hooks/entities/use-fetch-deleted-entities)
+- [Delete entity](/v8/hooks/entities/use-delete-entity)
+- [Entity data model](/v8/data-models/entity)

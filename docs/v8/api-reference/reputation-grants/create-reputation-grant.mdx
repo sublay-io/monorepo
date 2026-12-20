@@ -10,95 +10,154 @@ description: "Transfer reputation from one user's bucket to another user's bucke
 | **Bundle** | [`reputation`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Transfers reputation between two users. This is a **debited transfer**: the amount leaves the sender's bucket and lands in the recipient's bucket for the same space. Nothing is created — see [Mint Reputation Grant](/v8/api-reference/reputation-grants/mint-reputation-grant) for that.
+Moves reputation from one user to another. The amount leaves the sender's bucket and lands in the recipient's bucket for the same space, and both users' total `reputation` changes with it. Nothing is created: to give reputation that nobody pays for, [mint](/v8/api-reference/reputation-grants/mint-reputation-grant) it.
 
-A user token sends from the token's own user. A service key names the sender in `actingUserId`, which is how an app performs a **mediated transfer** — enforcing its own economic rules before letting the transfer through. The project-level user-grant switch only chooses the channel (user tokens straight from the client, or your backend), so mediated transfers skip it; everything else is the sender's own — blocks, suspension, conversation membership and the balance check apply exactly as to the sender's own grant. To pay a user regardless, [mint](/v8/api-reference/reputation-grants/mint-reputation-grant).
+A user token sends from its own user. A service key names the sender in `actingUserId`, so your backend can apply its own rules before it lets a transfer through.
 
-Requires the `reputation` bundle (both `ReputationBuckets` and `ReputationGrants` must be present in the project's schema).
+Every successful call moves reputation again, so don't repeat one whose answer you didn't get without checking first. A grant can't be undone, edited or deleted.
 
 ## Body Parameters
 
 <ParamField body="recipientId" type="string" required>
-  UUID of the user receiving the reputation. Must differ from the sender.
+  The UUID of the user receiving the reputation. Must not be the sender.
 </ParamField>
 
 <ParamField body="amount" type="number" required>
-  Whole number from `1` to `2147483647` (the signed 32-bit maximum, which is also the width of a reputation balance). A transfer can never be zero, negative, or fractional, and it can never exceed what the sender holds in the source bucket.
+  A whole number from `1` to `2147483647`. It can't be more than the sender holds in the bucket it comes from.
 </ParamField>
 
 <ParamField body="spaceId" type="string | null">
-  UUID of the space whose bucket pays. Set at creation only. Leave it out or send `null` for the project-general bucket; `""` is refused (`400 reputation-grant/invalid-body`), and so is the string `"none"` (`400 reputation-grant/unsupported-param`). See [Placement and parent ids](/v8/authentication#placement-and-parent-ids). The reputation always lands in the recipient's bucket for the same space — reputation never crosses between the general bucket and a space bucket. With a target (`targetType` and `targetId`), `spaceId` must be the target's space or be omitted; any other space is rejected with `400 reputation-grant/space-mismatch`.
+  The UUID of a space. Moves reputation the sender holds in this space, into the recipient's bucket in the same space. Reputation never crosses from one bucket to another. Leave it out, or send `null`, for the general bucket: reputation outside any space. `""` is refused (`400 reputation-grant/invalid-body`), and so is the string `"none"` (`400 reputation-grant/unsupported-param`). See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
 
-  The space is validated before anything moves: an ID that names no space, or a space whose content the sender can't read (see [Who can read content](/v8/data-models/space#who-can-read-content): a private or members-only space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it), is rejected with `404 reputation-grant/space-not-found`, and naming a space on a project without the `spaces` bundle is rejected with `403 database/tables-not-available`.
+  An id that names no space, or a space whose content the sender can't read (see [Who can read content](/v8/data-models/space#who-can-read-content)), answers `404 reputation-grant/space-not-found`. On a project without the `spaces` bundle, any space id answers `403 database/tables-not-available`.
+
+  With a target, `spaceId` must be the target's own space or be left out; see [Targets](#targets).
 </ParamField>
 
 <ParamField body="note" type="string | null">
-  Free-text note. Trimmed, up to 2000 characters. `null` or an empty string for none; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
+  Free text, trimmed, up to 2000 characters. `null` or an empty string for none; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
-<ParamField body="metadata" type="object">
-  Arbitrary key-value data. Up to 64 KB. Left out, the grant's `metadata` is `{}`. `null` is not accepted.
+<ParamField body="metadata" type="object" default="{}">
+  Your own key-value data, up to 64 KB. `null` is refused.
 </ParamField>
 
 <ParamField body="targetType" type="string | null">
-  What the grant is for: `"entity"`, `"comment"`, or `"message"` (a chat message). Values match exactly. Must be supplied together with `targetId`. `null` or an empty string is the same as leaving it out, so `targetType: null` with a `targetId` is refused as one without the other. The target does not have to be authored by the recipient. A grant with a `spaceId` must use the target's space — an entity's space, a comment's entity's space, or a message's space chat's space; a target in no space takes no `spaceId` — or it is rejected with `400 reputation-grant/space-mismatch` (see [The target is an annotation](/v8/data-models/reputation-grant#the-target-is-an-annotation)). Omit `spaceId` to reward any target from the general bucket. The sender must be able to read it: an entity or comment in a space whose content they can't read answers `404 reputation-grant/target-not-found`, like a missing target.
+  The kind of content the grant is for: `entity`, `comment` or `message` (a chat message). Values match exactly. Send it together with `targetId`, or leave both out for a grant that is for nothing in particular. `null` or an empty string is the same as leaving it out.
 </ParamField>
 
 <ParamField body="targetId" type="string | null">
-  UUID of the rewarded record. Must be supplied together with `targetType`, and must exist at the time of granting. `null` or an empty string is the same as leaving it out.
+  The UUID of that entity, comment or chat message. Send it together with `targetType`. `null` or an empty string is the same as leaving it out.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as, the **sender** the reputation is debited from. A user token always acts as its own user and must not send it (`400 reputation-grant/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, the **sender** who pays. Without it, a service key gets `400 reputation-grant/missing-user-id`; an id that matches no user gets `404 reputation-grant/user-not-found`. A user token always acts as its own user and must not send it (`400 reputation-grant/acting-user-not-allowed`).
 </ParamField>
 
-## Gating and Blocks
+## Who Can Send
 
-- **Project setting.** The switch is `settings.reputationGrants.allowUserInitiated`, flipped from **Settings → SDK** in the dashboard. Only an explicit `false` closes the endpoint to user tokens — an absent key means grants are allowed — and the stored value survives unrelated settings updates, so it changes only when that key is explicitly sent. When the switch is off a user token is rejected with `403 reputation-grant/user-grants-disabled`; service keys still work, so peer transfers remain available when routed through your backend.
-- **Blocks** (with the `moderation` bundle). If the recipient has blocked the sender (or both blocked each other), the grant is rejected with the same non-disclosing answer as a missing user, and nothing moves. If only the sender has blocked the recipient, the grant goes through — the block is the sender's own choice — and the recipient gets no notification for it (no in-app notification, push or webhook); it still appears in grant lists, which are never filtered by blocks. A grant can't be attached to content out of the sender's reach under a block either: an `entity` target whose author blocked the sender, or a `comment` target whose author, or whose entity's author, blocked the sender, answers `404 reputation-grant/target-not-found` — whoever the recipient is. All these rules apply to mediated transfers too: a service key acting as the sender is held to the sender's blocks exactly as the sender's own grant would be. In a group or space chat, where blocks don't apply, a grant on a message still reaches the room live as [`message:grant`](/v8/sdk/chat/real-time).
-- **A frozen direct conversation.** A `message` target in a direct (1:1) conversation between two people where one has blocked the other is rejected with `403 chat/conversation-read-only`, like sending or reacting there. Nothing moves.
-- **Suspension.** A suspended user cannot send a grant, including on the mediated path — a service key naming a suspended `actingUserId` is rejected too. A suspended user can always receive a grant.
+- **The project setting.** User tokens can send unless **Settings → SDK** in the dashboard turns user grants off (`settings.reputationGrants.allowUserInitiated` is `false`). Then a user token gets `403 reputation-grant/user-grants-disabled`. A service key isn't affected, so transfers can still go through your backend.
+- **Suspension.** A suspended user can't send a grant, also when a service key acts as them (`403 user/suspended`). A suspended user can receive one.
+- **Balance.** The sender needs at least `amount` in the bucket that pays: the space's own bucket, not their total and not a parent space's. Otherwise `409 reputation-grant/insufficient-reputation`.
+
+Apart from the project setting, a service key acting as the sender is held to the sender's own limits: their blocks, suspension, conversation membership and balance. To pay a user regardless, [mint](/v8/api-reference/reputation-grants/mint-reputation-grant).
+
+## Targets
+
+A target says what the grant is for. The reputation always goes to `recipientId`, who doesn't have to be the target's author.
+
+The sender must be able to read the target, and it must take grants. These answer `404 reputation-grant/target-not-found`, exactly like a target that doesn't exist:
+
+- **An entity** a moderator removed, a draft, a soft-deleted entity or a [deleted entity](/v8/data-models/entity#deleted-entities).
+- **A comment** its author deleted or a moderator removed, or one on a soft-deleted entity.
+- **A chat message** that was [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages).
+- **An entity or comment in a space** whose content the sender can't read (a comment goes by its entity's space).
+- **A chat message** in a conversation the sender isn't an active member of. In a space chat, the sender must also be an active member of the chat's space and able to see it.
+
+With a target, `spaceId` must be the target's own space: the entity's, the space of the comment's entity, or the space of the space chat. A target in no space, such as a message in a direct or group chat, takes no `spaceId`. Any other space answers `400 reputation-grant/space-mismatch`. Leave `spaceId` out to pay for any target from the general bucket.
+
+## Blocks
+
+When the `moderation` bundle is installed:
+
+- **If the recipient blocked the sender** (or both blocked each other), the request returns the same `404 reputation-grant/user-not-found` as a missing user.
+- **If only the sender blocked the recipient**, the grant goes through: the block is their own choice. The recipient isn't notified of it (no in-app notification, push or webhook). The grant still appears in [grant lists](/v8/api-reference/reputation-grants/fetch-many-reputation-grants), which blocks never filter.
+- **If the target's author blocked the sender**, the request returns `404 reputation-grant/target-not-found`, whoever the recipient is. For a comment, so does a block by the author of its entity. Blocks don't apply to messages in group and space chats.
+- **A message in a direct conversation** where one of the two people has blocked the other takes no grants: `403 chat/conversation-read-only`.
+
+## Notifications
+
+With the `notifications` bundle installed, the recipient gets a [`reputation-grant`](/v8/data-models/app-notification#reputation-grant) notification when they can [read the content](/v8/data-models/space#who-can-read-content) of the grant's space and of the space an entity or comment target is in. For a message in a space chat, they must be an active member of the chat's space who can see it. A block by the sender stops the notification (see [Blocks](#blocks)).
+
+A grant on a chat message also reaches the people who have the conversation open, as [`message:grant`](/v8/sdk/chat/real-time).
 
 ## Response
 
-Returns `201` with the created [ReputationGrant](/v8/data-models/reputation-grant), written with `sourceType: "user"`.
+Returns `201` with the created [ReputationGrant](/v8/data-models/reputation-grant). Its `sourceType` is `user`.
 
-Both balances move: the sender's bucket and profile total drop by `amount`, the recipient's rise by the same. The recipient is notified (a `reputation-grant` [app notification](/v8/data-models/app-notification)) unless the sender has blocked them (see [Gating and blocks](#gating-and-blocks)), and only when they can [read the content](/v8/data-models/space#who-can-read-content) of the grant's space and, for an `entity` or `comment` target, of the space that target is in (a comment goes by its entity's space). A grant or target in no space passes that check. For a `message` target in a space chat, the recipient must also be an active member of the chat's space who can see it. A grant targeting a `message` is broadcast to the conversation as [`message:grant`](/v8/sdk/chat/real-time).
+```json
+{
+  "id": "uuid",
+  "sourceType": "user",
+  "senderId": "uuid",
+  "recipientId": "uuid",
+  "amount": 25,
+  "spaceId": null,
+  "targetType": "comment",
+  "targetId": "uuid",
+  "note": "Great answer",
+  "metadata": {},
+  "createdAt": "2025-01-01T00:00:00.000Z",
+  "updatedAt": "2025-01-01T00:00:00.000Z"
+}
+```
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
   <Accordion title="Invalid Body — 400">
+    A field is missing or has a value it doesn't take: `param` names it, and `error` starts with its name.
+
     ```json
     { "error": "amount: Too small: expected number to be >=1.", "code": "reputation-grant/invalid-body", "param": "amount" }
     ```
-    Field-level failures are prefixed with the field path, so `error` reads `"<path>: <message>"` — `"amount: Invalid input: expected int, received number"` for a fractional amount, `"recipientId: Invalid UUID format"` for a malformed ID. The one whole-body rule has no path and so no prefix: supplying `targetType` without `targetId` (or the reverse) returns `"targetType and targetId must be supplied together"`.
+
+    Only one of `targetType` and `targetId` was sent. There is no `param`:
+
+    ```json
+    { "error": "targetType and targetId must be supplied together.", "code": "reputation-grant/invalid-body" }
+    ```
   </Accordion>
   <Accordion title="Self Grant — 400">
+    The recipient is the sender.
+
     ```json
     { "error": "A user cannot grant reputation to themselves.", "code": "reputation-grant/self-grant" }
     ```
   </Accordion>
   <Accordion title="Space Mismatch — 400">
+    The grant names a target and a `spaceId` that isn't the target's space (see [Targets](#targets)). The target is looked up first, so one the sender can't read still answers `404`.
+
     ```json
     { "error": "A grant that names a target must use the target's space as its spaceId. Omit spaceId to count the grant toward general reputation.", "code": "reputation-grant/space-mismatch" }
     ```
-    The grant names a target and a `spaceId` that isn't the target's space: another space, or any space when the target is in none (an entity outside any space, a message in a group chat or DM). Omit `spaceId`, or send the target's own. Checked after the target is found, so a target the sender can't read still answers `404 reputation-grant/target-not-found`.
   </Accordion>
-  <Accordion title="Missing Sender — 400">
+  <Accordion title="Unsupported Parameter — 400">
+    The request sent a value this endpoint doesn't take. `param` names the field.
+
+    `spaceId` was the string `"none"`:
+
     ```json
-    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "reputation-grant/missing-user-id" }
+    {
+      "error": "`spaceId: \"none\"` isn't supported in a request body. For the general bucket (no space), send `spaceId: null` or leave it out.",
+      "code": "reputation-grant/unsupported-param",
+      "param": "spaceId"
+    }
     ```
-    A service key called the endpoint without naming an `actingUserId`.
-  </Accordion>
-  <Accordion title="Acting User Not Allowed — 400">
-    ```json
-    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "reputation-grant/acting-user-not-allowed" }
-    ```
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
-  </Accordion>
-  <Accordion title="Unsupported targetType — 400">
-    `targetType` was `"chat-message"` in the body or the query. A chat message is `message`.
+
+    `targetType` was `"chat-message"`. A chat message is `message`:
 
     ```json
     {
@@ -108,83 +167,108 @@ Both balances move: the sender's bucket and profile total drop by `amount`, the 
     }
     ```
   </Accordion>
+  <Accordion title="Missing User — 400">
+    A service key sent no `actingUserId`.
+
+    ```json
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "reputation-grant/missing-user-id" }
+    ```
+  </Accordion>
+  <Accordion title="Acting User Not Allowed — 400">
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
+    ```json
+    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "reputation-grant/acting-user-not-allowed" }
+    ```
+  </Accordion>
   <Accordion title="User Grants Disabled — 403">
+    The project has user grants turned off, and the request came with a user token (see [Who Can Send](#who-can-send)).
+
     ```json
     { "error": "User-initiated reputation grants are disabled for this project.", "code": "reputation-grant/user-grants-disabled" }
     ```
   </Accordion>
   <Accordion title="Suspended — 403">
+    The sender is suspended, also when a service key acts as them. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
     ```json
     {
       "error": "This account is suspended and cannot perform this action.",
       "code": "user/suspended",
-      "reason": "...",
-      "endDate": "..."
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
     }
     ```
-    `reason` is `null` when none was given; `endDate` is `null` for a suspension with no end date.
   </Accordion>
   <Accordion title="Conversation Read-Only — 403">
+    The target is a message in a direct conversation where one of the two people has blocked the other. Only a member of the conversation gets this answer.
+
     ```json
     { "error": "Reputation can't be granted on messages in this conversation.", "code": "chat/conversation-read-only" }
     ```
-    The `message` target is in a direct conversation where one of the two people has blocked the other: it takes no new grants, as it takes no new messages or reactions. Checked after the membership check, so only a member of the conversation gets this answer. Nothing moves.
   </Accordion>
   <Accordion title="Tables Not Available — 403">
+    The request names a `spaceId` on a project without the `spaces` bundle, or a target whose bundle (`entities`, `comments` or `chat`) isn't installed. `missingTables` and `bundleId` name what is missing.
+
     ```json
     {
-      "error": "This endpoint needs tables that aren't installed in this project (ReputationBuckets, ReputationGrants). Install their bundle from the dashboard.",
+      "error": "This endpoint needs tables that aren't installed in this project (Spaces). Install their bundle from the dashboard.",
       "code": "database/tables-not-available",
-      "missingTables": ["ReputationBuckets", "ReputationGrants"],
-      "bundleId": "reputation",
+      "missingTables": ["Spaces"],
+      "bundleId": "spaces",
       "dashboardUrl": "https://…/<projectId>/database"
     }
     ```
-    The `reputation` bundle is missing — the route names both of its tables, so a project without it is told about both — or the target's bundle is missing (e.g. a `message` target without `chat`), or a `spaceId` was supplied on a project without `spaces`. `missingTables` names exactly what is absent.
   </Accordion>
   <Accordion title="Space Not Found — 404">
+    The `spaceId` names no space in this project, or one whose content the sender can't read.
+
     ```json
     { "error": "The space this grant targets does not exist.", "code": "reputation-grant/space-not-found" }
     ```
-    The `spaceId` names no space in this project, or one whose content the sender can't read (answered exactly like a missing space). Checked before any balance is touched, so nothing moves.
   </Accordion>
   <Accordion title="User Not Found — 404">
+    The sender or the recipient doesn't exist, or the recipient has blocked the sender. The answer doesn't say which.
+
     ```json
     { "error": "One or both users involved in this grant do not exist.", "code": "reputation-grant/user-not-found" }
     ```
-    One answer for both parties, deliberately non-disclosing — and the same answer returned when the recipient has blocked the sender, for a user token and a service key alike.
 
-    A service key that names an `actingUserId` that isn't a user in this project gets the same code with its own text:
+    A service key's `actingUserId` isn't a user in this project:
 
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "reputation-grant/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Target Not Found — 404">
-    No such target. A chat message that was [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages) also answers this, as does an entity a moderator removed, a soft-deleted entity or a comment on one, a [deleted entity](/v8/data-models/entity#deleted-entities), or a comment its author deleted or a moderator removed: none of them takes new grants.
+    The target doesn't exist, takes no grants, can't be read by the sender (see [Targets](#targets)), or is refused by a block (see [Blocks](#blocks)). The answer doesn't say which.
+
     ```json
     { "error": "The grant target does not exist.", "code": "reputation-grant/target-not-found" }
     ```
-    The target record does not exist — or, for an `entity` or `comment` target, it sits in a space whose content the sender can't read (a comment goes by its entity's space), or its author (for a comment, also its entity's author) has blocked the sender — or, for a `message` target, the sender is not an active member of that conversation, or it is a space chat whose space the sender isn't an active member of or can't see. The cases are byte-identical so a caller holding an ID cannot probe whether it exists. Mediated transfers are membership-checked on the named sender exactly as user tokens are.
   </Accordion>
   <Accordion title="Insufficient Reputation — 409">
+    The sender holds less than `amount` in the bucket that pays. Nothing moves.
+
     ```json
     { "error": "The sender does not have enough reputation in the source bucket.", "code": "reputation-grant/insufficient-reputation" }
     ```
-    Nothing moves. Also the answer when the `spaceId` names a real space the sender holds no funded bucket in.
   </Accordion>
   <Accordion title="Conflict — 409">
+    The grant collided with another write to the same balances. Nothing moved: send it again.
+
     ```json
     { "error": "The grant conflicted with a concurrent write. Retry.", "code": "reputation-grant/conflict" }
     ```
-    Retryable. Two simultaneous transfers from the same bucket can never both succeed against the same balance.
   </Accordion>
 </AccordionGroup>
 
-**Rate limit:** 50 requests per 5 minutes per IP. Exceeding it returns `429` `request/rate-limited`.
-
 ## See Also
 
-- [useCreateReputationGrant](/v8/hooks/reputation/use-create-reputation-grant)
-- [node-sdk](/v8/node-sdk/reputation)
-- [js-sdk](/v8/js-sdk/reputation)
+- [`useCreateReputationGrant`](/v8/hooks/reputation/use-create-reputation-grant): the React hook
+- [`reputation.createReputationGrant` in the Node SDK](/v8/node-sdk/reputation#createreputationgrant)
+- [`reputation.createReputationGrant` in the JS SDK](/v8/js-sdk/reputation#createreputationgrant)
+- [Reputation grants guide](/v8/sdk/reputation/overview)
+- [Mint Reputation Grant](/v8/api-reference/reputation-grants/mint-reputation-grant)
+- [Fetch Many Reputation Grants](/v8/api-reference/reputation-grants/fetch-many-reputation-grants)
+- [Reputation data model](/v8/data-models/reputation)

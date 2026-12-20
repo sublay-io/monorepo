@@ -1,6 +1,6 @@
 ---
 title: "Add reaction"
-description: "Add a reaction to an entity or comment"
+description: "Add or change the signed-in user's reaction on an entity or comment"
 icon: "plug"
 ---
 
@@ -12,34 +12,63 @@ icon: "plug"
 
 ## Overview
 
-`useAddReaction` is a low-level hook that adds a reaction to an entity or comment. For most use cases, use [`useReactionToggle`](/v8/hooks/reactions/use-reaction-toggle) instead — it handles toggling, optimistic updates, and state management automatically. After an entity reaction succeeds, the entity's `userReaction` and `reactionCounts` are updated in every loaded entity list.
+`useAddReaction` returns a function that sets the signed-in user's reaction on an entity or a comment. A user has one reaction on each: another type replaces it, and sending the same type again changes nothing.
 
-<Note>Requires an authenticated user.</Note>
+For a reaction button, use [`useReactionToggle`](/v8/hooks/reactions/use-reaction-toggle) instead: it shows the change at once, removes the reaction on a second click and keeps the counts for you. Use this hook when you need to know why a reaction was refused, or to ask for `files`.
+
+It needs a signed-in user.
+
+A new or changed reaction also affects the author of the entity or comment:
+
+- Their reputation changes by the [reaction's effect](/v8/data-models/reaction#reactiontype), with the `reputation` bundle.
+- They are notified of the reaction, and of milestones, with the `notifications` bundle.
 
 ## Usage Example
 
 ```tsx
-import { useAddReaction } from "@sublay/react-js";
+import { useState } from "react";
+import { useAddReaction, type Entity } from "@sublay/react-js";
 
-function UpvoteButton({ entityId }: { entityId: string }) {
+function UpvoteButton({ entity }: { entity: Entity }) {
   const addReaction = useAddReaction();
+  const [upvotes, setUpvotes] = useState(entity.reactionCounts.upvote);
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const handleUpvote = async () => {
-    await addReaction({
-      targetType: "entity",
-      targetId: entityId,
-      reactionType: "upvote",
-    });
+    setSending(true);
+    setFailed(false);
+    try {
+      const updated = await addReaction({
+        targetType: "entity",
+        targetId: entity.id,
+        reactionType: "upvote",
+      });
+      setUpvotes(updated.reactionCounts.upvote);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSending(false);
+    }
   };
 
-  return <button onClick={handleUpvote}>Upvote</button>;
+  return (
+    <>
+      <button onClick={handleUpvote} disabled={sending}>
+        Upvote ({upvotes})
+      </button>
+      {failed && <p>Couldn't add your reaction.</p>}
+    </>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="targetType" type='"entity" | "comment"' required>
-  The type of the reaction target.
+  Whether the reaction is on an entity or a comment.
 </ParamField>
 
 <ParamField body="targetId" type="string" required>
@@ -47,15 +76,39 @@ function UpvoteButton({ entityId }: { entityId: string }) {
 </ParamField>
 
 <ParamField body="reactionType" type="ReactionType" required>
-  The reaction to add: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"`, or `"funny"`.
+  The reaction to set: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the target's own `files` (and, on an entity, its author's `avatarFile`). Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+  Extra data to add to the result, as a single value or an array. The only value is `"files"`: the target's own `files` (`[]` for none) and, on an entity, its author's `avatarFile` (`null` for none). Without it those keys are absent. Without the `files-images` bundle they are empty.
 </ParamField>
 
 ## Returns
 
-<ResponseField name="Entity | Comment" type="Entity | Comment">
-  The updated entity or comment with new `reactionCounts` and `userReaction`. An entity carries its author as `user` (a [user summary](/v8/data-models/user#user-summary)); a comment comes without `user`.
-</ResponseField>
+The function resolves to the updated [entity](/v8/data-models/entity) or [comment](/v8/data-models/comment), with the new `reactionCounts` and `userReaction`. An entity carries its author as `user`, a [user summary](/v8/data-models/user#user-summary); a comment comes without `user`.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror), and nothing changes. It has no `code` when the SDK stopped the call before sending it: no `targetId` or no `reactionType`.
+
+| Code | Meaning |
+|---|---|
+| `entity/not-found`, `comment/not-found` | The target doesn't exist, was deleted or removed, or isn't available to this user. A block by its author answers the same way |
+| `space/posting-not-allowed` | The user is banned in the target's space or a space above it |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
+
+See [Add Entity Reaction](/v8/api-reference/entities/add-reaction#error-responses) and [Add Comment Reaction](/v8/api-reference/comments/add-reaction#error-responses) for the full list.
+
+## What Updates After a Reaction
+
+Reacting to an entity updates its `userReaction` and `reactionCounts` in every list loaded with [`useEntityList`](/v8/hooks/entity-lists/use-entity-list).
+
+Nothing else updates by itself: not a comment in a comment section or list, the entity held by `EntityProvider`, a list from [`useFetchManyEntitiesWrapper`](/v8/hooks/entities/use-fetch-many-entities-wrapper), a collection's entities, or your own state. Copy `userReaction` and `reactionCounts` from the returned value into what you show. Copy only those two: a returned comment has no `user`.
+
+## See Also
+
+- [Add Entity Reaction](/v8/api-reference/entities/add-reaction) and [Add Comment Reaction](/v8/api-reference/comments/add-reaction): the endpoints
+- [Use reaction toggle](/v8/hooks/reactions/use-reaction-toggle)
+- [Remove reaction](/v8/hooks/reactions/use-remove-reaction)
+- [Reactions guide](/v8/sdk/reactions/overview)
+- [Reaction data model](/v8/data-models/reaction)

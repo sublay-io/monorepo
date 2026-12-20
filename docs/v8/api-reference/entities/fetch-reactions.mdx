@@ -10,11 +10,13 @@ description: "Get a paginated list of reactions on an entity"
 | **Bundle** | [`entities`](/v8/bundles), [`reactions`](/v8/bundles) |
 | **Rate limit** | 200 requests per 5 minutes per IP |
 
-Returns a paginated list of reactions for an entity, each with the reacting user's profile. Useful for displaying "liked by" lists or reaction breakdowns.
+Returns a paginated list of the reactions on an entity, each with the reacting user's profile. Useful for "liked by" lists and breakdowns by type.
 
-An entity in a space the viewer can't read (see [who can read content](/v8/data-models/space#who-can-read-content)), or one whose author has blocked the viewer, answers `404 entity/not-found`, exactly like an entity that doesn't exist. A viewer who blocked the author still gets the list. An entity a moderator removed answers `404 entity/not-found` too; the user's own reaction on it stays readable through [Get User Reaction](/v8/api-reference/entities/get-user-reaction).
+An entity in a space the viewer can't read (see [who can read content](/v8/data-models/space#who-can-read-content)), or one whose author has blocked the viewer, answers `404 entity/not-found`, exactly like an entity that doesn't exist. A viewer who blocked the author still gets the list.
 
-When there is a viewer (the signed-in user, or the user a service key names in `actingUserId`), reactions from users with a block between them and the viewer, in either direction, are excluded from both the results and the count. Block filtering requires the `moderation` bundle.
+A draft, a soft-deleted entity and one a moderator removed answer `404 entity/not-found` to everyone, the entity's author included. The user's own reaction on a removed entity stays readable through [Fetch User Reaction](/v8/api-reference/entities/get-user-reaction). A [deleted entity](/v8/data-models/entity#deleted-entities) still lists its reactions.
+
+When there is a viewer (the signed-in user, or the user a service key names in `actingUserId`), reactions from users with a block between them and the viewer, in either direction, are left out of both the results and the count. Block filtering requires the `moderation` bundle.
 
 ## Path Parameters
 
@@ -25,27 +27,23 @@ When there is a viewer (the signed-in user, or the user a service key names in `
 ## Query Parameters
 
 <ParamField query="include" type="string | string[]">
-  `files` — adds each reacting user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
-</ParamField>
-
-<ParamField query="actingUserId" type="string">
-  Service key only: the user to list as, exactly as their own access token: their block filtering, and `404` for an entity whose author blocked them. Leave it out for the anonymous view (no block filtering). A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 entity/acting-user-not-allowed`).
+  Extra data to add to the response. The only value is `files`, in any letter case: it adds each reacting user's `avatarFile` (`null` for none and without the `files-images` bundle). Without it there is no `avatarFile` key. Any other value is refused with `400 entity/invalid-query`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 <ParamField query="page" type="number" default={1}>
-  Page number (1-indexed): a whole number, `1` or more. Defaults to `1`. Any other value returns `400 entity/invalid-query` with `param: "page"`.
+  Page number, starting at `1`: a whole number. Any other value is refused with `400 entity/invalid-query`.
 </ParamField>
 
 <ParamField query="limit" type="number" default={20}>
-  Reactions per page: a whole number from `1` to `100`. Defaults to `20`. A larger value returns `400 entity/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
+  Reactions per page: a whole number from `1` to `100`. Any other value is refused with `400 entity/invalid-query`; a larger one isn't lowered to `100`. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
 <ParamField query="reactionType" type="string">
-  Filter to a specific reaction type. One of: `upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry`, `funny`. When omitted, all reaction types are returned.
+  Only reactions of this type: `upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry` or `funny`. Without it, all types are returned.
 </ParamField>
 
 <ParamField query="sortDir" type="string" default="desc">
-  Sort by creation time, `"asc"` or `"desc"` (either case).
+  Sort by the time the user first reacted: `asc` or `desc`, in any letter case. Changing a reaction to another type keeps its place.
 </ParamField>
 
 ### Space-scoped Reputation
@@ -66,6 +64,12 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
   `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
 </ParamField>
 
+### Acting User
+
+<ParamField query="actingUserId" type="string">
+  Service key only: the user this request acts as. Without it, the list is the anonymous view. With it, the list is exactly what that user's own token gets: their blocks apply, and an entity whose author blocked them answers `404`. An id that matches no user gets `404 entity/user-not-found`. A user token always acts as its own user and must not send it (`400 entity/acting-user-not-allowed`).
+</ParamField>
+
 ## Response
 
 Each `user` is a [user summary](/v8/data-models/user#user-summary); with `include=files` it also carries `avatarFile`.
@@ -77,7 +81,7 @@ Each `user` is a [user summary](/v8/data-models/user#user-summary); with `includ
       "id": "uuid",
       "reactionType": "like",
       "userId": "uuid",
-      "targetId": "entityId",
+      "targetId": "uuid",
       "targetType": "entity",
       "user": {
         "id": "uuid",
@@ -106,33 +110,63 @@ Each `user` is a [user summary](/v8/data-models/user#user-summary); with `includ
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
+  <Accordion title="Invalid Params — 400">
+    `entityId` isn't a UUID.
+
+    ```json
+    { "error": "Invalid entity id: expected a UUID.", "code": "entity/invalid-params", "param": "entityId" }
+    ```
+  </Accordion>
   <Accordion title="Invalid Query — 400">
-    Returned when `page` or `limit` breaks the [pagination rule](/v8/api-reference/getting-started#pagination) (`param` names it), `reactionType` isn't one of the eight types, or `sortDir` isn't `asc` or `desc`.
+    `page` or `limit` breaks the [pagination rule](/v8/api-reference/getting-started#pagination) (`param` names it), `reactionType` isn't one of the eight types, `sortDir` isn't `asc` or `desc`, `include` has a value other than `files`, `actingUserId` isn't a UUID, or `spaceReputationId` or `spaceReputationDescendants` has a value it doesn't take.
 
     ```json
     { "error": "page: Page must be a whole number of 1 or more.", "code": "entity/invalid-query", "param": "page" }
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
 
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "entity/acting-user-not-allowed" }
     ```
   </Accordion>
+  <Accordion title="Unsupported Parameter — 400">
+    `spaceReputationId=null` or `spaceReputationId=undefined`: send `none`, or leave it out.
+
+    ```json
+    {
+      "error": "`spaceReputationId=null` isn't supported. Use `spaceReputationId=none` for reputation earned outside any space, or leave it out to skip space reputation.",
+      "code": "entity/unsupported-param",
+      "param": "spaceReputationId"
+    }
+    ```
+  </Accordion>
   <Accordion title="Not Found — 404">
-    Returned when the entity doesn't exist, a moderator removed it, its author has blocked the viewer, or it is in a space the viewer can't read.
+    The entity doesn't exist, is a draft, soft-deleted or removed by a moderator, is in a space the viewer can't read, or its author has blocked the viewer.
 
     ```json
     { "error": "Entity not found.", "code": "entity/not-found" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
 
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "entity/user-not-found" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useFetchEntityReactions`](/v8/hooks/reactions/use-fetch-entity-reactions): the React hook
+- [`useFetchEntityReactionsWrapper`](/v8/hooks/reactions/use-fetch-entity-reactions-wrapper): the React hook that holds the list
+- [`entities.fetchReactions` in the Node SDK](/v8/node-sdk/entities#fetchreactions)
+- [`entities.fetchReactions` in the JS SDK](/v8/js-sdk/entities#fetchreactions)
+- [Reaction data model](/v8/data-models/reaction)
+- [Add Entity Reaction](/v8/api-reference/entities/add-reaction)
+- [Fetch User Reaction](/v8/api-reference/entities/get-user-reaction)

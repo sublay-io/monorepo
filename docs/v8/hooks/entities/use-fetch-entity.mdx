@@ -1,6 +1,6 @@
 ---
 title: "Fetch entity"
-description: "Fetch a single entity by its Sublay entity ID"
+description: "Fetch a single entity by its ID"
 icon: "plug"
 ---
 
@@ -12,54 +12,116 @@ icon: "plug"
 
 ## Overview
 
-`useFetchEntity` returns a function that fetches a single entity by its Sublay entity ID. Use this for on-demand fetches outside of `EntityProvider`.
+`useFetchEntity` returns a function that fetches one entity by its Sublay ID and leaves keeping it to you. To share an entity with the components of a page, and to update or delete it there, use [`EntityProvider`](/v8/sdk/entities/provider-and-hook) instead.
 
-An entity a moderator removed resolves in full for its author and as a [placeholder](/v8/data-models/entity#removed-entities) for everyone else.
+Fetch by another identifier with [`useFetchEntityByForeignId`](/v8/hooks/entities/use-fetch-entity-by-foreign-id) (your own ID) or [`useFetchEntityByShortId`](/v8/hooks/entities/use-fetch-entity-by-short-id) (the ID in a share link).
+
+It works signed in or signed out. A signed-in user also gets what only they can see, such as their own `userReaction`, their drafts and entities in spaces they are a member of.
 
 ## Usage Example
 
 ```tsx
-import { useFetchEntity } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useFetchEntity, useUser, type Entity } from "@sublay/react-js";
 
-function EntityLoader({ entityId }: { entityId: string }) {
+function EntityPreview({ entityId }: { entityId: string }) {
+  const { user } = useUser();
   const fetchEntity = useFetchEntity();
+  const [entity, setEntity] = useState<Entity | null>(null);
+  const [failed, setFailed] = useState(false);
 
-  const load = async () => {
-    const entity = await fetchEntity({ entityId, include: ["user", "topComments"], topCommentsLimit: 3 });
-    console.log(entity);
-  };
+  // Runs again when the user signs in, signs out or switches accounts.
+  useEffect(() => {
+    let current = true;
+    setEntity(null);
+    setFailed(false);
+    fetchEntity({ entityId, include: "user" })
+      .then((result) => current && setEntity(result))
+      .catch(() => current && setFailed(true));
+    return () => {
+      current = false;
+    };
+  }, [fetchEntity, entityId, user?.id]);
 
-  return <button onClick={load}>Load Entity</button>;
+  if (failed) return <p>This entity isn't available.</p>;
+  if (!entity) return <p>Loading...</p>;
+  if (entity.userDeletedAt) return <p>This entity was deleted.</p>;
+  if (entity.moderationStatus === "removed" && !entity.userId) {
+    return <p>This entity was removed.</p>;
+  }
+
+  return <h2>{entity.title} by {entity.user?.username ?? "someone"}</h2>;
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="entityId" type="string" required>
-  The Sublay entity ID to fetch.
+  The ID of the entity to fetch.
 </ParamField>
 
 <ParamField body="include" type="EntityIncludeParam">
-  Optional. Populate related fields, as a single value or an array. Accepted values: `"user"`, `"space"`, `"topComments"`, `"saved"`, `"files"`, `"grants"`.
+  Extra data to add, as a single value or an array:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary). `null` for an entity with no author.
+  - `"space"`: the space the entity is in, as a [space summary](/v8/data-models/space#space-summary) with the signed-in user's `isMember` and `userStatus`. `null` when it is in none.
+  - `"topComments"`: its best top-level comments, each with its author. See [Top Comments](/v8/data-models/entity#top-comments).
+  - `"saved"`: `{ isSaved, collections }`, whether the signed-in user saved it and in which of their collections. See [Saved State](/v8/data-models/entity#saved-state).
+  - `"files"`: every file record in the response: the entity's `files`, the `avatarFile` of its author and its space, and the files and avatars of its top comments. Empty without the `files-images` bundle.
+  - `"grants"`: its [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
 </ParamField>
 
-<ParamField body="topCommentsLimit" type="number">
-  With `"topComments"` included: how many top comments per entity. Server default `1`, maximum `5`. Not sent when `include` doesn't contain `"topComments"`.
+<ParamField body="topCommentsLimit" type="number" default={1}>
+  How many top comments to bring, from `1`. A number above `5` is treated as `5`. Used only with `"topComments"` in `include`.
 </ParamField>
 
-<ParamField body="topCommentsSortByReaction" type="ReactionType">
-  With `"topComments"` included: the reaction whose raw count ranks the top comments. Server default `"upvote"`. Not sent when `include` doesn't contain `"topComments"`.
+<ParamField body="topCommentsSortByReaction" type="ReactionType" default="upvote">
+  The reaction whose count ranks the top comments: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Used only with `"topComments"` in `include`.
 </ParamField>
 
-<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
-  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+<ParamField body="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean } | null">
+  Adds a `spaceReputation` number to each returned author: their reputation in one space. Covers the entity's author (needs `"user"` in `include`) and the authors of `topComments`. Requires the `reputation` bundle. A space the user can't read counts as `0`, and so does one where the author has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
-  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+  - `spaceId`: a space ID, `"context"` for the entity's space, or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the user can read. Only used with a space ID.
 </ParamField>
 
 ## Returns
 
-<ResponseField name="Entity" type="Entity">
-  The fetched entity. When `spaceReputation` is requested, the embedded author carries an added `spaceReputation` number. See [Entity data model](/v8/data-models/entity) and [Reputation](/v8/data-models/reputation).
+The function resolves to an [`Entity`](/v8/data-models/entity).
+
+<ResponseField name="entity" type="Entity">
+  The entity, with the data `include` asked for. It may have no author or content: see below.
 </ResponseField>
+
+### Drafts, Deleted and Removed
+
+- **A draft** comes back only to its author.
+- **An entity a moderator removed** comes back in full to its author, and as a [placeholder](/v8/data-models/entity#removed-entities) with no author or content to everyone else.
+- **An entity deleted in ghost mode**, or left by a deleted account, comes back as a [deleted entity](/v8/data-models/entity#deleted-entities): `userDeletedAt` is set, and its author and content are gone.
+- **A soft-deleted entity** isn't found until it is [restored](/v8/hooks/entities/use-restore-entity).
+- **With the `moderation` bundle**, an entity whose author blocked the signed-in user isn't found either. An entity whose author the user blocked comes back as usual.
+
+Every fetch counts as a view: the entity's `views` goes up by one, which shows in later reads within about 5 minutes.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `entityId`.
+
+| Code | Meaning |
+|---|---|
+| `entity/not-found` | No such entity, or it isn't available to this user: it is someone else's draft, soft-deleted, in a space they can't read, or its author blocked them |
+| `entity/invalid-params` | `entityId` isn't a UUID |
+
+See [Fetch Entity](/v8/api-reference/entities/fetch-entity#error-responses) for the full list.
+
+## See Also
+
+- [Fetch Entity](/v8/api-reference/entities/fetch-entity): the endpoint
+- [Use entity](/v8/hooks/entities/use-entity)
+- [Fetch entity by foreign ID](/v8/hooks/entities/use-fetch-entity-by-foreign-id)
+- [Fetch entity by short ID](/v8/hooks/entities/use-fetch-entity-by-short-id)
+- [Fetch many entities](/v8/hooks/entities/use-fetch-many-entities)
+- [Entity data model](/v8/data-models/entity)

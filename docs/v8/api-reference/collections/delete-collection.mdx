@@ -10,51 +10,74 @@ description: "Delete a sub-collection"
 | **Bundle** | [`collections`](/v8/bundles) |
 | **Rate limit** | 10 requests per 5 minutes per IP |
 
-Deletes a sub-collection, every collection under it at any depth, and the saves they hold. The root collection cannot be deleted. The saved entities themselves are not deleted.
+Deletes a collection, every collection under it at any depth, and the saves they hold. The saved entities themselves aren't deleted, and stay in any other collection that holds them. There is no undo.
+
+Only the collection's owner may delete it. The root collection can't be deleted: it answers `404 collection/not-found`.
 
 ## Path Parameters
 
 <ParamField path="collectionId" type="string" required>
-  The ID of the collection to delete.
+  The UUID of the collection to delete.
 </ParamField>
 
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Must own the collection. A user token always acts as its own user and must not send it (`400 collection/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. Must own the collection: anyone else's answers `404 collection/not-found`. A user token always acts as its own user and must not send it (`400 collection/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns `200` with the IDs of every collection the request deleted.
+Returns `200` with the IDs of the collections the request deleted.
 
 <ResponseField name="deletedCollectionIds" type="string[]">
-  The deleted collection first, then every collection under it at any depth, in no particular order. An entity that listed any of these in [`saved.collections`](/v8/data-models/entity#saved-state) no longer does.
+  The deleted collection first, then every collection under it, in no particular order. Use it to drop them from what your app has loaded: an entity that listed one of them in [`saved.collections`](/v8/data-models/entity#saved-state) no longer does.
 </ResponseField>
 
 ```json
-{ "deletedCollectionIds": ["col_abc123", "col_def456"] }
+{
+  "deletedCollectionIds": [
+    "c1f0a7b2-5d48-4e39-9b6a-3f2e1d0c8b7a",
+    "8e4b6d13-92fa-4c07-a5e1-6b0d7c3f9a28"
+  ]
+}
 ```
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Invalid Params — 400">
+    `collectionId` isn't a UUID.
+
+    ```json
+    { "error": "Invalid collection id: expected a UUID.", "code": "collection/invalid-params", "param": "collectionId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Query — 400">
+    `actingUserId` isn't a UUID.
+
+    ```json
+    { "error": "actingUserId: Invalid UUID format.", "code": "collection/invalid-query", "param": "actingUserId" }
+    ```
+  </Accordion>
+  <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
+
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "collection/missing-user-id" }
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "collection/acting-user-not-allowed" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
-    The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
-
-    With a service key:
+    The request sent `userId`. The user a service key acts as is `actingUserId`. With a service key:
 
     ```json
     {
@@ -74,21 +97,38 @@ Returns `200` with the IDs of every collection the request deleted.
     }
     ```
   </Accordion>
+  <Accordion title="Suspended — 403">
+    The user is suspended, also when a service key acts as them. Nothing is deleted. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
   <Accordion title="Collection Not Found — 404">
-    Returned when the collection doesn't exist, doesn't belong to the authenticated user, or is the root collection (which cannot be deleted).
+    The collection doesn't exist, isn't the user's own, or is the root collection.
+
     ```json
     { "error": "Collection not found.", "code": "collection/not-found" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "collection/user-not-found" }
     ```
   </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    { "error": "Server error.", "code": "collection/server-error" }
-    ```
-  </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useCollections`](/v8/hooks/collections/use-collections): the React hook
+- [`collections.deleteCollection` in the Node SDK](/v8/node-sdk/collections#deletecollection)
+- [`collections.deleteCollection` in the JS SDK](/v8/js-sdk/collections#deletecollection)
+- [Remove Entity from Collection](/v8/api-reference/collections/remove-entity): take out one entity and keep the collection
+- [Update Collection](/v8/api-reference/collections/update-collection)

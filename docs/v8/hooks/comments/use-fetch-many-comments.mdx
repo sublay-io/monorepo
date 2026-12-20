@@ -26,9 +26,10 @@ It works signed in or signed out. A signed-in user also gets what only they can 
 
 ```tsx
 import { useCallback, useEffect, useState } from "react";
-import { useFetchManyComments, type Comment } from "@sublay/react-js";
+import { useFetchManyComments, useUser, type Comment } from "@sublay/react-js";
 
 function TopComments({ entityId }: { entityId: string }) {
+  const { user } = useUser();
   const fetchManyComments = useFetchManyComments();
   const [comments, setComments] = useState<Comment[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -48,6 +49,7 @@ function TopComments({ entityId }: { entityId: string }) {
     [fetchManyComments, entityId],
   );
 
+  // Runs again when the user signs in, signs out or switches accounts.
   useEffect(() => {
     let current = true;
     setComments([]);
@@ -63,7 +65,7 @@ function TopComments({ entityId }: { entityId: string }) {
     return () => {
       current = false;
     };
-  }, [fetchPage]);
+  }, [fetchPage, user?.id]);
 
   const loadMore = async () => {
     try {

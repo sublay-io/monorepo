@@ -1,5 +1,5 @@
 ---
-title: "Get User Reaction"
+title: "Fetch User Reaction"
 api: "GET /v8/:projectId/entities/:entityId/reactions/me"
 description: "Get the authenticated user's reaction on an entity"
 ---
@@ -10,7 +10,9 @@ description: "Get the authenticated user's reaction on an entity"
 | **Bundle** | [`entities`](/v8/bundles), [`reactions`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Returns the authenticated user's current reaction on the specified entity, or `null` if they have not reacted. An entity that doesn't exist, is in a space the user can't read (see [who can read content](/v8/data-models/space#who-can-read-content)), or whose author has blocked the user answers `404 entity/not-found`. The block rule requires the `moderation` bundle. An entity a moderator removed still answers with the user's reaction: it stays theirs to see and to [remove](/v8/api-reference/entities/remove-reaction).
+Returns the user's own reaction on an entity, or `null` if they have none.
+
+An entity in a space the user can't read (see [who can read content](/v8/data-models/space#who-can-read-content)), or one whose author has blocked the user, answers `404 entity/not-found`, exactly like an entity that doesn't exist. The block rule requires the `moderation` bundle. A draft and a soft-deleted entity answer `404` too. A [deleted entity](/v8/data-models/entity#deleted-entities), and one a moderator removed, still answer with the user's reaction: it stays theirs to see and to [remove](/v8/api-reference/entities/remove-reaction).
 
 ## Path Parameters
 
@@ -21,38 +23,47 @@ Returns the authenticated user's current reaction on the specified entity, or `n
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as, whose reaction is returned. A user token always acts as its own user and must not send it (`400 entity/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, whose reaction is returned. Without it, a service key gets `400 entity/missing-user-id`; an id that matches no user gets `404 entity/user-not-found`. A user token always acts as its own user and must not send it (`400 entity/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
+
+<ResponseField name="reactionType" type="string | null">
+  The user's reaction: `upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry` or `funny`. `null` when they have none.
+</ResponseField>
 
 ```json
 { "reactionType": "like" }
 ```
 
-or, if the user has no reaction:
-
-```json
-{ "reactionType": null }
-```
-
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Missing User — 400">
-    A service key sent no `actingUserId`.
+  <Accordion title="Invalid Params — 400">
+    `entityId` isn't a UUID.
+
     ```json
-    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "entity/missing-user-id" }
+    { "error": "Invalid entity id: expected a UUID.", "code": "entity/invalid-params", "param": "entityId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Query — 400">
+    `actingUserId` isn't a UUID.
+
+    ```json
+    { "error": "actingUserId: Invalid UUID format.", "code": "entity/invalid-query", "param": "actingUserId" }
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "entity/acting-user-not-allowed" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
-    The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
+    The request sent `userId` in the query string. On this route the user a service key acts as is `actingUserId`.
 
     With a service key:
 
@@ -74,16 +85,34 @@ or, if the user has no reaction:
     }
     ```
   </Accordion>
+  <Accordion title="Missing User — 400">
+    A service key sent no `actingUserId`.
+
+    ```json
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "entity/missing-user-id" }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "entity/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Not Found — 404">
-    Returned when the entity doesn't exist, its author has blocked the user, or it is in a space the user can't read.
+    The entity doesn't exist, is a draft or soft-deleted, is in a space the user can't read, or its author has blocked the user.
+
     ```json
     { "error": "Entity not found.", "code": "entity/not-found" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`entities.fetchMyReaction` in the Node SDK](/v8/node-sdk/entities#fetchmyreaction)
+- [`entities.fetchMyReaction` in the JS SDK](/v8/js-sdk/entities#fetchmyreaction)
+- [Entity](/v8/data-models/entity): every read of an entity already carries the user's reaction, as `userReaction`
+- [Fetch Entity Reactions](/v8/api-reference/entities/fetch-reactions)
+- [Add Entity Reaction](/v8/api-reference/entities/add-reaction)
+- [Remove Entity Reaction](/v8/api-reference/entities/remove-reaction)

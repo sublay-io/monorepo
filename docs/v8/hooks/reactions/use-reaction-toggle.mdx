@@ -12,24 +12,33 @@ icon: "plug"
 
 ## Overview
 
-`useReactionToggle` is the recommended hook for reaction UIs. It manages the current reaction and reaction counts locally with optimistic updates, handles toggling (selecting the same reaction removes it), and reverts on error.
+`useReactionToggle` holds the state of one reaction bar: the signed-in user's reaction to an entity or a comment, and the counts. Choosing a type adds it, choosing another replaces it, and choosing the current one removes it. The change shows at once, and is undone if the request fails.
 
-It works for both entities and comments via the `targetType` prop. For an entity, the server's result also updates the entity's `userReaction` and `reactionCounts` in every loaded entity list.
+Use a sibling instead when you want:
+
+- to know why a reaction was refused: [`useAddReaction`](/v8/hooks/reactions/use-add-reaction) and [`useRemoveReaction`](/v8/hooks/reactions/use-remove-reaction), which reject with the error;
+- the users who reacted: [`useFetchEntityReactionsWrapper`](/v8/hooks/reactions/use-fetch-entity-reactions-wrapper) or [`useFetchCommentReactionsWrapper`](/v8/hooks/reactions/use-fetch-comment-reactions-wrapper).
+
+It works signed out too, to show the counts. Toggling needs a signed-in user: without one the request fails and the change is undone.
+
+A reaction also changes the author's [reputation](/v8/data-models/reaction#reactiontype) and notifies them, as with [`useAddReaction`](/v8/hooks/reactions/use-add-reaction).
 
 ## Usage Example
 
 ```tsx
-import { useReactionToggle } from "@sublay/react-js";
+import { useReactionToggle, useUser, type Entity } from "@sublay/react-js";
 
-function ReactionBar({ entity }) {
-  const { currentReaction, reactionCounts, toggleReaction, loading } = useReactionToggle({
-    targetType: "entity",
-    targetId: entity.id,
-    initialReaction: entity.userReaction,
-    initialReactionCounts: entity.reactionCounts,
-  });
+const reactions = ["upvote", "like", "love", "wow", "funny"] as const;
 
-  const reactions = ["upvote", "like", "love", "wow", "funny"] as const;
+function ReactionBar({ entity }: { entity: Entity }) {
+  const { user } = useUser();
+  const { currentReaction, reactionCounts, toggleReaction, loading } =
+    useReactionToggle({
+      targetType: "entity",
+      targetId: entity.id,
+      initialReaction: entity.userReaction,
+      initialReactionCounts: entity.reactionCounts,
+    });
 
   return (
     <div>
@@ -37,8 +46,8 @@ function ReactionBar({ entity }) {
         <button
           key={type}
           onClick={() => toggleReaction({ reactionType: type })}
-          disabled={loading}
-          style={{ fontWeight: currentReaction === type ? "bold" : "normal" }}
+          disabled={!user || loading}
+          aria-pressed={currentReaction === type}
         >
           {type} ({reactionCounts[type] ?? 0})
         </button>
@@ -46,40 +55,64 @@ function ReactionBar({ entity }) {
     </div>
   );
 }
+
+export function EntityReactions({ entity }: { entity: Entity }) {
+  const { user } = useUser();
+  return <ReactionBar key={`${user?.id}:${entity.id}`} entity={entity} />;
+}
 ```
 
 ## Parameters
 
 <ParamField body="targetType" type='"entity" | "comment"' required>
-  Whether the reaction target is an entity or a comment.
+  Whether the reaction is on an entity or a comment.
 </ParamField>
 
 <ParamField body="targetId" type="string | undefined" required>
-  The ID of the entity or comment.
+  The ID of the entity or comment. While it is `undefined`, toggling does nothing.
 </ParamField>
 
 <ParamField body="initialReaction" type="ReactionType | null">
-  The authenticated user's current reaction, if any. Sourced from `entity.userReaction` or `comment.userReaction`.
+  The user's current reaction: pass `userReaction` from the entity or comment. `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`, or `null` for none.
 </ParamField>
 
 <ParamField body="initialReactionCounts" type="ReactionCounts | null">
-  The current reaction counts object. Sourced from `entity.reactionCounts` or `comment.reactionCounts`.
+  The current counts: pass `reactionCounts` from the entity or comment.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="currentReaction" type="ReactionType | null">
-  The authenticated user's current reaction. Updates optimistically on `toggleReaction`.
+  The user's reaction, or `null`. Changes as soon as `toggleReaction` is called, then takes the server's answer.
 </ResponseField>
 
 <ResponseField name="reactionCounts" type="Partial<ReactionCounts>">
-  The current reaction counts. Updated optimistically and corrected from server response.
+  The count of each type. Changes as soon as `toggleReaction` is called, then takes the server's answer. A type can be missing when the initial counts were: read it with `?? 0`.
 </ResponseField>
 
 <ResponseField name="toggleReaction" type="(props: { reactionType: ReactionType }) => Promise<Entity | Comment | null>">
-  Toggles the given reaction. If the user already has this reaction, it is removed. If a different reaction is active, it is replaced. Returns the updated entity or comment from the server, or `null` on error.
+  Adds, replaces or removes the reaction. Resolves to the updated entity or comment, and never rejects. Resolves to `null` when the request failed, when there is no `targetId`, or when another toggle was still running and the call was ignored.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` while a toggle request is in flight. Prevents concurrent reactions.
+  `true` while a toggle is running. Calls made meanwhile are ignored, so disable the buttons with it.
 </ResponseField>
+
+## When a Toggle Fails
+
+The reaction and the counts go back to what they were. The error goes to the console, and `toggleReaction` resolves to `null`. The hook doesn't return the error: to show why, for example to a [suspended](/v8/sdk/moderation/suspensions) user, use [`useAddReaction`](/v8/hooks/reactions/use-add-reaction) and [`useRemoveReaction`](/v8/hooks/reactions/use-remove-reaction).
+
+## What Stays in Step
+
+The hook takes its state from `initialReaction` and `initialReactionCounts`, and again whenever one of them or `targetId` changes. Reactions by other users appear only when you pass new values.
+
+A successful toggle on an entity also updates it in every list loaded with [`useEntityList`](/v8/hooks/entity-lists/use-entity-list). Nothing else updates: the comment in a comment section, or an entity you fetched yourself, keeps its old values. A bar that unmounts and mounts again starts from those old values until you reload the item or copy `userReaction` and `reactionCounts` from the result into it.
+
+Give the component a `key` made of the user and the item, as in the example. Then each item and each signed-in user starts from its own values, and a toggle still running for one item can't land on another.
+
+## See Also
+
+- [Add Entity Reaction](/v8/api-reference/entities/add-reaction) and [Add Comment Reaction](/v8/api-reference/comments/add-reaction): the endpoints that set a reaction
+- [Remove Entity Reaction](/v8/api-reference/entities/remove-reaction) and [Remove Comment Reaction](/v8/api-reference/comments/remove-reaction): the endpoints that take it off
+- [Reactions guide](/v8/sdk/reactions/overview)
+- [Reaction data model](/v8/data-models/reaction)

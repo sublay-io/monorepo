@@ -10,55 +10,71 @@ description: "Get a paginated, filtered list of entities"
 | **Bundle** | [`entities`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Returns a paginated list of entities for the project. Supports rich filtering by source, space, user, keywords, metadata, title, content, location, and time. Excludes drafts — use [Fetch Drafts](/v8/api-reference/entities/fetch-drafts) for those. Deleted entities are left out under every filter and sort: soft-deleted ones (use [Fetch Deleted Entities](/v8/api-reference/entities/fetch-deleted-entities) for the caller's own) and [deleted entities](/v8/data-models/entity#deleted-entities) — entities deleted in ghost mode or left by a deleted user account — which can still be fetched directly.
+Returns a paginated list of the project's entities, filtered and sorted as you ask. Anyone may call it. The viewer is the signed-in user, or the user a service key names in `actingUserId`.
 
-Entities in spaces the viewer can't read (see [who can read content](/v8/data-models/space#who-can-read-content)) are left out in every mode and sort, and `totalItems` counts only the entities the viewer can read. A `spaceId` naming a space the viewer can't read returns an empty page with `totalItems: 0`. A service key without `actingUserId` lists as a signed-out caller, so entities in members-only and private spaces are left out; name a member in `actingUserId` to include them.
+Every list leaves out, whatever its filters:
+
+- **Entities in spaces the viewer can't read** (see [who can read content](/v8/data-models/space#who-can-read-content)). A `spaceId` naming such a space returns an empty page. A service key without `actingUserId` lists as a signed-out caller, so entities in members-only and private spaces are left out; name a member in `actingUserId` to include them.
+- **Drafts.** Use [Fetch Drafts](/v8/api-reference/entities/fetch-drafts).
+- **Soft-deleted entities.** Use [Fetch Deleted Entities](/v8/api-reference/entities/fetch-deleted-entities) for the caller's own.
+- **[Deleted entities](/v8/data-models/entity#deleted-entities)**, deleted in ghost mode or left by a deleted user account. They can still be fetched directly.
+- **Entities a moderator removed**, except when the viewer lists their own with `userId`.
+- **Entities of users in a block with the viewer**, as [`blockedFilter`](#blocks) sets.
+
+`totalItems` counts only the entities that are left.
 
 ## Query Parameters
-
-### Acting User
-
-<ParamField query="actingUserId" type="string">
-  Service key only: the user to list as. The page is exactly what that user's own access token would get — `followedOnly` and `blockedFilter` for them, their own removed entities when `userId` names them, `saved`, their own reactions, the top comments they may see, and [moderation details](/v8/data-models/entity#moderation-fields) (`moderationReason`, `moderatedById`, `moderatedByType`) appear only where that user may see them — and the reads count as their views. Leave it out for the anonymous view (no block filtering, no moderation details, and `followedOnly=true` is refused; the reads don't count as views). This is the viewer, not the author filter: that is `userId`. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 entity/acting-user-not-allowed`).
-</ParamField>
 
 ### Pagination
 
 <ParamField query="page" type="number" default={1}>
-  Page number (1-indexed): a whole number, `1` or more. Defaults to `1`. Any other value returns `400 entity/invalid-query` with `param: "page"`.
+  Page number, starting at `1`: a whole number of `1` or more. Any other value is refused with `400 entity/invalid-query`.
 </ParamField>
 
 <ParamField query="limit" type="number" default={10}>
-  Entities per page: a whole number from `1` to `100`. Defaults to `10`. A larger value returns `400 entity/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
+  Entities per page: a whole number from `1` to `100`. Any other value, larger ones included, is refused with `400 entity/invalid-query`. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
 ### Sorting
 
 <ParamField query="sortBy" type="string" default="createdAt">
-  Sort algorithm. One of:
-  - `createdAt` — chronological by creation time (honors `sortDir`; newest first by default)
-  - `top` — by reaction count (use `sortByReaction` to specify which type)
-  - `hot` — by computed engagement score (decays over time)
-  - `controversial` — high total votes with a close up/down split (entities with no votes sort last)
-  - `metadata.<property>` — sort by a metadata field (e.g. `metadata.memberCount`)
+  What to sort by. One of:
+
+  - `createdAt`: creation time, newest first.
+  - `top`: the count of one reaction (`sortByReaction`), highest first.
+  - `hot`: an engagement score that decays with age, highest first. See [Hot ranking](/v8/sdk/entity-lists/fetch-entities#hot-ranking).
+  - `controversial`: many up and down votes with a close split first. Entities with no votes come last.
+  - `metadata.<property>`: a top-level metadata field, such as `metadata.memberCount`. The name can hold letters, digits and `_`.
+
+  Entities that tie are ordered newest first. Any other value is refused with a `400`.
 </ParamField>
 
 <ParamField query="sortDir" type="string" default="desc">
-  Sort direction, `"asc"` or `"desc"` (either case). Not accepted with `"hot"` or `"controversial"`, which rank one way only (most first): sending it returns `400 entity/invalid-query`.
-</ParamField>
-
-<ParamField query="sortType" type="string" default="auto">
-  When using `sortBy=metadata.*`, the type of the metadata field. One of `auto`, `numeric`, `text`, `boolean`, `timestamp`. `auto` compares each value as its JSON type: numbers by value first, then strings (ignoring case), then booleans, then anything else (`null`, objects, arrays); `sortDir` sets the order within each group. `text` compares values as text, ignoring case. The other types read every value as that type: `numeric` takes numbers and strings holding a number, `boolean` takes booleans, `1` and `0`, and strings like `"true"`, `"yes"`, `"off"` or `"0"`, and `timestamp` takes ISO 8601 dates and date-times in the `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM[:SS[.fraction]]` form (a fraction of up to 9 digits), with `Z` or an offset such as `+02:00` (without one, UTC): for example `2024-01-05` or `2024-01-05T10:00:00.123Z`. With any `sortType`, entities without the field, and entities whose value can't be read as the type (`"abc"` under `numeric`, `"2024-02-30"` under `timestamp`), come last in both directions. Any other `sortType` returns `400 entity/invalid-query`.
+  `asc` or `desc`, in either case. Not accepted with `sortBy=hot` or `sortBy=controversial`, which rank one way only: sending it is refused with `400 entity/invalid-query`.
 </ParamField>
 
 <ParamField query="sortByReaction" type="string" default="upvote">
-  When `sortBy=top`, which reaction type to rank by. One of `upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry`, `funny`. Only accepted with `sortBy=top`; sending it with any other sort returns `400 entity/invalid-query`.
+  The reaction `sortBy=top` ranks by: `upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry` or `funny`. Sent with any other sort, it is refused with `400 entity/invalid-query`.
 </ParamField>
 
-### Filtering
+<ParamField query="sortType" type="string" default="auto">
+  How `sortBy=metadata.<property>` reads the field's values:
+
+  - `auto` compares each value as its JSON type: numbers by value first, then strings (ignoring case), then booleans, then anything else (`null`, objects, arrays). `sortDir` sets the order within each group.
+  - `text` compares values as text, ignoring case.
+  - `numeric` takes numbers, and strings holding a number.
+  - `boolean` takes booleans, `1` and `0`, and strings like `"true"`, `"yes"`, `"off"` or `"0"`.
+  - `timestamp` takes ISO 8601 dates and date-times in the `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM[:SS[.fraction]]` form (a fraction of up to 9 digits), with `Z` or an offset such as `+02:00` (without one, UTC): for example `2024-01-05` or `2024-01-05T10:00:00.123Z`.
+
+  With any of them, entities without the field, and entities whose value can't be read as the type (`"abc"` under `numeric`, `"2024-02-30"` under `timestamp`), come last in both directions. Any other `sortType` is refused with `400 entity/invalid-query`.
+</ParamField>
+
+### Filters
+
+An entity must match every filter you send.
 
 <ParamField query="timeFrame" type="string">
-  Restrict to entities created within the last period. One of `hour`, `day`, `week`, `month`, `year`.
+  Only entities created within the last `hour`, `day`, `week`, `month` or `year`, counted back from now.
 </ParamField>
 
 <ParamField query="sourceId" type="string">
@@ -66,66 +82,97 @@ Entities in spaces the viewer can't read (see [who can read content](/v8/data-mo
 </ParamField>
 
 <ParamField query="spaceId" type="string">
-  Only entities in this space. `none` returns entities in no space. Left out, or sent empty, entities in any space or in none are returned. `null` and `undefined` are refused with `400 entity/unsupported-param` (see [Saying "no value"](/v8/authentication#saying-no-value)).
+  Only entities in this space, not in the spaces below it. `none` returns entities in no space. Left out, or sent empty, entities in any space or in none are returned. `null` and `undefined` are refused with `400 entity/unsupported-param` (see [Saying "no value"](/v8/authentication#saying-no-value)).
 </ParamField>
 
 <ParamField query="userId" type="string">
-  Filter by author: returns only entities whose `userId` is this user. Not the viewer: a service key names the viewer in `actingUserId`. When this matches the viewer (the signed-in user, or the user named in `actingUserId`), moderation-removed entities are also included (an author can see their own removed entities).
+  Only entities whose author is this user. This isn't the viewer: a service key names the viewer in `actingUserId`. When the two are the same user, the list also includes that user's own entities a moderator removed.
 </ParamField>
 
-<ParamField query="followedOnly" type="string">
-  When `"true"`, only returns entities from users the viewer follows. Needs a viewer: the signed-in user, or the user a service key names in `actingUserId`; without one the request is refused with `400 entity/viewer-required`.
+<ParamField query="followedOnly" type="string" default={false}>
+  `"true"` returns only entities whose author the viewer follows. It picks the authors itself, so don't send it together with `userId`. Without a viewer, the request is refused with `400 entity/viewer-required`. Requires the `follows` bundle.
+</ParamField>
+
+<ParamField query="nsfwFilter" type="string" default="include-all">
+  Which entities to return by NSFW status:
+
+  - `include-all`: all of them.
+  - `exclude`: leaves out NSFW entities.
+  - `only`: returns only NSFW entities.
+
+  An entity counts as NSFW when its own `nsfw` flag is set or its space counts as NSFW, which is what its `nsfwEffective` says. Without the `spaces` bundle, only its own flag counts. See [NSFW flagging](/v8/data-models/entity#nsfw-flagging).
 </ParamField>
 
 <ParamField query="blockedFilter" type="string" default="exclude">
-  Controls how entities authored by users the viewer is [block-edged](/v8/sdk/moderation/overview#blocking) with are treated. `"exclude"` (default) hides those entities. `"include-outbound-blocked"` re-includes entities authored **only** by users the viewer themselves blocked (their own "view anyway" choice); it never surfaces content from users who blocked the viewer. Counts reflect what the viewer sees (computed post-filter). Has no effect when the `moderation` bundle is not installed.
+  What to do with entities of users in a block with the viewer: `exclude` or `include-outbound-blocked`. See [Blocks](#blocks).
 </ParamField>
 
+### Object Filters
+
+Send each of these as a JSON string (`titleFilters={"includes":"tutorial"}`, URL-encoded) or in bracket notation (`titleFilters[includes]=tutorial`, `keywordsFilters[includes][]=react`). Every list in them holds at most 100 values; more is refused with `400 entity/invalid-query`.
+
 <ParamField query="keywordsFilters" type="object">
-  Filter by keywords. Pass as a JSON string or bracket-notation query params:
+  Filters by the entity's `keywords`. Both keys take an array, even for one keyword, and match whole keywords, case included.
+
+  - `includes`: the entity has **all** of these keywords.
+  - `doesNotInclude`: the entity has **none** of these keywords.
+
   ```json
   { "includes": ["react", "typescript"], "doesNotInclude": ["vue"] }
   ```
-  Each array holds at most 100 values: more returns `400 entity/invalid-query`.
 </ParamField>
 
 <ParamField query="titleFilters" type="object">
-  Filter by title content:
-  ```json
-  {
-    "hasTitle": "true",
-    "includes": "tutorial",
-    "doesNotInclude": "beginner"
-  }
-  ```
-  - `hasTitle`: `"true"` or `"false"` — filter for presence/absence of a title
-  - `includes`: substring(s) to match (case-insensitive)
-  - `doesNotInclude`: substring(s) to exclude
+  Filters by the entity's `title`. Send one of the three per request:
 
-  An array in `includes` or `doesNotInclude` holds at most 100 values: more returns `400 entity/invalid-query`.
+  - `hasTitle`: `"true"` for entities with a title, `"false"` for entities without one. A string, also in a JSON value.
+  - `includes`: the title contains this text, or at least one of an array of texts, ignoring case.
+  - `doesNotInclude`: the title contains none of this text or array of texts, ignoring case.
+
+  ```json
+  { "includes": ["tutorial", "guide"] }
+  ```
 </ParamField>
 
 <ParamField query="contentFilters" type="object">
-  Filter by content text. Same structure as `titleFilters` (`hasContent`, `includes`, `doesNotInclude`), with the same 100-value limit on each array.
+  Filters by the entity's `content`, with the same rules as `titleFilters`: send one of `hasContent`, `includes` and `doesNotInclude` per request.
+
+  ```json
+  { "hasContent": "true" }
+  ```
 </ParamField>
 
 <ParamField query="attachmentsFilters" type="object">
-  Filter by attachment presence:
+  Filters by whether the entity has `attachments`: `hasAttachments` is `"true"` or `"false"`, a string also in a JSON value. Uploaded images and files (`files`) don't count.
+
   ```json
   { "hasAttachments": "true" }
   ```
 </ParamField>
 
 <ParamField query="locationFilters" type="object">
-  Filter to entities within a radius of a point:
+  Only entities whose `location` is within a distance of a point. Entities with no location are left out. All three keys are required, as strings also in a JSON value:
+
+  - `latitude`: from -90 to 90.
+  - `longitude`: from -180 to 180.
+  - `radius`: in meters, greater than `0` and at most `20000000` (20,000 km, about half the Earth's circumference, which reaches any point).
+
   ```json
   { "latitude": "40.7128", "longitude": "-74.0060", "radius": "5000" }
   ```
-  `radius` is in meters: a number greater than `0` and at most `20000000` (20,000 km, about half the Earth's circumference, which reaches any point). A value outside that range, or one that isn't a finite number (`Infinity`, `1e999`), returns `400 entity/invalid-query`.
+
+  A value outside its range, or a `radius` that isn't a finite number, is refused with `400 entity/invalid-query`.
 </ParamField>
 
 <ParamField query="metadataFilters" type="object">
-  Filter by metadata values. Supports complex conditions:
+  Filters by the entity's `metadata`. An entity must match every key you send:
+
+  - `includes`: the metadata has **all** of these key and value pairs.
+  - `includesAny`: an array of objects; the metadata has all the pairs of **at least one** of them.
+  - `doesNotInclude`: the metadata has **none** of these pairs. At most 100 keys.
+  - `exists`: top-level keys the metadata must have.
+  - `doesNotExist`: top-level keys the metadata must not have.
+
   ```json
   {
     "includes": { "status": "published" },
@@ -135,42 +182,36 @@ Entities in spaces the viewer can't read (see [who can read content](/v8/data-mo
     "doesNotExist": ["archivedAt"]
   }
   ```
-  - `includes` — all key/value pairs must match (AND)
-  - `includesAny` — at least one object must match (OR)
-  - `doesNotInclude` — none of these key/value pairs may match
-  - `exists` — keys that must be present
-  - `doesNotExist` — keys that must be absent
 
-  Keys and values can't contain a NUL character (`\u0000`), which metadata can never hold; one anywhere in `metadataFilters` returns `400 entity/invalid-query`.
-
-  `includesAny`, `exists` and `doesNotExist` each hold at most 100 items, and `doesNotInclude` at most 100 keys: more returns `400 entity/invalid-query`.
+  Values match by type, so `5` doesn't match `"5"`, except that `"true"` and `"false"` at the top level are read as booleans. Bracket notation carries every value as a string: send the filter as JSON to match a number, or a boolean inside a nested object. Nested objects match when they contain the pairs you name. Keys and values can't contain a NUL character (`\u0000`), which metadata can never hold; one is refused with `400 entity/invalid-query`.
 </ParamField>
 
 ### Optional Associations
 
 <ParamField query="include" type="string">
-  Associations to include in each entity. Pass it as one comma-separated value (`include=user,space`) or as repeated params (`include=user&include=space`). Values:
-  - `user` — the author, as a [user summary](/v8/data-models/user#user-summary)
-  - `space` — the space the entity belongs to, as a [space summary](/v8/data-models/space#space-summary) with the viewer's `isMember` and `userStatus`
-  - `topComments` — the entity's best top-level comments, as full [Comment](/v8/data-models/comment) objects (see [Top comments](/v8/data-models/entity#top-comments))
-  - `saved` — `saved: { isSaved, collections }`: whether the current user has saved this entity, and the collections of theirs it is in (see [Saved state](/v8/data-models/entity#saved-state))
-  - `files` — every file record in the response: the entity's `files`, the author's and the space's `avatarFile` (with `user` / `space`), and the top comments' own `files` and their authors' `avatarFile` with `topComments`. Without the `files-images` bundle, `files: []` and `avatarFile: null`. See [`include` and files](/v8/api-reference/getting-started#include-and-files)
-  - `grants` — the [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary) for the entity
+  Extra data to add to each entity, as a comma-separated value (`include=user,space`) or repeated params, in any letter case:
+
+  - `user`: the author, as a [user summary](/v8/data-models/user#user-summary). `null` for an entity with no author.
+  - `space`: the entity's space, as a [space summary](/v8/data-models/space#space-summary) with the viewer's `isMember` and `userStatus`. `null` when the entity is in no space.
+  - `topComments`: the entity's best top-level comments, each a full [Comment](/v8/data-models/comment) with its author. Deleted and removed comments, and comments of users the viewer is [block-edged](/v8/sdk/moderation/overview#blocking) with, are left out; `[]` when none is left. See [Top comments](/v8/data-models/entity#top-comments).
+  - `saved`: `{ isSaved, collections }`, whether the viewer saved this entity and in which of their collections. See [Saved state](/v8/data-models/entity#saved-state).
+  - `files`: every file record in the response: the entity's `files`, the author's and the space's `avatarFile` (with `user` and `space`), and the top comments' own `files` and their authors' `avatarFile` (with `topComments`). Without the `files-images` bundle, `files: []` and `avatarFile: null`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  - `grants`: the [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
+
+  Any other value is refused with `400 entity/invalid-query`.
 </ParamField>
 
 <ParamField query="topCommentsLimit" type="number" default={1}>
-  With `include=topComments`: how many top comments per entity. A whole number of at least `1` — `0`, a negative number or a non-integer value returns `400 entity/invalid-query`. Maximum `5` — larger values are treated as `5`.
+  How many top comments to return per entity: a whole number of at least `1`. Values above `5` are treated as `5`. Needs `include=topComments`: without it, or with any other value, the request is refused with `400 entity/invalid-query`.
 </ParamField>
 
 <ParamField query="topCommentsSortByReaction" type="string" default="upvote">
-  With `include=topComments`: the reaction whose raw count ranks the top comments (ties newest first). One of `upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry`, `funny`.
+  The reaction whose count ranks the top comments (ties newest first): `upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry` or `funny`. Needs `include=topComments`: without it, or with any other value, the request is refused with `400 entity/invalid-query`.
 </ParamField>
-
-`include` values are case-insensitive. An unknown value returns `400 entity/invalid-query`, as does sending `topCommentsLimit` or `topCommentsSortByReaction` without `include=topComments`. `topComments` lists real content only — deleted, removed and block-edged comments are left out — and is `[]` when nothing qualifies.
 
 ### Space-scoped Reputation
 
-This endpoint has a space in context, so it accepts the opt-in reputation params. They add a `spaceReputation` field to each populated author `user`, alongside the always-present `reputation` total. Only spaces the viewer can read count: a space they can't read reads `0` (see [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation)). Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation) for the full contract.
+This endpoint has a space in context, so it accepts the opt-in reputation params. They add a `spaceReputation` field, alongside the always-present `reputation` total, to each returned author: the entities' `user` (so send `include=user` too) and the authors of `topComments`. Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation) for the full contract.
 
 <ParamField query="spaceReputationId" type="string">
   Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
@@ -186,13 +227,38 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
   `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
 </ParamField>
 
-## Response
+### Acting User
 
-Returns a paginated response object:
+<ParamField query="actingUserId" type="string">
+  Service key only: the user this request acts as. Without it, the list is what a signed-out visitor gets, with no block filtering and no moderation details, `followedOnly=true` is refused, and the read doesn't count as [views](#views). With it, that user is the viewer (not the author filter, which is `userId`), and the page is exactly what that user's own token gets, including `followedOnly` and `blockedFilter` for them, their own removed entities when `userId` names them, `saved`, their own `userReaction`, the top comments they may see, and [moderation details](/v8/data-models/entity#moderation-fields) (`moderationReason`, `moderatedById`, `moderatedByType`) only where that user may see them. An id that matches no user gets `404 entity/user-not-found`. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 entity/acting-user-not-allowed`).
+</ParamField>
+
+## Blocks
+
+When there is a viewer and the `moderation` bundle is installed, `blockedFilter` decides what happens to entities of users in a [block](/v8/sdk/moderation/overview#blocking) with them:
+
+- **`exclude`** (the default) leaves them out, whichever of the two did the blocking.
+- **`include-outbound-blocked`** brings back entities of users the viewer blocked, for a "view anyway" choice. Entities of users who blocked the viewer stay out.
+
+## Views
+
+Each entity on the returned page gets one view when the list is read by a signed-in user, a signed-out visitor, or a service key naming a user. A service key naming nobody doesn't count. Views reach the stored entities within about 5 minutes.
+
+Fetching a page also refreshes its entities' `hot` scores after the response, at most once every 5 minutes for each.
+
+## Response
 
 ```json
 {
-  "data": [ ...Entity[] ],
+  "data": [
+    {
+      "id": "9b2f4c1e-7a3d-4e58-b6c0-1f2a3b4c5d6e",
+      "foreignId": "article-42",
+      "title": "Sunset over the bay",
+      "reactionCounts": { "upvote": 12, "downvote": 0, "like": 3, "love": 0, "wow": 0, "sad": 0, "angry": 0, "funny": 0 },
+      "…": "…"
+    }
+  ],
   "pagination": {
     "page": 1,
     "pageSize": 10,
@@ -203,17 +269,53 @@ Returns a paginated response object:
 }
 ```
 
-Each item in `data` is an [Entity](/v8/data-models/entity) object. File URLs are signed and ready to use.
-
-<Note>
-  Viewing scores (`hot` sort) are updated asynchronously after each fetch. Scores decay at a rate set per project ([feed decay](/v8/sdk/entity-lists/fetch-entities#feed-decay)). Entities with equal scores are ordered newest first.
-</Note>
+Each item in `data` is an [Entity](/v8/data-models/entity).
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Unsupported sort — 400">
-    `sortBy=new` is rejected with a pointer to its replacement, `sortBy=createdAt`.
+  <Accordion title="Invalid Query — 400">
+    A query param has a value it doesn't take. `error` names the field and the problem, and `param` the field when there is one:
+
+    - `page` or `limit` breaks the [pagination rule](/v8/api-reference/getting-started#pagination);
+    - `sortBy`, `sortDir`, `sortType`, `sortByReaction`, `timeFrame`, `followedOnly`, `nsfwFilter` or `blockedFilter` isn't one of its values;
+    - `sortDir` is sent with `sortBy=hot` or `sortBy=controversial`, or `sortByReaction` without `sortBy=top`;
+    - `spaceId`, `userId` or `actingUserId` isn't a UUID;
+    - an object filter has a value of the wrong type or out of range, or a list of more than 100;
+    - `include` has an unknown value;
+    - `topCommentsLimit` isn't a whole number of at least `1`, `topCommentsSortByReaction` isn't one of its values, or either is sent without `include=topComments`;
+    - `spaceReputationId` isn't a UUID, `none` or `context`, or `spaceReputationDescendants` isn't `true` or `false`.
+
+    ```json
+    { "error": "page: Page must be a whole number of 1 or more.", "code": "entity/invalid-query", "param": "page" }
+    ```
+
+    ```json
+    { "error": "sortByReaction: sortByReaction is only supported with sortBy=top.", "code": "entity/invalid-query", "param": "sortByReaction" }
+    ```
+
+    ```json
+    { "error": "keywordsFilters.includes: Invalid input: expected array, received string.", "code": "entity/invalid-query", "param": "keywordsFilters.includes" }
+    ```
+
+    ```json
+    { "error": "locationFilters.radius: Radius must be a number greater than 0 and at most 20000000 (meters).", "code": "entity/invalid-query", "param": "locationFilters.radius" }
+    ```
+
+    ```json
+    { "error": "metadataFilters: Metadata filter keys and values can't contain a NUL character (\\u0000).", "code": "entity/invalid-query", "param": "metadataFilters" }
+    ```
+
+    ```json
+    { "error": "include: Unknown include `comments`. Allowed: user, space, topComments, saved, files, grants.", "code": "entity/invalid-query", "param": "include" }
+    ```
+  </Accordion>
+  <Accordion title="Unsupported Parameter — 400">
+    The request sent a value or field this endpoint doesn't take. `param` names it.
+
+    `sortBy=new`: send `sortBy=createdAt`.
 
     ```json
     {
@@ -222,9 +324,8 @@ Each item in `data` is an [Entity](/v8/data-models/entity) object. File URLs are
       "param": "sortBy"
     }
     ```
-  </Accordion>
-  <Accordion title="Unsupported filter value — 400">
-    `null` or `undefined` as the value of `sourceId`, `spaceId` or `spaceReputationId`. The `error` names the spelling to use instead; for `spaceId` it reads ``Use `spaceId=none` for entities in no space, or leave it out for any space.``
+
+    `null` or `undefined` as the value of `sourceId` or `spaceId`. `error` gives the spelling to use instead:
 
     ```json
     {
@@ -233,29 +334,26 @@ Each item in `data` is an [Entity](/v8/data-models/entity) object. File URLs are
       "param": "sourceId"
     }
     ```
-  </Accordion>
-  <Accordion title="Invalid Query — 400">
-    Returned when `page` or `limit` breaks the [pagination rule](/v8/api-reference/getting-started#pagination) (`param` names it), when `locationFilters.radius` isn't a number greater than `0` and at most `20000000`, or when `metadataFilters` contains a NUL character. `error` starts with the field name.
 
     ```json
-    { "error": "page: Page must be a whole number of 1 or more.", "code": "entity/invalid-query", "param": "page" }
+    {
+      "error": "`spaceId=null` isn't supported. Use `spaceId=none` for entities in no space, or leave it out for any space.",
+      "code": "entity/unsupported-param",
+      "param": "spaceId"
+    }
     ```
-    ```json
-    { "error": "locationFilters.radius: Radius must be a number greater than 0 and at most 20000000 (meters).", "code": "entity/invalid-query", "param": "locationFilters.radius" }
-    ```
-    ```json
-    { "error": "metadataFilters: Metadata filter keys and values can't contain a NUL character (\\u0000).", "code": "entity/invalid-query", "param": "metadataFilters" }
-    ```
-  </Accordion>
-  <Accordion title="Invalid include — 400">
-    Returned with code `entity/invalid-query` for an unknown `include` value, when `topCommentsLimit` is below `1` or not a whole number, or when `topCommentsLimit` / `topCommentsSortByReaction` is sent without `include=topComments`.
+
+    `spaceReputationId=null` or `spaceReputationId=undefined`: send `none`, or leave it out.
 
     ```json
-    { "error": "include: Unknown include `comments`. Allowed: user, space, topComments, saved, files, grants.", "code": "entity/invalid-query", "param": "include" }
+    {
+      "error": "`spaceReputationId=null` isn't supported. Use `spaceReputationId=none` for reputation earned outside any space, or leave it out to skip space reputation.",
+      "code": "entity/unsupported-param",
+      "param": "spaceReputationId"
+    }
     ```
-  </Accordion>
-  <Accordion title="Renamed include — 400">
-    `include=topComment` is rejected with a pointer to its replacement.
+
+    `include=topComment`: the value is `topComments`.
 
     ```json
     {
@@ -266,7 +364,7 @@ Each item in `data` is an [Entity](/v8/data-models/entity) object. File URLs are
     ```
   </Accordion>
   <Accordion title="Viewer Required — 400">
-    `followedOnly=true` with no viewer: no signed-in user, and no user a service key names in `actingUserId`. `followedOnly=false` needs none. Credentials that don't verify (an expired or malformed access token, a wrong key) are answered with a bare `403` instead, as on endpoints that require sign-in: refresh the token and retry.
+    `followedOnly=true` with no viewer: no signed-in user, and no user a service key names in `actingUserId`. Credentials that don't verify (an expired or malformed access token, a wrong key) are answered with a bare `403` instead, as on endpoints that require sign-in: refresh the token and retry.
 
     ```json
     {
@@ -277,14 +375,27 @@ Each item in `data` is an [Entity](/v8/data-models/entity) object. File URLs are
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
 
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "entity/acting-user-not-allowed" }
     ```
   </Accordion>
+  <Accordion title="Bundle Not Installed — 403">
+    `followedOnly=true` on a project without the `follows` bundle. See [Bundles](/v8/bundles).
+
+    ```json
+    {
+      "code": "database/tables-not-available",
+      "error": "The \"follows\" bundle is not installed for this project.",
+      "missingTables": ["Follows"],
+      "bundleId": "follows",
+      "dashboardUrl": "https://…/<projectId>/database"
+    }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
 
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "entity/user-not-found" }
@@ -294,5 +405,10 @@ Each item in `data` is an [Entity](/v8/data-models/entity) object. File URLs are
 
 ## See Also
 
-- [Reputation data model](/v8/data-models/reputation) — the `spaceReputation` contract
+- [`useFetchManyEntities`](/v8/hooks/entities/use-fetch-many-entities): the React hook
+- [`useEntityList`](/v8/hooks/entity-lists/use-entity-list): the React hook for a managed list
+- [`entities.fetchManyEntities` in the Node SDK](/v8/node-sdk/entities#fetchmanyentities)
+- [`entities.fetchManyEntities` in the JS SDK](/v8/js-sdk/entities#fetchmanyentities)
+- [Fetch Entity](/v8/api-reference/entities/fetch-entity)
+- [Entity list filters](/v8/sdk/entity-lists/filters)
 - [Entity data model](/v8/data-models/entity)

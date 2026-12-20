@@ -1,6 +1,6 @@
 ---
 title: "Use entities"
-description: "Stateful, paginated entity feed with sorting and filtering"
+description: "Stateful, paginated list of entities with sorting and filters"
 icon: "cube"
 ---
 
@@ -12,45 +12,55 @@ icon: "cube"
 
 ## Overview
 
-`useFetchManyEntitiesWrapper` is a stateful wrapper around [`useFetchManyEntities`](/v8/hooks/entities/use-fetch-many-entities) that manages pagination, sorting, and list state for you. Use it for a self-contained entity feed kept in component state rather than in a shared, `listId`-keyed [`useEntityList`](/v8/hooks/entity-lists/use-entity-list) list — for example, a user profile feed, a filtered search results page, or any custom list with infinite scroll.
+`useFetchManyEntitiesWrapper` lists entities and manages the pages, the sort and the loading state for you. The list lives in the component that calls it. Use it for a self-contained list, such as a user's entities on their profile.
 
-All filters and sort options mirror those of `useFetchManyEntities`. Changing any sort option automatically resets the list and re-fetches from page 1.
+Use a sibling instead when you want:
+
+- a list that several components share, that survives leaving the page and shows the user's own edits, reactions and saves by itself: [`useEntityList`](/v8/hooks/entity-lists/use-entity-list);
+- one page at a time, kept by you: [`useFetchManyEntities`](/v8/hooks/entities/use-fetch-many-entities).
+
+It works signed in or signed out. A signed-in user also gets what only they can see, such as their own `userReaction` and entities in spaces they are a member of.
+
+The first page loads on the first render. The list is cleared and starts over when a setter changes the sort, when the value of any parameter except the four `default…` ones changes (those are read once), and when the project or the signed-in user changes. A filter object or an `include` array written inline isn't a change on each render.
+
+The list doesn't update by itself: after a create, an edit, a delete or a reaction, call `refetch()`.
+
+Drafts, deleted entities and entities in spaces the user can't read are always left out. So are those a moderator removed, except when the user lists their own with `userId`. Every entity on a fetched page counts as viewed.
 
 ## Usage Example
 
 ```tsx
 import { useFetchManyEntitiesWrapper } from "@sublay/react-js";
 
-function UserFeed({ userId }: { userId: string }) {
-  const {
-    entities,
-    loading,
-    hasMore,
-    sortBy,
-    setSortBy,
-    loadMore,
-  } = useFetchManyEntitiesWrapper({
-    userId,
-    limit: 15,
-    defaultSortBy: "createdAt",
-    include: ["user"],
-  });
+function UserEntities({ userId }: { userId: string }) {
+  const { entities, loading, error, hasMore, sortBy, setSortBy, loadMore } =
+    useFetchManyEntitiesWrapper({
+      userId,
+      limit: 15,
+      include: "topComments",
+    });
 
   return (
     <div>
-      <select value={sortBy} onChange={(e) => setSortBy(e.target.value as any)}>
-        <option value="createdAt">Newest</option>
-        <option value="top">Top</option>
-        <option value="hot">Hot</option>
-      </select>
+      <button onClick={() => setSortBy("createdAt")} disabled={sortBy === "createdAt"}>
+        Newest
+      </button>
+      <button onClick={() => setSortBy("top")} disabled={sortBy === "top"}>
+        Top
+      </button>
       <ul>
         {entities.map((entity) => (
-          <li key={entity.id}>{entity.title}</li>
+          <li key={entity.id}>
+            {entity.title}
+            <p>{entity.topComments?.[0]?.content}</p>
+          </li>
         ))}
       </ul>
+      {!loading && !error && entities.length === 0 && <p>Nothing here yet.</p>}
+      {error && <p>Couldn't load the list.</p>}
       {hasMore && (
-        <button onClick={loadMore} disabled={loading}>
-          Load more
+        <button onClick={() => loadMore()} disabled={loading}>
+          {error ? "Try again" : "Load more"}
         </button>
       )}
     </div>
@@ -60,144 +70,168 @@ function UserFeed({ userId }: { userId: string }) {
 
 ## Parameters
 
-<ParamField body="limit" type="number">
-  Number of entities per page: a whole number from `1` to `100`. Defaults to `10`. A larger value is rejected with `400 entity/invalid-query`, never lowered to `100`.
+The hook takes one object. Every field is optional; pass `{}` for a list of everything.
+
+<ParamField body="limit" type="number" default={10}>
+  Entities per page. A whole number from `1` to `100`. A larger one is refused with `entity/invalid-query`, never lowered to `100`.
 </ParamField>
 
-<ParamField body="userId" type="string | null">
-  Filter to entities created by a specific user.
+<ParamField body="defaultSortBy" type="EntityListSortByOptions" default="createdAt">
+  The first sort: `"createdAt"` (newest first), `"top"` (by the count of one reaction), `"hot"` (an engagement score that fades with age, see [Hot Ranking](/v8/sdk/entity-lists/fetch-entities#hot-ranking)), `"controversial"` (many up and down votes with a close split) or `"metadata.<property>"`, such as `"metadata.price"`. Change it later with `setSortBy`.
 </ParamField>
 
-<ParamField body="sourceId" type='string | "none" | null'>
-  Only entities from this source, or `"none"` for entities with no source. Left out or `null`: any source.
+<ParamField body="defaultSortDir" type='"asc" | "desc"' default="desc">
+  The first sort direction. Not used by `"hot"` and `"controversial"`, which always rank highest first.
 </ParamField>
 
-<ParamField body="spaceId" type='string | "none" | null'>
-  Only entities in this space, or `"none"` for entities in no space. Left out or `null`: any space, or none.
+<ParamField body="defaultSortByReaction" type="SortByReaction" default="upvote">
+  The reaction `"top"` ranks by: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`.
 </ParamField>
 
-<ParamField body="followedOnly" type="boolean">
-  If `true`, return only entities from users the signed-in user follows. With no signed-in user the request fails with `400 entity/viewer-required`, so leave it off for signed-out visitors.
-</ParamField>
-
-<ParamField body="include" type="EntityIncludeParam">
-  Populate related fields, as a single value or an array. Accepted values: `"user"`, `"space"`, `"topComments"`, `"saved"`, `"files"`, `"grants"`.
-</ParamField>
-
-<ParamField body="topCommentsLimit" type="number">
-  With `"topComments"` included: how many top comments per entity. Server default `1`, maximum `5`. Not sent when `include` doesn't contain `"topComments"`.
-</ParamField>
-
-<ParamField body="topCommentsSortByReaction" type="ReactionType">
-  With `"topComments"` included: the reaction whose raw count ranks the top comments. Server default `"upvote"`. Not sent when `include` doesn't contain `"topComments"`.
-</ParamField>
-
-<ParamField body="defaultSortBy" type="EntityListSortByOptions">
-  Initial sort field. Default: `"createdAt"`.
-</ParamField>
-
-<ParamField body="defaultSortByReaction" type="SortByReaction">
-  Initial reaction type `top` ranks by. Only sent while `sortBy` is `"top"`. Default: `"upvote"`.
-</ParamField>
-
-<ParamField body="defaultSortDir" type='"asc" | "desc"'>
-  Initial sort direction. Default: `"desc"`; ignored (not sent) for `"hot"` and `"controversial"`, which rank one way only.
-</ParamField>
-
-<ParamField body="defaultSortType" type="SortType">
-  Initial sort algorithm. Options: `"auto"`, `"numeric"`, `"text"`, `"boolean"`, `"timestamp"`. Used when sorting by a metadata field. Default: `"auto"`.
+<ParamField body="defaultSortType" type="SortType" default="auto">
+  How a `"metadata.<property>"` sort reads the values: `"auto"` (by their own type), `"numeric"`, `"text"`, `"boolean"` or `"timestamp"`. See [Sorting by Metadata](/v8/sdk/entity-lists/fetch-entities#sorting-by-metadata).
 </ParamField>
 
 <ParamField body="timeFrame" type="TimeFrame | null">
-  Filter entities to a time window. Options: `"day"`, `"week"`, `"month"`, `"year"`.
+  Only entities created within the last `"hour"`, `"day"`, `"week"`, `"month"` or `"year"`, counted back from now.
+</ParamField>
+
+<ParamField body="sourceId" type='string | "none" | null'>
+  Only entities from this source, or `"none"` for entities with no source. Left out or `null`: any source, or none.
+</ParamField>
+
+<ParamField body="spaceId" type='string | "none" | null'>
+  Only entities in this space (not in the spaces below it), or `"none"` for entities in no space. Left out or `null`: any space, or none.
+</ParamField>
+
+<ParamField body="userId" type="string | null">
+  Only entities whose author is this user. A user who lists their own also gets those a moderator removed.
+</ParamField>
+
+<ParamField body="followedOnly" type="boolean" default={false}>
+  `true` returns only entities whose author the signed-in user follows. With nobody signed in the request fails with `entity/viewer-required`, so leave it off for signed-out visitors. Don't combine it with `userId`. Requires the `follows` bundle.
 </ParamField>
 
 <ParamField body="keywordsFilters" type="KeywordsFilters | null">
-  Filter by keywords. See [Entity List Filters](/v8/sdk/entity-lists/filters).
-
-  Each array of values holds at most 100.
+  `{ includes?: string[]; doesNotInclude?: string[] }`: the entity has all, or none, of these keywords. They match exactly, by case. See [Keywords](/v8/sdk/entity-lists/filters#keywordsfilters).
 </ParamField>
 
 <ParamField body="titleFilters" type="TitleFilters | null">
-  Filter by title content. See [Entity List Filters](/v8/sdk/entity-lists/filters).
-
-  An `includes` or `doesNotInclude` array holds at most 100 values.
+  `{ hasTitle?, includes?, doesNotInclude? }`: what the title contains, ignoring case. Send one of the three per request. See [Title](/v8/sdk/entity-lists/filters#titlefilters).
 </ParamField>
 
 <ParamField body="contentFilters" type="ContentFilters | null">
-  Filter by body content. See [Entity List Filters](/v8/sdk/entity-lists/filters).
-
-  An `includes` or `doesNotInclude` array holds at most 100 values.
+  `{ hasContent?, includes?, doesNotInclude? }`: the same for the text. Send one of the three per request. See [Content](/v8/sdk/entity-lists/filters#contentfilters).
 </ParamField>
 
 <ParamField body="attachmentsFilters" type="AttachmentsFilters | null">
-  Filter by attachments data. See [Entity List Filters](/v8/sdk/entity-lists/filters).
+  `{ hasAttachments?: boolean }`: whether the entity has `attachments`. Uploaded files don't count. See [Attachments](/v8/sdk/entity-lists/filters#attachmentsfilters).
 </ParamField>
 
 <ParamField body="locationFilters" type="LocationFilters | null">
-  Filter by geographic proximity. See [Entity List Filters](/v8/sdk/entity-lists/filters).
+  `{ latitude, longitude, radius }`, all numbers: only entities within `radius` meters of the point. See [Location](/v8/sdk/entity-lists/filters#locationfilters).
 </ParamField>
 
 <ParamField body="metadataFilters" type="MetadataFilters | null">
-  Filter by metadata fields. See [Entity List Filters](/v8/sdk/entity-lists/filters).
+  `{ includes?, includesAny?, doesNotInclude?, exists?, doesNotExist? }`: what the metadata holds. It can match text and top-level booleans, but not numbers. See [Metadata](/v8/sdk/entity-lists/filters#metadatafilters).
+</ParamField>
 
-  `includesAny`, `exists` and `doesNotExist` hold at most 100 items each, and `doesNotInclude` at most 100 keys.
+<ParamField body="nsfwFilter" type="NsfwFilter | null" default="include-all">
+  `"include-all"`, `"exclude"` (leave out NSFW entities) or `"only"` (only NSFW ones). An entity counts as NSFW when its own flag is set or its space counts as NSFW. See [NSFW Flagging](/v8/data-models/entity#nsfw-flagging).
+</ParamField>
+
+<ParamField body="blockedFilter" type="BlockedFilter | null" default="exclude">
+  Entities of users in a [block](/v8/sdk/moderation/overview#blocking) with the signed-in user. `"exclude"` leaves them out, whichever of the two did the blocking. `"include-outbound-blocked"` brings back those of users the signed-in user blocked, for a "view anyway" choice.
+</ParamField>
+
+<ParamField body="include" type="EntityIncludeParam">
+  Extra data added to every entity, as a single value or an array:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary). `null` for an entity with no author.
+  - `"space"`: the space the entity is in, as a [space summary](/v8/data-models/space#space-summary) with the signed-in user's `isMember` and `userStatus`. `null` when it is in none.
+  - `"topComments"`: its best top-level comments, each with its author. See [Top Comments](/v8/data-models/entity#top-comments).
+  - `"saved"`: `{ isSaved, collections }`, whether the signed-in user saved it and in which of their collections. See [Saved State](/v8/data-models/entity#saved-state).
+  - `"files"`: every file record in the response: the entity's `files`, the `avatarFile` of its author and its space, and the files and avatars of its top comments. Empty without the `files-images` bundle.
+  - `"grants"`: its [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
+</ParamField>
+
+<ParamField body="topCommentsLimit" type="number" default={1}>
+  How many top comments to bring for each entity, from `1`. A number above `5` is treated as `5`. Used only with `"topComments"` in `include`.
+</ParamField>
+
+<ParamField body="topCommentsSortByReaction" type="ReactionType" default="upvote">
+  The reaction whose count ranks the top comments: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Used only with `"topComments"` in `include`.
+</ParamField>
+
+<ParamField body="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean } | null">
+  Adds a `spaceReputation` number to each returned author: their reputation in one space. Covers the entities' authors (needs `"user"` in `include`) and the authors of `topComments`. Requires the `reputation` bundle. A space the user can't read counts as `0`, and so does one where the author has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for each entity's own space, or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the user can read. Only used with a space ID.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="entities" type="Entity[]">
-  The current list of fetched entities. Appended to on each `loadMore` call.
+  The loaded [entities](/v8/data-models/entity). Each `loadMore` appends the next page. An entity created or re-ranked by others between two pages can appear twice.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` while fetching the initial page or loading more.
+  `true` while a page is loading, and from the first render until the first page arrives.
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The last load failure, or `null`. Cleared when the next load starts; `loadMore()` retries it. A [`SublayError`](/v8/hooks/overview#sublayerror).
+  The last failure loading the list, as a [`SublayError`](/v8/hooks/overview#sublayerror). Cleared when the next load starts.
 </ResponseField>
 
 <ResponseField name="hasMore" type="boolean">
-  `true` while `loadMore()` has something to fetch: a next page, or a load that failed.
-</ResponseField>
-
-<ResponseField name="sortBy" type="EntityListSortByOptions">
-  Current sort field.
-</ResponseField>
-
-<ResponseField name="sortByReaction" type="SortByReaction">
-  Current reaction type `top` ranks by. Only sent while `sortBy` is `"top"`.
-</ResponseField>
-
-<ResponseField name="sortDir" type='"asc" | "desc"'>
-  Current sort direction.
-</ResponseField>
-
-<ResponseField name="sortType" type="SortType">
-  Current sort algorithm.
-</ResponseField>
-
-<ResponseField name="setSortBy" type="(sortBy: EntityListSortByOptions) => void">
-  Change the sort field. Resets the list and re-fetches from page 1.
-</ResponseField>
-
-<ResponseField name="setSortByReaction" type="(sortByReaction: SortByReaction) => void">
-  Change the reaction type for reaction-based sorting. Resets and re-fetches.
-</ResponseField>
-
-<ResponseField name="setSortDir" type="(sortDir: 'asc' | 'desc') => void">
-  Change the sort direction. Resets the list and re-fetches from page 1.
-</ResponseField>
-
-<ResponseField name="setSortType" type="(sortType: SortType) => void">
-  Change the sort algorithm. Resets the list and re-fetches from page 1.
+  `true` when `loadMore` has something to fetch: a next page, or the page that failed. Also `true` before the first page arrives.
 </ResponseField>
 
 <ResponseField name="loadMore" type="() => Promise<void>">
-  Load the next page of entities and append it, or retry the load that failed. Does nothing while a load is running or when there is nothing more. Never rejects: a failure lands in `error`.
+  Loads the next page, or retries the page that failed, including a first page. Does nothing while a page is loading or when `hasMore` is `false`. Never rejects: failures land in `error`.
 </ResponseField>
 
 <ResponseField name="refetch" type="() => Promise<void>">
-  Reload from the first page with the current filters and sort. The loaded entities stay until the new first page replaces them. Never rejects: a failure lands in `error`.
+  Reloads from the first page with the current parameters and sort. The loaded entities stay until the new first page replaces them. Never rejects: failures land in `error`.
 </ResponseField>
+
+<ResponseField name="sortBy" type="EntityListSortByOptions">
+  The current sort.
+</ResponseField>
+
+<ResponseField name="setSortBy" type="(sortBy: EntityListSortByOptions) => void">
+  Changes the sort and reloads from the first page. The direction stays as it is.
+</ResponseField>
+
+<ResponseField name="sortDir" type='"asc" | "desc"'>
+  The current sort direction.
+</ResponseField>
+
+<ResponseField name="setSortDir" type='(sortDir: "asc" | "desc") => void'>
+  Changes the sort direction and reloads from the first page. Under `"hot"` and `"controversial"` the value is kept for later and nothing reloads.
+</ResponseField>
+
+<ResponseField name="sortByReaction" type="SortByReaction">
+  The reaction `"top"` ranks by.
+</ResponseField>
+
+<ResponseField name="setSortByReaction" type="(sortByReaction: SortByReaction) => void">
+  Changes the ranking reaction and reloads from the first page, also while another sort is on.
+</ResponseField>
+
+<ResponseField name="sortType" type="SortType">
+  How a metadata sort reads the values.
+</ResponseField>
+
+<ResponseField name="setSortType" type="(sortType: SortType) => void">
+  Changes it and reloads from the first page, also while another sort is on.
+</ResponseField>
+
+## See Also
+
+- [Fetch Many Entities](/v8/api-reference/entities/fetch-many-entities): the endpoint
+- [Fetch many entities](/v8/hooks/entities/use-fetch-many-entities)
+- [Use entity list](/v8/hooks/entity-lists/use-entity-list)
+- [Filters](/v8/sdk/entity-lists/filters)
+- [Entity data model](/v8/data-models/entity)

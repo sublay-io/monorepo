@@ -10,61 +10,89 @@ description: "Save an entity into a collection"
 | **Bundle** | [`collections`](/v8/bundles), [`entities`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Saves an entity into the specified collection. Saving an entity that is already in the collection is not an error: it answers `200` with the same body and creates no duplicate (unless the user can no longer read it, which answers `404` as below, and leaves it saved). A new save answers `201`. Two saves of the same entity sent at the same time get one `201` and one `200`, with the same summary, never a server error.
+Saves an entity into a collection. Saving an entity that is already there isn't an error: it answers `200` with the same body and adds no second copy. Two saves of the same entity sent at the same time get one `201` and one `200`.
 
-An entity the user can't read can't be saved: one in a space the user can't read (see [who can read content](/v8/data-models/space#who-can-read-content)), or one whose author has blocked the user. It answers `404 entity/not-found`, the same as a missing entity. So does a soft-deleted entity, and an entity deleted in ghost mode (a [deleted entity](/v8/data-models/entity#deleted-entities)): it can't be newly saved, though collections that already hold it keep it.
+Collections are private: each belongs to one user, and only that user, or a service key naming them, can read or change it. The entity itself isn't changed, its author isn't notified, and no webhook is sent. The same entity can be saved in any number of collections. Entities the user can't see can't be saved: see [Unavailable Entities](#unavailable-entities).
 
 ## Path Parameters
 
 <ParamField path="collectionId" type="string" required>
-  The ID of the collection to save the entity into.
+  The UUID of the collection to save the entity into. The root collection holds entities like any other.
 </ParamField>
 
 ## Body Parameters
 
 <ParamField body="entityId" type="string" required>
-  The ID of the entity to save.
+  The UUID of the entity to save.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Must own the collection. A user token always acts as its own user and must not send it (`400 collection/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. Must own the collection: anyone else's answers `404 collection/not-found`. A user token always acts as its own user and must not send it (`400 collection/acting-user-not-allowed`).
 </ParamField>
+
+## Unavailable Entities
+
+These entities answer `404 entity/not-found`, the same as a missing one:
+
+- a draft, the user's own included;
+- an entity a moderator removed, also for its author;
+- an entity in a space the user can't read (see [who can read content](/v8/data-models/space#who-can-read-content));
+- an entity whose author blocked the user. One whose author the user blocked can be saved;
+- a soft-deleted entity, and a [deleted entity](/v8/data-models/entity#deleted-entities) (deleted in ghost mode, or left by a deleted account).
+
+The answer is the same when the entity is already in the collection: it stays saved. [Fetch Collection Entities](/v8/api-reference/collections/fetch-entities) says which of them are still listed.
 
 ## Response
 
-The collection's summary after the save, the same body either way: `201` when the entity was newly added, `200` when it was already in the collection.
+Returns a short summary of the collection, not the full record: `201` when the entity was added, `200` when it was already there.
 
-<ResponseField name="id" type="string">Collection ID.</ResponseField>
+<ResponseField name="id" type="string">The collection's ID.</ResponseField>
 
 <ResponseField name="name" type="string">The collection's name.</ResponseField>
 
 <ResponseField name="entityCount" type="number">
-  The collection's [`entityCount`](/v8/data-models/collection#entitycount) after the save (also when the entity was already saved).
+  The collection's [`entityCount`](/v8/data-models/collection#entitycount) after the save.
 </ResponseField>
 
 ```json
-{ "id": "c1f0…", "name": "Read later", "entityCount": 12 }
+{ "id": "c1f0a7b2-5d48-4e39-9b6a-3f2e1d0c8b7a", "name": "Read later", "entityCount": 12 }
 ```
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Invalid Params — 400">
+    `collectionId` isn't a UUID.
+
+    ```json
+    { "error": "Invalid collection id: expected a UUID.", "code": "collection/invalid-params", "param": "collectionId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Body — 400">
+    `entityId` is missing or isn't a UUID, or `actingUserId` isn't a UUID. `param` names the field.
+
+    ```json
+    { "error": "entityId: Invalid UUID format.", "code": "collection/invalid-body", "param": "entityId" }
+    ```
+  </Accordion>
+  <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
+
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "collection/missing-user-id" }
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "collection/acting-user-not-allowed" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
-    The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
-
-    With a service key:
+    The request sent `userId`. The user a service key acts as is `actingUserId`. With a service key:
 
     ```json
     {
@@ -84,37 +112,57 @@ The collection's summary after the save, the same body either way: `201` when th
     }
     ```
   </Accordion>
+  <Accordion title="Suspended — 403">
+    The user is suspended, also when a service key acts as them. Nothing is saved. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
   <Accordion title="Collection Not Found — 404">
+    The collection doesn't exist, or isn't the user's own.
+
     ```json
     { "error": "Collection not found.", "code": "collection/not-found" }
     ```
   </Accordion>
   <Accordion title="Entity Not Found — 404">
-    The entity doesn't exist, is soft-deleted or a deleted entity, it's in a space the user can't read, or its author has blocked the user.
+    The entity doesn't exist, or it's [unavailable](#unavailable-entities) to this user.
 
     ```json
     { "error": "Entity not found.", "code": "entity/not-found" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "collection/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Records Quota Reached — 429">
+    The project is at its plan's stored-records limit, on a plan that blocks at its limits. This check runs before any other, so it can answer before an auth or validation error would. Nothing is added.
+
     ```json
     {
-      "error": "Quota reached for recordsStored. Current: …, Action size: 1, Limit: ….",
+      "error": "Quota reached for recordsStored. Current: 10000, Action size: 1, Limit: 10000.",
       "code": "project/quota-reached",
-      "details": { "current": 0, "actionSize": 1, "limit": 0, "metric": "recordsStored" }
+      "details": { "current": 10000, "actionSize": 1, "limit": 10000, "metric": "recordsStored" }
     }
-    ```
-    The project is at its plan's stored-records limit, on a plan that blocks at its limits. This check runs before any other, so it can answer before an auth or validation error would. Nothing is added.
-  </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    { "error": "Internal server error.", "code": "collection/server-error" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useCollections`](/v8/hooks/collections/use-collections): the React hook
+- [`collections.addEntityToCollection` in the Node SDK](/v8/node-sdk/collections#addentitytocollection)
+- [`collections.addEntityToCollection` in the JS SDK](/v8/js-sdk/collections#addentitytocollection)
+- [Remove Entity from Collection](/v8/api-reference/collections/remove-entity)
+- [Fetch Collection Entities](/v8/api-reference/collections/fetch-entities)
+- [Saved state](/v8/data-models/entity#saved-state): show in a feed which entities the user saved

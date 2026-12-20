@@ -10,69 +10,61 @@ description: "Add to an entity's view count"
 | **Bundle** | [`entities`](/v8/bundles) |
 | **Rate limit** | 1000 requests per 5 minutes per IP |
 
-Increments an entity's `views` counter and returns the updated entity.
+Adds to an entity's `views` counter and returns the updated entity.
 
 <Warning>
-  This endpoint requires a **service key** and cannot be called with an end-user token. It always acts as your app: sending `actingUserId` returns `400 entity/unsupported-param`. Count views from your own backend rather than from the client, so a browser cannot inflate the number.
+  This endpoint takes a **service key** only, never a user token. Count views from your own backend rather than from the client, so a browser can't inflate the number.
 </Warning>
+
+It always acts as your app: sending `actingUserId` is refused with `400 entity/unsupported-param`. Reading an entity counts a view by itself for a user or a signed-out visitor (see [Fetch Entity](/v8/api-reference/entities/fetch-entity#views)); use this endpoint for views those reads don't count, such as pages your backend renders or caches.
 
 ## Path Parameters
 
 <ParamField path="entityId" type="string" required>
-  UUID of the entity.
+  The UUID of the entity.
 </ParamField>
 
 ## Body Parameters
 
-<ParamField body="count" type="number">
-  How much to add to the counter: a JSON integer of at least `1`. Defaults to `1` (an empty body or no body increments by one). A string such as `"3"`, a fraction or `0` returns `400 entity/invalid-body`. Pass a batch total to record views your backend has buffered rather than calling the endpoint once per view.
+<ParamField body="count" type="number" default={1}>
+  How much to add to the counter: a JSON integer of at least `1`. A string such as `"3"`, a fraction or `0` is refused with `400 entity/invalid-body`. To record views your backend has buffered, send their total in one request rather than one request per view.
+
+  ```json
+  { "count": 25 }
+  ```
 </ParamField>
 
-```json Example body
-{ "count": 25 }
-```
-
 <ParamField body="include" type="string | string[]">
-  `files` — adds the entity's `files`. Without it those keys aren't returned; without the `files-images` bundle they're `files: []`. The only value. In the body, as a string or an array; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  Extra data to add to the response. The only value is `files`, in any letter case, as a string or an array: it adds the entity's `files` (images with their variants, `[]` for none and without the `files-images` bundle). Without it the key isn't returned. Any other value is refused with `400 entity/invalid-body`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 ## Response
 
-Returns the updated [Entity](/v8/data-models/entity) record (without `user`), with `views` reflecting the increment. Its `files` come only with `include=files`.
-
-<ResponseField name="id" type="string">
-  UUID of the entity.
-</ResponseField>
-
-<ResponseField name="views" type="number">
-  The view count after the increment.
-</ResponseField>
+Returns the stored [Entity](/v8/data-models/entity) record, with `views` after the increment. The fields an entity fetch computes or joins, such as `user`, `commentsCount`, `userReaction` and `nsfwEffective`, aren't included, and the moderation details (`moderationReason`, `moderatedById`, `moderatedByType`) read as `null`.
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Invalid Parameters — 400">
+  <Accordion title="Invalid Params — 400">
+    `entityId` isn't a UUID.
+
     ```json
     { "error": "Invalid entity id: expected a UUID.", "code": "entity/invalid-params", "param": "entityId" }
     ```
   </Accordion>
-
-  <Accordion title="Invalid Count — 400">
-    Returned when `count` is not a JSON integer of at least `1` (a string, a fraction or `0`).
+  <Accordion title="Invalid Body — 400">
+    `count` isn't a JSON integer of at least `1`, or `include` has a value other than `files`. `param` names the field.
 
     ```json
     { "error": "count: Count must be a positive integer.", "code": "entity/invalid-body", "param": "count" }
     ```
-  </Accordion>
-
-  <Accordion title="Wrong Location — 400">
-    Returned when `count` is sent in the query string. On this endpoint it goes in the request body.
 
     ```json
-    { "error": "`count` goes in the request body on this endpoint.", "code": "entity/wrong-location", "param": "count" }
+    { "error": "include: Unknown include `user`. Allowed: files.", "code": "entity/invalid-body", "param": "include" }
     ```
   </Accordion>
-
   <Accordion title="Unsupported Parameter — 400">
     The request sent `actingUserId`. This endpoint always acts as the app, so no caller may name a user.
 
@@ -80,29 +72,23 @@ Returns the updated [Entity](/v8/data-models/entity) record (without `user`), wi
     { "error": "`actingUserId` isn't accepted here: this endpoint always acts as the app.", "code": "entity/unsupported-param", "param": "actingUserId" }
     ```
   </Accordion>
-
   <Accordion title="Elevated Auth Required — 403">
+    The request was made with a user token.
+
     ```json
-    {
-      "error": "Service key required.",
-      "code": "auth/elevated-auth-required"
-    }
+    { "error": "Service key required.", "code": "auth/elevated-auth-required" }
     ```
   </Accordion>
-
   <Accordion title="Entity Not Found — 404">
-    The entity doesn't exist, is soft-deleted, or is a [deleted entity](/v8/data-models/entity#deleted-entities).
+    The entity doesn't exist, is a draft, was removed by a moderator, is soft-deleted, or is a [deleted entity](/v8/data-models/entity#deleted-entities).
 
     ```json
     { "error": "Entity not found.", "code": "entity/not-found" }
     ```
   </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    {
-      "error": "An error occurred while updating entity views.",
-      "code": "entity/server-error"
-    }
-    ```
-  </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`entities.incrementEntityViews` in the Node SDK](/v8/node-sdk/entities#incremententityviews)
+- [Fetch Entity](/v8/api-reference/entities/fetch-entity)

@@ -1,6 +1,6 @@
 ---
 title: "Fetch or create entity by foreign ID"
-description: "Fetch an entity by its foreign ID, creating it if it doesn't exist"
+description: "Fetch an entity by your own ID for it, creating it when it doesn't exist"
 icon: "plug"
 ---
 
@@ -12,57 +12,129 @@ icon: "plug"
 
 ## Overview
 
-`useFetchOrCreateEntityByForeignId` returns a function that fetches the entity with the foreign ID from your system, or creates it when there is none. The entity it creates carries only the `foreignId`: no title, content or author.
+`useFetchOrCreateEntityByForeignId` returns a function that fetches the entity with a `foreignId`, or creates it when there is none. Use it to add comments and reactions to content you keep in your own system, such as articles, without creating their entities first. When a missing entity should stay missing, use [`useFetchEntityByForeignId`](/v8/hooks/entities/use-fetch-entity-by-foreign-id).
 
-An entity a moderator removed resolves in full for its author and as a [placeholder](/v8/data-models/entity#removed-entities) for everyone else.
+To share the entity with the components of a page, use [`EntityProvider`](/v8/sdk/entities/provider-and-hook) with `foreignId` and `createIfNotFound`.
 
-Because the new entity has no author, the project's **Who can create entities without an author** setting decides who may create it: everyone by default. When it is set to **Signed-in users only** (a visitor with no session is refused) or **No one from the client** (only your backend may create it), a refused caller gets `403 entity/authorless-creation-not-allowed` and nothing is created. A suspended user gets `403 user/suspended`. A `foreignId` whose entity was deleted stays taken: the call rejects with `409 entity/foreign-id-taken`. See [Fetch Entity by Foreign ID](/v8/api-reference/entities/fetch-entity-by-foreign-id).
+The entity it creates carries only the `foreignId`: no title, content or author, also when a user is signed in. Only your backend can edit or delete it, with a service key.
 
-Most hooks resolve to the plain record. This one resolves to `{ entity, created }`, because whether the call created the entity is part of its answer.
+### Who May Create One
+
+The project's **Who can create entities without an author** setting decides:
+
+- **Everyone** (the default): signed-out visitors too.
+- **Signed-in users only**: a signed-out visitor is refused with `entity/authorless-creation-not-allowed`.
+- **No one from the client**: everyone is refused the same way. Create the entities from your backend.
+
+It only affects creating: anyone can still fetch an entity that exists.
 
 ## Usage Example
 
 ```tsx
-import { useFetchOrCreateEntityByForeignId } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useFetchOrCreateEntityByForeignId, useUser, type Entity } from "@sublay/react-js";
 
-function ArticleSocial({ articleId }: { articleId: string }) {
+function ArticleStats({ articleId }: { articleId: string }) {
+  const { user } = useUser();
   const fetchOrCreateEntity = useFetchOrCreateEntityByForeignId();
+  const [entity, setEntity] = useState<Entity | null>(null);
+  const [failed, setFailed] = useState(false);
 
-  const load = async () => {
-    const { entity, created } = await fetchOrCreateEntity({
-      foreignId: articleId,
-    });
-    console.log(entity, created);
-  };
+  // Runs again when the user signs in, signs out or switches accounts.
+  useEffect(() => {
+    let current = true;
+    setEntity(null);
+    setFailed(false);
+    fetchOrCreateEntity({ foreignId: articleId })
+      .then((result) => current && setEntity(result.entity))
+      .catch(() => current && setFailed(true));
+    return () => {
+      current = false;
+    };
+  }, [fetchOrCreateEntity, articleId, user?.id]);
 
-  return <button onClick={load}>Load</button>;
+  if (failed) return <p>This entity isn't available.</p>;
+  if (!entity) return <p>Loading...</p>;
+  if (entity.userDeletedAt) return <p>This entity was deleted.</p>;
+  if (entity.moderationStatus === "removed" && !entity.userId) {
+    return <p>This entity was removed.</p>;
+  }
+
+  return (
+    <p>
+      {entity.reactionCounts.upvote} upvotes, {entity.commentsCount} comments
+    </p>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="foreignId" type="string" required>
-  The foreign ID to look up. This is the identifier from your own system, matched exactly as sent. An empty `foreignId` throws before any request is sent; a whitespace-only one is refused by the server with `400 entity/invalid-query`, and nothing is looked up or created.
+  Your ID for the entity, matched exactly as sent. An empty one is refused before a request is sent, and a blank one by the server (`entity/invalid-query`).
 </ParamField>
 
 <ParamField body="include" type="EntityIncludeParam">
-  Optional. Populate related fields, as a single value or an array. Accepted values: `"user"`, `"space"`, `"topComments"`, `"saved"`, `"files"`, `"grants"`.
+  Extra data to add, as a single value or an array:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary). `null` for an entity with no author.
+  - `"space"`: the space the entity is in, as a [space summary](/v8/data-models/space#space-summary) with the signed-in user's `isMember` and `userStatus`. `null` when it is in none.
+  - `"topComments"`: its best top-level comments, each with its author. See [Top Comments](/v8/data-models/entity#top-comments).
+  - `"saved"`: `{ isSaved, collections }`, whether the signed-in user saved it and in which of their collections. See [Saved State](/v8/data-models/entity#saved-state).
+  - `"files"`: every file record in the response: the entity's `files`, the `avatarFile` of its author and its space, and the files and avatars of its top comments. Empty without the `files-images` bundle.
+  - `"grants"`: its [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
 </ParamField>
 
-<ParamField body="topCommentsLimit" type="number">
-  With `"topComments"` included: how many top comments per entity. Server default `1`, maximum `5`. Not sent when `include` doesn't contain `"topComments"`.
+<ParamField body="topCommentsLimit" type="number" default={1}>
+  How many top comments to bring, from `1`. A number above `5` is treated as `5`. Used only with `"topComments"` in `include`.
 </ParamField>
 
-<ParamField body="topCommentsSortByReaction" type="ReactionType">
-  With `"topComments"` included: the reaction whose raw count ranks the top comments. Server default `"upvote"`. Not sent when `include` doesn't contain `"topComments"`.
+<ParamField body="topCommentsSortByReaction" type="ReactionType" default="upvote">
+  The reaction whose count ranks the top comments: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Used only with `"topComments"` in `include`.
 </ParamField>
 
 ## Returns
 
+The function resolves to `{ entity, created }`.
+
 <ResponseField name="entity" type="Entity">
-  The entity with this foreign ID, existing or just created. See [Entity data model](/v8/data-models/entity).
+  The [entity](/v8/data-models/entity) with this foreign ID, existing or just created, with the data `include` asked for. An existing one may have no author or content: see below.
 </ResponseField>
 
 <ResponseField name="created" type="boolean">
-  `true` when this call created the entity (HTTP `201`), `false` when it already existed (HTTP `200`, also when another call created it concurrently).
+  `true` when this call created the entity, `false` when it already existed, also when another call created it at the same moment.
 </ResponseField>
+
+### Drafts, Deleted and Removed
+
+- **A draft** comes back only to its author.
+- **An entity a moderator removed** comes back in full to its author, and as a [placeholder](/v8/data-models/entity#removed-entities) with no author or content to everyone else.
+- **An entity deleted in ghost mode**, or left by a deleted account, comes back as a [deleted entity](/v8/data-models/entity#deleted-entities): `userDeletedAt` is set, and its author and content are gone.
+- **A soft-deleted entity** keeps its `foreignId`, so the function rejects with `entity/foreign-id-taken` until it is [restored](/v8/hooks/entities/use-restore-entity).
+- **With the `moderation` bundle**, an entity whose author blocked the signed-in user isn't found. An entity whose author the user blocked comes back as usual.
+
+Every fetch counts as a view: the entity's `views` goes up by one, which shows in later reads within about 5 minutes.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with an empty `foreignId`.
+
+| Code | Meaning |
+|---|---|
+| `entity/authorless-creation-not-allowed` | There is no such entity, and the project doesn't let this caller create one |
+| `entity/foreign-id-taken` | A soft-deleted entity holds this `foreignId` |
+| `entity/not-found` | The entity exists but isn't available to this user: it is someone else's draft, in a space they can't read, or its author blocked them |
+| `user/suspended` | There is no such entity, and the user is suspended. A suspended user can still fetch an existing one. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
+| `entity/invalid-query` | `foreignId` is blank |
+
+See [Fetch Entity by Foreign ID](/v8/api-reference/entities/fetch-entity-by-foreign-id#error-responses) for the full list.
+
+## See Also
+
+- [Fetch Entity by Foreign ID](/v8/api-reference/entities/fetch-entity-by-foreign-id): the endpoint
+- [Fetch entity by foreign ID](/v8/hooks/entities/use-fetch-entity-by-foreign-id)
+- [Use entity](/v8/hooks/entities/use-entity)
+- [Fetch entity](/v8/hooks/entities/use-fetch-entity)
+- [Entity data model](/v8/data-models/entity)

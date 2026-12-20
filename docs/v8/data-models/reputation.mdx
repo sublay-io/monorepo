@@ -1,53 +1,77 @@
 ---
 title: "Reputation"
-description: "Per-space reputation buckets, the maintained overall total, and the opt-in read contract for space-scoped reputation"
+description: "How users earn and lose reputation, per space and in total, and how to read it"
 ---
 
-Reputation in Sublay is **space-scoped**. Instead of a single number per user, each user accrues reputation into separate **buckets** — one per space, plus a project-general bucket — and their `reputation` field is the maintained sum of all of them.
+Reputation is a number each user earns and loses. It is kept separately for each [space](/v8/data-models/space), plus one general bucket for everything outside spaces, and `reputation` on the user is the total of all of them.
 
-Reputation is owned by the optional **`reputation`** bundle. Install it from the **Database** page of your project to turn the feature on. The `reputation` bundle works with or without the `spaces` bundle: without spaces, only the general bucket accrues. See [Bundles](/v8/bundles).
+Reputation is part of the optional `reputation` [bundle](/v8/bundles). Without it nothing is counted and `reputation` is `0` on every user. It works with or without the `spaces` bundle: without spaces, only the general bucket is used.
+
+## Properties
+
+Reputation shows up as two numbers on a [user](/v8/data-models/user):
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `reputation` | `number` | The user's total: the general bucket plus every space. Always present, and the same for every viewer. Can be negative. |
+| `spaceReputation` | `number` | The user's reputation in one space, or outside any space. Present only when the request [asks for it](#reading-space-scoped-reputation). Depends on [what the viewer can read](#who-sees-space-reputation). Can be negative. |
 
 ## Buckets
 
-The bundle provisions a per-tenant table of reputation buckets, keyed by `(userId, spaceId)`.
+A user has one bucket per space, and a general one:
 
-| Bucket | Key | Meaning |
-|--------|-----|---------|
-| Project-general | `spaceId IS NULL` | The user's reputation outside of any space. |
-| Per-space | `spaceId = <spaceId>` | The user's reputation within that specific space. |
+| Bucket | Holds |
+|--------|-------|
+| General | What the user earned outside any space. |
+| A space | What the user earned in that space. |
 
-A few rules govern buckets:
-
-- **Lazy creation** — a bucket is created the first time a user's reputation changes for that `(user, space)` pair. A bucket that has never been touched reads as `0`.
-- **Negative scores allowed** — there is no floor; a bucket can go below zero.
-- **Buckets are not returned directly** — there is no endpoint that lists raw buckets. You read reputation through the `reputation` total and the opt-in `spaceReputation` field described below.
-- **Deleting a space** removes every user's bucket for that space and for every sub-space deleted with it; each user's `reputation` changes by what they held there (down for a positive bucket, up for a negative one). [Grant records](/v8/data-models/reputation-grant) stay.
-- **A deleted space earns and costs nothing** — a reputation change aimed at a space that no longer exists is not recorded, so content left pointing at a deleted space earns and costs nothing.
+- **A bucket belongs to one space only.** What a user earns in a space below it isn't added to the parent's bucket. To read a space together with the spaces below it, use [`includeDescendants`](#the-spacereputation-object).
+- **There is no floor.** A bucket, and the total, can go below zero.
+- **An untouched bucket reads as `0`.**
+- **Buckets aren't returned as such.** You read them through `reputation` and `spaceReputation`.
+- **Deleting a space** removes every user's bucket for it and for every space deleted with it, and takes those amounts out of each user's `reputation` (down for a positive bucket, up for a negative one). [Grant records](/v8/data-models/reputation-grant) stay. Content left pointing at a deleted space earns and costs nothing.
 
 ## Where Reputation Comes From
 
-Reputation accrues two ways:
+Users **earn** reputation from what they do and how others react. The amounts are fixed, and the changes aren't recorded one by one:
 
-- **Earned** — the system credits a user for what they do: creating entities (a draft earns nothing until it's published) and comments, and receiving votes and reactions on them. These changes are not individually recorded.
-- **Granted** — reputation is deliberately *given*, either by another user (a transfer that debits their bucket) or by your app (a mint that creates it from nothing, or destroys it). Every grant is persisted as a [ReputationGrant](/v8/data-models/reputation-grant) record, so a user's grant history is readable while their earned history is not.
+| What happens | Who | Change |
+|---|---|---|
+| An entity is created or, for a draft, published | Its author | +5 |
+| A comment is created | Its author | +2 |
+| Someone [reacts](/v8/data-models/reaction#reactiontype) to an entity or comment | Its author | `love` +2; `upvote`, `like`, `wow` and `funny` +1; `sad` and `angry` 0; `downvote` −1 |
+| A reaction is changed to another type | The author | The old amount is taken back and the new one applied |
+| A reaction is removed | The author | The amount is taken back |
+| An entity is deleted, in any [deletion mode](/v8/api-reference/entities/delete-entity#deletion-modes) | Its author | −5 (nothing for a draft) |
+| A soft-deleted entity is [restored](/v8/api-reference/entities/restore-entity) | Its author | +5 (nothing for a draft) |
+| A comment is deleted, or erased with its entity | Its author | −2, once |
 
-Grants ship with this bundle — every project that has reputation has them, with no separate opt-in. A transfer never moves reputation between the general bucket and a space bucket: it lands in the recipient's bucket for the same space it left. See [ReputationGrant](/v8/data-models/reputation-grant) and the [Reputation Grants SDK overview](/v8/sdk/reputation/overview).
+Each change goes to the space the entity is in (a comment uses its entity's space), or to the general bucket when it is in none. Content with no author earns nothing.
 
-## The Maintained Total
+These change nobody's reputation:
 
-Every user object still carries a `reputation` field, and default API responses are unchanged. `reputation` is the **maintained overall total** — the sum of all of that user's buckets (general plus every space). It is always present, whether or not a space is in context.
+- Deleting an entity or comment doesn't take back what its author earned from the reactions on it.
+- Deleting an entity in soft or ghost mode leaves the points for its comments in place.
+- Deleting a user removes their reactions from the counts, but the authors keep what those reactions gave them.
+- A moderator removing an entity or comment, a block, a ban or a suspension.
+- Reactions on chat messages.
+
+A user's reactions to their own content count like anyone else's.
+
+Reputation can also be **given**, by another user (a transfer out of their own bucket) or by your app (a mint, which can be negative). Each of those is recorded as a [ReputationGrant](/v8/data-models/reputation-grant), so the history of grants can be listed while earned reputation can't. The `reputation` bundle always includes grants. See the [Reputation grants guide](/v8/sdk/reputation/overview).
 
 ## Reading Space-scoped Reputation
 
-Every user-returning endpoint accepts an opt-in **`spaceReputation`** object that adds a `spaceReputation` number to each returned user. The `reputation` total is always included regardless; the per-space `spaceReputation` field is purely additive and only appears when you ask for it.
+Endpoints that return users can add a `spaceReputation` number to each one, when you ask. `reputation` is there either way.
 
-<Info>
-**Calling the REST API directly?** Send the two flat fields, `spaceReputationId` and `spaceReputationDescendants`: in the query on a GET, in the body on a POST. Over REST they are the only form; an object is ignored. The `spaceReputation` object below is how the SDKs take it — the only form they take — and they send it as those two fields.
-</Info>
+Over REST, send two flat fields, `spaceReputationId` and `spaceReputationDescendants`: in the query on a GET, in the body on a POST. An object is ignored. In the SDKs, pass a `spaceReputation` object, and they send it as those two fields:
+
+| In the SDKs | Over REST |
+|---|---|
+| `spaceReputation.spaceId` | `spaceReputationId` |
+| `spaceReputation.includeDescendants` | `spaceReputationDescendants` |
 
 ### The `spaceReputation` Object
-
-Pass a single object. Its two fields express which bucket to read and whether to sum descendants:
 
 ```ts
 spaceReputation: {
@@ -67,40 +91,28 @@ spaceReputation: {
   - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read (see [Who sees space reputation](#who-sees-space-reputation)). Only used with a space ID.
 </ParamField>
 
-The object has **two variants** depending on the endpoint class — they differ only in whether `spaceId` accepts `"context"`:
-
-| Variant | `spaceId` accepts | Used by |
-|---------|-------------------|---------|
-| **Context** | `<uuid>` · `"none"` · `"context"` | Entities, comments, reactions, chat, space members/team, moderated reports, content search & ask |
-| **User-direct** | `<uuid>` · `"none"` | Fetch user (by ID / foreign ID / username), user suggestions, followers/following/connections (your own and by user ID) |
-
-The resulting field appears on each user object as:
-
-<ResponseField name="spaceReputation" type="number">
-  The user's reputation in the requested space (or the space-less bucket), as the viewer may see it. Present only when the `spaceReputation` object (over REST, `spaceReputationId`) was supplied. Missing buckets, and spaces the viewer can't read, read as `0`.
-</ResponseField>
-
 ### Where the Params Apply
 
-The `spaceReputation` object is accepted on **every** user-returning endpoint, but the allowed values for `spaceId` depend on whether the endpoint has a space in context.
+Every endpoint below takes a space ID and `none`. Whether it also takes `context` depends on whether the request is about a space.
 
-**Context endpoints** accept `<uuid>`, `none`, **and** `context`:
+**Context endpoints** take a space ID, `none` and `context`:
 
-- Entity feed and single entity
-- Comment feed and single comment
-- Entity and comment reaction lists
-- Chat — list messages, get message, send message, list members, list reactions
-- Space members and space team
-- Moderated reports
-- Content search and AI ask
+- [Fetch Many Entities](/v8/api-reference/entities/fetch-many-entities) and [Fetch Entity](/v8/api-reference/entities/fetch-entity) by its ID
+- [Fetch Many Comments](/v8/api-reference/comments/fetch-many-comments), [Fetch Comment](/v8/api-reference/comments/fetch-comment), [by foreign ID](/v8/api-reference/comments/fetch-comment-by-foreign-id) and [by user](/v8/api-reference/users/fetch-comments-by-user-id)
+- Reactions on [entities](/v8/api-reference/entities/fetch-reactions) and [comments](/v8/api-reference/comments/fetch-reactions)
+- Chat: [list](/v8/api-reference/chat/messages/list-messages), [fetch](/v8/api-reference/chat/messages/fetch-message) and [send](/v8/api-reference/chat/messages/send-message) messages, [members](/v8/api-reference/chat/members/list-members) and [reactions](/v8/api-reference/chat/messages/fetch-reaction-users)
+- Space [members](/v8/api-reference/spaces/membership/list-members) and [team](/v8/api-reference/spaces/membership/list-team)
+- [Reputation grants](/v8/api-reference/reputation-grants/fetch-many-reputation-grants)
+- [Moderated reports](/v8/api-reference/reports/fetch-moderated-reports)
+- [Content search](/v8/api-reference/search/search-content) and [AI Ask](/v8/api-reference/search/ask)
 
-**User-direct endpoints** accept `<uuid>` and `none` only — `context` is **rejected (400)** because there is no space context to derive:
+**User endpoints** take a space ID and `none`. They refuse `context` with a `400`, because there is no space to take it from:
 
-- Fetch user (by ID, foreign ID, or username) and user suggestions
-- Followers / following lists (by user ID)
-- Connections list (by user ID)
+- A user [by ID](/v8/api-reference/users/fetch-user), [by foreign ID](/v8/api-reference/users/fetch-user-by-foreign-id) (also [fetch or create](/v8/api-reference/users/fetch-or-create-user-by-foreign-id)) and [by username](/v8/api-reference/users/fetch-user-by-username), and [user suggestions](/v8/api-reference/users/fetch-user-suggestions)
+- Your own [followers](/v8/api-reference/follows/fetch-followers), [following](/v8/api-reference/follows/fetch-following) and [connections](/v8/api-reference/connections/fetch-connections)
+- Another user's [followers](/v8/api-reference/users/follows/get-followers), [following](/v8/api-reference/users/follows/get-following) and [connections](/v8/api-reference/users/connections/get-connections)
 
-Project-wide user search (`search-users`) and the self-relative follows/connections lists are **not** enriched and ignore the param.
+Other endpoints ignore the fields and return users without `spaceReputation`, such as user search, an entity fetched by foreign ID or short ID, and the entities in a collection.
 
 ### Who Sees Space Reputation
 
@@ -113,13 +125,17 @@ A user's reputation in a space shows what they did there, so it follows the spac
 
 The rule has no exception for the viewer's own reputation. Signed-out callers, and a service key without `actingUserId`, read only spaces whose content signed-out callers can read. Without the `spaces` bundle, every space id reads `0`, including the id of a space that existed before the bundle was uninstalled. The `reputation` total is never filtered.
 
-## Uninstalling is Lossy
+## Installing and Removing the Bundle
 
-Removing the `reputation` bundle drops the buckets table and the grants table — destroying all grant history — **and** zeroes the `reputation` column on every user. Reinstalling starts fresh from zero — past scores are not recomputed. Back up anything you need before uninstalling. See [Bundles](/v8/bundles).
+Uninstalling the `reputation` bundle deletes every bucket and all grant history, and sets `reputation` to `0` on every user. Installing it again starts from zero: past reputation isn't recomputed. Back up anything you need first. See [Bundles](/v8/bundles).
+
+Content and reactions from before the bundle was installed earned nothing, but deleting them still takes the usual amount away, so a user's reputation can go below zero.
 
 ## See Also
 
+- [Reputation grants guide](/v8/sdk/reputation/overview)
+- [ReputationGrant](/v8/data-models/reputation-grant)
+- [Reaction](/v8/data-models/reaction)
+- [User](/v8/data-models/user)
+- [Space](/v8/data-models/space)
 - [Bundles](/v8/bundles)
-- [ReputationGrant data model](/v8/data-models/reputation-grant)
-- [User data model](/v8/data-models/user)
-- [Space data model](/v8/data-models/space)

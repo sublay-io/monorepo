@@ -1,0 +1,119 @@
+---
+title: "Use entity data"
+description: "Load one entity into a component, with actions to update and delete it"
+icon: "cube"
+---
+
+| Import | `import { useEntityData } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`entities`](/v8/bundles) |
+| **Endpoint** | [`DELETE /entities/:entityId`](/v8/api-reference/entities/delete-entity), [`GET /entities/:entityId`](/v8/api-reference/entities/fetch-entity), [`PATCH /entities/:entityId`](/v8/api-reference/entities/update-entity), [`GET /entities/by-foreign-id`](/v8/api-reference/entities/fetch-entity-by-foreign-id), [`GET /entities/by-short-id`](/v8/api-reference/entities/fetch-entity-by-short-id) |
+
+## Overview
+
+`useEntityData` loads one entity into the component that calls it and returns it with actions to update and delete it. It is what [`EntityProvider`](/v8/sdk/entities/provider-and-hook) runs inside.
+
+Prefer `EntityProvider` with [`useEntity`](/v8/hooks/entities/use-entity) when more than one component needs the entity: each call to `useEntityData` fetches and keeps its own copy. Use this hook when a single component needs it, or to build a provider of your own. To fetch once and keep the result yourself, use [`useFetchEntity`](/v8/hooks/entities/use-fetch-entity).
+
+Reading works signed in or signed out. A signed-in user can update and delete only their own entities.
+
+The entity is fetched again when its identifier or any of the options changes, and when the user signs in, signs out or switches accounts. The previous entity stays until the new one arrives, or for good if that fetch fails. Going back to an identifier and options already used shows that entity without a request. An `include` array written inline isn't a change on each render. Nothing updates live: changes by other users show at the next fetch, and so do edits made with [`useUpdateEntity`](/v8/hooks/entities/use-update-entity) instead of this hook's own `updateEntity`. Every fetch counts as a view.
+
+## Usage Example
+
+```tsx
+import { useEntityData } from "@sublay/react-js";
+
+function EntityCard({ entityId }: { entityId: string }) {
+  const { entity, updateEntity, deleteEntity } = useEntityData({
+    entityId,
+    include: "user",
+  });
+
+  if (entity === null) return <p>This entity was deleted.</p>;
+  if (!entity) return <p>Loading...</p>;
+
+  return (
+    <div>
+      <h2>{entity.title}</h2>
+      <p>By {entity.user?.username ?? "someone"}</p>
+      <button onClick={() => updateEntity({ title: "New title" })}>Rename</button>
+      <button onClick={() => deleteEntity()}>Delete</button>
+    </div>
+  );
+}
+```
+
+## Parameters
+
+Pass exactly one of `entityId`, `foreignId`, `shortId` and `entity`.
+
+<ParamField body="entityId" type="string">
+  The ID of the entity to load.
+</ParamField>
+
+<ParamField body="foreignId" type="string">
+  Your own system's ID for the entity to load.
+</ParamField>
+
+<ParamField body="shortId" type="string">
+  The short ID of the entity to load, such as one from a share link.
+</ParamField>
+
+<ParamField body="entity" type="Entity">
+  An entity you already have. It is used as given, with no fetch, and the hook follows it when its content changes.
+</ParamField>
+
+<ParamField body="createIfNotFound" type="boolean" default={false}>
+  Only with `foreignId`: `true` creates the entity when none has that ID. The new entity has no author, so the project's **Who can create entities without an author** setting decides who may create it (everyone by default); for anyone else, and for a suspended user, the fetch fails. See [Fetch or create entity by foreign ID](/v8/hooks/entities/use-fetch-or-create-entity-by-foreign-id).
+</ParamField>
+
+<ParamField body="include" type="EntityIncludeParam">
+  Extra data to add, as a single value or an array. Ignored with `entity`.
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary). `null` for an entity with no author.
+  - `"space"`: the space the entity is in, as a [space summary](/v8/data-models/space#space-summary) with the signed-in user's `isMember` and `userStatus`. `null` when it is in none.
+  - `"topComments"`: its best top-level comments, each with its author. See [Top Comments](/v8/data-models/entity#top-comments).
+  - `"saved"`: `{ isSaved, collections }`, whether the signed-in user saved it and in which of their collections. See [Saved State](/v8/data-models/entity#saved-state).
+  - `"files"`: every file record in the response: the entity's `files`, the `avatarFile` of its author and its space, and the files and avatars of its top comments. Empty without the `files-images` bundle.
+  - `"grants"`: its [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
+</ParamField>
+
+<ParamField body="topCommentsLimit" type="number" default={1}>
+  How many top comments to bring, from `1`. A number above `5` is treated as `5`. Used only with `"topComments"` in `include`. Ignored with `entity`.
+</ParamField>
+
+<ParamField body="topCommentsSortByReaction" type="ReactionType" default="upvote">
+  The reaction whose count ranks the top comments: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Used only with `"topComments"` in `include`. Ignored with `entity`.
+</ParamField>
+
+## Returns
+
+<ResponseField name="entity" type="Entity | null | undefined">
+  The loaded [entity](/v8/data-models/entity). `undefined` while it loads, and also when it isn't found or the fetch fails: the failure is logged, not reported. `null` after `deleteEntity` removed it. To tell "not found" from "loading", fetch the entity with [`useFetchEntity`](/v8/hooks/entities/use-fetch-entity), which rejects, and pass the result as `entity`.
+</ResponseField>
+
+<ResponseField name="setEntity" type="React.Dispatch<React.SetStateAction<Entity | null | undefined>>">
+  Sets the hook's entity on this device only; nothing is sent to the server.
+</ResponseField>
+
+<ResponseField name="updateEntity" type='(changes: Omit<UpdateEntityProps, "entityId">) => Promise<Entity | undefined>'>
+  Updates the entity on the server, then shows the result here and in every loaded [`useEntityList`](/v8/hooks/entity-lists/use-entity-list) list that holds it. Takes the changes alone, such as `updateEntity({ title: "New title" })`: the fields of [`useUpdateEntity`](/v8/hooks/entities/use-update-entity) without `entityId`.
+
+  Resolves to the updated entity. A refused or failed update doesn't reject: it is logged, the promise resolves to `undefined` and the entity stays as it was. To show the reason, call `useUpdateEntity` yourself.
+</ResponseField>
+
+<ResponseField name="deleteEntity" type="() => Promise<void>">
+  Deletes the entity, then reads it again: `entity` is `undefined` meanwhile. It is then `null`, or, when the project deletes in ghost mode, the [deleted entity](/v8/data-models/entity#deleted-entities) that stays in place (`userDeletedAt` set, no author or content). See [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes).
+
+  A refused or failed delete doesn't reject: it is logged and the entity stays. To show the reason, call [`useDeleteEntity`](/v8/hooks/entities/use-delete-entity) yourself.
+</ResponseField>
+
+## See Also
+
+- [EntityProvider & useEntity](/v8/sdk/entities/provider-and-hook)
+- [Use entity](/v8/hooks/entities/use-entity)
+- [Fetch entity](/v8/hooks/entities/use-fetch-entity)
+- [Fetch Entity](/v8/api-reference/entities/fetch-entity): the endpoint
+- [Entity data model](/v8/data-models/entity)

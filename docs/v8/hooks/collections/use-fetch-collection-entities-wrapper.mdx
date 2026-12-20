@@ -12,46 +12,47 @@ icon: "cube"
 
 ## Overview
 
-`useFetchCollectionEntitiesWrapper` fetches the paginated list of entities saved in a collection. It supports multiple sort modes and infinite-scroll pagination via `loadMore`.
+`useFetchCollectionEntitiesWrapper` lists the entities saved in a collection and manages the pages, the sort and the loading state for you. Give it a `collectionId`, or leave it out to follow the collection that is open in [`useCollections`](/v8/hooks/collections/use-collections).
 
-If no `collectionId` is passed, it defaults to the current collection from the Redux collections state (i.e., whatever `useCollections` is currently navigated to).
+The user must be signed in, and the collection must be theirs. With nobody signed in, a list given a `collectionId` fails with status `401`, and one without stays empty. The hook also loads the user's root collection, as `useCollections` does.
+
+The first page loads by itself. The list starts over when a setter changes the sort, when the value of any parameter except the four `default…` ones changes (those are read once), and when the open collection, the project or the signed-in user changes. An `include` array written inline isn't a change on each render.
+
+Entities the user can no longer see, such as those in a space they left, are left out while they stay saved, and an entity its author deleted can be listed without its content. See [Unavailable Entities](/v8/api-reference/collections/fetch-entities#unavailable-entities). Reading a collection doesn't count as viewing its entities.
+
+<Note>
+  Show a collection's entities with one `useFetchCollectionEntitiesWrapper` at a time. The entities are kept in the shared store, one list per collection, but each hook counts its own pages and has its own sort. A second hook on the same collection replaces the entities with its own first page, and the first hook's next `loadMore` then skips the pages in between. To show the same list in two places, call the hook in a common parent and pass the result down.
+</Note>
 
 ## Usage Example
 
 ```tsx
 import { useFetchCollectionEntitiesWrapper } from "@sublay/react-js";
 
-function SavedFeed({ collectionId }) {
-  const {
-    entities,
-    loading,
-    hasMore,
-    sortBy,
-    setSortBy,
-    loadMore,
-    refetch,
-  } = useFetchCollectionEntitiesWrapper({
-    collectionId,
-    defaultSortBy: "addedAt",
-    defaultSortDir: "desc",
-    limit: 20,
-  });
+export function SavedEntities({ collectionId }: { collectionId: string }) {
+  const { entities, loading, error, hasMore, sortBy, setSortBy, loadMore } =
+    useFetchCollectionEntitiesWrapper({ collectionId, include: "user" });
 
   return (
     <div>
-      <select value={sortBy} onChange={(e) => setSortBy(e.target.value as any)}>
-        <option value="addedAt">Recently Added</option>
-        <option value="createdAt">Newest</option>
-        <option value="top">Top Voted</option>
-      </select>
+      <button onClick={() => setSortBy("addedAt")} disabled={sortBy === "addedAt"}>
+        Recently saved
+      </button>
+      <button onClick={() => setSortBy("top")} disabled={sortBy === "top"}>
+        Top
+      </button>
       <ul>
         {entities.map((entity) => (
-          <li key={entity.id}>{entity.title}</li>
+          <li key={entity.id}>
+            {entity.userDeletedAt ? "[deleted]" : entity.title}
+          </li>
         ))}
       </ul>
+      {!loading && !error && entities.length === 0 && <p>Nothing saved yet.</p>}
+      {error && <p>Couldn't load the list.</p>}
       {hasMore && (
-        <button onClick={loadMore} disabled={loading}>
-          Load more
+        <button onClick={() => loadMore()} disabled={loading}>
+          {error ? "Try again" : "Load more"}
         </button>
       )}
     </div>
@@ -61,113 +62,135 @@ function SavedFeed({ collectionId }) {
 
 ## Parameters
 
+The hook takes one object. Every field is optional; pass `{}` for the open collection.
+
 <ParamField body="collectionId" type="string | null">
-  The collection to fetch entities from. Defaults to the current collection in Redux state.
+  The collection to list. Left out or `null`: the one open in `useCollections`, the root at first. Until that has loaded the list is empty, with `loading` and `hasMore` `false`.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Number of entities per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 collection/invalid-query`, never lowered to `100`.
+<ParamField body="limit" type="number" default={20}>
+  Entities per page. A whole number from `1` to `100`. A larger one is refused with `collection/invalid-query`, never lowered to `100`.
 </ParamField>
 
-<ParamField body="defaultSortBy" type="CollectionEntitiesSortByOptions">
-  Initial sort mode. Default: `"addedAt"` (sorted by when the entity was saved).
+<ParamField body="defaultSortBy" type="CollectionEntitiesSortByOptions" default="addedAt">
+  The first sort: one of the [sort values](#sort-values). Change it later with `setSortBy`.
 </ParamField>
 
-<ParamField body="defaultSortByReaction" type="SortByReaction">
-  Initial reaction type `top` ranks by: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"`, or `"funny"`. Only sent while `sortBy` is `"top"`. Default: `"upvote"`.
+<ParamField body="defaultSortByReaction" type="SortByReaction" default="upvote">
+  The reaction `"top"` ranks by: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`.
 </ParamField>
 
-<ParamField body="defaultSortDir" type='"asc" | "desc"'>
-  Initial sort direction. Default: `"desc"`; ignored (not sent) for `"hot"` and `"controversial"`, which rank one way only.
+<ParamField body="defaultSortDir" type='"asc" | "desc"' default="desc">
+  The first sort direction. Not used by `"hot"` and `"controversial"`, which always rank highest first.
 </ParamField>
 
-<ParamField body="defaultSortType" type="SortType">
-  Initial type a `metadata.<property>` sort compares values as: `"auto"`, `"numeric"`, `"text"`, `"boolean"` or `"timestamp"`. Only sent while `sortBy` is a metadata sort. Default: `"auto"`.
+<ParamField body="defaultSortType" type="SortType" default="auto">
+  How a `"metadata.<property>"` sort reads the values: `"auto"` (by their own type), `"numeric"`, `"text"`, `"boolean"` or `"timestamp"`. See [Sorting by Metadata](/v8/sdk/entity-lists/fetch-entities#sorting-by-metadata).
 </ParamField>
 
 <ParamField body="include" type="CollectionEntityIncludeParam">
-  Optional associations to include with each entity: `"user"`, `"space"`, `"topComments"`, `"files"`, `"grants"`. `"saved"` isn't accepted: every entity returned is in this collection.
+  Extra data added to every entity, as a single value or an array:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary). `null` for an entity with no author.
+  - `"space"`: the space the entity is in, as a [space summary](/v8/data-models/space#space-summary) with the signed-in user's `isMember` and `userStatus`. `null` when it is in none.
+  - `"topComments"`: its best top-level comments, each with its author. See [Top Comments](/v8/data-models/entity#top-comments).
+  - `"files"`: every file record in the response: the entity's `files`, the `avatarFile` of its author and its space, and the files and avatars of its top comments. Empty without the `files-images` bundle.
+  - `"grants"`: its [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
+
+  `"saved"` isn't accepted: every entity listed is saved. To find all the collections that hold one, fetch it with `include: "saved"`.
 </ParamField>
 
-<ParamField body="topCommentsLimit" type="number">
-  With `"topComments"` included: how many top comments per entity. Server default `1`, maximum `5`. Not sent when `include` doesn't contain `"topComments"`.
+<ParamField body="topCommentsLimit" type="number" default={1}>
+  How many top comments to bring for each entity, from `1`. A number above `5` is treated as `5`. Used only with `"topComments"` in `include`.
 </ParamField>
 
-<ParamField body="topCommentsSortByReaction" type="ReactionType">
-  With `"topComments"` included: the reaction whose raw count ranks the top comments. Server default `"upvote"`. Not sent when `include` doesn't contain `"topComments"`.
+<ParamField body="topCommentsSortByReaction" type="ReactionType" default="upvote">
+  The reaction whose count ranks the top comments: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Used only with `"topComments"` in `include`.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="entities" type="Entity[]">
-  The current list of fetched entities. Appended to on each `loadMore` call.
+  The loaded [entities](/v8/data-models/entity). Each `loadMore` appends the next page. Entities already loaded for this collection show at once, until the first page replaces them.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` while fetching the initial page or loading more.
+  `true` while a page is loading.
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The last load failure, or `null`. Cleared when the next load starts; `loadMore()` retries it. A [`SublayError`](/v8/hooks/overview#sublayerror).
+  The last failure loading the list, as a [`SublayError`](/v8/hooks/overview#sublayerror). Cleared when the next load starts. `collection/not-found` means the collection doesn't exist or isn't the user's.
 </ResponseField>
 
 <ResponseField name="hasMore" type="boolean">
-  `true` while `loadMore()` has something to fetch: a next page, or a load that failed.
-</ResponseField>
-
-<ResponseField name="sortBy" type="CollectionEntitiesSortByOptions">
-  Current sort mode.
-</ResponseField>
-
-<ResponseField name="sortByReaction" type="SortByReaction">
-  Current reaction type `top` ranks by.
-</ResponseField>
-
-<ResponseField name="sortDir" type='"asc" | "desc"'>
-  Current sort direction.
-</ResponseField>
-
-<ResponseField name="sortType" type="SortType">
-  Current type a metadata sort compares values as.
-</ResponseField>
-
-<ResponseField name="setSortBy" type="(sortBy: CollectionEntitiesSortByOptions) => void">
-  Change the sort mode. Resets the entity list and re-fetches from page 1.
-</ResponseField>
-
-<ResponseField name="setSortByReaction" type="(sortByReaction: SortByReaction) => void">
-  Change which reaction `top` ranks by. Resets the entity list and re-fetches from page 1 while `sortBy` is `"top"`.
-</ResponseField>
-
-<ResponseField name="setSortDir" type="(sortDir: 'asc' | 'desc') => void">
-  Change the sort direction. Resets the entity list and re-fetches from page 1, except while `sortBy` is `"hot"` or `"controversial"`, which rank one way only.
-</ResponseField>
-
-<ResponseField name="setSortType" type="(sortType: SortType) => void">
-  Change the type a metadata sort compares values as. Re-fetches from page 1 while `sortBy` is a metadata sort.
+  `true` when `loadMore` has something to fetch: a next page, or the page that failed. Also `true` before the first page arrives.
 </ResponseField>
 
 <ResponseField name="loadMore" type="() => Promise<void>">
-  Load the next page of entities and append it, or retry the load that failed. Does nothing while a load is running or when there is nothing more. Never rejects: a failure lands in `error`.
+  Loads the next page, or retries the page that failed, including a first page. Does nothing while a page is loading or when `hasMore` is `false`. Never rejects: failures land in `error`.
 </ResponseField>
-
-<Note>The entities are kept in the shared store under the collection, so saving or removing an entity shows in every hook on that collection, but each hook pages and sorts on its own. Show a collection's entities with one `useFetchCollectionEntitiesWrapper` at a time: a second one on the same collection replaces them with its own first page.</Note>
 
 <ResponseField name="refetch" type="() => Promise<void>">
-  Reload from the first page with the current sort. The loaded entities stay until the new first page replaces them. Never rejects: a failure lands in `error`.
+  Reloads from the first page with the current parameters and sort. The loaded entities stay until the new first page replaces them. Never rejects: failures land in `error`.
 </ResponseField>
 
-## Sort Modes
+<ResponseField name="sortBy" type="CollectionEntitiesSortByOptions">
+  The current sort.
+</ResponseField>
 
-| Value | Description |
+<ResponseField name="setSortBy" type="(sortBy: CollectionEntitiesSortByOptions) => void">
+  Changes the sort and reloads from the first page. The direction stays as it is.
+</ResponseField>
+
+<ResponseField name="sortDir" type='"asc" | "desc"'>
+  The current sort direction.
+</ResponseField>
+
+<ResponseField name="setSortDir" type='(sortDir: "asc" | "desc") => void'>
+  Changes the sort direction and reloads from the first page. Under `"hot"` and `"controversial"` the value is kept for later and nothing reloads.
+</ResponseField>
+
+<ResponseField name="sortByReaction" type="SortByReaction">
+  The reaction `"top"` ranks by.
+</ResponseField>
+
+<ResponseField name="setSortByReaction" type="(sortByReaction: SortByReaction) => void">
+  Changes the ranking reaction and reloads from the first page. Under any sort but `"top"` the value is kept for later and nothing reloads.
+</ResponseField>
+
+<ResponseField name="sortType" type="SortType">
+  How a metadata sort reads the values.
+</ResponseField>
+
+<ResponseField name="setSortType" type="(sortType: SortType) => void">
+  Changes it and reloads from the first page. Under any sort but a metadata one the value is kept for later and nothing reloads.
+</ResponseField>
+
+## Sort Values
+
+| Value | Order |
 |-------|-------------|
-| `addedAt` | Sorted by when the entity was added to the collection |
-| `createdAt` | Sorted by entity creation date |
-| `top` | Sorted by reaction count — upvotes by default, or the reaction set with `sortByReaction` |
-| `hot` | Sorted by hot score (engagement-based) |
-| `controversial` | High total votes with a close up/down split first |
-| `metadata.<property>` | Sorted by a metadata field, compared as `sortType` |
+| `"addedAt"` | When the entity was saved into the collection, most recent first |
+| `"createdAt"` | When the entity was created, newest first |
+| `"top"` | The count of one reaction, upvotes unless you set another, highest first |
+| `"hot"` | An engagement score that fades with age. See [Hot Ranking](/v8/sdk/entity-lists/fetch-entities#hot-ranking) |
+| `"controversial"` | Many up and down votes with a close split first |
+| `"metadata.<property>"` | A metadata field, such as `"metadata.price"` |
 
-`CollectionEntitiesSortByOptions` is `EntityListSortByOptions | "addedAt"`, exported from the SDK.
+The type `CollectionEntitiesSortByOptions` is exported by the SDK. The whole collection is sorted before it is split into pages, so `loadMore` continues the same order.
 
-The whole collection is sorted before it is paginated, so `loadMore` continues the same order.
+## What Updates by Itself
+
+Saving an entity with `useCollections` or `useCollectionsActions` puts it at the top of the collection's list at once, whatever the sort, and removing one takes it out. An entity added this way carries the data it already had, not what this hook's `include` asks for.
+
+Call `refetch()` after a save or a removal if the user may load more: the pages shift on the server, so the next `loadMore` would otherwise repeat an entity or skip one.
+
+Nothing else updates the list: not reactions, edits, deletes or comments, nor changes made on another device. Call `refetch()` after those.
+
+## See Also
+
+- [Fetch Collection Entities](/v8/api-reference/collections/fetch-entities): the endpoint
+- [Use collections](/v8/hooks/collections/use-collections)
+- [Managing Collections](/v8/sdk/collections/managing-collections): the guide
+- [Use entity list](/v8/hooks/entity-lists/use-entity-list): a list of every entity, with each one's saved state
+- [Entity data model](/v8/data-models/entity)

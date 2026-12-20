@@ -1,6 +1,6 @@
 ---
 title: "Fetch entity by foreign ID"
-description: "Fetch a single entity by its foreign ID"
+description: "Fetch a single entity by your own ID for it"
 icon: "plug"
 ---
 
@@ -12,47 +12,114 @@ icon: "plug"
 
 ## Overview
 
-`useFetchEntityByForeignId` returns a function that fetches an entity using the foreign ID from your system. It only reads: an entity that doesn't exist rejects with a `404`. To create the entity when it is missing, use [`useFetchOrCreateEntityByForeignId`](/v8/hooks/entities/use-fetch-or-create-entity-by-foreign-id).
+`useFetchEntityByForeignId` returns a function that fetches the entity with a `foreignId`: the ID from your own system you gave it when it was created. It only reads: when no entity has that ID, it rejects. To create the entity when it is missing, use [`useFetchOrCreateEntityByForeignId`](/v8/hooks/entities/use-fetch-or-create-entity-by-foreign-id).
 
-An entity a moderator removed resolves in full for its author and as a [placeholder](/v8/data-models/entity#removed-entities) for everyone else.
+To share the entity with the components of a page, give [`EntityProvider`](/v8/sdk/entities/provider-and-hook) the `foreignId` instead.
+
+This read can't add the author's reputation in a space. Get it with [`useFetchUser`](/v8/hooks/users/use-fetch-user) and `spaceReputation: { spaceId: entity.spaceId ?? "none" }`; fetching the entity again by ID would count another view.
+
+It works signed in or signed out. A signed-in user also gets what only they can see, such as their own `userReaction`, their drafts and entities in spaces they are a member of.
 
 ## Usage Example
 
 ```tsx
-import { useFetchEntityByForeignId } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useFetchEntityByForeignId, useUser, type Entity } from "@sublay/react-js";
 
-function ArticleSocial({ articleId }: { articleId: string }) {
+function ArticleStats({ articleId }: { articleId: string }) {
+  const { user } = useUser();
   const fetchEntity = useFetchEntityByForeignId();
+  const [entity, setEntity] = useState<Entity | null>(null);
+  const [failed, setFailed] = useState(false);
 
-  const load = async () => {
-    const entity = await fetchEntity({ foreignId: articleId });
-    console.log(entity);
-  };
+  // Runs again when the user signs in, signs out or switches accounts.
+  useEffect(() => {
+    let current = true;
+    setEntity(null);
+    setFailed(false);
+    fetchEntity({ foreignId: articleId })
+      .then((result) => current && setEntity(result))
+      .catch(() => current && setFailed(true));
+    return () => {
+      current = false;
+    };
+  }, [fetchEntity, articleId, user?.id]);
 
-  return <button onClick={load}>Load</button>;
+  if (failed) return <p>This entity isn't available.</p>;
+  if (!entity) return <p>Loading...</p>;
+  if (entity.userDeletedAt) return <p>This entity was deleted.</p>;
+  if (entity.moderationStatus === "removed" && !entity.userId) {
+    return <p>This entity was removed.</p>;
+  }
+
+  return (
+    <p>
+      {entity.reactionCounts.upvote} upvotes, {entity.commentsCount} comments
+    </p>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="foreignId" type="string" required>
-  The foreign ID to look up. This is the identifier from your own system, matched exactly as sent. An empty `foreignId` throws before any request is sent; a whitespace-only one is refused by the server with `400 entity/invalid-query`, and nothing is looked up or created.
+  Your ID for the entity, matched exactly as sent. An empty one is refused before a request is sent, and a blank one by the server (`entity/invalid-query`).
 </ParamField>
 
 <ParamField body="include" type="EntityIncludeParam">
-  Optional. Populate related fields, as a single value or an array. Accepted values: `"user"`, `"space"`, `"topComments"`, `"saved"`, `"files"`, `"grants"`.
+  Extra data to add, as a single value or an array:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary). `null` for an entity with no author.
+  - `"space"`: the space the entity is in, as a [space summary](/v8/data-models/space#space-summary) with the signed-in user's `isMember` and `userStatus`. `null` when it is in none.
+  - `"topComments"`: its best top-level comments, each with its author. See [Top Comments](/v8/data-models/entity#top-comments).
+  - `"saved"`: `{ isSaved, collections }`, whether the signed-in user saved it and in which of their collections. See [Saved State](/v8/data-models/entity#saved-state).
+  - `"files"`: every file record in the response: the entity's `files`, the `avatarFile` of its author and its space, and the files and avatars of its top comments. Empty without the `files-images` bundle.
+  - `"grants"`: its [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
 </ParamField>
 
-<ParamField body="topCommentsLimit" type="number">
-  With `"topComments"` included: how many top comments per entity. Server default `1`, maximum `5`. Not sent when `include` doesn't contain `"topComments"`.
+<ParamField body="topCommentsLimit" type="number" default={1}>
+  How many top comments to bring, from `1`. A number above `5` is treated as `5`. Used only with `"topComments"` in `include`.
 </ParamField>
 
-<ParamField body="topCommentsSortByReaction" type="ReactionType">
-  With `"topComments"` included: the reaction whose raw count ranks the top comments. Server default `"upvote"`. Not sent when `include` doesn't contain `"topComments"`.
+<ParamField body="topCommentsSortByReaction" type="ReactionType" default="upvote">
+  The reaction whose count ranks the top comments: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Used only with `"topComments"` in `include`.
 </ParamField>
 
 ## Returns
 
-<ResponseField name="Entity" type="Entity">
-  The fetched entity. See [Entity data model](/v8/data-models/entity).
+The function resolves to an [`Entity`](/v8/data-models/entity).
+
+<ResponseField name="entity" type="Entity">
+  The entity, with the data `include` asked for. It may have no author or content: see below.
 </ResponseField>
+
+### Drafts, Deleted and Removed
+
+- **A draft** comes back only to its author.
+- **An entity a moderator removed** comes back in full to its author, and as a [placeholder](/v8/data-models/entity#removed-entities) with no author or content to everyone else.
+- **An entity deleted in ghost mode**, or left by a deleted account, comes back as a [deleted entity](/v8/data-models/entity#deleted-entities): `userDeletedAt` is set, and its author and content are gone.
+- **A soft-deleted entity** isn't found until it is [restored](/v8/hooks/entities/use-restore-entity).
+- **With the `moderation` bundle**, an entity whose author blocked the signed-in user isn't found either. An entity whose author the user blocked comes back as usual.
+
+Every fetch counts as a view: the entity's `views` goes up by one, which shows in later reads within about 5 minutes.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with an empty `foreignId`.
+
+| Code | Meaning |
+|---|---|
+| `entity/not-found` | No such entity, or it isn't available to this user: it is someone else's draft, soft-deleted, in a space they can't read, or its author blocked them |
+| `entity/invalid-query` | `foreignId` is blank |
+
+See [Fetch Entity by Foreign ID](/v8/api-reference/entities/fetch-entity-by-foreign-id#error-responses) for the full list.
+
+## See Also
+
+- [Fetch Entity by Foreign ID](/v8/api-reference/entities/fetch-entity-by-foreign-id): the endpoint
+- [Fetch or create entity by foreign ID](/v8/hooks/entities/use-fetch-or-create-entity-by-foreign-id)
+- [Fetch entity](/v8/hooks/entities/use-fetch-entity)
+- [Use entity](/v8/hooks/entities/use-entity)
+- [Entity data model](/v8/data-models/entity)

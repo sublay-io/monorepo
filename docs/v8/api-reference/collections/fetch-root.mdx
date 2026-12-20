@@ -10,41 +10,63 @@ description: "Get or create the current user's root collection"
 | **Bundle** | [`collections`](/v8/bundles) |
 | **Rate limit** | 10 requests per 5 minutes per IP |
 
-Returns the root collection for the authenticated user. If no root collection exists yet, one is created automatically with the name `"root"`.
+Returns the user's root collection: the top of their collection tree, which holds entities and other collections. Every user has exactly one. Start here to find the IDs the other collection endpoints take.
+
+The first read creates it, named `root`, so this `GET` writes one record for a user who had none. Later reads return the same collection. It can't be renamed or deleted.
+
+Its ID never changes. Keep it instead of reading it before every call: the rate limit is low, and calls from your backend all count against your server's IP.
 
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Their root collection is returned. A user token always acts as its own user and must not send it (`400 collection/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. Their root collection is returned, and created when they have none. A user token always acts as its own user and must not send it (`400 collection/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns a [Collection](/v8/data-models/collection) object with `parentCollectionId: null` and `isRoot: true`, with its [`entityCount`](/v8/data-models/collection#entitycount).
+Returns the root [Collection](/v8/data-models/collection): `isRoot` is `true` and `parentCollectionId` is `null`. The collections inside it aren't included; see [Fetch Sub-Collections](/v8/api-reference/collections/fetch-sub-collections).
 
-<Note>
-  This endpoint is the entry point for the collections system. Call it once on load to initialize the user's collection tree. Sub-collections are fetched separately via the sub-collections endpoint.
-</Note>
+```json
+{
+  "id": "2d7c9f40-1b3e-4a6d-8c52-7e9f0a1b2c3d",
+  "userId": "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
+  "parentCollectionId": null,
+  "name": "root",
+  "isRoot": true,
+  "entityCount": 3,
+  "createdAt": "2026-01-10T08:00:00.000Z",
+  "updatedAt": "2026-01-15T10:00:00.000Z"
+}
+```
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Invalid Query — 400">
+    `actingUserId` isn't a UUID.
+
+    ```json
+    { "error": "actingUserId: Invalid UUID format.", "code": "collection/invalid-query", "param": "actingUserId" }
+    ```
+  </Accordion>
+  <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
+
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "collection/missing-user-id" }
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "collection/acting-user-not-allowed" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
-    The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
-
-    With a service key:
+    The request sent `userId`. The user a service key acts as is `actingUserId`. With a service key:
 
     ```json
     {
@@ -65,14 +87,19 @@ Returns a [Collection](/v8/data-models/collection) object with `parentCollection
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "collection/user-not-found" }
     ```
   </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    { "error": "Server error.", "code": "collection/server-error" }
-    ```
-  </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useCollections`](/v8/hooks/collections/use-collections): the React hook
+- [`collections.fetchRootCollection` in the Node SDK](/v8/node-sdk/collections#fetchrootcollection)
+- [`collections.fetchRootCollection` in the JS SDK](/v8/js-sdk/collections#fetchrootcollection)
+- [Fetch Sub-Collections](/v8/api-reference/collections/fetch-sub-collections)
+- [Fetch Collection Entities](/v8/api-reference/collections/fetch-entities)
+- [Create Sub-Collection](/v8/api-reference/collections/create-sub-collection)

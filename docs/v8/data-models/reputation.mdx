@@ -56,23 +56,15 @@ spaceReputation: {
 }
 ```
 
-<ParamField body="spaceReputation" type="object">
-  Opt-in. Adds a `spaceReputation` number to each returned user, scoped to a single space.
+<ParamField body="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean }">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space.
 
-  <Expandable title="spaceReputation">
-    <ParamField body="spaceId" type='string | "none" | "context"' required>
-      Which bucket to read:
-
-      - a space **`<uuid>`** — that user's reputation in that specific space;
-      - **`"none"`** — the project-general (space-less) bucket;
-      - **`"context"`** — the space derived from the request context. On lists this is **per-row** (each author scored in the space *that row* belongs to); on single-space surfaces — space members/team, a chat conversation — it's that one space. **Only valid on context endpoints** (see below); user-direct endpoints **reject `"context"` with a 400**.
-
-      A bucket that doesn't exist reads as `0`. Use `"none"` for the space-less bucket: on a GET, `spaceReputationId=null` and `spaceReputationId=undefined` are **rejected** with `400 <area>/unsupported-param`, which names `none` (see [Saying "no value"](/v8/authentication#saying-no-value)), and an empty `spaceReputationId=` is the same as leaving it out. In a request body, an empty string is rejected (400). The legacy `general` alias is **rejected (400)**.
-    </ParamField>
-    <ParamField body="includeDescendants" type="boolean">
-      Only honored alongside an explicit space `<uuid>`. When `true`, `spaceReputation` is the **subtree sum** — the named space plus all of its descendant spaces (the root space's own bucket is included), counting only the spaces the viewer can read (see [Who sees space reputation](#who-sees-space-reputation)). Ignored for `"none"`; not allowed with `"context"`.
-    </ParamField>
-  </Expandable>
+  - `spaceId`: where the reputation was earned. Required in the object.
+    - A space ID: the reputation earned in that space.
+    - `"none"`: the reputation earned outside any space.
+    - `"context"`: the reputation earned in the space the request is about. In a list, each result uses its own space; for space members, a team or a chat conversation, it's that one space. Only on [context endpoints](#where-the-params-apply): the others refuse it with a `400`, because there is no space to take it from.
+    - Any other value, the text `null` or `undefined` included, is refused with a `400` (see [Saying "no value"](/v8/authentication#saying-no-value)). An empty value counts as left out in a query, and is refused in a body.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read (see [Who sees space reputation](#who-sees-space-reputation)). Only used with a space ID.
 </ParamField>
 
 The object has **two variants** depending on the endpoint class — they differ only in whether `spaceId` accepts `"context"`:

@@ -1,28 +1,24 @@
 ---
 title: "Social Comments Props"
-description: "SocialCommentSection props and API"
+description: "Every prop of SocialCommentSection, with its type, default and behavior"
 icon: "sliders"
 ---
 
-# Social Comments Props
-
-The `SocialCommentSection` component follows the same **minimal props philosophy** as all Sublay components. It works with a single prop that identifies the entity and offers optional props for specific needs.
-
----
+`SocialCommentSection` renders a complete comment section. It needs one prop, which identifies the entity the comments belong to; every other prop is optional. The props are the same on React, React Native and Expo, in both styling variants.
 
 ## Component Import
 
 ```tsx
-import { SocialCommentSection } from './components/comments-social';
+import { SocialCommentSection } from "./components/comments-social";
 ```
 
----
+The path is relative to the components folder in your `sublay.json` (`src/components` by default). The component must render inside a `SublayProvider`; see [Using the Component](/v8/components/components/social/installation#using-the-component).
 
 ## Props Interface
 
 ```tsx
 interface SocialCommentSectionProps {
-  // Entity identification (provide ONE of these)
+  // Which entity the comments belong to: pass one of these
   entity?: Entity | undefined | null;
   entityId?: string | undefined | null;
   foreignId?: string | undefined | null;
@@ -31,261 +27,217 @@ interface SocialCommentSectionProps {
   // With foreignId: create the entity if it doesn't exist yet
   createIfNotFound?: boolean;
 
-  // Optional features
   isVisible?: boolean;
-  highlightedCommentId?: string | undefined | null;
   gifPickerFullScreen?: boolean;
-  theme?: 'light' | 'dark';   // Not used by the Tailwind variant on React
+  highlightedCommentId?: string | undefined | null;
+  theme?: "light" | "dark"; // Not in the Tailwind variant on React
   children?: React.ReactNode;
 }
 ```
 
----
+`Entity` is exported by `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo`.
 
-## Entity Identification
+## Required Props
 
-**Provide one of these** to identify which entity the comments belong to:
+Pass exactly one of these four.
 
-### `entity`
-**Type:** `Entity | undefined | null`
+<ParamField body="entityId" type="string | null">
+  The Sublay entity's own `id` (a UUID), as returned by the SDK and the API. The section fetches the entity.
+</ParamField>
 
-A complete Entity object. Use when you already have it from `useFetchEntity` or similar hooks.
+<ParamField body="entity" type="Entity | null">
+  A complete [Entity](/v8/data-models/entity) object, when you already have one, for example from a list or from `useFetchEntity`. The section doesn't fetch it again.
+</ParamField>
 
-### `entityId`
-**Type:** `string | undefined | null`
+<ParamField body="foreignId" type="string | null">
+  Your own ID for the record the entity stands for. The section finds the Sublay entity that has this `foreignId`. It creates one only when `createIfNotFound` is also set.
+</ParamField>
 
-The Sublay entity's own `id` (a UUID), as returned by the SDK and the API.
-
-### `foreignId`
-**Type:** `string | undefined | null`
-
-Your external/custom ID for the entity. The component finds the Sublay entity that has this `foreignId`. It creates one only when [`createIfNotFound`](#createifnotfound) is also set.
-
-### `shortId`
-**Type:** `string | undefined | null`
-
-A short, human-readable identifier if you've set one on the entity.
-
-<Note>
-**You only need ONE of these props.** Use whichever fits your data model best.
-</Note>
-
----
-
-### `createIfNotFound`
-
-**Type:** `boolean` — **Default:** `false`
-
-Used with `foreignId`. When set, the entity is created the first time the section is shown if no entity with that `foreignId` exists yet.
-
-```tsx
-<SocialCommentSection foreignId="photo_123" createIfNotFound />
-```
-
-Without it, the section only finds an existing entity. When there is none, it shows its ["Couldn't load comments" state](/v8/components/components/social/features#error-states) instead of the comments.
-
-The created entity has no author, so the project's **Who can create entities without an author** setting decides who may create it. The default, **Everyone**, lets any visitor's section create it. Under **Signed-in users only** a visitor with no session can't, and under **No one from the client** only a service key can (create the entity from your backend first). A refused section shows the same "Couldn't load comments" state. See [Fetch Entity by Foreign ID](/v8/api-reference/entities/fetch-entity-by-foreign-id).
-
-It has no effect with `entity`, `entityId` or `shortId`.
-
-The other examples on this page identify the entity by `entityId`.
-
----
+<ParamField body="shortId" type="string | null">
+  The entity's short ID, which Sublay generates for every entity, as used in short sharing URLs.
+</ParamField>
 
 ## Optional Props
 
-### `isVisible`
+<ParamField body="createIfNotFound" type="boolean" default="false">
+  Used with `foreignId`; it has no effect with the other three. When set, the entity is created the first time the section is shown if no entity with that `foreignId` exists yet. Without it, the section only finds an existing entity, and when there is none it shows its ["Couldn't load comments" state](/v8/components/components/social/features#error-states).
 
-**Type:** `boolean` — **Default:** `true`
+  The created entity has no author, so the project's **Who can create entities without an author** setting decides who may create it:
 
-Controls whether the comment section is visible. Useful when rendering inside a modal, drawer, or bottom sheet.
+  - **Everyone** (the default): any visitor's section creates it.
+  - **Signed-in users only**: a visitor with no session can't.
+  - **No one from the client**: only a service key can, so create the entity from your backend first.
 
-```tsx
-<SocialCommentSection
-  entityId={entity.id}
-  isVisible={showComments}
-/>
-```
+  A refused section shows the same "Couldn't load comments" state. See [Fetch Entity by Foreign ID](/v8/api-reference/entities/fetch-entity-by-foreign-id).
+</ParamField>
 
----
+<ParamField body="isVisible" type="boolean" default="true">
+  Whether the comment form is shown. `false` hides only the form: the sort buttons and the comments stay. Use it for a read-only section, or to keep the form out of a closed drawer or sheet.
+</ParamField>
 
-### `highlightedCommentId`
+<ParamField body="highlightedCommentId" type="string | null">
+  ID of a comment to highlight, for example from a link in a notification. Once it loads, the section shows it at the top of the list with a highlight background color: a top-level comment on its own, or a reply under its parent comment, visible even while the parent's other replies are collapsed. The rest of the comments follow below, without repeating it. If the comment doesn't exist or belongs to another entity, the list shows as usual.
+</ParamField>
 
-**Type:** `string | undefined | null`
+<ParamField body="gifPickerFullScreen" type="boolean" default="false">
+  Where the GIF picker opens, on React, React Native and Expo. By default it covers the comment section: the comment list and the form. When set, it covers the whole screen. On React Native and Expo the full-screen picker opens in a `Modal`, so it covers the screen wherever the section sits in your app, and Android's back button closes it. See [GIF Picker Placement](/v8/components/customization/layout-structure#gif-picker-placement) for custom layouts.
+</ParamField>
 
-ID of a specific comment to highlight on load. Once it loads, the component shows it at the top of the list with a highlight background color: a top-level comment on its own, or a reply under its parent comment, visible even while the parent's other replies are collapsed. The rest of the comments follow below, without repeating it. If the comment doesn't exist, the list shows as usual.
+<ParamField body="theme" type='"light" | "dark"' default="light">
+  The component's colors: in both variants on React Native and Expo, and in the inline styles variant on React. The Tailwind variant on React doesn't have this prop and follows Tailwind's `dark` class instead; see [With Dark Mode](#with-dark-mode).
+</ParamField>
 
-```tsx
-<SocialCommentSection
-  entityId={entity.id}
-  highlightedCommentId="comment_456"
-/>
-```
-
----
-
-### `gifPickerFullScreen`
-
-**Type:** `boolean` — **Default:** `false`
-
-Where the GIF picker opens, on React, React Native and Expo. By default it covers the comment section: the comment list and the form. When set, it covers the whole screen. On React Native and Expo the full-screen picker opens in a `Modal`, so it covers the screen wherever the section sits in your app, and Android's back button closes it.
-
-```tsx
-<SocialCommentSection
-  entityId={entity.id}
-  gifPickerFullScreen
-/>
-```
-
-See [GIF Picker Placement](/v8/components/customization/layout-structure#gif-picker-placement) for custom layouts.
-
----
-
-### `theme`
-
-**Type:** `'light' | 'dark'` — **Default:** `'light'`
-
-Sets the color theme for the component: in both variants on React Native and Expo, and in the inline styles variant on React. The Tailwind variant on React ignores it.
-
-<Tabs>
-  <Tab title="Inline Styles Variant">
-    ```tsx
-    <SocialCommentSection
-      entityId={entity.id}
-      theme={isDark ? 'dark' : 'light'}
-    />
-    ```
-  </Tab>
-
-  <Tab title="Tailwind Variant">
-    **React Native and Expo:** pass `theme` as above. Each class is chosen from it in code; there is no Tailwind dark mode setup.
-
-    **React:** ignores this prop. Use Tailwind's dark mode system instead:
-
-    ```tsx
-    <html className={isDark ? 'dark' : ''}>
-      <SocialCommentSection entityId={entity.id} />
-    </html>
-    ```
-
-    Requires Tailwind's dark mode to follow the `dark` class: `darkMode: 'class'` in `tailwind.config.js` (Tailwind CSS 3), or `@custom-variant dark (&:where(.dark, .dark *));` in your CSS (Tailwind CSS 4).
-  </Tab>
-</Tabs>
-
----
-
-### `children`
-
-**Type:** `React.ReactNode`
-
-Optional content rendered within the comment section.
-
-```tsx
-<SocialCommentSection entityId={entity.id}>
-  <div className="text-center text-gray-400 text-sm my-2">
-    Share your thoughts!
-  </div>
-</SocialCommentSection>
-```
-
----
+<ParamField body="children" type="React.ReactNode">
+  Shown in place of the "No comments yet" state, while the entity has no comments. It isn't shown while comments load, when loading fails, or once there are comments.
+</ParamField>
 
 ## Usage Examples
 
 ### Minimal
 
 ```tsx
-<SocialCommentSection entityId={entity.id} />
+import { SocialCommentSection } from "./components/comments-social";
+
+export function EntityPage({ entityId }: { entityId: string }) {
+  return <SocialCommentSection entityId={entityId} />;
+}
 ```
 
-For a record in your own database, use [`foreignId`](#foreignid) with [`createIfNotFound`](#createifnotfound) instead:
+### For a Record in Your Own Database
 
 ```tsx
-<SocialCommentSection foreignId={photo.id} createIfNotFound />
-```
+import { SocialCommentSection } from "./components/comments-social";
 
----
-
-### With Dark Mode (Inline Styles)
-
-```tsx
-function EntityPage({ entity }) {
-  const [isDark, setIsDark] = useState(false);
-
+export function PhotoPage({ photo }: { photo: { id: string; url: string } }) {
   return (
     <>
-      <p>{entity.content}</p>
-      <SocialCommentSection
-        entityId={entity.id}
-        theme={isDark ? 'dark' : 'light'}
-      />
+      <img src={photo.url} alt="" />
+      <SocialCommentSection foreignId={photo.id} createIfNotFound />
     </>
   );
 }
 ```
 
----
+### With Dark Mode
 
-### With Highlighted Comment
+<Tabs>
+  <Tab title="Inline Styles, React Native and Expo">
+    Pass `theme`. On React Native and Expo the Tailwind variant takes it too: each class is chosen from it in code, with no Tailwind dark mode setup.
+
+    ```tsx
+    import { useState } from "react";
+    import { SocialCommentSection } from "./components/comments-social";
+
+    export function EntityPage({ entityId }: { entityId: string }) {
+      const [isDark, setIsDark] = useState(false);
+
+      return (
+        <>
+          <button onClick={() => setIsDark(!isDark)}>Switch theme</button>
+          <SocialCommentSection entityId={entityId} theme={isDark ? "dark" : "light"} />
+        </>
+      );
+    }
+    ```
+  </Tab>
+
+  <Tab title="Tailwind CSS on React">
+    Put the `dark` class on an element above the section, usually `<html>`:
+
+    ```tsx
+    import { useState } from "react";
+    import { SocialCommentSection } from "./components/comments-social";
+
+    export function EntityPage({ entityId }: { entityId: string }) {
+      const [isDark, setIsDark] = useState(false);
+
+      return (
+        <div className={isDark ? "dark" : ""}>
+          <button onClick={() => setIsDark(!isDark)}>Switch theme</button>
+          <SocialCommentSection entityId={entityId} />
+        </div>
+      );
+    }
+    ```
+
+    Tailwind's dark mode has to follow the `dark` class: `darkMode: 'class'` in `tailwind.config.js` (Tailwind CSS 3), or `@custom-variant dark (&:where(.dark, .dark *));` in your CSS (Tailwind CSS 4).
+  </Tab>
+</Tabs>
+
+### With a Highlighted Comment
+
+This reads the comment's ID from the page's URL with React Router, for example `?commentId=5f0c2d1e-7b3a-4c58-9e21-6d4f8a0b1c22`:
 
 ```tsx
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from "react-router-dom";
+import { SocialCommentSection } from "./components/comments-social";
 
-function EntityPage({ entity }) {
+export function EntityPage({ entityId }: { entityId: string }) {
   const [searchParams] = useSearchParams();
 
   return (
     <SocialCommentSection
-      entityId={entity.id}
-      highlightedCommentId={searchParams.get('commentId')}
+      entityId={entityId}
+      highlightedCommentId={searchParams.get("commentId")}
     />
   );
 }
 ```
 
----
-
-### In a React Native Bottom Sheet
+### With Your Own Empty State
 
 ```tsx
-import BottomSheet from '@gorhom/bottom-sheet';
+import { SocialCommentSection } from "./components/comments-social";
 
-function EntityScreen({ entity }) {
-  const [isOpen, setIsOpen] = useState(false);
-
+export function EntityPage({ entityId }: { entityId: string }) {
   return (
-    <>
-      <EntityView entity={entity} onCommentPress={() => setIsOpen(true)} />
-
-      <BottomSheet isOpen={isOpen}>
-        <SocialCommentSection
-          entityId={entity.id}
-          isVisible={isOpen}
-        />
-      </BottomSheet>
-    </>
+    <SocialCommentSection entityId={entityId}>
+      <p style={{ textAlign: "center" }}>Be the first to share your thoughts!</p>
+    </SocialCommentSection>
   );
 }
 ```
 
----
+### In a React Native Bottom Sheet
 
-## Next Steps
+```tsx
+import { useRef, useState } from "react";
+import { Button, View } from "react-native";
+import BottomSheet, { BottomSheetView } from "@gorhom/bottom-sheet";
+import { SocialCommentSection } from "./components/comments-social";
 
-<CardGroup cols={2}>
-  <Card title="File Structure" icon="folder-tree" href="/v8/components/components/social/file-structure">
-    Component organization
-  </Card>
+export function EntityScreen({ entityId }: { entityId: string }) {
+  const sheetRef = useRef<BottomSheet>(null);
+  const [isOpen, setIsOpen] = useState(false);
 
-  <Card title="Features" icon="star" href="/v8/components/components/social/features">
-    Feature overview
-  </Card>
+  return (
+    <View style={{ flex: 1 }}>
+      <Button title="Comments" onPress={() => sheetRef.current?.expand()} />
 
-  <Card title="Customization" icon="paintbrush" href="/v8/components/customization/overview">
-    Customize the component
-  </Card>
+      <BottomSheet
+        ref={sheetRef}
+        index={-1} // closed at first
+        snapPoints={["90%"]}
+        enableDynamicSizing={false}
+        enableContentPanningGesture={false} // the comment list scrolls instead
+        enablePanDownToClose
+        onChange={(index) => setIsOpen(index >= 0)}
+      >
+        <BottomSheetView style={{ flex: 1 }}>
+          <SocialCommentSection entityId={entityId} isVisible={isOpen} />
+        </BottomSheetView>
+      </BottomSheet>
+    </View>
+  );
+}
+```
 
-  <Card title="Installation" icon="download" href="/v8/components/components/social/installation">
-    Installation guide
-  </Card>
-</CardGroup>
+The sheet needs the whole app inside `GestureHandlerRootView`; see [Using the Component](/v8/components/components/social/installation#using-the-component).
+
+## See Also
+
+- [Social Comments Overview](/v8/components/components/social/overview)
+- [Installing Social Comments](/v8/components/components/social/installation)
+- [Social Comments Features](/v8/components/components/social/features)
+- [Social Comments File Structure](/v8/components/components/social/file-structure)
+- [Customization](/v8/components/customization/overview)

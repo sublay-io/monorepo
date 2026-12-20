@@ -1,40 +1,123 @@
 ---
 title: "Comment Section"
-description: "CommentSectionProvider setup and the useCommentSection hook reference"
+description: "Build a comment section with CommentSectionProvider and useCommentSection"
 ---
 
-`CommentSectionProvider` loads and manages all comment state for a given entity. Descendant components access this state through `useCommentSection`.
+With `CommentSectionProvider` and `useCommentSection` you can build a comment section with your own UI: loading, sorting, posting, replying, editing and deleting. The provider loads and holds all comment state for one entity, and any component inside it reads that state and acts on it through the hook.
+
+You need the `comments` and `entities` [bundles](/v8/bundles) in your project, and a [`SublayProvider`](/v8/quick-start) above the section. Reading needs no signed-in user; posting does. For a ready-made UI, install a [comment component](/v8/components/components/social/overview) instead.
+
+Everything here is exported by `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo`.
 
 ## Setting Up CommentSectionProvider
 
-Identify the target entity with one of four mutually exclusive props:
+Pass the provider the entity the comments belong to, and read the comments inside it:
+
+```tsx
+import { useState } from "react";
+import {
+  CommentSectionProvider,
+  useCommentSection,
+  type CommentsSortByOptions,
+} from "@sublay/react-js";
+
+export function Comments({ entityId }: { entityId: string }) {
+  return (
+    <CommentSectionProvider
+      entityId={entityId}
+      callbacks={{ loginRequiredCallback: () => alert("Please sign in to comment") }}
+    >
+      <CommentForm />
+      <CommentList />
+    </CommentSectionProvider>
+  );
+}
+
+function CommentForm() {
+  const { createComment, submittingComment, createError } = useCommentSection();
+  const [text, setText] = useState("");
+
+  const handlePost = async () => {
+    const comment = await createComment?.({ content: text });
+    if (comment) setText(""); // undefined: nothing was posted
+  };
+
+  return (
+    <div>
+      <textarea value={text} onChange={(event) => setText(event.target.value)} />
+      <button onClick={handlePost} disabled={submittingComment}>
+        Post
+      </button>
+      {createError && <p>Couldn't post your comment. Try again.</p>}
+    </div>
+  );
+}
+
+function CommentList() {
+  const {
+    comments = [],
+    newComments = [],
+    loading,
+    error,
+    hasMore,
+    loadMore,
+    sortBy,
+    setSortBy,
+  } = useCommentSection();
+
+  return (
+    <>
+      <select
+        value={sortBy}
+        onChange={(event) => setSortBy?.(event.target.value as CommentsSortByOptions)}
+      >
+        <option value="createdAt">New</option>
+        <option value="top">Top</option>
+      </select>
+
+      {[...newComments, ...comments].map((comment) => (
+        <p key={comment.id}>
+          {comment.user?.username ?? "Unknown user"}: {comment.content}
+        </p>
+      ))}
+
+      {loading && <p>Loading...</p>}
+      {!loading && error && <button onClick={() => loadMore?.()}>Try again</button>}
+      {!loading && !error && hasMore && (
+        <button onClick={() => loadMore?.()}>Load more</button>
+      )}
+    </>
+  );
+}
+```
+
+### Identifying the Entity
+
+Pass one of these props:
+
+| Prop | Use it when |
+|------|-------------|
+| `entityId` | You have the Sublay entity's own `id`, a UUID |
+| `entity` | You already hold the entity object. Nothing is fetched for it |
+| `shortId` | You have the short ID Sublay generated, for example from a sharing URL |
+| `foreignId` | You have your own system's ID for a record you already keep. Add `createIfNotFound` to create its entity on first use; see [Link Entities to Records You Already Have](/v8/sdk/entities/overview#link-entities-to-records-you-already-have) |
 
 ```tsx
 import { CommentSectionProvider } from "@sublay/react-js";
+import { CommentList } from "./CommentList"; // your component, as above
 
-// By Sublay entity ID (the entity's own `id`, a UUID)
-<CommentSectionProvider entityId="0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30">
-  <CommentList />
-</CommentSectionProvider>
-
-// By passing the entity object directly (no fetch needed)
-<CommentSectionProvider entity={myEntity}>
-  <CommentList />
-</CommentSectionProvider>
-
-// By short ID
-<CommentSectionProvider shortId="x7k2m">
-  <CommentList />
-</CommentSectionProvider>
-
-// By foreign ID: your own system's ID for a record you already have
-// (see "Link entities to records you already have" in the Entities overview)
-<CommentSectionProvider foreignId="your-article-id" createIfNotFound>
-  <CommentList />
-</CommentSectionProvider>
+export function ArticleComments({ article }: { article: { id: string } }) {
+  return (
+    <CommentSectionProvider foreignId={article.id} createIfNotFound>
+      <CommentList />
+    </CommentSectionProvider>
+  );
+}
 ```
 
-### Which entity the section uses
+Inside an [`EntityProvider`](/v8/sdk/entities/provider-and-hook) you can leave all four out: the section uses the provider's entity.
+
+## Which Entity the Section Uses
 
 The section can be handed an entity in two ways: the `entity` prop, or, when there's no `entity` prop, the entity of an [`EntityProvider`](/v8/sdk/entities/provider-and-hook) it's rendered inside.
 
@@ -42,99 +125,13 @@ The section can be handed an entity in two ways: the `entity` prop, or, when the
 - **An id prop decides which entity is wanted.** With `entityId`, `foreignId` or `shortId` set, a handed entity is used only if it is that entity. One that doesn't match is ignored, and the section fetches the entity the id names.
 - **A handed entity that goes away is kept.** If the `entity` prop or the `EntityProvider` entity becomes `undefined`, the section keeps showing the last entity it had until it's given another.
 
-### When the signed-in user changes
+## When the Section Reloads
 
-Each comment carries the signed-in user's own reaction (`userReaction`), and so does the entity. When the user signs in, signs out or switches accounts, the section loads its comments again from the first page, so the reactions shown are the new user's. Replies loaded on demand through [`useReplies`](/v8/hooks/comments/use-replies) are dropped and load again when asked for; the sort stays as it is.
+The section doesn't update live: comments and reactions by other users appear the next time it loads. Call `refetch()` to load them, for example from a refresh button or when the screen gets focus again.
+
+Changing the sort reloads it from the first page, and so does a sign-in or sign-out. Each comment carries the signed-in user's own reaction (`userReaction`), and so does the entity. When the user signs in, signs out or switches accounts, the section loads its comments again from the first page, so the reactions shown are the new user's. Replies loaded on demand through [`useReplies`](/v8/hooks/comments/use-replies) are dropped and load again when asked for; the sort stays as it is.
 
 An entity the section fetched itself (from `entityId`, `foreignId` or `shortId`) is fetched again at the same time. A handed entity is left as it is: `EntityProvider` fetches its entity again on its own, and an `entity` prop is yours to refresh.
-
-## Provider Props Reference
-
-<ParamField path="entityId" type="string">
-  Sublay entity ID. Mutually exclusive with `foreignId`, `shortId`, and `entity`.
-</ParamField>
-
-<ParamField path="foreignId" type="string">
-  Your system's ID for the entity. The section finds the entity that has it; it creates one only with `createIfNotFound`.
-</ParamField>
-
-<ParamField path="shortId" type="string">
-  Auto-generated short ID.
-</ParamField>
-
-<ParamField path="entity" type="Entity">
-  A pre-fetched entity object. Skips the entity fetch. The section follows it as it changes: see [Which entity the section uses](#which-entity-the-section-uses).
-</ParamField>
-
-<ParamField path="createIfNotFound" type="boolean">
-  Used with `foreignId`. Default: `false`. When `true`, the entity is created the first time the section loads if no entity with that `foreignId` exists yet. Without it, the section only finds an existing entity: when there is none, `error` is set and no comments load.
-
-  The created entity has no author, so the project's **Who can create entities without an author** setting decides who may create it. The default, **Everyone**, lets any visitor's section create it. Under **Signed-in users only** a visitor with no session is refused, and under **No one from the client** every client is refused: the lookup fails with `403 entity/authorless-creation-not-allowed` and `error` is set. See [Fetch Entity by Foreign ID](/v8/api-reference/entities/fetch-entity-by-foreign-id).
-</ParamField>
-
-<ParamField path="limit" type="number">
-  Top-level comments per page. Default: `10`.
-</ParamField>
-
-<ParamField path="defaultSortBy" type="string">
-  Initial sort order: `"createdAt"` (default — newest first), `"top"`, or `"controversial"`. Changeable at runtime with `setSortBy`.
-</ParamField>
-
-<ParamField path="defaultSortDir" type='"asc" | "desc"'>
-  Initial sort direction for `"createdAt"` and `"top"`; ignored (not sent) for `"controversial"`, which ranks one way only. Default: `"desc"`. Changeable with `setSortDir`.
-</ParamField>
-
-<ParamField path="defaultSortByReaction" type="ReactionType">
-  The reaction `"top"` ranks by — the raw count of that reaction. Server default: `"upvote"`. Changeable with `setSortByReaction`.
-</ParamField>
-
-<ParamField path="replyDepth" type="number">
-  Levels of replies to bring with every page of top-level comments (`0`–`5`). Default: `0` — replies load on demand through [`useReplies`](/v8/hooks/comments/use-replies). See [Nested replies](#nested-replies).
-</ParamField>
-
-<ParamField path="replyLimit" type="number">
-  Replies per comment in the nested levels. Default: `3`.
-</ParamField>
-
-<ParamField path="replySortBy" type='"createdAt" | "top" | "controversial"'>
-  Sort for replies — both the nested ones and those loaded through `useReplies`. Independent of the section's sort. Default: `"createdAt"`.
-</ParamField>
-
-<ParamField path="replySortDir" type='"asc" | "desc"'>
-  Sort direction for replies. Default: `"asc"` (oldest first) for `"createdAt"`, `"desc"` (most first) for `"top"`. Ignored (not sent) when `replySortBy` is `"controversial"`, which ranks one way only.
-</ParamField>
-
-<ParamField path="replySortByReaction" type="ReactionType">
-  The reaction replies rank by. Used only with `replySortBy: "top"` (ignored otherwise — a section sorted by `"top"` doesn't make its replies `"top"`). Default: `"upvote"`.
-</ParamField>
-
-<ParamField path="repliesFollowSort" type="boolean">
-  Replies use the section's current sort, at every level, and change with it (`setSortBy`, `setSortDir`, `setSortByReaction`), as on Reddit. `replySortBy`, `replySortDir` and `replySortByReaction` are then ignored. Default: `false` (replies keep their own sort, oldest first).
-</ParamField>
-
-<ParamField path="include" type='"user" | "grants" | "files" | ("user" | "grants" | "files")[]'>
-  Related data to populate on every comment, at every level — the highlighted comment included. Default: `["user", "files"]`: each author as a [user summary](/v8/data-models/user#user-summary) with their `avatarFile`, and each comment's `files`. While `include` has `"files"`, a comment posted through `createComment` is sent with `include: "files"` too, so it comes back like the fetched ones.
-</ParamField>
-
-<Note>
-  The `reply*` props are fixed for the provider's lifetime — changing one reloads the section like any other prop change. Only the section's own sort (`setSortBy`, `setSortDir`, `setSortByReaction`) changes at runtime.
-</Note>
-
-<ParamField path="highlightedCommentId" type="string">
-  If provided, fetches this comment (and its parent, for a reply) and adds it to the section. Useful for deep-linking to a specific comment. A deleted or removed comment is highlighted as its [placeholder](/v8/data-models/comment#placeholders). If the comment doesn't exist, is on an entity whose author has blocked the user, or belongs to a different entity than the section's, `highlightedComment` stays `null` and the section loads normally.
-</ParamField>
-
-<ParamField path="callbacks" type="Record<string, function>">
-  Optional callback functions for handling UI interactions:
-  - `loginRequiredCallback()` — called when a non-authenticated user tries to comment
-  - `usernameRequiredCallback()` — called when the user has no username set
-  - `commentTooShortCallback()` — optional. Called when the submitted comment is too short; without it the comment is just not posted
-  - `commentCreateFailedCallback({ code?, message?, status?, parentCommentId })` — called when `createComment` sent a comment and the request failed. `code` and `message` come from the server's error response and `status` is its HTTP status — including `user/suspended` with `403` when the user is suspended; all three are `undefined` only when no response arrived (a network error). `parentCommentId` is the comment being replied to, or `null` for a top-level comment. The same details are in [`createError`](#usecommentsection-return-values).
-</ParamField>
-
-<ParamField path="mentionTriggers" type="{ user?: string; space?: string }">
-  Override the trigger characters for mentions. Defaults: `{ user: "@", space: "#" }`.
-</ParamField>
 
 ## Nested Replies
 
@@ -143,42 +140,57 @@ By default a section loads top-level comments only, and each comment's replies l
 Replies have their own sort, separate from the section's: oldest first by default, so a reply thread reads top to bottom even while the top-level comments are sorted by `"top"`. Set `replySortBy` (with `replySortDir` / `replySortByReaction`) to rank them differently, or `repliesFollowSort` to have them follow the section's sort as it changes.
 
 ```tsx
-import { CommentSectionProvider, useCommentSection, useReplies } from "@sublay/react-js";
+import {
+  CommentSectionProvider,
+  useCommentSection,
+  useReplies,
+  type Comment,
+} from "@sublay/react-js";
 
-<CommentSectionProvider
-  entityId={entity.id}
-  defaultSortBy="top"
-  limit={10}      // top-level comments per page
-  replyDepth={2}  // also bring 2 levels of replies
-  replyLimit={3}  // up to 3 replies per comment in those levels
->
-  <CommentList />
-</CommentSectionProvider>;
+export function Discussion({ entityId }: { entityId: string }) {
+  return (
+    <CommentSectionProvider
+      entityId={entityId}
+      defaultSortBy="top"
+      limit={10} // top-level comments per page
+      replyDepth={2} // also bring 2 levels of replies
+      replyLimit={3} // up to 3 replies per comment in those levels
+    >
+      <CommentList />
+    </CommentSectionProvider>
+  );
+}
 
 function CommentList() {
-  const { comments, newComments, hasMore, loadMore } = useCommentSection();
+  const { comments = [], newComments = [], hasMore, loadMore } = useCommentSection();
+
   return (
     <>
-      {[...newComments, ...comments].map((c) => <CommentThread key={c.id} comment={c} />)}
-      {hasMore && <button onClick={() => loadMore()}>More comments</button>}
+      {[...newComments, ...comments].map((comment) => (
+        <CommentThread key={comment.id} comment={comment} />
+      ))}
+      {hasMore && <button onClick={() => loadMore?.()}>More comments</button>}
     </>
   );
 }
 
-function CommentThread({ comment }) {
-  const { replies, newReplies, newRepliesPosition, hasMore, loadMore, loading } =
-    useReplies({
-      commentId: comment.id,
-      limit: 10, // direct replies per "load more"
-    });
+function CommentThread({ comment }: { comment: Comment }) {
+  const { replies, newReplies, newRepliesPosition, hasMore, loadMore, loading } = useReplies({
+    commentId: comment.id,
+    limit: 10, // direct replies per "load more"
+  });
   // Your own new replies go after oldest-first replies, above any other order.
   const shown =
     newRepliesPosition === "end" ? [...replies, ...newReplies] : [...newReplies, ...replies];
 
   return (
-    <div>
-      <CommentBody comment={comment} />
-      {shown.map((r) => <CommentThread key={r.id} comment={r} />)}
+    <div style={{ marginInlineStart: 16 }}>
+      <p>
+        {comment.user?.username ?? "Unknown user"}: {comment.content}
+      </p>
+      {shown.map((reply) => (
+        <CommentThread key={reply.id} comment={reply} />
+      ))}
       {hasMore && (
         <button onClick={() => loadMore()} disabled={loading}>
           {replies.length ? "Load more replies" : "View replies"}
@@ -191,53 +203,118 @@ function CommentThread({ comment }) {
 
 The same `CommentThread` works without `replyDepth`: every comment then starts with no replies loaded, and the first click fetches them. `useReplies` continues from whatever is already loaded and nests on a comment's first load — see [`useReplies`](/v8/hooks/comments/use-replies) for the details.
 
-Each page can return at most 500 comments, nested replies included (`limit × (1 + replyLimit + … + replyLimit^replyDepth)`). The section sends its props as given; a combination over the limit lands in `error`, and outside production builds (in development and in test runs) the SDK logs which values to lower.
+Each page can return at most 500 comments, nested replies included (`limit × (1 + replyLimit + … + replyLimit^replyDepth)`). The section sends its props as given; a combination over the limit is refused with `400 comment/reply-budget-exceeded`, which lands in `error`, and outside production builds (in development and in test runs) the SDK logs which values to lower.
 
 Show counts from `repliesCount` (for example "12 replies") and drive "load more" buttons from `hasMore`.
 
-### Blocked authors
+### Blocked Authors
 
-When the `moderation` bundle is installed, comments carry two flags you should render (see [Blocked authors](/v8/data-models/comment#blocked-authors)):
+When the `moderation` bundle is installed, comments carry two flags you should render (see [Blocked Authors](/v8/data-models/comment#blocked-authors)):
 
 - **`isUnavailable`** — show a neutral placeholder row with **no** reply or reaction controls (the server refuses both). Check it before deleted/removed markers.
 - **`isAuthorBlocked`** — the user blocked this author; the full comment is there. Collapse it with a "show anyway" option, or hide it — replying and reacting still work.
 
 When the entity's author has blocked the user, the entity itself is not found, so the section has nothing to load.
 
-## Accessing State with `useCommentSection`
+## Provider Props Reference
 
-```tsx
-import { useCommentSection } from "@sublay/react-js";
+Identify the entity with one of `entityId`, `foreignId`, `shortId` or `entity`, or leave all four out inside an [`EntityProvider`](/v8/sdk/entities/provider-and-hook).
 
-function CommentList() {
-  const {
-    comments,
-    newComments,
-    loading,
-    hasMore,
-    loadMore,
-    sortBy,
-    setSortBy,
-    createComment,
-  } = useCommentSection();
+<ParamField body="entityId" type="string | null">
+  The Sublay entity's own `id` (a UUID). The section fetches the entity.
+</ParamField>
 
-  return (
-    <>
-      <select value={sortBy} onChange={(e) => setSortBy(e.target.value as any)}>
-        <option value="top">Top</option>
-        <option value="createdAt">New</option>
-      </select>
-      {loading && <p>Loading...</p>}
-      {[...newComments, ...comments].map((c) => (
-        <CommentItem key={c.id} comment={c} />
-      ))}
-      {hasMore && <button onClick={loadMore}>Load more</button>}
-    </>
-  );
-}
-```
+<ParamField body="foreignId" type="string | null">
+  Your system's ID for the entity. The section finds the entity that has it; it creates one only with `createIfNotFound`.
+</ParamField>
+
+<ParamField body="shortId" type="string | null">
+  The short ID Sublay generated for the entity. The section fetches the entity.
+</ParamField>
+
+<ParamField body="entity" type="Entity | null">
+  A pre-fetched entity object. Skips the entity fetch. The section follows it as it changes: see [Which Entity the Section Uses](#which-entity-the-section-uses).
+</ParamField>
+
+<ParamField body="createIfNotFound" type="boolean" default="false">
+  Used with `foreignId`. When `true`, the entity is created the first time the section loads if no entity with that `foreignId` exists yet. Without it, the section only finds an existing entity: when there is none, `error` is set and no comments load.
+
+  The created entity has no author, so the project's **Who can create entities without an author** setting decides who may create it. The default, **Everyone**, lets any visitor's section create it. Under **Signed-in users only** a visitor with no session is refused, and under **No one from the client** every client is refused: the lookup fails with `403 entity/authorless-creation-not-allowed` and `error` is set. See [Fetch Entity by Foreign ID](/v8/api-reference/entities/fetch-entity-by-foreign-id).
+</ParamField>
+
+<ParamField body="limit" type="number" default="10">
+  Top-level comments per page. At most 100.
+</ParamField>
+
+<ParamField body="defaultSortBy" type='"createdAt" | "top" | "controversial"' default="createdAt">
+  Initial sort order: `"createdAt"` (by date), `"top"` (by the count of one reaction, see `defaultSortByReaction`), or `"controversial"` (many upvotes and downvotes at once). Changeable at runtime with `setSortBy`.
+</ParamField>
+
+<ParamField body="defaultSortDir" type='"asc" | "desc"' default="desc">
+  Initial sort direction for `"createdAt"` and `"top"`: `"desc"` is newest or most first, `"asc"` the reverse. Ignored (not sent) for `"controversial"`, which ranks one way only. Changeable with `setSortDir`.
+</ParamField>
+
+<ParamField body="defaultSortByReaction" type="ReactionType" default="upvote">
+  The reaction `"top"` ranks by: the raw count of that reaction. One of `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"`, `"funny"`. Changeable with `setSortByReaction`.
+</ParamField>
+
+<ParamField body="replyDepth" type="number" default="0">
+  Levels of replies to bring with every page of top-level comments, `0` to `5`. With `0`, replies load on demand through [`useReplies`](/v8/hooks/comments/use-replies). See [Nested Replies](#nested-replies).
+</ParamField>
+
+<ParamField body="replyLimit" type="number" default="3">
+  Replies per comment in the nested levels. At most 100.
+</ParamField>
+
+<ParamField body="replySortBy" type='"createdAt" | "top" | "controversial"' default="createdAt">
+  Sort for replies, both the nested ones and those loaded through `useReplies`. Independent of the section's sort.
+</ParamField>
+
+<ParamField body="replySortDir" type='"asc" | "desc"'>
+  Sort direction for replies. Default: `"asc"` (oldest first) for `"createdAt"`, `"desc"` (most first) for `"top"`. Ignored (not sent) when `replySortBy` is `"controversial"`, which ranks one way only.
+</ParamField>
+
+<ParamField body="replySortByReaction" type="ReactionType" default="upvote">
+  The reaction replies rank by. Used only with `replySortBy: "top"` (ignored otherwise — a section sorted by `"top"` doesn't make its replies `"top"`).
+</ParamField>
+
+<ParamField body="repliesFollowSort" type="boolean" default="false">
+  Replies use the section's current sort, at every level, and change with it (`setSortBy`, `setSortDir`, `setSortByReaction`), as on Reddit. `replySortBy`, `replySortDir` and `replySortByReaction` are then ignored. When `false`, replies keep their own sort.
+</ParamField>
+
+<ParamField body="include" type='"user" | "grants" | "files" | ("user" | "grants" | "files")[]' default="user and files">
+  Related data to populate on every comment, at every level, the highlighted comment included: `"user"` adds each author as a [user summary](/v8/data-models/user#user-summary), `"files"` each comment's `files` and each author's `avatarFile`, and `"grants"` each comment's [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary). While `include` has `"files"`, a comment posted through `createComment` is sent with `include: "files"` too, so it comes back like the fetched ones.
+</ParamField>
+
+<Note>
+  Changing `limit`, `include` or a `reply*` prop reloads the section. The `default*` props are read once, when the provider mounts. Only the section's own sort (`setSortBy`, `setSortDir`, `setSortByReaction`) changes at runtime.
+</Note>
+
+<ParamField body="highlightedCommentId" type="string | null">
+  If provided, fetches this comment (and its parent, for a reply) and adds it to the section. Useful for deep-linking to a specific comment. A deleted or removed comment is highlighted as its [placeholder](/v8/data-models/comment#placeholders). If the comment doesn't exist, is on an entity whose author has blocked the user, or belongs to a different entity than the section's, `highlightedComment` stays `null` and the section loads normally.
+</ParamField>
+
+<ParamField body="callbacks" type="Record<string, function>">
+  Functions `createComment` calls when a comment isn't posted. All are optional:
+  - `loginRequiredCallback()` — called when no user is signed in
+  - `usernameRequiredCallback()` — called when the user has no username. The username is checked only when you pass this callback; without it, users without a username can comment
+  - `commentTooShortCallback()` — called when the comment has no GIF and its text is shorter than two characters; without it the comment is just not posted
+  - `commentCreateFailedCallback({ code?, message?, status?, parentCommentId })` — called when `createComment` sent a comment and the request failed. `code` and `message` come from the server's error response and `status` is its HTTP status — including `user/suspended` with `403` when the user is suspended; all three are `undefined` only when no response arrived (a network error). `parentCommentId` is the comment being replied to, or `null` for a top-level comment. The same details are in [`createError`](#usecommentsection-return-values).
+
+  The section doesn't call any other function in `callbacks`, but hands the whole object on as `callbacks`, so your components can read their own handlers from it.
+</ParamField>
+
+<ParamField body="mentionTriggers" type="{ user?: string; space?: string }" default="@ for users, # for spaces">
+  The characters that start a mention. `createComment` sends only the `mentions` whose trigger and username (or space slug) appear in the text.
+</ParamField>
+
+<ParamField body="children" type="ReactNode" required>
+  The components that use the section.
+</ParamField>
 
 ## `useCommentSection` Return Values
+
+The same fields are listed on the hook's page, [useCommentSection](/v8/hooks/comments/use-comment-section). In TypeScript every field may be `undefined`, since the hook returns an empty object outside a `CommentSectionProvider`.
 
 <ResponseField name="entity" type="Entity | null | undefined">
   The entity the section is on. `undefined` until it is known: while the section looks it up from `entityId`, `foreignId` or `shortId`, and when that lookup failed (see `error`). Its `commentsCount` includes a comment that is being posted through `createComment`.
@@ -279,15 +356,20 @@ function CommentList() {
   The last failure creating a comment through `createComment`: `{ code?: string; message?: string; status?: number; parentCommentId: string | null }`. `code` and `message` come from the server's error response (see [Create Comment → Error Responses](/v8/api-reference/comments/create-comment#error-responses)) and `status` is its HTTP status; all three are `undefined` only when no response arrived (a network error). A comment refused because the user is suspended has `code: "user/suspended"` and `status: 403`. `parentCommentId` is the comment that was being replied to, or `null` for a top-level comment. Set when a create fails; cleared when the next create starts and when the section moves to another entity. A create stopped before it is sent — no signed-in user, no username, a comment that is too short — doesn't change it.
 
   ```tsx
-  const { createError } = useCommentSection();
+  import { useCommentSection } from "@sublay/react-js";
 
-  {createError && (
-    <p>
-      {createError.code === "comment/parent-deleted"
-        ? "This comment was deleted, so you can't reply to it."
-        : "Couldn't post your comment. Try again."}
-    </p>
-  )}
+  function CreateErrorMessage() {
+    const { createError } = useCommentSection();
+    if (!createError) return null;
+
+    return (
+      <p>
+        {createError.code === "comment/parent-deleted"
+          ? "This comment was deleted, so you can't reply to it."
+          : "Couldn't post your comment. Try again."}
+      </p>
+    );
+  }
   ```
 </ResponseField>
 
@@ -327,13 +409,15 @@ function CommentList() {
   Changes the ranking reaction. While `sortBy` is `"top"` this reloads the section; under any other sort the value is kept for later and nothing reloads.
 </ResponseField>
 
-<ResponseField name="createComment" type="(props) => Promise<Comment | undefined>">
+<ResponseField name="createComment" type="(props: CommentSectionCreateCommentProps) => Promise<Comment | undefined>">
   Submits a new comment. Shows it immediately (optimistically) and adds 1 to the parent comment's `repliesCount` and the entity's `commentsCount`, rolling back if the request fails. Accepts:
-  - `parentCommentId` — reply to a specific comment ID
-  - `content` — text content
-  - `gif` — GIF data object
-  - `mentions` — array of `Mention` objects
-  - `autoReaction` — automatically react with this reaction type after creating (e.g. `"upvote"`)
+  - `parentCommentId` — ID of the comment to reply to. Defaults to `repliedToComment`, else the comment is top-level
+  - `content` — the text, at least two characters unless there is a GIF
+  - `gif` — a [`GifData`](/v8/data-models/comment#gifdata) object
+  - `mentions` — array of [`Mention`](/v8/data-models/comment#mention) objects; those that don't appear in the text are left out
+  - `autoReaction` — also react to the new comment with this reaction type, for example `"upvote"`
+
+  All are optional, but a comment needs text or a GIF. To post images or files, use [`useCreateComment`](/v8/hooks/comments/use-create-comment).
 
   Never throws. It resolves to the created comment, or to `undefined` when nothing was posted: no signed-in user, no username (when `usernameRequiredCallback` is set), a comment that is too short, no entity yet, another create still in flight, or a request that failed. When the request fails it also sets `createError` and calls `callbacks.commentCreateFailedCallback`.
 
@@ -348,11 +432,11 @@ function CommentList() {
 </ResponseField>
 
 <ResponseField name="updateComment" type="(props: { commentId: string; content: string | null }) => Promise<void>">
-  Updates a comment's text content. `null` or a blank string clears the text when the comment keeps a GIF, attachments or files; the server refuses the edit when nothing would remain.
+  Updates a comment's text. `null` or a blank string clears the text when the comment keeps a GIF, attachments or files; the server refuses the edit when nothing would remain. Never throws: a failed update is logged, and the comment keeps its text.
 </ResponseField>
 
 <ResponseField name="deleteComment" type="(props: { commentId: string }) => Promise<void>">
-  Deletes a comment. It stays in place as a [placeholder](/v8/data-models/comment#placeholders), so the replies under it remain; `repliesCount` and `commentsCount` don't change, since the server keeps counting it.
+  Deletes a comment. It stays in place as a [placeholder](/v8/data-models/comment#placeholders), so the replies under it remain; `repliesCount` and `commentsCount` don't change, since the server keeps counting it. Never throws: a failed delete is logged.
 </ResponseField>
 
 <ResponseField name="selectedComment" type="Comment | null">
@@ -380,15 +464,19 @@ function CommentList() {
 </ResponseField>
 
 <ResponseField name="pushMention" type="UserSummary | null">
-  A user to auto-insert as a mention in the next comment. Set by `handleShallowReply`. Cleared when the section moves to another entity.
+  A user to auto-insert as a mention in the next comment. Set by `handleShallowReply`; your form inserts it. Cleared when the section moves to another entity.
 </ResponseField>
 
 <ResponseField name="handleDeepReply" type="(comment: Comment) => void">
-  Sets the reply target for a deep reply (reply appears nested under the parent comment).
+  Reply under `comment`: it becomes `repliedToComment`, and `showReplyBanner` becomes `true`.
 </ResponseField>
 
 <ResponseField name="handleShallowReply" type="(comment: Comment) => void">
   Reply at the same level as `comment`: the reply target becomes `comment`'s own parent, and `comment`'s author is set as `pushMention`. For a top-level comment there is no parent, so the reply is top-level too.
+</ResponseField>
+
+<ResponseField name="callbacks" type="Record<string, function> | undefined">
+  The `callbacks` object given to the provider.
 </ResponseField>
 
 ## Types
@@ -401,5 +489,20 @@ import type {
   CommentSectionContextValues, // what useCommentSection returns
   UseCommentSectionDataProps, // the provider's props without `children`
   UseCommentSectionDataValues, // the section's values
+  CommentSectionCreateCommentProps, // what createComment takes
+  CommentSectionUpdateCommentProps, // what updateComment takes
+  CommentSectionDeleteCommentProps, // what deleteComment takes
+  CommentCreateError, // createError
+  MentionTriggers, // the mentionTriggers prop
 } from "@sublay/react-js";
 ```
+
+## See Also
+
+- [useCommentSection](/v8/hooks/comments/use-comment-section)
+- [useReplies](/v8/hooks/comments/use-replies)
+- [useEntityComments](/v8/hooks/comments/use-entity-comments)
+- [EntityProvider & useEntity](/v8/sdk/entities/provider-and-hook)
+- [Comment data model](/v8/data-models/comment)
+- [Fetch Many Comments](/v8/api-reference/comments/fetch-many-comments)
+- [Social Comments](/v8/components/components/social/overview) and [Threaded Comments](/v8/components/components/threaded/overview), ready-made components

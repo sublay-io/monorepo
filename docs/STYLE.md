@@ -19,8 +19,11 @@ Strict parts are checked by the docs checker. Rows marked *generated* are writte
 - **Titles.** Endpoint titles use the action in title case, with "Fetch" for reads ("Fetch Comment"). Hook titles say what the hook does in sentence case ("Create comment").
 - **Description** is one line without a final period.
 - **Headings** are title case: `## Error Responses`, `## See Also`.
-- **Fields** are `<ParamField>` for inputs and `<ResponseField>` for outputs. Mark required inputs `required`; leave optional ones unmarked, with no `optional` attribute. Give a default as `default="…"`. Endpoint pages use `path`, `query` or `body` for where the field goes; every other page uses `body`.
+- **Fields** are `<ParamField>` for inputs and `<ResponseField>` for outputs. Mark required inputs `required`; leave optional ones unmarked, with no `optional` attribute. Give a default as `default="…"` for text and `default={10}` or `default={false}` for numbers and booleans. Endpoint pages use `path`, `query` or `body` for where the field goes; every other page uses `body`.
 - **Field text** says what the field does, then its limits, then what is refused and with which code. Name each allowed value.
+- **Field anchors.** A field's anchor is `#param-<name-in-kebab-case>`. Turning a heading into a field changes its anchor, so update the links to it.
+- **Dates** in responses are ISO strings: type them `string`, not `Date`. Use `Date` only for inputs that accept one.
+- **No repeated title** at the top of the body, and no `---` dividers except between function blocks on Node and JS module pages.
 - **Examples** are complete: imports included, variables defined, types valid against the current packages. Use realistic values.
 - **Install commands** for the React, Node and JS packages use `@beta`. The CLI and the `ui-core` packages have no beta tag. v8 components install with `--ref v8`.
 - **Closing links** are always a `## See Also` bullet list. Never "Related", "Next Steps" or an inline "See also:" line.
@@ -132,20 +135,20 @@ One folder per component under `components/components/<name>/`:
 
 | Page | Sections, in order |
 |---|---|
-| `overview` | Key Features, Platform Support, Styling Variants, Required Dependencies, See Also |
+| `overview` | Opening paragraph (what it is, when to use it, bundles needed), Key Features, Platform Support, Styling Variants, Required Dependencies, See Also |
 | `installation` | Prerequisites, Installation Command, What Gets Installed, Using the Component, Switching Styling Variants, Troubleshooting (optional), See Also |
 | `props-api` | Component Import, Props Interface, Required Props, Optional Props, Usage Examples, See Also |
 | `features`, `file-structure`, `customization`, `integration-examples` | Free, ending in See Also |
 
-Claim only what the component's own code does.
+Where exactly one of several props is needed, say so under Required Props. The file tree lives in `file-structure`; `installation` links to it. Claim only what the component's own code does.
 
 ## Data model page (light)
 
-An opening paragraph, `## Properties` as a table of property, type and description, then sections for what needs explaining, then `## See Also`. Say when each optional property is present. A page with several records has one properties table per record.
+An opening paragraph that names the bundle, `## Properties` as a table of property, type and description, then sections for what needs explaining, then `## See Also`. Say when each optional property is present. A page with several records has one properties table per record.
 
 ## Guide (light)
 
-An opening paragraph saying what the reader will be able to do, sections in the order the work is done, complete examples with correct imports, then `## See Also`. Provider guides also list every prop of the provider and link to its hook's page.
+An opening paragraph saying what the reader will be able to do, sections in the order the work is done, complete examples with correct imports, then `## See Also`. Provider guides also list every prop of the provider. The hook's own page has the full list of returned values; the guide links to it and explains only what the task needs. Context hooks return possibly undefined values, so examples use defaults and `?.()`.
 
 ## Before finishing a change
 

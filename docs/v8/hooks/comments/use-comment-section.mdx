@@ -1,34 +1,287 @@
 ---
 title: "Use comment section"
-description: "Access comment section state and actions from CommentSectionProvider"
+description: "Read the state and actions of the comment section from CommentSectionProvider"
 icon: "cube"
 ---
 
+| Import | `import { useCommentSection } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`comments`](/v8/bundles), [`entities`](/v8/bundles) |
+| **Provider** | [CommentSectionProvider](/v8/sdk/comments/comment-section) |
+
 ## Overview
 
-`useCommentSection` reads from the nearest `CommentSectionProvider` and returns the full comment section state and actions. It does not fetch data itself — all data loading is managed by the provider.
+`useCommentSection` returns the state and actions of the nearest [`CommentSectionProvider`](/v8/sdk/comments/comment-section): the entity, its top-level comments, the sort, the reply target, and functions to create, edit and delete comments. The provider makes every request; the hook only reads from it, so any number of components can call it.
 
-<Note>
-  `useCommentSection` must be used inside a `CommentSectionProvider`. See [Comment Section](/v8/sdk/comments/comment-section) for setup and the full return value reference.
-</Note>
+Use it for a full comment section. Use [`useReplies`](/v8/hooks/comments/use-replies) inside the same provider for the replies of one comment, and [`useFetchManyCommentsWrapper`](/v8/hooks/comments/use-fetch-many-comments-wrapper) for a plain list without a provider.
+
+Reading works signed in or signed out. Creating, editing and deleting need a signed-in user.
+
+Call it inside a `CommentSectionProvider`. Outside one it returns an empty object, and TypeScript therefore types every field as possibly `undefined`: give the ones you use a default, or call functions with `?.`.
 
 ## Usage Example
 
 ```tsx
-import { useCommentSection } from "@sublay/react-js";
+import { useState } from "react";
+import { CommentSectionProvider, useCommentSection } from "@sublay/react-js";
+
+function CommentForm() {
+  const { createComment, submittingComment, createError } = useCommentSection();
+  const [text, setText] = useState("");
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const comment = await createComment?.({ content: text });
+    if (comment) setText("");
+  };
+
+  return (
+    <form onSubmit={handleSubmit}>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} />
+      <button type="submit" disabled={submittingComment}>
+        Comment
+      </button>
+      {createError && <p>Couldn't post your comment. Try again.</p>}
+    </form>
+  );
+}
 
 function CommentList() {
-  const { comments, newComments, loading, hasMore, loadMore } = useCommentSection();
+  const {
+    comments = [],
+    newComments = [],
+    loading,
+    error,
+    hasMore,
+    loadMore,
+  } = useCommentSection();
 
   return (
     <>
       {[...newComments, ...comments].map((comment) => (
-        <div key={comment.id}>{comment.content}</div>
+        <p key={comment.id}>
+          {comment.user?.username}: {comment.content}
+        </p>
       ))}
-      {hasMore && <button onClick={loadMore}>Load more</button>}
+      {error && <p>Couldn't load comments.</p>}
+      {hasMore && (
+        <button onClick={() => loadMore?.()} disabled={loading}>
+          {error ? "Try again" : "Load more"}
+        </button>
+      )}
     </>
+  );
+}
+
+export function EntityComments({ entityId }: { entityId: string }) {
+  return (
+    <CommentSectionProvider entityId={entityId}>
+      <CommentForm />
+      <CommentList />
+    </CommentSectionProvider>
   );
 }
 ```
 
-See [Comment Section](/v8/sdk/comments/comment-section) for the complete return value reference.
+## Returns
+
+### The List
+
+<ResponseField name="entity" type="Entity | null | undefined">
+  The [entity](/v8/data-models/entity) the section is on. `undefined` until it is known: while the section looks it up from `entityId`, `foreignId` or `shortId`, and when that lookup failed (see `error`). Its `commentsCount` includes a comment that is being posted through `createComment`.
+</ResponseField>
+
+<ResponseField name="comments" type="Comment[]">
+  The loaded top-level [comments](/v8/data-models/comment), without the ones in `newComments`. Deleted, removed and unavailable comments stay in place as [placeholders](/v8/data-models/comment#placeholders).
+</ResponseField>
+
+<ResponseField name="newComments" type="Comment[]">
+  The top-level comments posted through `createComment` in this session, newest first. Show them above `comments`. A comment that is still being sent has a temporary `id`, replaced when the server answers.
+</ResponseField>
+
+<ResponseField name="loading" type="boolean">
+  `true` while a page of top-level comments is loading, and while the section is looking up its entity. `false` when that lookup failed. When the section moves to another entity, `comments` is empty and `loading` is `true` from the first render with that entity.
+</ResponseField>
+
+<ResponseField name="error" type="SublayError | null">
+  The last failure loading the comment list or looking up the entity, as a [`SublayError`](/v8/hooks/overview#sublayerror). Cleared when the next load starts. Call `loadMore()` to retry. A missing highlighted comment doesn't set it.
+</ResponseField>
+
+<ResponseField name="hasMore" type="boolean">
+  `true` when `loadMore` has something to fetch: a next page, or the page that failed.
+</ResponseField>
+
+<ResponseField name="loadMore" type="() => Promise<void>">
+  Loads the next page of top-level comments, or retries the page that failed, including a first page. When the entity lookup failed, it retries that lookup, and the comments then load on their own. Does nothing while a page is loading or when `hasMore` is `false`. Never rejects: failures land in `error`.
+</ResponseField>
+
+<ResponseField name="refetch" type="() => Promise<void>">
+  Reloads the top-level comments from the first page with the current sort, or retries a failed entity lookup. Never rejects: failures land in `error`.
+
+  The loaded comments stay until the new first page replaces them. The section then still holds the user's own new comments and replies, the highlighted comment, and the reply pages loaded under comments that are still listed. Top-level comments that aren't on the new first page are dropped.
+</ResponseField>
+
+<ResponseField name="getComment" type="(commentId: string) => Comment | undefined">
+  Returns a loaded comment by ID, top-level or a reply, without its nested `replies`.
+</ResponseField>
+
+### Sorting
+
+<ResponseField name="sortBy" type="CommentsSortByOptions">
+  The current sort: `"createdAt"`, `"top"` or `"controversial"`.
+</ResponseField>
+
+<ResponseField name="setSortBy" type="(sortBy: CommentsSortByOptions) => void">
+  Changes the sort and reloads from the first page. The direction stays as it is.
+</ResponseField>
+
+<ResponseField name="sortDir" type='"asc" | "desc"'>
+  The current sort direction. Applies to `"createdAt"` and `"top"`; `"controversial"` always ranks most controversial first.
+</ResponseField>
+
+<ResponseField name="setSortDir" type='(sortDir: "asc" | "desc") => void'>
+  Changes the sort direction and reloads from the first page.
+</ResponseField>
+
+<ResponseField name="sortByReaction" type="ReactionType | undefined">
+  The reaction `"top"` ranks by. `undefined` means the default, `"upvote"`.
+</ResponseField>
+
+<ResponseField name="setSortByReaction" type="(reaction: ReactionType | undefined) => void">
+  Changes the ranking reaction. While `sortBy` is `"top"` this reloads from the first page; under any other sort the value is kept for later and nothing reloads.
+</ResponseField>
+
+### Creating, Editing and Deleting
+
+<ResponseField name="createComment" type="(props) => Promise<Comment | undefined>">
+  Posts a comment on the section's entity. It shows at once, and the parent comment's `repliesCount` and the entity's `commentsCount` go up by 1; all of it is undone if the request fails. To upload images or files, use [`useCreateComment`](/v8/hooks/comments/use-create-comment).
+
+  Takes one object, with at least a `gif` or 2 characters of `content`:
+
+  - `content?: string`: the text.
+  - `gif?: GifData | null`: a GIF.
+  - `mentions?: Mention[]`: the users and spaces mentioned. One is sent only when `content` contains its trigger and name, such as `@jane` or `#photography`.
+  - `parentCommentId?: string`: the comment to reply to. Without it, the reply goes to `repliedToComment` when one is set, and is otherwise a top-level comment.
+  - `autoReaction?: ReactionType`: a reaction the user adds to their own comment once it is created, such as `"upvote"`.
+
+  Never rejects. It resolves to the created comment, or to `undefined` when nothing was posted:
+
+  - no signed-in user (calls `callbacks.loginRequiredCallback`);
+  - no username, when `callbacks.usernameRequiredCallback` is set (calls it);
+  - a comment that is too short (calls `callbacks.commentTooShortCallback`);
+  - no entity yet, or another comment still being sent;
+  - the request failed (sets `createError` and calls `callbacks.commentCreateFailedCallback`).
+
+  See [Posting Comments](#posting-comments) for what happens to counts and to a reply that is refused.
+</ResponseField>
+
+<ResponseField name="submittingComment" type="boolean">
+  `true` while a `createComment` call is being sent.
+</ResponseField>
+
+<ResponseField name="createError" type="CommentCreateError | null">
+  The last failed request of `createComment`: `{ code?: string; message?: string; status?: number; parentCommentId: string | null }`. `code`, `message` and `status` come from the server's answer ([Create Comment](/v8/api-reference/comments/create-comment#error-responses) lists the codes) and are `undefined` when no answer arrived, as with a network error. A suspended user gets `code: "user/suspended"` and `status: 403`. `parentCommentId` is the comment being replied to, or `null` for a top-level comment.
+
+  Cleared when the next comment is sent and when the section moves to another entity. A comment stopped before it was sent (no signed-in user, no username, too short) doesn't change it.
+</ResponseField>
+
+<ResponseField name="updateComment" type="(props: { commentId: string; content: string | null }) => Promise<void>">
+  Changes a comment's text, once the server has accepted it. `null` or a blank string clears the text, which the server allows only when the comment keeps a GIF, attachments or files. Never rejects, and a failure isn't reported in any field: to handle one, use [`useUpdateComment`](/v8/hooks/comments/use-update-comment).
+</ResponseField>
+
+<ResponseField name="deleteComment" type="(props: { commentId: string }) => Promise<void>">
+  Deletes a comment. It becomes a [placeholder](/v8/data-models/comment#placeholders) at once, so the replies under it remain; `repliesCount` and `commentsCount` don't change, because the server keeps counting it. Never rejects, and a failure isn't reported in any field: to handle one, use [`useDeleteComment`](/v8/hooks/comments/use-delete-comment).
+</ResponseField>
+
+### Replying
+
+<ResponseField name="repliedToComment" type="Partial<Comment> | null">
+  The comment being replied to. `createComment` uses it as the parent when no `parentCommentId` is passed, and clears it when it sends. If the request fails it is put back, so sending again is still a reply to the same comment; its `user` is then the user the banner named (the pushed mention when there was one, otherwise the comment's author). Also cleared when the section moves to another entity.
+</ResponseField>
+
+<ResponseField name="setRepliedToComment" type="(comment: Comment | null) => void">
+  Sets or clears the comment being replied to.
+</ResponseField>
+
+<ResponseField name="showReplyBanner" type="boolean">
+  Whether to show a "Replying to" banner. `createComment` hides it when it sends, and shows it again if the request fails and there is a user to name (`repliedToComment.user`). `false` again when the section moves to another entity.
+</ResponseField>
+
+<ResponseField name="setShowReplyBanner" type="(show: boolean) => void">
+  Shows or hides the reply banner.
+</ResponseField>
+
+<ResponseField name="handleDeepReply" type="(comment: Comment) => void">
+  Starts a reply nested under `comment`: sets it as `repliedToComment` and shows the reply banner.
+</ResponseField>
+
+<ResponseField name="handleShallowReply" type="(comment: Comment) => void">
+  Starts a reply at the same level as `comment`: `repliedToComment` becomes `comment`'s own parent, and `comment`'s author becomes `pushMention`. For a top-level comment there is no parent, so the reply is top-level too.
+</ResponseField>
+
+<ResponseField name="pushMention" type="UserSummary | null">
+  A user your input should insert as a mention in the next comment. Set by `handleShallowReply`. Cleared when a comment is sent (and not put back if the request fails) and when the section moves to another entity.
+</ResponseField>
+
+### Selecting and Highlighting
+
+<ResponseField name="selectedComment" type="Comment | null">
+  A comment your interface has selected, for example to open a menu on it. Cleared when the section moves to another entity.
+</ResponseField>
+
+<ResponseField name="setSelectedComment" type="(comment: Comment | null) => void">
+  Sets or clears the selected comment.
+</ResponseField>
+
+<ResponseField name="highlightedComment" type="{ comment: Comment; parentComment: Comment | null } | null">
+  The comment named by the provider's `highlightedCommentId`, with its parent when it is a reply. Edits and deletes show here at once. `null` when there is none, while it is loading, and when it wasn't found.
+</ResponseField>
+
+<ResponseField name="highlightedCommentLoading" type="boolean">
+  `true` while the highlighted comment is being fetched, including after `highlightedCommentId` or the entity changes. `false` when `highlightedCommentId` isn't set. Use it to tell "still loading" apart from "not found".
+</ResponseField>
+
+### Callbacks
+
+<ResponseField name="callbacks" type="Record<string, (...args: any[]) => void> | undefined">
+  The [`callbacks`](/v8/sdk/comments/comment-section#provider-props-reference) given to the provider, so your own components can call the same ones, such as `callbacks.loginRequiredCallback`.
+</ResponseField>
+
+## Posting Comments
+
+**Counts.** Where the `commentsCount` + 1 goes depends on where the section's entity comes from:
+
+- **An `EntityProvider` entity**, when it is the section's entity: the provider's entity is updated, so the rest of the page sees the count too.
+- **An entity the section fetched** (`entityId`, `foreignId` or `shortId`): the section's own copy is updated.
+- **An `entity` prop**: the object you pass is not modified. The count shows on the `entity` this hook returns, until the entity you pass changes its `commentsCount` or you pass a different entity; from then on the section shows the count you pass.
+
+**Moving to another entity.** If the section moves before the request finishes, the created comment is still returned, but nothing is added to the new entity's comments or count.
+
+**Refused replies.** A reply to a comment that was deleted (`comment/parent-deleted`) or removed by a moderator (`comment/parent-removed`) sets `createError`, and the section updates its copy of that parent to the [placeholder](/v8/data-models/comment#placeholders) the server returns for it. The author of a removed comment still sees its content.
+
+```tsx
+import { useCommentSection } from "@sublay/react-js";
+
+function CreateErrorMessage() {
+  const { createError } = useCommentSection();
+  if (!createError) return null;
+
+  return (
+    <p>
+      {createError.code === "comment/parent-deleted"
+        ? "This comment was deleted, so you can't reply to it."
+        : "Couldn't post your comment. Try again."}
+    </p>
+  );
+}
+```
+
+## See Also
+
+- [Comment Section](/v8/sdk/comments/comment-section): the provider, its props and nested replies
+- [Use replies](/v8/hooks/comments/use-replies)
+- [Create comment](/v8/hooks/comments/use-create-comment)
+- [Update comment](/v8/hooks/comments/use-update-comment)
+- [Delete comment](/v8/hooks/comments/use-delete-comment)
+- [Comment data model](/v8/data-models/comment)

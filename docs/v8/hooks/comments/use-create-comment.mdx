@@ -1,107 +1,160 @@
 ---
 title: "Create comment"
-description: "Create a new comment or reply on an entity, optionally with images and files"
+description: "Create a comment or a reply on an entity, optionally with images and files"
 icon: "plug"
 ---
 
+| Import | `import { useCreateComment } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`comments`](/v8/bundles), [`entities`](/v8/bundles) |
+| **Endpoint** | [`POST /comments`](/v8/api-reference/comments/create-comment) |
+
 ## Overview
 
-`useCreateComment` returns a function that creates a new comment. Use it directly for low-level comment creation. Inside a `CommentSectionProvider`, prefer `createComment` from `useCommentSection` — it adds optimistic UI and manages the comment tree automatically. That `createComment` sends text, a GIF and mentions only: to upload images or files with a comment, use `useCreateComment`. With `images` or `files`, the request is sent as multipart.
+`useCreateComment` returns a function that creates a comment as the signed-in user. Use it when you render comments yourself, or to upload images or files with a comment.
 
-<Note>Requires an authenticated user.</Note>
+Inside a `CommentSectionProvider`, prefer `createComment` from [`useCommentSection`](/v8/hooks/comments/use-comment-section): it shows the comment at once and keeps the thread and the counts up to date. It sends text, a GIF and mentions only.
+
+The user must be signed in: otherwise the function rejects without sending a request.
 
 ## Usage Example
 
 ```tsx
-import { useCreateComment } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useCreateComment } from "@sublay/react-js";
 
-function PostComment({ entityId }: { entityId: string }) {
+function CommentForm({ entityId }: { entityId: string }) {
   const createComment = useCreateComment();
+  const [text, setText] = useState("");
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [message, setMessage] = useState("");
 
-  const handleSubmit = async (text: string) => {
-    const comment = await createComment({
-      entityId,
-      content: text,
-    });
-    console.log("Created:", comment.id);
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    try {
+      const comment = await createComment({
+        entityId,
+        content: text,
+        images: photo ? { files: [photo] } : undefined,
+      });
+      setText("");
+      setPhoto(null);
+      // With an upload, `comment.files` holds the image and its variants.
+      setMessage(`Posted with ${comment.files?.length ?? 0} image(s).`);
+    } catch (err) {
+      if (isSublayError(err) && err.code === "space/posting-not-allowed") {
+        setMessage("You can't comment in this space.");
+      } else {
+        setMessage("Couldn't post your comment. Try again.");
+      }
+    }
   };
 
-  // A comment with an image: `comment.files` holds it, with its variants.
-  const handlePhoto = async (photo: File) => {
-    await createComment({
-      entityId,
-      images: { files: [photo] },
-    });
-  };
-
-  return <button onClick={() => handleSubmit("Hello!")}>Comment</button>;
+  return (
+    <form onSubmit={handleSubmit}>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} />
+      <input
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        onChange={(e) => setPhoto(e.target.files?.[0] ?? null)}
+      />
+      <button type="submit" disabled={!text.trim() && !photo}>
+        Comment
+      </button>
+      <p>{message}</p>
+    </form>
+  );
 }
 ```
 
 ## Parameters
 
-<ParamField path="entityId" type="string" required>
-  The entity to comment on.
+Passed to the returned function, as one object. A comment needs at least one of `content`, `gif`, `attachments`, `images` or `files`: the function rejects without sending a request when all of them are empty.
+
+<ParamField body="entityId" type="string" required>
+  The ID of the entity to comment on.
 </ParamField>
 
-<ParamField path="content" type="string | null">
-  Text content of the comment. A comment needs at least one of `content`, `gif`, `attachments`, `images` or `files`; the call throws before sending when all of them are empty. `null` or an empty string counts as no text. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
+<ParamField body="content" type="string | null">
+  The comment's text. `null` or a blank string counts as no text. See [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
-<ParamField path="gif" type="GifData | null">
-  GIF attachment. `null` for none. Its `url`, `gifUrl` and `gifPreviewUrl` must start with `http://` or `https://`.
+<ParamField body="gif" type="GifData | null">
+  A GIF shown with the comment: `{ id, url, gifUrl, gifPreviewUrl, altText, aspectRatio }`, all strings. `null` for none. `url`, `gifUrl` and `gifPreviewUrl` must start with `http://` or `https://`. `aspectRatio` is width ÷ height as a decimal string, such as `"1.5"`.
 </ParamField>
 
-<ParamField path="parentCommentId" type="string | null">
-  ID of the parent comment for replies. Set at creation only: leave it out or pass `null` for a top-level comment; an empty string is refused. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
+<ParamField body="attachments" type="Record<string, any>[]" default="[]">
+  Objects of any shape to store with the comment. At most 50.
 </ParamField>
 
-<ParamField path="foreignId" type="string | null">
-  Your own ID to associate with this comment. `null` or an empty string is the same as leaving it out.
+<ParamField body="images" type="{ files: UploadFileInput[] }">
+  Images to upload, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for comment images. Each item is a `File`, a `Blob` or a React Native file `{ uri, name, type? }`; a React Native file without `type` is sent as `image/jpeg`. Takes JPEG, PNG, WebP, AVIF or TIFF, up to 50 MB each (or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits)). At most 20 files in one call, over `images` and `files` together. Requires the `files-images` bundle.
 </ParamField>
 
-<ParamField path="referencedCommentId" type="string | null">
-  ID of a comment being referenced/quoted in this comment. Set at creation only: leave it out or pass `null` for none; an empty string is refused.
+<ParamField body="files" type="{ files: UploadFileInput[] }">
+  Files to upload, stored as they are. Items are the same as for `images`; a React Native file without `type` is sent as `application/octet-stream`. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Takes any file except programs, scripts, installers, disk images and Office files with macros ([Accepted files](/v8/data-models/file#accepted-files)), unless the project [accepts fewer types](/v8/sdk/storage/upload-settings#accepted-file-types) for comments. Requires the `files-images` bundle.
 </ParamField>
 
-<ParamField path="mentions" type="Mention[]">
-  Users or spaces mentioned in the comment content.
-
-  At most 50.
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, such as `["albums", "2026"]`, under the project's base folder for the `comments` kind ([Folders](/v8/sdk/storage/upload-settings#folders)). An upload with `pathParts` is refused with `comment/client-folders-off` unless the project turned [client sub-folders](/v8/sdk/storage/upload-settings#client-sub-folders) on for that kind; they are off by default. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
-<ParamField path="attachments" type="Record<string, any>[]">
-  Arbitrary attachment metadata.
-
-  At most 50.
+<ParamField body="parentCommentId" type="string | null">
+  The ID of the comment this one replies to. Leave it out or pass `null` for a top-level comment; an empty string is refused. Must be on the same entity. Set at creation only. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
 </ParamField>
 
-<ParamField path="metadata" type="Record<string, any>">
-  Arbitrary project-specific data.
+<ParamField body="referencedCommentId" type="string | null">
+  The ID of a comment this one quotes, on any entity. Leave it out or pass `null` for none; an empty string is refused. Set at creation only.
 </ParamField>
 
-<ParamField path="images" type="{ files: UploadFileInput[] }">
-  Images on the comment, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for comment images. Each file is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. A request takes at most 20 files in all. Sends multipart. Requires the `files-images` bundle.
+<ParamField body="foreignId" type="string | null">
+  Your application's identifier for this comment, up to 255 characters and unique across the project's comments. `null` or a blank string is the same as leaving it out.
 </ParamField>
 
-<ParamField path="files" type="{ files: UploadFileInput[] }">
-  Files on the comment, stored as uploaded, of a type the project [accepts](/v8/sdk/storage/upload-settings#accepted-file-types) for comments. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Sends multipart. Requires the `files-images` bundle.
+<ParamField body="mentions" type="Mention[]" default="[]">
+  Users or spaces mentioned in the comment: `{ type: "user", id, username, foreignId? }` or `{ type: "space", id, slug }`. Mentioned users are notified. At most 50.
 </ParamField>
 
-<ParamField path="pathParts" type="string[]">
-  Sub-folders for the files this call uploads, under the project's base folder for the `comments` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 comment/client-folders-off` when the project's settings turn client sub-folders off for that kind; not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
+<ParamField body="metadata" type="Record<string, any>" default="{}">
+  Any custom data to store with the comment. Up to 64 KB as JSON.
 </ParamField>
 
-A comment's files are set when it is created: editing changes its text only, and deleting it deletes its files.
-
-<ParamField path="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the comment's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent. Sent automatically when the call uploads files, so the response carries them.
+<ParamField body="include" type='"files" | "files"[]'>
+  Extra data to add to the returned comment. The only value is `"files"`: it adds the comment's `files` and its author's `avatarFile`. Added for you when the call uploads files.
 </ParamField>
 
 ## Returns
 
-<ResponseField name="Comment" type="Comment">
-  The newly created comment, its author a [user summary](/v8/data-models/user#user-summary). With `include: "files"` (sent automatically on an upload) it carries `files` (`[]` for none or without the `files-images` bundle) and the author's `avatarFile`. See [Comment data model](/v8/data-models/comment).
+The function resolves to the new [`Comment`](/v8/data-models/comment).
+
+<ResponseField name="comment" type="Comment">
+  Its author (`user`) is a [user summary](/v8/data-models/user#user-summary). With `include: "files"`, or after an upload, it carries `files` (images with their variants, `[]` for none) and the author's `avatarFile`; without the `files-images` bundle they are empty (`files: []`, `avatarFile: null`). Otherwise those keys are absent.
 </ResponseField>
 
-When the server refuses the comment, the call rejects with its error — among them `403 comment/parent-deleted` and `403 comment/parent-removed` for a reply to a deleted or removed comment, `403 comment/referenced-deleted` and `403 comment/referenced-removed` for a quote of one, and `409 comment/foreign-id-taken` for a `foreignId` already in use. See [Create Comment → Error Responses](/v8/api-reference/comments/create-comment#error-responses) for the full list.
+A comment's files are set when it is created: editing a comment changes its text only, and deleting it deletes its files.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it: no signed-in user, no `entityId`, or an empty comment.
+
+| Code | Meaning |
+|---|---|
+| `comment/entity-not-found` | The entity, the parent or the quoted comment doesn't exist or isn't available to this user. A block answers the same way |
+| `comment/parent-deleted`, `comment/parent-removed` | The comment being replied to was deleted, or removed by a moderator |
+| `comment/referenced-deleted`, `comment/referenced-removed` | The quoted comment was deleted, or removed by a moderator |
+| `space/posting-not-allowed` | The user is banned in the entity's space or a space above it |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
+| `comment/foreign-id-taken` | Another comment already uses this `foreignId` |
+| `comment/webhook-validation-failed` | Your validation webhook rejected the comment; `message` is the webhook's text |
+| `comment/unsupported-file-type`, `comment/file-too-large`, `comment/too-many-files`, `comment/invalid-image` | An uploaded file was refused |
+
+See [Create Comment](/v8/api-reference/comments/create-comment#error-responses) for the full list.
+
+## See Also
+
+- [Create Comment](/v8/api-reference/comments/create-comment): the endpoint
+- [Use comment section](/v8/hooks/comments/use-comment-section)
+- [Update comment](/v8/hooks/comments/use-update-comment)
+- [Delete comment](/v8/hooks/comments/use-delete-comment)
+- [Comment data model](/v8/data-models/comment)

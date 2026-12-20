@@ -1,120 +1,154 @@
 ---
 title: "Create Comment"
 api: "POST /v8/:projectId/comments"
-description: "Create a new comment or reply on an entity, optionally with images and files"
+description: "Create a comment or a reply on an entity, optionally with images and files"
 ---
 
-Creates a new comment on an entity, or a reply to an existing comment. The comment is attributed to the authenticated user. Notifications are sent to the entity owner (for a top-level comment), the parent comment's author (for a reply), and mentioned users.
+| Request | `POST /v8/:projectId/comments` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`comments`](/v8/bundles), [`entities`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
 
-**Authentication required.**
+Creates a comment on an entity, or a reply to another comment. The signed-in user is the author; a service key names the author in `actingUserId`. The author must be able to read the entity's space and must not be banned from it (see [Spaces](#spaces)), and must not be suspended.
 
-A comment can carry images and files, uploaded with it as `multipart/form-data` (see File Uploads below); without them, use `application/json`. A comment's files are set when it is created: editing a comment changes its text only, and deleting it deletes its files.
+Creating a comment also:
+
+- **Notifies people**, when the `notifications` bundle is installed: the entity's author for a top-level comment, the parent comment's author for a reply, and each mentioned user. Nobody is notified who can't read the entity's space, or who blocked the author or is blocked by them, and an author is never notified of their own comment.
+- **Earns the author 2 reputation points**, when the `reputation` bundle is installed. They count in the entity's space, or as general reputation when the entity is in no space. See [Reputation](/v8/data-models/reputation).
+
+A comment's files are set when it is created: editing a comment changes its text only, and deleting it deletes its files.
 
 ## Body Parameters
 
+Send `application/json`, or `multipart/form-data` to upload `images` or `files` (see [File Uploads](#file-uploads)). A comment needs at least one of `content`, `gif`, `attachments`, `images` or `files`.
+
 <ParamField body="entityId" type="string" required>
-  The UUID of the entity this comment belongs to.
+  The UUID of the entity to comment on.
 </ParamField>
 
 <ParamField body="content" type="string | null">
-  The text content of the comment. At least one of `content`, `gif`, `attachments`, `images` or `files` must be provided. `null` or an empty string stores none; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
+  The comment's text, stored with surrounding whitespace removed. `null` or a blank string stores none; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 <ParamField body="gif" type="object | null">
-  A GIF to attach to the comment. At least one of `content`, `gif`, `attachments`, `images` or `files` must be provided. `null` or an empty string for none. Its `url`, `gifUrl` and `gifPreviewUrl` must each be a web link starting with `http://` or `https://`; anything else is refused with `400 comment/invalid-body`, `param` naming the field (e.g. `"gif.gifUrl"`).
+  A GIF shown with the comment. `null` or an empty string for none. All six fields are required strings:
 
   ```json
   {
-    "id": "gif-id",
+    "id": "3oEjI6SIIHBdRxXI40",
     "altText": "laughing cat",
-    "gifUrl": "https://media.giphy.com/...",
-    "gifPreviewUrl": "https://media.giphy.com/...",
-    "url": "https://giphy.com/...",
+    "url": "https://giphy.com/gifs/3oEjI6SIIHBdRxXI40",
+    "gifUrl": "https://media.giphy.com/media/3oEjI6SIIHBdRxXI40/giphy.gif",
+    "gifPreviewUrl": "https://media.giphy.com/media/3oEjI6SIIHBdRxXI40/200w.gif",
     "aspectRatio": "1.5"
   }
   ```
 
-  `aspectRatio` is width ÷ height as a decimal string. Colon notation like `"16:9"` is rejected by clients that compute layout from it.
+  `aspectRatio` is width ÷ height as a decimal string. Don't send colon notation like `"16:9"`: it is stored as sent, but clients that compute layout from it can't use it.
+
+  `url`, `gifUrl` and `gifPreviewUrl` must each be a web link starting with `http://` or `https://`; anything else is refused with `400 comment/invalid-body`, with `param` naming the field (e.g. `"gif.gifUrl"`).
 </ParamField>
 
-<ParamField body="attachments" type="object[]">
-  An array of generic attachment objects. At least one of `content`, `gif`, `attachments`, `images` or `files` must be provided. At most 50 items: more refuses the request with `400 comment/invalid-body`.
+<ParamField body="attachments" type="object[]" default="[]">
+  Objects of any shape your application wants to store with the comment. At most 50 items. More, or `null`, is refused with `400 comment/invalid-body`.
 </ParamField>
-
-<ParamField body="parentCommentId" type="string | null">
-  The UUID of the parent comment. When provided, this comment is treated as a reply to that comment. Set at creation only. Leave it out or send `null` for a top-level comment; `""` is refused (`400 comment/invalid-body`), and so is the string `"none"` (`400 comment/unsupported-param`). See [Placement and parent ids](/v8/authentication#placement-and-parent-ids). The parent comment must be on the entity given in `entityId` — otherwise the request returns `404 comment/entity-not-found`. The parent comment's author receives a reply notification.
-
-  The parent comment can't be a deleted one (deleted by its author, or its author's account was deleted: `403 comment/parent-deleted`) or one a moderator removed (`403 comment/parent-removed`) — see [Deleted and removed parents and quotes](#deleted-and-removed-parents-and-quotes).
-</ParamField>
-
-<ParamField body="referencedCommentId" type="string | null">
-  The UUID of a comment being quoted or referenced. Used for quote-replies. Set at creation only. Leave it out or send `null` for none; `""` is refused (`400 comment/invalid-body`), and so is the string `"none"` (`400 comment/unsupported-param`). See [Placement and parent ids](/v8/authentication#placement-and-parent-ids). The quoted comment may be on any entity, but it must be visible to the commenting user — otherwise the request returns `404 comment/entity-not-found`.
-
-  The quoted comment can't be a deleted one (deleted by its author, or its author's account was deleted: `403 comment/referenced-deleted`) or one a moderator removed (`403 comment/referenced-removed`) — see [Deleted and removed parents and quotes](#deleted-and-removed-parents-and-quotes).
-</ParamField>
-
-<ParamField body="foreignId" type="string | null">
-  Your application's identifier for this comment. `null` or an empty string is the same as leaving it out. Must be unique across the project's comments — a `foreignId` already in use returns `409 comment/foreign-id-taken`. A `foreignId` stays reserved after its comment is deleted: the deleted comment remains in its thread as a placeholder and is still found by that `foreignId`.
-</ParamField>
-
-<ParamField body="mentions" type="object[]">
-  Users or spaces mentioned in the comment. Each mentioned user receives one in-app notification, however many times they are mentioned, except the person the comment already notifies: the entity owner for a top-level comment, or the parent comment's author for a reply. A space mention sends no notification, and a commenter mentioning themselves is not notified. At most 50 items: more refuses the request with `400 comment/invalid-body`.
-  - `{ type: "user", id: string, username: string, foreignId?: string }`
-  - `{ type: "space", id: string, slug: string }`
-</ParamField>
-
-<ParamField body="metadata" type="object">
-  A free-form JSON object for any custom data your application needs alongside the comment. Up to 64 KB as JSON — a larger object returns `400 comment/invalid-body`.
-</ParamField>
-
-<ParamField body="include" type="string | string[]">
-  `files` — adds the comment's `files` (images with their variants, `[]` for none) and its author's `user.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. In the body, as a string or an array (in a multipart body also a JSON-string array such as `'["files"]'` or a repeated field); matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
-</ParamField>
-
-<ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as, who authors the comment. A key has no user of its own, so leaving it out returns `400 comment/missing-user-id`. Useful for backfilling comments from external systems. A user token always acts as its own user and must not send it (`400 comment/acting-user-not-allowed`).
-
-  An `actingUserId` that doesn't match a user returns `404 comment/user-not-found`.
-</ParamField>
-
-<ParamField body="createdAt" type="string | null">
-  Datetime to backfill a creation timestamp. `null` or an empty string is the same as leaving it out. **Service key only** — with a user token the value is ignored and the comment gets the current time.
-
-  Must be a UTC ISO 8601 datetime ending in `Z`, such as `2026-01-15T09:30:00Z`. A value with an offset (`+02:00`) or a date without a time returns `400 comment/invalid-body` (`createdAt: Invalid ISO datetime`), whichever credential sends it.
-
-  It can't be more than five minutes in the future: a later date returns `400 comment/invalid-body` (`createdAt can't be in the future.`).
-</ParamField>
-
-<ParamField body="updatedAt" type="string | null">
-  Datetime for `updatedAt`, in the same format as `createdAt` — UTC ISO 8601 ending in `Z`; anything else returns `400 comment/invalid-body`. `null` or an empty string is the same as leaving it out. **Service key only** — with a user token the value is ignored.
-
-  Requires `createdAt`, and must be the same as or later than it; otherwise the request returns `400 comment/invalid-timestamp`. When only `createdAt` is sent, `updatedAt` is set to the same time. More than five minutes in the future returns `400 comment/invalid-body` (`updatedAt can't be in the future.`).
-</ParamField>
-
-### File Uploads (multipart/form-data)
-
-Send the comment as `multipart/form-data` to upload files with it. Every field is then a string: send `gif`, `mentions`, `attachments` and `metadata` as JSON strings. A comment with only images or files (no text) is valid. Uploads require the `files-images` bundle.
 
 <ParamField body="images" type="file[]">
-  Images, up to 50 MB each, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for comment images. A request takes at most 20 files over `images` and `files` together (see [Upload errors](/v8/api-reference/getting-started#upload-errors)). Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)).
+  Images to upload, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for comment images. Multipart only. Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)), up to 50 MB each (or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits)) and 10000 px on each side. A request takes at most 20 files over `images` and `files` together. Requires the `files-images` bundle.
 </ParamField>
 
 <ParamField body="files" type="file[]">
-  Files stored as uploaded, up to 50 MB each. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Takes any file except programs, scripts, installers, disk images and Office files with macros ([Accepted files](/v8/data-models/file#accepted-files)).
+  Files to upload, stored as they are. Multipart only. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Takes any file except programs, scripts, installers, disk images and Office files with macros ([Accepted files](/v8/data-models/file#accepted-files)), unless the project [accepts fewer types](/v8/sdk/storage/upload-settings#accepted-file-types) for comments. Same size and count limits as `images`. Requires the `files-images` bundle.
 </ParamField>
 
 <ParamField body="pathParts" type="string[]">
-  Sub-folders for every file this request stores, under the project's base folder for the `comments` kind (`comments` unless the project renamed or cleared it) and before the server's own structure ([Folders](/v8/sdk/storage/upload-settings#folders)). In a multipart body, send it as a JSON string (`'["albums", "2026"]'`). Refused with `400 comment/client-folders-off` when the project's settings turn client sub-folders off for the `comments` kind. A request that stores no file doesn't use it, but it's still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules): an empty or blank folder, or one that is, or contains, `.` or `..`, or that contains `?`, `#` or an encoded slash, gets `400 comment/invalid-body` with `param` `pathParts`, as do folders that, with the base folder, take more than 500 bytes (UTF-8) joined by `/`.
+  Sub-folders for every file this request stores, such as `["albums", "2026"]`. They go under the project's base folder for the `comments` kind (`comments` unless the project renamed or cleared it) and before the server's own structure ([Folders](/v8/sdk/storage/upload-settings#folders)).
+
+  Accepted only when the project turned [client sub-folders](/v8/sdk/storage/upload-settings#client-sub-folders) on for the `comments` kind; they are off by default. Otherwise a request that stores a file is refused with `400 comment/client-folders-off`.
+
+  Always checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules), even when the request stores no file and so doesn't use it. An empty or blank folder, one that is, or contains, `.` or `..`, one that contains `?`, `#` or an encoded slash, and folders that take more than 500 bytes (UTF-8) with the base folder, joined by `/`, are refused with `400 comment/invalid-body`, `param` `pathParts`.
 </ParamField>
 
-The comment's `files` list the images first, then the files, each in upload order.
+<ParamField body="parentCommentId" type="string | null">
+  The UUID of the comment this one replies to. Leave it out or send `null` for a top-level comment. Set at creation only. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
 
-```js
-const form = new FormData();
-form.append("entityId", entityId);
-form.append("content", "Here's the screenshot");
-form.append("images", file);
+  The parent must be on the entity in `entityId` and visible to the author; otherwise the request is refused with `404 comment/entity-not-found`. A deleted or removed parent is refused with `403` (see [Deleted and Removed Parents and Quotes](#deleted-and-removed-parents-and-quotes)). `""` is refused with `400 comment/invalid-body`, and the string `"none"` with `400 comment/unsupported-param`.
+</ParamField>
+
+<ParamField body="referencedCommentId" type="string | null">
+  The UUID of a comment this one quotes. Leave it out or send `null` for none. Set at creation only. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
+
+  The quoted comment may be on any entity, but must be visible to the author; otherwise the request is refused with `404 comment/entity-not-found`. A deleted or removed one is refused with `403` (see [Deleted and Removed Parents and Quotes](#deleted-and-removed-parents-and-quotes)). `""` is refused with `400 comment/invalid-body`, and the string `"none"` with `400 comment/unsupported-param`.
+</ParamField>
+
+<ParamField body="foreignId" type="string | null">
+  Your application's identifier for this comment, up to 255 characters. `null` or a blank string is the same as leaving it out.
+
+  Must be unique across the project's comments: one already in use is refused with `409 comment/foreign-id-taken`. It stays reserved after its comment is deleted, because the deleted comment remains in its thread as a placeholder and is still found by that `foreignId`.
+</ParamField>
+
+<ParamField body="mentions" type="object[]" default="[]">
+  Users or spaces mentioned in the comment. Each item is one of:
+
+  - `{ type: "user", id: string, username: string, foreignId?: string | null }`
+  - `{ type: "space", id: string, slug: string }`
+
+  Each mentioned user gets one notification, however many times they are mentioned. The person the comment already notifies (the entity's author for a top-level comment, the parent comment's author for a reply) gets no second one. A space mention notifies nobody.
+
+  At most 50 items. More, an item of another shape, or `null`, is refused with `400 comment/invalid-body`.
+</ParamField>
+
+<ParamField body="metadata" type="object" default="{}">
+  Any custom data your application needs with the comment. Up to 64 KB as JSON. A larger object, or `null`, is refused with `400 comment/invalid-body`.
+</ParamField>
+
+<ParamField body="include" type="string | string[]">
+  Extra data to add to the response. The only value is `files`, in any letter case: it adds the comment's `files` (images with their variants, `[]` for none) and its author's `user.avatarFile`. Without it those keys aren't returned. Without the `files-images` bundle they are empty (`files: []`, `avatarFile: null`).
+
+  Any other value is refused with `400 comment/invalid-body`. In a multipart body, send `files`, a JSON array as text (`["files"]`) or a repeated field. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+</ParamField>
+
+<ParamField body="createdAt" type="string | null" default="the current time">
+  Service key only: the creation time to store, for importing comments from another system. With a user token the value is ignored. `null` or an empty string is the same as leaving it out.
+
+  Must be a UTC ISO 8601 datetime ending in `Z`, such as `2026-01-15T09:30:00Z`. An offset (`+02:00`) or a date without a time is refused with `400 comment/invalid-body`, whichever credential sends it. So is a time more than five minutes in the future, from a service key.
+</ParamField>
+
+<ParamField body="updatedAt" type="string | null" default="createdAt">
+  Service key only: the last-update time to store, in the same format and with the same limits as `createdAt`. With a user token the value is ignored. `null` or an empty string is the same as leaving it out.
+
+  Needs `createdAt`, and must not be earlier than it; otherwise the request is refused with `400 comment/invalid-timestamp`.
+</ParamField>
+
+<ParamField body="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as, who becomes the comment's author. Without it, a service key gets `400 comment/missing-user-id`; an id that matches no user gets `404 comment/user-not-found`. A user token always acts as its own user and must not send it (`400 comment/acting-user-not-allowed`).
+</ParamField>
+
+## File Uploads
+
+Send the comment as `multipart/form-data` to upload files with it. Every other field is then text, so send `gif`, `mentions`, `attachments`, `metadata` and `pathParts` as JSON strings (`'["albums", "2026"]'`). A comment with only images or files is valid.
+
+```ts
+async function postScreenshot(accessToken: string, entityId: string, screenshot: File) {
+  const form = new FormData();
+  form.append("entityId", entityId);
+  form.append("content", "Here's the screenshot");
+  form.append("images", screenshot);
+  form.append("include", "files");
+
+  const response = await fetch("https://api.sublay.io/v8/YOUR_PROJECT_ID/comments", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body: form,
+  });
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error);
+  return body; // the comment; its `files` holds the screenshot
+}
 ```
+
+Don't set `Content-Type` yourself: `fetch` adds it with the boundary. The comment's `files` list the images first, then the files, each in upload order. The whole body can be up to 250 MB.
 
 ## Blocks
 
@@ -131,9 +165,9 @@ Commenting and replying take part in the entity's space (see [Who can post and t
 
 An entity that is [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes) takes no comments: `404 comment/entity-not-found`, as for a missing entity, and its comments can't be replied to or quoted (`404 comment/entity-not-found`) until it's [restored](/v8/api-reference/entities/restore-entity). An entity deleted in ghost mode (a [deleted entity](/v8/data-models/entity#deleted-entities)) still takes comments and replies; its hidden author isn't notified of them, while replies to their own comments in the thread notify them as usual.
 
-## Deleted and removed parents and quotes
+## Deleted and Removed Parents and Quotes
 
-A comment its author deleted, or a moderator removed, can't be replied to or quoted:
+A deleted comment, or one a moderator removed, can't be replied to or quoted:
 
 | The comment was | As `parentCommentId` | As `referencedCommentId` |
 |---|---|---|
@@ -148,46 +182,26 @@ These responses are only returned for a comment the commenting user can see. A d
 
 ## Response
 
-Returns `201 Created` with the new [Comment](/v8/data-models/comment) object, with its author (`user`) as a [user summary](/v8/data-models/user#user-summary). With `include=files` it also carries `files`, the comment's files, images with their variants (`[]` for none, and without the `files-images` bundle), and the author's `avatarFile`, so you can show an upload without fetching the comment again.
+Returns `201 Created` with the new [Comment](/v8/data-models/comment), its author (`user`) as a [user summary](/v8/data-models/user#user-summary). With `include: "files"` it also carries `files` and the author's `avatarFile`, so you can show an upload without fetching the comment again.
 
 ## Error Responses
 
+A body that can't be read at all, or is over 250 MB, gets one of the shared [request errors](/v8/api-reference/getting-started#request-errors).
+
 <AccordionGroup>
-  <Accordion title="Entity Not Found — 404">
-    Returned when the entity doesn't exist, when it's in a space the commenting user can't read (see [Spaces](#spaces)), when `parentCommentId` doesn't exist or belongs to another entity, when the quoted comment isn't visible to the commenting user, or when a block refuses the comment (see [Blocks](#blocks)).
-
-    ```json
-    { "error": "Entity not found.", "code": "comment/entity-not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Posting Not Allowed — 403">
-    The commenting user can read the entity but is banned in its space or in a space above it. Nothing is written.
-
-    ```json
-    { "error": "You can't post or take part in this space.", "code": "space/posting-not-allowed" }
-    ```
-  </Accordion>
-  <Accordion title="Missing User — 400">
-    Returned when a service key sends no `actingUserId`.
-
-    ```json
-    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "comment/missing-user-id" }
-    ```
-  </Accordion>
-  <Accordion title="Missing token — 401">
-    No `Authorization` header was sent. The body is `text/plain` (`Unauthorized`), not JSON. An expired or invalid token returns `403` instead — see [Authentication](/v8/api-reference/authentication).
-  </Accordion>
   <Accordion title="Invalid Body — 400">
-    Returned when the body fails validation. `error` names the field and the problem:
+    A field fails validation. `error` names the field and the problem, and `param` the field:
 
-    - none of `content`, `gif`, `attachments`, `images` or `files` is provided — `content` that is empty or only whitespace, and an empty `attachments` array, don't count;
+    - none of `content`, `gif`, `attachments`, `images` or `files` is provided (no `param`); blank `content` and an empty `attachments` array don't count;
     - `entityId`, `parentCommentId`, `referencedCommentId` or `actingUserId` isn't a UUID (a missing `entityId` included);
-    - `gif` is missing one of its six fields, or one has the wrong type;
+    - `gif` is missing one of its six fields, one isn't a string, or one of its links isn't a web link;
     - a `mentions` item doesn't match one of the two shapes;
+    - `mentions` or `attachments` has more than 50 items;
     - `foreignId` is longer than 255 characters;
     - `metadata` isn't an object, or is larger than 64 KB;
-    - `createdAt` or `updatedAt` isn't a UTC ISO 8601 datetime ending in `Z`;
-    - from a service key, `createdAt` or `updatedAt` is more than five minutes in the future (`createdAt can't be in the future.` / `updatedAt can't be in the future.`, with `param` naming the field).
+    - `include` has a value other than `files`;
+    - `createdAt` or `updatedAt` isn't a UTC ISO 8601 datetime ending in `Z`, or, from a service key, is more than five minutes in the future;
+    - `pathParts` isn't an array of strings, or breaks the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 
     ```json
     { "error": "At least one of content, gif, attachments, images or files must be provided.", "code": "comment/invalid-body" }
@@ -196,16 +210,37 @@ Returns `201 Created` with the new [Comment](/v8/data-models/comment) object, wi
     ```json
     { "error": "entityId: Invalid UUID format.", "code": "comment/invalid-body", "param": "entityId" }
     ```
+
+    ```json
+    { "error": "createdAt can't be in the future.", "code": "comment/invalid-body", "param": "createdAt" }
+    ```
+
+    ```json
+    { "error": "pathParts: pathParts can't contain '.' or '..' segments, '?', '#' or encoded slashes.", "code": "comment/invalid-body", "param": "pathParts" }
+    ```
+
+    ```json
+    { "error": "Together with this project's base folder for comments uploads, pathParts can take at most 500 bytes, joined by '/'.", "code": "comment/invalid-body", "param": "pathParts" }
+    ```
+  </Accordion>
+  <Accordion title="Missing User — 400">
+    A service key sent no `actingUserId`.
+
+    ```json
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "comment/missing-user-id" }
+    ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    Returned when a user token sends `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token sent `actingUserId`, even naming its own user.
 
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "comment/acting-user-not-allowed" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
-    Returned when the request sends `parentId`. A reply's parent comment is `parentCommentId`.
+    The request sent a field or value this endpoint doesn't take. `param` names it.
+
+    `parentId`: a reply's parent comment is `parentCommentId`.
 
     ```json
     {
@@ -215,9 +250,17 @@ Returns `201 Created` with the new [Comment](/v8/data-models/comment) object, wi
     }
     ```
 
-    Also returned when the request sends `userId`. On this route the user a service key acts as is `actingUserId`.
+    The string `"none"` in `parentCommentId` or `referencedCommentId`: send `null` or leave the field out.
 
-    With a service key:
+    ```json
+    {
+      "error": "`parentCommentId: \"none\"` isn't supported in a request body. For a top-level comment, send `parentCommentId: null` or leave it out.",
+      "code": "comment/unsupported-param",
+      "param": "parentCommentId"
+    }
+    ```
+
+    `userId`: the user a service key acts as is `actingUserId`. With a service key:
 
     ```json
     {
@@ -227,7 +270,7 @@ Returns `201 Created` with the new [Comment](/v8/data-models/comment) object, wi
     }
     ```
 
-    With a user token, or with no credentials:
+    With a user token:
 
     ```json
     {
@@ -236,16 +279,34 @@ Returns `201 Created` with the new [Comment](/v8/data-models/comment) object, wi
       "param": "userId"
     }
     ```
-  </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+
+    `images.options` or `files.options`: uploads take no options, since how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not a file was sent.
 
     ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "comment/user-not-found" }
+    {
+      "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.",
+      "code": "comment/unsupported-param",
+      "param": "images.options"
+    }
+    ```
+
+    ```json
+    {
+      "error": "v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.",
+      "code": "comment/unsupported-param",
+      "param": "files.options"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Wrong Location — 400">
+    A body field was sent in the query string. `param` names it.
+
+    ```json
+    { "error": "`entityId` goes in the request body on this endpoint.", "code": "comment/wrong-location", "param": "entityId" }
     ```
   </Accordion>
   <Accordion title="Invalid Timestamp — 400">
-    Returned to a service key when `updatedAt` is sent without `createdAt`, or is earlier than it.
+    A service key sent `updatedAt` without `createdAt`, or with an earlier time than it.
 
     ```json
     { "error": "Cannot set updatedAt without also setting createdAt.", "code": "comment/invalid-timestamp" }
@@ -255,121 +316,199 @@ Returns `201 Created` with the new [Comment](/v8/data-models/comment) object, wi
     { "error": "updatedAt must be the same or after createdAt.", "code": "comment/invalid-timestamp" }
     ```
   </Accordion>
+  <Accordion title="Unsupported File Type — 400">
+    One file of a type that isn't accepted refuses the whole request. `param` names its field.
+
+    In `images`, a file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF. `error` names the formats or, for a GIF or HEIC, says why:
+
+    ```json
+    { "error": "GIF images can't be uploaded as images: processing would drop the animation. Upload GIFs as files instead (the `files` field, or `POST /storage`).", "code": "comment/unsupported-file-type", "param": "images" }
+    ```
+
+    In `files`, a program, script, installer, disk image or Office file with macros, or a file that couldn't be checked (see [Accepted files](/v8/data-models/file#accepted-files)). `error` names the file:
+
+    ```json
+    { "error": "Programs, scripts and files with macros can't be uploaded: `invoice.exe`.", "code": "comment/unsupported-file-type", "param": "files" }
+    ```
+
+    In `files`, a type that isn't among the [file types](/v8/sdk/storage/upload-settings#accepted-file-types) the project accepts for comments:
+
+    ```json
+    { "error": "This project doesn't accept application/zip files for comments uploads.", "code": "comment/unsupported-file-type", "param": "files" }
+    ```
+  </Accordion>
+  <Accordion title="Unexpected File Field — 400">
+    A file was sent in a field other than `images` and `files`. `param` names the field.
+
+    ```json
+    { "error": "Unexpected file field `photo`: this endpoint doesn't take a file there, or not that many.", "code": "comment/unexpected-file-field", "param": "photo" }
+    ```
+  </Accordion>
+  <Accordion title="Client Folders Off — 400">
+    The request stores a file and sent `pathParts`, but [client sub-folders](/v8/sdk/storage/upload-settings#client-sub-folders) are off for the `comments` kind, as they are by default. Nothing is stored.
+
+    ```json
+    { "error": "Custom sub-folders are turned off for comments uploads in this project's settings.", "code": "comment/client-folders-off", "param": "pathParts" }
+    ```
+  </Accordion>
   <Accordion title="Rejected by Webhook — 400">
-    Returned when your project's `comment.created` [validation webhook](/v8/webhooks#validation-events-blocking) doesn't approve the comment. Nothing is created. `error` is the `message` your webhook responded with, when it sent one.
+    Your project's `comment.created` [validation webhook](/v8/webhooks#validation-events-blocking) didn't approve the comment, couldn't be reached, or sent a response without a valid signature. Nothing is created. `error` is the `message` your webhook responded with, when it sent one.
 
     ```json
     { "error": "Validation rejected.", "code": "comment/webhook-validation-failed" }
     ```
   </Accordion>
+  <Accordion title="Missing Token — 401">
+    No `Authorization` header was sent. The body is the plain text `Unauthorized`, not JSON. See [Authentication](/v8/api-reference/authentication).
+  </Accordion>
+  <Accordion title="Invalid Token — 403">
+    The user token is expired or invalid. The body is the plain text `Forbidden`, not JSON. Get a new access token and retry. See [Authentication](/v8/api-reference/authentication).
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The author is suspended, also when a service key acts as them. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Posting Not Allowed — 403">
+    The author can read the entity but is banned in its space, or in a space above it.
+
+    ```json
+    { "error": "You can't post or take part in this space.", "code": "space/posting-not-allowed" }
+    ```
+  </Accordion>
   <Accordion title="Parent Deleted — 403">
-    Returned when `parentCommentId` is a comment its author deleted (see [Deleted and removed parents and quotes](#deleted-and-removed-parents-and-quotes)).
+    `parentCommentId` is a deleted comment (see [Deleted and Removed Parents and Quotes](#deleted-and-removed-parents-and-quotes)).
 
     ```json
     { "error": "This comment was deleted and can't be replied to.", "code": "comment/parent-deleted" }
     ```
   </Accordion>
   <Accordion title="Parent Removed — 403">
-    Returned when `parentCommentId` is a comment a moderator removed — for every requester, including that comment's author (see [Deleted and removed parents and quotes](#deleted-and-removed-parents-and-quotes)).
+    `parentCommentId` is a comment a moderator removed. Refused for everyone, including that comment's author (see [Deleted and Removed Parents and Quotes](#deleted-and-removed-parents-and-quotes)).
 
     ```json
     { "error": "This comment was removed and can't be replied to.", "code": "comment/parent-removed" }
     ```
   </Accordion>
   <Accordion title="Quoted Comment Deleted — 403">
-    Returned when `referencedCommentId` is a comment its author deleted (see [Deleted and removed parents and quotes](#deleted-and-removed-parents-and-quotes)).
+    `referencedCommentId` is a deleted comment (see [Deleted and Removed Parents and Quotes](#deleted-and-removed-parents-and-quotes)).
 
     ```json
     { "error": "This comment was deleted and can't be quoted.", "code": "comment/referenced-deleted" }
     ```
   </Accordion>
   <Accordion title="Quoted Comment Removed — 403">
-    Returned when `referencedCommentId` is a comment a moderator removed — for every requester, including that comment's author (see [Deleted and removed parents and quotes](#deleted-and-removed-parents-and-quotes)).
+    `referencedCommentId` is a comment a moderator removed. Refused for everyone, including that comment's author (see [Deleted and Removed Parents and Quotes](#deleted-and-removed-parents-and-quotes)).
 
     ```json
     { "error": "This comment was removed and can't be quoted.", "code": "comment/referenced-removed" }
     ```
   </Accordion>
   <Accordion title="Bundle Not Installed — 403">
-    Returned when images or files are uploaded on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
-    ```json
-    { "error": "Comment images and files require the files-images bundle. Enable it for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
-    ```
-  </Accordion>
-  <Accordion title="File Too Large — 413">
-    ```json
-    { "error": "`images` is over the 50 MB per-file limit.", "code": "comment/file-too-large", "param": "images" }
-    ```
-    A file is over 50 MB. `param` names its field (`images` or `files`).
-  </Accordion>
-  <Accordion title="Invalid Image — 422">
-    ```json
-    { "error": "File \"photo.png\" is not a valid image.", "code": "comment/invalid-image", "param": "images" }
-    ```
-    A file in `images` can't be read as an image. `error` names the file as it was uploaded.
-    An image over 10000 px on a side gets the same code. `error` gives its size:
-    ```json
-    { "error": "File \"photo.png\" is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "comment/invalid-image", "param": "images" }
-    ```
-  </Accordion>
-  <Accordion title="Upload Options Sent — 400">
-    The request sent `images.options` or `files.options`. Uploads take no options: how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not the file itself was sent, and nothing is stored. `param` names the field.
-    ```json
-    { "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.", "code": "comment/unsupported-param", "param": "images.options" }
-    ```
-    For `files.options`:
-    ```json
-    { "error": "v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.", "code": "comment/unsupported-param", "param": "files.options" }
-    ```
-  </Accordion>
-  <Accordion title="Client Folders Off — 400">
-    The request stores a file and sent `pathParts`, but the project's settings turn client sub-folders off for the `comments` kind. Nothing is stored.
-    ```json
-    { "error": "Custom sub-folders are turned off for comments uploads in this project's settings.", "code": "comment/client-folders-off", "param": "pathParts" }
-    ```
-  </Accordion>
-  <Accordion title="Invalid Folders — 400">
-    `pathParts` isn't a JSON array of strings, or breaks the [folder rules](/v8/sdk/storage/upload-settings#folder-rules). Nothing is stored.
-    ```json
-    { "error": "pathParts: pathParts can't contain '.' or '..' segments, '?', '#' or encoded slashes.", "code": "comment/invalid-body", "param": "pathParts" }
-    ```
-    An empty or blank folder in `pathParts`:
-    ```json
-    { "error": "pathParts: pathParts can't contain an empty or blank folder.", "code": "comment/invalid-body", "param": "pathParts" }
-    ```
-    The base folder and `pathParts` take more than 500 bytes together:
-    ```json
-    { "error": "Together with this project's base folder for comments uploads, pathParts can take at most 500 bytes, joined by '/'.", "code": "comment/invalid-body", "param": "pathParts" }
-    ```
-  </Accordion>
-  <Accordion title="Records Quota Reached — 429">
+    Images or files were uploaded on a project without the `files-images` bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
+
     ```json
     {
-      "error": "Quota reached for recordsStored. Current: …, Action size: 1, Limit: ….",
-      "code": "project/quota-reached",
-      "details": { "current": 0, "actionSize": 1, "limit": 0, "metric": "recordsStored" }
+      "error": "Comment images and files require the files-images bundle. Enable it for this project.",
+      "code": "database/tables-not-available",
+      "missingTables": ["Files", "Images"],
+      "bundleId": "files-images",
+      "dashboardUrl": "https://…/<projectId>/database"
     }
     ```
-    The project is at its plan's stored-records limit, on a plan that blocks at its limits. This check runs before any other, so it can answer before an auth or validation error would. Nothing is created.
   </Accordion>
-  <Accordion title="Storage Quota Reached — 429">
+  <Accordion title="Entity Not Found — 404">
+    One of these, and the response doesn't say which:
+
+    - the entity doesn't exist or is [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes);
+    - the entity is in a space the author can't read (see [Spaces](#spaces));
+    - `parentCommentId` doesn't exist, belongs to another entity, or isn't visible to the author;
+    - `referencedCommentId` doesn't exist or isn't visible to the author;
+    - a block refuses the comment (see [Blocks](#blocks)).
+
     ```json
-    {
-      "error": "Quota reached for storageFileBytes. Current: …, Action size: …, Limit: ….",
-      "code": "project/quota-reached",
-      "details": { "current": 0, "actionSize": 0, "limit": 0, "metric": "storageFileBytes" }
-    }
+    { "error": "Entity not found.", "code": "comment/entity-not-found" }
     ```
-    The uploaded files would take the project past its plan's file-storage limit. Nothing is created or stored.
   </Accordion>
-  <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `comment/unsupported-file-type` or `comment/unexpected-file-field` (a file in a field other than `images` and `files`), with `param` naming the field when there is one, or `413 comment/too-many-files` for more than 20 files in the request. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 comment/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 comment/invalid-image`. A file in `files` that is a program, script, installer, disk image or Office file with macros, or that couldn't be checked, refuses the whole request with `400 comment/unsupported-file-type`, `param` `files` and `error` naming the file (for example ``"Programs, scripts and files with macros can't be uploaded: `invoice.exe`."``). See [Accepted files](/v8/data-models/file#accepted-files). A file over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `comments` kind gets `413 comment/file-too-large`, naming the limit. A file in `files` that isn't among the [file types](/v8/sdk/storage/upload-settings#accepted-file-types) the project accepts for the `comments` kind gets `400 comment/unsupported-file-type` ("This project doesn't accept application/zip files for comments uploads.").
+  <Accordion title="User Not Found — 404">
+    A service key's `actingUserId` isn't a user in this project.
+
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "comment/user-not-found" }
+    ```
   </Accordion>
   <Accordion title="Foreign ID Taken — 409">
-    Returned when another comment already uses the supplied `foreignId`.
+    Another comment, possibly a deleted one, already uses this `foreignId`.
 
     ```json
     { "error": "A comment with this foreignId already exists.", "code": "comment/foreign-id-taken", "param": "foreignId" }
     ```
   </Accordion>
+  <Accordion title="Too Many Files — 413">
+    The request carries more than 20 files, counting `images` and `files` together.
+
+    ```json
+    { "error": "A request takes at most 20 files, over all its file fields together.", "code": "comment/too-many-files" }
+    ```
+  </Accordion>
+  <Accordion title="File Too Large — 413">
+    A file is over 50 MB, or over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `comments` kind. `error` gives the limit and `param` the field (`images` or `files`).
+
+    ```json
+    { "error": "`images` is over the 50 MB per-file limit.", "code": "comment/file-too-large", "param": "images" }
+    ```
+
+    ```json
+    { "error": "`images` is over this project's 5 MB per-file limit for comments uploads.", "code": "comment/file-too-large", "param": "images" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Image — 422">
+    A file in `images` can't be read as an image in an accepted format, or is over 10000 px on a side. `error` names the file as it was uploaded.
+
+    ```json
+    { "error": "File \"photo.png\" is not a valid image.", "code": "comment/invalid-image", "param": "images" }
+    ```
+
+    ```json
+    { "error": "File \"photo.png\" is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "comment/invalid-image", "param": "images" }
+    ```
+  </Accordion>
+  <Accordion title="Records Quota Reached — 429">
+    The project is at its plan's stored-records limit, on a plan that blocks at its limits. This check runs before any other, so it can answer before an auth or validation error would. Nothing is created.
+
+    ```json
+    {
+      "error": "Quota reached for recordsStored. Current: 10000, Action size: 1, Limit: 10000.",
+      "code": "project/quota-reached",
+      "details": { "current": 10000, "actionSize": 1, "limit": 10000, "metric": "recordsStored" }
+    }
+    ```
+  </Accordion>
+  <Accordion title="Storage Quota Reached — 429">
+    The uploaded files would take the project past its plan's file-storage limit. Nothing is created or stored.
+
+    ```json
+    {
+      "error": "Quota reached for storageFileBytes. Current: 1073000000, Action size: 2400000, Limit: 1073741824.",
+      "code": "project/quota-reached",
+      "details": { "current": 1073000000, "actionSize": 2400000, "limit": 1073741824, "metric": "storageFileBytes" }
+    }
+    ```
+  </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useCreateComment`](/v8/hooks/comments/use-create-comment): the React hook
+- [`comments.createComment` in the Node SDK](/v8/node-sdk/comments#createcomment)
+- [`comments.createComment` in the JS SDK](/v8/js-sdk/comments#createcomment)
+- [Fetch Many Comments](/v8/api-reference/comments/fetch-many-comments)
+- [Update Comment](/v8/api-reference/comments/update-comment)
+- [Delete Comment](/v8/api-reference/comments/delete-comment)

@@ -41,10 +41,10 @@ Path: `api-reference/<area>/<verb>-<thing>.mdx`. Frontmatter: `title`, `api`, `d
 
 2. **Introduction**, no heading: what it does, who may call it beyond signing in, and what it changes.
 3. `## Headers`, only when the endpoint reads one besides `Authorization`.
-4. `## Path Parameters`, `## Query Parameters`, `## Body Parameters`, each only when it has fields. `projectId` is not listed.
+4. `## Path Parameters`, `## Query Parameters`, `## Body Parameters`, each only when it has fields. `projectId` is not listed. Upload fields go in the Body Parameters list with type `file` or `file[]`; how to encode them goes in a `## File Uploads` section after it.
 5. **Behaviour sections**, optional, with specific names: `## Blocks`, `## Spaces`, `## Deleted and Removed Comments`.
 6. `## Response`: the status when it isn't `200`, what comes back, and a link to the data model. Show a JSON example whenever the body is anything other than one bare record. Use `<ResponseField>` for fields that aren't in a data model.
-7. `## Error Responses`: an `<AccordionGroup>` with one `<Accordion title="Entity Not Found — 404">` per error. Each says when it happens, then shows the JSON. List every code this endpoint can return, except the [request errors](/v8/api-reference/getting-started#request-errors) shared by all endpoints, a missing bundle, and the `500`. Order: 400s first, then by status.
+7. `## Error Responses`: an `<AccordionGroup>` with one `<Accordion title="Entity Not Found — 404">` per error. Each says when it happens, then shows the JSON. List every code this endpoint can return, except the [shared errors](/v8/api-reference/getting-started#shared-errors): unreadable requests, a missing or bad token, a field in the wrong place, `project/*` codes and monthly quotas, a missing bundle named in the facts table, and the `500`. A bundle needed only for part of the endpoint, such as `files-images` for uploads, does get an entry. Order: 400s first, then by status.
 8. `## See Also`: the matching hook, Node function and JS function where they exist, then related endpoints.
 
 Sign-in row wording (generated):
@@ -100,7 +100,7 @@ Path: `hooks/<area>/use-<name>.mdx`. Frontmatter: `title`, `description`, `icon`
 2. `## Overview`: what it does, when to use it and when to use a sibling instead, and whether the user must be signed in.
 3. `## Usage Example`: one complete component.
 4. `## Parameters`. The first line says where they go when it isn't the hook itself: "Passed to the returned function, as one object."
-5. `## Returns`.
+5. `## Returns`. With more than about ten fields, group them under `###` headings. When a returned function takes an object, list its inputs as bullets in that field's text.
 6. `## Error Codes`, when callers need to branch on them: a table of code and meaning, linking to the endpoint for the rest.
 7. `## Notes` or specific behaviour sections, optional.
 8. `## See Also`.
@@ -109,7 +109,7 @@ By kind:
 
 - **Action hook**, returns a function: `Returns` gives what the function resolves to.
 - **List hook**, holds a list: `Returns` covers the list, `loading`, `error`, `hasMore`, `loadMore`, `refetch` and each setter. `Overview` says what triggers a reload.
-- **State hook**, reads a provider or manages one thing: `Parameters` is left out when there are none. `Returns` lists every field, even when a guide explains them too.
+- **State hook**, reads a provider or manages one thing: `Parameters` is left out when there are none. `Returns` lists every field, even when a guide explains them too. Where the fields are typed as possibly undefined, say so once, and give them defaults in the example so it compiles.
 
 ## Node and JS module page (strict per function)
 
@@ -124,7 +124,7 @@ Each `### functionName` block:
 5. `**Returns:** `Promise<Comment>`` and what is in it.
 6. `**Errors:**` the codes a caller is likely to handle, when there are any; the endpoint page has the full list.
 
-Node pages say what happens without `actingUserId`. JS pages don't mention it.
+Node pages say what happens without `actingUserId`. JS pages don't mention it. Both SDKs reject with the HTTP client's error, with the code at `error.response.data.code`; each `overview` page explains this once, and examples that branch on a code show it.
 
 ## Component pages (strict per page)
 

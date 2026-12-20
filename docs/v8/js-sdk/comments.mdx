@@ -11,74 +11,77 @@ Comments are threaded discussions attached to entities. The `comments` module le
 
 ### createComment
 
-Creates a comment on an entity. Optionally a reply, with a GIF, mentions, attachments, metadata, images or files.
+Creates a comment on an entity, or a reply to another comment, as the signed-in user, optionally with images and files.
+
+**Endpoint:** [`POST /comments`](/v8/api-reference/comments/create-comment)
 
 ```typescript
+import { SublayClient } from "@sublay/js";
+
+const sublay = await SublayClient.init({ projectId: "YOUR_PROJECT_ID" });
+await sublay.auth.signIn({ email: "jane@example.com", password: "correct-horse-battery" });
+
 const comment = await sublay.comments.createComment({
-  entityId: "ent_xyz789",
-  content: "Great post!",
+  entityId: "0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30",
+  content: "Great write-up, thanks!",
 });
 ```
 
 <ParamField body="entityId" type="string" required>
-  The Sublay entity ID the comment belongs to.
-</ParamField>
-
-<ParamField body="foreignId" type="string | null">
-  Your application's identifier for this comment. `null` or an empty string is the same as leaving it out. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
+  The ID of the entity to comment on.
 </ParamField>
 
 <ParamField body="content" type="string | null">
-  The comment's text content. `null` or an empty string stores none — a comment needs `content`, a `gif`, `attachments`, `images` or `files`.
+  The comment's text. `null` or a blank string stores none. A comment needs at least one of `content`, `gif`, `attachments`, `images` or `files`. See [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 <ParamField body="gif" type="GifData | null">
-  An optional GIF attached to the comment. `null` for none. Its `url`, `gifUrl` and `gifPreviewUrl` must start with `http://` or `https://`.
+  A GIF shown with the comment: `{ id, url, gifUrl, gifPreviewUrl, altText, aspectRatio }`, all strings. `null` for none. `url`, `gifUrl` and `gifPreviewUrl` must start with `http://` or `https://`. `aspectRatio` is width ÷ height as a decimal string, such as `"1.5"`.
 </ParamField>
 
-<ParamField body="mentions" type="Mention[]">
-  User mentions embedded in the comment.
-
-  At most 50.
-</ParamField>
-
-<ParamField body="parentCommentId" type="string | null">
-  The ID of the parent comment when this is a reply. Set at creation only: leave it out or pass `null` for a top-level comment; an empty string is refused. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
-</ParamField>
-
-<ParamField body="referencedCommentId" type="string | null">
-  The ID of another comment this comment references. Set at creation only: leave it out or pass `null` for none; an empty string is refused.
-</ParamField>
-
-<ParamField body="attachments" type="Record<string, any>[]">
-  File or media attachments.
-
-  At most 50.
-</ParamField>
-
-<ParamField body="metadata" type="Record<string, any>">
-  Arbitrary public metadata.
+<ParamField body="attachments" type="Record<string, any>[]" default="[]">
+  Objects of any shape to store with the comment. At most 50.
 </ParamField>
 
 <ParamField body="images" type="{ files: (Blob | File)[] }">
-  Images on the comment, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for comment images. With images or files, the request is sent as `multipart/form-data`. A request takes at most 20 files in all. Requires the `files-images` bundle.
+  Images to upload, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for comment images. Takes JPEG, PNG, WebP, AVIF or TIFF, up to 50 MB each (or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits)). At most 20 files in one call, over `images` and `files` together. With either, the request is sent as `multipart/form-data`. Requires the `files-images` bundle.
 </ParamField>
 
 <ParamField body="files" type="{ files: (Blob | File)[] }">
-  Files on the comment, stored as uploaded. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Requires the `files-images` bundle.
+  Files to upload, stored as they are. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Takes any file except programs, scripts, installers, disk images and Office files with macros ([Accepted files](/v8/data-models/file#accepted-files)), unless the project [accepts fewer types](/v8/sdk/storage/upload-settings#accepted-file-types) for comments. Requires the `files-images` bundle.
 </ParamField>
 
 <ParamField body="pathParts" type="string[]">
-  Sub-folders for the files this call uploads, under the project's base folder for the `comments` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 comment/client-folders-off` when the project's settings turn client sub-folders off for that kind. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
+  Sub-folders for the files this call uploads, such as `["albums", "2026"]`, under the project's base folder for the `comments` kind ([Folders](/v8/sdk/storage/upload-settings#folders)). An upload with `pathParts` is refused with `400 comment/client-folders-off` unless the project turned [client sub-folders](/v8/sdk/storage/upload-settings#client-sub-folders) on for that kind; they are off by default. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
-<ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the comment's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent. Send `"files"` with an upload to get the uploaded files back.
+<ParamField body="parentCommentId" type="string | null">
+  The ID of the comment this one replies to. Leave it out or pass `null` for a top-level comment; an empty string is refused. Must be on the same entity. Set at creation only. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
 </ParamField>
 
-**Returns** — `Promise<Comment>`, its author a [user summary](/v8/data-models/user#user-summary). With `include: "files"` the created comment carries `files` (`[]` for none or without the `files-images` bundle) and the author's `avatarFile`.
+<ParamField body="referencedCommentId" type="string | null">
+  The ID of a comment this one quotes, on any entity. Leave it out or pass `null` for none; an empty string is refused. Set at creation only.
+</ParamField>
 
-When the server refuses the comment, the call rejects with its error — among them `403 comment/parent-deleted` and `403 comment/parent-removed` for a reply to a deleted or removed comment, `403 comment/referenced-deleted` and `403 comment/referenced-removed` for a quote of one, and `409 comment/foreign-id-taken` for a `foreignId` already in use. See [Create Comment → Error Responses](/v8/api-reference/comments/create-comment#error-responses) for the full list.
+<ParamField body="foreignId" type="string | null">
+  Your application's identifier for this comment, up to 255 characters and unique across the project's comments. `null` or a blank string is the same as leaving it out.
+</ParamField>
+
+<ParamField body="mentions" type="Mention[]" default="[]">
+  Users or spaces mentioned in the comment: `{ type: "user", id, username, foreignId? }` or `{ type: "space", id, slug }`. Mentioned users are notified. At most 50.
+</ParamField>
+
+<ParamField body="metadata" type="Record<string, any>" default="{}">
+  Any custom data to store with the comment. Up to 64 KB as JSON.
+</ParamField>
+
+<ParamField body="include" type='"files" | "files"[]'>
+  Extra data to add to the returned comment. The only value is `"files"`: it adds the comment's `files` and its author's `avatarFile`, which are otherwise absent. Pass it with an upload to get the uploaded files back.
+</ParamField>
+
+**Returns:** `Promise<Comment>`, the new [comment](/v8/data-models/comment), its author a [user summary](/v8/data-models/user#user-summary). With `include: "files"` it also carries `files` (images with their variants, `[]` for none) and the author's `avatarFile`; without the `files-images` bundle they are empty (`files: []`, `avatarFile: null`).
+
+**Errors:** `404 comment/entity-not-found` (the entity, parent or quoted comment doesn't exist or isn't available to the author), `403 comment/parent-deleted` and `403 comment/parent-removed` (a reply to a deleted or removed comment), `403 comment/referenced-deleted` and `403 comment/referenced-removed` (a quote of one), `403 space/posting-not-allowed` (the author is banned in the space), `403 user/suspended`, `409 comment/foreign-id-taken`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`. See [Create Comment](/v8/api-reference/comments/create-comment#error-responses) for the full list.
 
 ---
 

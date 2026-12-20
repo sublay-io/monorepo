@@ -1,89 +1,93 @@
 ---
 title: "Space"
-description: "The shape of a Space object returned by the Spaces API and SDK"
+description: "Every field of a space, and who can see, read, join and post in it"
 ---
 
-A space groups entities and members under one named container, with its own membership and permission rules. Spaces can nest inside other spaces, have configurable reading and posting permissions, and carry avatar and banner images.
+A space is a named container for [entities](/v8/data-models/entity) and the people who take part in them, such as a club, a class or a project. It has its own members, roles and settings, and can hold other spaces. Spaces need the `spaces` [bundle](/v8/bundles).
 
-The API returns three space shapes depending on context:
+| To find out | Read |
+|---|---|
+| Who can find and open a space | [Visibility](#visibility) |
+| Who can read what's in it | [Who can read content](#who-can-read-content) |
+| Who can post, comment and react | [Who can post and take part](#who-can-post-and-take-part) |
+| What a signed-out, pending, banned or suspended person gets | [What each viewer gets](#what-each-viewer-gets) |
+| How a space above affects the ones below | [What reaches the spaces below](#what-reaches-the-spaces-below) |
+| What admins, moderators and members can do | [Roles](/v8/data-models/space-member#roles) |
+| Who owns a space, and what happens when they're gone | [Owner](#owner) |
 
-- **`Space`** (the full space) — returned by the space lists, space search, and (with `memberPermissions`) space create and update.
-- **`SpaceDetailed`** — returned when fetching a single space by ID, shortId, or slug. A superset of `Space` with added permission and hierarchy context.
-- **`SpaceSummary`** — the short form of a space wherever one appears inside another record: an entity's or event's `space`, a comment's `entity.space`, a report's `space`, a breadcrumb entry, and a single space read's `parentSpace` and `childSpaces`.
+The API returns a space in three shapes. The React SDKs export a type for each:
 
-## Space
+- **`Space`**: the full space. Returned by the space lists and space search, and by space create and update, which add `memberPermissions`.
+- **`SpaceDetailed`**: a `Space` with its parent, a preview of its sub-spaces and the viewer's permissions. Returned when one space is fetched by id, short id or slug. See [SpaceDetailed](#spacedetailed).
+- **`SpaceSummary`**: the short form, used wherever a space appears inside another record. See [Space summary](#space-summary).
+
+On this page, the **viewer** is the signed-in user, or the user a service key names in `actingUserId`. A request without either has no viewer. The spaces **above** a space are its parent, its parent's parent and so on up to the top-level space; the spaces **below** it are its sub-spaces at every level. Dates are ISO 8601 strings, for example `"2026-03-14T09:26:53.589Z"`.
+
+## Properties
 
 | Property | Type | Description |
 |----------|------|-------------|
 | `id` | `string` | Unique space identifier (UUID). |
-| `shortId` | `string` | Short human-readable ID for the space (URL-safe, generated automatically). |
-| `slug` | `string \| null` | Optional URL-friendly slug. Unique per project when set. |
-| `name` | `string` | Display name of the space (3–100 characters). Every space has one. |
-| `description` | `string \| null` | Optional description (up to 1,000 characters). |
-| `userId` | `string \| null` | ID of the space's [owner](#owner): the top-level space's creator, or whoever inherited the tree when the owner's account was deleted. A child space normally has its top-level space's owner (see [Owner](#owner) for the exception). Every rule that names the space's owner means this user. `null` when the space has no owner. |
-| `avatarFileId` | `string \| null` | ID of the space's avatar image file. Set by uploading `avatarFile` on create or update; cleared by listing it in `removeFileIds` on [Update Space](/v8/api-reference/spaces/update-space). |
+| `shortId` | `string` | A short form of `id` for links, made when the space is created. It never changes. See [Slugs and short IDs](#slugs-and-short-ids). |
+| `slug` | `string \| null` | A readable name for the space's URL, in lowercase and unique in the project. `null` when it has none. See [Slugs and short IDs](#slugs-and-short-ids). |
+| `name` | `string` | Display name, 3–100 characters. Every space has one. |
+| `description` | `string \| null` | Description, up to 1,000 characters. `null` when it has none. |
+| `userId` | `string \| null` | The id of the space's [owner](#owner). `null` when it has none. |
+| `avatarFileId` | `string \| null` | The id of the space's avatar image, set by uploading `avatarFile` on [create](/v8/api-reference/spaces/create-space) or [update](/v8/api-reference/spaces/update-space), and removed with `removeFileIds` on update. `null` when it has none. |
 | `avatarFile` | `File \| null \| undefined` | Present only when `include` contains `"files"`: the avatar [File](/v8/data-models/file), or `null` when the space has none or the `files-images` bundle isn't installed. |
-| `bannerFileId` | `string \| null` | ID of the space's banner image file. Set and cleared like `avatarFileId`, with `bannerFile`. |
+| `bannerFileId` | `string \| null` | The same for the banner, uploaded as `bannerFile` and removed the same way. |
 | `bannerFile` | `File \| null \| undefined` | Present only when `include` contains `"files"`; same as `avatarFile`, for the banner. |
-| `readingPermission` | `"anyone" \| "members"` | Who can read content in the space: `"anyone"` who can read the space above it, or only its active members and the admins and moderators of the spaces above it (`"members"`). Inherited by sub-spaces; see [Who can read content](#who-can-read-content). |
-| `postingPermission` | `"anyone" \| "members" \| "team"` | Who can post entities in the space: `"anyone"`, its active members (`"members"`), or only its active admins and moderators (`"team"`), counting [power from above](/v8/data-models/space-member#power-from-above). Commenting and reacting don't follow it; see [Who can post and take part](#who-can-post-and-take-part). Creating an event in the space always needs active membership of it, or admin or moderator power there from a space above: anyone else, or anyone banned in the space itself, gets `403 event/not-space-member`; an active member banned in a space above it, or without the admin or moderator role in a `"team"` space, gets `403 space/posting-not-allowed`. |
-| `visibility` | `"public" \| "unlisted" \| "private"` | Who can find and see the space — independent of `readingPermission`, which controls who can read the content. `public` (the default) is listed in the directory and search; `unlisted` isn't listed but is reachable by id, short id or slug; `private` is seen only by its active members and by the admins and moderators of the spaces above it, and answers `404` to everyone else. See [Visibility](#visibility) below. |
-| `nsfw` | `boolean` | The space's **own** NSFW flag. `false` by default. Set by space admins on [create](/v8/hooks/spaces/use-create-space)/[update](/v8/hooks/spaces/use-update-space) or by a project admin from the dashboard. See [NSFW flagging](#nsfw-flagging). |
-| `nsfwEffective` | `boolean` | **Denormalized, read-only.** `true` when this space's own `nsfw` is `true` **or** any ancestor space is NSFW. Maintained top-down on write and cascaded to descendants. This is the value the space `nsfwFilter` keys off, and it feeds each entity's live `nsfwEffective`. See [NSFW flagging](#nsfw-flagging). |
-| `requireJoinApproval` | `boolean` | Whether joining requires moderator/admin approval. When `true`, new joins enter `pending` status. |
-| `parentSpaceId` | `string \| null` | ID of the parent space, if this is a sub-space. |
-| `depth` | `number` | Nesting depth (0 for root spaces, incremented for each sub-level). Maximum depth is 10. |
-| `metadata` | `Record<string, any>` | Arbitrary key-value data attached to the space. Up to 64 KB. |
-| `isMember` | `boolean \| undefined` | The viewer's standing, with `userStatus`: whether the viewer (the signed-in user, or the user a service key names in `actingUserId`) is an active member of this space, with no ban in it or in any space above it (`userStatus` is `"active"`). On single space reads, [Create Space](/v8/api-reference/spaces/create-space), [Update Space](/v8/api-reference/spaces/update-space) and the space lists (all, mine, mutual); `false` with no viewer. Not on space search. |
-| `userStatus` | `"pending" \| "active" \| "banned" \| "rejected" \| null \| undefined` | The viewer's membership status in this space, on the same reads as `isMember`: `"banned"` when the viewer is banned here **or in any space above** (whatever their membership here, or with none), otherwise their own membership's status, or `null` with no membership (and with no viewer). |
-| `membersCount` | `number` | Computed count of active members. |
-| `childSpacesCount` | `number` | Computed count of the direct sub-spaces the viewer can see that are `public`, that the viewer is an active member of, or that the viewer has [power](/v8/data-models/space-member#power-from-above) in from a space above — the same sub-spaces `childSpaces` and `parentSpaceId=<id>` list (see [Visibility](#visibility)). |
-| `createdAt` | `Date` | Timestamp when the space was created. |
-| `updatedAt` | `Date` | Timestamp when the space was last updated. |
-
-### Owner
-
-A space's owner is its `userId`. The creator of a top-level space owns it, and every child space created under it gets the same owner, so one user owns the whole tree. Whoever creates a child space is its admin, not its owner. Only the owner can delete a space, promote or demote admins, and ban or unban an admin. The owner can't leave the space, their role can't be lowered, and nobody can ban them in a space they own or in a space above one they own (`403 space/target-is-owner`). An owner whose admin role was lowered through the v7 API stays the owner, but can't change roles until they're an admin again.
-
-When the owner's account is deleted, the tree passes to the top-level space's longest-serving active admin (the one who joined it first), who becomes the owner of every space in the tree the deleted user owned. With no such admin, it passes to the top-level space's longest-serving active moderator, who is also made an admin of the top-level space. Nobody else inherits a tree: not plain members, not pending, rejected or banned members, not admins of a child space only, not anyone banned in the top-level space or any space below it, not anyone with a suspension in force, and not other users deleted at the same time. Nobody is notified and no webhook is sent. A child space the deleted user owned under a space they didn't own (possible for spaces created through the v7 API) passes to the owner of the space above it, as they are (the rules above on bans and suspensions don't apply to this case), or to nobody when that space has none.
-
-When nobody qualifies, the tree has no owner (`userId: null`). Then no user can delete its spaces or change its admins through the API; you can still delete it from the dashboard. A child space created under a space with no owner has no owner either: its creator is its admin.
+| `readingPermission` | `"anyone" \| "members"` | Who can read the space's content: everyone who can see the space and read the space above it, or only its members. `"anyone"` by default. See [Who can read content](#who-can-read-content). |
+| `postingPermission` | `"anyone" \| "members" \| "team"` | Who can post entities: everyone who can read the space, its active members, or its admins and moderators. `"members"` by default. Comments and reactions don't follow it. See [Who can post and take part](#who-can-post-and-take-part). |
+| `visibility` | `"public" \| "unlisted" \| "private"` | Who can find and see the space. `"public"` by default. See [Visibility](#visibility). |
+| `nsfw` | `boolean` | The space's own NSFW flag. `false` by default. See [NSFW flagging](#nsfw-flagging). |
+| `nsfwEffective` | `boolean` | `true` when this space, or any space above it, has `nsfw: true`. Read-only: it follows the flags. See [NSFW flagging](#nsfw-flagging). |
+| `requireJoinApproval` | `boolean` | Whether [joining](/v8/api-reference/spaces/membership/join-space) makes a `"pending"` request that an admin or moderator must approve. `true` by default. With `false`, whoever joins is a member at once. |
+| `parentSpaceId` | `string \| null` | The id of the space this one is directly under. `null` for a top-level space. Set when the space is created: a space can't be moved. |
+| `depth` | `number` | How many spaces are above this one: `0` for a top-level space, at most `10`. |
+| `metadata` | `Record<string, any>` | Your own data, up to 64 KB. `{}` by default. Everyone who can see the space can read it. |
+| `isMember` | `boolean \| undefined` | Whether the viewer is an active member, with no ban here or in any space above. `false` with no viewer. Present everywhere but on [space search](/v8/api-reference/search/search-spaces). |
+| `userStatus` | `"pending" \| "active" \| "banned" \| "rejected" \| null \| undefined` | The viewer's standing, present with `isMember`: `"banned"` when they are banned here **or in any space above**, member or not; otherwise the status of their membership, or `null` when they have none. `null` with no viewer. |
+| `membersCount` | `number` | How many active members this space has. Pending, rejected and banned memberships aren't counted, and neither are the members of other spaces or people with [power from above](/v8/data-models/space-member#power-from-above). |
+| `childSpacesCount` | `number` | How many direct sub-spaces the viewer can list, so it differs between viewers. Equals the `totalItems` of [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces) with this space as `parentSpaceId`. See [Where it applies](#where-it-applies). |
+| `createdAt` | `string` | When the space was created. |
+| `updatedAt` | `string` | When the space was last updated. |
 
 ## SpaceDetailed
 
-Returned when fetching a single space by ID, shortId, or slug. Includes all `Space` fields plus the following:
+Returned when one space is fetched by [id](/v8/api-reference/spaces/fetch-space), [short id](/v8/api-reference/spaces/fetch-space-by-short-id) or [slug](/v8/api-reference/spaces/fetch-space-by-slug). It has every `Space` field, and:
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `memberPermissions` | `SpaceMemberPermissions` | What the viewer may do in this space (the signed-in user, or the user a service key names in `actingUserId`): their powers. Always present, also for a user with no membership. A signed-out caller, and a service key naming nobody, get the anonymous view. The viewer's standing (membership and bans) is the space's `isMember` and `userStatus`. See [How permissions are calculated](#how-permissions-are-calculated). |
-| `parentSpace` | `SpaceSummary \| null` | The parent space as a [space summary](#space-summary). `null` for root-level spaces, and when the viewer can't see the parent (`parentSpaceId` still names it). |
-| `childSpaces` | `SpaceSummary[]` | Up to 10 immediate child spaces as [space summaries](#space-summary), A–Z by name: the direct sub-spaces the viewer can see that are `public`, that the viewer is an active member of, or that the viewer has power in from a space above. |
+| `memberPermissions` | `SpaceMemberPermissions` | What the viewer may do in the space. Always present, also for someone with no membership and for a request with no viewer. See [SpaceMemberPermissions](#spacememberpermissions). |
+| `parentSpace` | `SpaceSummary \| null` | The space directly above, as a [space summary](#space-summary). `null` for a top-level space, and when the viewer can't see the parent (`parentSpaceId` still names it). |
+| `childSpaces` | `SpaceSummary[]` | Up to 10 direct sub-spaces, as [space summaries](#space-summary), A–Z by name: the first of those `childSpacesCount` counts. Page through all of them with [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces) and `parentSpaceId`. |
 
 With `include=files`, the space itself carries `avatarFile` and `bannerFile`, and `parentSpace` and each of `childSpaces` carry their `avatarFile`.
 
 ## Space Summary
 
-The short form of a space, used wherever a space appears inside another record. It never carries a banner, counts, permissions, the description or timestamps.
+The short form of a space, exported as `SpaceSummary`. It is used wherever a space appears inside another record: an entity's or event's `space`, a comment's `entity.space`, a report's `space`, a breadcrumb entry, and `parentSpace` and `childSpaces` above. It never carries a banner, counts, permissions, the description or timestamps.
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `id` | `string` | Space UUID. |
-| `shortId` | `string` | Short identifier. |
+| `id` | `string` | The space's id (UUID). |
+| `shortId` | `string` | Its short id. |
 | `name` | `string` | Display name. |
-| `slug` | `string \| null` | URL slug. |
-| `parentSpaceId` | `string \| null` | ID of the parent space, if any. |
-| `visibility` | `"public" \| "unlisted" \| "private"` | Listing/discoverability level. |
+| `slug` | `string \| null` | Its slug. `null` when it has none. |
+| `parentSpaceId` | `string \| null` | The id of the space directly above. `null` for a top-level space. |
+| `visibility` | `"public" \| "unlisted" \| "private"` | Who can find and see it. See [Visibility](#visibility). |
 | `metadata` | `Record<string, any>` | The space's metadata. |
-| `avatarFileId` | `string \| null` | Avatar file ID. |
+| `avatarFileId` | `string \| null` | The id of its avatar image. `null` when it has none. |
 | `requireJoinApproval` | `boolean` | Whether joining needs approval, so a feed card can show the right join action. |
 | `isMember` | `boolean` | Whether the viewer is an active member, with no ban here or in any space above. `false` with no viewer. |
-| `userStatus` | `"pending" \| "active" \| "banned" \| "rejected" \| null` | The viewer's membership status: `"banned"` when the viewer is banned here or in any space above, otherwise their own membership's status, or `null` with no membership (and with no viewer). |
+| `userStatus` | `"pending" \| "active" \| "banned" \| "rejected" \| null` | The viewer's standing, as on the full space. |
 | `avatarFile` | `File \| null` | Present only when the request's `include` contains `"files"`: the avatar [File](/v8/data-models/file), or `null` when there is none or the `files-images` bundle isn't installed. |
 
 ```json
 {
-  "id": "1b2c…",
-  "shortId": "k3v9qz",
+  "id": "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  "shortId": "cxB43zktgjZ1FecVsHMQUQ",
   "name": "Design",
   "slug": "design",
   "parentSpaceId": null,
@@ -98,9 +102,9 @@ The short form of a space, used wherever a space appears inside another record. 
 
 ## SpaceMemberPermissions
 
-The viewer's powers in a space. Their standing (membership and bans) isn't part of it: read the space's `isMember` and `userStatus`.
+What the viewer may do in a space. Whether they're a member or banned isn't part of it: read the space's `isMember` and `userStatus`.
 
-Always included in `SpaceDetailed.memberPermissions`, and returned as `memberPermissions` by [Create Space](/v8/api-reference/spaces/create-space) and [Update Space](/v8/api-reference/spaces/update-space). [Join Space](/v8/api-reference/spaces/membership/join-space) and [Leave Space](/v8/api-reference/spaces/membership/leave-space) don't return it: fetch the space again after either to read the new values. [Check My Membership](/v8/api-reference/spaces/membership/check-my-membership) returns the same values as `permissions`. Lists of spaces don't carry it.
+A single space read returns it as `memberPermissions`, and so do [Create Space](/v8/api-reference/spaces/create-space) and [Update Space](/v8/api-reference/spaces/update-space). [Check My Membership](/v8/api-reference/spaces/membership/check-my-membership) returns the same values as `permissions`. Lists don't carry it, and neither do [Join Space](/v8/api-reference/spaces/membership/join-space) and [Leave Space](/v8/api-reference/spaces/membership/leave-space): fetch the space again after either.
 
 | Property | Type | Description |
 |----------|------|-------------|
@@ -112,55 +116,61 @@ Always included in `SpaceDetailed.memberPermissions`, and returned as `memberPer
 
 ### How Permissions Are Calculated
 
-- **`canRead`** — the user can see the space (see [Who sees a space](#who-sees-a-space)), and either is an active member of it, has admin or moderator power in it from a space above, or its `readingPermission` is `"anyone"` and they can read the space above it. A top-level `"anyone"` space can be read by anyone who can see it. Reading is inherited: below a `"members"` space, every space is members-only too, even one set to `"anyone"`. Such a sub-space can be read by active members of the sub-space itself, of the `"members"` space above it, or of any space in between. A pending, banned or rejected user isn't an active member, so they read a space only where `"anyone"` reading reaches it.
-- **`canPost`** — `canRead`, no ban in this space or in any space above it, and the space's `postingPermission`: `"anyone"` lets every user who can read the space post, `"members"` its active members and its admins and moderators, and `"team"` its admins and moderators — power from a space above counts for both. A ban in a space above counts even when the user has no membership, or a pending one, in this space.
-- **`canPost` for the anonymous view** — a signed-out caller, or a service key naming nobody: `true` only when the project's **Who can create entities without an author** setting is **Everyone**, the space's `postingPermission` is `"anyone"`, and anyone can read the space. Otherwise `false`.
-- **`isAdmin`, `isModerator`, `canModerate`** — come from the user's [effective role](/v8/data-models/space-member#stored-role-and-effective-role): the highest of their role on an active membership here and any admin or moderator role they hold in a space above, unless a ban here or in between cancels it. So someone who runs this space from above gets `isAdmin` (or `isModerator`) and `canModerate` true while the space's `isMember` is `false` (and its `userStatus` is `"pending"` or `"rejected"` if they have such a membership here). For the anonymous view they are `false`.
+- **`canRead`**: the user can see the space (see [Who sees a space](#who-sees-a-space)), and either is an active member of it, has admin or moderator power in it from a space above, or its `readingPermission` is `"anyone"` and they can read the space above it. A top-level `"anyone"` space can be read by anyone who can see it. Reading is inherited: below a `"members"` space, every space is members-only too, even one set to `"anyone"`. Such a sub-space can be read by active members of the sub-space itself, of the `"members"` space above it, or of any space in between. A pending, banned or rejected user isn't an active member, so they read a space only where `"anyone"` reading reaches it.
+- **`canPost`**: `canRead`, no ban in this space or in any space above it, and the space's `postingPermission`: `"anyone"` lets every user who can read the space post, `"members"` its active members and its admins and moderators, and `"team"` its admins and moderators. Power from a space above counts for both. A ban in a space above counts even when the user has no membership, or a pending one, in this space.
+- **`canPost` with no viewer** (the anonymous view), for a signed-out caller or a service key naming nobody: `true` only when the project's **Who can create entities without an author** setting is **Everyone**, the space's `postingPermission` is `"anyone"`, and anyone can read the space. Otherwise `false`.
+- **`isAdmin`, `isModerator` and `canModerate`** come from the user's [effective role](/v8/data-models/space-member#stored-role-and-effective-role): the highest of their role on an active membership here and any admin or moderator role they hold in a space above, unless a ban here or in between cancels it. So someone who runs this space from above gets `isAdmin` (or `isModerator`) and `canModerate` true while the space's `isMember` is `false` (and its `userStatus` is `"pending"` or `"rejected"` if they have such a membership here). For the anonymous view they are `false`.
 
 `memberPermissions` describes a viewer, not what your backend may write. A service key naming nobody gets the anonymous view, so it can report `canPost: false` (or `canRead: false`) for a space where that key may still create entities without an author (see [Acting as a user](/v8/authentication#acting-as-a-user)). To learn what a user may do, name them in `actingUserId`.
 
 ## Visibility
 
-`visibility` is a distinct axis from `readingPermission`. **Visibility governs who can find and see the space; reading permission governs who can *read the content* inside it.** You can have a `public` space that only members can read, or an `unlisted` space that anyone can read once they have the link.
+`visibility` decides who can find and see the space. `readingPermission` decides who can read the content inside it. The two are separate: a `public` space can be readable by members only, and an `unlisted` one by anyone who has the link.
 
 | Value | Behavior |
 |-------|----------|
 | `public` | **Default.** Listed in the directory and search, and reachable by anyone who can see the space above it. |
 | `unlisted` | Not listed in the directory ([Fetch Spaces](/v8/api-reference/spaces/fetch-spaces) across levels) or search, for anyone, and listed under its parent (sub-space lists and previews) only for its active members and the admins and moderators of the spaces above it. Reachable by id, short id or slug by anyone who can see the space above it. Joining works as for a public space. |
-| `private` | Seen only by its **active** members and by the admins and moderators of the spaces above it ([power from above](/v8/data-models/space-member#power-from-above)). To everyone else — users with a `pending`, `banned` or `rejected` membership, other users, signed-out callers, and a service key without `actingUserId` — it answers exactly like a space that doesn't exist (`404 space/not-found`), apart from the exceptions under [Where it applies](#where-it-applies). It can't be joined by anyone who can't see it (an admin or moderator of a space above can see it, and join it); its moderators and admins [add](/v8/api-reference/spaces/membership/add-member) its members. |
+| `private` | Seen only by its **active** members and by the admins and moderators of the spaces above it ([power from above](/v8/data-models/space-member#power-from-above)). To everyone else (users with a `pending`, `banned` or `rejected` membership, other users, signed-out callers, and a service key without `actingUserId`) it answers exactly like a space that doesn't exist (`404 space/not-found`), apart from the exceptions under [Where it applies](#where-it-applies). It can't be joined by anyone who can't see it (an admin or moderator of a space above can see it, and join it); its moderators and admins [add](/v8/api-reference/spaces/membership/add-member) its members. |
 
 ### Who Sees a Space
 
-A viewer — the signed-in user, or the user a service key names in `actingUserId` — sees a space when they are an active member of it, **or** when they are an active admin or moderator of a space above it, **or** when it isn't `private` and they can see the space above it. A top-level space that isn't `private` is seen by everyone. Power from above doesn't count where the viewer is banned in the space or in a space above it.
+A viewer sees a space when any of these is true:
+
+- they're an active member of it;
+- they're an active admin or moderator of a space above it ([power from above](/v8/data-models/space-member#power-from-above)), and aren't banned in this space or in any space above it;
+- it isn't `private`, and they can see the space above it.
+
+A top-level space that isn't `private` is seen by everyone, signed out included.
 
 So a private space hides everything under it from non-members, whatever those spaces' own visibility, except from the admins and moderators of the private space and of the spaces above it. A member of a sub-space still sees that sub-space (and the non-private spaces under it) even when they can't see a private space above it; they don't see that private space.
 
-Each space keeps its own `visibility`; nothing is changed or refused when you nest spaces. Visibility changes take effect immediately and are freely reversible.
+Each space keeps its own `visibility`: nesting spaces changes and refuses nothing. A change takes effect immediately and can be undone.
 
 ### Where it Applies
 
-- **Single reads** of a space the viewer can't see answer `404 space/not-found` — [by id](/v8/api-reference/spaces/fetch-space), [short id](/v8/api-reference/spaces/fetch-space-by-short-id) and [slug](/v8/api-reference/spaces/fetch-space-by-slug) — and so do its [breadcrumb](/v8/api-reference/spaces/fetch-breadcrumb), [rules](/v8/api-reference/spaces/rules/list-rules), [members](/v8/api-reference/spaces/membership/list-members), [team](/v8/api-reference/spaces/membership/list-team), [join](/v8/api-reference/spaces/membership/join-space), [delete](/v8/api-reference/spaces/delete-space), the moderator and admin actions, creating a sub-space in it (`404 space/parent-not-found`), and creating an event in it (`404 event/space-not-found`). The `404` comes before any permission check, so it never confirms the space exists. [Check my membership](/v8/api-reference/spaces/membership/check-my-membership) is the exception: a user with any membership in the space gets it back.
-- **Lists across levels** — [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces) with `parentSpaceId` left out, `none` or `any`, and [space search](/v8/api-reference/search/search-spaces) — show a space only if it **and every space above it** are `public`, whoever asks.
-- **Lists under one parent** — [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces) with `parentSpaceId=<id>` and the `childSpaces` preview — show the direct sub-spaces the viewer can see that are `public`, that the viewer is an active member of, or that the viewer has power in from a space above. So an `unlisted` or `private` sub-space shows only to its active members and to the admins and moderators of the spaces above it. Browsing down from a space this way lists every sub-space its admins and moderators run, at every level. `childSpacesCount` counts exactly these sub-spaces, so it always matches what the viewer can list.
+- **Single reads** of a space the viewer can't see, [by id](/v8/api-reference/spaces/fetch-space), [short id](/v8/api-reference/spaces/fetch-space-by-short-id) or [slug](/v8/api-reference/spaces/fetch-space-by-slug), answer `404 space/not-found`. So do its [breadcrumb](/v8/api-reference/spaces/fetch-breadcrumb), [rules](/v8/api-reference/spaces/rules/list-rules), [members](/v8/api-reference/spaces/membership/list-members), [team](/v8/api-reference/spaces/membership/list-team), [join](/v8/api-reference/spaces/membership/join-space), [delete](/v8/api-reference/spaces/delete-space), the moderator and admin actions, creating a sub-space in it (`404 space/parent-not-found`), and creating an event in it (`404 event/space-not-found`). The `404` comes before any permission check, so it never confirms the space exists. [Check my membership](/v8/api-reference/spaces/membership/check-my-membership) is the exception: a user with any membership in the space gets it back.
+- **Lists across levels**, which are [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces) with `parentSpaceId` left out, `none` or `any`, and [space search](/v8/api-reference/search/search-spaces), show a space only if it **and every space above it** are `public`, whoever asks.
+- **Lists under one parent**, which are [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces) with `parentSpaceId=<id>` and the `childSpaces` preview, show the direct sub-spaces the viewer can see that are `public`, that the viewer is an active member of, or that the viewer has power in from a space above. So an `unlisted` or `private` sub-space shows only to its active members and to the admins and moderators of the spaces above it. Browsing down from a space this way lists every sub-space its admins and moderators run, at every level. `childSpacesCount` counts exactly these sub-spaces, so it always matches what the viewer can list.
 - **[My spaces](/v8/api-reference/spaces/fetch-my-spaces)** and **[mutual spaces](/v8/api-reference/spaces/fetch-mutual-spaces)** list only spaces the viewer can see. An active membership always counts; a `pending`, `banned` or `rejected` membership of a space the user can't see is left out.
-- **Space chat** — [Get Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) answers `404 space/not-found` to a viewer who can't see the space, and is for active members only; anyone else who can see it gets `403`: `chat/not-a-member`, or `chat/membership-pending` / `chat/banned` for their own pending or banned membership. The chat routes that take the conversation's id answer anyone who isn't an active member of the space, or can't see it, with `404 chat/not-found`, as for a conversation that doesn't exist, even if they still hold a conversation membership; a former member of the space keeps no access to the history from before they left (see [space conversations](/v8/data-models/conversation-member#space-conversations)). It's also left out of their conversation list, unread count and chat-message search, and they get no push notifications for its new messages. Reporting a message in it, or a reputation grant on one, answers them the same way it answers someone who isn't in the conversation. A viewer who can't see the space isn't subscribed to it on their real-time connection when it connects or joins the conversation.
-- **Search, Ask and match** — [Search Content](/v8/api-reference/search/search-content), [Ask](/v8/api-reference/search/ask) and [Match Users](/v8/api-reference/match/match-users) return entities and comments only from spaces the viewer can read (see [Who can read content](#who-can-read-content)). A comment counts as being in its entity's space; content in no space is always included. Without `includeChildSpaces`, a `spaceId` the viewer can't read gives an empty result, not an error. With it, only the spaces in the subtree the viewer can read count, so a readable sub-space still counts under a space they can't read. Match's sample content follows the same rule. The interests match ranks users by are learned from all of a user's content, so they can reflect activity in spaces the asker can't see; match never shows that content.
+- **Space chat**: [Get Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) answers `404 space/not-found` to a viewer who can't see the space, and is for active members only; anyone else who can see it gets `403`: `chat/not-a-member`, or `chat/membership-pending` / `chat/banned` for their own pending or banned membership. The chat routes that take the conversation's id answer anyone who isn't an active member of the space, or can't see it, with `404 chat/not-found`, as for a conversation that doesn't exist, even if they still hold a conversation membership; a former member of the space keeps no access to the history from before they left (see [space conversations](/v8/data-models/conversation-member#space-conversations)). It's also left out of their conversation list, unread count and chat-message search, and they get no push notifications for its new messages. Reporting a message in it, or a reputation grant on one, answers them the same way it answers someone who isn't in the conversation. A viewer who can't see the space isn't subscribed to it on their real-time connection when it connects or joins the conversation.
+- **Search, Ask and match**: [Search Content](/v8/api-reference/search/search-content), [Ask](/v8/api-reference/search/ask) and [Match Users](/v8/api-reference/match/match-users) return entities and comments only from spaces the viewer can read (see [Who can read content](#who-can-read-content)). A comment counts as being in its entity's space; content in no space is always included. Without `includeChildSpaces`, a `spaceId` the viewer can't read gives an empty result, not an error. With it, only the spaces in the subtree the viewer can read count, so a readable sub-space still counts under a space they can't read. Match's sample content follows the same rule. The interests match ranks users by are learned from all of a user's content, so they can reflect activity in spaces the asker can't see; match never shows that content.
 - **Events** in a space follow the space: an event in a space the viewer can't read answers `404 event/not-found` on single reads and is left out of event lists, with totals that match, and its guest list follows it. RSVPing while banned in the event's space or a space above it answers `403 space/posting-not-allowed`. Hosts need active membership of the event's space, or admin or moderator power there from a space above, to use their host powers, and the space's admins and moderators, including those with power from above, see every event in it. See [Event → Visibility](/v8/data-models/event#visibility) and [Owner and hosts](/v8/data-models/event#owner-and-hosts).
-- **Embedded spaces** — `parentSpace` on a space, and the `space` on your own drafts in [Fetch Drafts](/v8/api-reference/entities/fetch-drafts) and your own soft-deleted entities in [Fetch Deleted Entities](/v8/api-reference/entities/fetch-deleted-entities), are `null` when the viewer can't see that space. The rest of the response is unchanged, and `parentSpaceId` / `spaceId` still name it. Any other entity, comment or event in a space the viewer can't read isn't returned at all.
-- **Content** — entities, the comments on them and their reactions follow [who can read content](#who-can-read-content), which includes seeing the space: content in a space the viewer can't see is never readable. Creating or publishing an entity in a space the caller can't see answers `404 entity/space-not-found` (see [Who can post and take part](#who-can-post-and-take-part)).
-- **Reports and collections** — reporting an entity or comment the user can't read answers `404 report/target-not-found`, and saving such an entity to a collection `404 entity/not-found`, both like a missing target. A collection's entities list and its `entityCount` leave out entities the owner can't read.
-- **Reputation** — a user's [`spaceReputation`](/v8/data-models/reputation#who-sees-space-reputation) in a space counts only for a viewer who can read that space's content; for anyone else it reads `0`. [Reputation grants](/v8/data-models/reputation-grant) follow the same rule: granting into a space the sender can't read, or on an entity or comment they can't read, answers like a missing space or target (`404`), and the grants list and grant summaries leave out grants tied to a space the viewer can't read and grants on content they can't read.
-- **Notifications** — a notification about content in a space (a mention, a reply or comment, a reaction or reaction milestone, a reputation grant tied to a space or given on an entity or comment in one) goes only to recipients who can read that space when it's sent. Anyone else gets nothing: no notification, no push notification and no `notificationCreated` webhook. A comment goes by its entity's space. Notifications already sent aren't taken back.
+- **Embedded spaces**: `parentSpace` on a space, and the `space` on your own drafts in [Fetch Drafts](/v8/api-reference/entities/fetch-drafts) and your own soft-deleted entities in [Fetch Deleted Entities](/v8/api-reference/entities/fetch-deleted-entities), are `null` when the viewer can't see that space. The rest of the response is unchanged, and `parentSpaceId` / `spaceId` still name it. Any other entity, comment or event in a space the viewer can't read isn't returned at all.
+- **Content**: entities, the comments on them and their reactions follow [who can read content](#who-can-read-content), which includes seeing the space: content in a space the viewer can't see is never readable. Creating or publishing an entity in a space the caller can't see answers `404 entity/space-not-found` (see [Who can post and take part](#who-can-post-and-take-part)).
+- **Reports and collections**: reporting an entity or comment the user can't read answers `404 report/target-not-found`, and saving such an entity to a collection `404 entity/not-found`, both like a missing target. A collection's entities list and its `entityCount` leave out entities the owner can't read.
+- **Reputation**: a user's [`spaceReputation`](/v8/data-models/reputation#who-sees-space-reputation) in a space counts only for a viewer who can read that space's content; for anyone else it reads `0`. [Reputation grants](/v8/data-models/reputation-grant) follow the same rule: granting into a space the sender can't read, or on an entity or comment they can't read, answers like a missing space or target (`404`), and the grants list and grant summaries leave out grants tied to a space the viewer can't read and grants on content they can't read.
+- **Notifications**: a notification about content in a space (a mention, a reply or comment, a reaction or reaction milestone, a reputation grant tied to a space or given on an entity or comment in one) goes only to recipients who can read that space when it's sent. Anyone else gets nothing: no notification, no push notification and no `notificationCreated` webhook. A comment goes by its entity's space. Notifications already sent aren't taken back.
 
 ## Who Can Read Content
 
-`readingPermission` decides who can read the content inside a space: its entities, the comments on them, and the reactions on both. A viewer — the signed-in user, or the user a service key names in `actingUserId` — reads a space's content when they can [see the space](#who-sees-a-space) **and**:
+`readingPermission` decides who can read the content inside a space: its entities, the comments on them, and the reactions on both. A viewer reads a space's content when they can [see the space](#who-sees-a-space) **and**:
 
 - they're an active member of the space, **or**
 - they're an active admin or moderator of a space above it (see [Power from above](/v8/data-models/space-member#power-from-above); a ban in the space or above cancels it), **or**
 - the space's `readingPermission` is `"anyone"` and they can read the space above it (a top-level `"anyone"` space is read by everyone who sees it).
 
-So reading is inherited: a `"members"` space keeps its content, and the content of every `"anyone"` space under it, from anyone who isn't an active member of it or of one of those sub-spaces, or an admin or moderator of a space above. An active member of an `"anyone"` sub-space reads that sub-space even when they aren't a member of the `"members"` space above it. A space below another `"members"` space starts the rule again: only its own active members read it.
+So reading is inherited: a `"members"` space keeps its content, and the content of every `"anyone"` space under it, from anyone who isn't an active member of it or of one of those sub-spaces, or an admin or moderator of a space above. An active member of an `"anyone"` sub-space reads that sub-space even when they aren't a member of the `"members"` space above it. A `"members"` space below another one starts the rule again: being a member of the one above isn't enough to read it.
 
 Only an **active** membership counts. A `pending`, `banned` or `rejected` user reads exactly what a non-member reads (unless they have power from above, which a ban cancels): a banned user still reads an `"anyone"` space they can see, and can't read a `"members"` one. Signed-out callers, and a service key without `actingUserId`, read only content in spaces where every space from the top down to this one is `"anyone"` and none is `private`. To read members-only or private content with a service key, name a member with `actingUserId`.
 
@@ -177,7 +187,7 @@ A space's [rules](/v8/api-reference/spaces/rules/list-rules) don't follow `readi
 
 ## Who Can Post and Take Part
 
-**Posting** — creating an entity in a space (a draft included), publishing a draft in it, and editing an entity in it — needs all three:
+**Posting** is creating an entity in a space (a draft included), publishing a draft in it, and editing an entity in it. It needs all three:
 
 - reading the space's content ([who can read content](#who-can-read-content));
 - no ban in the space or in any space above it, including spaces where the user has no membership;
@@ -185,7 +195,7 @@ A space's [rules](/v8/api-reference/spaces/rules/list-rules) don't follow `readi
 
 A signed-out caller (allowed only while the project lets anonymous callers create entities without an author) posts only in an `"anyone"` space whose content signed-out callers can read. A service key without `actingUserId` creates app-owned entities in any space, private ones included, and edits them anywhere; reading that content back still needs `actingUserId` naming a member. A service key with `actingUserId` gets exactly that user's answer.
 
-**Taking part** — commenting, replying, reacting to an entity or a comment, and editing your own comment — needs reading the content and no ban in its space or any space above it. `postingPermission` isn't consulted, so a `"team"` space still takes comments and reactions from everyone who reads it. A comment goes by its entity's space.
+**Taking part** is commenting, replying, reacting to an entity or a comment, and editing your own comment. It needs reading the content and no ban in its space or any space above it. `postingPermission` isn't consulted, so a `"team"` space still takes comments and reactions from everyone who reads it. A comment goes by its entity's space.
 
 | Situation | Answer |
 |-----------|--------|
@@ -203,37 +213,98 @@ Every `space/posting-not-allowed` refusal has the same body, whatever the cause:
 { "error": "You can't post or take part in this space.", "code": "space/posting-not-allowed" }
 ```
 
-When a space response carries `memberPermissions`, its `canPost` is this posting rule for the viewer.
+When a space response carries `memberPermissions`, its `canPost` is this posting rule for the viewer. It doesn't count a suspension: a [suspended](/v8/sdk/moderation/suspensions) user is refused with `403 user/suspended` whatever it says.
+
+**Creating an event** in a space always needs active membership of it, or admin or moderator power there from a space above. Anyone else, and anyone banned in the space itself, gets `403 event/not-space-member`. In a `"team"` space, a plain member gets `403 space/posting-not-allowed`, and so does a member who is banned in a space above.
+
+## What Each Viewer Gets
+
+For a space whose own settings and those of the spaces above it are as the column says:
+
+| Viewer | Public or unlisted, `"anyone"` reads | Public or unlisted, `"members"` read | Private |
+|---|---|---|---|
+| Signed out, or a service key naming nobody | Sees and reads it | Sees it, can't read it | `404` |
+| Signed in, no membership | Sees and reads it, can comment and react, can join | Sees it, can't read it, can join | `404` |
+| `pending` or `rejected` | The same as with no membership | The same as with no membership | `404` |
+| Active member | Reads and takes part; posts unless it's a `"team"` space | The same | The same |
+| Admin or moderator of a space above | Everything that role allows, without being a member | The same | The same |
+| Banned, here or in a space above | Sees and reads it, can't post, take part or join | Sees it, can't read it, can't join | `404` |
+
+- **Posting with no membership** works only with `postingPermission: "anyone"`, and only where the viewer can read. A service key naming nobody is the exception: it can create app-owned entities in any space, though it can't read them back from a private or members-only one.
+- **[Check My Membership](/v8/api-reference/spaces/membership/check-my-membership)** tells a pending, rejected or banned user their status even where everything else answers `404`.
+- **A suspended user** sees and reads what they did before, but can't create a space, join one, be added to one, or [post and take part](/v8/sdk/moderation/suspensions).
+- **A block between two users** changes nothing about which spaces they see, read or join, or about the member lists they appear in. It only stops one from [adding](/v8/api-reference/spaces/membership/add-member) the other. What a person posted can still be hidden from someone they blocked (see [Blocking](/v8/sdk/moderation/overview#blocking)).
+
+## What Reaches the Spaces Below
+
+A sub-space has its own members and settings. These reach it from the spaces above, and a change above takes effect below at once:
+
+| In a space | In every space below it |
+|---|---|
+| The admin or moderator role | The same power, without a membership there. See [Power from above](/v8/data-models/space-member#power-from-above) |
+| A ban | Covers them all: the person can't join, post or take part, and loses any power from above. Their active memberships there become `banned`. See [Bans in a space tree](/v8/data-models/space-member#bans-in-a-space-tree) |
+| `visibility: "private"` | Hidden from everyone who can't see this space, unless they're an active member further down the tree |
+| `readingPermission: "members"` | Members-only too, whatever their own setting |
+| `nsfw: true` | `nsfwEffective: true` |
+| The owner | The same owner. See [Owner](#owner) |
+
+These stay with the space they're set on: plain membership, `postingPermission`, `requireJoinApproval`, `nsfw` and `visibility` as stored, and [rules](/v8/api-reference/spaces/rules/list-rules).
+
+## Owner
+
+A space's owner is its `userId`. The creator of a top-level space owns it, and every child space created under it gets the same owner, so one user owns the whole tree. Whoever creates a child space is its admin, not its owner. Only the owner can delete a space, promote or demote admins, and ban or unban an admin. The owner can't leave the space, their role can't be lowered, and nobody can ban them in a space they own or in a space above one they own (`403 space/target-is-owner`). An owner whose admin role was lowered through the v7 API stays the owner, but can't change roles until they're an admin again.
+
+When the owner's account is deleted, the tree passes to the top-level space's longest-serving active admin (the one who joined it first), who becomes the owner of every space in the tree the deleted user owned. With no such admin, it passes to the top-level space's longest-serving active moderator, who is also made an admin of the top-level space. Nobody else inherits a tree: not plain members, not pending, rejected or banned members, not admins of a child space only, not anyone banned in the top-level space or any space below it, not anyone with a suspension in force, and not other users deleted at the same time. Nobody is notified and no webhook is sent. A child space the deleted user owned under a space they didn't own (possible for spaces created through the v7 API) passes to the owner of the space above it, as they are (the rules above on bans and suspensions don't apply to this case), or to nobody when that space has none.
+
+When nobody qualifies, the tree has no owner (`userId: null`). Then no user can delete its spaces or change its admins through the API; you can still delete it from the dashboard. A child space created under a space with no owner has no owner either: its creator is its admin.
+
+## Slugs and Short IDs
+
+A space can be fetched by any of three ids:
+
+- **`id`**: the UUID every other endpoint takes.
+- **`shortId`**: the same id in 22 or so letters and digits, for links. It is case-sensitive and never changes.
+- **`slug`**: a readable name you choose, or `null`. It can be changed or cleared, and another space can then take it, so a link made from it can stop working or lead elsewhere.
+
+A slug is 3–50 characters: letters and numbers of any alphabet, with single hyphens or underscores between them (`design-team`, not `design--team` or `-design`). It is trimmed and stored in lowercase, so `Design` and `design` are the same slug. No two spaces in a project can share one, whatever level they're on. [Check Slug Availability](/v8/api-reference/spaces/check-slug) tells whether one is taken.
+
+## Nesting
+
+A sub-space is created with `parentSpaceId`, by an admin of the parent or of a space above it. Spaces nest up to 10 levels below the top-level space (`depth: 10`); going deeper is refused with `400 space/max-depth-exceeded`. A space stays where it was created.
+
+List the spaces under one with [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces), and get the path down to one with [Fetch Space Breadcrumb](/v8/api-reference/spaces/fetch-breadcrumb).
 
 ## NSFW Flagging
 
-NSFW is a separate axis from both `visibility` and `moderationStatus` — flagging a space (or entity) NSFW **labels** it, it does not hide or remove it. Every space carries its own `nsfw` boolean plus a denormalized `nsfwEffective`:
+Flagging a space NSFW **labels** it. It doesn't hide or remove anything, and has nothing to do with `visibility` or moderation. Each space has two fields:
 
-- **`nsfw`** — the space's own flag, defaulting to `false`. Toggled by space admins (via [create](/v8/hooks/spaces/use-create-space)/[update](/v8/hooks/spaces/use-update-space)) or by project admins from the dashboard.
-- **`nsfwEffective`** — the denormalized rollup:
+- **`nsfw`** is the space's own flag, `false` by default. An admin sets it when [creating](/v8/api-reference/spaces/create-space) or [updating](/v8/api-reference/spaces/update-space) the space, and a project admin can set it from the dashboard.
+- **`nsfwEffective`** is `true` when the space's own `nsfw` is `true` **or** any space above it is flagged. You can't set it. Flagging a space, or taking its flag off, updates every space below it at once. A space below that is flagged itself, or is under another flagged space, stays NSFW.
 
-  ```
-  nsfwEffective = own nsfw OR any ancestor space's nsfw
-  ```
+An entity's `nsfwEffective` follows its space's, so flagging a space also marks every entity in it and in the spaces below. See [Entity → NSFW flagging](/v8/data-models/entity#nsfw-flagging).
 
-  It is maintained **on write**: creating a space under an NSFW parent inherits `nsfwEffective = true` even if its own `nsfw` is `false`, and toggling a space's own `nsfw` recomputes `nsfwEffective` top-down across its entire descendant subtree in the same transaction. A root space's `nsfwEffective` equals its own `nsfw`.
-
-Because `nsfwEffective` folds in the whole ancestor chain, it is what an entity's live `nsfwEffective` reads from — flagging a space instantly cascades to every entity within it and its sub-spaces. See [Entity → NSFW flagging](/v8/data-models/entity#nsfw-flagging).
-
-To filter a list by effective NSFW, pass `nsfwFilter` to [Fetch many spaces](/v8/hooks/spaces/use-fetch-many-spaces) (`include-all` default / `exclude` / `only`).
+To filter spaces by it, pass `nsfwFilter` to [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces): `include-all` (the default), `exclude` or `only`.
 
 <Note>
-  The space `nsfwFilter` keys off each space's own `nsfwEffective`, so `only` can return an NSFW child whose safe parent is omitted — results are **not** guaranteed to form a contiguous tree. Consumers building a tree from the result should not assume completeness.
+  Each space is filtered on its own, so `only` can return an NSFW sub-space whose parent isn't NSFW and is left out. Don't assume the result forms a complete tree.
 </Note>
 
 <Note>
-  Sublay only **labels** and **filters** NSFW content. It does **not** blur, age-gate, add interstitials, or store a per-viewer "show mature content" preference — presentation is the consuming app's responsibility.
+  Sublay labels and filters NSFW content. Blurring, age checks, warnings and a viewer's "show mature content" preference are up to your app.
 </Note>
+
+## Deleting a Space
+
+Only the [owner](#owner) can [delete](/v8/api-reference/spaces/delete-space) a space. Everything in it goes with it, for good: the spaces below it, their entities, comments and events, memberships, bans, rules, reports and chats, and the reputation earned there. A project can turn space deletion off in the dashboard.
 
 ## See Also
 
-- [Space Member data model](/v8/data-models/space-member)
-- [useSpace hook](/v8/hooks/spaces/use-space)
-- [Create Space API](/v8/api-reference/spaces/create-space)
-- [Fetch Space API](/v8/api-reference/spaces/fetch-space)
-- [Set space entity NSFW hook](/v8/hooks/spaces/use-set-space-entity-nsfw)
+- [Space Member](/v8/data-models/space-member): memberships, roles and bans
+- [Spaces](/v8/sdk/spaces/overview): the guide
+- [Create Space](/v8/api-reference/spaces/create-space)
+- [Fetch Space](/v8/api-reference/spaces/fetch-space)
+- [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces)
+- [`useSpace`](/v8/hooks/spaces/use-space): the React context hook
+- [Node SDK: Spaces](/v8/node-sdk/spaces)
+- [JS SDK: Spaces](/v8/js-sdk/spaces)
+- [`useSetSpaceEntityNsfw`](/v8/hooks/spaces/use-set-space-entity-nsfw): flags one entity in a space

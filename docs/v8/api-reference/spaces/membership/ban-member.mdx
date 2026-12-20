@@ -10,11 +10,17 @@ description: "Ban a member from a space"
 | **Bundle** | [`spaces`](/v8/bundles) |
 | **Rate limit** | 30 requests per 5 minutes per IP |
 
-Sets a member's status to `"banned"`, in this space and the child spaces where they are an active member (a pending or rejected request in a child space is left as it is), and ends their membership of those spaces' chats, so they can no longer post to them, receive them or read their history (see [space conversations](/v8/data-models/conversation-member#space-conversations)). A request to join that is still pending can be banned too. Requires the caller to be a moderator or admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)). Moderators can only ban regular members. Only the **space's [owner](/v8/data-models/space#owner)** (its `userId`: the top-level space's creator, or whoever inherited the tree when the owner's account was deleted) can ban admins, and the last active admin of this space cannot be banned here. The child spaces don't need an admin of their own (this space's admins have power there), so banning the only admin of a child space from this space is allowed.
+Bans a person from a space: their membership becomes `banned`, whatever it was (a pending or declined request can be banned too). Only someone with a membership record in the space can be banned; anyone else gets `404 space/membership-not-found`.
 
-Someone who is an active admin or moderator of a space above this one can't be banned here (`403 space/target-has-power-above`): lower their role in that space, or ban them there. A ban given in a space above is copied down here as usual.
+**The ban covers every space below.** Their active memberships there become `banned` too, and they can't join, post or take part anywhere under this space, member or not. A request that was pending or declined in a space below is left as it is.
 
-The ban is recorded as this space's own. When the member is banned here only because a ban in a space above was copied down, banning them here still records this space's ban and answers like a first ban, so lifting the ban above later leaves them banned here (see [Unban Member](/v8/api-reference/spaces/membership/unban-member)). Someone who owns this space, or any space below it, can't be banned here, whatever their role (`403 space/target-is-owner`). This is checked before every other ban rule, so a repeated ban of an owner gets this error too. The owner can't ban themselves either: this route refuses their own id.
+What changes for a banned person:
+
+- they can't post entities, comment or react, and are taken out of the spaces' chats, so they can no longer read them;
+- they still read what a non-member reads: everything in a space that is open to everyone, nothing in a members-only or private one;
+- what they posted stays. Remove it with [moderation](/v8/api-reference/spaces/moderation/moderate-entity).
+
+They aren't notified. See [Bans in a space tree](/v8/data-models/space-member#bans-in-a-space-tree).
 
 ## Path Parameters
 
@@ -23,139 +29,184 @@ The ban is recorded as this space's own. When the member is banned here only bec
 </ParamField>
 
 <ParamField path="userId" type="string" required>
-  UUID of the user to ban: the member's user id, not their membership id. Your own id is refused (`400 space/own-member-id`): your own membership is [`/spaces/:spaceId/members/me`](/v8/api-reference/spaces/membership/check-my-membership).
+  UUID of the person to ban: their user id, not a membership id. The acting user's own id is refused with `400 space/own-member-id`.
 </ParamField>
 
 ## Body Parameters
 
 <ParamField body="banReason" type="string | null">
-  Optional reason for the ban, kept with who banned them in the space's ban log and never shown to the banned user, up to 1000 characters (surrounding whitespace is trimmed). `null`, an empty string or whitespace only means no reason, the same as leaving it out.
+  Why they are banned, up to 1,000 characters. It is kept in the space's ban log with who banned them, and never shown to the banned person. `null` or an empty string means no reason.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are a moderator or admin of the space or of a space above it, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, who must be an admin or moderator of the space, or of a space above it. The ban is recorded as theirs. Without it, a service key gets `400 space/missing-user-id`. An id that matches no user gets `404 space/user-not-found`. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
+
+## Who Can Ban Whom
+
+The caller is the signed-in user, or the user a service key names in `actingUserId`. Their role here counts [power from above](/v8/data-models/space-member#power-from-above).
+
+| The person | Who can ban them |
+|---|---|
+| A member, or someone whose request is pending or declined | An admin or moderator |
+| A moderator | An admin |
+| An admin | Only the space's [owner](/v8/data-models/space#owner) |
+| The last active admin of this space | Nobody, until there is another admin |
+| The owner of this space, or of any space below it | Nobody |
+| An active admin or moderator of a space above | Nobody here: lower their role in that space, or ban them there |
+
+The person's role in the spaces below that the ban reaches counts too: a moderator can't ban a member here who is a moderator there. Those spaces don't need an admin of their own, so being the only admin of one doesn't prevent a ban from here.
+
+## Banning Again
+
+Someone who is banned here only because a space above banned them can also be banned by this space. That records this space's own ban and answers like a first one, so lifting the ban above leaves them banned here (see [Unban Member](/v8/api-reference/spaces/membership/unban-member)).
+
+Repeating this space's own ban answers `409 space/already-banned`, but still bans them in any space below where they've become active since, under the rules above.
 
 ## Response
 
-The banned membership record, as a [SpaceMember](/v8/data-models/space-member) object.
-
-<ResponseField name="id" type="string">Membership id.</ResponseField>
-<ResponseField name="spaceId" type="string">The space.</ResponseField>
-<ResponseField name="userId" type="string">The member.</ResponseField>
-<ResponseField name="role" type="'admin' | 'moderator' | 'member'">The member's role.</ResponseField>
-<ResponseField name="status" type="'pending' | 'active' | 'banned' | 'rejected'">Always `banned`.</ResponseField>
-<ResponseField name="joinedAt" type="string">When the membership became active (ISO 8601).</ResponseField>
-<ResponseField name="createdAt" type="string">When the membership record was created (ISO 8601).</ResponseField>
+Returns the membership in this space, as a [SpaceMember](/v8/data-models/space-member) with `status: "banned"`. Its `role` and `joinedAt` are unchanged.
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Invalid Id — 400">
-    Returned when `spaceId` or `userId` isn't a valid UUID. Checked before sign-in, permissions and the endpoint's other checks.
+  <Accordion title="Invalid Params — 400">
+    `spaceId` or `userId` isn't a UUID. `param` names it.
+
     ```json
-    { "error": "Invalid space id: expected a UUID.", "code": "space/invalid-params", "param": "spaceId" }
+    { "error": "Invalid user id: expected a UUID.", "code": "space/invalid-params", "param": "userId" }
     ```
   </Accordion>
-  <Accordion title="Own Member Id — 400">
-    `userId` is the acting user (the token's user, or the user named by `actingUserId`). This route acts on another member; check your own membership with `GET /spaces/:spaceId/members/me` and leave with `DELETE /spaces/:spaceId/members/me`.
+  <Accordion title="Invalid Body — 400">
+    `banReason` is over 1,000 characters or isn't a string or `null`, or `actingUserId` isn't a UUID. `param` names the field.
+
     ```json
-    { "error": "`POST /spaces/:spaceId/members/:userId/ban` acts on another member, not on yourself. Your own membership is at `/spaces/:spaceId/members/me`: GET to check it, DELETE to leave.", "code": "space/own-member-id" }
+    { "error": "banReason: Too big: expected string to have <=1000 characters.", "code": "space/invalid-body", "param": "banReason" }
     ```
-  </Accordion>
-  <Accordion title="Missing Acting User — 400">
-    A service key sent no `actingUserId`.
-    ```json
-    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
-    ```
-  </Accordion>
-  <Accordion title="Invalid Acting User — 400">
-    `actingUserId` is not a user id.
+
     ```json
     { "error": "actingUserId must be a user id.", "code": "space/invalid-body", "param": "actingUserId" }
     ```
   </Accordion>
-  <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
-    ```json
-    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
-    ```
-  </Accordion>
-  <Accordion title="Wrong Location — 400">
-    `actingUserId` was sent in the query string. On this endpoint every field, `actingUserId` included, goes in the request body.
-    ```json
-    { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "space/wrong-location", "param": "actingUserId" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
-    The request sent `reason`. The ban reason is `banReason`, named after the ban log it's kept in.
+    The request sent `reason`. The field is `banReason`.
+
     ```json
     { "error": "`reason` isn't supported in v8. Send the ban reason as `banReason`.", "code": "space/unsupported-param", "param": "reason" }
     ```
   </Accordion>
-  <Accordion title="Invalid Body — 400">
-    `banReason` is over 1000 characters or isn't a string or `null`. `error` describes the problem.
+  <Accordion title="Missing User ID — 400">
+    A service key sent no `actingUserId`.
+
     ```json
-    { "error": "...", "code": "space/invalid-body", "param": "banReason" }
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+  <Accordion title="Acting User Not Allowed — 400">
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
     ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
+    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Not a Moderator — 403">
-    The caller (or the user named by `actingUserId`) is not a moderator or admin of the space or of a space above it.
+  <Accordion title="Own Member ID — 400">
+    `userId` is the acting user. This endpoint acts on another member. Use [Check My Membership](/v8/api-reference/spaces/membership/check-my-membership) and [Leave Space](/v8/api-reference/spaces/membership/leave-space) for the user's own membership.
+
+    ```json
+    { "error": "`POST /spaces/:spaceId/members/:userId/ban` acts on another member, not on yourself. Your own membership is at `/spaces/:spaceId/members/me`: GET to check it, DELETE to leave.", "code": "space/own-member-id" }
+    ```
+  </Accordion>
+  <Accordion title="Moderator Required — 403">
+    The caller can see the space but isn't an admin or moderator of it, or of a space above it.
+
     ```json
     { "error": "Moderator access required.", "code": "space/moderator-required" }
     ```
   </Accordion>
-  <Accordion title="Membership Not Found — 404">
-    `userId` has no membership in this space.
-    ```json
-    { "error": "Membership not found.", "code": "space/membership-not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Already Banned — 409">
-    The member is already banned here by a ban of this space's own. The ban is still re-applied to their active memberships in child spaces, under the same rules as a first ban, so a repeated ban can instead return one of the errors below.
-    ```json
-    { "error": "This member is already banned.", "code": "space/already-banned" }
-    ```
-  </Accordion>
   <Accordion title="Target Is Owner — 403">
-    The member owns this space, or a space below it.
+    The person owns this space, or a space below it. Checked before every other rule about who can be banned.
+
     ```json
     { "error": "The space's owner can't be banned.", "code": "space/target-is-owner" }
     ```
   </Accordion>
   <Accordion title="Target Has Power Above — 403">
-    The member is an active admin or moderator of a space above this one. Lower their role there, or ban them there. The response doesn't name that space.
+    The person is an active admin or moderator of a space above this one. The response doesn't name that space.
+
     ```json
     { "error": "This person is an admin or moderator of a space above this one. Lower their role or ban them there.", "code": "space/target-has-power-above" }
     ```
   </Accordion>
   <Accordion title="Forbidden — 403">
-    A moderator (whose role here, from this space or a space above, is moderator) banning someone who is a moderator or admin in this space or in a child space the ban reaches. `spaceId` names that space.
+    The caller is a moderator, and the person is an admin or moderator in this space or in a space below it that the ban reaches. `spaceId` names that space.
+
     ```json
-    { "error": "Moderators can only ban regular members.", "code": "space/forbidden", "spaceId": "…" }
+    {
+      "error": "Moderators can only ban regular members.",
+      "code": "space/forbidden",
+      "spaceId": "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50"
+    }
     ```
   </Accordion>
   <Accordion title="Owner Required — 403">
-    Someone other than the space's owner banning a member who is an admin in this space or in a child space the ban reaches. `spaceId` names that space.
+    The person is an admin in this space or in a space below it that the ban reaches, and the caller isn't the space's owner. `spaceId` names that space.
+
     ```json
-    { "error": "Only the space's owner can ban admins.", "code": "space/owner-required", "spaceId": "…" }
+    {
+      "error": "Only the space's owner can ban admins.",
+      "code": "space/owner-required",
+      "spaceId": "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50"
+    }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    A service key's `actingUserId` isn't a user in this project.
+
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Space Not Found — 404">
+    The space doesn't exist, or the caller can't see it (see [Who sees a space](/v8/data-models/space#who-sees-a-space)). The response doesn't say which. Checked before the caller's role.
+
+    ```json
+    { "error": "Space not found.", "code": "space/not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Membership Not Found — 404">
+    The person has no membership record in this space.
+
+    ```json
+    { "error": "Membership not found.", "code": "space/membership-not-found" }
     ```
   </Accordion>
   <Accordion title="Last Admin — 409">
-    The member is the last active admin of this space. `spaceId` names it. Being the last admin of a child space doesn't block a ban here.
+    The person is the last active admin of this space.
+
     ```json
-    { "error": "Cannot ban the last admin. Promote another member to admin first.", "code": "space/last-admin", "spaceId": "…" }
+    {
+      "error": "Cannot ban the last admin. Promote another member to admin first.",
+      "code": "space/last-admin",
+      "spaceId": "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Already Banned — 409">
+    This space has already banned the person.
+
+    ```json
+    { "error": "This member is already banned.", "code": "space/already-banned" }
     ```
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
-- [useBanMember](/v8/hooks/spaces/use-ban-member)
+- [`useBanMember`](/v8/hooks/spaces/use-ban-member): the React hook
+- [`spaces.banMember` in the Node SDK](/v8/node-sdk/spaces-members#banmember)
+- [`spaces.banMember` in the JS SDK](/v8/js-sdk/spaces-members#banmember)
 - [Unban Member](/v8/api-reference/spaces/membership/unban-member)
+- [List Space Members](/v8/api-reference/spaces/membership/list-members): the banned ones, with `status=banned`
+- [Update Member Role](/v8/api-reference/spaces/membership/update-member-role)

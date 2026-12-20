@@ -10,7 +10,9 @@ description: "Decline a pending membership request"
 | **Bundle** | [`spaces`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Sets a pending member's status to `"rejected"`. Requires the caller to be a moderator or admin.
+Declines a user's request to join a space: their `pending` membership becomes `rejected`. The caller, who is the signed-in user or the user a service key names in `actingUserId`, must be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)).
+
+The user isn't notified. They can ask again: [joining](/v8/api-reference/spaces/membership/join-space) after a declined request makes a new one. To keep someone out, [ban](/v8/api-reference/spaces/membership/ban-member) them; a pending or declined request can be banned.
 
 ## Path Parameters
 
@@ -19,92 +21,101 @@ Sets a pending member's status to `"rejected"`. Requires the caller to be a mode
 </ParamField>
 
 <ParamField path="userId" type="string" required>
-  UUID of the user whose pending membership request to decline. Your own id is refused (`400 space/own-member-id`): your own membership is [`/spaces/:spaceId/members/me`](/v8/api-reference/spaces/membership/check-my-membership).
+  UUID of the user whose request to decline: their user id, not a membership id. The acting user's own id is refused with `400 space/own-member-id`.
 </ParamField>
 
 ## Body Parameters
 
 <ParamField body="actingUserId" type="string">
-  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are a moderator or admin of the space or of a space above it, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, who must be an admin or moderator of the space, or of a space above it. Without it, a service key gets `400 space/missing-user-id`. An id that matches no user gets `404 space/user-not-found`. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-The declined membership record, as a [SpaceMember](/v8/data-models/space-member) object.
-
-<ResponseField name="id" type="string">Membership id.</ResponseField>
-<ResponseField name="spaceId" type="string">The space.</ResponseField>
-<ResponseField name="userId" type="string">The member.</ResponseField>
-<ResponseField name="role" type="'admin' | 'moderator' | 'member'">The member's role.</ResponseField>
-<ResponseField name="status" type="'pending' | 'active' | 'banned' | 'rejected'">Always `rejected`.</ResponseField>
-<ResponseField name="joinedAt" type="string">When the membership became active (ISO 8601).</ResponseField>
-<ResponseField name="createdAt" type="string">When the membership record was created (ISO 8601).</ResponseField>
+Returns the membership, as a [SpaceMember](/v8/data-models/space-member) with `status: "rejected"`. Its `joinedAt` is still the time of the request.
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Invalid Id — 400">
-    Returned when `spaceId` or `userId` isn't a valid UUID. Checked before sign-in, permissions and the endpoint's other checks.
+  <Accordion title="Invalid Params — 400">
+    `spaceId` or `userId` isn't a UUID. `param` names it.
+
     ```json
-    { "error": "Invalid space id: expected a UUID.", "code": "space/invalid-params", "param": "spaceId" }
+    { "error": "Invalid user id: expected a UUID.", "code": "space/invalid-params", "param": "userId" }
     ```
   </Accordion>
-  <Accordion title="Own Member Id — 400">
-    `userId` is the acting user (the token's user, or the user named by `actingUserId`). This route acts on another member; check your own membership with `GET /spaces/:spaceId/members/me` and leave with `DELETE /spaces/:spaceId/members/me`.
-    ```json
-    { "error": "`POST /spaces/:spaceId/members/:userId/decline` acts on another member, not on yourself. Your own membership is at `/spaces/:spaceId/members/me`: GET to check it, DELETE to leave.", "code": "space/own-member-id" }
-    ```
-  </Accordion>
-  <Accordion title="Missing Acting User — 400">
-    A service key sent no `actingUserId`.
-    ```json
-    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
-    ```
-  </Accordion>
-  <Accordion title="Invalid Acting User — 400">
-    `actingUserId` is not a user id.
+  <Accordion title="Invalid Body — 400">
+    `actingUserId` isn't a UUID.
+
     ```json
     { "error": "actingUserId must be a user id.", "code": "space/invalid-body", "param": "actingUserId" }
     ```
   </Accordion>
+  <Accordion title="Missing User ID — 400">
+    A service key sent no `actingUserId`.
+
+    ```json
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Wrong Location — 400">
-    `actingUserId` was sent in the query string. On this endpoint every field, `actingUserId` included, goes in the request body.
+  <Accordion title="Own Member ID — 400">
+    `userId` is the acting user. This endpoint acts on another member. Use [Check My Membership](/v8/api-reference/spaces/membership/check-my-membership) and [Leave Space](/v8/api-reference/spaces/membership/leave-space) for the user's own membership.
+
     ```json
-    { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "space/wrong-location", "param": "actingUserId" }
+    { "error": "`POST /spaces/:spaceId/members/:userId/decline` acts on another member, not on yourself. Your own membership is at `/spaces/:spaceId/members/me`: GET to check it, DELETE to leave.", "code": "space/own-member-id" }
     ```
   </Accordion>
-  <Accordion title="Not a Moderator — 403">
-    The caller (or the user named by `actingUserId`) is not a moderator or admin of the space or of a space above it.
+  <Accordion title="Moderator Required — 403">
+    The caller can see the space but isn't an admin or moderator of it, or of a space above it.
+
     ```json
     { "error": "Moderator access required.", "code": "space/moderator-required" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
-    `userId` has no membership in this space.
+  <Accordion title="Space Not Found — 404">
+    The space doesn't exist, or the caller can't see it (see [Who sees a space](/v8/data-models/space#who-sees-a-space)). The response doesn't say which. Checked before the caller's role.
+
+    ```json
+    { "error": "Space not found.", "code": "space/not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Membership Not Found — 404">
+    The user has no membership or request in this space.
+
     ```json
     { "error": "Membership not found.", "code": "space/membership-not-found" }
     ```
   </Accordion>
   <Accordion title="Not Pending — 409">
-    The request is no longer pending: it was already approved, declined or banned. The message names the current status, or says the request is no longer pending if it changed while the request was being handled.
+    The membership is no longer waiting for approval: it is already `active`, `rejected` or `banned`. `error` names the current status, or says the request is no longer pending when it changed while this one was being handled.
+
     ```json
-    { "error": "Membership is already active.", "code": "space/not-pending" }
+    { "error": "Membership is already rejected.", "code": "space/not-pending" }
     ```
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
-- [useDeclineMember](/v8/hooks/spaces/use-decline-member)
+- [`useDeclineMember`](/v8/hooks/spaces/use-decline-member): the React hook
+- [`spaces.declineMembership` in the Node SDK](/v8/node-sdk/spaces-members#declinemembership)
+- [`spaces.declineMembership` in the JS SDK](/v8/js-sdk/spaces-members#declinemembership)
+- [Approve Member](/v8/api-reference/spaces/membership/approve-member)
+- [Ban Member](/v8/api-reference/spaces/membership/ban-member)
+- [List Space Members](/v8/api-reference/spaces/membership/list-members)

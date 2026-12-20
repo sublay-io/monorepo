@@ -10,9 +10,11 @@ description: "Delete a space and all its associated data"
 | **Bundle** | [`spaces`](/v8/bundles) |
 | **Rate limit** | 10 requests per 5 minutes per IP |
 
-Permanently deletes a space. All entities (soft-deleted ones included), members, child spaces, rules, and reports belonging to the space are also deleted, and so is the space chat of the space and of every child space. Whoever has one of those chats open gets [`conversation:deleted`](/v8/sdk/chat/real-time), as when a conversation is [deleted](/v8/api-reference/chat/conversations/delete-conversation) directly. The reputation users earned in the space and its sub-spaces is removed from their totals (see [Reputation](/v8/data-models/reputation#buckets)). Only the space's **owner** (its `userId`) can perform this action: the top-level space's creator, for that space and every space below it, or whoever inherited the tree when the owner's account was deleted (see [Owner](/v8/data-models/space#owner)). Whoever created a sub-space is its admin, not its owner, so they can't delete it unless they also own the top-level space. A space with no owner can't be deleted through the API; delete it from the dashboard. The owner can't delete it while they are banned from the space or from a space above it. A service key must name the user it acts as in `actingUserId`; the request then behaves exactly as that user's own token.
+Permanently deletes a space and every space below it. Only the space's [owner](/v8/data-models/space#owner) (its `userId`) can: the creator of the top-level space, for that space and all its sub-spaces, or whoever inherited them. Whoever created a sub-space is its admin, not its owner. An owner who is banned from the space, or from a space above it, can't delete it.
 
-<Warning>This operation is irreversible. All associated data including child spaces will be permanently deleted.</Warning>
+A space with no owner can't be deleted through the API. Delete it from the dashboard.
+
+<Warning>A deleted space can't be restored.</Warning>
 
 ## Path Parameters
 
@@ -23,78 +25,109 @@ Permanently deletes a space. All entities (soft-deleted ones included), members,
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Required with a service key: the user this request acts as. The request behaves exactly as that user's own token, so it is refused unless they own the space and are not banned from it or from a space above it. Sent in the query; a request with a body is refused (`400 space/body-not-allowed`). A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, who must own the space. Without it, a service key gets `400 space/missing-user-id`. An id that matches no user gets `404 space/user-not-found`. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
+
+## What Is Deleted
+
+For the space and every space below it, at every level:
+
+- all entities, with their comments and reactions. Drafts, soft-deleted entities and ones removed by moderators go too;
+- all events, with their RSVPs and invitations;
+- memberships, bans and [rules](/v8/api-reference/spaces/rules/list-rules);
+- reports about the spaces and their content;
+- the space chats, with their messages. Anyone who has one open gets [`conversation:deleted`](/v8/sdk/chat/real-time), as when a conversation is [deleted](/v8/api-reference/chat/conversations/delete-conversation) directly;
+- avatars, banners and the files of everything above;
+- the reputation users earned there, which is taken off their totals (see [Reputation](/v8/data-models/reputation#buckets)).
+
+Members aren't notified, and no webhook is sent.
 
 ## Response
 
-`204 No Content` on success, with no body.
+Returns HTTP `204` with no body.
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Invalid Id — 400">
-    Returned when `spaceId` isn't a valid UUID. Checked before sign-in, permissions and the endpoint's other checks.
+  <Accordion title="Invalid Params — 400">
+    `spaceId` isn't a UUID.
+
     ```json
     { "error": "Invalid space id: expected a UUID.", "code": "space/invalid-params", "param": "spaceId" }
     ```
   </Accordion>
-  <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
-    ```json
-    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
-    ```
-  </Accordion>
-  <Accordion title="Body Not Allowed — 400">
-    The request carried a body. A DELETE takes no body: send `actingUserId` in the query string.
-    ```json
-    { "error": "A DELETE request takes no body: send its fields in the query string. Received: `actingUserId`.", "code": "space/body-not-allowed", "params": ["actingUserId"] }
-    ```
-  </Accordion>
-  <Accordion title="Invalid Acting User — 400">
-    `actingUserId` is not a user id.
+  <Accordion title="Invalid Query — 400">
+    `actingUserId` isn't a UUID.
+
     ```json
     { "error": "actingUserId: Invalid UUID format.", "code": "space/invalid-query", "param": "actingUserId" }
     ```
   </Accordion>
-  <Accordion title="Missing Acting User — 400">
-    A service key sent no `actingUserId` in the query.
+  <Accordion title="Missing User ID — 400">
+    A service key sent no `actingUserId`.
+
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
     ```
   </Accordion>
+  <Accordion title="Acting User Not Allowed — 400">
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
+    ```json
+    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
+    ```
+  </Accordion>
   <Accordion title="Deletion Disabled — 403">
+    The project turned space deletion off in the dashboard, which needs a paid plan to do. A project that later leaves its paid plan keeps deletion off until it turns it back on. Checked before the space is looked up.
+
     ```json
     { "error": "Space deletion is disabled for this project.", "code": "space/deletion-disabled" }
     ```
-    The project turned space deletion off in the dashboard. Turning it off needs a paid plan; a project that leaves its paid plan stays with deletion off until it turns it back on.
   </Accordion>
   <Accordion title="Owner Required — 403">
-    The caller (or the user named by `actingUserId`) isn't the space's [owner](/v8/data-models/space#owner), or the space has no owner.
+    The caller can see the space but doesn't own it, or the space has no owner.
+
     ```json
     { "error": "Only the space's owner can delete it.", "code": "space/owner-required" }
     ```
   </Accordion>
   <Accordion title="Banned — 403">
-    The owner (or the user named by `actingUserId`) is banned from the space, or from a space above it.
+    The owner is banned from the space, or from a space above it.
+
     ```json
     { "error": "You are banned from this space.", "code": "space/banned" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
-    The space doesn't exist, or the caller doesn't own it and can't see it (see [Space visibility](/v8/data-models/space#visibility)).
+  <Accordion title="Space Not Found — 404">
+    The space doesn't exist, or the caller doesn't own it and can't see it (see [Who sees a space](/v8/data-models/space#who-sees-a-space)). The response doesn't say which.
+
     ```json
     { "error": "Space not found.", "code": "space/not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Already Deleted — 404">
+    Another request deleted the space while this one was being handled.
+
+    ```json
+    { "error": "Space not found or already deleted.", "code": "space/delete-failed" }
     ```
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
-- [useDeleteSpace](/v8/hooks/spaces/use-delete-space)
+- [`useDeleteSpace`](/v8/hooks/spaces/use-delete-space): the React hook
+- [`spaces.deleteSpace` in the Node SDK](/v8/node-sdk/spaces#deletespace)
+- [`spaces.deleteSpace` in the JS SDK](/v8/js-sdk/spaces#deletespace)
+- [Leave Space](/v8/api-reference/spaces/membership/leave-space)
+- [Update Space](/v8/api-reference/spaces/update-space): make a space `private` instead of deleting it
+- [Owner](/v8/data-models/space#owner)

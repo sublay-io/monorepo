@@ -10,145 +10,153 @@ description: "Get the spaces the signed-in user is a member of"
 | **Bundle** | [`spaces`](/v8/bundles) |
 | **Rate limit** | 200 requests per 5 minutes per IP |
 
-Returns a paginated list of spaces a user has a membership in — the signed-in user, or with a service key the user named by `actingUserId` — along with their membership details for each space. Every space the user is an active member of is listed, whatever its visibility (`public`, `unlisted` or `private`), so this is the endpoint for a "my spaces" screen. A `pending`, `banned` or `rejected` membership of a space the user can't see (a private space, or one under a private space they aren't a member of) is left out, and doesn't count toward the total; [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces) lists public spaces only. By default only active memberships are returned; use `status` to list pending join requests or spaces the user was banned from. `query` searches within the user's spaces. Only spaces the user has a membership in are listed: the spaces below one they're an admin or moderator of, where they have power without being a member, aren't. Browse down the tree with [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces) and `parentSpaceId` to show those.
+Lists the spaces a user has a membership in, each with that membership: the endpoint for a "My spaces" screen. The user is the signed-in one, or the one a service key names in `actingUserId`.
+
+By default it lists active memberships, whatever the space's visibility. Use `status` to list the requests still waiting for approval, or the spaces the user is banned from. Those two lists leave out any space the user can't see, such as a private one, and don't count it in `totalItems`.
+
+Only memberships count. An admin or moderator of a space has power in every space below it without being a member there, and those spaces aren't listed: browse down the tree with [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces) and `parentSpaceId` to show them.
 
 ## Query Parameters
 
-<ParamField query="status" type="string">
-  Membership status to list: `"active"` (default), `"pending"`, or `"banned"`.
+<ParamField query="status" type="string" default="active">
+  Which memberships to list:
 
-  `"pending"` surfaces join requests still awaiting admin approval — useful for a "waiting to join" screen on spaces that have `requireJoinApproval` enabled.
+  - `active`: the spaces the user is a member of;
+  - `pending`: join requests waiting for approval;
+  - `banned`: memberships that were banned.
+
+  Any other value, `rejected` included, is refused with `400 space/invalid-query`.
 </ParamField>
 
-<ParamField query="page" type="number">
-  Page number (1-indexed): a whole number, `1` or more. Defaults to `1`. Any other value returns `400 space/invalid-query` with `param: "page"`.
+<ParamField query="page" type="number" default={1}>
+  Page number, starting at `1`: a whole number of `1` or more. Any other value is refused with `400 space/invalid-query`.
 </ParamField>
 
-<ParamField query="limit" type="number">
-  Results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value returns `400 space/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
+<ParamField query="limit" type="number" default={20}>
+  Spaces per page: a whole number from `1` to `100`. Any other value, larger ones included, is refused with `400 space/invalid-query`. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
 <ParamField query="query" type="string">
-  Free-text search term, matched as a case-insensitive substring, the same way as on [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces). Trimmed; a blank value returns `400 space/invalid-query`. Leave it out for no text filtering.
+  Only spaces whose slug, name or description contains this text, in any letter case. Leading and trailing whitespace is ignored. A blank value is refused with `400 space/invalid-query`: leave it out for no text filter.
 </ParamField>
 
 <ParamField query="searchFields" type="string">
-  The one field `query` is matched against: `"slug"`, `"name"` or `"description"`. Left out, `query` matches the slug, the name or the description. Values match exactly; any other value returns `400 space/invalid-query`.
+  Match `query` against one field only: `slug`, `name` or `description`. Left out, all three are searched. Any other value is refused with `400 space/invalid-query`.
 </ParamField>
 
-<ParamField query="sortBy" type="string">
-  Sort order: `"joinedAt"` (when the user joined), `"createdAt"` (when the space was created), `"alphabetical"` (by name) or `"members"` (by active member count). Defaults to `"joinedAt"`. Ties are broken by a stable order, so pages neither repeat nor skip a space.
+<ParamField query="sortBy" type="string" default="joinedAt">
+  What to order by:
+
+  - `joinedAt`: when the acting user became a member; for a request still waiting, when it was made;
+  - `createdAt`: when the space was created;
+  - `alphabetical`: the space's name;
+  - `members`: the number of active members.
+
+  Spaces that tie are put in a fixed order, so pages neither repeat nor skip a space. Any other value is refused with `400 space/invalid-query`.
 </ParamField>
 
 <ParamField query="sortDir" type="string">
-  Direction, `"asc"` or `"desc"` (either case), for any `sortBy`. Left out: A–Z for `"alphabetical"`, otherwise newest / most first.
+  `asc` or `desc`, in any letter case. Left out: A–Z for `alphabetical`, and newest or most first for the others. Any other value is refused with `400 space/invalid-query`.
 </ParamField>
 
 <ParamField query="role" type="string">
-  Filter by role. Single value (`"admin"`, `"moderator"`, `"member"`) or comma-separated list (e.g. `"admin,moderator"`). This is the stored role on each membership: power from a space above isn't counted (see [Stored role and effective role](/v8/data-models/space-member#stored-role-and-effective-role)).
+  Only memberships with this role: `admin`, `moderator` or `member`, or several separated by commas (`admin,moderator`). It is the role stored on each membership; power from a space above isn't counted (see [Stored role and effective role](/v8/data-models/space-member#stored-role-and-effective-role)).
 </ParamField>
 
 <ParamField query="parentSpaceId" type="string">
-  Narrows the list by where each space sits in the tree. `none` lists the user's memberships in top-level spaces only (spaces with no parent). A space id lists their memberships in that space's direct sub-spaces; an id that matches no space returns an empty page, not a 404. `any`, left out, or sent empty: memberships at every level are listed. This is the default, because membership is per space. `none` and `any` match exactly (`ANY` is refused). `null` and `undefined` are refused with `400 space/unsupported-param` (see [Saying "no value"](/v8/authentication#saying-no-value)). Any other value that isn't a space id returns `400 space/invalid-query`.
+  Narrows the list by where each space sits in the tree:
 
-  `none` goes by the space, not by what the user belongs to: a membership in a sub-space whose parent the user isn't a member of is still not top-level, so `none` leaves it out. To show such a sub-space too, list every level and group the results yourself.
+  - `any`: every level. Left out or sent empty, this is the default;
+  - `none`: top-level spaces only, those with no parent;
+  - a space id: that space's direct sub-spaces. An id that matches no space gives an empty page, not a `404`.
+
+  `none` goes by the space, not by what the user belongs to: a sub-space whose parent the user isn't a member of is still not top-level. To show such a sub-space too, list every level and group the results yourself.
+
+  `null` and `undefined` are refused with `400 space/unsupported-param` (see [Saying "no value"](/v8/authentication#saying-no-value)). Any other value, `ANY` included, is refused with `400 space/invalid-query`.
 </ParamField>
 
 <ParamField query="include" type="string">
-  Associations to include, as a comma-separated value or repeated params. The only value is:
-  - `files` — the `avatarFile` and `bannerFile` on each space (`null` when there is none or without the `files-images` bundle)
-
-  Matching ignores case. An unknown value returns `400 space/invalid-query`.
+  Extra data to add to each space. The only value is `files`, in any letter case: the space's `avatarFile` and `bannerFile`, each `null` when the space has none or the project doesn't have the `files-images` bundle. Any other value is refused with `400 space/invalid-query`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 <ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as, whose spaces are listed. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, whose spaces are listed. Without it, a service key gets `400 space/missing-user-id`. An id that matches no user gets `404 space/user-not-found`. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
 
-### Listing Every Space
+## Listing Every Space
 
-The list is always paged. To read every space the user is in, request `page=1`, `page=2`, … with `limit` up to `100` until `pagination.hasMore` is `false`. To list only the spaces the user moderates, add `role=admin,moderator`:
+The list is always paged. To read every space the user is in, request `page=1`, `page=2`, … with `limit` up to `100` until `pagination.hasMore` is `false`. To list only the spaces where the user's stored role is admin or moderator, add `role=admin,moderator`:
 
-```
+```http
 GET /v8/:projectId/spaces/mine?role=admin,moderator&limit=100&page=1
 ```
 
 ## Response
 
-<ResponseField name="data" type="MySpaceItem[]">
-  Each item contains a `space` and a `membership` object.
+```json
+{
+  "data": [
+    {
+      "space": {
+        "id": "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+        "shortId": "cxB43zktgjZ1FecVsHMQUQ",
+        "name": "Design",
+        "slug": "design",
+        "isMember": true,
+        "userStatus": "active",
+        "…": "…"
+      },
+      "membership": {
+        "membershipId": "e4a1c7d9-2b5f-4836-9c0e-1a2b3c4d5e6f",
+        "role": "moderator",
+        "status": "active",
+        "joinedAt": "2026-01-15T09:30:00.000Z"
+      }
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "pageSize": 20,
+    "totalPages": 1,
+    "totalItems": 12,
+    "hasMore": false
+  }
+}
+```
 
-  <Expandable title="membership properties">
-    <ResponseField name="membershipId" type="string">Membership record UUID.</ResponseField>
-    <ResponseField name="role" type="string">`"admin"`, `"moderator"`, or `"member"`.</ResponseField>
-    <ResponseField name="status" type="string">`"active"`, `"pending"`, or `"banned"` — matches the requested `status` filter.</ResponseField>
-    <ResponseField name="joinedAt" type="Date">When the membership was created.</ResponseField>
-  </Expandable>
+Each item in `data` has:
+
+<ResponseField name="space" type="Space">
+  The [Space](/v8/data-models/space), with the user's `isMember` and `userStatus`. `userStatus` is `"banned"` when a space above this one banned the user, whatever the membership's own `status`.
 </ResponseField>
 
-<ResponseField name="pagination" type="object">
-  Standard pagination metadata.
+<ResponseField name="membership" type="object">
+  The user's membership in it.
+
+  <Expandable title="properties">
+    <ResponseField name="membershipId" type="string">The membership record's id.</ResponseField>
+    <ResponseField name="role" type="'admin' | 'moderator' | 'member'">The role stored on the membership.</ResponseField>
+    <ResponseField name="status" type="'active' | 'pending' | 'banned'">The status asked for in `status`.</ResponseField>
+    <ResponseField name="joinedAt" type="string">When the user became a member. For a request still waiting, when it was made.</ResponseField>
+  </Expandable>
 </ResponseField>
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Unsupported sort — 400">
-    `sortBy=newest` is rejected with a pointer to the two sorts it could mean: `sortBy=createdAt` (newest spaces first) or `sortBy=joinedAt` (the default, most recently joined first).
+  <Accordion title="Invalid Query — 400">
+    A query param has a value it doesn't take: `page` or `limit` breaks the [pagination rule](/v8/api-reference/getting-started#pagination), `status`, `sortBy`, `sortDir`, `searchFields` or `include` has an unknown value, `query` is blank, `parentSpaceId` isn't `none`, `any` or a UUID, or `actingUserId` isn't a UUID. `error` and `param` name the first one found.
 
     ```json
-    {
-      "error": "`sortBy=newest` isn't supported in v8. Use `sortBy=createdAt` to list the newest spaces first, or `sortBy=joinedAt` (the default) to list the spaces the user joined most recently first.",
-      "code": "space/unsupported-param",
-      "param": "sortBy"
-    }
-    ```
-  </Accordion>
-  <Accordion title="Unsupported all — 400">
-    The list has no unpaged mode, so `all` is refused, whatever its value.
-
-    ```json
-    {
-      "error": "`all` isn't supported in v8. Page through your spaces with `page` and `limit` (at most 100) until `pagination.hasMore` is false; to list only the spaces you moderate, add `role=admin,moderator`.",
-      "code": "space/unsupported-param",
-      "param": "all"
-    }
-    ```
-  </Accordion>
-  <Accordion title="Unsupported parentSpaceId value — 400">
-    `parentSpaceId=null` and `parentSpaceId=undefined` are rejected with the spelling to use instead.
-
-    ```json
-    {
-      "error": "`parentSpaceId=null` isn't supported. Use `parentSpaceId=none` for top-level spaces, or `parentSpaceId=any` for every level (the default).",
-      "code": "space/unsupported-param",
-      "param": "parentSpaceId"
-    }
-    ```
-  </Accordion>
-  <Accordion title="Invalid query — 400">
-    Returned with code `space/invalid-query` for invalid values — for example an unknown `sortBy`, `sortDir`, `searchFields` or `include` value, a blank `query`, a `page` or `limit` that breaks the [pagination rule](/v8/api-reference/getting-started#pagination), or an `actingUserId` that isn't a valid UUID. `error` names the first problem found.
-
-    ```json
-    { "error": "include: Unknown include `members`. Allowed: files.", "code": "space/invalid-query", "param": "include" }
-    ```
-  </Accordion>
-  <Accordion title="Missing User — 400">
-    A service key sent no `actingUserId`.
-    ```json
-    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
-    ```
-  </Accordion>
-  <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
-    ```json
-    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
+    { "error": "status: Invalid option: expected one of \"active\"|\"pending\"|\"banned\".", "code": "space/invalid-query", "param": "status" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
-    The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
+    The request sent a field or value this endpoint doesn't take. `param` names it.
 
-    With a service key:
+    `userId`: the user a service key acts as is `actingUserId`. With a service key:
 
     ```json
     {
@@ -167,9 +175,40 @@ GET /v8/:projectId/spaces/mine?role=admin,moderator&limit=100&page=1
       "param": "userId"
     }
     ```
+
+    `all`, with any value: the list has no unpaged mode.
+
+    ```json
+    {
+      "error": "`all` isn't supported in v8. Page through your spaces with `page` and `limit` (at most 100) until `pagination.hasMore` is false; to list only the spaces you moderate, add `role=admin,moderator`.",
+      "code": "space/unsupported-param",
+      "param": "all"
+    }
+    ```
+
+    `sortBy=newest`: send `createdAt` or `joinedAt`.
+
+    ```json
+    {
+      "error": "`sortBy=newest` isn't supported in v8. Use `sortBy=createdAt` to list the newest spaces first, or `sortBy=joinedAt` (the default) to list the spaces the user joined most recently first.",
+      "code": "space/unsupported-param",
+      "param": "sortBy"
+    }
+    ```
+
+    `parentSpaceId=null` or `parentSpaceId=undefined`. `error` gives the spelling to use instead:
+
+    ```json
+    {
+      "error": "`parentSpaceId=null` isn't supported. Use `parentSpaceId=none` for top-level spaces, or `parentSpaceId=any` for every level (the default).",
+      "code": "space/unsupported-param",
+      "param": "parentSpaceId"
+    }
+    ```
   </Accordion>
   <Accordion title="Unsupported Route — 400">
-    `GET /spaces/user-spaces` is not a v8 route. It answers with a pointer to this endpoint.
+    `GET /spaces/user-spaces` was called. The route is `GET /spaces/mine`.
+
     ```json
     {
       "error": "`GET /spaces/user-spaces` isn't supported in v8. List your spaces with `GET /spaces/mine`.",
@@ -177,11 +216,23 @@ GET /v8/:projectId/spaces/mine?role=admin,moderator&limit=100&page=1
     }
     ```
   </Accordion>
-  <Accordion title="Not signed in — 401 / 403">
-    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired.
+  <Accordion title="Missing User ID — 400">
+    A service key sent no `actingUserId`.
+
+    ```json
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
+    ```
+  </Accordion>
+  <Accordion title="Acting User Not Allowed — 400">
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
+    ```json
+    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
+    ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
     ```
@@ -190,4 +241,9 @@ GET /v8/:projectId/spaces/mine?role=admin,moderator&limit=100&page=1
 
 ## See Also
 
-- [useFetchMySpaces](/v8/hooks/spaces/use-fetch-my-spaces)
+- [`useFetchMySpaces`](/v8/hooks/spaces/use-fetch-my-spaces): the React hook
+- [`spaces.fetchMySpaces` in the Node SDK](/v8/node-sdk/spaces#fetchmyspaces)
+- [`spaces.fetchMySpaces` in the JS SDK](/v8/js-sdk/spaces#fetchmyspaces)
+- [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces)
+- [Fetch Mutual Spaces](/v8/api-reference/spaces/fetch-mutual-spaces)
+- [Check My Membership](/v8/api-reference/spaces/membership/check-my-membership)

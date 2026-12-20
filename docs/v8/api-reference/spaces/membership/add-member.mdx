@@ -10,24 +10,23 @@ description: "Add a user to a space directly"
 | **Bundle** | [`spaces`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Makes a user an active member of the space at once. There is no request and no approval step: the user is a member as soon as this returns. The caller must be an active moderator or admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)). The user always gets the `"member"` role; an admin or moderator of a space above who is added keeps their power from there.
+Makes a user an active member of a space at once, with no request and nothing to approve. The caller, who is the signed-in user or the user a service key names in `actingUserId`, must be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)).
 
-This is how users get into a [private space](/v8/data-models/space#visibility): a private space can't be joined by anyone who can't see it, so its moderators and admins, or those of a space above it, add its members.
+This is how people get into a [private space](/v8/data-models/space#visibility), which nobody outside can join.
+
+The new member always gets the `"member"` role. To give them another one, use [Update Member Role](/v8/api-reference/spaces/membership/update-member-role). An admin or moderator of a space above who is added keeps their power from there.
 
 | The user's membership before | Result | Status |
 |---|---|---|
-| None | A new active membership with role `member` | `201` |
-| `pending` or `rejected` | Becomes active, with role `member` | `201` |
-| `active` | Nothing changes; the existing membership is returned | `200` |
-| `banned` | Refused: unban them first | `409 space/member-banned` |
+| None, or one they ended by leaving | A new active membership | `201` |
+| `pending` or `rejected` | Becomes active | `201` |
+| `active` | Nothing changes, and the membership is returned with the role it has | `200` |
+| `banned`, here | Refused: [unban](/v8/api-reference/spaces/membership/unban-member) them first | `409 space/member-banned` |
+| Any, with a ban in a space above | Refused | `409 space/banned-in-parent` |
 
-A user banned in a parent of this space can't be added either (`409 space/banned-in-parent`): a ban in a space covers every space under it.
+On a `201`, the user gets a [`space-member-added`](/v8/data-models/app-notification) notification ("You were added to {spaceName}"), when the `notifications` bundle is installed.
 
-A user can't be added when there is a block between them and the caller, in either direction: `404 space/user-not-found`, the same answer as for a user who doesn't exist. A suspended user can't be added either: `403 space/user-cannot-be-added`. In both cases nothing is written and no notification is sent. Both are checked before the cases in the table, so such a user gets this answer whatever their membership.
-
-A user who left the space can be added again.
-
-When the membership is created or becomes active, the added user gets a [`space-member-added`](/v8/data-models/app-notification) notification ("You were added to {spaceName}"). Nothing is sent when they were already an active member.
+Two checks come before the table, whatever the user's membership: there must be no [block](/v8/sdk/moderation/overview#blocking) between them and the caller, in either direction, and they can't be suspended.
 
 ## Path Parameters
 
@@ -38,110 +37,127 @@ When the membership is created or becomes active, the added user gets a [`space-
 ## Body Parameters
 
 <ParamField body="userId" type="string" required>
-  UUID of the user to add.
+  UUID of the user to add. A user who doesn't exist, or who has a block with the caller, gets `404 space/user-not-found`.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are an active moderator or admin of the space or of a space above it, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, who must be an admin or moderator of the space, or of a space above it. The notification names them. Without it, a service key gets `400 space/missing-user-id`. An id that matches no user gets `404 space/user-not-found`. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
 
-The body takes no other fields: any other field is refused with `400 space/invalid-body`.
+Any other field, such as `role`, is refused with `400 space/invalid-body`.
 
 ## Response
 
-The user's membership record, as a [SpaceMember](/v8/data-models/space-member) object, the same body either way: `201` when the user became an active member now, `200` when they already were (see the table above).
-
-<ResponseField name="id" type="string">Membership id.</ResponseField>
-<ResponseField name="spaceId" type="string">The space.</ResponseField>
-<ResponseField name="userId" type="string">The member.</ResponseField>
-<ResponseField name="role" type="'admin' | 'moderator' | 'member'">`member` for a user just added. A user who was already an active member keeps their role.</ResponseField>
-<ResponseField name="status" type="'pending' | 'active' | 'banned' | 'rejected'">Always `active`.</ResponseField>
-<ResponseField name="joinedAt" type="string">When the membership became active (ISO 8601).</ResponseField>
-<ResponseField name="createdAt" type="string">When the membership record was created (ISO 8601).</ResponseField>
+Returns the user's membership, as a [SpaceMember](/v8/data-models/space-member) with `status: "active"`: HTTP `201` when this request made them an active member, `200` when they already were one.
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Invalid Id — 400">
-    Returned when `spaceId` isn't a valid UUID. Checked before sign-in, permissions and the endpoint's other checks.
+  <Accordion title="Invalid Params — 400">
+    `spaceId` isn't a UUID.
+
     ```json
     { "error": "Invalid space id: expected a UUID.", "code": "space/invalid-params", "param": "spaceId" }
     ```
   </Accordion>
-  <Accordion title="Missing Acting User — 400">
+  <Accordion title="Invalid Body — 400">
+    `userId` is missing or isn't a UUID, `actingUserId` isn't a UUID, or the body has a field this endpoint doesn't take. `param` names the field.
+
+    ```json
+    { "error": "userId: Invalid UUID format.", "code": "space/invalid-body", "param": "userId" }
+    ```
+
+    ```json
+    { "error": "Unrecognized key: \"role\".", "code": "space/invalid-body", "param": "role" }
+    ```
+  </Accordion>
+  <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
+
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
     ```
   </Accordion>
-  <Accordion title="Invalid Acting User — 400">
-    `actingUserId` is not a user id.
-    ```json
-    { "error": "actingUserId must be a user id.", "code": "space/invalid-body", "param": "actingUserId" }
-    ```
-  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Wrong Location — 400">
-    `userId` or `actingUserId` was sent in the query string. On this endpoint every field goes in the request body.
-    ```json
-    { "error": "`userId` goes in the request body on this endpoint.", "code": "space/wrong-location", "param": "userId" }
-    ```
-  </Accordion>
-  <Accordion title="Invalid Body — 400">
-    `userId` is missing or isn't a UUID, or the body has a field this endpoint doesn't take.
-    ```json
-    { "error": "…", "code": "space/invalid-body" }
-    ```
-  </Accordion>
-  <Accordion title="Not a Moderator — 403">
-    The caller (or the user named by `actingUserId`) is not an active moderator or admin of the space or of a space above it.
+  <Accordion title="Moderator Required — 403">
+    The caller can see the space but isn't an admin or moderator of it, or of a space above it.
+
     ```json
     { "error": "Moderator access required.", "code": "space/moderator-required" }
     ```
   </Accordion>
   <Accordion title="Suspended — 403">
-    The caller (or the user named by `actingUserId`) is suspended.
+    The caller is suspended, also when a service key acts as them. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
     ```json
-    { "error": "This account is suspended and cannot perform this action.", "code": "user/suspended", "reason": null, "endDate": null }
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
     ```
   </Accordion>
-  <Accordion title="User Can't Be Added — 403">
-    The user in `userId` is suspended.
+  <Accordion title="User Cannot Be Added — 403">
+    The user in `userId` is suspended. Nothing changes, and they aren't notified.
+
     ```json
     { "error": "This user can't be added to this space.", "code": "space/user-cannot-be-added" }
     ```
   </Accordion>
+  <Accordion title="User Not Found — 404">
+    The user in `userId` isn't a user in this project, or there is a block between them and the caller. The response doesn't say which.
+
+    ```json
+    { "error": "User not found.", "code": "space/user-not-found" }
+    ```
+
+    Or a service key's `actingUserId` isn't a user in this project:
+
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
+    ```
+  </Accordion>
   <Accordion title="Space Not Found — 404">
-    The space doesn't exist, or the caller can't see it (a private space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it). Both answer the same way, before any permission check.
+    The space doesn't exist, or the caller can't see it (see [Who sees a space](/v8/data-models/space#who-sees-a-space)). The response doesn't say which. Checked before the caller's role.
+
     ```json
     { "error": "Space not found.", "code": "space/not-found" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    The user in `userId` isn't a user in this project, or there is a block between them and the caller (or the user named by `actingUserId`), in either direction; both get the same answer. Also returned when a service key names an `actingUserId` that isn't a user. All use the same code; the message tells the `actingUserId` case apart.
-    ```json
-    { "error": "User not found.", "code": "space/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Member Banned — 409">
-    The user is banned from this space. Unban them first ([Unban Member](/v8/api-reference/spaces/membership/unban-member)), then add them.
+    The user is banned from this space. [Unban](/v8/api-reference/spaces/membership/unban-member) them instead: that makes them an active member.
+
     ```json
     { "error": "This user is banned from this space. Unban them first.", "code": "space/member-banned" }
     ```
   </Accordion>
   <Accordion title="Banned in a Parent Space — 409">
-    The user is banned in a parent of this space; `bannedSpaceIds` lists where, nearest first.
+    The user is banned in a space above this one. `bannedSpaceIds` lists where, nearest first. Checked before a ban in this space.
+
     ```json
-    { "error": "This user is banned in a parent of this space. Lift that ban first.", "code": "space/banned-in-parent", "bannedSpaceIds": ["…"] }
+    {
+      "error": "This user is banned in a parent of this space. Lift that ban first.",
+      "code": "space/banned-in-parent",
+      "bannedSpaceIds": ["7a1c9e42-6b3d-4f58-a0d2-3e4f5a6b7c8d"]
+    }
     ```
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
-- [useAddMember](/v8/hooks/spaces/use-add-member)
+- [`useAddMember`](/v8/hooks/spaces/use-add-member): the React hook
+- [`spaces.addMember` in the Node SDK](/v8/node-sdk/spaces-members#addmember)
+- [`spaces.addMember` in the JS SDK](/v8/js-sdk/spaces-members#addmember)
+- [Join Space](/v8/api-reference/spaces/membership/join-space)
+- [Update Member Role](/v8/api-reference/spaces/membership/update-member-role)
+- [List Space Members](/v8/api-reference/spaces/membership/list-members)

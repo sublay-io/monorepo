@@ -7,6 +7,8 @@ export type {
   EntityListDeleteEntityProps,
 } from "./useEntityList";
 export { default as useEntityListActions } from "./useEntityListActions";
+export { default as useInfusedData } from "./useInfusedData";
+export type { UseInfusedDataProps } from "./useInfusedData";
 
 // Re-export types from slice for convenience
 export type {

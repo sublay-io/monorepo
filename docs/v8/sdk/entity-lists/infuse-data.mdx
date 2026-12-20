@@ -9,7 +9,9 @@ description: "Merging Sublay entity data with data from your own backend"
 
 Pass an `infuseData` function to `useEntityList`. For each entity that has a `foreignId`, the hook calls your function with that `foreignId` and merges the result into the entity under an `infusion` key.
 
-Results are cached by `foreignId` — each external record is only fetched once per list instance.
+Records are cached by `foreignId`, so one that has loaded isn't fetched again while the list is mounted.
+
+To infuse entities that don't come from `useEntityList`, such as a collection or search results, use [`useInfusedData`](/v8/hooks/entity-lists/use-infused-data).
 
 ## Usage Example
 
@@ -39,8 +41,8 @@ function ProductFeed() {
         <li key={entity.id}>
           <strong>{entity.title}</strong>
           {/* infusion fields from your own backend */}
-          <span>${entity.infusion.price}</span>
-          <span>{entity.infusion.stock} in stock</span>
+          <span>{entity.infusion.price ?? "Price unavailable"}</span>
+          <span>{entity.infusion.stock ?? 0} in stock</span>
         </li>
       ))}
     </ul>
@@ -54,7 +56,7 @@ function ProductFeed() {
 infuseData: (foreignId: string) => Promise<Record<string, any> | null>
 ```
 
-- Called once per unique `foreignId` in the current list
+- Called with the `foreignId` of each entity in the list. A record it returns is kept for the life of the list; after `null` or an error, the next change to the list asks again
 - Return `null` if the record is not found — the entity will still be included with an empty `infusion: {}` object
 - Errors thrown inside `infuseData` are caught and logged; the entity is included with empty infusion data
 
@@ -67,7 +69,7 @@ infuseData: (foreignId: string) => Promise<Record<string, any> | null>
 | `entities` | `Entity[]` | Raw entities from Sublay |
 | `infusedEntities` | `(Entity & { infusion: Record<string, any> })[]` | Entities merged with your external data |
 
-Use `infusedEntities` when rendering — it always has the same length as `entities` and contains an `infusion` object on each item (empty if no `foreignId` or if `infuseData` returned `null`).
+Use `infusedEntities` when rendering — once the lookups for the current list have settled it has the same items as `entities`, each with an `infusion` object (empty if there is no `foreignId`, or if `infuseData` returned `null` or threw). While they run it keeps the previous items.
 
 <Note>
   If `infuseData` is not passed to `useEntityList`, `infusedEntities` will be an empty array. Always use `entities` when you do not need infusion.

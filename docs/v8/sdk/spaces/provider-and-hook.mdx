@@ -90,7 +90,7 @@ The provider takes one of these props:
 | `spaceId` | You have the space's own `id`, a UUID |
 | `shortId` | You have its `shortId`, for example from a link. It never changes |
 | `slug` | You have its `slug`, for example from a readable link. The space's admins can change it, so after they do, send them to the new address |
-| `space` | You already fetched the whole space, for example on your server. It isn't fetched again |
+| `space` | You already fetched the whole space as the current user. It isn't fetched again, so what the user may do is what it says. One your server fetched for nobody shows a signed-in user as a visitor: pass its `id` as `spaceId` instead |
 
 ## Joining and Leaving
 
@@ -109,7 +109,7 @@ export function MembershipButton() {
   if (!user) return <p>Sign in to join.</p>;
   if (isBanned) return <p>You're banned from this space.</p>;
   if (isPending) return <p>Waiting for approval.</p>;
-  if (space.userId === user.id) return <p>You own this space.</p>;
+  if (isMember && space.userId === user.id) return <p>You own this space.</p>; // the owner can't leave
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -129,7 +129,7 @@ export function MembershipButton() {
       {error && (
         <p>
           {error.code === "space/last-admin"
-            ? "Make someone else an admin before you leave."
+            ? "Ask the space's owner to make someone else an admin first."
             : "That didn't work. Try again."}
         </p>
       )}
@@ -386,7 +386,7 @@ export function DeleteSpaceButton({ onDeleted }: { onDeleted: () => void }) {
 
 - **Images.** A new image replaces the old one. `removeFileIds` takes one away without a new one. The updated space comes back with its new `avatarFile` and `bannerFile`.
 - **Turning approval off** doesn't let in the people already waiting. Approve or decline them on the [members screen](/v8/sdk/spaces/membership#the-members-screen).
-- **Making a space private** hides it, and the spaces under it, from everyone who isn't a member, at once.
+- **Making a space private** hides it at once from everyone but its members and the admins and moderators of the spaces above it. The spaces under it are hidden too, except from their own members.
 - **Deleting** also deletes every space below, with all their content, for good. Once it succeeds, leave the page: the provider still holds the space.
 
 ## Breadcrumb and Sub-Spaces
@@ -451,7 +451,7 @@ The provider isn't live: what other people change shows the next time the space 
 |---|---|
 | `joinSpace` or `leaveSpace` from `useSpace` | Fetched again |
 | `updateSpace`, or `useUpdateSpace` inside the provider | Updated from the answer. `breadcrumb` keeps the old name |
-| `spaceId`, `shortId` or `slug` changes | The new space is fetched. The previous one stays until it arrives, unless the `key` changes too |
+| `spaceId`, `shortId` or `slug` changes | The new space is fetched, or shown as it was last loaded when this provider already held it. The previous one stays until it arrives. With the space in the `key`, as above, it always starts over |
 | The user signs in, signs out or switches accounts | Not updated. Use the `key` shown above |
 | `include` changes | Not updated |
 | A member is approved, added or banned; `useJoinSpace` or `useLeaveSpace` | Not updated, `membersCount` included |
@@ -520,7 +520,7 @@ Call `useSpace` inside a `SpaceProvider`. Outside one it returns an empty object
 </ResponseField>
 
 <ResponseField name="parentSpace" type="SpaceSummary | null">
-  The space directly above. `null` for a top-level space, and when the user can't see the parent.
+  The space directly above. `null` for a top-level space, and when the user can't see the parent. `space.parentSpaceId` is set in the second case.
 </ResponseField>
 
 <ResponseField name="childSpaces" type="SpaceSummary[]">
@@ -562,7 +562,7 @@ When several identifiers are given, the first of `spaceId`, `shortId` and `slug`
 </ParamField>
 
 <ParamField body="space" type="SpaceDetailed">
-  A space you already fetched on its own, by ID, short ID or slug. The provider shows it without a fetch, and follows it when you pass a changed one. A space from a list, or one inside another record (such as an entity's `space`), has no permissions or sub-spaces, so pass its `id` as `spaceId` instead.
+  A space you already fetched on its own, by ID, short ID or slug. The provider shows it without a fetch, and follows it when you pass a changed one. Its permissions are those of whoever fetched it, so fetch it as the current user, and again when the user changes. A space from a list, or one inside another record (such as an entity's `space`), has no permissions or sub-spaces, so pass its `id` as `spaceId` instead.
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">

@@ -76,7 +76,7 @@ Pass exactly one of `spaceId`, `shortId`, `slug` and `space`. With none of them,
 </ParamField>
 
 <ParamField body="space" type="SpaceDetailed">
-  A space you already have from a single-space read, such as [`useFetchSpace`](/v8/hooks/spaces/use-fetch-space). It is used as given, with only its breadcrumb fetched, and the hook follows it when its content changes. A space from a list, or the [space summary](/v8/data-models/space#space-summary) on an entity or event, lacks the user's powers: pass its `id` as `spaceId` instead.
+  A space you already have from a single-space read, such as [`useFetchSpace`](/v8/hooks/spaces/use-fetch-space). It is used as given, with only its breadcrumb fetched, and the hook follows it when its content changes. Its standing and powers are those of whoever fetched it, so fetch it as the current user, and again when the user changes. A space from a list, or the [space summary](/v8/data-models/space#space-summary) on an entity or event, lacks the user's powers: pass its `id` as `spaceId` instead.
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">
@@ -155,11 +155,11 @@ The spaces here carry their `avatarFile` when `include` has `"files"`.
 </ResponseField>
 
 <ResponseField name="parentSpace" type="SpaceSummary | null">
-  The space above, as a [space summary](/v8/data-models/space#space-summary). `null` for a top-level space, and when the user can't see the parent.
+  The space above, as a [space summary](/v8/data-models/space#space-summary). `null` for a top-level space, and when the user can't see the parent. `space.parentSpaceId` is set in the second case.
 </ResponseField>
 
 <ResponseField name="childSpaces" type="SpaceSummary[]">
-  Up to 10 direct sub-spaces, A–Z by name, as [space summaries](/v8/data-models/space#space-summary). List all of them with [`useFetchManySpaces`](/v8/hooks/spaces/use-fetch-many-spaces) and `parentSpaceId`.
+  Up to 10 direct sub-spaces, A–Z by name, as [space summaries](/v8/data-models/space#space-summary): those that are `public`, that the user is an active member of, or that they have [power from above](/v8/data-models/space-member#power-from-above) in. List all of them with [`useFetchManySpaces`](/v8/hooks/spaces/use-fetch-many-spaces) and `parentSpaceId`.
 </ResponseField>
 
 ### Actions
@@ -203,7 +203,7 @@ The `code` of `error`, by what failed:
 | `space/slug-taken` | Updating: another space has the slug |
 | `space/owner-required` | Deleting: the user doesn't own the space |
 | `space/deletion-disabled` | Deleting: the project turned space deletion off |
-| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
+| `user/suspended` | Joining: the user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
 
 An action called with nobody signed in fails with `status` `401` and no `code`. The page of each single hook lists the rest.
 

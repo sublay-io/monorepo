@@ -93,7 +93,7 @@ One object with three optional parts. It loads the first page. It returns nothin
 
 | Part | What it sets | When you leave something out |
 |------|-------------|------------------------------|
-| `filters` | `query`, `searchFields`, `parentSpaceId`, `sortBy` and `sortDir` | It stays as the list has it. `null` clears it |
+| `filters` | `query`, `searchFields`, `parentSpaceId`, `sortBy` and `sortDir` | It stays as the list has it. `null` clears it (not `sortBy`, which takes no `null`) |
 | `config` | `limit`: spaces per page, from 1 to 100 | `limit` goes back to `20`, so pass it every time |
 | `options` | How this one fetch runs, below | The default |
 
@@ -261,6 +261,8 @@ export function MySpaces() {
   const [items, setItems] = useState<MySpaceItem[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => setPage(1), [user?.id]); // the next user starts at page 1
 
   useEffect(() => {
     let current = true;

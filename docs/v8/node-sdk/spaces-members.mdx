@@ -41,7 +41,7 @@ if (membership.status === "pending") {
 
 **Returns:** `Promise<SpaceMember>`, the user's [membership](/v8/data-models/space-member), with `status` `"active"` or `"pending"`. Joining again is safe: a member, or someone already waiting, gets their existing membership back, and someone who was declined makes a new request. To see what the user may do in the space now, [fetch it](/v8/node-sdk/spaces#fetchspace) again.
 
-**Errors:** `403 space/banned` (banned here or in a space above), `403 user/suspended`, `404 space/not-found` (missing, or the acting user can't see it), `409 space/membership-changed` (another request changed the membership meanwhile: try again), `404 space/user-not-found` (no user matches `actingUserId`). A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`.
+**Errors:** `403 space/banned` (banned here or in a space above; a private space they can't see answers `404` instead), `403 user/suspended`, `404 space/not-found` (missing, or the acting user can't see it), `409 space/membership-changed` (another request changed the membership meanwhile: try again), `404 space/user-not-found` (no user matches `actingUserId`). A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`.
 
 ---
 
@@ -74,7 +74,7 @@ await sublay.spaces.leaveSpace({
 
 **Returns:** `Promise<void>`
 
-**Errors:** `409 space/owner-cannot-leave`, `409 space/last-admin` (the user is the space's last admin: make someone else one first), `403 space/membership-required` (they aren't an active member), `404 space/not-found` (missing, or the acting user can't see it), `404 space/user-not-found` (no user matches `actingUserId`).
+**Errors:** `409 space/owner-cannot-leave`, `409 space/last-admin` (the user is the space's last admin: the owner has to make someone else one first), `403 space/membership-required` (they aren't an active member), `404 space/not-found` (missing, or the acting user can't see it), `404 space/user-not-found` (no user matches `actingUserId`).
 
 ---
 

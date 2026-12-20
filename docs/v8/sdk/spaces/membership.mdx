@@ -37,7 +37,8 @@ import { isSublayError, useJoinSpace, useUser, type Space } from "@sublay/react-
 export function JoinRowButton({ space }: { space: Space }) {
   const { user } = useUser();
   const joinSpace = useJoinSpace();
-  const [status, setStatus] = useState(space.userStatus ?? null);
+  const [joined, setJoined] = useState<Space["userStatus"]>(null); // set by this button
+  const status = joined ?? space.userStatus ?? null;
   const [message, setMessage] = useState("");
 
   if (!user || status === "active" || status === "banned") return null;
@@ -47,7 +48,7 @@ export function JoinRowButton({ space }: { space: Space }) {
     setMessage("");
     try {
       const membership = await joinSpace({ spaceId: space.id });
-      setStatus(membership.status); // "active" or "pending"
+      setJoined(membership.status); // "active" or "pending"
     } catch (err) {
       setMessage(
         isSublayError(err) && err.code === "user/suspended"
@@ -87,7 +88,7 @@ export function LeaveEverythingButton({ spaceId, onLeft }: { spaceId: string; on
     } catch (err) {
       window.alert(
         isSublayError(err) && err.code === "space/last-admin"
-          ? "Make someone else an admin before you leave."
+          ? "Ask the space's owner to make someone else an admin first."
           : "Couldn't leave. Try again.",
       );
     }
@@ -97,7 +98,7 @@ export function LeaveEverythingButton({ spaceId, onLeft }: { spaceId: string; on
 }
 ```
 
-The owner can't leave (`space/owner-cannot-leave`), and neither can the last admin (`space/last-admin`). What the user posted stays.
+The owner can't leave (`space/owner-cannot-leave`), and neither can the last admin (`space/last-admin`), until the owner makes someone else an admin. What the user posted stays.
 
 ## The Members Screen
 
@@ -172,7 +173,7 @@ export function MembersScreen({ space, isAdmin }: { space: SpaceDetailed; isAdmi
     return () => {
       current = false;
     };
-  }, [fetchMembers, spaceId, tab, page, version]);
+  }, [fetchMembers, spaceId, tab, page, version, user?.id]);
 
   const run = async (action: () => Promise<unknown>) => {
     setMessage("");
@@ -272,7 +273,7 @@ To show only the team, use [`useFetchSpaceTeam`](/v8/hooks/spaces/use-fetch-spac
 
 ## Adding Members
 
-An admin or moderator can make someone a member at once with [`useAddMember`](/v8/hooks/spaces/use-add-member). It is the only way for an outsider to get into a private space. This form finds the person by username:
+An admin or moderator can make someone a member at once with [`useAddMember`](/v8/hooks/spaces/use-add-member). It is the only way for an outsider to get into a private space. This form finds the person by username. Show it in `MembersScreen`, as `<AddMemberForm spaceId={spaceId} onAdded={() => setVersion((v) => v + 1)} />`, so the list loads again:
 
 ```tsx
 import { useState, type FormEvent } from "react";

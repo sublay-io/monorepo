@@ -17,7 +17,7 @@ icon: "plug"
 The user must be signed in, and an active member. These are refused:
 
 - **The space's [owner](/v8/data-models/space#owner)** (its `userId`) can't leave it.
-- **The last admin** can't leave until another member is [made an admin](/v8/hooks/spaces/use-update-member-role).
+- **The last admin** can't leave until the space's owner [makes another member an admin](/v8/hooks/spaces/use-update-member-role). The last admin can't do it themselves: only the owner makes admins.
 - **A request still waiting for approval** can't be taken back.
 
 Leaving a space where the user is an admin or moderator also ends the power they had from it in the spaces below. Power they have here from a space above stays.
@@ -41,7 +41,7 @@ function LeaveButton({ spaceId, onLeft }: { spaceId: string; onLeft: () => void 
       onLeft();
     } catch (err) {
       if (isSublayError(err) && err.code === "space/last-admin") {
-        setMessage("Make someone else an admin before you leave.");
+        setMessage("Ask the space's owner to make someone else an admin first.");
       } else {
         setMessage("Couldn't leave. Try again.");
       }

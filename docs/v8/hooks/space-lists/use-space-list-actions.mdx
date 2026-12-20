@@ -20,9 +20,10 @@ In most cases use `useSpaceList` instead, also in a component that doesn't show 
 
 ```tsx
 import { useState } from "react";
-import { isSublayError, useSpaceListActions } from "@sublay/react-js";
+import { isSublayError, useSpaceListActions, useUser } from "@sublay/react-js";
 
 function QuickCreateSpace() {
+  const { user } = useUser();
   const { createSpace } = useSpaceListActions();
   const [name, setName] = useState("");
   const [message, setMessage] = useState("");
@@ -35,12 +36,14 @@ function QuickCreateSpace() {
       setName("");
     } catch (err) {
       setMessage(
-        isSublayError(err) && err.status === 401
-          ? "Sign in to create a space."
+        isSublayError(err) && err.code === "user/suspended"
+          ? "Your account is suspended."
           : "Couldn't create the space. Try again."
       );
     }
   };
+
+  if (!user) return <p>Sign in to create a space.</p>;
 
   return (
     <>

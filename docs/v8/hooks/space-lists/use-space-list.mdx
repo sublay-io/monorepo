@@ -44,7 +44,7 @@ function SpaceDirectory() {
   useEffect(() => {
     fetchSpaces({
       filters: { sortBy: "members" },
-      options: { fetchImmediately: true },
+      options: { fetchImmediately: true, resetUnspecified: true }, // drops an earlier search
     });
   }, [fetchSpaces, user?.id]);
 
@@ -52,6 +52,7 @@ function SpaceDirectory() {
     <div>
       {/* Waits 800 ms after the last keystroke before it fetches. */}
       <input
+        key={user?.id ?? "signed-out"} // empties the box for another user
         placeholder="Search spaces"
         onChange={(e) => fetchSpaces({ filters: { query: e.target.value } })}
       />

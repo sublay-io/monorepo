@@ -1,6 +1,6 @@
 ---
 title: "Use entity comments"
-description: "Load and page through an entity's top-level comments, with optional nested replies"
+description: "Load and page through an entity's top-level comments, without a provider"
 icon: "cube"
 ---
 
@@ -12,13 +12,16 @@ icon: "cube"
 
 ## Overview
 
-`useEntityComments` is a lower-level hook that loads an entity's top-level comments, cursor-paginated, with optional nested replies. It is used internally by `CommentSectionProvider`. Use it directly when you need the comment list without the rest of the provider (reply state, comment creation, highlighted comments).
+`useEntityComments` loads an entity's top-level comments, page by page, and manages the list, the cursor and the sort. It is the list that `CommentSectionProvider` is built on, without posting, reply state or a highlighted comment.
 
-The list starts over from the first page when the signed-in user signs in, signs out or switches accounts, since each comment carries that user's own reaction (`userReaction`).
+Use a sibling instead when you want:
 
-<Note>
-  For most use cases, use `CommentSectionProvider` + `useCommentSection` instead. See [Comment Section](/v8/sdk/comments/comment-section). Replies loaded through [`useReplies`](/v8/hooks/comments/use-replies) require the provider.
-</Note>
+- a comment section with posting, editing and replies: [`CommentSectionProvider`](/v8/sdk/comments/comment-section) with [`useCommentSection`](/v8/hooks/comments/use-comment-section);
+- a list that shows replies without a provider: [`useFetchManyCommentsWrapper`](/v8/hooks/comments/use-fetch-many-comments-wrapper), whose comments keep their nested `replies`.
+
+It works signed in or signed out.
+
+Nothing is fetched until `entityId` is set. The list starts over from the first page when a setter changes the sort, when any parameter except the `defaultSort*` ones changes (those are read once), and when the project or the signed-in user changes, since each comment carries that user's own reaction (`userReaction`). It doesn't update live: call `refetch()` to bring in comments and reactions by other users.
 
 ## Usage Example
 
@@ -31,22 +34,17 @@ function CommentList({ entityId }: { entityId: string }) {
     defaultSortBy: "top",
   });
 
-  // Nothing loaded yet: offer a retry. loadMore() re-sends the failed page.
-  if (error && comments.length === 0) {
-    return (
-      <>
-        <p>Couldn't load comments.</p>
-        <button onClick={() => loadMore()}>Try again</button>
-      </>
-    );
-  }
-
   return (
     <>
-      {comments.map((c) => <div key={c.id}>{c.content}</div>)}
+      {comments.map((comment) => (
+        <p key={comment.id}>
+          {comment.user?.username}: {comment.content}
+        </p>
+      ))}
+      {error && <p>Couldn't load comments.</p>}
       {hasMore && (
         <button onClick={() => loadMore()} disabled={loading}>
-          Load more
+          {error ? "Try again" : "Load more"}
         </button>
       )}
     </>
@@ -60,106 +58,122 @@ function CommentList({ entityId }: { entityId: string }) {
   The entity whose comments to load. Nothing is fetched until it's set.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Top-level comments per page. Default: `10`.
+<ParamField body="limit" type="number" default={10}>
+  Top-level comments per page. At most `100`; a higher number is treated as `100`.
 </ParamField>
 
-<ParamField body="defaultSortBy" type="CommentsSortByOptions">
-  Initial sort: `"createdAt"`, `"top"` or `"controversial"`. Default: `"createdAt"`. Changeable at runtime with `setSortBy`.
+<ParamField body="defaultSortBy" type="CommentsSortByOptions" default="createdAt">
+  The first sort: `"createdAt"`, `"top"` (by the count of one reaction) or `"controversial"`. Change it later with `setSortBy`.
 </ParamField>
 
-<ParamField body="defaultSortDir" type='"asc" | "desc"'>
-  Initial sort direction for `"createdAt"` and `"top"`; ignored (not sent) for `"controversial"`, which ranks one way only. Default: `"desc"`. Changeable with `setSortDir`.
+<ParamField body="defaultSortDir" type='"asc" | "desc"' default="desc">
+  The first sort direction. Not used by `"controversial"`, which always ranks most controversial first. Change it later with `setSortDir`.
 </ParamField>
 
-<ParamField body="defaultSortByReaction" type="ReactionType">
-  The reaction `"top"` ranks by (raw count). Server default: `"upvote"`. Changeable with `setSortByReaction`.
+<ParamField body="defaultSortByReaction" type="ReactionType" default="upvote">
+  The reaction `"top"` ranks by. One of `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Change it later with `setSortByReaction`.
 </ParamField>
 
-<ParamField body="replyDepth" type="number">
-  Levels of replies to nest under every top-level comment, on every page (`0`–`5`). Default: `0` — replies load on demand through `useReplies`.
+<ParamField body="replyDepth" type="number" default={0}>
+  Levels of replies to load with every page, from `0` to `5`. `comments` holds top-level comments only, so a loaded reply is reachable only with `getComment(id)`. A page can hold at most 500 comments, replies included: a request that could return more fails with `comment/reply-budget-exceeded` in `error` ([Request size limit](/v8/api-reference/comments/fetch-many-comments#request-size-limit)), and outside production builds (in development and in test runs) the SDK logs which values to lower.
 </ParamField>
 
-<ParamField body="replyLimit" type="number">
-  Replies per comment in the nested levels. Default: `3`.
+<ParamField body="replyLimit" type="number" default={3}>
+  Replies per comment in the nested levels. At most `100`.
 </ParamField>
 
-<ParamField body="replySortBy" type="CommentReplySortByOptions">
-  Sort for replies: `"createdAt"`, `"top"` or `"controversial"`, independent of the section's sort. Default: `"createdAt"`. Not changeable at runtime.
+<ParamField body="replySortBy" type="CommentReplySortByOptions" default="createdAt">
+  The sort of the replies: `"createdAt"`, `"top"` or `"controversial"`. Independent of the list's sort.
 </ParamField>
 
 <ParamField body="replySortDir" type='"asc" | "desc"'>
-  Sort direction for replies. Default: `"asc"` (oldest first) for `"createdAt"`, `"desc"` (most first) for `"top"`; ignored (not sent) when `replySortBy` is `"controversial"`. Not changeable at runtime.
+  The sort direction of the replies. Defaults to `"asc"` (oldest first) for `"createdAt"` and `"desc"` (most first) for `"top"`. Not used by `"controversial"`.
 </ParamField>
 
-<ParamField body="replySortByReaction" type="ReactionType">
-  The reaction replies rank by. Used only with `replySortBy: "top"` (ignored otherwise). Default: `"upvote"`. Not changeable at runtime.
+<ParamField body="replySortByReaction" type="ReactionType" default="upvote">
+  The reaction the replies rank by. Used only with `replySortBy: "top"`. One of `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`.
 </ParamField>
 
-<ParamField body="repliesFollowSort" type="boolean">
-  Replies use the section's current sort, at every level, and change with it (`setSortBy`, `setSortDir`, `setSortByReaction`), as on Reddit. `replySortBy`, `replySortDir` and `replySortByReaction` are then ignored. Default: `false` (replies keep their own sort, oldest first).
+<ParamField body="repliesFollowSort" type="boolean" default={false}>
+  Replies use the list's current sort, at every level, and change with it. `replySortBy`, `replySortDir` and `replySortByReaction` are then ignored.
 </ParamField>
 
-<ParamField body="include" type='"user" | "grants" | "files" | ("user" | "grants" | "files")[]'>
-  Related data to populate, at every level. `"user"` adds each author as a [user summary](/v8/data-models/user#user-summary); `"files"` adds the comment's images and files and the author's `avatarFile` (empty without the `files-images` bundle). Default: `"user"`.
+<ParamField body="include" type='"user" | "grants" | "files" | ("user" | "grants" | "files")[]' default="user">
+  Extra data to add to every comment, nested replies included:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary).
+  - `"grants"`: the comment's [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
+  - `"files"`: the comment's images and files, and the author's `avatarFile`. Empty without the `files-images` bundle.
 </ParamField>
 
-A page can return at most 500 comments, nested replies included (see [Request size limit](/v8/api-reference/comments/fetch-many-comments#request-size-limit)). The hook sends `limit`, `replyDepth` and `replyLimit` as given; a combination over the limit fails with an error in `error`, and outside production builds (in development and in test runs) the SDK logs which values to lower.
+<ParamField body="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean } | null">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Needs `"user"` in `include`. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for the space of the entity, or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 ## Returns
 
 <ResponseField name="comments" type="Comment[]">
-  Loaded top-level comments, in sort order (not including ones added this session).
+  The loaded top-level [comments](/v8/data-models/comment), in sort order, without nested `replies`. Deleted, removed and unavailable comments stay in place as [placeholders](/v8/data-models/comment#placeholders).
 </ResponseField>
 
 <ResponseField name="newComments" type="Comment[]">
-  Always empty when the hook is used on its own: it has no way to add a comment. Inside `CommentSectionProvider` the same field holds the top-level comments posted this session (see [`useCommentSection`](/v8/sdk/comments/comment-section#usecommentsection-return-values)).
+  Always empty when the hook is used on its own: it has no way to add a comment. Inside a `CommentSectionProvider` the same field of [`useCommentSection`](/v8/hooks/comments/use-comment-section) holds the top-level comments posted in this session.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` while a page is loading, and while `entityId` isn't set. When `entityId` changes, `comments` is empty and `loading` is `true` from the first render with the new id.
+  `true` while a page is loading, and while `entityId` isn't set. When `entityId` changes, `comments` is empty and `loading` is `true` from the first render with the new ID.
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The last failure loading the list. Cleared when the next load starts. Call `loadMore()` to retry — `hasMore` stays `true` after a failure, and the retry asks for the same page again, including a first page that failed. A [`SublayError`](/v8/hooks/overview#sublayerror).
+  The last failure loading the list, as a [`SublayError`](/v8/hooks/overview#sublayerror). Cleared when the next load starts.
 </ResponseField>
 
 <ResponseField name="hasMore" type="boolean">
-  `true` when more top-level comments are available.
+  `true` when `loadMore` has something to fetch: a next page, or the page that failed. Also `true` before the first page arrives.
 </ResponseField>
 
 <ResponseField name="loadMore" type="() => Promise<void>">
-  Loads the next page of top-level comments, or retries the page that failed. Does nothing while a page is loading or when `hasMore` is `false`, and never throws — failures land in `error`.
+  Loads the next page, or retries the page that failed, including a first page. Does nothing while a page is loading or when `hasMore` is `false`. Never rejects: failures land in `error`.
 </ResponseField>
 
 <ResponseField name="refetch" type="() => Promise<void>">
-  Reloads the top-level comments from the first page with the current sort. The loaded comments stay until the new first page replaces them; after it lands, the section still holds the viewer's own new comments and replies, the highlighted comment, and the reply pages loaded under comments that are still listed (with their place, so loading more replies continues from there). Top-level comments that are not on the new first page are dropped. Never throws — failures land in `error`, and `loadMore()` retries.
+  Reloads from the first page with the current sort. The loaded comments stay until the new first page replaces them; comments that aren't on it are dropped until `loadMore` reaches them again. Never rejects: failures land in `error`, and `loadMore()` retries.
 </ResponseField>
 
 <ResponseField name="getComment" type="(commentId: string) => Comment | undefined">
-  A loaded comment by ID — top-level or a reply — without its nested `replies`.
+  Returns a loaded comment by ID, top-level or a reply, without its nested `replies`.
 </ResponseField>
 
 <ResponseField name="sortBy" type="CommentsSortByOptions">
-  Current sort.
+  The current sort.
 </ResponseField>
 
-<ResponseField name="setSortBy" type="(newSortBy: CommentsSortByOptions) => void">
-  Changes the sort and reloads from the first page.
+<ResponseField name="setSortBy" type="(sortBy: CommentsSortByOptions) => void">
+  Changes the sort and reloads from the first page. The direction stays as it is.
 </ResponseField>
 
 <ResponseField name="sortDir" type='"asc" | "desc"'>
-  Current sort direction.
+  The current sort direction. Not used by `"controversial"`.
 </ResponseField>
 
-<ResponseField name="setSortDir" type='(newSortDir: "asc" | "desc") => void'>
+<ResponseField name="setSortDir" type='(sortDir: "asc" | "desc") => void'>
   Changes the sort direction and reloads from the first page.
 </ResponseField>
 
 <ResponseField name="sortByReaction" type="ReactionType | undefined">
-  The reaction `"top"` ranks by. Only sent with `sortBy: "top"`.
+  The reaction `"top"` ranks by. `undefined` means the default, `"upvote"`.
 </ResponseField>
 
-<ResponseField name="setSortByReaction" type="(newReaction: ReactionType | undefined) => void">
+<ResponseField name="setSortByReaction" type="(reaction: ReactionType | undefined) => void">
   Changes the ranking reaction. While `sortBy` is `"top"` this reloads from the first page; under any other sort the value is kept for later and nothing reloads.
 </ResponseField>
+
+## See Also
+
+- [Fetch Many Comments](/v8/api-reference/comments/fetch-many-comments): the endpoint
+- [Use comment section](/v8/hooks/comments/use-comment-section)
+- [Use comments](/v8/hooks/comments/use-fetch-many-comments-wrapper)
+- [Comment data model](/v8/data-models/comment)

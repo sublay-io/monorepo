@@ -12,99 +12,136 @@ icon: "plug"
 
 ## Overview
 
-`useFetchCommentsByUserId` returns a function that fetches one page of a user's comments ([`GET /users/:userId/comments`](/v8/api-reference/users/fetch-comments-by-user-id)) — top-level comments and replies alike, across entities, cursor-paginated. For a stateful list with "load more", use [`useFetchCommentsByUserIdWrapper`](/v8/hooks/comments/use-fetch-comments-by-user-id-wrapper).
+`useFetchCommentsByUserId` returns a function that fetches one page of a user's comments, for example for a profile page. For a list that keeps its own state and "load more", use [`useFetchCommentsByUserIdWrapper`](/v8/hooks/comments/use-fetch-comments-by-user-id-wrapper). For the comments of one entity, use [`useFetchManyComments`](/v8/hooks/comments/use-fetch-many-comments).
 
-What the list contains:
+It works signed in or signed out.
 
-- Deleted comments are left out. Moderator-removed comments are left out of other people's history, and included in full (marked `moderationStatus: "removed"`) in the signed-in user's own.
-- Comments by users the signed-in user is block-edged with are left out by default (`blockedFilter`).
-- Comments on an entity whose author has blocked the signed-in user are left out — except their own, which stay visible so they can be found and deleted. On those, `entity` and `parentComment` are `null` when requested, and replying, reacting and editing are refused.
-- `include` never changes which comments are returned. `entity` is `null` when the entity isn't available to the signed-in user (for example, removed by a moderator) — the comment is still returned, and `null` doesn't say why.
+The list holds the user's top-level comments and replies alike, across every entity:
+
+- **Deleted comments** are left out, and so are comments on a [soft-deleted entity](/v8/api-reference/entities/delete-entity#deletion-modes).
+- **Comments a moderator removed** are left out of other people's history. The signed-in user's own history has them in full, marked `moderationStatus: "removed"`.
+- **Comments in spaces** the signed-in user can't read are left out, their own included.
+- **Comments by a user with a block** between them and the signed-in user are left out (see `blockedFilter`).
+- **Comments on an entity whose author blocked the signed-in user** are left out, except the signed-in user's own, so they can find and delete them. On those, `entity` and `parentComment` are `null` when requested, and replying, reacting and editing are refused.
+
+`include` never changes which comments are returned. `entity` is `null` when the entity isn't available to the signed-in user (for example, removed by a moderator), and doesn't say why.
 
 ## Usage Example
 
 ```tsx
-import { useFetchCommentsByUserId } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useFetchCommentsByUserId, type Comment } from "@sublay/react-js";
 
 function LatestComments({ userId }: { userId: string }) {
   const fetchCommentsByUserId = useFetchCommentsByUserId();
+  const [comments, setComments] = useState<Comment[]>([]);
+  const [failed, setFailed] = useState(false);
 
-  const load = async () => {
-    const { data, pagination } = await fetchCommentsByUserId({
-      userId,
-      limit: 5,
-      include: ["entity"],
-    });
-    console.log(data, pagination.nextCursor);
-  };
+  useEffect(() => {
+    let current = true;
+    setComments([]);
+    setFailed(false);
+    fetchCommentsByUserId({ userId, limit: 5, include: "entity" })
+      .then(({ data }) => current && setComments(data))
+      .catch(() => current && setFailed(true));
+    return () => {
+      current = false;
+    };
+  }, [fetchCommentsByUserId, userId]);
 
-  return <button onClick={load}>Load</button>;
+  if (failed) return <p>Couldn't load comments.</p>;
+
+  return (
+    <ul>
+      {comments.map((comment) => (
+        <li key={comment.id}>
+          {comment.content} (on {comment.entity?.title ?? "an unavailable entity"})
+        </li>
+      ))}
+    </ul>
+  );
 }
 ```
 
 ## Parameters
 
-Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
+Passed to the returned function, as one object. Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
 
 <ParamField body="userId" type="string" required>
-  The user whose comments to fetch.
+  The user whose comments to fetch. An unknown user gives an empty page.
 </ParamField>
 
-<ParamField body="entityId" type="string">
+<ParamField body="entityId" type="string | null">
   Only comments on this entity.
 </ParamField>
 
-<ParamField body="sourceId" type='string | "none"'>
+<ParamField body="sourceId" type='string | "none" | null'>
   Only comments on entities from this source, or `"none"` for comments on entities with no source. Left out: any source.
 </ParamField>
 
-<ParamField body="blockedFilter" type='"exclude" | "include-outbound-blocked" | null'>
-  Server default `"exclude"`: comments by block-edged users are left out. `"include-outbound-blocked"` re-includes comments by users the signed-in user blocked, marked `isAuthorBlocked: true`.
+<ParamField body="blockedFilter" type='"exclude" | "include-outbound-blocked" | null' default="exclude">
+  `"exclude"` leaves out comments by users with a block between them and the signed-in user. `"include-outbound-blocked"` brings back comments by users the signed-in user blocked, marked `isAuthorBlocked: true`; comments by users who blocked them stay out. Does nothing without the `moderation` bundle.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Comments per page. Server default `10`, max `100`.
+<ParamField body="limit" type="number | null" default={10}>
+  Comments per page. Above `100` it is treated as `100`. With `0` the function rejects without sending a request.
 </ParamField>
 
 <ParamField body="cursor" type="string | null">
-  `pagination.nextCursor` from the previous response. Omit for the first page. Send the same sort as the request that returned it.
+  `pagination.nextCursor` from the previous response, passed as returned. Omit it for the first page. Send the same `sortBy`, `sortDir` and `sortByReaction` as the request that returned it.
 </ParamField>
 
-<ParamField body="sortBy" type="CommentsSortByOptions">
-  `"createdAt"`, `"top"` (raw count of `sortByReaction`) or `"controversial"`. Server default `"createdAt"`.
+<ParamField body="sortBy" type="CommentsSortByOptions | null" default="createdAt">
+  `"createdAt"`, `"top"` (by the count of `sortByReaction`) or `"controversial"`.
 </ParamField>
 
-<ParamField body="sortDir" type='"asc" | "desc"'>
-  Applies to `"createdAt"` and `"top"`; not accepted with `"controversial"`, which ranks one way only. Server default `"desc"`.
+<ParamField body="sortDir" type='"asc" | "desc" | null' default="desc">
+  Applies to `"createdAt"` and `"top"`. Not accepted with `"controversial"`, which always ranks most controversial first.
 </ParamField>
 
-<ParamField body="sortByReaction" type="ReactionType">
-  With `sortBy: "top"` only. Server default `"upvote"`. Ignored and not sent with any other sort.
+<ParamField body="sortByReaction" type="ReactionType | null" default="upvote">
+  With `sortBy: "top"` only: the reaction to rank by. One of `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Not sent with any other sort.
 </ParamField>
 
-<ParamField body="include" type="CommentIncludeParam">
-  Related data to populate: `"user"`, `"entity"`, `"space"`, `"parent"`, `"grants"`, `"files"`. `"files"` adds every file record in the response: the comment's images and files, the `avatarFile` of its author and of the space it is in, and the own files of the parent comment and the entity when those are included (empty without the `files-images` bundle). The author is a [user summary](/v8/data-models/user#user-summary) and the space a [space summary](/v8/data-models/space#space-summary).
+<ParamField body="include" type="CommentIncludeParam | null">
+  Extra data to add, as a single value or an array:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary).
+  - `"entity"`: the entity the comment is on, as [its stored record](/v8/data-models/comment#the-included-entity). `null` when it isn't available to the signed-in user.
+  - `"space"`: the entity's space, as `entity.space`, a [space summary](/v8/data-models/space#space-summary). It also brings `entity`.
+  - `"parent"`: `parentComment`, for replies. With `"user"`, it carries its own author.
+  - `"grants"`: the comment's [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
+  - `"files"`: every file record in the response: the comment's images and files, the `avatarFile` of its author and of `entity.space`, and the own files of the parent comment and the entity when those are included. Empty without the `files-images` bundle.
 </ParamField>
 
-<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
-  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+<ParamField body="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean } | null">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Needs `"user"` in `include`. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `spaceId`: a space ID, `"context"` for the space of each comment's entity, or `"none"` for the reputation earned outside any space.
   - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
 </ParamField>
 
 ## Returns
 
-A `Promise<CursorPaginatedResponse<Comment>>`:
+The function resolves to one page, a `CursorPaginatedResponse<Comment>`.
 
 <ResponseField name="data" type="Comment[]">
-  The user's comments for this page. See [Comment](/v8/data-models/comment).
+  The user's [comments](/v8/data-models/comment) on this page, without nested `replies`.
 </ResponseField>
 
 <ResponseField name="pagination.nextCursor" type="string | null">
-  Pass as `cursor` to get the next page. `null` when there's nothing more.
+  Pass it as `cursor` to get the next page. `null` when there is nothing more.
 </ResponseField>
 
 <ResponseField name="pagination.hasMore" type="boolean">
   Whether more comments exist after this page.
 </ResponseField>
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the request fails; see [Fetch Comments by User](/v8/api-reference/users/fetch-comments-by-user-id#error-responses) for the codes.
+
+## See Also
+
+- [Fetch Comments by User](/v8/api-reference/users/fetch-comments-by-user-id): the endpoint
+- [Use user comments](/v8/hooks/comments/use-fetch-comments-by-user-id-wrapper)
+- [Fetch many comments](/v8/hooks/comments/use-fetch-many-comments)
+- [Comment data model](/v8/data-models/comment)

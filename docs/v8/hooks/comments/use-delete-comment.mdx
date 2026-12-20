@@ -1,6 +1,6 @@
 ---
 title: "Delete comment"
-description: "Delete a comment"
+description: "Delete the signed-in user's comment, leaving a placeholder in its thread"
 icon: "plug"
 ---
 
@@ -12,25 +12,44 @@ icon: "plug"
 
 ## Overview
 
-`useDeleteComment` returns a function that deletes a comment. When used inside a `CommentSectionProvider`, prefer `deleteComment` from `useCommentSection` — it handles the placeholder UI automatically.
+`useDeleteComment` returns a function that deletes a comment of the signed-in user. Only the comment's author can delete it, also after a moderator removed it.
 
-The comment stays in its thread as a [placeholder](/v8/data-models/comment#placeholders). Its text, GIF, mentions, attachments, metadata, files and AI search entry are erased; its replies and reactions stay. See [What a delete erases](/v8/api-reference/comments/delete-comment#what-a-delete-erases).
+Inside a `CommentSectionProvider`, prefer `deleteComment` from [`useCommentSection`](/v8/hooks/comments/use-comment-section): it turns the comment into a placeholder on screen. This hook changes nothing on screen by itself; use it when you render comments yourself, or when you need to know whether the delete succeeded.
+
+The comment stays in its thread as a [placeholder](/v8/data-models/comment#placeholders). Its text, GIF, mentions, attachments, metadata, files and AI search entry are erased; its replies and reactions stay. The reputation its author earned for creating it is taken back. See [What a delete erases](/v8/api-reference/comments/delete-comment#what-a-delete-erases).
 
 ## Usage Example
 
 ```tsx
+import { useState } from "react";
 import { useDeleteComment } from "@sublay/react-js";
 
-function DeleteButton({ commentId }: { commentId: string }) {
+function DeleteButton({ commentId, onDeleted }: { commentId: string; onDeleted: () => void }) {
   const deleteComment = useDeleteComment();
+  const [failed, setFailed] = useState(false);
+
+  const handleDelete = async () => {
+    setFailed(false);
+    try {
+      await deleteComment({ commentId });
+      onDeleted();
+    } catch {
+      setFailed(true);
+    }
+  };
 
   return (
-    <button onClick={() => deleteComment({ commentId })}>Delete</button>
+    <>
+      <button onClick={handleDelete}>Delete</button>
+      {failed && <p>Couldn't delete your comment. Try again.</p>}
+    </>
   );
 }
 ```
 
 ## Parameters
+
+Passed to the returned function, as one object.
 
 <ParamField body="commentId" type="string" required>
   The ID of the comment to delete.
@@ -38,4 +57,24 @@ function DeleteButton({ commentId }: { commentId: string }) {
 
 ## Returns
 
-`Promise<void>` — resolves when the comment is deleted.
+The function resolves to nothing (`Promise<void>`) once the comment is deleted.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror).
+
+| Code | Meaning |
+|---|---|
+| `comment/not-found` | No such comment, or it isn't available to this user. Authors can still delete their own comment after losing access to its space |
+| `comment/already-deleted` | The comment was already deleted |
+| `comment/forbidden` | The signed-in user isn't the comment's author |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
+
+See [Delete Comment](/v8/api-reference/comments/delete-comment#error-responses) for the full list.
+
+## See Also
+
+- [Delete Comment](/v8/api-reference/comments/delete-comment): the endpoint
+- [Use comment section](/v8/hooks/comments/use-comment-section)
+- [Update comment](/v8/hooks/comments/use-update-comment)
+- [Comment data model](/v8/data-models/comment)

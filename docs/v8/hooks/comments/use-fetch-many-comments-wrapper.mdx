@@ -22,7 +22,7 @@ Use a sibling instead when you want:
 
 It works signed in or signed out. A signed-in user also gets what only they can see, such as the comments of spaces they are a member of.
 
-Nothing is fetched until `entityId` or `parentCommentId` is set. The list starts over from the first page when a setter changes the sort, when any parameter except `defaultSortBy` and `defaultSortByReaction` changes (those two are read once), and when the project or the signed-in user changes.
+Nothing is fetched until `entityId` or `parentCommentId` is set. The list starts over from the first page when a setter changes the sort, when any parameter except `defaultSortBy` and `defaultSortByReaction` changes (those two are read once), and when the project or the signed-in user changes. It doesn't update live: call `refetch()` to bring in comments and reactions by other users.
 
 Nested replies (`replyDepth` above `0`) come back inside each comment's `replies` exactly as the server delivers them; the hook doesn't page them.
 
@@ -140,16 +140,16 @@ Set `entityId` or `parentCommentId`.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
-  Adds a `spaceReputation` number to each author: their reputation in one space. Requires the `reputation` bundle, and `"user"` in `include`. A space the user can't read counts as `0`. See [Reputation](/v8/data-models/reputation).
+  Adds a `spaceReputation` number to each author: their reputation in one space. Requires the `reputation` bundle, and `"user"` in `include`. A space the user can't read counts as `0`, and so does one where the author has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
   - `spaceId`: a space ID, `"context"` for the space of the entity, or `"none"` for reputation earned outside any space.
-  - `includeDescendants`: with a space ID, `true` adds up the space and all the spaces below it. Not allowed with `"context"`.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the user can read. Only used with a space ID.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="comments" type="Comment[]">
-  The fetched [comments](/v8/data-models/comment). Each `loadMore` appends the next page; a comment already in the list isn't added twice.
+  The fetched [comments](/v8/data-models/comment). Deleted, removed and unavailable comments stay in place as [placeholders](/v8/data-models/comment#placeholders). Each `loadMore` appends the next page; a comment already in the list isn't added twice.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">

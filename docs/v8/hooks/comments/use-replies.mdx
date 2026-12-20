@@ -12,13 +12,11 @@ icon: "cube"
 
 ## Overview
 
-`useReplies` gives you a comment's replies inside the nearest `CommentSectionProvider`, and a `loadMore` function that continues from whatever is already loaded — including replies the section brought in nested with the first page.
+`useReplies` gives you the replies of one comment inside the nearest [`CommentSectionProvider`](/v8/sdk/comments/comment-section), and a `loadMore` function that continues from whatever is already loaded, including replies the section brought in nested with its own pages.
 
-It never fetches on its own: call `loadMore()` (for example from a "View replies" button).
+It never fetches on its own: call `loadMore()`, for example from a "View replies" button. It works signed in or signed out. Replies by other users don't appear live: call `refetch()` to load them.
 
-<Note>
-  Must be used inside a `CommentSectionProvider`. See [Comment Section](/v8/sdk/comments/comment-section).
-</Note>
+It works only inside a `CommentSectionProvider`, for a comment the section has loaded. Otherwise the lists stay empty and `loadMore` does nothing. Without a provider, list replies with [`useFetchManyCommentsWrapper`](/v8/hooks/comments/use-fetch-many-comments-wrapper) and its `parentCommentId`.
 
 ## Usage Example
 
@@ -26,7 +24,7 @@ It never fetches on its own: call `loadMore()` (for example from a "View replies
 import { useReplies, type Comment } from "@sublay/react-js";
 
 function CommentThread({ comment }: { comment: Comment }) {
-  const { replies, newReplies, newRepliesPosition, hasMore, loadMore, loading } =
+  const { replies, newReplies, newRepliesPosition, loading, error, hasMore, loadMore } =
     useReplies({
       commentId: comment.id,
       limit: 10, // direct replies per load
@@ -36,13 +34,16 @@ function CommentThread({ comment }: { comment: Comment }) {
 
   return (
     <div>
-      <CommentBody comment={comment} />
+      <p>
+        {comment.user?.username}: {comment.content}
+      </p>
       {shown.map((reply) => (
         <CommentThread key={reply.id} comment={reply} />
       ))}
+      {error && <p>Couldn't load replies.</p>}
       {hasMore && (
         <button onClick={() => loadMore()} disabled={loading}>
-          {replies.length ? "Load more replies" : "View replies"}
+          {error ? "Try again" : replies.length ? "Load more replies" : "View replies"}
         </button>
       )}
     </div>
@@ -58,26 +59,26 @@ The same component works whether or not the section nests replies: with the prov
   The ID of the comment whose replies to load.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  How many direct replies each load fetches. Default: `10`. Can be overridden per call with `loadMore({ limit })`.
+<ParamField body="limit" type="number" default={10}>
+  How many direct replies each load fetches, at most `100`. Can be overridden per call with `loadMore({ limit })`.
 </ParamField>
 
 <ParamField body="replyDepth" type="number">
-  Levels of replies to nest on this comment's **first** load (`0`–`5`). Defaults to the section's `replyDepth`. Later loads don't nest unless you pass `loadMore({ replyDepth })`.
+  Levels of replies to nest on this comment's **first** load, from `0` to `5`. Defaults to the section's `replyDepth`. Later loads don't nest unless you pass `loadMore({ replyDepth })`.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="comment" type="Comment | undefined">
-  The comment itself, from the section, once it's loaded.
+  The [comment](/v8/data-models/comment) itself, as the section holds it, or `undefined` when the section hasn't loaded it. Deleting or editing it through the section shows here.
 </ResponseField>
 
 <ResponseField name="replies" type="Comment[]">
-  Its loaded replies, in order. Replies the user posted this session are kept out of this list (they're in `newReplies`), even if a later load returns them.
+  The comment's loaded direct replies, in order, without nested `replies`: render each with its own `useReplies`, as in the example. Replies the user posted in this session are kept out of this list (they're in `newReplies`), even if a later load returns them.
 </ResponseField>
 
 <ResponseField name="newReplies" type="Comment[]">
-  Replies the user posted this session, in the order to show them: oldest first when `newRepliesPosition` is `"end"`, newest first when it is `"start"`. They stay where they are rather than jumping into `replies`.
+  Replies the user posted in this session, in the order to show them: oldest first when `newRepliesPosition` is `"end"`, newest first when it is `"start"`. They stay where they are rather than jumping into `replies`.
 </ResponseField>
 
 <ResponseField name="newRepliesPosition" type='"start" | "end"'>
@@ -89,24 +90,24 @@ The same component works whether or not the section nests replies: with the prov
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The last failure loading this `commentId`'s replies; a failure for another comment doesn't show here. Cleared when the next load starts or the section resets (for example on a sort change). Call `loadMore()` to retry — `hasMore` stays `true` after a failure, and the retry asks for the same replies again (including the nesting of a first load). A [`SublayError`](/v8/hooks/overview#sublayerror).
+  The last failure loading this `commentId`'s replies; a failure for another comment doesn't show here. Cleared when the next load starts or the section resets (for example on a sort change). Call `loadMore()` to retry: `hasMore` stays `true` after a failure, and the retry asks for the same replies again (including the nesting of a first load). A [`SublayError`](/v8/hooks/overview#sublayerror).
 </ResponseField>
 
 <ResponseField name="hasMore" type="boolean">
-  Whether there are replies to load. Before the comment's replies were ever loaded, this is `true` when its `repliesCount` is more than the replies already shown under it — the user's own new replies and, for the parent of a highlighted comment, the highlighted reply. After that, it's the server's exact `hasMore`.
+  Whether there are replies to load. Before the comment's replies were ever loaded, this is `true` when its `repliesCount` is more than the replies already shown under it (the user's own new replies and, for the parent of a highlighted comment, the highlighted reply). After that, it's the server's exact `hasMore`.
 </ResponseField>
 
 <ResponseField name="loadMore" type="(options?: { replyDepth?: number; limit?: number }) => Promise<void>">
-  Loads the next replies, or retries the load that failed. Does nothing while a load is in flight or when `hasMore` is `false`, and never throws — failures land in `error`.
+  Loads the next replies, or retries the load that failed. Does nothing while a load is in flight or when `hasMore` is `false`. Never rejects: failures land in `error`. `replyDepth` and `limit` apply to this load only.
 </ResponseField>
 
 <ResponseField name="refetch" type="(options?: { replyDepth?: number; limit?: number }) => Promise<void>">
-  Reloads this comment's replies from the first page, nested as a first load is. The replies loaded so far stay until the new page replaces them, and the viewer's own new replies are kept. Never throws — failures land in `error`, and `loadMore()` retries the refetch.
+  Reloads this comment's replies from the first page, nested as a first load is. The replies loaded so far stay until the new page replaces them, and the user's own new replies and a highlighted reply are kept. Does nothing while a load is in flight. Never rejects: failures land in `error`, and `loadMore()` retries the refetch.
 </ResponseField>
 
 ## What a Load Fetches
 
-The **first** load of a comment's replies nests, using the section's `replyDepth` and `replyLimit`. **Later** loads fetch plain pages. Every load continues after the replies already shown — including ones the section pre-loaded.
+The **first** load of a comment's replies nests, using the section's `replyDepth` and `replyLimit`. **Later** loads fetch plain pages. Every load continues after the replies already loaded, including ones the section pre-loaded.
 
 With the provider at `replyDepth={2} replyLimit={3}` and `useReplies({ limit: 10 })`:
 
@@ -119,13 +120,30 @@ With the provider at `replyDepth={2} replyLimit={3}` and `useReplies({ limit: 10
 
 You can override the rule for a thread or for a single click:
 
-```ts
-useReplies({ commentId, limit: 10, replyDepth: 1 }); // this thread's first-load depth
-loadMore();                    // default rule
-loadMore({ replyDepth: 2 });   // nest on this click
-loadMore({ limit: 25 });       // e.g. a "show all" button
+```tsx
+import { useReplies } from "@sublay/react-js";
+
+function ReplyButtons({ commentId }: { commentId: string }) {
+  // replyDepth: 1 is this comment's first-load depth, whatever the section's is
+  const { loadMore } = useReplies({ commentId, limit: 10, replyDepth: 1 });
+
+  return (
+    <>
+      <button onClick={() => loadMore()}>More replies</button>
+      <button onClick={() => loadMore({ replyDepth: 2 })}>More replies, with theirs</button>
+      <button onClick={() => loadMore({ limit: 25 })}>25 more replies</button>
+    </>
+  );
+}
 ```
 
 Replies are always sorted by the section's reply sort (the provider's `replySortBy` / `replySortDir` / `replySortByReaction`, which default to oldest first, whatever the section's own sort; or the section's current sort with `repliesFollowSort`), so loading more continues in the same order as the pre-loaded replies.
 
 A request can return at most 500 comments (see [Request size limit](/v8/api-reference/comments/fetch-many-comments#request-size-limit)). If the **default** first-load nesting would go over it, `useReplies` lowers the depth until it fits and, outside production builds (in development and in test runs), logs a warning. A `replyDepth` you pass explicitly is sent as-is.
+
+## See Also
+
+- [Comment Section](/v8/sdk/comments/comment-section): the provider and its reply props
+- [Use comment section](/v8/hooks/comments/use-comment-section)
+- [Use comments](/v8/hooks/comments/use-fetch-many-comments-wrapper)
+- [Fetch Many Comments](/v8/api-reference/comments/fetch-many-comments): the endpoint

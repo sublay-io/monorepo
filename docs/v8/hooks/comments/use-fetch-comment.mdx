@@ -12,46 +12,67 @@ icon: "plug"
 
 ## Overview
 
-`useFetchComment` returns a function that fetches a single comment by ID.
+`useFetchComment` returns a function that fetches a single comment by its ID, for example to open a link to it. When you only have your own ID for the comment, use [`useFetchCommentByForeignId`](/v8/hooks/comments/use-fetch-comment-by-foreign-id). To show a linked comment inside its thread, use the `highlightedCommentId` prop of [`CommentSectionProvider`](/v8/sdk/comments/comment-section) instead.
 
-<Note>
-  With the `moderation` bundle installed, the comment comes back the way a thread shows it: in full with `isAuthorBlocked: true` when the signed-in user blocked its author, or as a [placeholder](/v8/data-models/comment#placeholders) with `isUnavailable: true` when the author blocked them. An embedded `parentComment` follows the same rules.
-
-  When the **entity's** author has blocked the signed-in user, the request fails with `404 comment/not-found`, identical to a comment that doesn't exist — except for the user's own comments, which still load (with `entity` and `parentComment` set to `null` when requested) so they can be found and deleted. Replying to, reacting to and editing those are refused. `entity: null` only means the entity isn't available to the signed-in user (for example, removed by a moderator) — the comment is still returned, and `null` doesn't say why.
-</Note>
+It works signed in or signed out. A signed-in user also gets what only they can see, such as their own `userReaction` and comments in spaces they are a member of.
 
 ## Usage Example
 
 ```tsx
-import { useFetchComment } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useFetchComment, type Comment } from "@sublay/react-js";
 
-function DeepLinkComment({ commentId }: { commentId: string }) {
+function LinkedComment({ commentId }: { commentId: string }) {
   const fetchComment = useFetchComment();
+  const [comment, setComment] = useState<Comment | null>(null);
+  const [failed, setFailed] = useState(false);
 
-  const load = async () => {
-    const comment = await fetchComment({
-      commentId,
-      include: ["user", "parent"],
-    });
-    console.log(comment);
-  };
+  useEffect(() => {
+    let current = true;
+    setComment(null);
+    setFailed(false);
+    fetchComment({ commentId, include: ["user", "parent"] })
+      .then((result) => current && setComment(result))
+      .catch(() => current && setFailed(true));
+    return () => {
+      current = false;
+    };
+  }, [fetchComment, commentId]);
 
-  return <button onClick={load}>Load Comment</button>;
+  if (failed) return <p>This comment isn't available.</p>;
+  if (!comment) return <p>Loading...</p>;
+  if (comment.isUnavailable) return <p>This comment is unavailable.</p>;
+  if (comment.userDeletedAt) return <p>This comment was deleted.</p>;
+
+  return (
+    <p>
+      {comment.user?.username}: {comment.content}
+    </p>
+  );
 }
 ```
 
 ## Parameters
+
+Passed to the returned function, as one object.
 
 <ParamField body="commentId" type="string" required>
   The ID of the comment to fetch.
 </ParamField>
 
 <ParamField body="include" type="CommentIncludeParam">
-  Populate related data, as a single value or an array. Accepted values: `"user"`, `"entity"`, `"space"`, `"parent"`, `"grants"`, `"files"`. `"files"` adds every file record in the response: the comment's images and files, the `avatarFile` of its author and of the space it is in, and the own files of the parent comment and the entity when those are included (empty without the `files-images` bundle). The author is a [user summary](/v8/data-models/user#user-summary) and the space a [space summary](/v8/data-models/space#space-summary).
+  Extra data to add, as a single value or an array:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary).
+  - `"entity"`: the entity the comment is on, as [its stored record](/v8/data-models/comment#the-included-entity). `null` when it isn't available to the signed-in user.
+  - `"space"`: the entity's space, as `entity.space`, a [space summary](/v8/data-models/space#space-summary). It also brings `entity`.
+  - `"parent"`: `parentComment`, for replies. With `"user"`, it carries its own author.
+  - `"grants"`: the comment's [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
+  - `"files"`: every file record in the response: the comment's images and files, the `avatarFile` of its author and of `entity.space`, and the own files of the parent comment and the entity when those are included. Empty without the `files-images` bundle.
 </ParamField>
 
-<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
-  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+<ParamField body="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean } | null">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Needs `"user"` in `include`. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
   - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
   - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
@@ -59,6 +80,34 @@ function DeepLinkComment({ commentId }: { commentId: string }) {
 
 ## Returns
 
-<ResponseField name="Comment" type="Comment">
-  The fetched comment. When `"parent"` is included, `comment.parentComment` is populated. When `spaceReputation` is requested, the embedded author carries an added `spaceReputation` number. See [Comment data model](/v8/data-models/comment) and [Reputation](/v8/data-models/reputation).
+The function resolves to a [`Comment`](/v8/data-models/comment).
+
+<ResponseField name="comment" type="Comment">
+  The comment, with the data `include` asked for. It may be a [placeholder](/v8/data-models/comment#placeholders): see below.
 </ResponseField>
+
+### Deleted, Removed and Blocked
+
+A deleted comment, and one a moderator removed, come back as a [placeholder](/v8/data-models/comment#placeholders). The author of a removed comment still gets it in full.
+
+With the `moderation` bundle installed, blocks apply as in a thread: the comment comes back in full with `isAuthorBlocked: true` when the signed-in user blocked its author, and as a placeholder with `isUnavailable: true` when the author blocked them. An embedded `parentComment` follows the same rules.
+
+When the **entity's** author has blocked the signed-in user, the request fails with `comment/not-found`, identical to a comment that doesn't exist. The user's own comments are the exception: they still load (with `entity` and `parentComment` set to `null` when requested), so they can be found and deleted. Replying to, reacting to and editing those are refused. `entity: null` only means the entity isn't available to the signed-in user (for example, removed by a moderator), and doesn't say why.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `commentId`.
+
+| Code | Meaning |
+|---|---|
+| `comment/not-found` | No such comment, or it isn't available to this user: its entity is in a space they can't read, is soft-deleted, or its author blocked them |
+| `comment/invalid-params` | `commentId` isn't a UUID |
+
+See [Fetch Comment](/v8/api-reference/comments/fetch-comment#error-responses) for the full list.
+
+## See Also
+
+- [Fetch Comment](/v8/api-reference/comments/fetch-comment): the endpoint
+- [Fetch comment by foreign ID](/v8/hooks/comments/use-fetch-comment-by-foreign-id)
+- [Fetch many comments](/v8/hooks/comments/use-fetch-many-comments)
+- [Comment data model](/v8/data-models/comment)

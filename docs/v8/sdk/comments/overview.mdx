@@ -3,77 +3,88 @@ title: "Overview"
 description: "Threaded comment sections using CommentSectionProvider and useCommentSection"
 ---
 
-Comments in Sublay are threaded discussions attached to entities. They support replies (nested or flat), reactions, GIF attachments, images and files (uploaded with [`useCreateComment`](/v8/hooks/comments/use-create-comment)), user mentions, space mentions, sorting, and pagination.
+Comments in Sublay are threaded discussions attached to entities. With the SDK you can show them, post and reply, and edit and delete, with text, a GIF, images and files (uploaded with [`useCreateComment`](/v8/hooks/comments/use-create-comment)), mentions of users and spaces, reactions, sorting and pagination.
 
-<Note>
-  **Requires the `comments` bundle.** Comments are only available when the `comments` bundle is installed on your project. See [Bundles](/v8/bundles) to add it.
-</Note>
+You need the `comments` [bundle](/v8/bundles) in your project, which needs `entities`. Reactions also need `reactions`, and images and files need `files-images`.
 
 <Tip>
-**Don't want to build your own comment UI from scratch?** Sublay ships ready-made comment components — fully featured, themeable, and installed directly into your codebase via the CLI as editable source code. Skip straight to the [Components section](/v8/components/overview) to get up and running in minutes.
+**Don't want to build your own comment UI?** The [pre-built comment components](#pre-built-comment-components) install into your codebase through the CLI, as source code you can edit.
 </Tip>
 
 ## The Provider Pattern
 
-The comment system uses a `CommentSectionProvider` + `useCommentSection` pair. Wrap your comment UI with `CommentSectionProvider` to load comments for an entity, then access all comment state and actions from any descendant with `useCommentSection`. Identify the entity by its `entityId` (or pass the `entity` object you already have):
+A comment section is a `CommentSectionProvider` and the `useCommentSection` hook. The provider loads the comments of one entity; any component inside it reads them, and posts, through the hook. Identify the entity by its `entityId`, or pass the `entity` object you already have:
 
 ```tsx
-import { CommentSectionProvider } from "@sublay/react-js";
+import { CommentSectionProvider, useCommentSection } from "@sublay/react-js";
 
-function EntityPage({ entityId }: { entityId: string }) {
+function CommentList() {
+  const { comments = [], newComments = [] } = useCommentSection();
+
+  return (
+    <>
+      {[...newComments, ...comments].map((comment) => (
+        <p key={comment.id}>{comment.content}</p>
+      ))}
+    </>
+  );
+}
+
+export function EntityComments({ entityId }: { entityId: string }) {
   return (
     <CommentSectionProvider entityId={entityId}>
       <CommentList />
-      <CommentInput />
     </CommentSectionProvider>
   );
 }
 ```
 
-If the entity stands for a record in your own database, identify it by that record's ID instead — `foreignId`, with `createIfNotFound` to create the entity on first load. See [Link entities to records you already have](/v8/sdk/entities/overview#link-entities-to-records-you-already-have).
+If the entity stands for a record in your own database, identify it by that record's ID instead: pass `foreignId`, with `createIfNotFound` to create the entity the first time the section loads. See [Link entities to records you already have](/v8/sdk/entities/overview#link-entities-to-records-you-already-have).
 
 ```tsx
-<CommentSectionProvider foreignId={article.id} createIfNotFound>
-  <CommentList />
-  <CommentInput />
-</CommentSectionProvider>
+import { CommentSectionProvider } from "@sublay/react-js";
+import { CommentList } from "./CommentList"; // your component, as above
+
+export function ArticleComments({ article }: { article: { id: string } }) {
+  return (
+    <CommentSectionProvider foreignId={article.id} createIfNotFound>
+      <CommentList />
+    </CommentSectionProvider>
+  );
+}
 ```
+
+The [Comment Section guide](/v8/sdk/comments/comment-section) builds a full section, with a form, sorting and nested replies.
 
 ## What the Provider Manages
 
-- **Loading comments** — fetches the first page of top-level comments on mount and provides `loadMore` / `hasMore` for the next ones and `refetch` to reload from the first page (cursor-paginated, so new comments never shift what you get)
-- **Nested replies** — optionally brings a few levels of replies with every page (`replyDepth`, `replyLimit`); [`useReplies`](/v8/hooks/comments/use-replies) loads more for any comment, continuing from what's already loaded
-- **One copy of each comment** — every loaded comment is kept once, so an edit or delete shows up everywhere it's rendered; read any loaded comment with `getComment(id)`
-- **New comments** — tracks freshly submitted comments separately from fetched ones, so they don't jump around
-- **Highlighted comment** — fetches and shows a specific comment (e.g., from a deep link)
-- **Reply state** — tracks which comment is being replied to and shows/hides the reply banner
-- **CRUD actions** — `createComment`, `updateComment`, `deleteComment` with optimistic updates
-- **Sort** — `sortBy`/`setSortBy` for switching between `"createdAt"`, `"top"` (raw count of `sortByReaction`, default upvotes) and `"controversial"`, plus `sortDir`/`setSortDir` (`"asc"`/`"desc"`), which applies to `"createdAt"` and `"top"` (`"controversial"` always ranks most controversial first)
-- **Errors** — a failed load lands in `error` and `loadMore` retries it; `loadMore` and `refetch` never throw
-
-## In This Section
-
-<CardGroup cols={2}>
-  <Card title="Comment Section" href="/v8/sdk/comments/comment-section">
-    Full guide to CommentSectionProvider props and the useCommentSection hook values.
-  </Card>
-</CardGroup>
+- **Loading comments**: fetches the first page of top-level comments, with `loadMore` and `hasMore` for the next ones and `refetch` to reload from the first page. Pages continue after the last comment you have, so comments posted in the meantime don't shift them. Comments by other users don't appear live: they show the next time the section loads.
+- **Nested replies**: optionally brings a few levels of replies with every page (`replyDepth`, `replyLimit`). [`useReplies`](/v8/hooks/comments/use-replies) gives you the replies of any comment and loads more, continuing from what's already loaded.
+- **One copy of each comment**: every loaded comment is kept once, so an edit or delete shows everywhere it's rendered. Read any loaded comment with `getComment(id)`.
+- **New comments**: keeps the comments the user just posted apart from fetched ones, so they don't jump around.
+- **Highlighted comment**: fetches and shows one comment, for example from a link to it.
+- **Reply state**: tracks which comment is being replied to and whether to show the reply banner.
+- **Posting, editing and deleting**: `createComment` and `deleteComment` show at once; `updateComment` shows once the server has accepted the edit.
+- **Sort**: `sortBy` and `setSortBy` switch between `"createdAt"`, `"top"` (by the count of one reaction, upvotes by default) and `"controversial"`. `sortDir` and `setSortDir` (`"asc"` or `"desc"`) apply to `"createdAt"` and `"top"`; `"controversial"` always ranks most controversial first.
+- **Errors**: a failed load lands in `error`, and `loadMore` retries it. `loadMore` and `refetch` never throw. A comment that couldn't be posted lands in `createError`.
 
 ## Pre-Built Comment Components
 
-If you'd rather not wire up your own comment UI, Sublay provides two production-ready comment components installed via the CLI directly into your project as editable source code.
+Two comment sections are ready to install with the CLI, into your project as editable source code. Both are built on `CommentSectionProvider` and `useCommentSection`, the same pieces documented here.
 
 <CardGroup cols={2}>
   <Card title="Threaded Comments" href="/v8/components/components/threaded/overview">
-    A classic threaded comment section with nested replies, reactions, and sorting. Ideal for blogs, docs, and long-form content.
+    Nested replies, upvotes and downvotes, and sorting. For forums, blogs, docs and long discussions.
   </Card>
   <Card title="Social Comments" href="/v8/components/components/social/overview">
-    A flat social-style comment feed with inline replies and a familiar social media feel. Great for feeds and short-form content.
+    Likes and one level of replies, in the style of social apps. For feeds and short comments.
   </Card>
 </CardGroup>
 
-Both components are built on top of `CommentSectionProvider` and `useCommentSection` — the same primitives documented here — so you can customize them as deeply as needed after installation.
+## See Also
 
-## Comment Data Model
-
-See the [Comment data model](/v8/data-models/comment) for the full field reference.
+- [Comment Section](/v8/sdk/comments/comment-section): the guide to the provider, its props and the hook's values
+- [useCommentSection](/v8/hooks/comments/use-comment-section)
+- [useReplies](/v8/hooks/comments/use-replies)
+- [useCreateComment](/v8/hooks/comments/use-create-comment)
+- [Comment data model](/v8/data-models/comment)

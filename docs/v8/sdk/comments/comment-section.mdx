@@ -321,11 +321,11 @@ The same fields are listed on the hook's page, [useCommentSection](/v8/hooks/com
 </ResponseField>
 
 <ResponseField name="comments" type="Comment[]">
-  Paginated root-level comments (not newly submitted ones).
+  The loaded top-level comments, without the ones in `newComments` and without nested `replies`: read those with [`useReplies`](/v8/hooks/comments/use-replies). Includes the highlighted comment when it is a top-level one.
 </ResponseField>
 
 <ResponseField name="newComments" type="Comment[]">
-  Comments submitted in this session. Displayed separately from paginated results, sorted newest-first.
+  The top-level comments posted through `createComment` in this session, newest first. Show them above `comments`.
 </ResponseField>
 
 <ResponseField name="highlightedComment" type="{ comment: Comment; parentComment: Comment | null } | null">
@@ -345,7 +345,7 @@ The same fields are listed on the hook's page, [useCommentSection](/v8/hooks/com
 </ResponseField>
 
 <ResponseField name="hasMore" type="boolean">
-  `true` when more top-level comments are available.
+  `true` when `loadMore` has something to fetch: a next page, or the page that failed.
 </ResponseField>
 
 <ResponseField name="submittingComment" type="boolean">
@@ -415,7 +415,7 @@ The same fields are listed on the hook's page, [useCommentSection](/v8/hooks/com
   - `content` — the text, at least two characters unless there is a GIF
   - `gif` — a [`GifData`](/v8/data-models/comment#gifdata) object
   - `mentions` — array of [`Mention`](/v8/data-models/comment#mention) objects; those that don't appear in the text are left out
-  - `autoReaction` — also react to the new comment with this reaction type, for example `"upvote"`
+  - `autoReaction` — also react to the new comment with this reaction type, for example `"upvote"`. Needs the `reactions` bundle
 
   All are optional, but a comment needs text or a GIF. To post images or files, use [`useCreateComment`](/v8/hooks/comments/use-create-comment).
 
@@ -432,11 +432,11 @@ The same fields are listed on the hook's page, [useCommentSection](/v8/hooks/com
 </ResponseField>
 
 <ResponseField name="updateComment" type="(props: { commentId: string; content: string | null }) => Promise<void>">
-  Updates a comment's text. `null` or a blank string clears the text when the comment keeps a GIF, attachments or files; the server refuses the edit when nothing would remain. Never throws: a failed update is logged, and the comment keeps its text.
+  Updates a comment's text. `null` or a blank string clears the text when the comment keeps a GIF, attachments or files; the server refuses the edit when nothing would remain. The new text shows once the server has accepted it. Never throws, and a failure isn't reported in any field: to handle one, use [`useUpdateComment`](/v8/hooks/comments/use-update-comment).
 </ResponseField>
 
 <ResponseField name="deleteComment" type="(props: { commentId: string }) => Promise<void>">
-  Deletes a comment. It stays in place as a [placeholder](/v8/data-models/comment#placeholders), so the replies under it remain; `repliesCount` and `commentsCount` don't change, since the server keeps counting it. Never throws: a failed delete is logged.
+  Deletes a comment. It stays in place as a [placeholder](/v8/data-models/comment#placeholders), so the replies under it remain; `repliesCount` and `commentsCount` don't change, since the server keeps counting it. Never throws, and a failure isn't reported in any field: to handle one, use [`useDeleteComment`](/v8/hooks/comments/use-delete-comment).
 </ResponseField>
 
 <ResponseField name="selectedComment" type="Comment | null">

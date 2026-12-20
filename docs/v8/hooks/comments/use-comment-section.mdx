@@ -18,6 +18,8 @@ Use it for a full comment section. Use [`useReplies`](/v8/hooks/comments/use-rep
 
 Reading works signed in or signed out. Creating, editing and deleting need a signed-in user.
 
+Comments and reactions by other users don't appear live: call `refetch()` to load them. The section reloads on its own when its sort or entity changes and when the user signs in or out; see [When the Section Reloads](/v8/sdk/comments/comment-section#when-the-section-reloads).
+
 Call it inside a `CommentSectionProvider`. Outside one it returns an empty object, and TypeScript therefore types every field as possibly `undefined`: give the ones you use a default, or call functions with `?.`.
 
 ## Usage Example
@@ -93,7 +95,7 @@ export function EntityComments({ entityId }: { entityId: string }) {
 </ResponseField>
 
 <ResponseField name="comments" type="Comment[]">
-  The loaded top-level [comments](/v8/data-models/comment), without the ones in `newComments`. Deleted, removed and unavailable comments stay in place as [placeholders](/v8/data-models/comment#placeholders).
+  The loaded top-level [comments](/v8/data-models/comment), without the ones in `newComments` and without nested `replies` (read those with [`useReplies`](/v8/hooks/comments/use-replies)). Includes the highlighted comment when it is a top-level one. Deleted, removed and unavailable comments stay in place as [placeholders](/v8/data-models/comment#placeholders).
 </ResponseField>
 
 <ResponseField name="newComments" type="Comment[]">
@@ -163,7 +165,7 @@ export function EntityComments({ entityId }: { entityId: string }) {
   - `gif?: GifData | null`: a GIF.
   - `mentions?: Mention[]`: the users and spaces mentioned. One is sent only when `content` contains its trigger and name, such as `@jane` or `#photography`.
   - `parentCommentId?: string`: the comment to reply to. Without it, the reply goes to `repliedToComment` when one is set, and is otherwise a top-level comment.
-  - `autoReaction?: ReactionType`: a reaction the user adds to their own comment once it is created, such as `"upvote"`.
+  - `autoReaction?: ReactionType`: a reaction the user adds to their own comment once it is created, such as `"upvote"`. Needs the [`reactions`](/v8/bundles) bundle.
 
   Never rejects. It resolves to the created comment, or to `undefined` when nothing was posted:
 

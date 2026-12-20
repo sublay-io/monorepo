@@ -4,6 +4,12 @@ description: "Fetch, search and sort the spaces the current user is a member of"
 icon: "plug"
 ---
 
+| Import | `import { useFetchMySpaces } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Endpoint** | [`GET /spaces/mine`](/v8/api-reference/spaces/fetch-my-spaces) |
+
 ## Overview
 
 `useFetchMySpaces` returns a callable function that fetches the spaces where the authenticated user has a membership (active by default). The response includes membership metadata alongside each space. Every space the user is an active member of is listed, whatever its visibility, so this is the hook for a "my spaces" screen (a `pending`, `banned` or `rejected` membership of a space the user can't see is left out); [`useFetchManySpaces`](/v8/hooks/spaces/use-fetch-many-spaces) lists public spaces only. It can search within the user's spaces and sort them.
@@ -28,7 +34,7 @@ function MySpaces() {
 }
 ```
 
-### Listing every space
+### Listing Every Space
 
 The list is always paged. To load every space the user is in, fetch page after page until `pagination.hasMore` is `false`. Add `role: ["admin", "moderator"]` to list only the spaces the user moderates:
 
@@ -49,45 +55,45 @@ async function fetchModeratedSpaces() {
 
 Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
 
-<ParamField path="status" type="string">
+<ParamField body="status" type="string">
   Membership status to list: `"active"` (default), `"pending"`, or `"banned"`. Use `"pending"` to show join requests still awaiting approval.
 </ParamField>
 
-<ParamField path="page" type="number">
+<ParamField body="page" type="number">
   Page number (1-indexed), `1` or more. Defaults to `1`.
 </ParamField>
 
-<ParamField path="limit" type="number">
+<ParamField body="limit" type="number">
   Number of results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 space/invalid-query` (`param: "limit"`), never lowered to `100`. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
-<ParamField path="role" type="SpaceMemberRole | SpaceMemberRole[]">
+<ParamField body="role" type="SpaceMemberRole | SpaceMemberRole[]">
   Only memberships with this role: `"admin"`, `"moderator"` or `"member"`, or an array of them. This is the stored role on each membership: power from a space above isn't counted (see [Stored role and effective role](/v8/data-models/space-member#stored-role-and-effective-role)).
 </ParamField>
 
-<ParamField path="query" type="string | null">
+<ParamField body="query" type="string | null">
   Free-text search term, matched as a case-insensitive substring. A blank value is left out of the request, and `searchFields` with it.
 </ParamField>
 
-<ParamField path="searchFields" type='"slug" | "name" | "description" | null'>
+<ParamField body="searchFields" type='"slug" | "name" | "description" | null'>
   The one field `query` is matched against. Leave it out to match the slug, the name or the description.
 </ParamField>
 
-<ParamField path="sortBy" type="string">
+<ParamField body="sortBy" type="string">
   Sort order: `"joinedAt"` (when the user joined), `"createdAt"` (when the space was created), `"alphabetical"` (by name) or `"members"` (by active member count). Defaults to `"joinedAt"`.
 </ParamField>
 
-<ParamField path="sortDir" type="string">
+<ParamField body="sortDir" type="string">
   Direction, `"asc"` or `"desc"`, for any `sortBy`. Left out: A–Z for `"alphabetical"`, otherwise newest / most first.
 </ParamField>
 
-<ParamField path="parentSpaceId" type='string | "none" | "any" | null'>
+<ParamField body="parentSpaceId" type='string | "none" | "any" | null'>
   Narrows the list by where each space sits in the tree. `"none"`: the user's memberships in top-level spaces only. A space id: their memberships in that space's direct sub-spaces. `"any"`, left out or `null`: memberships at every level (the default). `null` is left out of the request, never sent as `"none"`.
 
   A membership in a sub-space whose parent the user isn't a member of is not top-level, so `"none"` leaves it out.
 </ParamField>
 
-<ParamField path="include" type="SpaceIncludeParam">
+<ParamField body="include" type="SpaceIncludeParam">
   Optional. A single value or an array; the only value is `"files"`. It adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Without it those keys are absent.
 </ParamField>
 
@@ -101,4 +107,6 @@ Every optional parameter also takes `null`, meaning not set: it is left out of t
   Standard pagination metadata.
 </ResponseField>
 
-See also: [Fetch My Spaces](/v8/api-reference/spaces/fetch-my-spaces)
+## See Also
+
+- [Fetch My Spaces](/v8/api-reference/spaces/fetch-my-spaces)

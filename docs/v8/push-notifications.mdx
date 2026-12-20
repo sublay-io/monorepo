@@ -1,6 +1,6 @@
 ---
 title: "Push Notifications"
-description: "Deliver native OS push notifications to your users on iOS, Android, and Web — from a single server-side call."
+description: "Deliver native OS push notifications to your users on iOS, Android, and Web — from a single server-side call"
 icon: "bell"
 ---
 
@@ -18,11 +18,11 @@ Push Notifications lets your app deliver native OS push notifications to users o
 
 ## Dashboard Setup
 
-### Installing the bundle
+### Installing the Bundle
 
 Open **Database → Bundles** in the [dashboard](https://dash.sublay.io) and install `push`. Once provisioning completes, the **Push Notifications** settings page becomes active.
 
-### Configuring providers
+### Configuring Providers
 
 Go to **Settings → Push Notifications** in the dashboard. Configure each platform you want to support:
 
@@ -44,7 +44,7 @@ Upload or paste your Firebase service account JSON. This is the file downloaded 
 
 No credentials to paste — click **Enable**. Sublay generates a VAPID EC keypair server-side and stores the private key encrypted. Only the public key is returned and displayed; it is also available via the unauthenticated [`GET /vapid-public-key`](/v8/api-reference/push-notifications/get-vapid-public-key) endpoint for use in your service worker.
 
-### Automatic push settings
+### Automatic Push Settings
 
 Sublay can fan a push out **automatically** whenever an in-app notification is created (a new comment, reply, mention, reaction, follow, connection, RSVP-event change, space-membership approval) or a chat message is sent — no `push.send()` call required. The **Settings → Push Notifications** page lets you tune what those automatic pushes look like per event type:
 
@@ -55,7 +55,7 @@ Sublay can fan a push out **automatically** whenever an in-app notification is c
 | **Default delivery** | Project-wide | A default `{ sound, channelId, priority }` applied to every automatic push. |
 | **Delivery override** | Per event type | Overrides the project default per field for a single event type. A present field wins; an absent one inherits the default. |
 
-These settings affect only the **automatic** path. The manual [`push.send()`](#server-sdk--sending-notifications) call already accepts `title`, `sound`, `channelId`, `priority`, and everything else directly.
+These settings affect only the **automatic** path. The manual [`push.send()`](#sending-with-the-server-sdk) call already accepts `title`, `sound`, `channelId`, `priority`, and everything else directly.
 
 See [Automatic Pushes](#automatic-pushes) below for the full delivery-config, title-template, and tap-routing contract.
 
@@ -69,7 +69,7 @@ The catch is getting the token/subscription to paste in. It isn't shown anywhere
   **"Test push sent successfully" verifies *credentials*, not *delivery*.** A success result means the provider (APNs / FCM / Web Push) *accepted* the message — your keys are valid. It does **not** mean a notification appeared on screen. Rendering is a separate step that depends on the receiving device (a web service worker's `push` handler, and the OS notification settings). If the send is green but nothing shows, see [Troubleshooting](#troubleshooting-a-test-push) below — the problem is almost never the credentials at that point.
 </Warning>
 
-#### Web: generating a Subscription JSON
+#### Web: Generating a Subscription JSON
 
 The **Subscription JSON** is created by a browser subscribing to the Push API. You generate it from the DevTools console of a page that (a) is served over HTTPS or `localhost` and (b) has a **service worker registered** (`await navigator.serviceWorker.ready` hangs forever otherwise).
 
@@ -123,7 +123,7 @@ The **Subscription JSON** is created by a browser subscribing to the Push API. Y
   This manual console flow is a **debugging convenience** for the test panel. In a real app you never do this by hand — the SDK's [`usePushRegistration`](/v8/hooks/push/use-push-registration) creates and registers the subscription for you. See the [Web section of the SDK reference](/v8/sdk/push-notifications/overview) for service-worker setup.
 </Note>
 
-#### iOS / Android: obtaining a device token
+#### iOS / Android: Obtaining a Device Token
 
 Native device tokens come from the OS (APNs / FCM), surfaced by the SDK's push-token adapter. To capture one for a test, wrap the built-in adapter so it logs the identifier it produces, then register as usual:
 
@@ -154,7 +154,7 @@ Run the app on a **real device** (simulators/emulators don't receive push on iOS
   **APNs sandbox vs. production.** A development/debug iOS build talks to the APNs **sandbox** gateway; a TestFlight/App Store build talks to **production**. The **Production** toggle on your APNs provider config must match the build the token came from, or the send is rejected. This is the most common iOS test-push failure.
 </Warning>
 
-#### Troubleshooting a test push
+#### Troubleshooting a Test Push
 
 <AccordionGroup>
   <Accordion title="Send is green but no notification appears (Web)">
@@ -231,7 +231,7 @@ const { register, unregister } = usePushRegistration(webPushTokenAdapter);
 
 The web adapter requires a service worker. Register one before calling `register()`. See [SDK Reference → Push Notifications](/v8/sdk/push-notifications/overview) for per-platform setup and [`usePushRegistration`](/v8/hooks/push/use-push-registration) for the full hook API.
 
-## Server SDK — Sending Notifications
+## Sending with the Server SDK
 
 Call `client.push.send()` from your backend whenever you want to notify users:
 
@@ -297,7 +297,7 @@ await sublay.push.send({
 | `ttl` | iOS, Android | Time-to-live in **seconds** for offline devices. |
 | `mutableContent` | iOS | Enables your Notification Service Extension. Set automatically when `imageUrl` is present. |
 
-### Client-side requirements
+### Client-side Requirements
 
 Three of these need setup in **your app** — Sublay forwards the field but cannot do this part for you:
 
@@ -332,10 +332,10 @@ Whenever Sublay writes an in-app notification (a new comment, reply, mention, re
 A push follows its in-app notification: a recipient who can't read the space a mention, comment, reply, reaction, milestone or reputation grant belongs to gets neither the notification nor its push (see [Who receives notifications about space content](/v8/sdk/app-notifications/overview#who-receives-notifications-about-space-content)).
 
 <Note>
-  Everything in this section applies to the **automatic** path only. The manual [`push.send()`](#server-sdk--sending-notifications) call takes `title`, `body`, `data`, `sound`, `channelId`, `priority`, and the [rich fields](#rich-notification-payloads) directly and is unchanged.
+  Everything in this section applies to the **automatic** path only. The manual [`push.send()`](#sending-with-the-server-sdk) call takes `title`, `body`, `data`, `sound`, `channelId`, `priority`, and the [rich fields](#rich-notification-payloads) directly and is unchanged.
 </Note>
 
-### Title & body templates
+### Title & Body Templates
 
 Each event type has a **body template** (shipped with sensible defaults) and an optional **title template**. Both are interpolated against the same per-event `{variable}` palette shown next to each row in the dashboard.
 
@@ -347,7 +347,7 @@ Title:  New comment
 Body:   {initiatorUsername} commented on your post
 ```
 
-### Delivery: sound, channel & priority
+### Delivery: Sound, Channel & Priority
 
 You can set a project-wide **default delivery** block and, optionally, a **per-event override**:
 
@@ -412,7 +412,7 @@ Which of those apply depends on the event type:
   **These `data` keys are additive and non-breaking.** Existing tap handlers that ignore unknown keys are unaffected — nothing that was present before was removed or renamed. A key whose underlying value is absent (e.g. a user with no `foreignId`, a space with no `slug`) is simply omitted rather than sent empty.
 </Note>
 
-#### `recipientUserId` is a reserved key
+#### `recipientUserId` is a Reserved Key
 
 One physical device can be signed into several accounts at once, so a single send can deliver the same notification to the same device more than once — once per recipient account. `recipientUserId` names the account each copy belongs to, which is what lets a tap handler switch to the right account before deep-linking.
 

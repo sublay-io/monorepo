@@ -4,9 +4,11 @@ description: "Update an existing entity's content fields, and add or remove its 
 icon: "plug"
 ---
 
-<Note>
-  **Requires the `entities` bundle.** A project without the entities bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
-</Note>
+| Import | `import { useUpdateEntity } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`entities`](/v8/bundles) |
+| **Endpoint** | [`PATCH /entities/:entityId`](/v8/api-reference/entities/update-entity) |
 
 ## Overview
 
@@ -43,69 +45,69 @@ function EditPost({ entityId }: { entityId: string }) {
 
 ## Parameters
 
-<ParamField path="entityId" type="string" required>
+<ParamField body="entityId" type="string" required>
   The ID of the entity to update.
 </ParamField>
 
 The changes go next to `entityId`, all optional, not inside an `update` object (an `update` key throws a `SublayError` before anything is sent).
 
-<ParamField path="title" type="string | null">
+<ParamField body="title" type="string | null">
   New title. Up to 300 characters. `null` or an empty string clears it. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
-<ParamField path="content" type="string | null">
+<ParamField body="content" type="string | null">
   New content body. Up to 100,000 characters. `null` or an empty string clears it.
 </ParamField>
 
-<ParamField path="attachments" type="Record<string, any>[]">
+<ParamField body="attachments" type="Record<string, any>[]">
   Replacement attachments array.
 
   At most 50.
 </ParamField>
 
-<ParamField path="keywords" type="string[]">
+<ParamField body="keywords" type="string[]">
   Replacement keywords array.
 
   At most 50, each up to 500 characters.
 </ParamField>
 
-<ParamField path="location" type="{ latitude: number; longitude: number } | null">
+<ParamField body="location" type="{ latitude: number; longitude: number } | null">
   New geographic location. `null` clears it.
 </ParamField>
 
-<ParamField path="metadata" type="Record<string, any>">
+<ParamField body="metadata" type="Record<string, any>">
   Replacement metadata object.
 </ParamField>
 
-<ParamField path="mentions" type="Mention[]">
+<ParamField body="mentions" type="Mention[]">
   Updated mentions array.
 
   At most 50.
 </ParamField>
 
-<ParamField path="nsfw" type="boolean">
+<ParamField body="nsfw" type="boolean">
   Updated NSFW own-flag. Subject to the same owner / service authorization as the rest of the update. To flag another user's entity, a space moderator uses [useSetSpaceEntityNsfw](/v8/hooks/spaces/use-set-space-entity-nsfw) instead. See [Entity NSFW flagging](/v8/data-models/entity#nsfw-flagging).
 </ParamField>
 
-<ParamField path="images" type="{ files: UploadFileInput[] }">
+<ParamField body="images" type="{ files: UploadFileInput[] }">
   Images to append after the entity's files, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for entity images. Each file is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. Sends multipart. Requires the `files-images` bundle.
 </ParamField>
 
-<ParamField path="files" type="{ files: UploadFileInput[] }">
+<ParamField body="files" type="{ files: UploadFileInput[] }">
   Files to append after the entity's files, stored as uploaded. Sends multipart. Requires the `files-images` bundle.
 </ParamField>
 
-<ParamField path="pathParts" type="string[]">
+<ParamField body="pathParts" type="string[]">
   Sub-folders for the files this call uploads, under the project's base folder for the `entities` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 entity/client-folders-off` when the project's settings turn client sub-folders off for that kind; not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 Pass `null` to clear a field, with or without `images` or `files`. With a file, the SDK sends a cleared field as an empty value; the result is the same.
 
-<ParamField path="include" type='"files" | "files"[]'>
+<ParamField body="include" type='"files" | "files"[]'>
   What the response adds: `"files"`, the entity's files as they now are and its author's `avatarFile`. Defaults to `"files"` when the update uploads or removes files; otherwise the response has no `files`.
 </ParamField>
 
-<ParamField path="removeFileIds" type="string[]">
+<ParamField body="removeFileIds" type="string[]">
   Ids of the entity's files to remove (ids in its `files`). Works alone or with uploads. Any other id refuses the whole update (`400 entity/invalid-remove-file-ids`, with `invalidIds`).
 
   At most 100.

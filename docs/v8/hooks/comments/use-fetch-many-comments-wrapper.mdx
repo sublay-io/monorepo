@@ -1,18 +1,30 @@
 ---
 title: "Use comments"
-description: "Stateful, cursor-paginated comment thread list with sorting"
+description: "Stateful, cursor-paginated list of an entity's comments or a comment's replies"
 icon: "cube"
 ---
 
+| Import | `import { useFetchManyCommentsWrapper } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`comments`](/v8/bundles) |
+| **Endpoint** | [`GET /comments`](/v8/api-reference/comments/fetch-many-comments) |
+
 ## Overview
 
-`useFetchManyCommentsWrapper` is a stateful wrapper around [`useFetchManyComments`](/v8/hooks/comments/use-fetch-many-comments) that manages the list, the cursor and the sort for you. It lists one level of a thread: an entity's top-level comments (`entityId`) or a comment's direct replies (`parentCommentId`). Use it for a custom thread view outside `CommentSectionProvider`.
+`useFetchManyCommentsWrapper` lists one level of a thread and manages the list, the cursor and the sort for you: an entity's top-level comments (`entityId`) or a comment's direct replies (`parentCommentId`). Use it for a custom thread view outside `CommentSectionProvider`.
 
-The hook doesn't fetch until `entityId` or `parentCommentId` is set. Changing the sort, or any prop, resets the list and fetches from the start.
+Use a sibling instead when you want:
 
-Nested replies (`replyDepth` above `0`) come back inside each comment's `replies` exactly as the server delivers them — the hook doesn't track them. For per-comment "load more replies", use `CommentSectionProvider` with [`useReplies`](/v8/hooks/comments/use-replies).
+- a full comment section, with posting and replies: [`useCommentSection`](/v8/hooks/comments/use-comment-section), and [`useReplies`](/v8/hooks/comments/use-replies) for "load more replies" under each comment;
+- a user's comments across entities: [`useFetchCommentsByUserIdWrapper`](/v8/hooks/comments/use-fetch-comments-by-user-id-wrapper);
+- one page at a time, with the cursor in your hands: [`useFetchManyComments`](/v8/hooks/comments/use-fetch-many-comments).
 
-For a user's comments across entities, use [`useFetchCommentsByUserIdWrapper`](/v8/hooks/comments/use-fetch-comments-by-user-id-wrapper).
+It works signed in or signed out. A signed-in user also gets what only they can see, such as the comments of spaces they are a member of.
+
+Nothing is fetched until `entityId` or `parentCommentId` is set. The list starts over from the first page when a setter changes the sort, when any parameter except `defaultSortBy` and `defaultSortByReaction` changes (those two are read once), and when the project or the signed-in user changes. It doesn't update live: call `refetch()` to bring in comments and reactions by other users.
+
+Nested replies (`replyDepth` above `0`) come back inside each comment's `replies` exactly as the server delivers them; the hook doesn't page them.
 
 ## Usage Example
 
@@ -20,30 +32,50 @@ For a user's comments across entities, use [`useFetchCommentsByUserIdWrapper`](/
 import { useFetchManyCommentsWrapper } from "@sublay/react-js";
 
 function ReplyList({ commentId }: { commentId: string }) {
-  const { comments, loading, error, hasMore, sortBy, setSortBy, loadMore } =
-    useFetchManyCommentsWrapper({
-      parentCommentId: commentId,
-      limit: 10,
-      defaultSortBy: "createdAt",
-      defaultSortDir: "asc",
-      include: "user",
-    });
+  const {
+    comments,
+    loading,
+    error,
+    hasMore,
+    sortBy,
+    setSortBy,
+    setSortDir,
+    loadMore,
+  } = useFetchManyCommentsWrapper({
+    parentCommentId: commentId,
+    limit: 20,
+    include: "user",
+  });
+
+  const showOldest = () => {
+    setSortBy("createdAt");
+    setSortDir("asc");
+  };
+
+  const showTop = () => {
+    setSortBy("top");
+    setSortDir("desc");
+  };
 
   return (
     <div>
-      <select value={sortBy} onChange={(e) => setSortBy(e.target.value as any)}>
-        <option value="createdAt">Oldest</option>
-        <option value="top">Top</option>
-      </select>
+      <button onClick={showOldest} disabled={sortBy === "createdAt"}>
+        Oldest
+      </button>
+      <button onClick={showTop} disabled={sortBy === "top"}>
+        Top
+      </button>
       <ul>
         {comments.map((comment) => (
-          <li key={comment.id}>{comment.content}</li>
+          <li key={comment.id}>
+            {comment.user?.username}: {comment.content}
+          </li>
         ))}
       </ul>
       {error && <p>Couldn't load replies.</p>}
       {hasMore && (
         <button onClick={() => loadMore()} disabled={loading}>
-          Load more
+          {error ? "Try again" : "Load more"}
         </button>
       )}
     </div>
@@ -53,58 +85,71 @@ function ReplyList({ commentId }: { commentId: string }) {
 
 ## Parameters
 
-<ParamField body="entityId" type="string | null" optional>
+Set `entityId` or `parentCommentId`.
+
+<ParamField body="entityId" type="string | null">
   List this entity's top-level comments.
 </ParamField>
 
-<ParamField body="parentCommentId" type="string | null" optional>
-  List this comment's direct replies. With `parentCommentId` set, `entityId` is ignored: the parent decides the entity.
+<ParamField body="parentCommentId" type="string | null">
+  List this comment's direct replies. `entityId` is then ignored: the parent decides the entity.
 </ParamField>
 
-<ParamField body="limit" type="number" optional>
-  Comments per page. Default: `10`.
+<ParamField body="limit" type="number" default={10}>
+  Comments per page. At most `100`; a higher number is treated as `100`.
 </ParamField>
 
-<ParamField body="defaultSortBy" type="CommentsSortByOptions" optional>
-  Initial sort: `"createdAt"`, `"top"` or `"controversial"`. Default: `"createdAt"`.
+<ParamField body="include" type='"user" | "grants" | "files" | ("user" | "grants" | "files")[]'>
+  Related data to add to every comment, nested replies included:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary).
+  - `"grants"`: the comment's [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
+  - `"files"`: the comment's images and files, and the author's `avatarFile`. Empty without the `files-images` bundle.
 </ParamField>
 
-<ParamField body="defaultSortDir" type='"asc" | "desc"' optional>
-  Initial sort direction for `"createdAt"` and `"top"`; ignored (not sent) for `"controversial"`, which ranks one way only. Default: `"asc"` (oldest first) for a page of replies (`parentCommentId`) with `defaultSortBy` `"createdAt"`, otherwise `"desc"`, like the API.
+<ParamField body="defaultSortBy" type="CommentsSortByOptions" default="createdAt">
+  The first sort: `"createdAt"`, `"top"` (by the count of one reaction) or `"controversial"`. Change it later with `setSortBy`.
 </ParamField>
 
-<ParamField body="defaultSortByReaction" type="ReactionType" optional>
-  With `sortBy: "top"`: the reaction to rank by (raw count). Server default: `"upvote"`.
+<ParamField body="defaultSortDir" type='"asc" | "desc"'>
+  The first sort direction. Defaults to `"asc"` (oldest first) for replies (`parentCommentId`) with `defaultSortBy` `"createdAt"`, and to `"desc"` otherwise. Not used by `"controversial"`, which always ranks most controversial first.
 </ParamField>
 
-<ParamField body="include" type='"user" | "grants" | "files" | ("user" | "grants" | "files")[]' optional>
-  Related data to populate, at every level. `"user"` adds each author as a [user summary](/v8/data-models/user#user-summary); `"files"` adds the comment's images and files and the author's `avatarFile` (empty without the `files-images` bundle).
+<ParamField body="defaultSortByReaction" type="ReactionType" default="upvote">
+  The reaction `"top"` ranks by. One of `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"`, `"funny"`. Change it later with `setSortByReaction`.
 </ParamField>
 
-<ParamField body="replyDepth" type="number" optional>
-  Levels of replies to nest under each comment (`0`–`5`). Server default: `0`.
+<ParamField body="replyDepth" type="number" default={0}>
+  Levels of replies to nest under each comment, from `0` to `5`. A page can hold at most 500 comments with its nested replies: a request that could return more fails with `comment/reply-budget-exceeded` in `error`, so lower `limit`, `replyDepth` or `replyLimit`.
 </ParamField>
 
-<ParamField body="replyLimit" type="number" optional>
-  Replies per comment in the nested levels. Server default: `3`.
+<ParamField body="replyLimit" type="number" default={3}>
+  Replies to bring under each comment, at every nested level. At most `100`.
 </ParamField>
 
-<ParamField body="replySortBy" type="CommentReplySortByOptions" optional>
-  Sort for the nested levels, independent of the list's sort. Default: `"createdAt"`.
+<ParamField body="replySortBy" type="CommentReplySortByOptions" default="createdAt">
+  The sort of the nested replies: `"createdAt"`, `"top"` or `"controversial"`. Independent of the list's sort.
 </ParamField>
 
-<ParamField body="replySortDir" type='"asc" | "desc"' optional>
-  Sort direction for the nested levels. Default: `"asc"` (oldest first) for `"createdAt"`, `"desc"` (most first) for `"top"`; ignored (not sent) when `replySortBy` is `"controversial"`.
+<ParamField body="replySortDir" type='"asc" | "desc"'>
+  The sort direction of the nested replies. Defaults to `"asc"` (oldest first) for `"createdAt"` and `"desc"` (most first) for `"top"`. Not used by `"controversial"`.
 </ParamField>
 
-<ParamField body="replySortByReaction" type="ReactionType" optional>
-  The reaction the nested levels rank by. Used only with `replySortBy: "top"` (ignored otherwise). Default: `"upvote"`.
+<ParamField body="replySortByReaction" type="ReactionType" default="upvote">
+  The reaction the nested replies rank by. Used only with `replySortBy: "top"`.
+</ParamField>
+
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
+  Adds a `spaceReputation` number to each author: their reputation in one space. Requires the `reputation` bundle, and `"user"` in `include`. A space the user can't read counts as `0`, and so does one where the author has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for the space of the entity, or `"none"` for reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the user can read. Only used with a space ID.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="comments" type="Comment[]">
-  The fetched comments. Each `loadMore` appends the next page; a comment already in the list isn't added twice.
+  The fetched [comments](/v8/data-models/comment). Deleted, removed and unavailable comments stay in place as [placeholders](/v8/data-models/comment#placeholders). Each `loadMore` appends the next page; a comment already in the list isn't added twice.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
@@ -112,41 +157,49 @@ function ReplyList({ commentId }: { commentId: string }) {
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The last failure loading the list. Cleared when the next load starts. Call `loadMore()` to retry — `hasMore` stays `true` after a failure, and the retry asks for the same page again, including a first page that failed. A [`SublayError`](/v8/hooks/overview#sublayerror).
+  The last failure loading the list, as a [`SublayError`](/v8/hooks/overview#sublayerror). Cleared when the next load starts.
 </ResponseField>
 
 <ResponseField name="hasMore" type="boolean">
-  `true` when more comments are available.
+  `true` when `loadMore` has something to fetch: a next page, or the page that failed. Also `true` before the first page arrives.
 </ResponseField>
 
 <ResponseField name="loadMore" type="() => Promise<void>">
-  Loads the next page, or retries the page that failed. Does nothing while a page is loading or when `hasMore` is `false`, and never throws — failures land in `error`.
+  Loads the next page, or retries the page that failed, including a first page. Does nothing while a page is loading or when `hasMore` is `false`. Never rejects: failures land in `error`.
 </ResponseField>
 
 <ResponseField name="refetch" type="() => Promise<void>">
-  Reloads from the first page with the current filters and sort. The loaded comments stay until the new first page replaces them. Never rejects — failures land in `error`.
+  Reloads from the first page with the current parameters and sort. The loaded comments stay until the new first page replaces them. Never rejects: failures land in `error`.
 </ResponseField>
 
 <ResponseField name="sortBy" type="CommentsSortByOptions">
-  Current sort.
+  The current sort.
 </ResponseField>
 
 <ResponseField name="setSortBy" type="(sortBy: CommentsSortByOptions) => void">
-  Changes the sort and reloads from the start.
+  Changes the sort and reloads from the first page. The direction stays as it is, so a list of replies (oldest first) switched to `"top"` also needs `setSortDir("desc")` to show the highest counts first.
 </ResponseField>
 
 <ResponseField name="sortDir" type='"asc" | "desc"'>
-  Current sort direction.
+  The current sort direction.
 </ResponseField>
 
 <ResponseField name="setSortDir" type='(sortDir: "asc" | "desc") => void'>
-  Changes the sort direction and reloads from the start.
+  Changes the sort direction and reloads from the first page.
 </ResponseField>
 
 <ResponseField name="sortByReaction" type="ReactionType | undefined">
-  The reaction `"top"` ranks by. Only sent with `sortBy: "top"`.
+  The reaction `"top"` ranks by. `undefined` means the default, `"upvote"`.
 </ResponseField>
 
 <ResponseField name="setSortByReaction" type="(reaction: ReactionType | undefined) => void">
-  Changes the ranking reaction. While `sortBy` is `"top"` this reloads from the start; under any other sort the value is kept for later and nothing reloads.
+  Changes the ranking reaction. While `sortBy` is `"top"` this reloads from the first page; under any other sort the value is kept for later and nothing reloads.
 </ResponseField>
+
+## See Also
+
+- [Fetch Many Comments](/v8/api-reference/comments/fetch-many-comments): the endpoint
+- [Fetch many comments](/v8/hooks/comments/use-fetch-many-comments)
+- [Use comment section](/v8/hooks/comments/use-comment-section)
+- [Use replies](/v8/hooks/comments/use-replies)
+- [Comment data model](/v8/data-models/comment)

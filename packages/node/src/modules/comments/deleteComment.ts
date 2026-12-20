@@ -3,9 +3,8 @@ import { SublayHttpClient } from "../../core/client";
 export interface DeleteCommentProps {
   commentId: string;
   /**
-   * The user this delete acts as (service key only). Required when the comment
-   * has an author: name the author, and the delete runs exactly as their own
-   * (a user's delete). Omit it only for an app-owned comment (no author).
+   * The user this delete acts as (service key only). Required: name the
+   * comment's author, and the delete runs exactly as their own.
    */
   actingUserId?: string;
 }

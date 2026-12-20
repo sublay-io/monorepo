@@ -17,6 +17,8 @@ The Node SDK uploads an event's cover (`coverFile`), images (`images`) and files
 
 Creates an event. The `actingUserId` you pass becomes the event's [owner](/v8/data-models/event#owner-and-hosts) and is auto-added to `hostIds`. For an event in a space it's refused when that user isn't an active member of the space or an admin or moderator of a space above it, or is banned in it (`403 event/not-space-member`), when they're banned in a space above it or the space's `postingPermission` is `"team"` and they aren't one of its admins or moderators (`403 space/posting-not-allowed`), or when a user in `hostIds` isn't an active member of the space or an admin or moderator of a space above it (`409 event/host-not-member`). Returns the event with inline `rsvpCounts`.
 
+**Endpoint:** [`POST /events`](/v8/api-reference/events/create-event)
+
 ```typescript
 const event = await sublay.events.createEvent({
   actingUserId: "usr_abc123",
@@ -77,13 +79,15 @@ The parameters are typed as one of two kinds: a **timed** event (`startTime`, `e
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent. Send `"files"` with an upload to get the uploaded files back.
 </ParamField>
 
-**Returns** — `Promise<Event>`: the created event. With `include: "files"` it carries `files` (the cover first; `[]` for none or without the files-images bundle) and its owner's `user.avatarFile`; without it, no `files` key.
+**Returns:** `Promise<Event>`: the created event. With `include: "files"` it carries `files` (the cover first; `[]` for none or without the files-images bundle) and its owner's `user.avatarFile`; without it, no `files` key.
 
 ---
 
 ### fetchEvent
 
 Fetches a single event by ID. Pass `actingUserId` to resolve visibility for that user and to populate `userRsvp` (with the `userRsvp` include). The space's active admins and moderators, and those of the spaces above it, see every event in their space, `invite` events included; a host who isn't an active member of the event's space sees only what a regular viewer would; events in a space the viewer can't read are hidden. See [Event visibility](/v8/data-models/event#visibility).
+
+**Endpoint:** [`GET /events/:eventId`](/v8/api-reference/events/fetch-event)
 
 ```typescript
 const event = await sublay.events.fetchEvent({
@@ -97,13 +101,15 @@ const event = await sublay.events.fetchEvent({
 <ParamField body="include" type="EventIncludeParam">Associations to expand, as a single value or an array: `"user"`, `"space"`, `"files"`, `"userRsvp"`.</ParamField>
 <ParamField body="actingUserId" type="string">The user to read as: exactly what their own access token would get (visibility, `userRsvp`). Omit it for the anonymous view: only a `public` event in no space or in a space anyone can read is returned, and any other answers `404`.</ParamField>
 
-**Returns** — `Promise<Event>`
+**Returns:** `Promise<Event>`
 
 ---
 
 ### fetchManyEvents
 
 Lists events with visibility enforced, plus filtering, sorting, geo, and free-text search. Pass `actingUserId` to resolve member/invite/host/space-team visibility and to use the `myRsvp` filter. Visibility applies to the rows and the totals alike. The space's active admins and moderators, and those of the spaces above it, see every event in their space, `invite` events included; a host who isn't an active member of the event's space sees only what a regular viewer would; events in a space the viewer can't read are hidden. See [Event visibility](/v8/data-models/event#visibility).
+
+**Endpoint:** [`GET /events`](/v8/api-reference/events/fetch-many-events)
 
 ```typescript
 const { data, pagination } = await sublay.events.fetchManyEvents({
@@ -140,13 +146,15 @@ const { data, pagination } = await sublay.events.fetchManyEvents({
 <ParamField body="include" type="EventIncludeParam">Associations to expand, as a single value or an array: `"user"`, `"space"`, `"files"`, `"userRsvp"`.</ParamField>
 <ParamField body="actingUserId" type="string">The user to list as: exactly what their own access token would get (visibility, `myRsvp`, `userRsvp`). Omit it for the anonymous view: `public` events in no space or in a space anyone can read.</ParamField>
 
-**Returns** — `Promise<PaginatedResponse<Event>>`
+**Returns:** `Promise<PaginatedResponse<Event>>`
 
 ---
 
 ### updateEvent
 
 Edits an event's mutable fields. Host-only (`403 event/forbidden`): `actingUserId` must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member`). The space's admins and moderators can't edit events they don't host. `hostIds`, `status`, and `spaceId` are not editable here.
+
+**Endpoint:** [`PATCH /events/:eventId`](/v8/api-reference/events/update-event)
 
 ```typescript
 const event = await sublay.events.updateEvent({
@@ -200,13 +208,15 @@ const event = await sublay.events.updateEvent({
 
 Pass `null` to clear a field, with or without a file. With a file, the SDK sends a cleared field as an empty value; the result is the same.
 
-**Returns** — `Promise<Event>`
+**Returns:** `Promise<Event>`
 
 ---
 
 ### cancelEvent
 
 Cancels an event (sets `status: "cancelled"`). The event stays fetchable but rejects new RSVPs. `actingUserId` must be the event's [owner](/v8/data-models/event#owner-and-hosts) (also when they are no longer an active member of its space) or an active admin or moderator of its space; other hosts of an event that has an owner get `403 event/forbidden`. When the owner's account was deleted (`userId` is `null`), any of its hosts may cancel it — for an event in a space, only while an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member` otherwise).
+
+**Endpoint:** [`POST /events/:eventId/cancel`](/v8/api-reference/events/cancel-event)
 
 ```typescript
 const event = await sublay.events.cancelEvent({
@@ -222,13 +232,15 @@ const event = await sublay.events.cancelEvent({
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
-**Returns** — `Promise<Event | { id: string; status: "cancelled" }>`: the cancelled event, or only `{ id, status }` when `actingUserId` can't see the event (for example its owner who is no longer an active member of its space).
+**Returns:** `Promise<Event | { id: string; status: "cancelled" }>`: the cancelled event, or only `{ id, status }` when `actingUserId` can't see the event (for example its owner who is no longer an active member of its space).
 
 ---
 
 ### deleteEvent
 
 Permanently deletes an event, with its RSVPs, invites and files. `actingUserId` must be one of the users who may [cancel](#cancelevent) it: the event's owner, an active admin or moderator of its space or of a space above it, or, when the owner's account was deleted, one of its hosts.
+
+**Endpoint:** [`DELETE /events/:eventId`](/v8/api-reference/events/delete-event)
 
 ```typescript
 await sublay.events.deleteEvent({
@@ -240,13 +252,15 @@ await sublay.events.deleteEvent({
 <ParamField body="eventId" type="string" required>The event ID.</ParamField>
 <ParamField body="actingUserId" type="string" required>The user the call acts as: the event's owner, an admin or moderator of its space or of a space above it, or, on an event whose owner's account was deleted, one of its hosts. It has exactly their powers on the event, and the action is recorded as theirs.</ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 ---
 
 ### setRsvp
 
 Sets or changes a user's RSVP. Transitions into `going` are capacity-checked. Refused with `404 event/not-found` when the user can't see the event (for example a `members` event once a ban ends their active membership), `403 space/posting-not-allowed` when they can see it but are banned in its space or a space above it, and `403 event/not-invited` on an `invite` event they see only as an admin or moderator of its space, without an invite. RSVPs close when the event starts: a timed event at `startTime`, an all-day event at midnight starting its first day in its `timezone`, or for a [floating](/v8/data-models/event#event-times) one in the `timezone` passed here (without one, when that day begins anywhere on earth); then the request is refused with `409 event/rsvp-closed`.
+
+**Endpoint:** [`POST /events/:eventId/rsvp`](/v8/api-reference/events/set-rsvp)
 
 ```typescript
 const event = await sublay.events.setRsvp({
@@ -265,13 +279,15 @@ const event = await sublay.events.setRsvp({
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
-**Returns** — `Promise<Event>` (with refreshed `rsvpCounts`)
+**Returns:** `Promise<Event>` (with refreshed `rsvpCounts`)
 
 ---
 
 ### withdrawRsvp
 
 Removes a user's RSVP, also from an event they can no longer see. Withdrawing with no RSVP succeeds and changes nothing if they can see the event, and answers `404` if they can't. It sends `DELETE /events/:eventId/rsvp` with `actingUserId` in the query and no body.
+
+**Endpoint:** [`DELETE /events/:eventId/rsvp`](/v8/api-reference/events/withdraw-rsvp)
 
 ```typescript
 const event = await sublay.events.withdrawRsvp({
@@ -287,13 +303,15 @@ const event = await sublay.events.withdrawRsvp({
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
-**Returns** — `Promise<Event | { id: string; userRsvp: null }>`: the event, or only `{ id, userRsvp: null }` when `actingUserId` can no longer see it.
+**Returns:** `Promise<Event | { id: string; userRsvp: null }>`: the event, or only `{ id, userRsvp: null }` when `actingUserId` can no longer see it.
 
 ---
 
 ### addHost
 
 Makes a user a host. **Owner-only**: `actingUserId` must be the event's [owner](/v8/data-models/event#owner-and-hosts), and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member` otherwise); other hosts get `403 event/forbidden`. The `userId` is the **target** host, and for an event in a space must be an active member of it (`409 event/host-not-member`).
+
+**Endpoint:** [`POST /events/:eventId/hosts`](/v8/api-reference/events/add-host)
 
 ```typescript
 const event = await sublay.events.addHost({
@@ -311,13 +329,15 @@ const event = await sublay.events.addHost({
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
-**Returns** — `Promise<Event>`
+**Returns:** `Promise<Event>`
 
 ---
 
 ### removeHost
 
 Removes a host. Removing another host is **owner-only** (`actingUserId` is the owner, for an event in a space while an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it; `403 event/not-space-member` otherwise); other hosts get `403 event/forbidden`. Any host other than the owner may step down by passing their own id as both `userId` and `actingUserId`, active member or not. The owner can't step down or be removed (`409 event/owner-is-host`). On an event whose owner's account was deleted, nobody can remove another host and its last host can't step down (`409 event/last-host`). It sends `DELETE /events/:eventId/hosts/:userId`: the host in the path, `actingUserId` in the query, no body.
+
+**Endpoint:** [`DELETE /events/:eventId/hosts/:userId`](/v8/api-reference/events/remove-host)
 
 ```typescript
 const event = await sublay.events.removeHost({
@@ -335,13 +355,15 @@ const event = await sublay.events.removeHost({
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
-**Returns** — `Promise<Event | { id: string }>`: the event, or only `{ id }` after stepping down from an event `actingUserId` can no longer see.
+**Returns:** `Promise<Event | { id: string }>`: the event, or only `{ id }` after stepping down from an event `actingUserId` can no longer see.
 
 ---
 
 ### addInvite
 
 Invites a user to the event. Host-only: `actingUserId` must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member`); the admins and moderators of the space, or of a space above it, can't (`403 event/forbidden`). The `userId` is the **target** invitee. Re-inviting someone already invited who can still be invited is a no-op; one who no longer qualifies gets the same `409` and keeps their invite. For an event in a space the invitee must be able to read it and not be banned in it or a space above it, and, when the space is private or members-only (or sits under such a space) or the event is `members`-only, be an active member of the event's space itself; one `409 event/invitee-not-invitable` covers every case.
+
+**Endpoint:** [`POST /events/:eventId/invites`](/v8/api-reference/events/add-invite)
 
 ```typescript
 const event = await sublay.events.addInvite({
@@ -359,13 +381,15 @@ const event = await sublay.events.addInvite({
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
-**Returns** — `Promise<Event>`
+**Returns:** `Promise<Event>`
 
 ---
 
 ### removeInvite
 
 Removes a user's invite, revoking their access to an `invite` event. Their RSVP is dropped only when an invite was actually removed and the user can no longer RSVP to the event: on an `invite` event, a host with standing (an active member of the event's space, or an admin or moderator of a space above it, not banned there or above) keeps it, and anyone else (a space admin or moderator who isn't a host included) loses it; on `public` and `members` events the RSVP is never touched. It sends `DELETE /events/:eventId/invites/:userId`: the invitee in the path, `actingUserId` in the query, no body.
+
+**Endpoint:** [`DELETE /events/:eventId/invites/:userId`](/v8/api-reference/events/remove-invite)
 
 ```typescript
 const event = await sublay.events.removeInvite({
@@ -383,13 +407,15 @@ const event = await sublay.events.removeInvite({
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
-**Returns** — `Promise<Event>`
+**Returns:** `Promise<Event>`
 
 ---
 
 ### fetchInvitees
 
 Invitee (guest) list, open to the event's hosts — for an event in a space, while they are active members of it (or admins or moderators of a space above it) and not banned in it or a space above it (otherwise `403 event/not-space-member`) — and to the space's active admins and moderators; anyone else who can see the event gets `403 event/forbidden`. Returns paginated [EventInvite](/v8/data-models/event-invite) records with the invited user populated.
+
+**Endpoint:** [`GET /events/:eventId/invites`](/v8/api-reference/events/fetch-invitees)
 
 ```typescript
 const { data, pagination } = await sublay.events.fetchInvitees({
@@ -411,13 +437,15 @@ const { data, pagination } = await sublay.events.fetchInvitees({
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<EventInvite>>`
+**Returns:** `Promise<PaginatedResponse<EventInvite>>`
 
 ---
 
 ### fetchEventRsvps
 
 Named RSVP (guest) list. Returns paginated [EventRsvp](/v8/data-models/event-rsvp) records with the user populated. Visible to anyone who can see the event when `guestListVisible` is `true`; when it's `false`, only to hosts who are active members of the event's space (or admins or moderators of a space above it) and not banned in it or a space above it (any host, for an event with no space) and the space's active admins and moderators; otherwise `403 event/guest-list-hidden`. Pass `actingUserId` to read as that user. RSVP counts themselves are public via the event's `rsvpCounts`.
+
+**Endpoint:** [`GET /events/:eventId/rsvps`](/v8/api-reference/events/fetch-event-rsvps)
 
 ```typescript
 const { data, pagination } = await sublay.events.fetchEventRsvps({
@@ -440,5 +468,5 @@ const { data, pagination } = await sublay.events.fetchEventRsvps({
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<EventRsvp>>`
+**Returns:** `Promise<PaginatedResponse<EventRsvp>>`
 

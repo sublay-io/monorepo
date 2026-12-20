@@ -1,14 +1,10 @@
 ---
 title: "Social Comments File Structure"
-description: "File organization for social comments"
+description: "What each installed file of the social comment section does, and which one to edit"
 icon: "folder-tree"
 ---
 
-# Social Comments File Structure
-
-43 files on React (44 with Tailwind) and 44 on React Native and Expo (43 with Tailwind), organized for simplicity and clarity: the component's own 26 files, and the shared pieces it is built from in `shared/`. The trees below list every file.
-
----
+`add` installs 44 files on React (45 with Tailwind) and 45 on React Native and Expo (44 with Tailwind): the component's own files, and the shared pieces it is built from in `shared/`. The trees below list every file. They show the default components folder, `src/components`, and TypeScript names; with `"typescript": false` in `sublay.json` the files are `.js` and `.jsx`.
 
 ## Directory Tree
 
@@ -30,7 +26,7 @@ icon: "folder-tree"
     │   │   ├── no-comments-placeholder.tsx       # Empty state
     │   │   └── comment/
     │   │       ├── comment.tsx                   # Individual comment
-    │   │       ├── heart-button.tsx              # Like button with count
+    │   │       ├── heart-button.tsx              # Heart icon button
     │   │       ├── index.ts                      # Barrel export
     │   │       └── replies/
     │   │           ├── replies.tsx               # Reply list
@@ -96,7 +92,7 @@ icon: "folder-tree"
     │   │   ├── comments-footer-component.tsx    # Loading / retry row under the list
     │   │   └── comment/
     │   │       ├── comment.tsx                  # Individual comment
-    │   │       ├── heart-button.tsx             # Like button with count
+    │   │       ├── heart-button.tsx             # Heart icon button
     │   │       ├── index.ts                     # Barrel export
     │   │       └── replies/
     │   │           ├── replies.tsx              # Reply list
@@ -139,68 +135,71 @@ icon: "folder-tree"
   </Tab>
 </Tabs>
 
----
-
 ## Key Files
 
-### `social-comment-section.tsx` — Main Component
+### `social-comment-section.tsx`
 
-The entry component. Edit this to modify the overall layout, add headers or footers, or change how the component is structured.
+The entry component: the sort buttons, the comment list and the form. Edit it to change the overall layout, add a header or footer, or change the sort options.
 
----
+### `new-comment-form.tsx`
 
-### `new-comment-form.tsx` — Comment Input
+The input, the Post button, the emoji bar and the GIF button. The same form posts comments and replies. Edit it to change the button's style or add a character limit. The placeholder text is `commentPlaceholder` in `utils/strings.ts`.
 
-Handles both top-level comment input and reply input (reused for both). Edit to:
-- Customize placeholder text
-- Change submit button styles
-- Add character limits
+### `comment.tsx`
 
----
+One comment or reply: the avatar, name, time, text, GIF, Reply button, like button and like count. It also renders the rows for deleted, removed and unavailable comments and for blocked users. Edit it to change a comment's layout or colors.
 
-### `heart-button.tsx` — Like Button
+### `heart-button.tsx`
 
-The heart icon and like count. Edit to:
-- Change the heart icon color or style
-- Modify the like count display
-- Add animations on like
+The heart icon, filled or outlined. Edit it to change the icon or animate a like. Its colors are props that `comment.tsx` passes, and the like count next to it is in `comment.tsx` too.
 
----
+### `sort-by-button.tsx`
 
-### `sort-by-button.tsx` — Sort Control
+A single button of the Top/New/Old sort switcher. It applies its sort when clicked and renders the active or inactive view it is given. The options, with their labels and both views, are `sortOptions` and `renderSortButtons` in `social-comment-section.tsx`.
 
-A single button of the Top/New/Old sort switcher. Edit to:
-- Change how the active and inactive states render
+### `strings.ts`
 
-The list of options — their labels and which sort each one applies — is `sortOptions` in `social-comment-section.tsx`.
+Every label, message and row text the component shows, in `utils/strings.ts`. Edit the values to reword them, or install [another language](/v8/components/customization/languages-rtl). Texts that depend on a number or a name are functions. The few exceptions, written where they are used, are the "GIF" button, the GIF picker's "Search GIPHY" and the alert about a missing Giphy key, and the "comment options" header of the React Native sheet.
 
----
+### `use-social-comments.tsx`
 
-### `use-social-comments.tsx` — Main Hook
+Builds the props of the comment section's provider, and holds the callbacks you'll want to connect to your app:
 
-Contains all comment logic and the key behavioral callbacks you'll want to customize:
+| Callback | Called when | As installed |
+|----------|-------------|--------------|
+| `loginRequiredCallback()` | A signed-out user tries to comment, like or report | Shows a message |
+| `usernameRequiredCallback()` | A user without a username tries to comment or like. Remove this callback to let them | Logs to the console |
+| `commentTooShortCallback()` | The comment or reply is empty, or a single character | Shows a message |
+| `userCantBeMentionedCallback()` | A user replies to a reply whose author has no username, so the reply can't start with a mention | Shows a message |
+| `currentUserClickCallback()` | A user clicks their own avatar or name | Logs to the console |
+| `otherUserClickCallback(userId, foreignId)` | A user clicks someone else's avatar, name or mention | Logs to the console |
 
-- `loginRequiredCallback` — Called when an unauthenticated user tries to comment
-- `usernameRequiredCallback` — Called when a user without a username tries to comment
-- `commentTooShortCallback` — Called when a user tries to post an empty comment or reply
-- `currentUserClickCallback` — Called when a user clicks their own profile
-- `otherUserClickCallback(userId, foreignId)` — Called when a user clicks another user's profile
+The messages are `alert`s on React. On React Native and Expo every callback only logs to the console until you edit it.
 
-The hook returns `{ CommentSectionProvider, providerProps, CommentsFeed, NewCommentForm }`. The React Native variants also return `SortByButton`. `providerProps` holds everything the provider is given: the entity, the highlighted comment, the callbacks and the loading settings (`limit`, `defaultSortByReaction`). ``social-comment-section.tsx`` spreads it onto the provider:
+The hook returns `{ CommentSectionProvider, providerProps, CommentsFeed, NewCommentForm }`. The React Native variants also return `SortByButton`, and take `defaultSortBy` and `limit` as arguments; on React, edit those two in `providerProps`. `providerProps` holds everything the provider is given: the entity, the highlighted comment, the callbacks, the theme (where the variant has the prop) and the loading settings (`limit`, `defaultSortBy`, `defaultSortByReaction`). `social-comment-section.tsx` spreads it onto the provider. Do the same to build your own layout. This example is for React; on React Native and Expo, use a `View` with `style={{ flex: 1 }}` in place of the `div`:
 
 ```tsx
-const { CommentSectionProvider, providerProps } = useSocialComments({ entityId });
+// src/MyCommentSection.tsx
+import useSocialComments from "./components/comments-social/hooks/use-social-comments";
 
-<CommentSectionProvider {...providerProps}>
-  {/* feed and form */}
-</CommentSectionProvider>
+export function MyCommentSection({ entityId }: { entityId: string }) {
+  const { CommentSectionProvider, providerProps, CommentsFeed, NewCommentForm } =
+    useSocialComments({ entityId });
+
+  return (
+    <CommentSectionProvider {...providerProps}>
+      <div style={{ position: "relative" }}>
+        <CommentsFeed />
+        <NewCommentForm />
+      </div>
+    </CommentSectionProvider>
+  );
+}
 ```
 
-To pass the provider something new, add it to `providerProps`.
+To pass the provider something new, such as `replySortBy`, add it to `providerProps`. See [`CommentSectionProvider`](/v8/sdk/comments/comment-section#provider-props-reference) for everything it takes.
 
----
-
-### `shared/` — Shared Pieces
+### `shared/`
 
 Presentational pieces the component is built from: the GIF picker, the user avatar, loading skeletons, mention parsing, icons, the emoji bar, relative timestamps and a few helpers. They are installed into the component's own folder and are yours to edit like every other file. Each installed component has its own copy, so editing one component's `shared/` folder does not affect another.
 
@@ -208,72 +207,72 @@ Presentational pieces the component is built from: the GIF picker, the user avat
 
 `theme.ts` holds the light and dark colors these pieces draw with (GIF picker surface and controls, skeletons, the emoji bar divider, mention text). Edit it to change them.
 
-- **Inline styles variant, and every React Native / Expo variant:** the component passes its `theme` to the pieces.
-- **Tailwind variant on web:** the pieces read CSS custom properties (`--sublay-ui-surface`, `--sublay-ui-control`, `--sublay-ui-muted`, `--sublay-ui-text`, `--sublay-ui-divider`, `--sublay-ui-skeleton`, `--sublay-ui-mention`). The root element in `social-comment-section.tsx` sets them to the dark values under `dark:`. If you build your own layout from `CommentsFeed` and `NewCommentForm`, keep those classes on an element that wraps both.
+- **Inline styles variant, and every React Native and Expo variant:** the component passes its `theme` to the pieces.
+- **Tailwind variant on React:** the pieces read CSS custom properties (`--sublay-ui-surface`, `--sublay-ui-control`, `--sublay-ui-muted`, `--sublay-ui-text`, `--sublay-ui-divider`, `--sublay-ui-skeleton`, `--sublay-ui-mention`). The root element in `social-comment-section.tsx` sets them to the dark values under `dark:`. If you build your own layout from `CommentsFeed` and `NewCommentForm`, keep those classes on an element that wraps both.
 
----
-
-## Key Differences from Threaded Comments
+## Differences from Threaded Comments
 
 | Threaded | Social |
 |---------|--------|
 | `vote-buttons.tsx` | `heart-button.tsx` |
-| Threading lines + indentation | Flat design |
-| Unlimited nesting | Max 2 levels |
-| `sort-by-dropdown.tsx` (web), `sort-by-trigger.tsx` + `sort-sheet.tsx` (React Native, Expo) | `sort-by-button.tsx` |
-| Complex thread collapse | Simple reply expansion |
-
----
+| Threading lines and indentation | Flat design |
+| Unlimited nesting | Two levels |
+| `sort-by-dropdown.tsx` (React), `sort-by-trigger.tsx` and `sort-sheet.tsx` (React Native, Expo) | `sort-by-button.tsx` |
+| Collapsible threads | View and hide replies |
 
 ## Common Customizations
 
-### Change Heart Color
+### Change the Heart Color
+
+In `components/comments-feed/comment/comment.tsx`, change `fullColor`, the color of a filled heart, or `emptyColor` on `<HeartButton>`. This is the React inline styles variant:
 
 ```tsx
-// Edit: components/comments-feed/comment/heart-button.tsx
-<span style={{ color: '#EC4899' }}>  {/* Pink heart */}
-  ❤️
-</span>
+<HeartButton
+  userUpvoted={userUpvotedComment}
+  handleUpvote={handleUpvoteComment}
+  handleRemoveUpvote={handleRemoveCommentUpvote}
+  iconSize={14}
+  emptyColor={theme === 'dark' ? '#A3A3A3' : '#8E8E8E'}
+  fullColor="#EC4899" // pink heart
+  padding={4}
+  paddingBottom={4}
+/>
 ```
 
-### Modify Sort Options
+On React Native and Expo the same file sets the colors in `heartIconFullColor` and `heartIconEmptyColor`.
+
+### Change the Sort Options
+
+In `components/social-comment-section.tsx`, remove or reorder the entries of `sortOptions`. This one drops **Old**:
 
 ```tsx
-// Edit: components/social-comment-section.tsx
-const sortOptions = [
-  { label: "Top", sortBy: "top", sortDir: "desc" },      // ranked by likes
-  { label: "New", sortBy: "createdAt", sortDir: "desc" },
-  // { label: "Old", sortBy: "createdAt", sortDir: "asc" },  // removed
+const sortOptions: Array<{
+  label: string;
+  sortBy: CommentsSortByOptions;
+  sortDir?: "asc" | "desc";
+}> = [
+  { label: strings.sortTop, sortBy: "top", sortDir: "desc" },
+  { label: strings.sortNew, sortBy: "createdAt", sortDir: "desc" },
 ];
 ```
 
-`top` ranks by the `like` reaction, set by `defaultSortByReaction: "like"` in `providerProps` in `use-social-comments.tsx`.
+Change the labels in `utils/strings.ts`. `top` ranks by the `like` reaction, and the section opens on it; both are set in `providerProps` in `use-social-comments.tsx` (`defaultSortByReaction: "like"` and `defaultSortBy: "top"`).
 
-### Customize Empty State
+### Change the Empty State
+
+Reword it in `utils/strings.ts`:
 
 ```tsx
-// Edit: components/comments-feed/no-comments-placeholder.tsx
-<p>No comments yet. Be the first! 🎉</p>
+noCommentsTitle: "Nothing here yet",
+noCommentsSubtitle: "Be the first to say something.",
 ```
 
----
+To change its design, edit `components/comments-feed/no-comments-placeholder.tsx`. To replace it for one section only, pass [`children`](/v8/components/components/social/props-api#param-children).
 
-## Next Steps
+## See Also
 
-<CardGroup cols={2}>
-  <Card title="Features" icon="star" href="/v8/components/components/social/features">
-    Feature overview
-  </Card>
-
-  <Card title="Customization" icon="paintbrush" href="/v8/components/customization/overview">
-    Customize colors, layout, and functionality
-  </Card>
-
-  <Card title="Props & API" icon="sliders" href="/v8/components/components/social/props-api">
-    Props reference
-  </Card>
-
-  <Card title="Installation" icon="download" href="/v8/components/components/social/installation">
-    Installation guide
-  </Card>
-</CardGroup>
+- [Social Comments Overview](/v8/components/components/social/overview)
+- [Installing Social Comments](/v8/components/components/social/installation)
+- [Social Comments Props](/v8/components/components/social/props-api)
+- [Social Comments Features](/v8/components/components/social/features)
+- [Customization](/v8/components/customization/overview)

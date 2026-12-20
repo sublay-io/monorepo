@@ -4,6 +4,12 @@ api: "GET /v8/:projectId/workspaces/:workspaceId"
 description: "Read a single workspace, visibility-filtered"
 ---
 
+| Request | `GET /v8/:projectId/workspaces/:workspaceId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key. A request without a user gets 404, not 401 |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Rate limit** | 1000 requests per 5 minutes per IP |
+
 Returns a single [Workspace](/v8/data-models/workspace), filtered by the caller's reach-visibility — a caller never sees a node their authority doesn't reach. A caller with no user — anonymous, or a service key that names nobody — always gets `404`.
 
 ## Path Parameters
@@ -50,12 +56,6 @@ Returns the [Workspace](/v8/data-models/workspace) object, with `reasons`.
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Not Found / Not Visible — 404">
-    ```json
-    { "error": "Workspace not found.", "code": "workspace/not-found" }
-    ```
-    The workspace does not exist, or the caller (or the user named by `actingUserId`) has no relation to it. Always returned to an anonymous request and to a service key that names nobody.
-  </Accordion>
   <Accordion title="Invalid Path Parameter — 400">
     ```json
     { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
@@ -80,6 +80,12 @@ Returns the [Workspace](/v8/data-models/workspace) object, with `reasons`.
     ```
     A `GET` takes every field, `actingUserId` included, in the query string, so any request body is refused: a JSON object with keys, a non-empty array, or a non-JSON payload such as multipart (then `params` is omitted). An absent body and `{}` pass.
   </Accordion>
+  <Accordion title="Not Found / Not Visible — 404">
+    ```json
+    { "error": "Workspace not found.", "code": "workspace/not-found" }
+    ```
+    The workspace does not exist, or the caller (or the user named by `actingUserId`) has no relation to it. Always returned to an anonymous request and to a service key that names nobody.
+  </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
@@ -88,4 +94,6 @@ Returns the [Workspace](/v8/data-models/workspace) object, with `reasons`.
   </Accordion>
 </AccordionGroup>
 
-See also: [useFetchWorkspace](/v8/hooks/workspaces/use-fetch-workspace)
+## See Also
+
+- [useFetchWorkspace](/v8/hooks/workspaces/use-fetch-workspace)

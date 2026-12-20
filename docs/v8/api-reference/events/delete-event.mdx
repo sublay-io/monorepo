@@ -4,6 +4,12 @@ api: "DELETE /v8/:projectId/events/:eventId"
 description: "Permanently delete an event and clean up its children (the owner or the admins and moderators of the space or a space above it)"
 ---
 
+| Request | `DELETE /v8/:projectId/events/:eventId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`events`](/v8/bundles) |
+| **Rate limit** | 10 requests per 5 minutes per IP |
+
 Permanently deletes an event. Allowed for the event's **owner** (also when they are no longer an active member of its space) and for an active admin or moderator of the event's space or of a space above it. Other hosts can't delete an event that has an owner. When the owner's account was deleted, any of its hosts may delete it — for an event in a space, only while an active member of that space (an event kept after the `spaces` bundle was uninstalled counts as having no space here). A service key acts as the user it names in `actingUserId`, with that user's powers. The event's RSVPs, invites and files, its cover included, are deleted with it. A deleted event can't be restored.
 
 ## Path Parameters
@@ -53,18 +59,6 @@ Returns `204 No Content` on success.
     }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "event/user-not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Not Found — 404">
-    The event doesn't exist, or the caller can't [see it](/v8/data-models/event#visibility) and isn't one of its hosts.
-    ```json
-    { "error": "Event not found.", "code": "event/not-found" }
-    ```
-  </Accordion>
   <Accordion title="Forbidden — 403">
     The caller isn't the owner or an admin or moderator of the event's space or of a space above it (other hosts included), and the event has an owner — or the event has no owner and the caller isn't one of its hosts.
     ```json
@@ -77,6 +71,18 @@ Returns `204 No Content` on success.
     { "error": "Hosts must be active members of this event's space, or admins or moderators of a space above it, and not banned from it or a space above it, to do this.", "code": "event/not-space-member" }
     ```
   </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "event/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    The event doesn't exist, or the caller can't [see it](/v8/data-models/event#visibility) and isn't one of its hosts.
+    ```json
+    { "error": "Event not found.", "code": "event/not-found" }
+    ```
+  </Accordion>
   <Accordion title="Already Deleted — 404">
     ```json
     { "error": "Event not found or already deleted.", "code": "event/delete-failed" }
@@ -84,4 +90,6 @@ Returns `204 No Content` on success.
   </Accordion>
 </AccordionGroup>
 
-See also: [useDeleteEvent](/v8/hooks/events/use-delete-event)
+## See Also
+
+- [useDeleteEvent](/v8/hooks/events/use-delete-event)

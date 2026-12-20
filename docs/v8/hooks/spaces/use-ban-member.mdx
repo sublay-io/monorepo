@@ -4,6 +4,12 @@ description: "Ban a member from a space"
 icon: "plug"
 ---
 
+| Import | `import { useBanMember } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Endpoint** | [`POST /spaces/:spaceId/members/:userId/ban`](/v8/api-reference/spaces/membership/ban-member) |
+
 ## Overview
 
 `useBanMember` returns a callable function for banning a member from a space by setting their status to `"banned"`. Requires the caller to be a moderator or admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)). Moderators can only ban regular members — banning an admin requires being the space's [owner](/v8/data-models/space#owner) (its `userId`: the top-level space's creator, or whoever inherited the tree when the owner's account was deleted), and the last active admin of this space cannot be banned here. Someone who owns this space or a space below it can't be banned here at all (`403 space/target-is-owner`). An admin or moderator of a space above can't be banned here either (`403 space/target-has-power-above`): lower their role there, or ban them there.
@@ -28,11 +34,11 @@ function MemberActions({ spaceId, userId }: { spaceId: string; userId: string })
 
 ## Parameters
 
-<ParamField path="spaceId" type="string" required>
+<ParamField body="spaceId" type="string" required>
   UUID of the space.
 </ParamField>
 
-<ParamField path="userId" type="string" required>
+<ParamField body="userId" type="string" required>
   UUID of the user to ban — their user id, not a membership id. Must be another member: your own id is refused (`400 space/own-member-id`). Your own membership is [`useCheckMyMembership`](/v8/hooks/spaces/use-check-my-membership) / [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space).
 </ParamField>
 

@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/connections/:connectionId/accept"
 description: "Accept a pending or declined connection request"
 ---
 
+| Request | `POST /v8/:projectId/connections/:connectionId/accept` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`connections`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Accepts a connection request that is pending or that the receiver declined earlier. Only the receiver of the original request can accept it. A notification is sent to the original requester.
 
 ## Path Parameters
@@ -57,33 +63,6 @@ On success, returns HTTP `200` with the accepted [connection row](/v8/data-model
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Not Found — 404">
-    No connection request has this ID, or the acting user is neither its requester nor its receiver. A request the requester withdrew no longer exists, so it answers the same, including one withdrawn while this request is in flight.
-    ```json
-    {
-      "error": "Connection request not found.",
-      "code": "connection/not-found"
-    }
-    ```
-  </Accordion>
-  <Accordion title="Forbidden — 403">
-    The acting user sent the request: only its receiver can accept it.
-    ```json
-    {
-      "error": "Only the receiver can accept a connection request.",
-      "code": "connection/forbidden"
-    }
-    ```
-  </Accordion>
-  <Accordion title="Not Pending — 409">
-    The request was already accepted. Of two acceptances sent at the same time, the second gets this too.
-    ```json
-    {
-      "error": "This connection request is no longer pending (it is accepted).",
-      "code": "connection/not-pending"
-    }
-    ```
-  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -100,12 +79,6 @@ On success, returns HTTP `200` with the accepted [connection row](/v8/data-model
       "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.",
       "code": "connection/acting-user-not-allowed"
     }
-    ```
-  </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "connection/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
@@ -128,6 +101,39 @@ On success, returns HTTP `200` with the accepted [connection row](/v8/data-model
       "error": "`userId` isn't accepted here: a user's own token always acts as that user.",
       "code": "connection/unsupported-param",
       "param": "userId"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Forbidden — 403">
+    The acting user sent the request: only its receiver can accept it.
+    ```json
+    {
+      "error": "Only the receiver can accept a connection request.",
+      "code": "connection/forbidden"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    No connection request has this ID, or the acting user is neither its requester nor its receiver. A request the requester withdrew no longer exists, so it answers the same, including one withdrawn while this request is in flight.
+    ```json
+    {
+      "error": "Connection request not found.",
+      "code": "connection/not-found"
+    }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "connection/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Not Pending — 409">
+    The request was already accepted. Of two acceptances sent at the same time, the second gets this too.
+    ```json
+    {
+      "error": "This connection request is no longer pending (it is accepted).",
+      "code": "connection/not-pending"
     }
     ```
   </Accordion>

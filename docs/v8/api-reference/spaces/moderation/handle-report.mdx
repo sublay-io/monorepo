@@ -4,6 +4,12 @@ api: "PATCH /v8/:projectId/spaces/:spaceId/reports/:reportId"
 description: "Resolve a report filed in a space: an entity, comment or chat message report"
 ---
 
+| Request | `PATCH /v8/:projectId/spaces/:spaceId/reports/:reportId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`moderation`](/v8/bundles), [`spaces`](/v8/bundles) |
+| **Rate limit** | 30 requests per 5 minutes per IP |
+
 Resolves a report filed in a space, whatever was reported: an entity, a comment, or a message in the space's conversation. Requires the caller to be a moderator or admin of that space.
 
 The request names only the report. The server reads what was reported from the report itself and acts on that content; `ban-user` bans that content's author. Which actions a report takes depends on what was reported:
@@ -68,9 +74,6 @@ A remove action on content that's already removed, or that its owner deleted, su
     { "error": "Invalid space id: expected a UUID.", "code": "report/invalid-params", "param": "spaceId" }
     ```
   </Accordion>
-  <Accordion title="Missing token — 401">
-    No `Authorization` header was sent. The body is `text/plain` (`Unauthorized`), not JSON. An expired or invalid token returns `403` instead — see [Authentication](/v8/api-reference/authentication).
-  </Accordion>
   <Accordion title="Missing Acting User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -93,12 +96,6 @@ A remove action on content that's already removed, or that its owner deleted, su
     `actingUserId` was sent in the query string. On this endpoint every field, `actingUserId` included, goes in the request body.
     ```json
     { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "space/wrong-location", "param": "actingUserId" }
-    ```
-  </Accordion>
-  <Accordion title="Acting User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
@@ -126,11 +123,65 @@ A remove action on content that's already removed, or that its owner deleted, su
     }
     ```
   </Accordion>
-  <Accordion title="Space Not Found — 404">
-    No space with this id exists in the project.
+  <Accordion title="Invalid Body — 400">
+    The body failed validation, such as an unknown action, an empty `actions` array, a `summary` over 255 characters, a `banReason` or `moderationReason` over 1000, or a field of the wrong type. `error` describes the problem and `param` names the field.
     ```json
-    { "error": "Space not found.", "code": "space/not-found" }
+    { "error": "...", "code": "report/invalid-body", "param": "summary" }
     ```
+    Also returned for a reason with no action to apply it to: `moderationReason` without a removal action, or `banReason` without `ban-user`. A `null` or empty value counts as not sent and isn't refused.
+    ```json
+    {
+      "error": "moderationReason: `moderationReason` is stored on the removed content: send it with the report type's removal action (`remove-entity`, `remove-comment` or `remove-message`).",
+      "code": "report/invalid-body",
+      "param": "moderationReason"
+    }
+    ```
+    ```json
+    {
+      "error": "banReason: `banReason` is kept in the space's ban log: send it with `ban-user`.",
+      "code": "report/invalid-body",
+      "param": "banReason"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Actions — 400">
+    An action doesn't fit what was reported. The message lists the actions this report takes and the ones that were refused:
+    ```json
+    { "error": "An entity report takes the actions `remove-entity`, `ban-user`, `dismiss`. Not allowed: `remove-comment`.", "code": "report/invalid-actions" }
+    ```
+    Also returned when `dismiss` is combined with another action (on a chat message report the message ends with a period):
+    ```json
+    { "error": "Cannot combine 'dismiss' with other actions.", "code": "report/invalid-actions" }
+    ```
+  </Accordion>
+  <Accordion title="Missing Required Fields — 400">
+    The request has no `summary` (or only whitespace), on any report type. Nothing is changed: the report stays pending and no removal or ban in the same request is applied. With `dismiss`:
+    ```json
+    { "error": "Summary is required for dismissing a report.", "code": "report/missing-fields" }
+    ```
+    With any other action:
+    ```json
+    { "error": "Summary is required.", "code": "report/missing-fields" }
+    ```
+    `ban-user` was sent without `banReason` (or with a `null` or empty one):
+    ```json
+    { "error": "banReason is required for banning a user.", "code": "report/missing-fields" }
+    ```
+  </Accordion>
+  <Accordion title="No Author — 400">
+    `ban-user` was requested, but the reported content has no author to ban (for example, its author deleted their account).
+    ```json
+    { "error": "The reported content has no author to ban.", "code": "report/no-author" }
+    ```
+  </Accordion>
+  <Accordion title="Cannot Ban Self — 400">
+    `ban-user` would ban the moderator handling the report: they are the author of the reported content. Nothing is changed: the report stays pending and no removal in the same request is applied.
+    ```json
+    { "error": "`ban-user` would ban you: you're the author of the reported content. Dismiss the report or remove the content instead.", "code": "report/cannot-ban-self" }
+    ```
+  </Accordion>
+  <Accordion title="Missing token — 401">
+    No `Authorization` header was sent. The body is `text/plain` (`Unauthorized`), not JSON. An expired or invalid token returns `403` instead — see [Authentication](/v8/api-reference/authentication).
   </Accordion>
   <Accordion title="Not a Moderator — 403">
     The caller (or the user named by `actingUserId`) is not a moderator or admin of the space or of a space above it.
@@ -160,55 +211,40 @@ A remove action on content that's already removed, or that its owner deleted, su
     }
     ```
   </Accordion>
-  <Accordion title="Invalid Body — 400">
-    The body failed validation, such as an unknown action, an empty `actions` array, a `summary` over 255 characters, a `banReason` or `moderationReason` over 1000, or a field of the wrong type. `error` describes the problem and `param` names the field.
+  <Accordion title="Ban Refused — 403 / 409">
+    `ban-user` broke one of the [Ban Member](/v8/api-reference/spaces/membership/ban-member) rules, in this space or in a child space the ban reaches. `spaceId` names that space, except on `space/target-is-owner` and `space/target-has-power-above`.
     ```json
-    { "error": "...", "code": "report/invalid-body", "param": "summary" }
-    ```
-    Also returned for a reason with no action to apply it to: `moderationReason` without a removal action, or `banReason` without `ban-user`. A `null` or empty value counts as not sent and isn't refused.
-    ```json
-    {
-      "error": "moderationReason: `moderationReason` is stored on the removed content: send it with the report type's removal action (`remove-entity`, `remove-comment` or `remove-message`).",
-      "code": "report/invalid-body",
-      "param": "moderationReason"
-    }
+    { "error": "The space's owner can't be banned.", "code": "space/target-is-owner" }
     ```
     ```json
-    {
-      "error": "banReason: `banReason` is kept in the space's ban log: send it with `ban-user`.",
-      "code": "report/invalid-body",
-      "param": "banReason"
-    }
+    { "error": "This person is an admin or moderator of a space above this one. Lower their role or ban them there.", "code": "space/target-has-power-above" }
+    ```
+    ```json
+    { "error": "Moderators can only ban regular members.", "code": "space/forbidden", "spaceId": "…" }
+    ```
+    ```json
+    { "error": "Only the space's owner can ban admins.", "code": "space/owner-required", "spaceId": "…" }
+    ```
+    ```json
+    { "error": "Cannot ban the last admin. Promote another member to admin first.", "code": "space/last-admin", "spaceId": "…" }
+    ```
+  </Accordion>
+  <Accordion title="Acting User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Space Not Found — 404">
+    No space with this id exists in the project.
+    ```json
+    { "error": "Space not found.", "code": "space/not-found" }
     ```
   </Accordion>
   <Accordion title="Report Not Found — 404">
     No report with this id is in this space: the id names nothing, names a report in another space, or names a report a space moderator doesn't handle (a user report). All answer the same way.
     ```json
     { "error": "Report not found.", "code": "report/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Invalid Actions — 400">
-    An action doesn't fit what was reported. The message lists the actions this report takes and the ones that were refused:
-    ```json
-    { "error": "An entity report takes the actions `remove-entity`, `ban-user`, `dismiss`. Not allowed: `remove-comment`.", "code": "report/invalid-actions" }
-    ```
-    Also returned when `dismiss` is combined with another action (on a chat message report the message ends with a period):
-    ```json
-    { "error": "Cannot combine 'dismiss' with other actions.", "code": "report/invalid-actions" }
-    ```
-  </Accordion>
-  <Accordion title="Missing Required Fields — 400">
-    The request has no `summary` (or only whitespace), on any report type. Nothing is changed: the report stays pending and no removal or ban in the same request is applied. With `dismiss`:
-    ```json
-    { "error": "Summary is required for dismissing a report.", "code": "report/missing-fields" }
-    ```
-    With any other action:
-    ```json
-    { "error": "Summary is required.", "code": "report/missing-fields" }
-    ```
-    `ban-user` was sent without `banReason` (or with a `null` or empty one):
-    ```json
-    { "error": "banReason is required for banning a user.", "code": "report/missing-fields" }
     ```
   </Accordion>
   <Accordion title="Content Not Found — 404">
@@ -229,42 +265,15 @@ A remove action on content that's already removed, or that its owner deleted, su
     { "error": "Message not found.", "code": "report/message-not-found" }
     ```
   </Accordion>
-  <Accordion title="No Author — 400">
-    `ban-user` was requested, but the reported content has no author to ban (for example, its author deleted their account).
-    ```json
-    { "error": "The reported content has no author to ban.", "code": "report/no-author" }
-    ```
-  </Accordion>
-  <Accordion title="Cannot Ban Self — 400">
-    `ban-user` would ban the moderator handling the report: they are the author of the reported content. Nothing is changed: the report stays pending and no removal in the same request is applied.
-    ```json
-    { "error": "`ban-user` would ban you: you're the author of the reported content. Dismiss the report or remove the content instead.", "code": "report/cannot-ban-self" }
-    ```
-  </Accordion>
   <Accordion title="User Not Found — 404">
     The author of the reported content isn't a user in this project. On a chat message report the message is `"User not found."`.
     ```json
     { "error": "User not found in this project.", "code": "report/user-not-found" }
     ```
   </Accordion>
-  <Accordion title="Ban Refused — 403 / 409">
-    `ban-user` broke one of the [Ban Member](/v8/api-reference/spaces/membership/ban-member) rules, in this space or in a child space the ban reaches. `spaceId` names that space, except on `space/target-is-owner` and `space/target-has-power-above`.
-    ```json
-    { "error": "The space's owner can't be banned.", "code": "space/target-is-owner" }
-    ```
-    ```json
-    { "error": "This person is an admin or moderator of a space above this one. Lower their role or ban them there.", "code": "space/target-has-power-above" }
-    ```
-    ```json
-    { "error": "Moderators can only ban regular members.", "code": "space/forbidden", "spaceId": "…" }
-    ```
-    ```json
-    { "error": "Only the space's owner can ban admins.", "code": "space/owner-required", "spaceId": "…" }
-    ```
-    ```json
-    { "error": "Cannot ban the last admin. Promote another member to admin first.", "code": "space/last-admin", "spaceId": "…" }
-    ```
-  </Accordion>
 </AccordionGroup>
 
-See also: [useHandleSpaceReport](/v8/hooks/reports/use-handle-space-report) · [Fetch Moderated Reports](/v8/api-reference/reports/fetch-moderated-reports)
+## See Also
+
+- [useHandleSpaceReport](/v8/hooks/reports/use-handle-space-report)
+- [Fetch Moderated Reports](/v8/api-reference/reports/fetch-moderated-reports)

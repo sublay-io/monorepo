@@ -22,6 +22,8 @@ All names you pass are **logical** — Sublay applies the `custom_` prefix for y
 
 Creates a custom table with the given columns, managed-column flags and [access settings](/v8/custom-tables#access-control).
 
+**Endpoint:** [`POST /db/tables`](/v8/api-reference/custom-tables/create-table)
+
 ```typescript
 await sublay.tables.createTable({
   tableName: "Events",
@@ -79,7 +81,7 @@ await sublay.tables.createTable({
   Add a `userId` column that Sublay treats as each row's author ([owned rows](/v8/custom-tables#owned-rows)). Needed for `"owner"`. Leave `userId` out of `columns` when you set it. Defaults to `false`.
 </ParamField>
 
-**Returns** — `Promise<CreateTableResult>` — `{ table, legacyOpen, readAccess, insertAccess, modifyAccess, ownedRows }`: the logical table name and its settings (`legacyOpen` is always `false`).
+**Returns:** `Promise<CreateTableResult>` — `{ table, legacyOpen, readAccess, insertAccess, modifyAccess, ownedRows }`: the logical table name and its settings (`legacyOpen` is always `false`).
 
 <Info>
   Errors are returned with a `database/*` code: `database/reserved-column` (a
@@ -98,6 +100,8 @@ await sublay.tables.createTable({
 
 Describes a custom table: its columns, flags and access settings.
 
+**Endpoint:** [`GET /db/tables/:tableName`](/v8/api-reference/custom-tables/get-table)
+
 ```typescript
 const table = await sublay.tables.fetchTable({ tableName: "Events" });
 
@@ -110,7 +114,7 @@ if (table.legacyOpen) {
   The logical table name.
 </ParamField>
 
-**Returns** — `Promise<TableDescription>`:
+**Returns:** `Promise<TableDescription>`:
 
 <ResponseField name="name" type="string">The logical table name.</ResponseField>
 <ResponseField name="columns" type="TableColumnDescription[]">
@@ -131,6 +135,8 @@ if (table.legacyOpen) {
 ### updateTableAccess
 
 Changes a table's access settings and turns owned rows on or off. Pass only what you want to change; the change is applied whole or not at all.
+
+**Endpoint:** [`PATCH /db/tables/:tableName`](/v8/api-reference/custom-tables/update-table-access)
 
 ```typescript
 // Lock a legacy-open table: all three settings are required.
@@ -175,7 +181,7 @@ await sublay.tables.updateTableAccess({
   Required when turning owned rows on for a table that already has a `userId` column. `"clearValues"` sets every row's `userId` to `null`; `"keepValues"` makes every existing value an author as it is, including values anyone wrote while the table was open. See [owned rows](/v8/custom-tables#owned-rows).
 </ParamField>
 
-**Returns** — `Promise<UpdateTableAccessResult>` — the `fetchTable` shape, plus a `message` when owned rows were turned off.
+**Returns:** `Promise<UpdateTableAccessResult>` — the `fetchTable` shape, plus a `message` when owned rows were turned off.
 
 <Info>
   On a legacy-open table, leaving out one of the three settings fails with
@@ -191,6 +197,8 @@ await sublay.tables.updateTableAccess({
 ### addColumn
 
 Adds a column to an existing custom table.
+
+**Endpoint:** [`POST /db/tables/:tableName/columns`](/v8/api-reference/custom-tables/add-column)
 
 ```typescript
 await sublay.tables.addColumn({
@@ -224,7 +232,7 @@ await sublay.tables.addColumn({
   their value for the new column.
 </ParamField>
 
-**Returns** — `Promise<{ added: string }>`
+**Returns:** `Promise<{ added: string }>`
 
 <Info>
   Errors are returned with a `database/*` code, among them:
@@ -244,6 +252,8 @@ await sublay.tables.addColumn({
 
 Drops a column from a custom table. Managed columns (`id`, `createdAt`, `updatedAt`, `deletedAt`) cannot be dropped, and neither can `userId` while [owned rows](/v8/custom-tables#owned-rows) are on (`database/owned-column`).
 
+**Endpoint:** [`DELETE /db/tables/:tableName/columns/:columnName`](/v8/api-reference/custom-tables/drop-column)
+
 ```typescript
 await sublay.tables.dropColumn({ tableName: "Events", columnName: "venue" });
 ```
@@ -256,13 +266,15 @@ await sublay.tables.dropColumn({ tableName: "Events", columnName: "venue" });
   The column to drop.
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 ---
 
 ### dropTable
 
 Drops a custom table and all of its rows. This is irreversible.
+
+**Endpoint:** [`DELETE /db/tables/:tableName`](/v8/api-reference/custom-tables/drop-table)
 
 ```typescript
 await sublay.tables.dropTable({ tableName: "Events" });
@@ -272,4 +284,4 @@ await sublay.tables.dropTable({ tableName: "Events" });
   The logical table name.
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`

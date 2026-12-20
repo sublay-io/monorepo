@@ -4,6 +4,12 @@ api: "GET /v8/:projectId/chat/conversations/unread-count"
 description: "Get the total unread message count and unread conversation count for the current user"
 ---
 
+| Request | `GET /v8/:projectId/chat/conversations/unread-count` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`chat`](/v8/bundles) |
+| **Rate limit** | 120 requests per minute per IP |
+
 Returns two aggregate counts across all of the current user's active conversations: the total number of unread messages and the number of conversations that have at least one unread message.
 
 Thread replies are excluded from unread counts. Only main-stream messages are counted.
@@ -35,12 +41,6 @@ A space chat counts only while the user is an active member of its space and can
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
 
@@ -68,6 +68,12 @@ A space chat counts only while the user is an active member of its space and can
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
   </Accordion>
 </AccordionGroup>

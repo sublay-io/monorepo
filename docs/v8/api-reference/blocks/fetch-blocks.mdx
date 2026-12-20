@@ -4,23 +4,25 @@ api: "GET /v8/:projectId/blocks"
 description: "Get the acting user's own paginated list of blocked users"
 ---
 
+| Request | `GET /v8/:projectId/blocks` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`moderation`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
+
 Returns a paginated list of the users the acting user has blocked (their **outbound** blocks), each row carrying a public summary of the blocked user. This is the private "manage / way back to unblock" surface.
 
 <Warning>
   A block list is **private** — only the blocker can read their own list. It exposes only the caller's outbound blocks; there is no way to read who has blocked the caller.
 </Warning>
 
-<Note>
-  **Requires the `moderation` bundle.** A project without the moderation bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
-</Note>
-
 ## Query Parameters
 
-<ParamField query="page" type="number" default="1">
+<ParamField query="page" type="number" default={1}>
   Page number (1-indexed): a whole number, `1` or more. Defaults to `1`. Any other value returns `400 block/invalid-query` with `param: "page"`.
 </ParamField>
 
-<ParamField query="limit" type="number" default="20">
+<ParamField query="limit" type="number" default={20}>
   Results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value returns `400 block/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
@@ -93,12 +95,6 @@ On success, returns HTTP `200` with a paginated response:
     }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "block/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
 
@@ -120,6 +116,12 @@ On success, returns HTTP `200` with a paginated response:
       "code": "block/unsupported-param",
       "param": "userId"
     }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "block/user-not-found" }
     ```
   </Accordion>
 </AccordionGroup>

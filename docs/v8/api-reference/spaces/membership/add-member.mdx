@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/spaces/:spaceId/members"
 description: "Add a user to a space directly"
 ---
 
+| Request | `POST /v8/:projectId/spaces/:spaceId/members` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Makes a user an active member of the space at once. There is no request and no approval step: the user is a member as soon as this returns. The caller must be an active moderator or admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)). The user always gets the `"member"` role; an admin or moderator of a space above who is added keeps their power from there.
 
 This is how users get into a [private space](/v8/data-models/space#visibility): a private space can't be joined by anyone who can't see it, so its moderators and admins, or those of a space above it, add its members.
@@ -53,7 +59,7 @@ The user's membership record, as a [SpaceMember](/v8/data-models/space-member) o
 <ResponseField name="joinedAt" type="string">When the membership became active (ISO 8601).</ResponseField>
 <ResponseField name="createdAt" type="string">When the membership record was created (ISO 8601).</ResponseField>
 
-## Errors
+## Error Responses
 
 <AccordionGroup>
   <Accordion title="Invalid Id — 400">
@@ -92,12 +98,6 @@ The user's membership record, as a [SpaceMember](/v8/data-models/space-member) o
     { "error": "…", "code": "space/invalid-body" }
     ```
   </Accordion>
-  <Accordion title="Space Not Found — 404">
-    The space doesn't exist, or the caller can't see it (a private space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it). Both answer the same way, before any permission check.
-    ```json
-    { "error": "Space not found.", "code": "space/not-found" }
-    ```
-  </Accordion>
   <Accordion title="Not a Moderator — 403">
     The caller (or the user named by `actingUserId`) is not an active moderator or admin of the space or of a space above it.
     ```json
@@ -110,16 +110,22 @@ The user's membership record, as a [SpaceMember](/v8/data-models/space-member) o
     { "error": "This account is suspended and cannot perform this action.", "code": "user/suspended", "reason": null, "endDate": null }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    The user in `userId` isn't a user in this project, or there is a block between them and the caller (or the user named by `actingUserId`), in either direction; both get the same answer. Also returned when a service key names an `actingUserId` that isn't a user. All use the same code; the message tells the `actingUserId` case apart.
-    ```json
-    { "error": "User not found.", "code": "space/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="User Can't Be Added — 403">
     The user in `userId` is suspended.
     ```json
     { "error": "This user can't be added to this space.", "code": "space/user-cannot-be-added" }
+    ```
+  </Accordion>
+  <Accordion title="Space Not Found — 404">
+    The space doesn't exist, or the caller can't see it (a private space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it). Both answer the same way, before any permission check.
+    ```json
+    { "error": "Space not found.", "code": "space/not-found" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    The user in `userId` isn't a user in this project, or there is a block between them and the caller (or the user named by `actingUserId`), in either direction; both get the same answer. Also returned when a service key names an `actingUserId` that isn't a user. All use the same code; the message tells the `actingUserId` case apart.
+    ```json
+    { "error": "User not found.", "code": "space/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Member Banned — 409">
@@ -136,4 +142,6 @@ The user's membership record, as a [SpaceMember](/v8/data-models/space-member) o
   </Accordion>
 </AccordionGroup>
 
-See also: [useAddMember](/v8/hooks/spaces/use-add-member)
+## See Also
+
+- [useAddMember](/v8/hooks/spaces/use-add-member)

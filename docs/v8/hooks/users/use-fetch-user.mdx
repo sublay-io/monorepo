@@ -4,7 +4,11 @@ description: "Fetch a user's public profile by their Sublay user ID"
 icon: "plug"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Import | `import { useFetchUser } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | None |
+| **Endpoint** | [`GET /users/:userId`](/v8/api-reference/users/fetch-user) |
 
 ## Overview
 
@@ -39,15 +43,20 @@ function UserCard({ userId }: { userId: string }) {
 
 The hook returns a function. That function accepts:
 
-<ParamField path="userId" type="string" required>
+<ParamField body="userId" type="string" required>
   The Sublay user ID to fetch.
 </ParamField>
 
-<ParamField path="include" type="UserIncludeParam">
+<ParamField body="include" type="UserIncludeParam">
   Optional. A single value or an array; the only value is `"files"`. It adds the user's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Without it those keys are absent.
 </ParamField>
 
-<SpaceReputationParams variant="user" field="path" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, or `"none"` for the reputation earned outside any space. `"context"` is refused with a `400`, because there is no space to take it from.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 ## Returns
 

@@ -4,6 +4,12 @@ api: "GET /v8/:projectId/workspace-invites"
 description: "The authenticated user's live pending invites"
 ---
 
+| Request | `GET /v8/:projectId/workspace-invites` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Rate limit** | 200 requests per 5 minutes per IP |
+
 Returns the authenticated user's **live** pending invites (`status = 'pending' AND expiresAt > now`), matched by **`userId`** (no email-string matching at query time — invitations bind to `userId` at invite time or via the signup-attach step).
 
 <Note>
@@ -51,18 +57,20 @@ Each item is a `MyWorkspaceInvitation`: a [WorkspaceInvitation](/v8/data-models/
     ```
     A `GET` takes every field, `actingUserId` included, in the query string, so any request body is refused: a JSON object with keys, a non-empty array, or a non-JSON payload such as multipart (then `params` is omitted). An absent body and `{}` pass.
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
-    ```
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-  </Accordion>
   <Accordion title="Unsupported Route — 400">
     ```json
     { "error": "`GET /me/workspace-invites` isn't supported in v8. List your invites with `GET /workspace-invites`.", "code": "workspace/unsupported-route" }
     ```
     `GET /me/workspace-invites` is not a v8 route. It answers with a pointer to this endpoint.
   </Accordion>
+  <Accordion title="User Not Found — 404">
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
+    ```
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+  </Accordion>
 </AccordionGroup>
 
-See also: [useFetchMyWorkspaceInvites](/v8/hooks/workspaces/use-fetch-my-workspace-invites)
+## See Also
+
+- [useFetchMyWorkspaceInvites](/v8/hooks/workspaces/use-fetch-my-workspace-invites)

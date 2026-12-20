@@ -1,140 +1,120 @@
 ---
 title: "Social Comments Overview"
-description: "Instagram-style social comment system"
+description: "Instagram-style comment section with likes, one level of replies, and sorting"
 icon: "heart"
 ---
 
-# Social Comments
+Social Comments is a complete comment section in the style of Instagram: hearts instead of votes, one level of replies, and a minimal design. The CLI copies its source into your project, so every file is yours to edit. You render one component, `SocialCommentSection`, and tell it which [entity](/v8/sdk/entities/overview) the comments belong to.
 
-Instagram-style social comment system with hearts/likes, single-level nesting, and clean minimal design.
-
----
+It suits social apps, photo and video sharing, creator platforms, and mobile-first products. For long discussions, voting or deep nesting, use [Threaded Comments](/v8/components/components/threaded/overview) instead.
 
 ## Key Features
 
 <CardGroup cols={2}>
   <Card title="Simple Nesting" icon="layer-group">
-    Maximum 2 levels: comments and replies. Clean, easy-to-follow conversations.
+    Two levels at most: comments and replies.
   </Card>
 
-  <Card title="Heart/Like System" icon="heart">
-    Positive-only engagement. No downvotes — just likes.
+  <Card title="Likes" icon="heart">
+    A heart on every comment and reply. No downvotes.
   </Card>
 
-  <Card title="Sorting Options" icon="arrow-down-wide-short">
-    Top/New/Old sorting built-in. Users can switch on the fly.
+  <Card title="Sorting" icon="arrow-down-wide-short">
+    Top, New and Old, switchable by the user.
   </Card>
 
-  <Card title="Minimal Design" icon="sparkles">
-    Clean, uncluttered interface perfect for mobile and visual content.
+  <Card title="Mentions" icon="at">
+    Tag other users with `@` and autocomplete suggestions.
   </Card>
 
-  <Card title="@ Mentions" icon="at">
-    Tag other users with autocomplete suggestions.
+  <Card title="GIFs and Emoji" icon="face-smile">
+    An emoji bar above the input, and a Giphy picker once you add a Giphy API key.
   </Card>
 
-  <Card title="Real-Time Updates" icon="bolt">
-    Automatic updates when new comments arrive.
+  <Card title="Moderation" icon="flag">
+    Users report comments and delete their own. Deleted, removed and blocked comments have their own rows.
+  </Card>
+
+  <Card title="46 Translations" icon="language">
+    Install the text in another language with `--lang`. The layout follows right-to-left apps.
+  </Card>
+
+  <Card title="Dark Mode" icon="moon">
+    Light and dark colors in every variant.
   </Card>
 </CardGroup>
 
----
-
-## Use Cases
-
-**Perfect for:**
-- Social media platforms
-- Photo/video sharing apps
-- Content creator platforms
-- Mobile-first experiences
-- Quick social interactions
-- Brand engagement
-
-**Not ideal for:**
-- Deep technical discussions (use [Threaded Comments](/v8/components/components/threaded/overview) instead)
-- Platforms that need voting/scoring
-- Content requiring complex threading
-
----
+The section does not update live. A user sees their own comments, replies and likes at once; other users' activity appears the next time the section loads, for example when it opens again or the user changes the sort. See [Social Comments Features](/v8/components/components/social/features) for how each part behaves.
 
 ## Platform Support
 
-| Platform | Status |
-|----------|--------|
-| React (Web) | ✅ Fully supported |
-| React Native | ✅ Fully supported |
-| Expo | ✅ Fully supported |
-
----
+| Platform | Tailwind CSS | Inline Styles |
+|----------|:------------:|:-------------:|
+| React (Web) | ✅ | ✅ |
+| React Native | ✅ | ✅ |
+| Expo | ✅ | ✅ |
 
 ## Styling Variants
 
+You choose the variant when you run `npx @sublay/cli init`; `add` then installs that one. Both variants have the same features and take the same props, except that the Tailwind variant on React has no `theme` prop.
+
 <Tabs>
   <Tab title="Tailwind CSS">
-    Uses Tailwind utility classes. Requires Tailwind CSS (or NativeWind for React Native) installed.
+    Uses Tailwind utility classes. Requires Tailwind CSS in your project, or NativeWind on React Native and Expo.
 
-    Best for projects using Tailwind or design system integration.
+    Dark mode follows Tailwind's `dark` class on React, and the `theme` prop on React Native and Expo.
   </Tab>
 
   <Tab title="Inline Styles">
-    Uses inline `style={{}}` objects with conditional dark mode logic. No external dependencies.
+    Uses inline `style={{}}` objects, so it needs no styling library.
 
-    Best for projects without Tailwind, or where explicit styling is preferred.
+    Dark mode follows the `theme` prop on every platform.
   </Tab>
 </Tabs>
 
-Choose your preference during `npx @sublay/cli init`.
-
----
-
 ## Required Dependencies
 
+### Bundles
+
+Your Sublay project needs these [bundles](/v8/bundles):
+
+| Bundle | Used for |
+|--------|----------|
+| `entities` | The entity the comments belong to |
+| `comments` | Comments and replies |
+| `reactions` | The heart |
+| `moderation` | The Report option, and the rows shown for blocked users |
+
+### Packages
+
+`add` checks your `package.json` for the packages below and offers to install the missing ones, and to upgrade a `@sublay` package that is too old. It doesn't compare the versions of other packages, so check those against the table yourself.
+
 **React (Web):**
-```json
-{
-  "dependencies": {
-    "@sublay/react-js": "^8.0.0-beta.3",
-    "@giphy/js-fetch-api": "^5.7.0",
-    "@giphy/react-components": "^10.1.1"
-  }
-}
-```
 
-**React Native / Expo:**
-```json
-{
-  "dependencies": {
-    "@sublay/react-native": "^8.0.0-beta.3",
-    "@gorhom/bottom-sheet": "^5.0.0",
-    "react-native-gesture-handler": "^2.31.1",
-    "react-native-reanimated": ">=3.16.0",
-    "react-native-svg": "^15"
-  }
-}
-```
+| Package | Version | Used for |
+|---------|---------|----------|
+| `@sublay/react-js` | `^8.0.0-beta.3` | Data and state |
+| `@giphy/js-fetch-api` | `^5.7.0` | GIF picker |
+| `@giphy/react-components` | `^10.1.1` | GIF picker |
+| `clsx` | `^2.1.1` | Joining class names, Tailwind variant only |
+| `tailwind-merge` | `^3.0.0` | Joining class names, Tailwind variant only |
 
-The Tailwind variant on React also needs `clsx` `^2.1.1` and `tailwind-merge` `^3.0.0` (for `cn`, in `shared/cn.ts`, which joins class names). On Expo, `@sublay/expo` takes the place of `@sublay/react-native`. The Tailwind variant on React Native and Expo also needs `nativewind` `^4.0.0`.
+**React Native and Expo:**
 
-The Giphy packages and `react-native-svg` are used by the files in the component's `shared/` folder (the GIF picker, the icons and the generated avatar for users without one). `add` checks your `package.json` for all of these and offers to install the ones that are missing.
+| Package | Version | Used for |
+|---------|---------|----------|
+| `@sublay/react-native`, or `@sublay/expo` on Expo | `^8.0.0-beta.3` | Data and state |
+| `@gorhom/bottom-sheet` | `^5.0.0` | The comment menu and the report form |
+| `react-native-gesture-handler` | `^2.31.1` | Needed by the bottom sheets |
+| `react-native-reanimated` | `>=3.16.0` | Needed by the bottom sheets |
+| `react-native-svg` | `^15` | Icons, and the generated avatar for users without one |
+| `nativewind` | `^4.0.0` | Tailwind variant only |
 
----
+## See Also
 
-## Next Steps
-
-<CardGroup cols={2}>
-  <Card title="Installation" icon="download" href="/v8/components/components/social/installation">
-    Add social comments to your project
-  </Card>
-
-  <Card title="Props & API" icon="sliders" href="/v8/components/components/social/props-api">
-    Learn about available props
-  </Card>
-
-  <Card title="File Structure" icon="folder-tree" href="/v8/components/components/social/file-structure">
-    Understand file organization
-  </Card>
-
-  <Card title="Features" icon="star" href="/v8/components/components/social/features">
-    Explore all features
-  </Card>
-</CardGroup>
+- [Installing Social Comments](/v8/components/components/social/installation)
+- [Social Comments Props](/v8/components/components/social/props-api)
+- [Social Comments Features](/v8/components/components/social/features)
+- [Social Comments File Structure](/v8/components/components/social/file-structure)
+- [Threaded Comments](/v8/components/components/threaded/overview)
+- [Comment Section guide](/v8/sdk/comments/comment-section), the provider the component is built on

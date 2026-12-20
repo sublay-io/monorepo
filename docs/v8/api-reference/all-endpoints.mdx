@@ -1,0 +1,404 @@
+---
+title: "All Endpoints"
+description: "Every endpoint of the v8 API, with a link to its page"
+---
+
+Every endpoint of the v8 API, in the order of the menu. Each address comes after the base URL and your project's ID: `https://api.sublay.io/v8/:projectId`. Each endpoint's page gives its sign-in rule, bundle, rate limit, inputs, response and errors.
+
+## Auth Endpoints
+
+| Endpoint | What it does |
+|---|---|
+| [`POST /auth/sign-up`](/v8/api-reference/auth/sign-up) | Create a new user account with email and password |
+| [`POST /auth/sign-in`](/v8/api-reference/auth/sign-in) | Authenticate a user with email and password |
+| [`POST /auth/sign-out`](/v8/api-reference/auth/sign-out) | Sign out the current user, invalidate the refresh token family, and optionally unbind the device's push |
+| [`POST /auth/change-password`](/v8/api-reference/auth/change-password) | Change the authenticated user's password |
+| [`POST /auth/set-password`](/v8/api-reference/auth/set-password) | Set an initial password for an OAuth-only user |
+| [`POST /auth/request-new-access-token`](/v8/api-reference/auth/request-access-token) | Obtain a new access token using a refresh token |
+| [`POST /auth/verify-external-user`](/v8/api-reference/auth/verify-external-user) | Verify or create a user from an external auth system JWT |
+| [`POST /auth/request-password-reset`](/v8/api-reference/auth/request-password-reset) | Send a password reset email to a user |
+| [`POST /auth/reset-password`](/v8/api-reference/auth/reset-password) | Reset a user's password using a token from the reset email |
+| [`GET /auth/reset-password-page`](/v8/api-reference/auth/reset-password-page) | The page a password reset email's link opens: choose a new password |
+| [`POST /auth/send-verification-email`](/v8/api-reference/auth/send-verification-email) | Send an email verification token or link to the authenticated user |
+| [`POST /auth/verify-email`](/v8/api-reference/auth/verify-email) | Verify a user's email address with a code from a verification email |
+| [`GET /auth/verify-email-link`](/v8/api-reference/auth/verify-email-link) | The page a verification email's link opens: confirm to verify |
+| [`POST /auth/verify-email-link`](/v8/api-reference/auth/verify-email-link) | What the confirm button on that page sends. Your app doesn't call it |
+| [`POST /auth/request-account-deletion`](/v8/api-reference/auth/request-account-deletion) | Email the authenticated user a one-time code to confirm self-service account deletion |
+| [`POST /auth/confirm-account-deletion`](/v8/api-reference/auth/confirm-account-deletion) | Verify the emailed code and permanently delete the authenticated user's account |
+
+## OAuth Endpoints
+
+| Endpoint | What it does |
+|---|---|
+| [`POST /oauth/authorize`](/v8/api-reference/oauth/authorize) | Initiate an OAuth sign-in or sign-up flow |
+| [`POST /oauth/link`](/v8/api-reference/oauth/link) | Link a new OAuth provider to the current authenticated user |
+| [`GET /oauth/identities`](/v8/api-reference/oauth/list-identities) | List all OAuth identities linked to the current user |
+| [`DELETE /oauth/identities/:identityId`](/v8/api-reference/oauth/unlink-identity) | Remove a linked OAuth identity from the current user |
+
+## User Endpoints
+
+| Endpoint | What it does |
+|---|---|
+| [`GET /users/:userId`](/v8/api-reference/users/fetch-user) | Get a user's public profile by ID |
+| [`GET /users/by-foreign-id`](/v8/api-reference/users/fetch-user-by-foreign-id) | Look up a user by your own system's external user ID |
+| [`POST /users/by-foreign-id`](/v8/api-reference/users/fetch-or-create-user-by-foreign-id) | Return the user with your external ID, or create them with a profile (service key only) |
+| [`GET /users/by-username`](/v8/api-reference/users/fetch-user-by-username) | Look up a user by their username |
+| [`GET /users/suggestions`](/v8/api-reference/users/fetch-user-suggestions) | Search for users by username prefix — for @mention autocomplete |
+| [`GET /users/:userId/comments`](/v8/api-reference/users/fetch-comments-by-user-id) | Get a user's comment history — their comments at any depth, cursor-paginated |
+| [`GET /users/check-username`](/v8/api-reference/users/check-username-availability) | Check whether a username is already taken in this project |
+| [`PATCH /users/:userId`](/v8/api-reference/users/update-user) | Update a user's profile fields, including avatar and banner images |
+| [`DELETE /users/:userId`](/v8/api-reference/users/delete-user) | Permanently delete a user and cascade cleanup across all of their related data |
+
+## User Follow Operations
+
+| Endpoint | What it does |
+|---|---|
+| [`POST /users/:userId/follow`](/v8/api-reference/users/follows/follow-user) | Follow a user by their ID |
+| [`GET /users/:userId/follow`](/v8/api-reference/users/follows/get-follow-status) | Check whether the authenticated user follows a specific user |
+| [`GET /users/:userId/followers`](/v8/api-reference/users/follows/get-followers) | Get a paginated list of users who follow a specific user |
+| [`GET /users/:userId/followers-count`](/v8/api-reference/users/follows/get-followers-count) | Get the number of followers for a specific user |
+| [`GET /users/:userId/following`](/v8/api-reference/users/follows/get-following) | Get a paginated list of users that a specific user follows |
+| [`GET /users/:userId/following-count`](/v8/api-reference/users/follows/get-following-count) | Get the number of users that a specific user follows |
+| [`DELETE /users/:userId/follow`](/v8/api-reference/users/follows/unfollow-user) | Unfollow a user by their user ID |
+
+## User Connection Operations
+
+| Endpoint | What it does |
+|---|---|
+| [`POST /users/:userId/connection`](/v8/api-reference/users/connections/request-connection) | Send a connection request to a user |
+| [`GET /users/:userId/connection`](/v8/api-reference/users/connections/get-connection-status) | Check the connection status between the authenticated user and another user |
+| [`GET /users/:userId/connections`](/v8/api-reference/users/connections/get-connections) | Get a paginated list of a user's accepted connections |
+| [`GET /users/:userId/connections-count`](/v8/api-reference/users/connections/get-connections-count) | Get the number of accepted connections for a user |
+| [`DELETE /users/:userId/connection`](/v8/api-reference/users/connections/remove-connection) | Withdraw a connection request or disconnect a connection by user ID |
+
+## User Block Operations
+
+| Endpoint | What it does |
+|---|---|
+| [`POST /users/:userId/block`](/v8/api-reference/users/blocks/block-user) | Block a user by their ID |
+| [`DELETE /users/:userId/block`](/v8/api-reference/users/blocks/unblock-user) | Unblock a user by their ID |
+| [`GET /users/:userId/block`](/v8/api-reference/users/blocks/get-block-status) | Check whether the acting user blocks a specific user |
+| [`GET /blocks`](/v8/api-reference/blocks/fetch-blocks) | Get the acting user's own paginated list of blocked users |
+
+## Follow Endpoints
+
+| Endpoint | What it does |
+|---|---|
+| [`GET /follows/following`](/v8/api-reference/follows/fetch-following) | Get a paginated list of users the authenticated user follows |
+| [`GET /follows/followers`](/v8/api-reference/follows/fetch-followers) | Get a paginated list of the authenticated user's followers |
+| [`GET /follows/following-count`](/v8/api-reference/follows/fetch-following-count) | Get the number of users the authenticated user follows |
+| [`GET /follows/followers-count`](/v8/api-reference/follows/fetch-followers-count) | Get the number of followers the authenticated user has |
+| [`DELETE /follows/:followId`](/v8/api-reference/follows/delete-follow) | Remove a follow relationship by its follow ID |
+
+## Connection Endpoints
+
+| Endpoint | What it does |
+|---|---|
+| [`GET /connections`](/v8/api-reference/connections/fetch-connections) | Get a paginated list of the authenticated user's accepted connections |
+| [`GET /connections/connections-count`](/v8/api-reference/connections/fetch-connections-count) | Get the number of accepted connections for the authenticated user |
+| [`GET /connections/pending/sent`](/v8/api-reference/connections/fetch-sent-pending) | Get connection requests sent by the authenticated user that are still pending |
+| [`GET /connections/pending/received`](/v8/api-reference/connections/fetch-received-pending) | Get connection requests received by the authenticated user that are still pending |
+| [`POST /connections/:connectionId/accept`](/v8/api-reference/connections/accept-connection) | Accept a pending or declined connection request |
+| [`POST /connections/:connectionId/decline`](/v8/api-reference/connections/decline-connection) | Decline a pending connection request |
+| [`DELETE /connections/:connectionId`](/v8/api-reference/connections/remove-connection) | Withdraw a pending request or disconnect an accepted connection by connection ID |
+
+## Entity Endpoints
+
+| Endpoint | What it does |
+|---|---|
+| [`POST /entities`](/v8/api-reference/entities/create-entity) | Create a new entity, with optional file upload support |
+| [`GET /entities/:entityId`](/v8/api-reference/entities/fetch-entity) | Get a single entity by its Sublay ID |
+| [`GET /entities/by-foreign-id`](/v8/api-reference/entities/fetch-entity-by-foreign-id) | Get an entity by its foreign ID, optionally creating it if not found |
+| [`GET /entities/by-short-id`](/v8/api-reference/entities/fetch-entity-by-short-id) | Get an entity by its short ID |
+| [`GET /entities`](/v8/api-reference/entities/fetch-many-entities) | Get a paginated, filtered list of entities |
+| [`GET /entities/drafts`](/v8/api-reference/entities/fetch-drafts) | Get the authenticated user's draft entities |
+| [`POST /entities/:entityId/publish`](/v8/api-reference/entities/publish-entity) | Publish a draft entity, making it publicly visible |
+| [`PATCH /entities/:entityId`](/v8/api-reference/entities/update-entity) | Update an entity's content and metadata, and add or remove its files |
+| [`POST /entities/:entityId/increment-views`](/v8/api-reference/entities/increment-entity-views) | Add to an entity's view count |
+| [`DELETE /entities/:entityId`](/v8/api-reference/entities/delete-entity) | Delete an entity |
+| [`POST /entities/:entityId/restore`](/v8/api-reference/entities/restore-entity) | Bring back a soft-deleted entity |
+| [`GET /entities/deleted`](/v8/api-reference/entities/fetch-deleted-entities) | List the soft-deleted entities the caller may restore |
+| [`POST /entities/:entityId/reactions`](/v8/api-reference/entities/add-reaction) | Add or update a reaction on an entity |
+| [`DELETE /entities/:entityId/reactions`](/v8/api-reference/entities/remove-reaction) | Remove the authenticated user's reaction from an entity |
+| [`GET /entities/:entityId/reactions`](/v8/api-reference/entities/fetch-reactions) | Get a paginated list of reactions on an entity |
+| [`GET /entities/:entityId/reactions/me`](/v8/api-reference/entities/get-user-reaction) | Get the authenticated user's reaction on an entity |
+
+## Comment Endpoints
+
+| Endpoint | What it does |
+|---|---|
+| [`POST /comments`](/v8/api-reference/comments/create-comment) | Create a comment or a reply on an entity, optionally with images and files |
+| [`GET /comments/:commentId`](/v8/api-reference/comments/fetch-comment) | Get a single comment by ID |
+| [`GET /comments/by-foreign-id`](/v8/api-reference/comments/fetch-comment-by-foreign-id) | Get a comment by its foreign ID |
+| [`GET /comments`](/v8/api-reference/comments/fetch-many-comments) | Get a comment thread: an entity's top-level comments, or a comment's replies, with optional nested replies |
+| [`PATCH /comments/:commentId`](/v8/api-reference/comments/update-comment) | Edit a comment's content and/or metadata |
+| [`DELETE /comments/:commentId`](/v8/api-reference/comments/delete-comment) | Delete a comment |
+| [`POST /comments/:commentId/reactions`](/v8/api-reference/comments/add-reaction) | Add or update a reaction on a comment |
+| [`DELETE /comments/:commentId/reactions`](/v8/api-reference/comments/remove-reaction) | Remove the authenticated user's reaction from a comment |
+| [`GET /comments/:commentId/reactions`](/v8/api-reference/comments/fetch-reactions) | Get a paginated list of reactions on a comment |
+| [`GET /comments/:commentId/reactions/me`](/v8/api-reference/comments/get-user-reaction) | Get the authenticated user's reaction on a comment |
+
+## Chat — Conversations
+
+| Endpoint | What it does |
+|---|---|
+| [`GET /chat/conversations`](/v8/api-reference/chat/conversations/list-conversations) | Get the current user's conversations, ordered by most recent activity |
+| [`POST /chat/conversations`](/v8/api-reference/chat/conversations/create-group) | Create a new multi-member group conversation |
+| [`POST /chat/conversations/direct`](/v8/api-reference/chat/conversations/create-direct) | Get or create a 1:1 direct conversation with another user |
+| [`GET /chat/conversations/unread-count`](/v8/api-reference/chat/conversations/unread-count) | Get the total unread message count and unread conversation count for the current user |
+| [`GET /chat/conversations/:conversationId`](/v8/api-reference/chat/conversations/fetch-conversation) | Fetch a single conversation by ID |
+| [`GET /chat/conversations/:conversationId/preview`](/v8/api-reference/chat/conversations/fetch-conversation-preview) | Fetch one conversation in the same shape as a single List Conversations row |
+| [`PATCH /chat/conversations/:conversationId`](/v8/api-reference/chat/conversations/update-conversation) | Update a group or space conversation's name, description, avatar, or posting permissions |
+| [`DELETE /chat/conversations/:conversationId`](/v8/api-reference/chat/conversations/delete-conversation) | Delete a group or space conversation and all its messages |
+| [`POST /chat/conversations/:conversationId/mute`](/v8/api-reference/chat/conversations/mute-conversation) | Set or clear the authenticated user's mute on a conversation |
+
+## Chat — Members
+
+| Endpoint | What it does |
+|---|---|
+| [`GET /chat/conversations/:conversationId/members`](/v8/api-reference/chat/members/list-members) | List the active members of a conversation |
+| [`POST /chat/conversations/:conversationId/members`](/v8/api-reference/chat/members/add-member) | Add a user to a group conversation |
+| [`DELETE /chat/conversations/:conversationId/members/:userId`](/v8/api-reference/chat/members/remove-member) | Remove a user from a group conversation |
+| [`GET /chat/conversations/:conversationId/members/me`](/v8/api-reference/chat/members/check-my-membership) | Get the acting user's own membership in a conversation |
+| [`DELETE /chat/conversations/:conversationId/members/me`](/v8/api-reference/chat/members/leave-conversation) | Leave a group or space conversation |
+| [`PATCH /chat/conversations/:conversationId/members/:userId/role`](/v8/api-reference/chat/members/update-member-role) | Change a member's role in a group conversation |
+
+## Chat — Messages
+
+| Endpoint | What it does |
+|---|---|
+| [`GET /chat/conversations/:conversationId/messages`](/v8/api-reference/chat/messages/list-messages) | Fetch messages in a conversation or thread |
+| [`POST /chat/conversations/:conversationId/messages`](/v8/api-reference/chat/messages/send-message) | Send a message to a conversation |
+| [`GET /chat/conversations/:conversationId/messages/:messageId`](/v8/api-reference/chat/messages/fetch-message) | Fetch a single message by ID |
+| [`PATCH /chat/conversations/:conversationId/messages/:messageId`](/v8/api-reference/chat/messages/edit-message) | Edit the content of a message |
+| [`DELETE /chat/conversations/:conversationId/messages/:messageId`](/v8/api-reference/chat/messages/delete-message) | Delete or moderate a chat message |
+| [`POST /chat/conversations/:conversationId/messages/:messageId/reactions`](/v8/api-reference/chat/messages/toggle-reaction) | Add or remove an emoji reaction on a chat message |
+| [`GET /chat/conversations/:conversationId/messages/:messageId/reactions`](/v8/api-reference/chat/messages/fetch-reaction-users) | List users who reacted to a message with a specific emoji |
+| [`POST /chat/conversations/:conversationId/read`](/v8/api-reference/chat/messages/mark-as-read) | Advance the current user's read cursor to a given message |
+
+## Collection Endpoints
+
+| Endpoint | What it does |
+|---|---|
+| [`GET /collections/root`](/v8/api-reference/collections/fetch-root) | Get or create the current user's root collection |
+| [`POST /collections/:collectionId/sub-collections`](/v8/api-reference/collections/create-sub-collection) | Create a new sub-collection inside an existing collection |
+| [`GET /collections/:collectionId/sub-collections`](/v8/api-reference/collections/fetch-sub-collections) | List all direct child collections of a given collection |
+| [`GET /collections/:collectionId/entities`](/v8/api-reference/collections/fetch-entities) | Get paginated entities saved in a collection |
+| [`POST /collections/:collectionId/entities`](/v8/api-reference/collections/add-entity) | Save an entity into a collection |
+| [`DELETE /collections/:collectionId/entities/:entityId`](/v8/api-reference/collections/remove-entity) | Remove a saved entity from a collection |
+| [`PATCH /collections/:collectionId`](/v8/api-reference/collections/update-collection) | Rename a collection |
+| [`DELETE /collections/:collectionId`](/v8/api-reference/collections/delete-collection) | Delete a sub-collection |
+
+## App Notification Endpoints
+
+| Endpoint | What it does |
+|---|---|
+| [`GET /app-notifications`](/v8/api-reference/app-notifications/fetch-notifications) | Get a paginated list of app notifications for the authenticated user |
+| [`GET /app-notifications/unread-count`](/v8/api-reference/app-notifications/unread-count) | Get the number of unread app notifications for the authenticated user |
+| [`POST /app-notifications/:notificationId/mark-as-read`](/v8/api-reference/app-notifications/mark-as-read) | Mark a single notification as read by its ID |
+| [`POST /app-notifications/mark-all-as-read`](/v8/api-reference/app-notifications/mark-all-as-read) | Mark all unread notifications as read for the authenticated user |
+
+## Push Notification Endpoints
+
+| Endpoint | What it does |
+|---|---|
+| [`POST /push-notifications/devices`](/v8/api-reference/push-notifications/register-device) | Register a device to receive push notifications for the authenticated user |
+| [`POST /push-notifications/devices/deregister`](/v8/api-reference/push-notifications/deregister-device) | Remove a device registration so the authenticated user stops receiving push notifications on it |
+| [`POST /push-notifications/send`](/v8/api-reference/push-notifications/send) | Send a push notification to one or more users across all their registered devices |
+| [`GET /push-notifications/vapid-public-key`](/v8/api-reference/push-notifications/get-vapid-public-key) | Retrieve the project's VAPID public key for Web Push subscriptions |
+| [`GET /push-notifications/preferences`](/v8/api-reference/push-notifications/get-preferences) | Read the authenticated user's disabled push notification types |
+| [`PUT /push-notifications/preferences`](/v8/api-reference/push-notifications/update-preferences) | Set the authenticated user's disabled push notification types |
+
+## Report Endpoints
+
+| Endpoint | What it does |
+|---|---|
+| [`POST /reports`](/v8/api-reference/reports/create-report) | Submit a content report for an entity, comment, or chat message |
+| [`GET /reports/moderated`](/v8/api-reference/reports/fetch-moderated-reports) | Get content reports for spaces the authenticated user can moderate |
+
+## Search Endpoints
+
+| Endpoint | What it does |
+|---|---|
+| [`POST /search/content`](/v8/api-reference/search/search-content) | Semantic search over entities, comments, and messages |
+| [`POST /search/users`](/v8/api-reference/search/search-users) | Semantic search over project users |
+| [`POST /search/spaces`](/v8/api-reference/search/search-spaces) | Semantic search over project spaces |
+| [`POST /search/ask`](/v8/api-reference/search/ask) | AI-powered Q&A grounded in your project's content |
+| [`POST /match/users`](/v8/api-reference/match/match-users) | Match people by activity-derived interest facets |
+| [`GET /ai/usage`](/v8/api-reference/ai/usage) | A user's AI usage in the current period, against the project's per-user AI limits |
+
+## Space Endpoints
+
+| Endpoint | What it does |
+|---|---|
+| [`POST /spaces`](/v8/api-reference/spaces/create-space) | Create a new space |
+| [`GET /spaces`](/v8/api-reference/spaces/fetch-spaces) | Get a paginated list of public spaces with filtering and sorting |
+| [`GET /spaces/:spaceId`](/v8/api-reference/spaces/fetch-space) | Get a single space by its UUID |
+| [`GET /spaces/by-short-id`](/v8/api-reference/spaces/fetch-space-by-short-id) | Get a single space by its short identifier |
+| [`GET /spaces/by-slug`](/v8/api-reference/spaces/fetch-space-by-slug) | Get a single space by its URL slug |
+| [`GET /spaces/mine`](/v8/api-reference/spaces/fetch-my-spaces) | Get the spaces the signed-in user is a member of |
+| [`GET /spaces/mutual/:userId`](/v8/api-reference/spaces/fetch-mutual-spaces) | Get spaces shared between the authenticated user and another user |
+| [`GET /spaces/check-slug`](/v8/api-reference/spaces/check-slug) | Check whether a space slug is available in the project |
+| [`PATCH /spaces/:spaceId`](/v8/api-reference/spaces/update-space) | Update a space's settings, name, description, or images |
+| [`DELETE /spaces/:spaceId`](/v8/api-reference/spaces/delete-space) | Delete a space and all its associated data |
+| [`GET /spaces/:spaceId/breadcrumb`](/v8/api-reference/spaces/fetch-breadcrumb) | Get the path from the top-level space down to a space, for breadcrumb navigation |
+
+## Space — Membership
+
+| Endpoint | What it does |
+|---|---|
+| [`POST /spaces/:spaceId/join`](/v8/api-reference/spaces/membership/join-space) | Join a space or submit a membership request |
+| [`DELETE /spaces/:spaceId/members/me`](/v8/api-reference/spaces/membership/leave-space) | Leave a space |
+| [`GET /spaces/:spaceId/members/me`](/v8/api-reference/spaces/membership/check-my-membership) | Get the current user's membership status and permissions in a space |
+| [`GET /spaces/:spaceId/members`](/v8/api-reference/spaces/membership/list-members) | Get a paginated list of members in a space |
+| [`GET /spaces/:spaceId/team`](/v8/api-reference/spaces/membership/list-team) | Get all admins and moderators of a space |
+| [`POST /spaces/:spaceId/members`](/v8/api-reference/spaces/membership/add-member) | Add a user to a space directly |
+| [`POST /spaces/:spaceId/members/:userId/approve`](/v8/api-reference/spaces/membership/approve-member) | Approve a pending membership request |
+| [`POST /spaces/:spaceId/members/:userId/decline`](/v8/api-reference/spaces/membership/decline-member) | Decline a pending membership request |
+| [`POST /spaces/:spaceId/members/:userId/ban`](/v8/api-reference/spaces/membership/ban-member) | Ban a member from a space |
+| [`POST /spaces/:spaceId/members/:userId/unban`](/v8/api-reference/spaces/membership/unban-member) | Unban a previously banned member |
+| [`PATCH /spaces/:spaceId/members/:userId/role`](/v8/api-reference/spaces/membership/update-member-role) | Update a member's role within a space |
+
+## Space — Rules
+
+| Endpoint | What it does |
+|---|---|
+| [`GET /spaces/:spaceId/rules`](/v8/api-reference/spaces/rules/list-rules) | Get all rules of a space |
+| [`GET /spaces/:spaceId/rules/:ruleId`](/v8/api-reference/spaces/rules/fetch-rule) | Get a single rule of a space by its ID |
+| [`POST /spaces/:spaceId/rules`](/v8/api-reference/spaces/rules/create-rule) | Create a new rule for a space |
+| [`PATCH /spaces/:spaceId/rules/:ruleId`](/v8/api-reference/spaces/rules/update-rule) | Update an existing rule of a space |
+| [`DELETE /spaces/:spaceId/rules/:ruleId`](/v8/api-reference/spaces/rules/delete-rule) | Delete a rule from a space |
+| [`POST /spaces/:spaceId/rules/reorder`](/v8/api-reference/spaces/rules/reorder-rules) | Reorder the rules of a space |
+
+## Space — Moderation
+
+| Endpoint | What it does |
+|---|---|
+| [`PATCH /spaces/:spaceId/entities/:entityId/moderation`](/v8/api-reference/spaces/moderation/moderate-entity) | Approve or remove an entity within a space |
+| [`PATCH /spaces/:spaceId/comments/:commentId/moderation`](/v8/api-reference/spaces/moderation/moderate-comment) | Approve or remove a comment within a space |
+| [`PATCH /spaces/:spaceId/chat/messages/:messageId/moderation`](/v8/api-reference/spaces/moderation/moderate-message) | Remove a chat message within a space |
+| [`PATCH /spaces/:spaceId/entities/:entityId/nsfw`](/v8/api-reference/spaces/moderation/set-entity-nsfw) | Set or clear the NSFW flag on an entity within a space |
+| [`PATCH /spaces/:spaceId/reports/:reportId`](/v8/api-reference/spaces/moderation/handle-report) | Resolve a report filed in a space: an entity, comment or chat message report |
+
+## Space — Chat
+
+| Endpoint | What it does |
+|---|---|
+| [`GET /spaces/:spaceId/conversation`](/v8/api-reference/spaces/chat/get-space-conversation) | Get or create the chat conversation for a space |
+
+## Workspace Endpoints
+
+| Endpoint | What it does |
+|---|---|
+| [`POST /workspaces`](/v8/api-reference/workspaces/create-workspace) | Create a root or child workspace |
+| [`GET /workspaces`](/v8/api-reference/workspaces/fetch-workspaces) | List the workspaces the caller can open, or only the ones they own or are a member of |
+| [`GET /workspaces/mutual/:userId`](/v8/api-reference/workspaces/fetch-mutual-workspaces) | List the workspaces both the caller and another user can open |
+| [`GET /workspaces/:workspaceId`](/v8/api-reference/workspaces/fetch-workspace) | Read a single workspace, visibility-filtered |
+| [`PATCH /workspaces/:workspaceId`](/v8/api-reference/workspaces/update-workspace) | Edit a workspace's name and metadata |
+| [`PATCH /workspaces/:workspaceId/inherit-flag`](/v8/api-reference/workspaces/update-inherit-flag) | Owner-only flip of the reach/inherit flag |
+| [`DELETE /workspaces/:workspaceId`](/v8/api-reference/workspaces/delete-workspace) | Owner-only delete that cascades the subtree |
+| [`POST /workspaces/:workspaceId/transfer-ownership`](/v8/api-reference/workspaces/transfer-ownership) | Owner-only ownership transfer; titles and metadata stay with the people |
+| [`GET /workspaces/:workspaceId/authority/me`](/v8/api-reference/workspaces/fetch-authority) | The resolved standing of a user on a workspace — permissions as a service |
+
+## Workspace — Membership
+
+| Endpoint | What it does |
+|---|---|
+| [`GET /workspaces/:workspaceId/members`](/v8/api-reference/workspaces/members/list-members) | The unified roster — one entry per distinct user, each with a reasons array |
+| [`GET /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/fetch-my-membership) | The acting user's own full standing on a workspace |
+| [`GET /workspaces/:workspaceId/members/:userId`](/v8/api-reference/workspaces/members/fetch-member-standing) | A user's full resolved standing on a workspace, addressed by userId |
+| [`PATCH /workspaces/:workspaceId/members/:userId`](/v8/api-reference/workspaces/members/update-member) | Edit a member's access or profile fields, with two capability tiers |
+| [`PATCH /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/update-my-membership) | Edit your own title on a workspace, and as its owner your metadata |
+| [`DELETE /workspaces/:workspaceId/members/:userId`](/v8/api-reference/workspaces/members/remove-member) | Remove a member (rank-bounded; sole-owner protected) |
+| [`DELETE /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/leave-workspace) | Remove your own membership on this node |
+| [`POST /workspaces/:workspaceId/members/:userId/remove-from-subtree`](/v8/api-reference/workspaces/members/remove-from-subtree) | Offboarding convenience — remove a user from this workspace and the descendants you can reach |
+
+## Workspace — Invitations
+
+| Endpoint | What it does |
+|---|---|
+| [`POST /workspaces/:workspaceId/invites`](/v8/api-reference/workspaces/invitations/create-invite) | Invite a user by email, userId, or username |
+| [`GET /workspaces/:workspaceId/invites`](/v8/api-reference/workspaces/invitations/list-invites) | List a workspace's live pending invites |
+| [`POST /workspaces/:workspaceId/invites/:inviteId/revoke`](/v8/api-reference/workspaces/invitations/revoke-invite) | Revoke a pending invitation |
+| [`POST /workspaces/:workspaceId/invites/:inviteId/resend`](/v8/api-reference/workspaces/invitations/resend-invite) | Refresh a lapsed pending invitation and resend the email |
+| [`POST /workspace-invites/:inviteId/accept`](/v8/api-reference/workspaces/invitations/accept-invite) | Accept an invitation — identity-matched + verified-email, no token |
+| [`POST /workspace-invites/:inviteId/decline`](/v8/api-reference/workspaces/invitations/decline-invite) | Decline an invitation — identity-matched and verification-gated |
+| [`GET /workspace-invites`](/v8/api-reference/workspaces/invitations/list-my-invites) | The authenticated user's live pending invites |
+
+## Event Endpoints
+
+| Endpoint | What it does |
+|---|---|
+| [`POST /events`](/v8/api-reference/events/create-event) | Create an event, optionally with a cover image, images and files |
+| [`GET /events/:eventId`](/v8/api-reference/events/fetch-event) | Fetch a single event by ID, with visibility enforced |
+| [`GET /events`](/v8/api-reference/events/fetch-many-events) | List events with visibility enforcement, filtering, sorting, geo, and free-text search |
+| [`PATCH /events/:eventId`](/v8/api-reference/events/update-event) | Edit an event's mutable fields and curate its files (host-only) |
+| [`POST /events/:eventId/cancel`](/v8/api-reference/events/cancel-event) | Cancel an event without deleting it (the owner or the admins and moderators of the space or a space above it) |
+| [`DELETE /events/:eventId`](/v8/api-reference/events/delete-event) | Permanently delete an event and clean up its children (the owner or the admins and moderators of the space or a space above it) |
+| [`POST /events/:eventId/rsvp`](/v8/api-reference/events/set-rsvp) | Set or change the caller's RSVP to an event |
+| [`DELETE /events/:eventId/rsvp`](/v8/api-reference/events/withdraw-rsvp) | Remove the caller's RSVP from an event |
+| [`POST /events/:eventId/hosts`](/v8/api-reference/events/add-host) | Grant a user host privileges on an event (owner-only) |
+| [`DELETE /events/:eventId/hosts/:userId`](/v8/api-reference/events/remove-host) | Revoke a user's host privileges on an event (owner-only), or step down as host |
+| [`POST /events/:eventId/invites`](/v8/api-reference/events/add-invite) | Invite a user to an event (host-only) |
+| [`DELETE /events/:eventId/invites/:userId`](/v8/api-reference/events/remove-invite) | Revoke a user's invite to an event (host-only) |
+| [`GET /events/:eventId/invites`](/v8/api-reference/events/fetch-invitees) | List an event's invited users (hosts and the admins and moderators of the space or a space above it) |
+| [`GET /events/:eventId/rsvps`](/v8/api-reference/events/fetch-event-rsvps) | List the named guest list (who RSVP'd) for an event |
+
+## Reputation Grant Endpoints
+
+| Endpoint | What it does |
+|---|---|
+| [`POST /reputation-grants`](/v8/api-reference/reputation-grants/create-reputation-grant) | Transfer reputation from one user's bucket to another user's bucket in the same space |
+| [`POST /reputation-grants/mint`](/v8/api-reference/reputation-grants/mint-reputation-grant) | Create reputation from nothing — or destroy it — and credit a user's bucket |
+| [`GET /reputation-grants`](/v8/api-reference/reputation-grants/fetch-many-reputation-grants) | List positive reputation grants by recipient, by sender, or by rewarded item |
+
+## Storage Endpoints
+
+| Endpoint | What it does |
+|---|---|
+| [`POST /storage/images`](/v8/api-reference/storage/upload-image) | Upload an image with server-side processing and named variant generation |
+| [`POST /storage`](/v8/api-reference/storage/upload-file) | Upload a generic file without server-side processing |
+| [`GET /storage/:fileId`](/v8/api-reference/storage/fetch-file) | Retrieve a file and fresh signed links by file ID |
+| [`POST /files/links`](/v8/api-reference/storage/refresh-file-links) | Get fresh signed links for files whose links expired |
+| [`DELETE /storage/:fileId`](/v8/api-reference/storage/delete-file) | Delete a file and all its variants from storage |
+
+## Custom Tables — Rows
+
+| Endpoint | What it does |
+|---|---|
+| [`GET /db/:tableName`](/v8/api-reference/custom-tables/fetch-many-rows) | Query rows from a custom table with filters, sorting and pagination |
+| [`GET /db/:tableName/:rowId`](/v8/api-reference/custom-tables/fetch-row) | Fetch a single row from a custom table by ID |
+| [`POST /db/:tableName`](/v8/api-reference/custom-tables/insert-row) | Insert a single row into a custom table |
+| [`POST /db/:tableName/bulk`](/v8/api-reference/custom-tables/bulk-insert-rows) | Insert up to 100 rows into a custom table in one request |
+| [`PATCH /db/:tableName/:rowId`](/v8/api-reference/custom-tables/update-row) | Update columns on a single custom-table row |
+| [`DELETE /db/:tableName/:rowId`](/v8/api-reference/custom-tables/delete-row) | Delete a single custom-table row, softly or permanently |
+| [`POST /db/:tableName/bulk-delete`](/v8/api-reference/custom-tables/bulk-delete-rows) | Delete many custom-table rows by ID list, filter predicate, or both |
+| [`POST /db/:tableName/:rowId/restore`](/v8/api-reference/custom-tables/restore-row) | Bring back a soft-deleted row on a paranoid table |
+
+## Custom Tables — Management
+
+| Endpoint | What it does |
+|---|---|
+| [`POST /db/tables`](/v8/api-reference/custom-tables/create-table) | Create a custom table in your project's schema |
+| [`GET /db/tables/:tableName`](/v8/api-reference/custom-tables/get-table) | Describe a custom table: its columns, flags and access settings |
+| [`PATCH /db/tables/:tableName`](/v8/api-reference/custom-tables/update-table-access) | Change who can read and write a custom table's rows, and turn owned rows on or off |
+| [`DELETE /db/tables/:tableName`](/v8/api-reference/custom-tables/drop-table) | Permanently drop a custom table and all of its rows |
+| [`POST /db/tables/:tableName/columns`](/v8/api-reference/custom-tables/add-column) | Add a column to an existing custom table |
+| [`DELETE /db/tables/:tableName/columns/:columnName`](/v8/api-reference/custom-tables/drop-column) | Permanently drop a column and its data from a custom table |
+
+## Utils
+
+| Endpoint | What it does |
+|---|---|
+| [`GET /utils/get-metadata`](/v8/api-reference/utils/get-metadata) | Fetch Open Graph and social metadata for any URL |
+
+## Crypto
+
+| Endpoint | What it does |
+|---|---|
+| [`POST /crypto/sign-testing-jwt`](/v8/api-reference/crypto/sign-testing-jwt) | Generate a signed RS256 JWT for development and testing |
+
+## See Also
+
+- [Getting Started](/v8/api-reference/getting-started): base URL, request format, pagination and shared errors
+- [Authentication](/v8/api-reference/authentication): user tokens and service keys

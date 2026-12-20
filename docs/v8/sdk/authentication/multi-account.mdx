@@ -48,7 +48,7 @@ Each account in `accounts` is a `StoredAccount`: the profile summary — `id`, `
 
 `username`, `email` and `avatar` may be `null`, and `username` may be absent entirely on an entry stored by an older SDK version — absent means *unknown*, not "the user has no username".
 
-### Knowing which stored accounts still work
+### Knowing Which Stored Accounts Still Work
 
 A stored account can stop working while it sits in the switcher. The two markers let you show that before the user taps it, and you need both:
 
@@ -78,7 +78,7 @@ Persistence is owned by an `AccountManager` component that each platform package
 | `@sublay/react-native` | Keychain (`react-native-keychain`) |
 | `@sublay/expo` | `expo-secure-store`, one encrypted value **per account** plus an index value |
 
-### The five-account limit is a real limit, not an approximation
+### The Five-account Limit is a Real Limit, Not an Approximation
 
 Expo's SecureStore documents a **2048-byte ceiling per value**, and a whole account map does not reliably fit inside one. `@sublay/expo` therefore writes one value per account behind a small index value, so five accounts fit comfortably with each value well inside the limit.
 
@@ -88,7 +88,7 @@ If a single account entry ever did exceed the budget, the adapter sheds `avatar`
   **Upgrading keeps your users signed in.** A value written by a previous release — the whole map as one value — is converted to the new layout the first time the app loads it, with the accounts and the active selection intact. The conversion runs once and is invisible: later launches read the new layout directly. A stored value that is *not* a recognizable account map (corrupt bytes, a truncated write) is still read as signed-out rather than guessed at, so those rare installs sign in again once. React Native (Keychain) and web (`localStorage`) have no comparable limit, never changed layout, and are unaffected.
 </Note>
 
-### Integration mode persists too
+### Integration Mode Persists Too
 
 Apps that bring their own Redux store use `SublayIntegrationProvider`. **Import it from your platform package, not from `@sublay/core`** — core's version has no `AccountManager` and therefore no storage, so the account map would live only in memory and multi-account would not survive a relaunch. See [Redux Integration](/v8/sdk/redux-integration).
 
@@ -241,7 +241,7 @@ try {
 }
 ```
 
-### Telling a dead account from a dead network
+### Telling a Dead Account from a Dead Network
 
 `AccountTransitionError` is the typed error an account-transition failure rejects with — from
 `switchAccount`, `removeAccount` and `activateStoredAccount` alike, and from
@@ -340,7 +340,7 @@ if (!activeAccount && signedOut && accounts.length > 0) {
 
 Every signed-in account on a device is bound to that device **separately**, so a device holding four accounts receives push for all four — and a message that reaches two of them arrives as **two notifications**, each stamped with its own `recipientUserId`. Read that key in your tap handler before routing, or a tap lands in the wrong session; see [the SDK push page](/v8/sdk/push-notifications/overview#the-notification-data-payload).
 
-### Each account has its own switch
+### Each Account Has its Own Switch
 
 ```tsx
 import { useAccountPushToggle } from "@sublay/react-js";
@@ -359,7 +359,7 @@ The preference is **durable**. An account silenced on this device stays silenced
   The account the call was made from is bound immediately. The others are marked as needing a re-bind and are bound the next time the user switches into each — see [When notifications are paused](#when-notifications-are-paused). Nothing is ever bound for an account that has *not* expressed a preference: a plain sign-in on a device that already holds a push identifier creates no binding.
 </Warning>
 
-### Signing out unbinds automatically
+### Signing Out Unbinds Automatically
 
 Once this device has a stored push identifier, `signOut()`, `removeAccount()` and `signOutAll()` each send it with their sign-out request, and the server removes that account's push binding in the same transaction as the session teardown. Either both happen or neither does, and "neither" is reported rather than swallowed — see the warnings above. Devices with no stored identifier send none, have no unbind to protect, and sign out best-effort.
 
@@ -369,7 +369,7 @@ The permission check is bypassed **exactly once per device**, on the first mount
 
 Do **not** call `usePushRegistration().unregister()` in a logout flow. It is a durable per-account preference, so using it as cleanup permanently silences that account's next session, and sign-out already unbinds. See [Turning push off](/v8/sdk/push-notifications/overview#turning-push-off).
 
-### When notifications are paused
+### When Notifications Are Paused
 
 When the OS rotates the device's push token, every binding on the old token is dead. As long as `usePushRegistration` is mounted with an adapter that reports rotations, the SDK notices and records the new identifier. The **active** account is re-bound on the spot.
 
@@ -399,7 +399,7 @@ Signing in a **sixth** account is refused, with an error that names the cause: t
 
 A refusal at the cap does **not** persist a signed-out state. The selection is left exactly where it was, so the next launch is unaffected by the refused attempt and the user is never parked in a state they cannot get out of. `accountLimitReached` stays raised for your UI to read, and switching back into an account that already has an entry works even when the current selection has no live session.
 
-### How the refusal reaches you
+### How the Refusal Reaches You
 
 Every sign-in path is covered, but they cannot all report the same way:
 
@@ -432,11 +432,11 @@ Every path also sets `accountLimitReached`, so a single piece of UI can cover al
   **Signing back in to an account you already store always works, even at the limit.** The check is keyed on the account id the server resolves, not on the email you typed — so an account whose stored email is out of date, absent (accounts admitted through external auth may have no email), or capitalised differently signs in normally. This is also why email sign-in is checked *after* the network call rather than before it: the alternative would lock people out of their own accounts.
 </Note>
 
-### Why OAuth cannot throw
+### Why OAuth Cannot Throw
 
 `handleOAuthRedirect` — the synchronous core both `@sublay/react-js` and `@sublay/expo` drive their OAuth return through — takes the tokens straight from the redirect. (On the web, `handleOAuthCallback` parses the callback page's URL and hands off to it; on Expo the redirect is resolved inline and calls it directly, so that package's `handleOAuthCallback` is only a no-op compatibility shim.) It returns as soon as the redirect's tokens are read — before your app knows *whose* they are — and on the web the page that called `initiateOAuth` no longer exists by then. There is no promise left to reject, so both OAuth paths report the limit through `accountLimitReached` instead. The hook's own `error` stays reserved for failures the provider reported.
 
-### What is left behind
+### What is Left Behind
 
 No session, ever: a refused sign-in really did create one on the server, and the SDK signs it back out immediately. Nothing in the map either — the stored accounts are untouched and the active account never points at an account that is not stored.
 
@@ -449,7 +449,7 @@ What changes locally depends on the path:
 - **Sign-up, email sign-in and external verification** are refused *before* the SDK touches your session, so whatever account was active stays signed in.
 - **OAuth** cannot be: the redirect hands over tokens before identity is known, so the previous session is already gone by the time the limit is discovered. The **selection is left exactly as it was** — nothing writes `activeAccountId` on this path — while the session behind it is **not** re-established. So whichever account the map already named stays named, the app renders signed-out with that account selected, and the user signs in again from the picker. This holds whether or not the flow was started from `addAccount()`, because that call leaves the selection alone too. If nothing was selected before the flow, nothing is selected after it; the refusal neither creates a selection nor clears one.
 
-### Three signals for the account cap
+### Three Signals for the Account Cap
 
 Three related but distinct values answer three different questions. None replaces another:
 
@@ -486,7 +486,7 @@ Use `canAddAccount` to keep the user from starting a sign-in that cannot succeed
   ```
 </ResponseField>
 
-### When `accountLimitReached` clears
+### When `accountLimitReached` Clears
 
 It clears on the next successful admission and on any removal — but **not synchronously**. The clear rides the effect that records a successful admission into the account map, so it lands **one render after** the call that triggered it resolves.
 

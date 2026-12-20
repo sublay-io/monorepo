@@ -7,23 +7,23 @@ A `File` record represents a file uploaded to Sublay's storage system. Files can
 
 A File has the same shape everywhere it is returned: embedded in a record, from both storage uploads, and from [Fetch File](/v8/api-reference/storage/fetch-file).
 
-## When File records come back
+## When File Records Come Back
 
 A record's files come back only when the request's `include` contains `"files"`, on reads and writes alike: the record's own `files`, the `avatarFile` of every person and space nested in it, and the own files of nested records (a comment's `parentComment` and `entity`, a chat message's `quotedMessage`, a report's target). People and spaces nested in a record carry their avatar only; a user's or space's own record carries `avatarFile` and `bannerFile`. Without `"files"` the keys are absent; with it but without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`, `bannerFile: null`). The signed-in user's account record always carries `avatarFile` and `bannerFile`, and live updates always carry files. See [`include` and files](/v8/api-reference/getting-started#include-and-files). Storage endpoints ([Upload File](/v8/api-reference/storage/upload-file), [Upload Image](/v8/api-reference/storage/upload-image), [Fetch File](/v8/api-reference/storage/fetch-file), [Refresh File Links](/v8/api-reference/storage/refresh-file-links)) return File records themselves and take no `include`.
 
 A record's files are uploaded, replaced and removed through that record's own requests: a user's or space's avatar and banner, a conversation's avatar and an event's cover through their create and update (`avatarFile`, `bannerFile`, `coverFile`, `removeFileIds`); an entity's or event's `images` and `files` through their create and update (`removeFileIds` on update); a comment's or chat message's `images` and `files` on create, removed with the comment or message. [Delete File](/v8/api-reference/storage/delete-file) refuses all of them with `409 storage/file-attached`. A soft-deleted entity's files are refused too: they stay with the entity, so a [restore](/v8/api-reference/entities/restore-entity) brings them back, and they're removed when the entity is purged from the dashboard (see [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes)). The files a deleted comment kept belong to nothing, and their owner deletes them through Delete File.
 
-## File links
+## File Links
 
 Every link in a File (`originalPath`, and each variant's `publicPath`) is a signed link that stops working at the File's `linksExpireAt`, 24 to 48 hours after it was read. Within one UTC day the same file always gets the same link, so browser and image caches keep working.
 
 A file's links come only with a record the viewer can see. To get fresh links, read the record again, or send the file's `id` to [Refresh File Links](/v8/api-reference/storage/refresh-file-links), which answers only for files the viewer can still see. Store a file's `id`, never its link. In React and React Native, render a File through [useFileLinks](/v8/hooks/storage/use-file-links) and its links are refreshed when they expire; the components installed with `sublay add` already do this for avatars.
 
-### Shown or downloaded
+### Shown or Downloaded
 
 Opening a link directly shows the file in the browser only when its `originalMimeType` is an image type other than SVG (`image/svg+xml`), an audio or video type, `application/pdf` or `text/plain`. Any other file downloads when its link is opened. This applies to every file link. `<img>`, `<video>` and `<audio>` tags still load and play a file whatever its type; for example, an SVG in a `files` list renders in an `<img>` tag, and opening its link downloads it.
 
-### Who can see a file
+### Who Can See a File
 
 A file can be seen by whoever can see the record it belongs to:
 
@@ -40,7 +40,7 @@ A file can be seen by whoever can see the record it belongs to:
 
 A file whose record was deleted is shown to nobody. A service key sees what the user named in `actingUserId` sees; naming nobody, it sees files that belong to nothing and those anyone can see.
 
-## Accepted files
+## Accepted Files
 
 Every upload takes at most 50 MB per file, 20 files per request (all file fields together) and 250 MB for the whole request. A project can lower the per-file limit and narrow the file types for each kind of upload ([Upload settings](/v8/sdk/storage/upload-settings)).
 
@@ -73,7 +73,7 @@ One refused file refuses the whole request, and nothing is stored: `400 <area>/u
 
 A legacy PowerPoint file gets ``"Legacy PowerPoint files (.ppt, .pps, .pot) can't be uploaded; save it as .pptx: `deck.ppt`."``, and a file that couldn't be checked gets ``"This file couldn't be checked, so it can't be uploaded: `archive.zip`."``.
 
-### Stored MIME type
+### Stored MIME Type
 
 A file in a file field is stored byte for byte. Its `originalMimeType` is the type it was sent with, checked against its contents:
 
@@ -81,7 +81,7 @@ A file in a file field is stored byte for byte. Its `originalMimeType` is the ty
 - the contents are a ZIP or an older Office (CFB) file: the sent type is kept (a `.docx`, `.epub` or `.pages` is a ZIP), unless none was sent or it is `text/plain`, an image, audio, video or PDF type, in which case the file is stored as `application/zip` or `application/x-cfb`;
 - nothing is recognised: a sent type that names one of the recognised formats is disproved, and the file is stored as `application/octet-stream`; so is a file sent as `application/octet-stream`, and one sent as `text/plain` (the type a file sent with no type arrives as) whose first 8 KB contain a zero byte. Any other sent type is kept, since many formats (CSV, Markdown, AIFF, AVI, MIDI, app formats) have nothing to recognise.
 
-### File type
+### File Type
 
 `type` comes from `originalMimeType`:
 

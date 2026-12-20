@@ -4,6 +4,12 @@ api: "GET /v8/:projectId/spaces"
 description: "Get a paginated list of public spaces with filtering and sorting"
 ---
 
+| Request | `GET /v8/:projectId/spaces` |
+|---|---|
+| **Sign-in** | Optional: a user token, a service key, or neither |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Rate limit** | 200 requests per 5 minutes per IP |
+
 Fetches a paginated list of public spaces: the space directory. By default it lists top-level spaces (spaces with no parent); the `parentSpaceId` filter lists a space's sub-spaces or every level instead. Supports text search. Authentication is optional; when there is a viewer (the signed-in user, or the user a service key names in `actingUserId`), each space carries their `isMember` flag.
 
 <Note>
@@ -11,10 +17,6 @@ Fetches a paginated list of public spaces: the space directory. By default it li
 </Note>
 
 ## Query Parameters
-
-<ParamField query="actingUserId" type="string">
-  Service key only: the user to list as. The page is exactly what that user's own access token would get (their membership on each space). Leave it out for the anonymous view. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 space/acting-user-not-allowed`).
-</ParamField>
 
 <ParamField query="page" type="number">
   Page number (1-indexed): a whole number, `1` or more. Defaults to `1`. Any other value returns `400 space/invalid-query` with `param: "page"`.
@@ -58,6 +60,10 @@ Fetches a paginated list of public spaces: the space directory. By default it li
   - `files` — the `avatarFile` and `bannerFile` on each space (`null` when there is none or without the `files-images` bundle)
 
   Matching ignores case. An unknown value returns `400 space/invalid-query`.
+</ParamField>
+
+<ParamField query="actingUserId" type="string">
+  Service key only: the user to list as. The page is exactly what that user's own access token would get (their membership on each space). Leave it out for the anonymous view. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -162,4 +168,6 @@ Fetches a paginated list of public spaces: the space directory. By default it li
   </Accordion>
 </AccordionGroup>
 
-See also: [useFetchManySpaces](/v8/hooks/spaces/use-fetch-many-spaces)
+## See Also
+
+- [useFetchManySpaces](/v8/hooks/spaces/use-fetch-many-spaces)

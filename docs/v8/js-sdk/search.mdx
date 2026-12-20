@@ -3,8 +3,6 @@ title: "Search"
 description: "Semantic search across content, users, and spaces, plus streaming AI Q&A"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
-
 The `search` module runs semantic (vector) search over your project's content and powers a streaming, RAG-style question-answering endpoint.
 
 <Note>
@@ -16,7 +14,7 @@ The three `search*` functions and `matchUsers` return their ranked results under
 `data` (not paginated); each search result is `{ similarity, record }`. `askContent`
 is different — it **streams** its answer (see below).
 
-### AI limits
+### AI Limits
 
 Every search, Ask and `directed` match runs as the signed-in user and counts against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps). A `query` longer than the project's question cap (`maxQuestionChars`, counted in characters) is refused with `400 search/query-too-long` (`match/query-too-long` for `matchUsers`). A user who has reached a limit is refused with `429 ai/user-limit-reached`, whose body's `details` names the limit (`limit`), the usage (`used`, `max`), the `period` and when it resets (`resetsAt`). `503 ai/limits-unavailable` means the limits can't be checked right now; retry shortly.
 
@@ -40,6 +38,8 @@ try {
 ### searchContent
 
 Semantic search over content — entities, comments, and chat messages.
+
+**Endpoint:** [`POST /search/content`](/v8/api-reference/search/search-content)
 
 ```typescript
 const { data: results } = await sublay.search.searchContent({
@@ -66,7 +66,7 @@ for (const { sourceType, similarity, record } of results) {
   Scope the search to a specific space.
 </ParamField>
 
-<ParamField body="includeChildSpaces" type="boolean" default="false">
+<ParamField body="includeChildSpaces" type="boolean" default={false}>
   Only applies with `spaceId`. When `true`, the search also covers every space nested under it — the whole subtree at any depth — not just the named space. Ignored without `spaceId`.
 </ParamField>
 
@@ -78,19 +78,26 @@ for (const { sourceType, similarity, record } of results) {
   Maximum number of results to return.
 </ParamField>
 
-<SpaceReputationParams variant="context" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds each hit's own `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
-**Returns** — `Promise<{ data: ContentSearchResult[] }>`, most similar first. Each result is `{ sourceType, similarity, record }`, where `record`'s type follows `sourceType`: an [`Entity`](/v8/data-models/entity) for `"entity"`, a [`Comment`](/v8/data-models/comment) for `"comment"`, and for `"message"` a `ContentSearchChatMessage` — the stored [chat message](/v8/data-models/chat-message) with its sender as `user` (a [user summary](/v8/data-models/user#user-summary), or `null`), without reactions, grants or the quoted message. Every record's author is a user summary; with `include: "files"` each record carries its own `files` and its author's `avatarFile`.
+**Returns:** `Promise<{ data: ContentSearchResult[] }>`, most similar first. Each result is `{ sourceType, similarity, record }`, where `record`'s type follows `sourceType`: an [`Entity`](/v8/data-models/entity) for `"entity"`, a [`Comment`](/v8/data-models/comment) for `"comment"`, and for `"message"` a `ContentSearchChatMessage` — the stored [chat message](/v8/data-models/chat-message) with its sender as `user` (a [user summary](/v8/data-models/user#user-summary), or `null`), without reactions, grants or the quoted message. Every record's author is a user summary; with `include: "files"` each record carries its own `files` and its author's `avatarFile`.
 
 ---
 
 ### searchUsers
 
 Semantic search over the project's users.
+
+**Endpoint:** [`POST /search/users`](/v8/api-reference/search/search-users)
 
 ```typescript
 const { data: results } = await sublay.search.searchUsers({ query: "alice", limit: 10 });
@@ -109,7 +116,7 @@ const { data: results } = await sublay.search.searchUsers({ query: "alice", limi
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
-**Returns** — `Promise<{ data: UserSearchResult[] }>`, where each element of `data` is
+**Returns:** `Promise<{ data: UserSearchResult[] }>`, where each element of `data` is
 `{ similarity: number; record: User }`.
 
 ---
@@ -117,6 +124,8 @@ const { data: results } = await sublay.search.searchUsers({ query: "alice", limi
 ### searchSpaces
 
 Semantic search over the project's spaces.
+
+**Endpoint:** [`POST /search/spaces`](/v8/api-reference/search/search-spaces)
 
 ```typescript
 const { data: results } = await sublay.search.searchSpaces({ query: "photography", limit: 10 });
@@ -135,7 +144,7 @@ const { data: results } = await sublay.search.searchSpaces({ query: "photography
   A single value or an array; the only value is `"files"`, which adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
-**Returns** — `Promise<{ data: SpaceSearchResult[] }>`, where each element of `data` is
+**Returns:** `Promise<{ data: SpaceSearchResult[] }>`, where each element of `data` is
 `{ similarity: number; record: Space }`.
 
 ---
@@ -152,6 +161,8 @@ a single result.
   automatic token refresh and retry that other calls get on an expired token. In SDK-managed
   mode, make sure a fresh access token is in place before starting a long stream.
 </Note>
+
+**Endpoint:** [`POST /search/ask`](/v8/api-reference/search/ask)
 
 ```typescript
 const controller = new AbortController();
@@ -198,7 +209,7 @@ for await (const event of stream) {
   Scope the answer to content within a specific space.
 </ParamField>
 
-<ParamField body="includeChildSpaces" type="boolean" default="false">
+<ParamField body="includeChildSpaces" type="boolean" default={false}>
   Only applies with `spaceId`. When `true`, the context lookup also covers every space nested under it — the whole subtree at any depth — so you can ask across a space and all of its sub-spaces at once. Ignored without `spaceId`.
 </ParamField>
 
@@ -210,7 +221,12 @@ for await (const event of stream) {
   Maximum number of sources to draw from.
 </ParamField>
 
-<SpaceReputationParams variant="context" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 <ParamField body="signal" type="AbortSignal">
   Aborts the in-flight stream (e.g. when the user navigates away). You can also
@@ -221,7 +237,7 @@ for await (const event of stream) {
   A single value or an array; the only value is `"files"`, which adds each hit's own `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
-**Returns** — `AsyncGenerator<AskContentEvent, void, unknown>`. Each yielded event
+**Returns:** `AsyncGenerator<AskContentEvent, void, unknown>`. Each yielded event
 is one of:
 
 ```typescript
@@ -257,6 +273,8 @@ Matches people by **activity-derived interest facets**, in `passive` mode (again
   Requires a paid plan, the `ai-search` and `interest-matching` bundles, and `interestMatching.enabled` on the project. `passive` requires an identified user; `directed` requires one too.
 </Note>
 
+**Endpoint:** [`POST /match/users`](/v8/api-reference/match/match-users)
+
 ```typescript
 const { data: results } = await sublay.search.matchUsers({
   mode: "passive",
@@ -274,7 +292,7 @@ const { data: results } = await sublay.search.matchUsers({
   The topic to match against. Required in `directed` mode; not allowed in `passive` mode. TypeScript enforces both. At most the project's question cap long; a `directed` match counts against the user's AI limits, a `passive` one doesn't ([AI limits](#ai-limits)).
 </ParamField>
 
-<ParamField body="limit" type="number" default="20">
+<ParamField body="limit" type="number" default={20}>
   Maximum number of matched users. Maximum `50`.
 </ParamField>
 
@@ -282,15 +300,15 @@ const { data: results } = await sublay.search.matchUsers({
   Restrict candidates to users active in this space.
 </ParamField>
 
-<ParamField body="includeChildSpaces" type="boolean" default="false">
+<ParamField body="includeChildSpaces" type="boolean" default={false}>
   With `spaceId`, also include users active in the space's subtree.
 </ParamField>
 
-<ParamField body="includeSampleContent" type="boolean" default="false">
+<ParamField body="includeSampleContent" type="boolean" default={false}>
   Request illustrative sample content per matched facet. Only honored when the project has `interestMatching.exposeSampleContent` on; otherwise returns `403 match/sample-content-disabled`.
 </ParamField>
 
-<ParamField body="excludeSelf" type="boolean" default="true">
+<ParamField body="excludeSelf" type="boolean" default={true}>
   Exclude the current user from results.
 </ParamField>
 
@@ -298,13 +316,15 @@ const { data: results } = await sublay.search.matchUsers({
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
-**Returns** — `Promise<{ data: UserMatchResult[] }>`, ordered by descending `score`.
+**Returns:** `Promise<{ data: UserMatchResult[] }>`, ordered by descending `score`.
 
 ---
 
 ### fetchAiUsage
 
 Returns the signed-in user's AI usage in the current period: how much of each [per-user AI limit](/v8/semantic-search-ai#per-user-limits-and-caps) they have used, and when the period ends. It is on the `ai` module, not `search`. Reading usage spends nothing; a user who has reached a limit still gets their usage, with `used` at or above `max`.
+
+**Endpoint:** [`GET /ai/usage`](/v8/api-reference/ai/usage)
 
 ```typescript
 const usage = await sublay.ai.fetchAiUsage();
@@ -319,4 +339,4 @@ const usage = await sublay.ai.fetchAiUsage();
 
 Takes no arguments: it always reads the signed-in user's own usage.
 
-**Returns** — `Promise<AiUsage>`: `period` (`"day"` or `"month"`), `resetsAt` (when the period ends, ISO 8601 UTC), and `readTokens`, `writtenTokens` and `embeddingTokens`, each `{ used: number; max: number | null }` (`max: null` = no limit). `used` includes the user's requests still in progress. Throws `403 project/plan-required` on the free plan and `503 ai/limits-unavailable` when the usage can't be read right now. See [Fetch AI Usage](/v8/api-reference/ai/usage).
+**Returns:** `Promise<AiUsage>`: `period` (`"day"` or `"month"`), `resetsAt` (when the period ends, ISO 8601 UTC), and `readTokens`, `writtenTokens` and `embeddingTokens`, each `{ used: number; max: number | null }` (`max: null` = no limit). `used` includes the user's requests still in progress. Throws `403 project/plan-required` on the free plan and `503 ai/limits-unavailable` when the usage can't be read right now. See [Fetch AI Usage](/v8/api-reference/ai/usage).

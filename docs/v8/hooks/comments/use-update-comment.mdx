@@ -1,50 +1,101 @@
 ---
 title: "Update comment"
-description: "Update a comment's text content or metadata"
+description: "Update a comment's text, its metadata, or both"
 icon: "plug"
 ---
 
+| Import | `import { useUpdateComment } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`comments`](/v8/bundles) |
+| **Endpoint** | [`PATCH /comments/:commentId`](/v8/api-reference/comments/update-comment) |
+
 ## Overview
 
-`useUpdateComment` returns a function that updates an existing comment. At least one of `content` or `metadata` must be provided.
+`useUpdateComment` returns a function that changes a comment's text, its metadata, or both. Only the comment's author can edit it, so the user must be signed in.
+
+Inside a `CommentSectionProvider`, prefer `updateComment` from [`useCommentSection`](/v8/hooks/comments/use-comment-section): it changes the text and shows it in the thread. This hook changes nothing on screen by itself; use it when you render comments yourself, to change metadata, or when you need to know whether the edit succeeded.
+
+A comment's GIF, attachments, mentions and files can't be changed after it is created.
 
 ## Usage Example
 
 ```tsx
-import { useUpdateComment } from "@sublay/react-js";
+import { useState } from "react";
+import { useUpdateComment, type Comment } from "@sublay/react-js";
 
-function EditComment({ commentId }: { commentId: string }) {
+function EditComment({ comment, onSaved }: { comment: Comment; onSaved: (text: string | null) => void }) {
   const updateComment = useUpdateComment();
+  const [text, setText] = useState(comment.content ?? "");
+  const [failed, setFailed] = useState(false);
 
-  const save = async (newContent: string) => {
-    const updated = await updateComment({ commentId, content: newContent });
-    console.log("Updated:", updated.id);
+  const save = async () => {
+    setFailed(false);
+    try {
+      const updated = await updateComment({ commentId: comment.id, content: text });
+      onSaved(updated.content);
+    } catch {
+      setFailed(true);
+    }
   };
 
-  return <button onClick={() => save("Edited content")}>Save</button>;
+  return (
+    <>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} />
+      <button onClick={save}>Save</button>
+      {failed && <p>Couldn't save your edit. Try again.</p>}
+    </>
+  );
 }
 ```
 
 ## Parameters
 
-<ParamField path="commentId" type="string" required>
+Passed to the returned function, as one object. Send `content`, `metadata` or both: with neither, the function rejects without sending a request.
+
+<ParamField body="commentId" type="string" required>
   The ID of the comment to update.
 </ParamField>
 
-<ParamField path="content" type="string | null">
-  New text content. `null` or a blank string clears the text when the comment keeps a GIF, attachments or files; the server refuses the edit when nothing would remain (`400 comment/invalid-body`).
+<ParamField body="content" type="string | null">
+  The new text. `null` or a blank string clears the text when the comment keeps a GIF, attachments or files; the edit is refused when nothing would remain (`comment/invalid-body`). Omit it to leave the text as it is.
 </ParamField>
 
-<ParamField path="metadata" type="Record<string, any>">
-  Replacement metadata object.
+<ParamField body="metadata" type="Record<string, any>">
+  Your own data for the comment, up to 64 KB as JSON. Replaces the stored metadata as a whole, with no merging; `{}` clears it. Anything but an object is refused before a request is sent.
 </ParamField>
 
-<ParamField path="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the comment's `files` (`[]` without the files-images bundle). Without it there is no `files` key.
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array. The only value is `"files"`: it adds the comment's `files` (`[]` for none and without the `files-images` bundle). Without it there is no `files` key.
 </ParamField>
 
 ## Returns
 
-<ResponseField name="Comment" type="Comment">
-  The updated comment, without `user`. Its `files` come only with `include: "files"`. See [Comment data model](/v8/data-models/comment).
+The function resolves to the updated [`Comment`](/v8/data-models/comment).
+
+<ResponseField name="comment" type="Comment">
+  The comment in full, without its author (`user`): keep the `user` you already have when you replace a comment in your own list.
 </ResponseField>
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it.
+
+| Code | Meaning |
+|---|---|
+| `comment/not-found` | The comment doesn't exist, was deleted or removed by a moderator, or isn't available to this user. A block answers the same way |
+| `comment/forbidden` | The signed-in user isn't the comment's author |
+| `comment/invalid-body` | The edit would leave the comment empty, or `metadata` is too large |
+| `comment/webhook-validation-failed` | Your validation webhook rejected the edit; `message` is the webhook's text |
+| `space/posting-not-allowed` | The user is banned in the entity's space or a space above it |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
+
+See [Update Comment](/v8/api-reference/comments/update-comment#error-responses) for the full list.
+
+## See Also
+
+- [Update Comment](/v8/api-reference/comments/update-comment): the endpoint
+- [Use comment section](/v8/hooks/comments/use-comment-section)
+- [Create comment](/v8/hooks/comments/use-create-comment)
+- [Delete comment](/v8/hooks/comments/use-delete-comment)
+- [Comment data model](/v8/data-models/comment)

@@ -4,6 +4,12 @@ api: "GET /v8/:projectId/collections/:collectionId/sub-collections"
 description: "List all direct child collections of a given collection"
 ---
 
+| Request | `GET /v8/:projectId/collections/:collectionId/sub-collections` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`collections`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
+
 Returns all sub-collections directly under the specified collection, owned by the authenticated user.
 
 ## Path Parameters
@@ -44,11 +50,6 @@ On success, returns HTTP `200` with the sub-collections under `data`, in creatio
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Server Error — 500">
-    ```json
-    { "error": "Server error.", "code": "collection/server-error" }
-    ```
-  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -59,12 +60,6 @@ On success, returns HTTP `200` with the sub-collections under `data`, in creatio
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "collection/acting-user-not-allowed" }
-    ```
-  </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "collection/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
@@ -88,6 +83,17 @@ On success, returns HTTP `200` with the sub-collections under `data`, in creatio
       "code": "collection/unsupported-param",
       "param": "userId"
     }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "collection/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Server Error — 500">
+    ```json
+    { "error": "Server error.", "code": "collection/server-error" }
     ```
   </Accordion>
 </AccordionGroup>

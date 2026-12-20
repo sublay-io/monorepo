@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/chat/conversations/:conversationId/members"
 description: "Add a user to a group conversation"
 ---
 
+| Request | `POST /v8/:projectId/chat/conversations/:conversationId/members` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`chat`](/v8/bundles) |
+| **Rate limit** | 60 requests per 5 minutes per IP |
+
 Adds a user to a group conversation. Only group conversations support explicit member management — this endpoint returns a 400 for direct and space conversations. A conversation the acting user can't see answers `404 chat/not-found`, exactly like one that doesn't exist, ahead of that and every other check ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
 
 The caller must be an active `admin` of the conversation. The target user must belong to the same project.
@@ -43,25 +49,13 @@ Returns the [ConversationMember](/v8/data-models/conversation-member) record for
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
-    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
-    ```json
-    { "error": "Conversation not found.", "code": "chat/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Invalid Type — 400 Bad Request">
+  <Accordion title="Invalid Type — 400">
     ```json
     { "error": "Members can only be added to group conversations.", "code": "chat/invalid-type" }
     ```
@@ -76,6 +70,18 @@ Returns the [ConversationMember](/v8/data-models/conversation-member) record for
     The acting user is a member of the group without the `admin` role.
     ```json
     { "error": "Only group admins can add members.", "code": "chat/forbidden" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
+    ```json
+    { "error": "Conversation not found.", "code": "chat/not-found" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">

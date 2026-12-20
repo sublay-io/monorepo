@@ -4,6 +4,12 @@ description: "Make a user a host of an event (owner-only)"
 icon: "plug"
 ---
 
+| Import | `import { useAddHost } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`events`](/v8/bundles) |
+| **Endpoint** | [`POST /events/:eventId/hosts`](/v8/api-reference/events/add-host) |
+
 ## Overview
 
 `useAddHost` returns a callable that adds a user to an event's `hostIds`. **Owner-only**: the logged-in user must be the event's [owner](/v8/data-models/event#owner-and-hosts), and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member` otherwise). Other hosts get `403 event/forbidden`. For an event in a space, the new host must be an active member of it (`409 event/host-not-member`). The operation is idempotent.
@@ -25,10 +31,10 @@ function AddCoHost({ eventId }: { eventId: string }) {
 
 ## Parameters
 
-<ParamField path="eventId" type="string" required>The event ID.</ParamField>
-<ParamField path="userId" type="string" required>The user to make a host. For an event in a space, an active member of it or an admin or moderator of a space above it.</ParamField>
+<ParamField body="eventId" type="string" required>The event ID.</ParamField>
+<ParamField body="userId" type="string" required>The user to make a host. For an event in a space, an active member of it or an admin or moderator of a space above it.</ParamField>
 
-<ParamField path="include" type="FilesIncludeParam">
+<ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 

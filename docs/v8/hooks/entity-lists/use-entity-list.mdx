@@ -4,6 +4,12 @@ description: "Manage a paginated entity feed with filtering, sorting, and infini
 icon: "cube"
 ---
 
+| Import | `import { useEntityList } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`entities`](/v8/bundles) |
+| **Endpoint** | [`GET /entities`](/v8/api-reference/entities/fetch-many-entities), [`POST /entities`](/v8/api-reference/entities/create-entity), [`DELETE /entities/:entityId`](/v8/api-reference/entities/delete-entity) |
+
 ## Overview
 
 `useEntityList` is the primary hook for building entity feeds. Each call receives a unique `listId` that namespaces its Redux state, so multiple independent lists can coexist on the same page.
@@ -40,48 +46,17 @@ function Feed() {
 }
 ```
 
-## Props
+## Parameters
 
-<ParamField path="listId" type="string" required>
+<ParamField body="listId" type="string" required>
   Unique identifier for this list. Used to namespace Redux state. Must be stable across renders.
 </ParamField>
 
-<ParamField path="infuseData" type="(foreignId: string) => Promise<Record<string, any> | null>">
+<ParamField body="infuseData" type="(foreignId: string) => Promise<Record<string, any> | null>">
   Optional. A function called for each entity with a `foreignId`. Its result is merged into the entity under an `infusion` key. See [Infusing Data](/v8/sdk/entity-lists/infuse-data).
 </ParamField>
 
-## Source and space
-
-By default the list has no source or space filter, so it shows every entity. The `config` object passed to `fetchEntities` narrows it:
-
-<ParamField path="config.sourceId" type='string | "none" | null'>
-  Only entities from this source, or `"none"` for entities with no source. `null` or left out: no source filter (the default), so entities from any source, or none.
-</ParamField>
-
-<ParamField path="config.spaceId" type='string | "none" | null'>
-  Only entities in this space, or `"none"` for entities in no space. `null` or left out: no space filter (the default).
-</ParamField>
-
-A filter set to `null` is left out of the request; `"none"` is sent only when you pass it (see [Saying "no value"](/v8/authentication#saying-no-value)). `createEntity` gives the new entity the list's source and space; a list filtered to `"none"` creates it with no source or no space.
-
-## Reputation
-
-The `config` object passed to `fetchEntities` accepts an optional `spaceReputation` object that opts each row's embedded author into an added `spaceReputation` number. Only spaces the viewer can read count: a space they can't read reads `0` (see [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation)).
-
-<ParamField path="config.spaceReputation" type="object | null">
-  Opt-in. Adds a `spaceReputation` number to each row's embedded author. `null` or left out: none. Like the rest of `config`, it applies to this fetch and the `loadMore` calls after it; a later `fetchEntities` call without it drops it. This is a context surface, so `spaceId` accepts `"context"`.
-
-  <Expandable title="spaceReputation">
-    <ParamField name="spaceId" type='string | "none" | "context"' required>
-      Which bucket to read: a space **`<uuid>`** (that space's bucket), **`"none"`** (the project-general bucket), or **`"context"`** (server-derived per row from the request context — useful for mixed-space feeds). The empty string and the legacy `general` / `null` aliases are rejected (400). Missing buckets read as `0`.
-    </ParamField>
-    <ParamField name="includeDescendants" type="boolean">
-      Only honored when `spaceId` is an explicit space `<uuid>`. When `true`, `spaceReputation` is the subtree sum (the named space plus all of its descendants). Ignored for `"none"`; not allowed with `"context"`.
-    </ParamField>
-  </Expandable>
-</ParamField>
-
-## Return Values
+## Returns
 
 <ResponseField name="entities" type="Entity[]">
   The current list of loaded entities.
@@ -178,3 +153,28 @@ The `config` object passed to `fetchEntities` accepts an optional `spaceReputati
 <ResponseField name="metadataFilters" type="MetadataFilters | null">
   Active metadata filter.
 </ResponseField>
+
+## Source and Space
+
+By default the list has no source or space filter, so it shows every entity. The `config` object passed to `fetchEntities` narrows it:
+
+<ParamField body="config.sourceId" type='string | "none" | null'>
+  Only entities from this source, or `"none"` for entities with no source. `null` or left out: no source filter (the default), so entities from any source, or none.
+</ParamField>
+
+<ParamField body="config.spaceId" type='string | "none" | null'>
+  Only entities in this space, or `"none"` for entities in no space. `null` or left out: no space filter (the default).
+</ParamField>
+
+A filter set to `null` is left out of the request; `"none"` is sent only when you pass it (see [Saying "no value"](/v8/authentication#saying-no-value)). `createEntity` gives the new entity the list's source and space; a list filtered to `"none"` creates it with no source or no space.
+
+## Reputation
+
+The `config` object passed to `fetchEntities` accepts an optional `spaceReputation` object that opts each row's embedded author into an added `spaceReputation` number. Only spaces the viewer can read count: a space they can't read reads `0` (see [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation)).
+
+<ParamField body="config.spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
+  Adds a `spaceReputation` number to each row's embedded author: their reputation in one space. Requires the `reputation` bundle. `null` or left out: none. Like the rest of `config`, it applies to this fetch and the `loadMore` calls after it; a later `fetchEntities` call without it drops it.
+
+  - `spaceId`: a space ID, `"context"` for each row's own space, or `"none"` for the reputation earned outside any space. Any other value is refused with a `400`.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>

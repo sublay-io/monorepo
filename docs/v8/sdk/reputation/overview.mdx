@@ -13,7 +13,7 @@ All hooks are importable from `@sublay/react-js`, `@sublay/react-native`, and `@
 
 Requires the `reputation` bundle on the project. See [Bundles](/v8/bundles) and the [Reputation](/v8/data-models/reputation) model.
 
-## Hooks at a glance
+## Hooks at a Glance
 
 | Hook | Purpose |
 |------|---------|
@@ -23,7 +23,7 @@ Requires the `reputation` bundle on the project. See [Bundles](/v8/bundles) and 
 
 There is **no Redux store and no provider** for grants. Lists are local state held by the wrapper hook, and per-item totals ride along on the items themselves.
 
-## Sending a grant
+## Sending a Grant
 
 `useCreateReputationGrant` returns a callable. The sender's bucket is debited and the recipient's bucket for the same space is credited; the recipient is notified.
 
@@ -55,7 +55,7 @@ Two rules are worth internalizing before you build a UI around this:
 
 If the sender's chosen bucket is short, the request rejects with `409 reputation-grant/insufficient-reputation` and nothing moves. A `spaceId` naming no space rejects earlier still, with `404 reputation-grant/space-not-found`, and one that isn't the target's space with `400 reputation-grant/space-mismatch` (see [The target is an annotation](/v8/data-models/reputation-grant#the-target-is-an-annotation)). Grant creation is **not idempotent** — guard your button against double-submits, because a retry moves the points twice.
 
-## Showing totals on an item
+## Showing Totals on an Item
 
 Ask for the grants summary inline rather than fetching a list you then have to sum. Entities, comments and chat messages all take a `grants` token in `include`:
 
@@ -72,7 +72,7 @@ entities.map((e) => (
 
 `viewerTotal` is an **amount, not a flag** — a user may grant the same item more than once. The server returns a zero-filled summary rather than omitting the key on a project with no grants, so `grants` being `undefined` always means "nobody asked for it".
 
-## Listing grants
+## Listing Grants
 
 Use the wrapper for a ready-made paginated list. Exactly one filter shape per query — by recipient, by sender, or by target:
 
@@ -113,7 +113,7 @@ function WhoRewardedThis({ commentId }) {
   **Only positive grants come back, and lists are never block-filtered.** Negative grants (your app's moderation deductions) are invisible on every SDK read surface. And unlike entity or comment feeds, grant lists apply no block exclusion — so the amounts you render always add up to the total you render beside them.
 </Note>
 
-## Grants in chat
+## Grants in Chat
 
 A grant landing on a chat message is broadcast live to everyone in the conversation, the same way message reactions are. `ChatProvider` handles the [`message:grant`](/v8/sdk/chat/real-time) event for you: the message's `grants` summary updates in the store and your components re-render.
 
@@ -123,7 +123,7 @@ Load messages with `include: "grants"` so each message carries a baseline summar
 const { messages } = useLiveChatMessages({ conversationId, include: "grants" });
 ```
 
-## When users can't grant directly
+## When Users Can't Grant Directly
 
 A project can switch **user-initiated grants off** from **Settings → SDK** in the dashboard. The switch is the project setting `settings.reputationGrants.allowUserInitiated`: only an explicit `false` closes the endpoint to user tokens, an absent key means grants are allowed, and the stored value survives unrelated settings updates so it changes only when that key is explicitly sent. When it's off, `useCreateReputationGrant` rejects with `403 reputation-grant/user-grants-disabled`, and grants must be routed through your backend with a service key instead — a *mediated transfer*, which behaves identically to the sender's own grant (same bucket routing, balance check, blocks and suspension) but lets you enforce your own rules first: caps, cooldowns, daily limits, eligibility. Sublay imposes none of those itself.
 

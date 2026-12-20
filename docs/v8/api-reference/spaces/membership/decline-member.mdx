@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/spaces/:spaceId/members/:userId/decline"
 description: "Decline a pending membership request"
 ---
 
+| Request | `POST /v8/:projectId/spaces/:spaceId/members/:userId/decline` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Sets a pending member's status to `"rejected"`. Requires the caller to be a moderator or admin.
 
 ## Path Parameters
@@ -73,16 +79,16 @@ The declined membership record, as a [SpaceMember](/v8/data-models/space-member)
     { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "space/wrong-location", "param": "actingUserId" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Not a Moderator — 403">
     The caller (or the user named by `actingUserId`) is not a moderator or admin of the space or of a space above it.
     ```json
     { "error": "Moderator access required.", "code": "space/moderator-required" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Not Found — 404">
@@ -99,4 +105,6 @@ The declined membership record, as a [SpaceMember](/v8/data-models/space-member)
   </Accordion>
 </AccordionGroup>
 
-See also: [useDeclineMember](/v8/hooks/spaces/use-decline-member)
+## See Also
+
+- [useDeclineMember](/v8/hooks/spaces/use-decline-member)

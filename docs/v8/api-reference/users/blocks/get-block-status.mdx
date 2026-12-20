@@ -1,18 +1,20 @@
 ---
-title: "Get Block Status"
+title: "Fetch Block Status"
 api: "GET /v8/:projectId/users/:userId/block"
 description: "Check whether the acting user blocks a specific user"
 ---
+
+| Request | `GET /v8/:projectId/users/:userId/block` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`moderation`](/v8/bundles) |
+| **Rate limit** | 300 requests per 5 minutes per IP |
 
 Returns **only the acting user's outbound block state** — whether *I* block `:userId`. This powers a block/unblock toggle in your app's UI.
 
 <Warning>
   This endpoint is **outbound-only by design**. It never reveals the inbound direction (whether `:userId` has blocked the caller). Exposing the inbound state would let a blocked user poll this endpoint to discover a block — the exact disclosure the feature exists to prevent.
 </Warning>
-
-<Note>
-  **Requires the `moderation` bundle.** A project without the moderation bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
-</Note>
 
 ## Path Parameters
 
@@ -89,18 +91,18 @@ On success, returns HTTP `200`.
     }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "block/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Self-Check — 400">
     ```json
     {
       "error": "Cannot check block status with yourself.",
       "code": "block/self-check"
     }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "block/user-not-found" }
     ```
   </Accordion>
 </AccordionGroup>

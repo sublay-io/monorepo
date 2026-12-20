@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/events/:eventId/rsvp"
 description: "Set or change the caller's RSVP to an event"
 ---
 
+| Request | `POST /v8/:projectId/events/:eventId/rsvp` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`events`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
+
 Sets or changes the caller's RSVP. A new RSVP is created, or an existing one is switched, and the event's `rsvpCounts` are updated atomically. Requires authentication, and the caller must be able to [see the event](/v8/data-models/event#visibility) (otherwise `404`) — for example, a `members` event once a ban ends the caller's active membership answers `404`.
 
 Transitions into `going` are capacity-checked under a row-level lock, so an event can never be oversold.
@@ -60,12 +66,6 @@ Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the c
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "event/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "event/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     `status` was `"not_going"`. Not going is `"not-going"`.
 
@@ -99,9 +99,10 @@ Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the c
     }
     ```
   </Accordion>
-  <Accordion title="Not Found / No Access — 404">
+  <Accordion title="Invalid Timezone — 400">
+    `timezone` isn't a supported timezone name (see [Timezone names](/v8/data-models/event#timezone-names)).
     ```json
-    { "error": "Event not found.", "code": "event/not-found" }
+    { "error": "`timezone` \"+05:00\" isn't a supported timezone name. Send an IANA timezone name such as \"Europe/London\" (offsets and abbreviations aren't accepted).", "code": "event/invalid-timezone", "param": "timezone" }
     ```
   </Accordion>
   <Accordion title="Posting Not Allowed — 403">
@@ -116,6 +117,17 @@ Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the c
     { "error": "Only invited users can RSVP to this event.", "code": "event/not-invited" }
     ```
   </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "event/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Not Found / No Access — 404">
+    ```json
+    { "error": "Event not found.", "code": "event/not-found" }
+    ```
+  </Accordion>
   <Accordion title="Event Cancelled — 409">
     ```json
     { "error": "This event has been cancelled.", "code": "event/cancelled" }
@@ -125,18 +137,6 @@ Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the c
     The event has started (see the rules above).
     ```json
     { "error": "RSVPs are closed for this event.", "code": "event/rsvp-closed" }
-    ```
-  </Accordion>
-  <Accordion title="Invalid Timezone — 400">
-    `timezone` isn't a supported timezone name (see [Timezone names](/v8/data-models/event#timezone-names)).
-    ```json
-    { "error": "`timezone` \"+05:00\" isn't a supported timezone name. Send an IANA timezone name such as \"Europe/London\" (offsets and abbreviations aren't accepted).", "code": "event/invalid-timezone", "param": "timezone" }
-    ```
-  </Accordion>
-  <Accordion title="Timezone Check Unavailable — 503">
-    The timezone couldn't be checked at that moment. Nothing was changed; retry after the `Retry-After` header's seconds.
-    ```json
-    { "error": "Timezones can't be checked right now. Try again shortly.", "code": "event/timezone-check-unavailable" }
     ```
   </Accordion>
   <Accordion title="Maybe Disabled — 409">
@@ -149,6 +149,14 @@ Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the c
     { "error": "This event is at capacity.", "code": "event/full" }
     ```
   </Accordion>
+  <Accordion title="Timezone Check Unavailable — 503">
+    The timezone couldn't be checked at that moment. Nothing was changed; retry after the `Retry-After` header's seconds.
+    ```json
+    { "error": "Timezones can't be checked right now. Try again shortly.", "code": "event/timezone-check-unavailable" }
+    ```
+  </Accordion>
 </AccordionGroup>
 
-See also: [useSetRsvp](/v8/hooks/events/use-set-rsvp)
+## See Also
+
+- [useSetRsvp](/v8/hooks/events/use-set-rsvp)

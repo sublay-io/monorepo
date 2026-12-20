@@ -3,8 +3,6 @@ title: "Entities"
 description: "Create and manage content entities, reactions, and drafts"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
-
 <Note>
   **Requires the `entities` bundle.** A project without the entities bundle returns `403 database/tables-not-available` for entity calls. See [Bundles](/v8/bundles).
 </Note>
@@ -16,6 +14,8 @@ Entities are the central content objects in Sublay — posts, articles, products
 ### createEntity
 
 Creates a new entity, optionally as a draft, with optional images and files. A signed-in user's entity is always theirs. Without a signed-in user, the entity has no author, and the request is allowed only while the project's **Who can create entities without an author** setting is **Everyone** (the default); otherwise it fails with `403 entity/authorless-creation-not-allowed`. See [Create Entity](/v8/api-reference/entities/create-entity).
+
+**Endpoint:** [`POST /entities`](/v8/api-reference/entities/create-entity)
 
 ```typescript
 const entity = await sublay.entities.createEntity({
@@ -96,13 +96,15 @@ const entity = await sublay.entities.createEntity({
   A single value or an array; the only value is `"files"`, which adds the entity's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent. Send `"files"` with an upload to get the uploaded files back.
 </ParamField>
 
-**Returns** — `Promise<Entity>`
+**Returns:** `Promise<Entity>`
 
 ---
 
 ### fetchEntity
 
 Fetches a single entity by its Sublay ID. A removed entity is returned in full to its author and as a [placeholder](/v8/data-models/entity#removed-entities) to everyone else.
+
+**Endpoint:** [`GET /entities/:entityId`](/v8/api-reference/entities/fetch-entity)
 
 ```typescript
 const entity = await sublay.entities.fetchEntity({ entityId: "ent_xyz789" });
@@ -124,15 +126,22 @@ const entity = await sublay.entities.fetchEntity({ entityId: "ent_xyz789" });
   With `include` containing `"topComments"`: the reaction whose raw count ranks the top comments. Server default `"upvote"`. Rejected (`400`) without `"topComments"` in `include`.
 </ParamField>
 
-<SpaceReputationParams variant="context" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-**Returns** — `Promise<Entity>`
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+**Returns:** `Promise<Entity>`
 
 ---
 
 ### fetchEntityByForeignId
 
 Fetches an entity by your application's own identifier. It only reads: an entity that doesn't exist throws a `404`. To create the entity when missing, use [`fetchOrCreateEntityByForeignId`](#fetchorcreateentitybyforeignid). A removed entity is returned in full to its author and as a [placeholder](/v8/data-models/entity#removed-entities) to everyone else.
+
+**Endpoint:** [`GET /entities/by-foreign-id`](/v8/api-reference/entities/fetch-entity-by-foreign-id)
 
 ```typescript
 const entity = await sublay.entities.fetchEntityByForeignId({
@@ -156,13 +165,15 @@ const entity = await sublay.entities.fetchEntityByForeignId({
   With `include` containing `"topComments"`: the reaction whose raw count ranks the top comments. Server default `"upvote"`. Rejected (`400`) without `"topComments"` in `include`.
 </ParamField>
 
-**Returns** — `Promise<Entity>`
+**Returns:** `Promise<Entity>`
 
 ---
 
 ### fetchOrCreateEntityByForeignId
 
 Returns the entity with your application's identifier, or creates it when there is none. The entity it creates carries only the `foreignId`: no title, content or author (an app-owned entity). Because it has no author, the project's **Who can create entities without an author** setting decides who may create it: everyone by default. When it is set to **Signed-in users only** (a visitor with no session is refused) or **No one from the client** (only your backend may create it), a refused caller gets `403 entity/authorless-creation-not-allowed` and nothing is created. A suspended user gets `403 user/suspended`. Props type: `FetchOrCreateEntityByForeignIdProps`. A removed entity is returned in full to its author and as a [placeholder](/v8/data-models/entity#removed-entities) to everyone else.
+
+**Endpoint:** [`GET /entities/by-foreign-id`](/v8/api-reference/entities/fetch-entity-by-foreign-id)
 
 ```typescript
 const { entity, created } = await sublay.entities.fetchOrCreateEntityByForeignId({
@@ -186,13 +197,15 @@ const { entity, created } = await sublay.entities.fetchOrCreateEntityByForeignId
   With `include` containing `"topComments"`: the reaction whose raw count ranks the top comments. Server default `"upvote"`. Rejected (`400`) without `"topComments"` in `include`.
 </ParamField>
 
-**Returns** — `Promise<FetchOrCreateEntityByForeignIdResult>`: `{ entity: Entity; created: boolean }`. `created` is `true` when this call created the entity (HTTP `201`) and `false` when it already existed (HTTP `200`, also when another call created it concurrently). A `foreignId` whose entity was deleted stays taken: the call throws `409 entity/foreign-id-taken` and creates nothing. See [Fetch Entity by Foreign ID](/v8/api-reference/entities/fetch-entity-by-foreign-id).
+**Returns:** `Promise<FetchOrCreateEntityByForeignIdResult>`: `{ entity: Entity; created: boolean }`. `created` is `true` when this call created the entity (HTTP `201`) and `false` when it already existed (HTTP `200`, also when another call created it concurrently). A `foreignId` whose entity was deleted stays taken: the call throws `409 entity/foreign-id-taken` and creates nothing. See [Fetch Entity by Foreign ID](/v8/api-reference/entities/fetch-entity-by-foreign-id).
 
 ---
 
 ### fetchEntityByShortId
 
 Fetches an entity by its short, human-readable ID (used in share URLs). A removed entity is returned in full to its author and as a [placeholder](/v8/data-models/entity#removed-entities) to everyone else.
+
+**Endpoint:** [`GET /entities/by-short-id`](/v8/api-reference/entities/fetch-entity-by-short-id)
 
 ```typescript
 const entity = await sublay.entities.fetchEntityByShortId({ shortId: "abc12" });
@@ -214,13 +227,15 @@ const entity = await sublay.entities.fetchEntityByShortId({ shortId: "abc12" });
   With `include` containing `"topComments"`: the reaction whose raw count ranks the top comments. Server default `"upvote"`. Rejected (`400`) without `"topComments"` in `include`.
 </ParamField>
 
-**Returns** — `Promise<Entity>`
+**Returns:** `Promise<Entity>`
 
 ---
 
 ### fetchManyEntities
 
 Fetches a filtered, paginated list of entities (feeds). Supports rich filtering by metadata, keywords, location, and more.
+
+**Endpoint:** [`GET /entities`](/v8/api-reference/entities/fetch-many-entities)
 
 ```typescript
 const { data, pagination } = await sublay.entities.fetchManyEntities({
@@ -328,15 +343,22 @@ const { data, pagination } = await sublay.entities.fetchManyEntities({
   How to treat entities authored by users the viewer is [block-edged](/v8/sdk/moderation/overview#blocking) with. `"exclude"` (default) hides them; `"include-outbound-blocked"` re-includes only the viewer's own outbound-blocked authors — never content from users who blocked the viewer. No effect without the `moderation` bundle.
 </ParamField>
 
-<SpaceReputationParams variant="context" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-**Returns** — `Promise<PaginatedResponse<Entity>>`
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+**Returns:** `Promise<PaginatedResponse<Entity>>`
 
 ---
 
 ### updateEntity
 
 Updates fields on an existing entity, and adds or removes its files.
+
+**Endpoint:** [`PATCH /entities/:entityId`](/v8/api-reference/entities/update-entity)
 
 ```typescript
 const entity = await sublay.entities.updateEntity({
@@ -412,13 +434,15 @@ const entity = await sublay.entities.updateEntity({
 
 Pass `null` to clear a field, with or without `images` or `files`. With a file, the SDK sends a cleared field as an empty value; the result is the same.
 
-**Returns** — `Promise<Entity>`. With `include: "files"`, the entity carries its `files` as they now are and its author's `avatarFile`.
+**Returns:** `Promise<Entity>`. With `include: "files"`, the entity carries its `files` as they now are and its author's `avatarFile`.
 
 ---
 
 ### deleteEntity
 
 Deletes one of the logged-in user's entities. What the delete does follows the project's [deletion mode](/v8/api-reference/entities/delete-entity#deletion-modes): permanent (the default) erases it with everything under it; soft hides it and its comments until [`restoreEntity`](#restoreentity) brings it back; ghost removes its content and author and keeps it in place as deleted, with no undo. No option changes the mode. Deleting a published entity takes back the author's reputation for creating it, once: not for a draft, and not again for an entity already deleted.
+
+**Endpoint:** [`DELETE /entities/:entityId`](/v8/api-reference/entities/delete-entity)
 
 ```typescript
 await sublay.entities.deleteEntity({ entityId: "ent_xyz789" });
@@ -428,13 +452,15 @@ await sublay.entities.deleteEntity({ entityId: "ent_xyz789" });
   The Sublay entity ID to delete.
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 ---
 
 ### restoreEntity
 
 Restores one of the logged-in user's soft-deleted entities: the entity, its comments, its files and the reputation for creating it come back (collection entries and closed reports don't). Answers `404 entity/not-found` for an entity that isn't soft-deleted, was deleted in ghost mode, or isn't the user's own. The restore follows the posting rules of the entity's space, with the refusals [Restore Entity](/v8/api-reference/entities/restore-entity#error-responses) lists.
+
+**Endpoint:** [`POST /entities/:entityId/restore`](/v8/api-reference/entities/restore-entity)
 
 ```typescript
 const entity = await sublay.entities.restoreEntity({ entityId: "ent_xyz789" });
@@ -448,13 +474,15 @@ const entity = await sublay.entities.restoreEntity({ entityId: "ent_xyz789" });
   A single value or an array; the only value is `"files"`, which adds the entity's `files` and its author's `avatarFile` (empty values without the files-images bundle).
 </ParamField>
 
-**Returns** — `Promise<Entity>`: the restored entity, with its author as `user`.
+**Returns:** `Promise<Entity>`: the restored entity, with its author as `user`.
 
 ---
 
 ### fetchDeletedEntities
 
 Lists the logged-in user's soft-deleted entities, most recently deleted first: the ones `restoreEntity` can bring back. Soft-deleted drafts are included; entities deleted in ghost mode aren't. See [Fetch Deleted Entities](/v8/api-reference/entities/fetch-deleted-entities).
+
+**Endpoint:** [`GET /entities/deleted`](/v8/api-reference/entities/fetch-deleted-entities)
 
 ```typescript
 const { data, pagination } = await sublay.entities.fetchDeletedEntities({ page: 1, limit: 20 });
@@ -472,13 +500,15 @@ const { data, pagination } = await sublay.entities.fetchDeletedEntities({ page: 
   Associations to expand, as a single value or an array: `"user"`, `"space"`, `"files"`, `"grants"`.
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<Entity>>`
+**Returns:** `Promise<PaginatedResponse<Entity>>`
 
 ---
 
 ### fetchDrafts
 
 Fetches the logged-in user's unpublished draft entities. A draft marked removed (`moderationStatus: "removed"`) is listed too, but it can't be published or edited, only deleted.
+
+**Endpoint:** [`GET /entities/drafts`](/v8/api-reference/entities/fetch-drafts)
 
 ```typescript
 const { data, pagination } = await sublay.entities.fetchDrafts({
@@ -507,13 +537,15 @@ const { data, pagination } = await sublay.entities.fetchDrafts({
   Associations to populate: `"user"`, `"space"`, `"files"`, `"grants"` (a single value or an array).
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<Entity>>`
+**Returns:** `Promise<PaginatedResponse<Entity>>`
 
 ---
 
 ### publishDraft
 
 Publishes a draft entity, making it publicly visible.
+
+**Endpoint:** [`POST /entities/:entityId/publish`](/v8/api-reference/entities/publish-entity)
 
 ```typescript
 const entity = await sublay.entities.publishDraft({ entityId: "ent_xyz789" });
@@ -527,13 +559,15 @@ const entity = await sublay.entities.publishDraft({ entityId: "ent_xyz789" });
   A single value or an array; the only value is `"files"`, which adds the entity's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
-**Returns** — `Promise<Entity>`
+**Returns:** `Promise<Entity>`
 
 ---
 
 ### addReaction
 
 Adds the logged-in user's reaction to an entity and returns the updated entity.
+
+**Endpoint:** [`POST /entities/:entityId/reactions`](/v8/api-reference/entities/add-reaction)
 
 ```typescript
 const entity = await sublay.entities.addReaction({
@@ -554,13 +588,15 @@ const entity = await sublay.entities.addReaction({
   A single value or an array; the only value is `"files"`, which adds the entity's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
-**Returns** — `Promise<Entity>`
+**Returns:** `Promise<Entity>`
 
 ---
 
 ### removeReaction
 
 Removes the logged-in user's reaction from an entity and returns the updated entity. A removed entity is returned in full to its author and as a [placeholder](/v8/data-models/entity#removed-entities) to everyone else.
+
+**Endpoint:** [`DELETE /entities/:entityId/reactions`](/v8/api-reference/entities/remove-reaction)
 
 ```typescript
 const entity = await sublay.entities.removeReaction({
@@ -576,7 +612,7 @@ const entity = await sublay.entities.removeReaction({
   A single value or an array; the only value is `"files"`, which adds the entity's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
-**Returns** — `Promise<Entity>`
+**Returns:** `Promise<Entity>`
 
 If the entity's author has blocked the user, this fails with `404 entity/not-found` and nothing changes.
 
@@ -585,6 +621,8 @@ If the entity's author has blocked the user, this fails with `404 entity/not-fou
 ### fetchReactions
 
 Fetches a paginated list of reactions on an entity, optionally filtered by reaction type.
+
+**Endpoint:** [`GET /entities/:entityId/reactions`](/v8/api-reference/entities/fetch-reactions)
 
 ```typescript
 const { data, pagination } = await sublay.entities.fetchReactions({
@@ -615,13 +653,18 @@ const { data, pagination } = await sublay.entities.fetchReactions({
   Sort direction: `"asc"` or `"desc"`.
 </ParamField>
 
-<SpaceReputationParams variant="context" field="body" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<{ data: Reaction[]; pagination: { page: number; pageSize: number; totalPages: number; totalItems: number; hasMore: boolean } }>`
+**Returns:** `Promise<{ data: Reaction[]; pagination: { page: number; pageSize: number; totalPages: number; totalItems: number; hasMore: boolean } }>`
 
 Reactions from users block-edged with the signed-in user are left out. If the entity's author has blocked the user, this fails with `404 entity/not-found`.
 
@@ -630,6 +673,8 @@ Reactions from users block-edged with the signed-in user are left out. If the en
 ### fetchMyReaction
 
 Gets the logged-in user's reaction on an entity. Returns `null` if there is no reaction.
+
+**Endpoint:** [`GET /entities/:entityId/reactions/me`](/v8/api-reference/entities/get-user-reaction)
 
 ```typescript
 const { reactionType } = await sublay.entities.fetchMyReaction({
@@ -642,6 +687,6 @@ const { reactionType } = await sublay.entities.fetchMyReaction({
   The Sublay entity ID.
 </ParamField>
 
-**Returns** — `Promise<{ reactionType: ReactionType | null }>`
+**Returns:** `Promise<{ reactionType: ReactionType | null }>`
 
 If the entity's author has blocked the user, this fails with `404 entity/not-found`.

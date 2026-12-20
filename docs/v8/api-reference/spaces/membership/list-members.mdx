@@ -4,7 +4,11 @@ api: "GET /v8/:projectId/spaces/:spaceId/members"
 description: "Get a paginated list of members in a space"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Request | `GET /v8/:projectId/spaces/:spaceId/members` |
+|---|---|
+| **Sign-in** | Optional: a user token, a service key, or neither |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Rate limit** | 200 requests per 5 minutes per IP |
 
 Returns a paginated list of space members with embedded user details. Each member's `role` is their stored role in this space: power they have from a space above isn't shown, and admins and moderators of a space above who aren't members here aren't listed. To learn what a user can do here, use [Check My Membership](/v8/api-reference/spaces/membership/check-my-membership) or `memberPermissions` (see [Stored role and effective role](/v8/data-models/space-member#stored-role-and-effective-role)).
 
@@ -40,11 +44,23 @@ Returns a paginated list of space members with embedded user details. Each membe
   Filter by stored role: `"admin"`, `"moderator"`, or `"member"`.
 </ParamField>
 
-### Space-scoped reputation
+### Space-scoped Reputation
 
 This endpoint has a space in context, so it accepts the opt-in reputation params. They add a `spaceReputation` field to each returned member's `user`, alongside the always-present `reputation` total. Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation) for the full contract.
 
-<SpaceReputationParams variant="context" field="query" rest />
+<ParamField query="spaceReputationId" type="string">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - A space ID: the reputation earned in that space.
+  - `none`: the reputation earned outside any space.
+  - `context`: the reputation earned in the space the request is about (in a list, each result's own space).
+
+  An empty value is the same as leaving it out. Any other value is refused with a `400`.
+</ParamField>
+
+<ParamField query="spaceReputationDescendants" type="boolean" default={false}>
+  `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
+</ParamField>
 
 ## Response
 
@@ -65,17 +81,17 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
     { "error": "Invalid space id: expected a UUID.", "code": "space/invalid-params", "param": "spaceId" }
     ```
   </Accordion>
-  <Accordion title="Members Only — 403">
-    The caller can't read the space: it, or a space above it, has `readingPermission: "members"`, and the caller isn't an active member of that members-only space or of a space between it and this one, this one included (no membership, or one that is pending, banned or rejected, doesn't count). See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
-    ```json
-    { "error": "This space requires membership. You must be a member to view members.", "code": "space/membership-required" }
-    ```
-  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
 
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
+    ```
+  </Accordion>
+  <Accordion title="Members Only — 403">
+    The caller can't read the space: it, or a space above it, has `readingPermission: "members"`, and the caller isn't an active member of that members-only space or of a space between it and this one, this one included (no membership, or one that is pending, banned or rejected, doesn't count). See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
+    ```json
+    { "error": "This space requires membership. You must be a member to view members.", "code": "space/membership-required" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
@@ -93,4 +109,6 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
   </Accordion>
 </AccordionGroup>
 
-See also: [useFetchSpaceMembers](/v8/hooks/spaces/use-fetch-space-members)
+## See Also
+
+- [useFetchSpaceMembers](/v8/hooks/spaces/use-fetch-space-members)

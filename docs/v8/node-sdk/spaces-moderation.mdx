@@ -13,6 +13,8 @@ This page covers the moderation and administrative functions on the `spaces` mod
 
 Handles a report filed in a space, whatever was reported: an entity, a comment or a chat message in the space's conversation (`PATCH /spaces/:spaceId/reports/:reportId`). The server reads the reported content and its author from the report, so the call names neither. See [Handle Report](/v8/api-reference/spaces/moderation/handle-report) for every rule and error.
 
+**Endpoint:** [`PATCH /spaces/:spaceId/reports/:reportId`](/v8/api-reference/spaces/moderation/handle-report)
+
 ```typescript
 await sublay.spaces.handleSpaceReport({
   spaceId: "spc_abc123",
@@ -59,7 +61,7 @@ await sublay.spaces.handleSpaceReport({
   Why the content is removed, up to 1000 characters. Stored as the removed content's `moderationReason`, which its author and the space's moderators can see; without one, it's `null`. Accepted only with the report's removal action (`"remove-entity"`, `"remove-comment"` or `"remove-message"`): without it the request is refused with `400 report/invalid-body`. `null` or an empty string counts as not sent. When the content is already removed (or deleted), the removal is skipped and the first removal's record, including its `moderationReason`, is kept.
 </ParamField>
 
-**Returns** — `Promise<void>`. It resolves with no value once the actions are applied.
+**Returns:** `Promise<void>`. It resolves with no value once the actions are applied.
 
 `SpaceReportAction` is `"remove-entity" | "remove-comment" | "remove-message" | "ban-user" | "dismiss"`.
 
@@ -75,6 +77,8 @@ await sublay.spaces.handleSpaceReport({
 ### moderateSpaceEntity
 
 Approves or removes an entity within a space. A draft can't be moderated: it answers `404 moderation/entity-not-found`, like a missing entity.
+
+**Endpoint:** [`PATCH /spaces/:spaceId/entities/:entityId/moderation`](/v8/api-reference/spaces/moderation/moderate-entity)
 
 ```typescript
 const result = await sublay.spaces.moderateSpaceEntity({
@@ -106,13 +110,15 @@ const result = await sublay.spaces.moderateSpaceEntity({
   Why it was moderated, up to 1,000 characters; stored as the content's `moderationReason`, which its author and the space's moderators can see. `null` or an empty string for no reason.
 </ParamField>
 
-**Returns** — `Promise<{ moderationStatus: "approved" | "removed" | null }>`: the status after the request. Content its owner deleted takes no moderation change and answers with its existing status, which can be `null`.
+**Returns:** `Promise<{ moderationStatus: "approved" | "removed" | null }>`: the status after the request. Content its owner deleted takes no moderation change and answers with its existing status, which can be `null`.
 
 ---
 
 ### setSpaceEntityNsfw
 
 Sets the NSFW own-flag on an entity within a space — including other users' entities. This is a separate axis from `moderateSpaceEntity`: it **labels** the entity (`nsfw`), it does not approve/remove it. Requires the acting user to be an admin or moderator of the space or of a space above it. A draft can't be flagged: it answers `404 moderation/entity-not-found`, like a missing entity.
+
+**Endpoint:** [`PATCH /spaces/:spaceId/entities/:entityId/nsfw`](/v8/api-reference/spaces/moderation/set-entity-nsfw)
 
 ```typescript
 const result = await sublay.spaces.setSpaceEntityNsfw({
@@ -139,13 +145,15 @@ const result = await sublay.spaces.setSpaceEntityNsfw({
   The NSFW own-flag to set on the entity.
 </ParamField>
 
-**Returns** — `Promise<{ nsfw: boolean }>`
+**Returns:** `Promise<{ nsfw: boolean }>`
 
 ---
 
 ### moderateSpaceComment
 
 Approves or removes a comment within a space.
+
+**Endpoint:** [`PATCH /spaces/:spaceId/comments/:commentId/moderation`](/v8/api-reference/spaces/moderation/moderate-comment)
 
 ```typescript
 const result = await sublay.spaces.moderateSpaceComment({
@@ -176,7 +184,7 @@ const result = await sublay.spaces.moderateSpaceComment({
   Why it was moderated, up to 1,000 characters; stored as the content's `moderationReason`, which its author and the space's moderators can see. `null` or an empty string for no reason.
 </ParamField>
 
-**Returns** — `Promise<{ moderationStatus: "approved" | "removed" | null }>`: the status after the request. Content its owner deleted takes no moderation change and answers with its existing status, which can be `null`.
+**Returns:** `Promise<{ moderationStatus: "approved" | "removed" | null }>`: the status after the request. Content its owner deleted takes no moderation change and answers with its existing status, which can be `null`.
 
 ---
 
@@ -187,6 +195,8 @@ Rules are a space's guidelines, displayed to its members. They are ordered and e
 ### fetchSpaceRules
 
 Fetches all rules for a space. The rules of a space the viewer can't see are answered `404 space/not-found`.
+
+**Endpoint:** [`GET /spaces/:spaceId/rules`](/v8/api-reference/spaces/rules/list-rules)
 
 ```typescript
 const { data: rules } = await sublay.spaces.fetchSpaceRules({ spaceId: "spc_abc123" });
@@ -200,13 +210,15 @@ const { data: rules } = await sublay.spaces.fetchSpaceRules({ spaceId: "spc_abc1
   Read as this user: exactly what their own access token would get. Omit it for the anonymous view.
 </ParamField>
 
-**Returns** — `Promise<FetchSpaceRulesResponse>`: `{ data: Rule[] }`, every rule of the space ordered by `order`. Not paginated.
+**Returns:** `Promise<FetchSpaceRulesResponse>`: `{ data: Rule[] }`, every rule of the space ordered by `order`. Not paginated.
 
 ---
 
 ### fetchRule
 
 Fetches a single rule by its ID. A rule of a space the viewer can't see is answered `404 space/not-found`.
+
+**Endpoint:** [`GET /spaces/:spaceId/rules/:ruleId`](/v8/api-reference/spaces/rules/fetch-rule)
 
 ```typescript
 const rule = await sublay.spaces.fetchRule({
@@ -227,13 +239,15 @@ const rule = await sublay.spaces.fetchRule({
   Read as this user: exactly what their own access token would get. Omit it for the anonymous view.
 </ParamField>
 
-**Returns** — `Promise<Rule>`
+**Returns:** `Promise<Rule>`
 
 ---
 
 ### createRule
 
 Creates a new rule for a space.
+
+**Endpoint:** [`POST /spaces/:spaceId/rules`](/v8/api-reference/spaces/rules/create-rule)
 
 ```typescript
 const rule = await sublay.spaces.createRule({
@@ -260,13 +274,15 @@ const rule = await sublay.spaces.createRule({
   Extended explanation of the rule.
 </ParamField>
 
-**Returns** — `Promise<Rule>`
+**Returns:** `Promise<Rule>`
 
 ---
 
 ### updateRule
 
 Updates an existing rule's title or description.
+
+**Endpoint:** [`PATCH /spaces/:spaceId/rules/:ruleId`](/v8/api-reference/spaces/rules/update-rule)
 
 ```typescript
 const rule = await sublay.spaces.updateRule({
@@ -298,13 +314,15 @@ const rule = await sublay.spaces.updateRule({
   New description. `null` clears it.
 </ParamField>
 
-**Returns** — `Promise<Rule>`
+**Returns:** `Promise<Rule>`
 
 ---
 
 ### deleteRule
 
 Deletes a rule from a space.
+
+**Endpoint:** [`DELETE /spaces/:spaceId/rules/:ruleId`](/v8/api-reference/spaces/rules/delete-rule)
 
 ```typescript
 await sublay.spaces.deleteRule({
@@ -326,13 +344,15 @@ await sublay.spaces.deleteRule({
   The Sublay rule ID to delete.
 </ParamField>
 
-**Returns** — `Promise<void>`. It resolves with no value once the rule is deleted.
+**Returns:** `Promise<void>`. It resolves with no value once the rule is deleted.
 
 ---
 
 ### reorderRules
 
 Sets the display order of all rules for a space by providing an ordered array of rule IDs.
+
+**Endpoint:** [`POST /spaces/:spaceId/rules/reorder`](/v8/api-reference/spaces/rules/reorder-rules)
 
 ```typescript
 const { data: rules } = await sublay.spaces.reorderRules({
@@ -354,4 +374,4 @@ const { data: rules } = await sublay.spaces.reorderRules({
   Complete ordered array of all rule IDs for the space.
 </ParamField>
 
-**Returns** — `Promise<ReorderRulesResponse>`: `{ data: Rule[] }`, every rule of the space in its new order.
+**Returns:** `Promise<ReorderRulesResponse>`: `{ data: Rule[] }`, every rule of the space in its new order.

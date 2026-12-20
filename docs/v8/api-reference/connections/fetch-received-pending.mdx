@@ -4,6 +4,12 @@ api: "GET /v8/:projectId/connections/pending/received"
 description: "Get connection requests received by the authenticated user that are still pending"
 ---
 
+| Request | `GET /v8/:projectId/connections/pending/received` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`connections`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
+
 Returns a paginated list of connection requests that other users have sent to the authenticated user and that are still pending. Requests the authenticated user declined are not listed; the [connection status check](/v8/api-reference/users/connections/get-connection-status) shows them with `status: "declined"`.
 
 <Note>
@@ -103,12 +109,6 @@ On success, returns HTTP `200` with a paginated response:
     }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "connection/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
 
@@ -130,6 +130,12 @@ On success, returns HTTP `200` with a paginated response:
       "code": "connection/unsupported-param",
       "param": "userId"
     }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "connection/user-not-found" }
     ```
   </Accordion>
 </AccordionGroup>

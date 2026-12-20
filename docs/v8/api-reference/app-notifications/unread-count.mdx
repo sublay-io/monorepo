@@ -4,10 +4,16 @@ api: "GET /v8/:projectId/app-notifications/unread-count"
 description: "Get the number of unread app notifications for the authenticated user"
 ---
 
+| Request | `GET /v8/:projectId/app-notifications/unread-count` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`notifications`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Returns the total number of unread app notifications for the currently authenticated user. Use this to populate notification badge counts in your UI.
 
 <Note>
-  This endpoint requires an authenticated user. Include a valid `Authorization: Bearer <accessToken>` header, or use a service key and name the user in `actingUserId`.
+  Include a valid `Authorization: Bearer <accessToken>` header, or use a service key and name the user in `actingUserId`.
 </Note>
 
 ## Query Parameters
@@ -31,21 +37,6 @@ Returns HTTP `200`:
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Missing token — 401">
-    No `Authorization` header was sent. The body is `text/plain`, not JSON:
-
-    ```text
-    Unauthorized
-    ```
-  </Accordion>
-  <Accordion title="Expired or invalid token — 403">
-    The header was sent but the token failed verification. Refresh the access
-    token and retry. The body is `text/plain`, not JSON:
-
-    ```text
-    Forbidden
-    ```
-  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -62,12 +53,6 @@ Returns HTTP `200`:
       "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.",
       "code": "app-notification/acting-user-not-allowed"
     }
-    ```
-  </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "app-notification/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
@@ -91,6 +76,27 @@ Returns HTTP `200`:
       "code": "app-notification/unsupported-param",
       "param": "userId"
     }
+    ```
+  </Accordion>
+  <Accordion title="Missing token — 401">
+    No `Authorization` header was sent. The body is `text/plain`, not JSON:
+
+    ```text
+    Unauthorized
+    ```
+  </Accordion>
+  <Accordion title="Expired or invalid token — 403">
+    The header was sent but the token failed verification. Refresh the access
+    token and retry. The body is `text/plain`, not JSON:
+
+    ```text
+    Forbidden
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "app-notification/user-not-found" }
     ```
   </Accordion>
 </AccordionGroup>

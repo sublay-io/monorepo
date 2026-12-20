@@ -4,11 +4,15 @@ api: "GET /v8/:projectId/reports/moderated"
 description: "Get content reports for spaces the authenticated user can moderate"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Request | `GET /v8/:projectId/reports/moderated` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`moderation`](/v8/bundles), [`spaces`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
 
 Returns a paginated list of reports for the spaces the authenticated user moderates: every space where they have the `admin` or `moderator` role, and every space below those, at every level ([power from above](/v8/data-models/space-member#power-from-above)), whether or not they're a member there. A ban in a space, or in a space between it and the one their role is in, takes that space and the spaces below it out of their queue. If `spaceId` is omitted, reports from all spaces the user moderates are returned.
 
-**Authentication required.** Must be a space admin or moderator.
+Must be a space admin or moderator.
 
 ## Query Parameters
 
@@ -35,11 +39,11 @@ Returns a paginated list of reports for the spaces the authenticated user modera
   Direction of the `createdAt` sort, `"asc"` or `"desc"` (either case). Default `"desc"` (newest first).
 </ParamField>
 
-<ParamField query="page" type="number" default="1">
+<ParamField query="page" type="number" default={1}>
   Page number (1-indexed): a whole number, `1` or more. Defaults to `1`. Any other value returns `400 report/invalid-query` with `param: "page"`.
 </ParamField>
 
-<ParamField query="limit" type="number" default="20">
+<ParamField query="limit" type="number" default={20}>
   Reports per page: a whole number from `1` to `100`. Defaults to `20`. A larger value returns `400 report/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
@@ -51,11 +55,23 @@ Returns a paginated list of reports for the spaces the authenticated user modera
   Service key only, and required with one: the user this request acts as. Reports are returned for the spaces this user moderates. A user token always acts as its own user and must not send it (`400 report/acting-user-not-allowed`).
 </ParamField>
 
-### Space-scoped reputation
+### Space-scoped Reputation
 
 This endpoint has a space in context, so it accepts the opt-in reputation params. They add a `spaceReputation` field to each reported content author's populated `user`, alongside the always-present `reputation` total. Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation) for the full contract.
 
-<SpaceReputationParams variant="context" field="query" rest />
+<ParamField query="spaceReputationId" type="string">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - A space ID: the reputation earned in that space.
+  - `none`: the reputation earned outside any space.
+  - `context`: the reputation earned in the space the request is about (in a list, each result's own space).
+
+  An empty value is the same as leaving it out. Any other value is refused with a `400`.
+</ParamField>
+
+<ParamField query="spaceReputationDescendants" type="boolean" default={false}>
+  `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
+</ParamField>
 
 ## Response
 
@@ -94,12 +110,6 @@ A user who moderates no space gets an empty `data` array, with `pagination` buil
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Forbidden — 403">
-    ```json
-    { "error": "Moderator access required for this space.", "code": "report/forbidden" }
-    ```
-    Returned when `spaceId` is provided but the user doesn't moderate that space: they aren't an admin or moderator of it or of a space above it, or a ban cancels that.
-  </Accordion>
   <Accordion title="Unsupported sort — 400">
     `sortBy=new` and `sortBy=old` are rejected with a pointer to their replacements: `sortBy=createdAt` (newest first by default) and `sortBy=createdAt&sortDir=asc`.
 
@@ -130,12 +140,6 @@ A user who moderates no space gets an empty `data` array, with `pagination` buil
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "report/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "report/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
 
@@ -157,6 +161,18 @@ A user who moderates no space gets an empty `data` array, with `pagination` buil
       "code": "report/unsupported-param",
       "param": "userId"
     }
+    ```
+  </Accordion>
+  <Accordion title="Forbidden — 403">
+    ```json
+    { "error": "Moderator access required for this space.", "code": "report/forbidden" }
+    ```
+    Returned when `spaceId` is provided but the user doesn't moderate that space: they aren't an admin or moderator of it or of a space above it, or a ban cancels that.
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "report/user-not-found" }
     ```
   </Accordion>
 </AccordionGroup>

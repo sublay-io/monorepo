@@ -4,13 +4,13 @@ api: "POST /v8/:projectId/entities/:entityId/reactions"
 description: "Add or update a reaction on an entity"
 ---
 
-<Note>
-  **Requires the `entities` bundle.** A project without the entities bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
-</Note>
+| Request | `POST /v8/:projectId/entities/:entityId/reactions` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`entities`](/v8/bundles), [`reactions`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
 
 Adds a reaction of the specified type to an entity. If the user already has a reaction on this entity, it is replaced with the new type. The entity's `reactionCounts` map is updated accordingly. Sending the reaction the user already has changes nothing: the response is the same `200` with the entity, counts stay as they are, and no notification is sent.
-
-**Authentication required.**
 
 Reacting to an entity in a space takes part in it (see [Who can post and take part](/v8/data-models/space#who-can-post-and-take-part)): the user must be able to read the space's content, and not be banned in it or any space above it. The space's `postingPermission` isn't consulted.
 
@@ -66,12 +66,6 @@ Returns the updated [Entity](/v8/data-models/entity) object with the new `reacti
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "entity/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "entity/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
 
@@ -95,18 +89,24 @@ Returns the updated [Entity](/v8/data-models/entity) object with the new `reacti
     }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
-    Returned when the entity doesn't exist, is soft-deleted, is a [deleted entity](/v8/data-models/entity#deleted-entities) (a reaction already on it can still be [removed](/v8/api-reference/entities/remove-reaction)), or a moderator removed it, its author has blocked the user (see [Blocks](#blocks)), or it is in a space the user can't read (see [who can read content](/v8/data-models/space#who-can-read-content)). Nothing is written.
-
-    ```json
-    { "error": "Entity not found.", "code": "entity/not-found" }
-    ```
-  </Accordion>
   <Accordion title="Posting Not Allowed — 403">
     The user can read the entity but is banned in its space or in a space above it. Nothing is written.
 
     ```json
     { "error": "You can't post or take part in this space.", "code": "space/posting-not-allowed" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "entity/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    Returned when the entity doesn't exist, is soft-deleted, is a [deleted entity](/v8/data-models/entity#deleted-entities) (a reaction already on it can still be [removed](/v8/api-reference/entities/remove-reaction)), or a moderator removed it, its author has blocked the user (see [Blocks](#blocks)), or it is in a space the user can't read (see [who can read content](/v8/data-models/space#who-can-read-content)). Nothing is written.
+
+    ```json
+    { "error": "Entity not found.", "code": "entity/not-found" }
     ```
   </Accordion>
 </AccordionGroup>

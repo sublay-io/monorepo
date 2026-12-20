@@ -4,6 +4,12 @@ api: "PATCH /v8/:projectId/spaces/:spaceId/comments/:commentId/moderation"
 description: "Approve or remove a comment within a space"
 ---
 
+| Request | `PATCH /v8/:projectId/spaces/:spaceId/comments/:commentId/moderation` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`comments`](/v8/bundles), [`entities`](/v8/bundles), [`spaces`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Takes a direct moderation action on a comment in a space. Requires the caller to be a moderator or admin.
 
 Removing a comment that's already removed succeeds and changes nothing: the first removal's record (who, when, why) stays. A comment its author deleted takes no moderation change at all, removal or approval: it stays deleted, and the response carries its existing status.
@@ -87,16 +93,16 @@ Removing a comment that's already removed succeeds and changes nothing: the firs
     { "error": "...", "code": "moderation/invalid-body", "param": "moderationReason" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Not a Moderator — 403">
     The caller (or the user named by `actingUserId`) is not a moderator or admin of the space or of a space above it.
     ```json
     { "error": "Moderator access required.", "code": "space/moderator-required" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Comment Not Found — 404">
@@ -107,4 +113,6 @@ Removing a comment that's already removed succeeds and changes nothing: the firs
   </Accordion>
 </AccordionGroup>
 
-See also: [useModerateSpaceComment](/v8/hooks/spaces/use-moderate-space-comment)
+## See Also
+
+- [useModerateSpaceComment](/v8/hooks/spaces/use-moderate-space-comment)

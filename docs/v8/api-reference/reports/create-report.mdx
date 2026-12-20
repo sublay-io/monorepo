@@ -4,11 +4,15 @@ api: "POST /v8/:projectId/reports"
 description: "Submit a content report for an entity, comment, or chat message"
 ---
 
+| Request | `POST /v8/:projectId/reports` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`moderation`](/v8/bundles) |
+| **Rate limit** | 25 requests per 5 minutes per IP |
+
 Submits a report on an entity, comment, or chat message. If an **open** report already exists for the target, the authenticated user's report is added to it (increments `reporterCount`). If the same user already reported that open report, nothing new is created and their existing report comes back with `200`.
 
 Resolved reports (`dismissed` and `actioned`, a moderator's decisions, and `auto-closed`, closed by the system) are closed: a later report of the same target creates a **new** report rather than reopening the old one. A target therefore has at most one open report at a time, alongside any number of resolved ones.
-
-**Authentication required.** **Rate limit**: 25 requests per 5 minutes.
 
 An entity, or a comment, in a space the reporter can't read (see [who can read content](/v8/data-models/space#who-can-read-content); a comment goes by its entity's space) answers `404 report/target-not-found`, exactly like a target that doesn't exist. So does a chat message in a conversation the reporter can't see ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)): a direct or group conversation they were never in, or a space chat whose space they aren't an active member of or can't see. A message sent after a former member of its conversation left answers the same to them: they read the conversation only up to when they left. A ban doesn't stop a user reporting content they can still read.
 
@@ -90,36 +94,19 @@ The response never shows how many users reported the target or the report's mode
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Target Not Found — 404">
-    ```json
-    { "error": "<targetType> not found.", "code": "report/target-not-found" }
-    ```
-    The target doesn't exist, its author deleted it, a moderator removed it, it's a soft-deleted entity or a comment on one, it's an entity or comment in a space the reporter can't read, or it's a message in a conversation the reporter can't see or, for a former member, sent after they left. The error message reflects the reported type, e.g. `"entity not found"` or `"comment not found"`.
-  </Accordion>
-
   <Accordion title="No Author — 400">
     ```json
     { "error": "This <targetType> has no author: only content users posted can be reported.", "code": "report/no-author" }
     ```
     The content has no author: it's the app's own (created with a service key naming nobody).
   </Accordion>
+
   <Accordion title="Self Report — 400">
     ```json
     { "error": "You cannot report your own <targetType>.", "code": "report/self-report" }
     ```
     A user cannot report content they authored.
   </Accordion>
-
-  <Accordion title="Not a Conversation Member — 403">
-    ```json
-    { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
-    ```
-    The reporter can see the message's space chat but has no membership row in it:
-    an active member of the space who hasn't opened its chat yet. Only people in a
-    conversation, current or former, report its messages. Applies to
-    `targetType: "message"` only.
-  </Accordion>
-
   <Accordion title="Invalid Body — 400">
     ```json
     { "error": "...", "code": "report/invalid-body" }
@@ -139,12 +126,6 @@ The response never shows how many users reported the target or the report's mode
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "report/acting-user-not-allowed" }
-    ```
-  </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "report/user-not-found" }
     ```
   </Accordion>
 
@@ -169,6 +150,29 @@ The response never shows how many users reported the target or the report's mode
       "code": "report/unsupported-param",
       "param": "userId"
     }
+    ```
+  </Accordion>
+
+  <Accordion title="Not a Conversation Member — 403">
+    ```json
+    { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
+    ```
+    The reporter can see the message's space chat but has no membership row in it:
+    an active member of the space who hasn't opened its chat yet. Only people in a
+    conversation, current or former, report its messages. Applies to
+    `targetType: "message"` only.
+  </Accordion>
+  <Accordion title="Target Not Found — 404">
+    ```json
+    { "error": "<targetType> not found.", "code": "report/target-not-found" }
+    ```
+    The target doesn't exist, its author deleted it, a moderator removed it, it's a soft-deleted entity or a comment on one, it's an entity or comment in a space the reporter can't read, or it's a message in a conversation the reporter can't see or, for a former member, sent after they left. The error message reflects the reported type, e.g. `"entity not found"` or `"comment not found"`.
+  </Accordion>
+
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "report/user-not-found" }
     ```
   </Accordion>
 </AccordionGroup>

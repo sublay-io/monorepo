@@ -54,7 +54,7 @@ An entity is the central content unit in Sublay — it can represent a post, art
 | `deletedAt` | `Date \| null` | When the entity was soft-deleted (see [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes)). Set only on entities returned by [Fetch Deleted Entities](/v8/api-reference/entities/fetch-deleted-entities): every other read leaves soft-deleted entities out. `null` otherwise. |
 | `userDeletedAt` | `Date \| null` | When the entity was deleted in ghost mode, or its author's account was deleted. Set means the entity is a [deleted entity](#deleted-entities): content and author removed. `null` otherwise. |
 
-## Deleted entities
+## Deleted Entities
 
 An entity deleted while the project's [deletion mode](/v8/api-reference/entities/delete-entity#deletion-modes) is `ghost` stays in place as **deleted**, so a link to it still opens and the discussion under it isn't lost. A user account's deletion marks every entity the user published the same way. An entity left by an account deletion may lack `userDeletedAt` (accounts deleted before entities were marked): it then reads as an author-less entity (`userId: null`) with its content cleared, and behaves as one — it appears in lists, and a report on it answers `400 report/no-author`. A deleted entity has `userDeletedAt` set, and reads the same for every viewer, its author included:
 
@@ -71,7 +71,7 @@ Its comments work as on any entity: they can be read, and new comments and repli
 
 A soft-deleted entity is different: it isn't returned at all (`404 entity/not-found`) until it's restored, and its comments are hidden with it. See [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes).
 
-## Removed entities
+## Removed Entities
 
 An entity a moderator removed (`moderationStatus: "removed"`) is returned in full only to its author. Everyone else — other users, moderators, signed-out requests and a service key naming nobody — gets a **placeholder**:
 
@@ -84,7 +84,7 @@ The placeholder is what [Fetch Entity](/v8/api-reference/entities/fetch-entity),
 
 Nothing is written into `title` or `content`; render your own wording. [Notifications](/v8/data-models/app-notification) already sent about the entity, such as a mention, keep the title, content excerpt and author they were sent with. A removed entity can't take new reactions, but a reaction already on it can still be [removed](/v8/api-reference/entities/remove-reaction). Its moderation fields follow [Moderation fields](#moderation-fields): `moderationStatus` is always kept, and the other three are filled only for the requesters listed there.
 
-## Moderation fields
+## Moderation Fields
 
 `moderationStatus` is returned to everyone. The other three moderation fields are returned only to some requesters, on every entity response; everyone else gets `null`. The requester is the signed-in user, or the user a service key names in `actingUserId` (the key then gets exactly that user's view); a service key naming nobody is treated as signed out:
 
@@ -113,7 +113,7 @@ An entity with no space has no space moderators: only project-role admins and mo
 | `isSaved` | `boolean` | `true` when the entity is in at least one of the current user's collections. |
 | `collections` | `{ id: string; name: string }[]` | The current user's collections that hold the entity, in the order it was saved into them. `[]` when it isn't saved. |
 
-## NSFW flagging
+## NSFW Flagging
 
 An entity carries its own `nsfw` boolean and exposes a live-computed `nsfwEffective`:
 
@@ -134,7 +134,7 @@ To filter a list by effective NSFW, pass `nsfwFilter` to [Fetch many entities](/
   Sublay only **labels** (`nsfw`) and **filters** (`nsfwFilter`) content. It does **not** blur, age-gate, add interstitials, or store a per-viewer "show mature content" preference — how NSFW-flagged content is presented is entirely the consuming app's responsibility.
 </Note>
 
-## Saved state
+## Saved State
 
 `include=saved` adds `saved`, the current user's saved state for each entity: whether it is saved, and the collections it is in. It works the same on a single fetch and on a list, so a feed can show which of the user's collections hold each entity without another request.
 
@@ -152,7 +152,7 @@ Only the current user's own collections are listed. With no current user (a requ
 
 In the React and React Native SDKs, adding an entity to a collection or removing it from one through `useCollections` or `useCollectionsActions` updates `saved` on the entity in every entity list that carries it; lists fetched without `include=saved` don't gain the field. Renaming a collection through `updateCollection` updates its name in `saved` the same way, and deleting a collection through `deleteCollection` drops it, and every collection under it, from `saved.collections`; `isSaved` stays `true` only while another collection is listed. These updates, like those for reactions, edits and comment counts, reach lists loaded with [`useEntityList`](/v8/hooks/entity-lists/use-entity-list), and an `EntityProvider` given one of their entities. They don't reach an `EntityProvider` that fetched the entity itself, or entities held by [`useFetchManyEntitiesWrapper`](/v8/hooks/entities/use-fetch-many-entities-wrapper); fetch those again to see the change.
 
-## Top comments
+## Top Comments
 
 `include=topComments` adds a preview of the entity's best comments — for example, the top comment under each entity in a feed, or a few rotating ones.
 

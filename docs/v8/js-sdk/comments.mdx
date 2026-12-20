@@ -1,84 +1,87 @@
 ---
 title: "Comments"
-description: "Create and manage threaded comments and reactions"
+description: "Create, fetch, update and delete comments, and manage their reactions"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+The `comments` module creates, fetches, updates and deletes comments on entities, and manages their reactions, as the signed-in user. It needs the [`comments`](/v8/bundles) bundle (which needs `entities`); the reaction functions also need [`reactions`](/v8/bundles).
 
-Comments are threaded discussions attached to entities. The `comments` module lets you create, fetch, update, and delete comments, and manage reactions on them. All actions are performed on behalf of the logged-in user.
+The fetch functions also work signed out, except `fetchMyReaction`. Everything else needs a signed-in user.
 
 ---
 
 ### createComment
 
-Creates a comment on an entity. Optionally a reply, with a GIF, mentions, attachments, metadata, images or files.
+Creates a comment on an entity, or a reply to another comment, as the signed-in user, optionally with images and files.
+
+**Endpoint:** [`POST /comments`](/v8/api-reference/comments/create-comment)
 
 ```typescript
+import { SublayClient } from "@sublay/js";
+
+const sublay = await SublayClient.init({ projectId: "YOUR_PROJECT_ID" });
+await sublay.auth.signIn({ email: "jane@example.com", password: "correct-horse-battery" });
+
 const comment = await sublay.comments.createComment({
-  entityId: "ent_xyz789",
-  content: "Great post!",
+  entityId: "0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30",
+  content: "Great write-up, thanks!",
 });
 ```
 
 <ParamField body="entityId" type="string" required>
-  The Sublay entity ID the comment belongs to.
-</ParamField>
-
-<ParamField body="foreignId" type="string | null">
-  Your application's identifier for this comment. `null` or an empty string is the same as leaving it out. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
+  The ID of the entity to comment on.
 </ParamField>
 
 <ParamField body="content" type="string | null">
-  The comment's text content. `null` or an empty string stores none — a comment needs `content`, a `gif`, `attachments`, `images` or `files`.
+  The comment's text. `null` or a blank string stores none. A comment needs at least one of `content`, `gif`, `attachments`, `images` or `files`. See [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 <ParamField body="gif" type="GifData | null">
-  An optional GIF attached to the comment. `null` for none. Its `url`, `gifUrl` and `gifPreviewUrl` must start with `http://` or `https://`.
+  A GIF shown with the comment: `{ id, url, gifUrl, gifPreviewUrl, altText, aspectRatio }`, all strings. `null` for none. `url`, `gifUrl` and `gifPreviewUrl` must start with `http://` or `https://`. `aspectRatio` is width ÷ height as a decimal string, such as `"1.5"`.
 </ParamField>
 
-<ParamField body="mentions" type="Mention[]">
-  User mentions embedded in the comment.
-
-  At most 50.
-</ParamField>
-
-<ParamField body="parentCommentId" type="string | null">
-  The ID of the parent comment when this is a reply. Set at creation only: leave it out or pass `null` for a top-level comment; an empty string is refused. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
-</ParamField>
-
-<ParamField body="referencedCommentId" type="string | null">
-  The ID of another comment this comment references. Set at creation only: leave it out or pass `null` for none; an empty string is refused.
-</ParamField>
-
-<ParamField body="attachments" type="Record<string, any>[]">
-  File or media attachments.
-
-  At most 50.
-</ParamField>
-
-<ParamField body="metadata" type="Record<string, any>">
-  Arbitrary public metadata.
+<ParamField body="attachments" type="Record<string, any>[]" default="[]">
+  Objects of any shape to store with the comment. At most 50.
 </ParamField>
 
 <ParamField body="images" type="{ files: (Blob | File)[] }">
-  Images on the comment, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for comment images. With images or files, the request is sent as `multipart/form-data`. A request takes at most 20 files in all. Requires the `files-images` bundle.
+  Images to upload, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for comment images. Takes JPEG, PNG, WebP, AVIF or TIFF, up to 50 MB each (or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits)). At most 20 files in one call, over `images` and `files` together. With either, the request is sent as `multipart/form-data`. Requires the `files-images` bundle.
 </ParamField>
 
 <ParamField body="files" type="{ files: (Blob | File)[] }">
-  Files on the comment, stored as uploaded. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Requires the `files-images` bundle.
+  Files to upload, stored as they are. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Takes any file except programs, scripts, installers, disk images and Office files with macros ([Accepted files](/v8/data-models/file#accepted-files)), unless the project [accepts fewer types](/v8/sdk/storage/upload-settings#accepted-file-types) for comments. Requires the `files-images` bundle.
 </ParamField>
 
 <ParamField body="pathParts" type="string[]">
-  Sub-folders for the files this call uploads, under the project's base folder for the `comments` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 comment/client-folders-off` when the project's settings turn client sub-folders off for that kind. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
+  Sub-folders for the files this call uploads, such as `["albums", "2026"]`, under the project's base folder for the `comments` kind ([Folders](/v8/sdk/storage/upload-settings#folders)). An upload with `pathParts` is refused with `400 comment/client-folders-off` unless the project turned [client sub-folders](/v8/sdk/storage/upload-settings#client-sub-folders) on for that kind; they are off by default. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
-<ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the comment's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent. Send `"files"` with an upload to get the uploaded files back.
+<ParamField body="parentCommentId" type="string | null">
+  The ID of the comment this one replies to. Leave it out or pass `null` for a top-level comment; an empty string is refused. Must be on the same entity. Set at creation only. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
 </ParamField>
 
-**Returns** — `Promise<Comment>`, its author a [user summary](/v8/data-models/user#user-summary). With `include: "files"` the created comment carries `files` (`[]` for none or without the `files-images` bundle) and the author's `avatarFile`.
+<ParamField body="referencedCommentId" type="string | null">
+  The ID of a comment this one quotes, on any entity. Leave it out or pass `null` for none; an empty string is refused. Set at creation only.
+</ParamField>
 
-When the server refuses the comment, the call rejects with its error — among them `403 comment/parent-deleted` and `403 comment/parent-removed` for a reply to a deleted or removed comment, `403 comment/referenced-deleted` and `403 comment/referenced-removed` for a quote of one, and `409 comment/foreign-id-taken` for a `foreignId` already in use. See [Create Comment → Error Responses](/v8/api-reference/comments/create-comment#error-responses) for the full list.
+<ParamField body="foreignId" type="string | null">
+  Your application's identifier for this comment, up to 255 characters and unique across the project's comments. `null` or a blank string is the same as leaving it out.
+</ParamField>
+
+<ParamField body="mentions" type="Mention[]" default="[]">
+  Users or spaces mentioned in the comment: `{ type: "user", id, username, foreignId? }` or `{ type: "space", id, slug }`. Mentioned users are notified. At most 50.
+</ParamField>
+
+<ParamField body="metadata" type="Record<string, any>" default="{}">
+  Any custom data to store with the comment. Up to 64 KB as JSON.
+</ParamField>
+
+<ParamField body="include" type='"files" | "files"[]'>
+  Extra data to add to the returned comment. The only value is `"files"`: it adds the comment's `files` and its author's `avatarFile`, which are otherwise absent. Pass it with an upload to get the uploaded files back.
+</ParamField>
+
+**Returns:** `Promise<Comment>`, the new [comment](/v8/data-models/comment), its author a [user summary](/v8/data-models/user#user-summary). With `include: "files"` it also carries `files` (images with their variants, `[]` for none) and the author's `avatarFile`; without the `files-images` bundle they are empty (`files: []`, `avatarFile: null`).
+
+**Errors:** `404 comment/entity-not-found` (the entity, parent or quoted comment doesn't exist or isn't available to the author), `403 comment/parent-deleted` and `403 comment/parent-removed` (a reply to a deleted or removed comment), `403 comment/referenced-deleted` and `403 comment/referenced-removed` (a quote of one), `403 space/posting-not-allowed` (the author is banned in the space), `403 user/suspended`, `409 comment/foreign-id-taken`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`. See [Create Comment](/v8/api-reference/comments/create-comment#error-responses) for the full list.
 
 ---
 
@@ -86,27 +89,48 @@ When the server refuses the comment, the call rejects with its error — among t
 
 Fetches a single comment by its ID.
 
+**Endpoint:** [`GET /comments/:commentId`](/v8/api-reference/comments/fetch-comment)
+
 ```typescript
-const comment = await sublay.comments.fetchComment({ commentId: "cmt_abc123" });
+const comment = await sublay.comments.fetchComment({
+  commentId: "7d1f4b2a-9c3e-4e58-b6a0-2f8d5c1e9a47",
+  include: ["user", "parent"],
+});
 ```
 
 <ParamField body="commentId" type="string" required>
-  The Sublay comment ID.
+  The ID of the comment to fetch.
 </ParamField>
 
 <ParamField body="include" type="CommentIncludeParam">
-  Associations to populate, as a single value or an array: `"user"`, `"entity"`, `"space"`, `"parent"`, `"grants"`, `"files"` (every file record in the response: the comment's images and files, the `avatarFile` of its author and of `entity.space`, and the own files of the parent comment and the entity when those are included; empty values without the `files-images` bundle).
+  Extra data to add, as a single value or an array:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary).
+  - `"entity"`: the entity the comment is on, as [its stored record](/v8/data-models/comment#the-included-entity). `null` when it isn't available to the viewer.
+  - `"space"`: the entity's space, as `entity.space`, a [space summary](/v8/data-models/space#space-summary). It also brings `entity`.
+  - `"parent"`: `parentComment`, for replies. With `"user"`, it carries its own author.
+  - `"grants"`: the comment's [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
+  - `"files"`: every file record in the response: the comment's images and files, the `avatarFile` of its author and of `entity.space`, and the own files of the parent comment and the entity when those are included. Empty without the `files-images` bundle.
 </ParamField>
 
-<SpaceReputationParams variant="context" field="body" />
+<ParamField body="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean }">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Needs `"user"` in `include`. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-**Returns** — `Promise<Comment>`
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+**Returns:** `Promise<Comment>`, the [comment](/v8/data-models/comment). The comment comes back as a thread shows it: in full with `isAuthorBlocked: true` when the signed-in user blocked its author, or as a [placeholder](/v8/data-models/comment#placeholders) when it was deleted, when a moderator removed it (its author still gets it in full), or when its author blocked the signed-in user (`isUnavailable: true`).
+
+**Errors:** `404 comment/not-found` when no such comment exists, when the viewer can't read its entity's space, when the entity is soft-deleted, or when the entity's author blocked the viewer (the viewer's own comments still load).
 
 ---
 
 ### fetchCommentByForeignId
 
-Fetches a comment by your application's own identifier.
+Fetches a single comment by the `foreignId` your application gave it when creating it.
+
+**Endpoint:** [`GET /comments/by-foreign-id`](/v8/api-reference/comments/fetch-comment-by-foreign-id)
 
 ```typescript
 const comment = await sublay.comments.fetchCommentByForeignId({
@@ -115,73 +139,42 @@ const comment = await sublay.comments.fetchCommentByForeignId({
 ```
 
 <ParamField body="foreignId" type="string" required>
-  Your application's comment identifier.
+  The comment's `foreignId`, matched exactly. A deleted comment keeps its `foreignId` and is returned as a placeholder.
 </ParamField>
 
 <ParamField body="include" type="CommentIncludeParam">
-  Associations to populate, as a single value or an array: `"user"`, `"entity"`, `"space"`, `"parent"`, `"grants"`, `"files"` (every file record in the response: the comment's images and files, the `avatarFile` of its author and of `entity.space`, and the own files of the parent comment and the entity when those are included; empty values without the `files-images` bundle).
+  Extra data to add, as a single value or an array:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary).
+  - `"entity"`: the entity the comment is on, as [its stored record](/v8/data-models/comment#the-included-entity). `null` when it isn't available to the viewer.
+  - `"space"`: the entity's space, as `entity.space`, a [space summary](/v8/data-models/space#space-summary). It also brings `entity`.
+  - `"parent"`: `parentComment`, for replies. With `"user"`, it carries its own author.
+  - `"grants"`: the comment's [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
+  - `"files"`: every file record in the response: the comment's images and files, the `avatarFile` of its author and of `entity.space`, and the own files of the parent comment and the entity when those are included. Empty without the `files-images` bundle.
 </ParamField>
 
-<SpaceReputationParams variant="context" field="body" />
+<ParamField body="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean }">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Needs `"user"` in `include`. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-**Returns** — `Promise<Comment>`
-
----
-
-### updateComment
-
-Updates a comment's content, its metadata, or both.
-
-```typescript
-const comment = await sublay.comments.updateComment({
-  commentId: "cmt_abc123",
-  content: "Edited comment text",
-});
-```
-
-<ParamField body="commentId" type="string" required>
-  The Sublay comment ID to update.
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
 </ParamField>
 
-<ParamField body="content" type="string | null">
-  The new content for the comment. `null` or a blank string clears the text when the comment keeps a GIF, attachments or files; the edit is refused when nothing would remain (`400 comment/invalid-body`). Send `content`, `metadata` or both.
-</ParamField>
+**Returns:** `Promise<Comment>`, the [comment](/v8/data-models/comment), under the same rules as [`fetchComment`](#fetchcomment).
 
-<ParamField body="metadata" type="object">
-  Replaces the comment's metadata wholesale (not merged).
-</ParamField>
-
-<ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the comment's `files` (`[]` without the files-images bundle). Without it there is no `files` key.
-</ParamField>
-
-**Returns** — `Promise<Comment>`
-
----
-
-### deleteComment
-
-Deletes a comment. It stays in its thread as a [placeholder](/v8/data-models/comment#placeholders). Its text, GIF, mentions, attachments, metadata, files and AI search entry are erased; its replies and reactions stay. See [What a delete erases](/v8/api-reference/comments/delete-comment#what-a-delete-erases).
-
-```typescript
-await sublay.comments.deleteComment({ commentId: "cmt_abc123" });
-```
-
-<ParamField body="commentId" type="string" required>
-  The Sublay comment ID to delete.
-</ParamField>
-
-**Returns** — `Promise<void>`
+**Errors:** `404 comment/not-found` when no such comment exists, when the viewer can't read its entity's space, when the entity is soft-deleted, or when the entity's author blocked the viewer (the viewer's own comments still load).
 
 ---
 
 ### fetchManyComments
 
-Fetches one level of a comment thread, cursor-paginated: an entity's top-level comments (`entityId`) or a comment's direct replies (`parentCommentId`). Exactly one of the two is required; the props type refuses neither and both. Optionally nests a few levels of replies inside each returned comment. See [Fetch Many Comments](/v8/api-reference/comments/fetch-many-comments) for the full contract — placeholders, block flags and the request size limit.
+Fetches one level of a comment thread, cursor-paginated: an entity's top-level comments (`entityId`) or a comment's direct replies (`parentCommentId`). It can also nest a few levels of replies inside each returned comment.
+
+**Endpoint:** [`GET /comments`](/v8/api-reference/comments/fetch-many-comments)
 
 ```typescript
 const { data, pagination } = await sublay.comments.fetchManyComments({
-  entityId: "ent_xyz789",
+  entityId: "0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30",
   sortBy: "top",
   limit: 20,
   include: "user",
@@ -189,16 +182,21 @@ const { data, pagination } = await sublay.comments.fetchManyComments({
   replyLimit: 3, // …up to 3 per comment
 });
 
-// Next page
-const next = await sublay.comments.fetchManyComments({
-  entityId: "ent_xyz789",
-  sortBy: "top",
-  limit: 20,
-  cursor: pagination.nextCursor,
-});
+// Next page: the same options, plus the cursor
+if (pagination.hasMore) {
+  const next = await sublay.comments.fetchManyComments({
+    entityId: "0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30",
+    sortBy: "top",
+    limit: 20,
+    include: "user",
+    replyDepth: 2,
+    replyLimit: 3,
+    cursor: pagination.nextCursor,
+  });
+}
 ```
 
-For a user's comments across entities, use [`users.fetchCommentsByUserId`](/v8/js-sdk/users#fetchcommentsbyuserid).
+Pass exactly one of `entityId` and `parentCommentId`: neither or both is refused with `400 comment/invalid-query`. For a user's comments across entities, use [`users.fetchCommentsByUserId`](/v8/js-sdk/users#fetchcommentsbyuserid).
 
 <ParamField body="entityId" type="string">
   Fetch this entity's top-level comments. Pass this or `parentCommentId`, not both.
@@ -208,161 +206,249 @@ For a user's comments across entities, use [`users.fetchCommentsByUserId`](/v8/j
   Fetch this comment's direct replies. Pass it without `entityId`: the parent decides the entity.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  How many comments at the level being fetched. Server default `10`, max `100`.
+<ParamField body="limit" type="number" default={10}>
+  How many comments at the level being fetched: a whole number of at least `1`. Above `100` it is treated as `100`.
 </ParamField>
 
 <ParamField body="cursor" type="string | null">
   `pagination.nextCursor` from the previous response, passed as returned. Omit it, or pass `null`, for the first page. Send the same `sortBy`, `sortDir` and `sortByReaction` as the request that returned it.
 </ParamField>
 
-<ParamField body="sortBy" type='"createdAt" | "top" | "controversial"'>
-  Sort for the level being fetched. `"top"` ranks by the raw count of `sortByReaction`. Server default `"createdAt"`.
+<ParamField body="sortBy" type='"createdAt" | "top" | "controversial"' default="createdAt">
+  Sort for the level being fetched: by creation time, by the raw count of `sortByReaction`, or by how evenly up and down votes are split.
 </ParamField>
 
 <ParamField body="sortDir" type='"asc" | "desc"'>
-  Applies to `"createdAt"` and `"top"`; not accepted with `"controversial"`, which ranks one way only. Server default `"desc"` (newest or most first) for an `entityId` fetch; for a `parentCommentId` fetch, `"asc"` (oldest first) with `"createdAt"` and `"desc"` with `"top"`.
+  Applies to `"createdAt"` and `"top"`; not accepted with `"controversial"`, which ranks one way only. Defaults to `"desc"` (newest or most first) for an `entityId` fetch; for a `parentCommentId` fetch, to `"asc"` (oldest first) with `"createdAt"` and `"desc"` with `"top"`.
 </ParamField>
 
-<ParamField body="sortByReaction" type="ReactionType">
-  With `sortBy: "top"` only: the reaction to rank by. Server default `"upvote"`. Ignored and not sent with any other sort.
+<ParamField body="sortByReaction" type="ReactionType" default="upvote">
+  With `sortBy: "top"` only: the reaction to rank by. One of `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Not sent with any other sort.
 </ParamField>
 
-<ParamField body="replyDepth" type="number">
-  Levels of replies to nest under each returned comment (`0`–`5`). Server default `0`.
+<ParamField body="replyDepth" type="number" default={0}>
+  Levels of replies to nest under each returned comment, from `0` to `5`. A request that could return more than 500 comments, nested replies included, is refused with `400 comment/reply-budget-exceeded` ([Request size limit](/v8/api-reference/comments/fetch-many-comments#request-size-limit)).
 </ParamField>
 
-<ParamField body="replyLimit" type="number">
-  Replies per comment in the nested levels (at least `1`). Server default `3`.
+<ParamField body="replyLimit" type="number" default={3}>
+  Replies per comment in the nested levels, at least `1`. Above `100` it is treated as `100`.
 </ParamField>
 
-<ParamField body="replySortBy" type='"createdAt" | "top" | "controversial"'>
-  Sort for the nested levels, independent of `sortBy`. Server default `"createdAt"`.
+<ParamField body="replySortBy" type='"createdAt" | "top" | "controversial"' default="createdAt">
+  Sort for the nested levels, independent of `sortBy`.
 </ParamField>
 
 <ParamField body="replySortDir" type='"asc" | "desc"'>
-  Sort direction for the nested levels. Server default `"asc"` (oldest first) for `"createdAt"`, `"desc"` (most first) for `"top"`. Not sent with `replySortBy: "controversial"`, which ranks one way only.
+  Sort direction for the nested levels. Defaults to `"asc"` (oldest first) for `"createdAt"` and `"desc"` (most first) for `"top"`. Not sent with `replySortBy: "controversial"`, which ranks one way only.
 </ParamField>
 
-<ParamField body="replySortByReaction" type="ReactionType">
-  With `replySortBy: "top"` only: the reaction the nested levels rank by. Server default `"upvote"`. Ignored and not sent with any other `replySortBy` (or none).
+<ParamField body="replySortByReaction" type="ReactionType" default="upvote">
+  With `replySortBy: "top"` only: the reaction the nested levels rank by. Takes the same values as `sortByReaction`. Not sent with any other `replySortBy` (or none).
 </ParamField>
 
 <ParamField body="include" type='"user" | "grants" | "files" | ("user" | "grants" | "files")[]'>
-  Related data to populate, at every level. `"files"` adds every file record in the response: each comment's images and files, and its author's `avatarFile` (with `"user"`); empty without the `files-images` bundle (`files: []`, `avatarFile: null`). The author is a [user summary](/v8/data-models/user#user-summary).
+  Extra data to add to every comment, nested replies included:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary).
+  - `"grants"`: the comment's [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
+  - `"files"`: the comment's images and files, and its author's `avatarFile` (with `"user"`). Empty without the `files-images` bundle (`files: []`, `avatarFile: null`).
 </ParamField>
 
-<SpaceReputationParams variant="context" field="body" />
+<ParamField body="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean }">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Needs `"user"` in `include`. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-**Returns** — `Promise<CursorPaginatedResponse<Comment>>` — `{ data, pagination: { nextCursor, hasMore } }`. With `replyDepth` above `0`, each comment carries nested `replies` in the same shape.
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+**Returns:** `Promise<CursorPaginatedResponse<Comment>>`: `{ data, pagination: { nextCursor, hasMore } }`. Deleted, removed and unavailable comments stay in the list as [placeholders](/v8/data-models/comment#placeholders). With `replyDepth` above `0`, each comment carries nested `replies` in the same shape; to continue one, call this with that comment as `parentCommentId`, its `replies.pagination.nextCursor` as `cursor`, and the reply sort as `sortBy`, `sortDir` and `sortByReaction`.
+
+A thread the signed-in user can't read, or of an entity that doesn't exist, comes back as an empty page, not an error.
+
+---
+
+### updateComment
+
+Changes a comment's text, its metadata, or both. Only the comment's author can.
+
+**Endpoint:** [`PATCH /comments/:commentId`](/v8/api-reference/comments/update-comment)
+
+```typescript
+const comment = await sublay.comments.updateComment({
+  commentId: "7d1f4b2a-9c3e-4e58-b6a0-2f8d5c1e9a47",
+  content: "Edited comment text",
+});
+```
+
+<ParamField body="commentId" type="string" required>
+  The ID of the comment to update.
+</ParamField>
+
+<ParamField body="content" type="string | null">
+  The new text. `null` or a blank string clears the text when the comment keeps a GIF, attachments or files; the edit is refused when nothing would remain (`400 comment/invalid-body`). Omit it to leave the text as it is. Send `content`, `metadata` or both.
+</ParamField>
+
+<ParamField body="metadata" type="Record<string, any>">
+  Your own data for the comment, up to 64 KB as JSON. Replaces the stored metadata as a whole, with no merging; `{}` clears it.
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array. The only value is `"files"`: it adds the comment's `files` (`[]` for none and without the `files-images` bundle). Without it there is no `files` key.
+</ParamField>
+
+**Returns:** `Promise<Comment>`, the updated [comment](/v8/data-models/comment), without `user`.
+
+**Errors:** `403 comment/forbidden` (the signed-in user isn't the author), `403 user/suspended`, `403 space/posting-not-allowed` (the author is banned in the space), `404 comment/not-found` (missing, deleted, removed by a moderator, or not available to the author), `400 comment/webhook-validation-failed`. See [Update Comment](/v8/api-reference/comments/update-comment#error-responses) for the full list.
+
+---
+
+### deleteComment
+
+Deletes a comment. Only the comment's author can, also after a moderator removed it. The comment stays in its thread as a [placeholder](/v8/data-models/comment#placeholders). Its text, GIF, mentions, attachments, metadata, files and AI search entry are erased; its replies and reactions stay. The reputation the author earned for creating it is taken back. See [What a delete erases](/v8/api-reference/comments/delete-comment#what-a-delete-erases).
+
+**Endpoint:** [`DELETE /comments/:commentId`](/v8/api-reference/comments/delete-comment)
+
+```typescript
+await sublay.comments.deleteComment({
+  commentId: "7d1f4b2a-9c3e-4e58-b6a0-2f8d5c1e9a47",
+});
+```
+
+<ParamField body="commentId" type="string" required>
+  The ID of the comment to delete.
+</ParamField>
+
+**Returns:** `Promise<void>`
+
+**Errors:** `403 comment/forbidden` (the signed-in user isn't the author), `403 user/suspended`, `404 comment/already-deleted`, `404 comment/not-found`.
 
 ---
 
 ### addReaction
 
-Adds the logged-in user's reaction to a comment and returns the full populated comment.
+Adds the signed-in user's reaction to a comment, or changes it to another type. Sending the reaction the user already has changes nothing. A new reaction notifies the comment's author and changes their reputation by the [reaction's effect](/v8/data-models/reaction#reactiontype), when the `notifications` and `reputation` bundles are installed.
+
+**Endpoint:** [`POST /comments/:commentId/reactions`](/v8/api-reference/comments/add-reaction)
 
 ```typescript
 const comment = await sublay.comments.addReaction({
-  commentId: "cmt_abc123",
+  commentId: "7d1f4b2a-9c3e-4e58-b6a0-2f8d5c1e9a47",
   reactionType: "like",
 });
 ```
 
 <ParamField body="commentId" type="string" required>
-  The Sublay comment ID.
+  The ID of the comment to react to.
 </ParamField>
 
 <ParamField body="reactionType" type="ReactionType" required>
-  One of: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"`, `"funny"`.
+  One of `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the comment's `files` (`[]` without the files-images bundle). Without it there is no `files` key.
+  A single value or an array. The only value is `"files"`: it adds the comment's `files` (`[]` for none and without the `files-images` bundle). Without it there is no `files` key.
 </ParamField>
 
-**Returns** — `Promise<Comment>`
+**Returns:** `Promise<Comment>`, the updated [comment](/v8/data-models/comment) as the reacting user sees it, without `user`: `userReaction` and `reactionCounts` reflect the new reaction.
+
+**Errors:** `403 user/suspended`, `403 space/posting-not-allowed` (the user is banned in the space), `404 comment/not-found` (missing, deleted, removed by a moderator, or not available to the user).
 
 ---
 
 ### removeReaction
 
-Removes the logged-in user's reaction from a comment and returns the full populated comment.
+Removes the signed-in user's reaction from a comment, also from a deleted or removed one. The reaction's effect on the author's reputation is taken back.
+
+**Endpoint:** [`DELETE /comments/:commentId/reactions`](/v8/api-reference/comments/remove-reaction)
 
 ```typescript
 const comment = await sublay.comments.removeReaction({
-  commentId: "cmt_abc123",
+  commentId: "7d1f4b2a-9c3e-4e58-b6a0-2f8d5c1e9a47",
 });
 ```
 
 <ParamField body="commentId" type="string" required>
-  The Sublay comment ID.
+  The ID of the comment to remove the reaction from.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the comment's `files` (`[]` without the files-images bundle). Without it there is no `files` key.
+  A single value or an array. The only value is `"files"`: it adds the comment's `files` (`[]` for none and without the `files-images` bundle). Without it there is no `files` key.
 </ParamField>
 
-**Returns** — `Promise<Comment>`
+**Returns:** `Promise<Comment>`, the updated [comment](/v8/data-models/comment) as that user sees it, without `user`. When the user has no reaction on the comment, it comes back unchanged.
+
+**Errors:** `403 user/suspended`, `404 comment/not-found` (missing, or not available to the user).
 
 ---
 
 ### fetchReactions
 
-Fetches a paginated list of reactions on a comment, optionally filtered by reaction type.
+Fetches one page of the reactions on a comment, each with the user who reacted. Reactions by users with a block between them and the signed-in user, in either direction, are left out.
+
+**Endpoint:** [`GET /comments/:commentId/reactions`](/v8/api-reference/comments/fetch-reactions)
 
 ```typescript
 const { data, pagination } = await sublay.comments.fetchReactions({
-  commentId: "cmt_abc123",
-  reactionType: "like",
+  commentId: "7d1f4b2a-9c3e-4e58-b6a0-2f8d5c1e9a47",
+  reactionType: "upvote",
   page: 1,
   limit: 20,
 });
 ```
 
 <ParamField body="commentId" type="string" required>
-  The Sublay comment ID.
+  The ID of the comment.
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array. The only value is `"files"`: it adds each user's `avatarFile` (`null` for none and without the `files-images` bundle). Without it there is no `avatarFile` key.
+</ParamField>
+
+<ParamField body="page" type="number" default={1}>
+  Page number, starting at `1`.
+</ParamField>
+
+<ParamField body="limit" type="number" default={20}>
+  Reactions per page: a whole number from `1` to `100`. A larger one is refused with `400 comment/invalid-query`, never lowered to `100`.
 </ParamField>
 
 <ParamField body="reactionType" type="ReactionType">
-  Filter to a specific reaction type.
+  Only reactions of this type: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Without it, all types are returned.
 </ParamField>
 
-<ParamField body="page" type="number">
-  Page number (1-indexed).
+<ParamField body="sortDir" type='"asc" | "desc"' default="desc">
+  Sort by the time of the reaction: `"desc"` is newest first.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 comment/invalid-query`, never lowered to `100`.
+<ParamField body="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean }">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
 </ParamField>
 
-<ParamField body="sortDir" type="string">
-  Sort direction: `"asc"` or `"desc"`.
-</ParamField>
+**Returns:** `Promise<FetchCommentReactionsResponse>`: `{ data, pagination: { page, pageSize, totalPages, totalItems, hasMore } }`, where `data` holds [reactions](/v8/data-models/reaction), each with its `user`.
 
-<SpaceReputationParams variant="context" field="body" />
-
-<ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
-</ParamField>
-
-**Returns** — `Promise<{ data: Reaction[]; pagination: { page: number; pageSize: number; totalPages: number; totalItems: number; hasMore: boolean } }>`
+**Errors:** `404 comment/not-found` (missing, removed by a moderator, or not available to the caller). A deleted comment still lists its reactions.
 
 ---
 
 ### fetchMyReaction
 
-Gets the logged-in user's reaction on a comment. Returns `null` if there is no reaction.
+Fetches the signed-in user's own reaction on a comment. Every comment you fetch already carries it as `userReaction`.
+
+**Endpoint:** [`GET /comments/:commentId/reactions/me`](/v8/api-reference/comments/get-user-reaction)
 
 ```typescript
 const { reactionType } = await sublay.comments.fetchMyReaction({
-  commentId: "cmt_abc123",
+  commentId: "7d1f4b2a-9c3e-4e58-b6a0-2f8d5c1e9a47",
 });
-// reactionType is "like" | "upvote" | ... | null
 ```
 
 <ParamField body="commentId" type="string" required>
-  The Sublay comment ID.
+  The ID of the comment.
 </ParamField>
 
-**Returns** — `Promise<{ reactionType: ReactionType | null }>`. Rejects with `404 comment/not-found` when the comment doesn't exist, or is on an entity whose author has blocked the user (the user's own comments excepted).
+**Returns:** `Promise<{ reactionType: ReactionType | null }>`: `null` when the user hasn't reacted.
+
+**Errors:** `404 comment/not-found` (missing, on an entity whose author blocked the user unless the comment is their own, or not available to the user).

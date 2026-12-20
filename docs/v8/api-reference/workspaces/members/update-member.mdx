@@ -4,6 +4,12 @@ api: "PATCH /v8/:projectId/workspaces/:workspaceId/members/:userId"
 description: "Edit a member's access or profile fields, with two capability tiers"
 ---
 
+| Request | `PATCH /v8/:projectId/workspaces/:workspaceId/members/:userId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
+
 Edits a member, with **two capability tiers by field sensitivity**:
 
 - **Powerful fields** (`capabilities`, `permissions`, and rank — as either `rank` or `relativeRank`) require **`edit-member-access`**, plus the [rank rule](/v8/data-models/workspace-member#rank-semantics) and the [no-escalation](/v8/data-models/workspace-member#no-privilege-escalation) guard.
@@ -80,6 +86,42 @@ Returns the updated [WorkspaceMember](/v8/data-models/workspace-member) object.
     ```
     `userId` is the acting user (the token's user, or the user named by `actingUserId`). This route acts on another member. Your own membership is [`GET /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/fetch-my-membership) to read it, [`PATCH /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/update-my-membership) to edit your title, and [`DELETE /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/leave-workspace) to leave.
   </Accordion>
+  <Accordion title="Rank out of range — 400">
+    ```json
+    { "error": "The resolved rank (2147483648) is out of range — ranks are integers from 0 to 2147483647.", "code": "workspace/invalid-body" }
+    ```
+    Checked after the offset is resolved. Out-of-range `rank` / `relativeRank` input is refused earlier by the schema, with the same code.
+  </Accordion>
+  <Accordion title="Both rank coordinates supplied — 400">
+    ```json
+    { "error": "relativeRank: Provide either rank (absolute) or relativeRank (offset from you), not both.", "code": "workspace/invalid-body", "param": "relativeRank" }
+    ```
+    A schema rejection, so the message is prefixed with the field it was reported against.
+  </Accordion>
+  <Accordion title="Missing Acting User — 400">
+    ```json
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "workspace/missing-user-id" }
+    ```
+    A service key called this route without naming an `actingUserId`. Every gate on this route is measured against the editor's own standing, so the edit must be performed *as* somebody — act as the owner for an unrestricted edit.
+  </Accordion>
+  <Accordion title="Acting User Not Allowed — 400">
+    ```json
+    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "workspace/acting-user-not-allowed" }
+    ```
+    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+  </Accordion>
+  <Accordion title="Wrong Location — 400">
+    ```json
+    { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "workspace/wrong-location", "param": "actingUserId" }
+    ```
+    A field this endpoint reads from the body was sent in the query string. `actingUserId` and every body field go in the JSON body.
+  </Accordion>
+  <Accordion title="Invalid Path Parameter — 400">
+    ```json
+    { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
+    ```
+    Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
+  </Accordion>
   <Accordion title="Forbidden — 403">
     One message per tier, depending on which fields the request touched. Powerful fields (`capabilities`, `permissions`, `rank`, `relativeRank`):
 
@@ -106,18 +148,6 @@ Returns the updated [WorkspaceMember](/v8/data-models/workspace-member) object.
     { "error": "You may only set ranks strictly below your own.", "code": "workspace/insufficient-rank" }
     ```
   </Accordion>
-  <Accordion title="Rank out of range — 400">
-    ```json
-    { "error": "The resolved rank (2147483648) is out of range — ranks are integers from 0 to 2147483647.", "code": "workspace/invalid-body" }
-    ```
-    Checked after the offset is resolved. Out-of-range `rank` / `relativeRank` input is refused earlier by the schema, with the same code.
-  </Accordion>
-  <Accordion title="Both rank coordinates supplied — 400">
-    ```json
-    { "error": "relativeRank: Provide either rank (absolute) or relativeRank (offset from you), not both.", "code": "workspace/invalid-body", "param": "relativeRank" }
-    ```
-    A schema rejection, so the message is prefixed with the field it was reported against.
-  </Accordion>
   <Accordion title="No Escalation — 403">
     The offending values are named. Capabilities:
 
@@ -133,35 +163,11 @@ Returns the updated [WorkspaceMember](/v8/data-models/workspace-member) object.
 
     Only **added** values are checked — removing a capability or permission is governed by rank alone.
   </Accordion>
-  <Accordion title="Missing Acting User — 400">
-    ```json
-    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "workspace/missing-user-id" }
-    ```
-    A service key called this route without naming an `actingUserId`. Every gate on this route is measured against the editor's own standing, so the edit must be performed *as* somebody — act as the owner for an unrestricted edit.
-  </Accordion>
-  <Accordion title="Acting User Not Allowed — 400">
-    ```json
-    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "workspace/acting-user-not-allowed" }
-    ```
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
-  </Accordion>
-  <Accordion title="Wrong Location — 400">
-    ```json
-    { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "workspace/wrong-location", "param": "actingUserId" }
-    ```
-    A field this endpoint reads from the body was sent in the query string. `actingUserId` and every body field go in the JSON body.
-  </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
     ```
     Returned when a service key names an `actingUserId` that isn't a user in this project.
-  </Accordion>
-  <Accordion title="Invalid Path Parameter — 400">
-    ```json
-    { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
-    ```
-    Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
   </Accordion>
   <Accordion title="Not Found — 404">
     The workspace doesn't exist, or the acting user has no relation to it (the two answer alike):

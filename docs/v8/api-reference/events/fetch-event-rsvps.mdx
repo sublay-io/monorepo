@@ -4,9 +4,15 @@ api: "GET /v8/:projectId/events/:eventId/rsvps"
 description: "List the named guest list (who RSVP'd) for an event"
 ---
 
+| Request | `GET /v8/:projectId/events/:eventId/rsvps` |
+|---|---|
+| **Sign-in** | Optional: a user token, a service key, or neither |
+| **Bundle** | [`events`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
+
 Returns a paginated list of [EventRsvp](/v8/data-models/event-rsvp) records, each with the `user` populated — the **named** guest list. Results are ordered by `createdAt` descending.
 
-Authentication is optional. The viewer is the signed-in user, or the user a service key names in `actingUserId`; a service key naming nobody is treated as anonymous, with no bypass. The event is first loaded behind the [visibility predicate](/v8/data-models/event#visibility), so a caller without access to the event gets `404`. The named list itself is then gated:
+The viewer is the signed-in user, or the user a service key names in `actingUserId`; a service key naming nobody is treated as anonymous, with no bypass. The event is first loaded behind the [visibility predicate](/v8/data-models/event#visibility), so a caller without access to the event gets `404`. The named list itself is then gated:
 
 - **Any viewer** (including anonymous) can see it when the event's `guestListVisible` is `true`.
 - When it's `false`: **hosts** who are active members of the event's space (or admins or moderators of a space above it) and not banned in it or a space above it (any host, for an event with no space) and the **space's active admins and moderators** can see it.
@@ -26,10 +32,6 @@ Aggregate RSVP **counts** are always public via the event's `rsvpCounts` — thi
   `files` — adds each guest's `user.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
-<ParamField query="actingUserId" type="string">
-  Service key only: the user to read as, exactly as their own access token: their event visibility, whether they host it and whether they're on the event's space team (an admin or moderator of the event's space or of a space above it). Leave it out for the anonymous view (a `public` event's list, and only when `guestListVisible` is `true`). A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 event/acting-user-not-allowed`).
-</ParamField>
-
 <ParamField query="page" type="number">
   Page number (1-indexed): a whole number, `1` or more. Defaults to `1`. Any other value returns `400 event/invalid-query` with `param: "page"`.
 </ParamField>
@@ -42,6 +44,10 @@ Aggregate RSVP **counts** are always public via the event's `rsvpCounts` — thi
   Comma-separated RSVP statuses to filter by, e.g. `"going,maybe"`: any of `going`, `maybe` and `not-going`, matched exactly (another case returns `400 event/invalid-query`; `not_going` returns `400 event/unsupported-param`). When omitted, all statuses are returned.
 </ParamField>
 
+<ParamField query="actingUserId" type="string">
+  Service key only: the user to read as, exactly as their own access token: their event visibility, whether they host it and whether they're on the event's space team (an admin or moderator of the event's space or of a space above it). Leave it out for the anonymous view (a `public` event's list, and only when `guestListVisible` is `true`). A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 event/acting-user-not-allowed`).
+</ParamField>
+
 ## Response
 
 Returns a paginated response: `{ data: EventRsvp[], pagination: {...} }`. Each row's `user` is a [user summary](/v8/data-models/user#user-summary), with its `avatarFile` when `include` contains `files`.
@@ -49,16 +55,6 @@ Returns a paginated response: `{ data: EventRsvp[], pagination: {...} }`. Each r
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Not Found / No Access — 404">
-    ```json
-    { "error": "Event not found.", "code": "event/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Guest List Hidden — 403">
-    ```json
-    { "error": "This event's guest list is not visible.", "code": "event/guest-list-hidden" }
-    ```
-  </Accordion>
   <Accordion title="Invalid Query — 400">
     Returned for an invalid query value, such as a `status` entry that isn't exactly `going`, `maybe` or `not-going`. `error` starts with the field name.
     ```json
@@ -82,6 +78,16 @@ Returns a paginated response: `{ data: EventRsvp[], pagination: {...} }`. Each r
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "event/acting-user-not-allowed" }
     ```
   </Accordion>
+  <Accordion title="Guest List Hidden — 403">
+    ```json
+    { "error": "This event's guest list is not visible.", "code": "event/guest-list-hidden" }
+    ```
+  </Accordion>
+  <Accordion title="Not Found / No Access — 404">
+    ```json
+    { "error": "Event not found.", "code": "event/not-found" }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
     Returned when a service key names an `actingUserId` that isn't a user in this project.
 
@@ -91,4 +97,6 @@ Returns a paginated response: `{ data: EventRsvp[], pagination: {...} }`. Each r
   </Accordion>
 </AccordionGroup>
 
-See also: [useFetchEventRsvps](/v8/hooks/events/use-fetch-event-rsvps)
+## See Also
+
+- [useFetchEventRsvps](/v8/hooks/events/use-fetch-event-rsvps)

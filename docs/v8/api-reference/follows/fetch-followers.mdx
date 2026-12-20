@@ -4,7 +4,11 @@ api: "GET /v8/:projectId/follows/followers"
 description: "Get a paginated list of the authenticated user's followers"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Request | `GET /v8/:projectId/follows/followers` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`follows`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
 
 Returns a paginated list of users who follow the authenticated user. Unlike the [user-scoped endpoint](/v8/api-reference/users/follows/get-followers), this route always returns data for the current authenticated user.
 
@@ -40,11 +44,23 @@ Returns a paginated list of users who follow the authenticated user. Unlike the 
   Service key only, and required with one: the user this request acts as. Their followers are listed. A user token always acts as its own user and must not send it (`400 follow/acting-user-not-allowed`).
 </ParamField>
 
-### Space-scoped reputation
+### Space-scoped Reputation
 
 This endpoint has no space in context, so the opt-in `spaceReputationId` accepts a space **`<uuid>`** or **`none`** only — `context` is rejected (400). It adds a `spaceReputation` field to each returned user, alongside the always-present `reputation` total. Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation).
 
-<SpaceReputationParams variant="user" field="query" rest />
+<ParamField query="spaceReputationId" type="string">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - A space ID: the reputation earned in that space.
+  - `none`: the reputation earned outside any space.
+  - `context` is refused with a `400`, because there is no space to take it from.
+
+  An empty value is the same as leaving it out. Any other value is refused with a `400`.
+</ParamField>
+
+<ParamField query="spaceReputationDescendants" type="boolean" default={false}>
+  `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
+</ParamField>
 
 ## Response
 
@@ -107,12 +123,6 @@ On success, returns HTTP `200` with a paginated response:
     }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "follow/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
 
@@ -136,9 +146,15 @@ On success, returns HTTP `200` with a paginated response:
     }
     ```
   </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "follow/user-not-found" }
+    ```
+  </Accordion>
 </AccordionGroup>
 
 ## See Also
 
 - [`useFetchFollowers` hook](/v8/hooks/follows/use-fetch-followers)
-- [Get Followers (by user ID)](/v8/api-reference/users/follows/get-followers)
+- [Fetch Followers by User ID](/v8/api-reference/users/follows/get-followers)

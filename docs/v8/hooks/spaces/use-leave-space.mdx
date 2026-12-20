@@ -4,6 +4,12 @@ description: "Leave a space"
 icon: "plug"
 ---
 
+| Import | `import { useLeaveSpace } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Endpoint** | [`DELETE /spaces/:spaceId/members/me`](/v8/api-reference/spaces/membership/leave-space) |
+
 ## Overview
 
 `useLeaveSpace` returns a callable function for leaving a space (`DELETE /spaces/:spaceId/members/me`). The user's membership record is removed. By default only this space is left; pass `includeChildSpaces: true` to leave every space below it too. A ban in a child space stays either way. The space's [owner](/v8/data-models/space#owner) (its `userId`: the top-level space's creator, or whoever inherited the tree when the owner's account was deleted) can't leave (`409 space/owner-cannot-leave`).
@@ -28,11 +34,11 @@ function LeaveButton({ spaceId }: { spaceId: string }) {
 
 ## Parameters
 
-<ParamField path="spaceId" type="string" required>
+<ParamField body="spaceId" type="string" required>
   UUID of the space to leave.
 </ParamField>
 
-<ParamField query="includeChildSpaces" type="boolean" default="false">
+<ParamField body="includeChildSpaces" type="boolean" default={false}>
   Also leave every space below this one, at every level: the user's active, pending and rejected memberships there are removed, with their membership of those spaces' chats. Left out, only this space is left. `leaveSpace` from `useSpace` doesn't take it: call this hook to send it.
 </ParamField>
 

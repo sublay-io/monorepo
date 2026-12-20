@@ -4,6 +4,12 @@ api: "DELETE /v8/:projectId/collections/:collectionId"
 description: "Delete a sub-collection"
 ---
 
+| Request | `DELETE /v8/:projectId/collections/:collectionId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`collections`](/v8/bundles) |
+| **Rate limit** | 10 requests per 5 minutes per IP |
+
 Deletes a sub-collection, every collection under it at any depth, and the saves they hold. The root collection cannot be deleted. The saved entities themselves are not deleted.
 
 ## Path Parameters
@@ -33,17 +39,6 @@ Returns `200` with the IDs of every collection the request deleted.
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Collection Not Found — 404">
-    Returned when the collection doesn't exist, doesn't belong to the authenticated user, or is the root collection (which cannot be deleted).
-    ```json
-    { "error": "Collection not found.", "code": "collection/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    { "error": "Server error.", "code": "collection/server-error" }
-    ```
-  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -54,12 +49,6 @@ Returns `200` with the IDs of every collection the request deleted.
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "collection/acting-user-not-allowed" }
-    ```
-  </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "collection/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
@@ -83,6 +72,23 @@ Returns `200` with the IDs of every collection the request deleted.
       "code": "collection/unsupported-param",
       "param": "userId"
     }
+    ```
+  </Accordion>
+  <Accordion title="Collection Not Found — 404">
+    Returned when the collection doesn't exist, doesn't belong to the authenticated user, or is the root collection (which cannot be deleted).
+    ```json
+    { "error": "Collection not found.", "code": "collection/not-found" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "collection/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Server Error — 500">
+    ```json
+    { "error": "Server error.", "code": "collection/server-error" }
     ```
   </Accordion>
 </AccordionGroup>

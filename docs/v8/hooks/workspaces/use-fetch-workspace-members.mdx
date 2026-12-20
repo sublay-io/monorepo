@@ -4,6 +4,12 @@ description: "The unified roster read — one entry per distinct user"
 icon: "plug"
 ---
 
+| Import | `import { useFetchWorkspaceMembers } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Endpoint** | [`GET /workspaces/:workspaceId/members`](/v8/api-reference/workspaces/members/list-members) |
+
 ## Overview
 
 `useFetchWorkspaceMembers` returns a callable for the [unified roster](/v8/api-reference/workspaces/members/list-members): one entry per distinct user, each with a `reasons` array. Always returned in full (never paginated), under `data`. With `countOnly`, the shape is `WorkspaceRosterCountsResponse` instead.
@@ -44,15 +50,15 @@ function Roster({ workspaceId }: { workspaceId: string }) {
 
 Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
 
-<ParamField path="workspaceId" type="string" required>
+<ParamField body="workspaceId" type="string" required>
   The workspace UUID.
 </ParamField>
 
-<ParamField path="include" type="WorkspaceMemberIncludeParam">
+<ParamField body="include" type="WorkspaceMemberIncludeParam">
   As a single value or an array: the add-on buckets `"ancestorOwners"`, `"reachHolders"`, `"descendants"`, and `"files"`, which adds each person's `user.avatarFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
-<ParamField path="countOnly" type="boolean">
+<ParamField body="countOnly" type="boolean">
   Return per-reason counts + a distinct-user total instead of the roster.
 </ParamField>
 
@@ -70,6 +76,6 @@ Each `WorkspaceRosterEntry` is `{ user, reasons }` (`user` is a [user summary](/
   **The gate is per node.** With `include=descendants`, each `descendant-member` reason is judged against your resolved standing on *its own* workspace, not on the one you asked about — so operating people on the parent does not unfence a **sealed** child's ranks and capabilities. Seeing a descendant's roster and seeing its members' authority are two different tiers. (`relativeRank` is a separate matter: it is uniformly absent on descendant rows for everyone.)
 </Warning>
 
-## Related
+## See Also
 
 - [List Members API](/v8/api-reference/workspaces/members/list-members)

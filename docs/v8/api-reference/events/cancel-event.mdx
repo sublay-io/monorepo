@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/events/:eventId/cancel"
 description: "Cancel an event without deleting it (the owner or the admins and moderators of the space or a space above it)"
 ---
 
+| Request | `POST /v8/:projectId/events/:eventId/cancel` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`events`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Cancels an event by setting its `status` to `"cancelled"`. The event remains fetchable, but new and changed RSVPs are rejected. Allowed for the event's **owner** (also when they are no longer an active member of its space) and for an active admin or moderator of the event's space or of a space above it. Other hosts can't cancel an event that has an owner. When the owner's account was deleted, any of its hosts may cancel it — for an event in a space, only while an active member of that space (an event kept after the `spaces` bundle was uninstalled counts as having no space here). A service key acts as the user it names in `actingUserId`, with that user's powers.
 
 On cancel, an `event-cancelled` notification is fanned out to the `going`/`maybe` RSVP holders who can still see the event (best-effort, requires the `notifications` bundle).
@@ -65,18 +71,6 @@ Returns the updated [Event](/v8/data-models/event) object with `status: "cancell
     }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "event/user-not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Not Found — 404">
-    The event doesn't exist, or the caller can't [see it](/v8/data-models/event#visibility) and isn't one of its hosts.
-    ```json
-    { "error": "Event not found.", "code": "event/not-found" }
-    ```
-  </Accordion>
   <Accordion title="Forbidden — 403">
     The caller isn't the owner or an admin or moderator of the event's space or of a space above it (other hosts included), and the event has an owner — or the event has no owner and the caller isn't one of its hosts.
     ```json
@@ -89,6 +83,20 @@ Returns the updated [Event](/v8/data-models/event) object with `status: "cancell
     { "error": "Hosts must be active members of this event's space, or admins or moderators of a space above it, and not banned from it or a space above it, to do this.", "code": "event/not-space-member" }
     ```
   </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "event/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    The event doesn't exist, or the caller can't [see it](/v8/data-models/event#visibility) and isn't one of its hosts.
+    ```json
+    { "error": "Event not found.", "code": "event/not-found" }
+    ```
+  </Accordion>
 </AccordionGroup>
 
-See also: [useCancelEvent](/v8/hooks/events/use-cancel-event)
+## See Also
+
+- [useCancelEvent](/v8/hooks/events/use-cancel-event)

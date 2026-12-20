@@ -4,11 +4,15 @@ api: "POST /v8/:projectId/push-notifications/send"
 description: "Send a push notification to one or more users across all their registered devices"
 ---
 
+| Request | `POST /v8/:projectId/push-notifications/send` |
+|---|---|
+| **Sign-in** | Required: a service key |
+| **Bundle** | [`push`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Fans a push notification out to every registered device binding belonging to the listed users. The server dispatches to APNs (iOS), FCM (Android), and the Web Push protocol in parallel, using whichever platform credentials are configured for this project.
 
 Requires a service key (`Authorization: Bearer <serviceKey>`). End-user tokens are rejected — this endpoint is intended for your backend, not for end users calling it directly. The key sends as the app: name the recipients in `userIds`; sending `actingUserId` is refused (`400 push-send/unsupported-param`).
-
-Requires the `push` bundle.
 
 ## Body Parameters
 
@@ -34,7 +38,7 @@ Requires the `push` bundle.
   **One notification per account, not per device.** A physical device can be bound to several accounts at once. If two of the `userIds` are signed in on the same device, that device receives two notifications — one per account, each with its own `recipientUserId`.
 </Note>
 
-### Rich payload fields
+### Rich Payload Fields
 
 All optional. Each is mapped to whichever platform(s) support it at dispatch time and silently ignored on platforms that have no equivalent. See the [Push Notifications guide](/v8/push-notifications#rich-notification-payloads) for the client-side setup some of these require (Android channels, the iOS Notification Service Extension, your web service worker).
 
@@ -137,6 +141,17 @@ Returns `200` with a `results` map keyed by user ID (lowercase, whatever case yo
     ```
     Returned when `userIds` is empty, exceeds 100 entries or holds something that isn't a user id, or when required fields are missing.
   </Accordion>
+  <Accordion title="Unsupported Parameter — 400">
+    The request sent `actingUserId`, in the body or the query. This endpoint always acts as the app, so there is no user to name.
+
+    ```json
+    {
+      "error": "`actingUserId` isn't accepted here: this endpoint always acts as the app.",
+      "code": "push-send/unsupported-param",
+      "param": "actingUserId"
+    }
+    ```
+  </Accordion>
   <Accordion title="Elevated Auth Required — 403">
     ```json
     {
@@ -157,6 +172,14 @@ Returns `200` with a `results` map keyed by user ID (lowercase, whatever case yo
     }
     ```
   </Accordion>
+  <Accordion title="Server Error — 500">
+    ```json
+    { "error": "Internal server error.", "code": "push-send/server-error" }
+    ```
+    The fan-out itself failed. Nothing beyond this code is returned. Note that a
+    failure while pruning dead tokens *after* delivery does not reach here — the
+    pushes were delivered and the response is still `200`.
+  </Accordion>
   <Accordion title="Bundle Provisioning — 503">
     ```json
     {
@@ -167,25 +190,6 @@ Returns `200` with a `results` map keyed by user ID (lowercase, whatever case yo
     }
     ```
     Returned while the `push` bundle is mid-install. Retry shortly.
-  </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    { "error": "Internal server error.", "code": "push-send/server-error" }
-    ```
-    The fan-out itself failed. Nothing beyond this code is returned. Note that a
-    failure while pruning dead tokens *after* delivery does not reach here — the
-    pushes were delivered and the response is still `200`.
-  </Accordion>
-  <Accordion title="Unsupported Parameter — 400">
-    The request sent `actingUserId`, in the body or the query. This endpoint always acts as the app, so there is no user to name.
-
-    ```json
-    {
-      "error": "`actingUserId` isn't accepted here: this endpoint always acts as the app.",
-      "code": "push-send/unsupported-param",
-      "param": "actingUserId"
-    }
-    ```
   </Accordion>
 </AccordionGroup>
 

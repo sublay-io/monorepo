@@ -4,6 +4,12 @@ description: "The current user's inbox — live pending workspace invitations ad
 icon: "plug"
 ---
 
+| Import | `import { useFetchMyWorkspaceInvites } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Endpoint** | [`GET /workspace-invites`](/v8/api-reference/workspaces/invitations/list-my-invites) |
+
 ## Overview
 
 `useFetchMyWorkspaceInvites` returns a callable for the signed-in user's **live** pending invites (`status='pending' AND expiresAt > now`), matched by `userId` from the token, across **every** workspace. This is the read that powers a "You've been invited" screen — and unlike every other workspace-invite read, each item embeds `workspace: { id, name }` and a populated `invitedBy` (alongside the bare `invitedById`), since the invitee otherwise has no reach on either (a direct workspace read 404s for a non-member).
@@ -37,7 +43,7 @@ function PendingInvites() {
 
 None — the user is derived from the token.
 
-<ParamField path="include" type="FilesIncludeParam">
+<ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the inviter's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
@@ -45,7 +51,7 @@ None — the user is derived from the token.
 
 Returns `{ data: MyWorkspaceInvitation[] }`, the server's response as is: under `data`, each item a [WorkspaceInvitation](/v8/data-models/workspace-invitation) with `workspace` and `invitedBy` embedded (see the note on that page). `invitedBy` is `null` when the inviter's user record no longer exists. Never paginated.
 
-## Related
+## See Also
 
 - [`useFetchWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-workspace-invites) — the **outbox** counterpart
 - [`useAcceptWorkspaceInvite`](/v8/hooks/workspaces/use-accept-workspace-invite) · [`useDeclineWorkspaceInvite`](/v8/hooks/workspaces/use-decline-workspace-invite)

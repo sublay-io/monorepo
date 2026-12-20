@@ -4,49 +4,88 @@ description: "Fetch one level of a comment thread, cursor-paginated, with option
 icon: "plug"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Import | `import { useFetchManyComments } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`comments`](/v8/bundles) |
+| **Endpoint** | [`GET /comments`](/v8/api-reference/comments/fetch-many-comments) |
 
 ## Overview
 
-`useFetchManyComments` returns a function that fetches one level of a comment thread ([`GET /comments`](/v8/api-reference/comments/fetch-many-comments)): an entity's top-level comments (`entityId`) or a comment's direct replies (`parentCommentId`). It's the fetch function behind `useEntityComments` and `useReplies`. Use it directly when you need full control over a thread request.
+`useFetchManyComments` returns a function that fetches one page of one level of a comment thread: an entity's top-level comments (`entityId`) or a comment's direct replies (`parentCommentId`). Use it when you manage the list and the cursor yourself.
 
-For a user's comments across entities, use [`useFetchCommentsByUserId`](/v8/hooks/comments/use-fetch-comments-by-user-id).
+Use a sibling instead when you want:
+
+- a list that keeps its own state, sort and "load more": [`useFetchManyCommentsWrapper`](/v8/hooks/comments/use-fetch-many-comments-wrapper);
+- a full comment section, with posting and replies: [`useCommentSection`](/v8/hooks/comments/use-comment-section);
+- a user's comments across entities: [`useFetchCommentsByUserId`](/v8/hooks/comments/use-fetch-comments-by-user-id).
+
+It works signed in or signed out. A signed-in user also gets what only they can see, such as the comments of spaces they are a member of.
 
 ## Usage Example
 
 ```tsx
+import { useCallback, useEffect, useState } from "react";
 import { useFetchManyComments, type Comment } from "@sublay/react-js";
-import { useEffect, useState } from "react";
 
 function TopComments({ entityId }: { entityId: string }) {
-  const fetchComments = useFetchManyComments();
+  const fetchManyComments = useFetchManyComments();
   const [comments, setComments] = useState<Comment[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  const fetchPage = useCallback(
+    (pageCursor: string | null) =>
+      fetchManyComments({
+        entityId,
+        sortBy: "top",
+        limit: 10,
+        include: "user",
+        replyDepth: 1, // also bring each comment's first replies
+        replyLimit: 2,
+        cursor: pageCursor,
+      }),
+    [fetchManyComments, entityId],
+  );
 
   useEffect(() => {
-    fetchComments({
-      entityId,
-      sortBy: "top",
-      limit: 10,
-      include: "user",
-      replyDepth: 1, // also bring each comment's first replies
-      replyLimit: 2,
-    }).then((res) => {
-      setComments(res.data);
-      setCursor(res.pagination.nextCursor);
-    });
-  }, [entityId]);
+    let current = true;
+    setComments([]);
+    setCursor(null);
+    setFailed(false);
+    fetchPage(null)
+      .then((page) => {
+        if (!current) return;
+        setComments(page.data);
+        setCursor(page.pagination.nextCursor);
+      })
+      .catch(() => current && setFailed(true));
+    return () => {
+      current = false;
+    };
+  }, [fetchPage]);
 
   const loadMore = async () => {
-    if (!cursor) return;
-    const res = await fetchComments({ entityId, sortBy: "top", limit: 10, cursor, include: "user" });
-    setComments((prev) => [...prev, ...res.data]);
-    setCursor(res.pagination.nextCursor);
+    try {
+      const page = await fetchPage(cursor);
+      setComments((previous) => [...previous, ...page.data]);
+      setCursor(page.pagination.nextCursor);
+    } catch {
+      setFailed(true);
+    }
   };
 
   return (
     <>
-      <ul>{comments.map((c) => <li key={c.id}>{c.content}</li>)}</ul>
+      {comments.map((comment) => (
+        <div key={comment.id}>
+          <p>{comment.content}</p>
+          <ul>
+            {comment.replies?.data.map((reply) => <li key={reply.id}>{reply.content}</li>)}
+          </ul>
+        </div>
+      ))}
+      {failed && <p>Couldn't load comments.</p>}
       {cursor && <button onClick={loadMore}>Load more</button>}
     </>
   );
@@ -55,80 +94,109 @@ function TopComments({ entityId }: { entityId: string }) {
 
 ## Parameters
 
-Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
+Passed to the returned function, as one object. Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
 
-Pass exactly one of `entityId` or `parentCommentId`; the props type refuses neither and both. A replies fetch takes `parentCommentId` alone, since the parent decides the entity.
+Pass exactly one of `entityId` and `parentCommentId`. With neither, the function rejects without sending a request; with both, the server refuses it (`comment/invalid-query`).
 
-<ParamField path="entityId" type="string">
+<ParamField body="entityId" type="string | null">
   Fetch this entity's top-level comments.
 </ParamField>
 
-<ParamField path="parentCommentId" type="string">
-  Fetch this comment's direct replies.
+<ParamField body="parentCommentId" type="string | null">
+  Fetch this comment's direct replies. Pass it without `entityId`: the parent decides the entity.
 </ParamField>
 
-<ParamField path="limit" type="number">
-  How many comments at the level being fetched. Server default `10`, max `100`.
+<ParamField body="limit" type="number | null" default={10}>
+  How many comments at the level being fetched. Above `100` it is treated as `100`. With `0` the function rejects without sending a request.
 </ParamField>
 
-<ParamField path="cursor" type="string | null">
-  `pagination.nextCursor` from the previous response. Omit for the first page. Send the same sort as the request that returned it.
+<ParamField body="cursor" type="string | null">
+  `pagination.nextCursor` from the previous response, passed as returned. Omit it for the first page. Send the same `sortBy`, `sortDir` and `sortByReaction` as the request that returned it.
 </ParamField>
 
-<ParamField path="sortBy" type="CommentsSortByOptions">
-  `"createdAt"`, `"top"` (raw count of `sortByReaction`) or `"controversial"`. Server default `"createdAt"`.
+<ParamField body="sortBy" type="CommentsSortByOptions | null" default="createdAt">
+  `"createdAt"`, `"top"` (by the count of `sortByReaction`) or `"controversial"`.
 </ParamField>
 
-<ParamField path="sortDir" type='"asc" | "desc"'>
-  Applies to `"createdAt"` and `"top"`; not accepted with `"controversial"`, which ranks one way only. Server default `"desc"` (newest or most first) for an `entityId` fetch; for a `parentCommentId` fetch, `"asc"` (oldest first) with `"createdAt"` and `"desc"` with `"top"`.
+<ParamField body="sortDir" type='"asc" | "desc" | null'>
+  Applies to `"createdAt"` and `"top"`; not accepted with `"controversial"`, which ranks one way only. Defaults to `"desc"` (newest or most first) for an `entityId` fetch; for a `parentCommentId` fetch, to `"asc"` (oldest first) with `"createdAt"` and `"desc"` with `"top"`.
 </ParamField>
 
-<ParamField path="sortByReaction" type="ReactionType">
-  With `sortBy: "top"` only: the reaction to rank by. Server default `"upvote"`. Ignored and not sent with any other sort.
+<ParamField body="sortByReaction" type="ReactionType | null" default="upvote">
+  With `sortBy: "top"` only: the reaction to rank by. One of `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Not sent with any other sort.
 </ParamField>
 
-<ParamField path="replyDepth" type="number">
-  Levels of replies to nest under each returned comment (`0`–`5`). Server default `0`.
+<ParamField body="replyDepth" type="number | null" default={0}>
+  Levels of replies to nest under each returned comment, from `0` to `5`. A request that could return more than 500 comments, nested replies included, is refused with `comment/reply-budget-exceeded` ([Request size limit](/v8/api-reference/comments/fetch-many-comments#request-size-limit)).
 </ParamField>
 
-<ParamField path="replyLimit" type="number">
-  Replies per comment in the nested levels (at least `1`). Server default `3`.
+<ParamField body="replyLimit" type="number | null" default={3}>
+  Replies per comment in the nested levels, at least `1`. Above `100` it is treated as `100`.
 </ParamField>
 
-<ParamField path="replySortBy" type="CommentReplySortByOptions">
-  Sort for the nested levels: `"createdAt"`, `"top"` or `"controversial"`, independent of `sortBy`. Server default `"createdAt"`.
+<ParamField body="replySortBy" type="CommentReplySortByOptions | null" default="createdAt">
+  Sort for the nested levels: `"createdAt"`, `"top"` or `"controversial"`, independent of `sortBy`.
 </ParamField>
 
-<ParamField path="replySortDir" type='"asc" | "desc"'>
-  Sort direction for the nested levels. Server default `"asc"` (oldest first) for `"createdAt"`, `"desc"` (most first) for `"top"`. Not sent with `replySortBy: "controversial"`, which ranks one way only.
+<ParamField body="replySortDir" type='"asc" | "desc" | null'>
+  Sort direction for the nested levels. Defaults to `"asc"` (oldest first) for `"createdAt"` and `"desc"` (most first) for `"top"`. Not sent with `replySortBy: "controversial"`, which ranks one way only.
 </ParamField>
 
-<ParamField path="replySortByReaction" type="ReactionType">
-  With `replySortBy: "top"` only: the reaction the nested levels rank by. Server default `"upvote"`. Ignored and not sent with any other `replySortBy` (or none).
+<ParamField body="replySortByReaction" type="ReactionType | null" default="upvote">
+  With `replySortBy: "top"` only: the reaction the nested levels rank by. One of `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Not sent with any other `replySortBy` (or none).
 </ParamField>
 
-<ParamField path="include" type='"user" | "grants" | "files" | ("user" | "grants" | "files")[]'>
-  Related data to populate, at every level. `"user"` adds each author as a [user summary](/v8/data-models/user#user-summary); `"files"` adds the comment's images and files and the author's `avatarFile` (empty without the `files-images` bundle).
+<ParamField body="include" type='"user" | "grants" | "files" | ("user" | "grants" | "files")[] | null'>
+  Extra data to add to every comment, nested replies included:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary).
+  - `"grants"`: the comment's [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
+  - `"files"`: the comment's images and files, and the author's `avatarFile`. Empty without the `files-images` bundle.
 </ParamField>
 
-<SpaceReputationParams variant="context" field="path" />
+<ParamField body="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean } | null">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Needs `"user"` in `include`. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-A request can return at most 500 comments, nested replies included — see [Request size limit](/v8/api-reference/comments/fetch-many-comments#request-size-limit).
+  - `spaceId`: a space ID, `"context"` for the space of the entity, or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 ## Returns
 
-A `Promise<CursorPaginatedResponse<Comment>>`:
+The function resolves to one page, a `CursorPaginatedResponse<Comment>`.
 
 <ResponseField name="data" type="Comment[]">
-  The comments at the requested level. With `replyDepth` above `0`, each carries nested `replies` (`{ data, pagination }`). When `spaceReputation` is requested, each embedded author carries an added `spaceReputation` number. See [Reputation](/v8/data-models/reputation).
+  The [comments](/v8/data-models/comment) at the requested level. Deleted, removed and unavailable comments stay in the list as [placeholders](/v8/data-models/comment#placeholders). With `replyDepth` above `0`, each carries nested `replies` (`{ data, pagination }`).
 </ResponseField>
 
 <ResponseField name="pagination.nextCursor" type="string | null">
-  Pass as `cursor` to get the next page. `null` when there's nothing more.
+  Pass it as `cursor` to get the next page. `null` when there is nothing more.
 </ResponseField>
 
 <ResponseField name="pagination.hasMore" type="boolean">
   Whether more comments exist after this page.
 </ResponseField>
 
-See [Fetch Many Comments](/v8/api-reference/comments/fetch-many-comments) for placeholders, block flags and how to continue nested replies.
+A thread the signed-in user can't read, or of an entity that doesn't exist, comes back as an empty page, not an error.
+
+To load more of a comment's nested replies, call the function with that comment as `parentCommentId`, its `replies.pagination.nextCursor` as `cursor`, and the reply sort as `sortBy`, `sortDir` and `sortByReaction`.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror).
+
+| Code | Meaning |
+|---|---|
+| `comment/reply-budget-exceeded` | The request could return more than 500 comments: lower `limit`, `replyDepth` or `replyLimit` |
+| `comment/cursor-sort-mismatch` | `cursor` came from a request with another sort: start again without it |
+| `comment/invalid-cursor` | `cursor` isn't one the API returned |
+| `comment/invalid-query` | A parameter has a value the server doesn't take |
+
+See [Fetch Many Comments](/v8/api-reference/comments/fetch-many-comments#error-responses) for the full list.
+
+## See Also
+
+- [Fetch Many Comments](/v8/api-reference/comments/fetch-many-comments): the endpoint
+- [Use comments](/v8/hooks/comments/use-fetch-many-comments-wrapper)
+- [Fetch comments by user](/v8/hooks/comments/use-fetch-comments-by-user-id)
+- [Comment data model](/v8/data-models/comment)

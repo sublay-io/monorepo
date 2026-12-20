@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/workspaces/:workspaceId/invites/:inviteId/revoke"
 description: "Revoke a pending invitation"
 ---
 
+| Request | `POST /v8/:projectId/workspaces/:workspaceId/invites/:inviteId/revoke` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
+
 Marks a pending invitation `revoked`. Requires the `invite` capability (or owner). Fires `workspace.invite.revoked`.
 
 ## Path Parameters
@@ -29,29 +35,6 @@ Marks a pending invitation `revoked`. Requires the `invite` capability (or owner
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Forbidden — 403">
-    ```json
-    { "error": "Capability 'invite' required.", "code": "workspace/forbidden" }
-    ```
-    The acting user can see the workspace but has no `invite` capability on it.
-  </Accordion>
-  <Accordion title="Not Found — 404">
-    The workspace doesn't exist, or the acting user has no relation to it (not its owner, an ancestor owner, a member or a reach-holder): the two answer alike, with the same body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives.
-    ```json
-    { "error": "Workspace not found.", "code": "workspace/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Invite Not Found — 404">
-    ```json
-    { "error": "Invitation not found.", "code": "workspace/invite-not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Not Pending — 409">
-    ```json
-    { "error": "This invitation is no longer pending.", "code": "workspace/not-pending" }
-    ```
-    The invitation is already `accepted`, `declined`, or `revoked`.
-  </Accordion>
   <Accordion title="Invalid Path Parameter — 400">
     ```json
     { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
@@ -91,10 +74,33 @@ Marks a pending invitation `revoked`. Requires the `invite` capability (or owner
     ```
     A field this endpoint reads from the body was sent in the query string. `actingUserId` and every body field go in the JSON body.
   </Accordion>
+  <Accordion title="Forbidden — 403">
+    ```json
+    { "error": "Capability 'invite' required.", "code": "workspace/forbidden" }
+    ```
+    The acting user can see the workspace but has no `invite` capability on it.
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    The workspace doesn't exist, or the acting user has no relation to it (not its owner, an ancestor owner, a member or a reach-holder): the two answer alike, with the same body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives.
+    ```json
+    { "error": "Workspace not found.", "code": "workspace/not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Invite Not Found — 404">
+    ```json
+    { "error": "Invitation not found.", "code": "workspace/invite-not-found" }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
     ```
     Returned when a service key names an `actingUserId` that isn't a user in this project.
+  </Accordion>
+  <Accordion title="Not Pending — 409">
+    ```json
+    { "error": "This invitation is no longer pending.", "code": "workspace/not-pending" }
+    ```
+    The invitation is already `accepted`, `declined`, or `revoked`.
   </Accordion>
 </AccordionGroup>

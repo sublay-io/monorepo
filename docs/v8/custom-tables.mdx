@@ -13,7 +13,7 @@ Sublay ships pre-modeled tables for the features you'd otherwise have to build �
   and bundle tables are never reachable through it.
 </Note>
 
-## The `custom_` invisibility model
+## The `custom_` Invisibility Model
 
 Every custom table is stored with a `custom_` prefix on its physical name, but you never type that prefix. You work with **logical** names everywhere:
 
@@ -31,7 +31,7 @@ The prefix is what guarantees the `/db` surface can never reach a built-in table
   collision with the prefix mechanism.
 </Warning>
 
-## Managed columns
+## Managed Columns
 
 Every custom table is created with a set of **server-managed columns** that you never write to directly:
 
@@ -44,7 +44,7 @@ Every custom table is created with a set of **server-managed columns** that you 
 
 These columns are reserved at create time and at add-column time — you cannot define a column with any of these names. They are rejected from insert/update bodies (a write that includes `id`, `createdAt`, `updatedAt`, or `deletedAt` is refused with `400 database/managed-column`). `deletedAt` is **read-visible** — you can filter and sort by it and surface it with `includeDeleted` — but never writable.
 
-### Timestamps and soft-delete
+### Timestamps and Soft-delete
 
 Two flags, set when you create the table, control the managed columns:
 
@@ -53,7 +53,7 @@ Two flags, set when you create the table, control the managed columns:
 
 A non-paranoid table has no `deletedAt` column, so every delete is a hard delete.
 
-## Column types
+## Column Types
 
 A custom column is one of nine logical types. Every value you write is checked against its column's type, and every value you read comes back in one fixed form:
 
@@ -75,7 +75,7 @@ A custom column is one of nine logical types. Every value you write is checked a
 - **`null` means no value**, on every type. It is accepted only on a nullable column. On a `json` column, `null` is stored as no value, never as the JSON value `null`, and reads back as `null`.
 - Each column carries a `nullable` flag and an optional `defaultValue`. See [Column defaults](#column-defaults).
 
-### Column defaults
+### Column Defaults
 
 A column's `defaultValue`, on [Create Table](/v8/api-reference/custom-tables/create-table) and [Add Column](/v8/api-reference/custom-tables/add-column), is always a string. It must be a value a row write could store in that column, written as text. The string is checked exactly as sent; surrounding spaces are not trimmed. Leave `defaultValue` out, or send `null`, for no default.
 
@@ -105,7 +105,7 @@ A default that breaks these rules is refused with `400 database/invalid-default-
 
 **Required columns on a table that has rows.** Adding a column with `nullable: false` and no `defaultValue` to a table that has any row, soft-deleted rows included, is refused with `409 database/column-needs-default` (`param` is `defaultValue`): the existing rows would have no value for it. Give the column a `defaultValue`, which fills it on every existing row, or add it with `nullable: true`. On an empty table, a required column needs no default.
 
-### Writing rows
+### Writing Rows
 
 [Insert Row](/v8/api-reference/custom-tables/insert-row), [Bulk Insert Rows](/v8/api-reference/custom-tables/bulk-insert-rows) and [Update Row](/v8/api-reference/custom-tables/update-row) check every key in the body. The first problem found is answered with a `400`, nothing is written, and `param` names the failing input: the column name, or `rows.<index>.<column>` in a bulk insert.
 
@@ -120,7 +120,7 @@ In rare cases the database itself refuses a value the checks above let through. 
 
 **Columns added outside Sublay.** A column whose type isn't one of the nine above (added to the table directly in the database) takes a string, number or boolean, unchecked; an array or object is refused with `400 database/invalid-value`. When the database refuses the value, the answer is also `invalid-value`: `"A value doesn't match its column's type."` or `"A value is too long for its column."`. A check added to the table directly in the database, on any column, refuses a value with `invalid-value` and `"A value breaks a check on its column."`.
 
-### Filtering rows
+### Filtering Rows
 
 [Fetch Rows](/v8/api-reference/custom-tables/fetch-many-rows) and [Bulk Delete Rows](/v8/api-reference/custom-tables/bulk-delete-rows) take up to 50 `filters`, all AND-combined. Each is `{ "column", "operator", "value" }`:
 
@@ -174,7 +174,7 @@ Custom tables are reachable from every Sublay SDK and from the dashboard:
 
 Table **management** (DDL — creating tables, adding columns, changing [access settings](#access-control)) is available in two places only: the **Node SDK** (service-key) and the **dashboard**. The JS SDK and the React hook are row-only, because they authenticate as an end user and hold no service key. Their row calls are allowed only as far as each table's [access settings](#access-control) let a signed-in user, or a caller with no token, go.
 
-## The dashboard data editor
+## The Dashboard Data Editor
 
 The dashboard ships a full data editor for custom tables, under the project's **Database** view:
 
@@ -213,7 +213,7 @@ These ceilings are generous for legitimate data models and far below Postgres's 
 | `database/column-limit-reached` | The table's current columns, managed ones included (at most 100). | Drop a column you no longer need.                |
 | `database/too-many-columns`     | Every column the table has ever had, dropped ones included (Postgres's 1,600 slots). | Recreate the table. Dropping columns doesn't help. |
 
-## Usage and quotas
+## Usage and Quotas
 
 Custom tables count toward your plan's usage like any other data:
 
@@ -228,7 +228,7 @@ Custom tables count toward your plan's usage like any other data:
 }
 ```
 
-## Access control
+## Access Control
 
 Every custom table has three settings that decide who can use its rows. Table **management** (creating and dropping tables, adding and dropping columns, changing these settings) is separate: it always needs a service key or, in the dashboard, an owner or admin role.
 
@@ -268,7 +268,7 @@ A table locked to `service` works from the Node SDK straight away. To read or wr
 
 To see a table's settings, call [Get Table](/v8/api-reference/custom-tables/get-table) or the Node SDK's [`fetchTable`](/v8/node-sdk/tables-management#fetchtable). To change them, call [Update Table Access](/v8/api-reference/custom-tables/update-table-access), the Node SDK's [`updateTableAccess`](/v8/node-sdk/tables-management#updatetableaccess), or use the table's **Access** button in the dashboard.
 
-### Legacy-open tables
+### Legacy-open Tables
 
 A table created through the v7 API, or created before Sublay had table settings, is **legacy open**: anyone can run every row operation on it, hard deletes, restores and `includeDeleted` included. [Get Table](/v8/api-reference/custom-tables/get-table) shows it with `legacyOpen: true`. While `legacyOpen` is `true`, the three settings it lists are not applied.
 
@@ -280,7 +280,7 @@ A table created through the v7 API, or created before Sublay had table settings,
   still has the access it needs under the settings you pick.
 </Warning>
 
-### Owned rows
+### Owned Rows
 
 A table with **owned rows** has a `userId` column of type `uuid` that Sublay treats as each row's **author**. `owner` in `readAccess` or `modifyAccess` needs owned rows; setting it on a table without them is refused with `400 database/owned-rows-required`. A table without owned rows has no author, and nothing below applies to it.
 
@@ -306,7 +306,7 @@ The service key sets or changes a row's author by writing `userId` like any othe
 
 **Turning owned rows off.** Send `ownedRows: false`. While `readAccess` or `modifyAccess` is `owner`, this is refused with `409 database/owned-rows-in-use`, unless the same request switches them to other values. So turning owned rows off never widens who can see or change rows by itself. The `userId` column and its values stay, as an ordinary column you can keep, edit or drop. Turning owned rows back on later adopts that column, with the `adoptExistingColumn` choice above.
 
-### What callers get back
+### What Callers Get Back
 
 A row request first checks that the table exists (`404 database/table-not-found`), then checks access:
 

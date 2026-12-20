@@ -15,9 +15,8 @@ export interface UpdateCommentProps {
   /** Replaces the comment's metadata wholesale (not merged). */
   metadata?: Record<string, any>;
   /**
-   * The user this edit acts as (service key only). Required when the comment
-   * has an author: name the author, and the request runs exactly as their own
-   * access token's. Omit it only for an app-owned comment (no author).
+   * The user this edit acts as (service key only). Required: name the
+   * comment's author, and the request runs exactly as their own access token's.
    */
   actingUserId?: string;
 }

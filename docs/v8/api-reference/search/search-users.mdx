@@ -4,11 +4,17 @@ api: "POST /v8/:projectId/search/users"
 description: "Semantic search over project users"
 ---
 
+| Request | `POST /v8/:projectId/search/users` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`ai-search`](/v8/bundles) |
+| **Rate limit** | 30 requests per minute per IP |
+
 Performs vector-similarity search over user profiles in the project using AI embeddings. Returns the most semantically relevant user profiles for the given query.
 
 **Requires a paid plan with semantic search enabled.**
 
-**Authentication required.** Send a user's access token as `Authorization: Bearer <token>` — missing token → `401`, invalid/expired token → `403` (refresh and retry). A service key is accepted too, and must name the user to search as in `actingUserId` (`400 search/missing-user-id` without it).
+Send a user's access token as `Authorization: Bearer <token>` — missing token → `401`, invalid/expired token → `403` (refresh and retry). A service key is accepted too, and must name the user to search as in `actingUserId` (`400 search/missing-user-id` without it).
 
 **AI needs a named user.** Every search runs as one user and counts against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps): the query's embedding tokens. A `query` longer than the project's question cap is refused (`400 search/query-too-long`), and a user over a limit gets `429 ai/user-limit-reached`.
 
@@ -20,7 +26,7 @@ Users with a block between them and the user searching — the signed-in user, o
   The natural language search query (e.g., a name, username, bio text, or description).
 </ParamField>
 
-<ParamField body="limit" type="number" default="20">
+<ParamField body="limit" type="number" default={20}>
   Maximum number of users to return. Maximum `50`.
 </ParamField>
 
@@ -52,25 +58,11 @@ Each `record` is a full [User](/v8/data-models/user), with `avatarFile` and `ban
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Authentication Required — 401 / 403">
-    The endpoint requires an authenticated user. A missing token returns a bare `401`; an invalid or expired token returns a bare `403` — refresh the access token and retry.
-  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "search/acting-user-not-allowed" }
     ```
     Returned when a user token, or a request with no credentials, sends `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
-  </Accordion>
-  <Accordion title="User Not Found — 404">
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "search/user-not-found" }
-    ```
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-  </Accordion>
-  <Accordion title="Plan Required — 403">
-    ```json
-    { "error": "Semantic search requires a paid plan.", "code": "project/plan-required" }
-    ```
   </Accordion>
   <Accordion title="Missing User ID — 400">
     ```json
@@ -83,6 +75,20 @@ Each `record` is a full [User](/v8/data-models/user), with `avatarFile` and `ban
     { "error": "The query is too long: this project allows at most 2000 characters.", "code": "search/query-too-long", "details": { "max": 2000 } }
     ```
     Returned when `query` is longer than the project's question cap (`maxQuestionChars`). Characters are counted as Unicode code points, so an emoji counts as one. `details.max` is the cap. Nothing is spent.
+  </Accordion>
+  <Accordion title="Authentication Required — 401 / 403">
+    The endpoint requires an authenticated user. A missing token returns a bare `401`; an invalid or expired token returns a bare `403` — refresh the access token and retry.
+  </Accordion>
+  <Accordion title="Plan Required — 403">
+    ```json
+    { "error": "Semantic search requires a paid plan.", "code": "project/plan-required" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "search/user-not-found" }
+    ```
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
   </Accordion>
   <Accordion title="AI Limit Reached — 429">
     ```json

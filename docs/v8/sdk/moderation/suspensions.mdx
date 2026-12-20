@@ -13,7 +13,7 @@ Suspensions are set by project owners and admins from the [Sublay Dashboard](#da
   **Requires the `moderation` bundle.** Suspensions are only available when the `moderation` bundle is installed on your project. On projects without it, suspensions are never queried and writes are never blocked on this basis. See [Bundles](/v8/bundles) to add it.
 </Note>
 
-## What a suspension blocks
+## What a Suspension Blocks
 
 While a user has an active suspension, **every authenticated participation and content write is blocked** — it's a denylist-by-default. This includes:
 
@@ -28,7 +28,7 @@ While a user has an active suspension, **every authenticated participation and c
 - Standalone file and image uploads
 - Filing reports
 
-## What stays open
+## What Stays Open
 
 Reads, sign-in, and account self-management are **never** blocked by a suspension:
 
@@ -42,7 +42,7 @@ Reads, sign-in, and account self-management are **never** blocked by a suspensio
 
 Because a suspended user can still sign in and read, they can see the suspension reason and end date and appeal — which is why sign-in stays open by design.
 
-## The blocked-write response contract
+## The Blocked-write Response Contract
 
 A blocked write returns HTTP **`403`** with this body:
 
@@ -64,17 +64,17 @@ A blocked write returns HTTP **`403`** with this body:
 
 The `reason` and `endDate` are taken from the user's **effective** suspension (see below).
 
-## Effective suspension
+## Effective Suspension
 
 Multiple active suspensions can coexist on one user (for example, a manual suspension and a report-driven auto-suspension). The **effective** suspension is the **furthest-reaching active row** — an indefinite suspension (`endDate: null`) reaches the furthest and always wins the tie-break. A user is considered suspended while **any** active suspension exists.
 
 "Active" means `startDate ≤ now` and (`endDate ≥ now` or `endDate` is `null`).
 
-## SDK: consuming suspension state
+## SDK: Consuming Suspension State
 
 The `@sublay/core` SDK **only consumes** the current user's own suspension state — it does not suspend or lift (that's the [dashboard's](#dashboard-flow) job). There are two surfaces.
 
-### Ambient state — `useUser`
+### Ambient State — `useUser`
 
 [`useUser`](/v8/hooks/user/use-user) exposes derived `isSuspended` and `activeSuspension` fields, computed from the authenticated user's `suspensions` using the same effective definition as the server. Bind your "you're suspended until X" banner or disabled composer to these.
 
@@ -99,7 +99,7 @@ function Composer() {
 
 `activeSuspension` is a `UserSuspension | null` (`{ id, userId, reason, startDate, endDate, createdBy, createdAt, updatedAt }`) — the furthest-reaching active suspension, or `null` when the user isn't suspended.
 
-### Reactive error — `SuspendedError`
+### Reactive Error — `SuspendedError`
 
 If a write is attempted anyway (for example, a suspension lands mid-session), the blocked `403 user/suspended` response is surfaced as a typed, catchable `SuspendedError` carrying `reason` and `endDate`. The SDK discriminates this response **before** its generic 403 → token-refresh handling, so a blocked write is **not** silently retried and does **not** trigger a spurious token refresh.
 
@@ -123,7 +123,7 @@ async function submit() {
 
 Use `isSuspendedError(err)` (or `err instanceof SuspendedError`) to narrow. Both `SuspendedError` and `isSuspendedError` are exported from `@sublay/core`. `SuspendedError` is a [`SublayError`](/v8/hooks/overview#sublayerror) with `code: "user/suspended"` and `status: 403`, so a hook that exposes `error` shows it there too, and `error.code === "user/suspended"` identifies it. Every SDK call refused for a suspension rejects with it, `reason` and `endDate` included, and its `body` is the server's response.
 
-## Dashboard flow
+## Dashboard Flow
 
 Suspending and lifting are done from the **Sublay Dashboard** by project owners and admins — no code integration is required.
 
@@ -135,13 +135,13 @@ Suspending and lifting are done from the **Sublay Dashboard** by project owners 
   Suspension has retroactive bite: enabling it can block users who were suspended before enforcement existed. Lifting is the escape hatch and ships alongside it.
 </Note>
 
-## What suspension deliberately does not do
+## What Suspension Deliberately Does Not Do
 
 - **Reads are never blocked** — a suspended user can read everything they could before.
 - **Sign-in is never blocked** — so the user can see the reason/end date and appeal.
 - **There is no per-app or per-severity configuration.** Suspension is a single, fixed behavior: block participation writes, allow reads and account self-management. There is no advisory level, no read-blocking mode, and no `mute` vs `ban` severity.
 
-## Related
+## See Also
 
 - [useUser hook](/v8/hooks/user/use-user) — `isSuspended` / `activeSuspension`
 - [User data model](/v8/data-models/user) — the `Suspension` shape on `AuthUser`

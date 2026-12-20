@@ -61,7 +61,7 @@ Returned when fetching a single space by ID, shortId, or slug. Includes all `Spa
 
 With `include=files`, the space itself carries `avatarFile` and `bannerFile`, and `parentSpace` and each of `childSpaces` carry their `avatarFile`.
 
-## Space summary
+## Space Summary
 
 The short form of a space, used wherever a space appears inside another record. It never carries a banner, counts, permissions, the description or timestamps.
 
@@ -110,7 +110,7 @@ Always included in `SpaceDetailed.memberPermissions`, and returned as `memberPer
 | `canModerate` | `boolean` | Whether the user can perform moderation actions: `isAdmin` or `isModerator`. |
 | `canRead` | `boolean` | Whether the user can read content in this space, following the reading rules of the spaces above it. |
 
-### How permissions are calculated
+### How Permissions Are Calculated
 
 - **`canRead`** — the user can see the space (see [Who sees a space](#who-sees-a-space)), and either is an active member of it, has admin or moderator power in it from a space above, or its `readingPermission` is `"anyone"` and they can read the space above it. A top-level `"anyone"` space can be read by anyone who can see it. Reading is inherited: below a `"members"` space, every space is members-only too, even one set to `"anyone"`. Such a sub-space can be read by active members of the sub-space itself, of the `"members"` space above it, or of any space in between. A pending, banned or rejected user isn't an active member, so they read a space only where `"anyone"` reading reaches it.
 - **`canPost`** — `canRead`, no ban in this space or in any space above it, and the space's `postingPermission`: `"anyone"` lets every user who can read the space post, `"members"` its active members and its admins and moderators, and `"team"` its admins and moderators — power from a space above counts for both. A ban in a space above counts even when the user has no membership, or a pending one, in this space.
@@ -129,7 +129,7 @@ Always included in `SpaceDetailed.memberPermissions`, and returned as `memberPer
 | `unlisted` | Not listed in the directory ([Fetch Spaces](/v8/api-reference/spaces/fetch-spaces) across levels) or search, for anyone, and listed under its parent (sub-space lists and previews) only for its active members and the admins and moderators of the spaces above it. Reachable by id, short id or slug by anyone who can see the space above it. Joining works as for a public space. |
 | `private` | Seen only by its **active** members and by the admins and moderators of the spaces above it ([power from above](/v8/data-models/space-member#power-from-above)). To everyone else — users with a `pending`, `banned` or `rejected` membership, other users, signed-out callers, and a service key without `actingUserId` — it answers exactly like a space that doesn't exist (`404 space/not-found`), apart from the exceptions under [Where it applies](#where-it-applies). It can't be joined by anyone who can't see it (an admin or moderator of a space above can see it, and join it); its moderators and admins [add](/v8/api-reference/spaces/membership/add-member) its members. |
 
-### Who sees a space
+### Who Sees a Space
 
 A viewer — the signed-in user, or the user a service key names in `actingUserId` — sees a space when they are an active member of it, **or** when they are an active admin or moderator of a space above it, **or** when it isn't `private` and they can see the space above it. A top-level space that isn't `private` is seen by everyone. Power from above doesn't count where the viewer is banned in the space or in a space above it.
 
@@ -137,7 +137,7 @@ So a private space hides everything under it from non-members, whatever those sp
 
 Each space keeps its own `visibility`; nothing is changed or refused when you nest spaces. Visibility changes take effect immediately and are freely reversible.
 
-### Where it applies
+### Where it Applies
 
 - **Single reads** of a space the viewer can't see answer `404 space/not-found` — [by id](/v8/api-reference/spaces/fetch-space), [short id](/v8/api-reference/spaces/fetch-space-by-short-id) and [slug](/v8/api-reference/spaces/fetch-space-by-slug) — and so do its [breadcrumb](/v8/api-reference/spaces/fetch-breadcrumb), [rules](/v8/api-reference/spaces/rules/list-rules), [members](/v8/api-reference/spaces/membership/list-members), [team](/v8/api-reference/spaces/membership/list-team), [join](/v8/api-reference/spaces/membership/join-space), [delete](/v8/api-reference/spaces/delete-space), the moderator and admin actions, creating a sub-space in it (`404 space/parent-not-found`), and creating an event in it (`404 event/space-not-found`). The `404` comes before any permission check, so it never confirms the space exists. [Check my membership](/v8/api-reference/spaces/membership/check-my-membership) is the exception: a user with any membership in the space gets it back.
 - **Lists across levels** — [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces) with `parentSpaceId` left out, `none` or `any`, and [space search](/v8/api-reference/search/search-spaces) — show a space only if it **and every space above it** are `public`, whoever asks.
@@ -152,7 +152,7 @@ Each space keeps its own `visibility`; nothing is changed or refused when you ne
 - **Reputation** — a user's [`spaceReputation`](/v8/data-models/reputation#who-sees-space-reputation) in a space counts only for a viewer who can read that space's content; for anyone else it reads `0`. [Reputation grants](/v8/data-models/reputation-grant) follow the same rule: granting into a space the sender can't read, or on an entity or comment they can't read, answers like a missing space or target (`404`), and the grants list and grant summaries leave out grants tied to a space the viewer can't read and grants on content they can't read.
 - **Notifications** — a notification about content in a space (a mention, a reply or comment, a reaction or reaction milestone, a reputation grant tied to a space or given on an entity or comment in one) goes only to recipients who can read that space when it's sent. Anyone else gets nothing: no notification, no push notification and no `notificationCreated` webhook. A comment goes by its entity's space. Notifications already sent aren't taken back.
 
-## Who can read content
+## Who Can Read Content
 
 `readingPermission` decides who can read the content inside a space: its entities, the comments on them, and the reactions on both. A viewer — the signed-in user, or the user a service key names in `actingUserId` — reads a space's content when they can [see the space](#who-sees-a-space) **and**:
 
@@ -175,7 +175,7 @@ A comment is read through its entity's space. Content in no space is read by eve
 
 A space's [rules](/v8/api-reference/spaces/rules/list-rules) don't follow `readingPermission`: anyone who can see the space reads them, members-only or not. Its [members](/v8/api-reference/spaces/membership/list-members) and [team](/v8/api-reference/spaces/membership/list-team) lists do follow it.
 
-## Who can post and take part
+## Who Can Post and Take Part
 
 **Posting** — creating an entity in a space (a draft included), publishing a draft in it, and editing an entity in it — needs all three:
 
@@ -205,7 +205,7 @@ Every `space/posting-not-allowed` refusal has the same body, whatever the cause:
 
 When a space response carries `memberPermissions`, its `canPost` is this posting rule for the viewer.
 
-## NSFW flagging
+## NSFW Flagging
 
 NSFW is a separate axis from both `visibility` and `moderationStatus` — flagging a space (or entity) NSFW **labels** it, it does not hide or remove it. Every space carries its own `nsfw` boolean plus a denormalized `nsfwEffective`:
 
@@ -230,7 +230,7 @@ To filter a list by effective NSFW, pass `nsfwFilter` to [Fetch many spaces](/v8
   Sublay only **labels** and **filters** NSFW content. It does **not** blur, age-gate, add interstitials, or store a per-viewer "show mature content" preference — presentation is the consuming app's responsibility.
 </Note>
 
-## Related
+## See Also
 
 - [Space Member data model](/v8/data-models/space-member)
 - [useSpace hook](/v8/hooks/spaces/use-space)

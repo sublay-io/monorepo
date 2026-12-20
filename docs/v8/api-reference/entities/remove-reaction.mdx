@@ -4,15 +4,15 @@ api: "DELETE /v8/:projectId/entities/:entityId/reactions"
 description: "Remove the authenticated user's reaction from an entity"
 ---
 
-<Note>
-  **Requires the `entities` bundle.** A project without the entities bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
-</Note>
+| Request | `DELETE /v8/:projectId/entities/:entityId/reactions` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`entities`](/v8/bundles), [`reactions`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
 
 Removes the authenticated user's reaction from an entity. The entity's `reactionCounts` map is decremented for the removed reaction type.
 
 This works on an entity a moderator removed too (`moderationStatus: "removed"`): taking back your own reaction is always allowed, as on comments and chat messages, while [adding one](/v8/api-reference/entities/add-reaction) is refused. A draft can't be reached.
-
-**Authentication required.**
 
 ## Path Parameters
 
@@ -69,12 +69,6 @@ Returns the updated [Entity](/v8/data-models/entity) object with the new `reacti
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "entity/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "entity/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     The request sent `userId` in the query string. On this route the user a service key acts as is `actingUserId`.
 
@@ -96,6 +90,12 @@ Returns the updated [Entity](/v8/data-models/entity) object with the new `reacti
       "code": "entity/unsupported-param",
       "param": "userId"
     }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "entity/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Not Found — 404">

@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/workspace-invites/:inviteId/accept"
 description: "Accept an invitation — identity-matched + verified-email, no token"
 ---
 
+| Request | `POST /v8/:projectId/workspace-invites/:inviteId/accept` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Accepts an invitation. Note the path is **not** `:workspaceId`-scoped — it is addressed by the (non-secret) invitation id.
 
 **Acceptance is identity-matched + verified-email, no token:**
@@ -72,36 +78,6 @@ Your standing in the workspace after the accept: exactly the record [Fetch My Me
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Email Not Verified — 403">
-    ```json
-    { "error": "A verified email is required to accept an invitation.", "code": "workspace/email-not-verified" }
-    ```
-  </Accordion>
-  <Accordion title="Not the Target — 404">
-    A caller who is not the invitation's target receives the **same** `404` as a
-    non-existent invitation — knowing an invite id must never confirm to a
-    non-target that it exists.
-    ```json
-    { "error": "Invitation not found.", "code": "workspace/invite-not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Expired — 409">
-    The invitation is still `pending` but past its `expiresAt`, so it can't be accepted. A [resend](/v8/api-reference/workspaces/invitations/resend-invite) gives it a new expiry.
-    ```json
-    { "error": "This invitation has expired.", "code": "workspace/not-pending" }
-    ```
-  </Accordion>
-  <Accordion title="Invite Not Found — 404">
-    ```json
-    { "error": "Invitation not found.", "code": "workspace/invite-not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Not Pending — 409">
-    ```json
-    { "error": "This invitation is no longer pending.", "code": "workspace/not-pending" }
-    ```
-    The invitation is `declined` or `revoked`, was accepted by another user, or was accepted by you but you are no longer a member of the workspace. Accepting an invite you accepted while you are still a member answers `200` instead.
-  </Accordion>
   <Accordion title="Missing Acting User — 400">
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "workspace/missing-user-id" }
@@ -120,6 +96,30 @@ Your standing in the workspace after the accept: exactly the record [Fetch My Me
     ```
     A field this endpoint reads from the body was sent in the query string. `actingUserId` and every body field go in the JSON body.
   </Accordion>
+  <Accordion title="Invalid Path Parameter — 400">
+    ```json
+    { "error": "Invalid invitation id: expected a UUID.", "code": "workspace/invalid-params", "param": "inviteId" }
+    ```
+    Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
+  </Accordion>
+  <Accordion title="Email Not Verified — 403">
+    ```json
+    { "error": "A verified email is required to accept an invitation.", "code": "workspace/email-not-verified" }
+    ```
+  </Accordion>
+  <Accordion title="Not the Target — 404">
+    A caller who is not the invitation's target receives the **same** `404` as a
+    non-existent invitation — knowing an invite id must never confirm to a
+    non-target that it exists.
+    ```json
+    { "error": "Invitation not found.", "code": "workspace/invite-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Invite Not Found — 404">
+    ```json
+    { "error": "Invitation not found.", "code": "workspace/invite-not-found" }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
@@ -132,12 +132,20 @@ Your standing in the workspace after the accept: exactly the record [Fetch My Me
     ```
     The user behind the request no longer exists, for example a user token that outlived its user.
   </Accordion>
-  <Accordion title="Invalid Path Parameter — 400">
+  <Accordion title="Expired — 409">
+    The invitation is still `pending` but past its `expiresAt`, so it can't be accepted. A [resend](/v8/api-reference/workspaces/invitations/resend-invite) gives it a new expiry.
     ```json
-    { "error": "Invalid invitation id: expected a UUID.", "code": "workspace/invalid-params", "param": "inviteId" }
+    { "error": "This invitation has expired.", "code": "workspace/not-pending" }
     ```
-    Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
+  </Accordion>
+  <Accordion title="Not Pending — 409">
+    ```json
+    { "error": "This invitation is no longer pending.", "code": "workspace/not-pending" }
+    ```
+    The invitation is `declined` or `revoked`, was accepted by another user, or was accepted by you but you are no longer a member of the workspace. Accepting an invite you accepted while you are still a member answers `200` instead.
   </Accordion>
 </AccordionGroup>
 
-See also: [useAcceptWorkspaceInvite](/v8/hooks/workspaces/use-accept-workspace-invite)
+## See Also
+
+- [useAcceptWorkspaceInvite](/v8/hooks/workspaces/use-accept-workspace-invite)

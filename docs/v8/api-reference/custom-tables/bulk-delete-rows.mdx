@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/db/:tableName/bulk-delete"
 description: "Delete many custom-table rows by ID list, filter predicate, or both"
 ---
 
+| Request | `POST /v8/:projectId/db/:tableName/bulk-delete` |
+|---|---|
+| **Sign-in** | Optional: a user token, a service key, or neither. Depends on the table's `modifyAccess` setting. A service key is always allowed |
+| **Bundle** | None |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Deletes multiple rows in one request and reports how many were removed.
 
 Targets are selected by an ID list, a filter predicate, or both — **at least one is required**, so an empty body cannot wipe a table by accident.
@@ -82,6 +88,15 @@ It is a `POST` because the targets travel in the request body: up to 100 IDs and
     { "error": "filters.1.value must be an integer: a whole number, or a string of digits for values beyond 2^53 (64-bit range).", "code": "database/invalid-filter", "param": "filters.1.value" }
     ```
   </Accordion>
+  <Accordion title="Unsupported Route — 400">
+    `DELETE /v8/:projectId/db/:tableName`, with the targets in a request body, is not a v8 route. It returns this error whatever the request carries.
+    ```json
+    {
+      "error": "`DELETE /db/:tableName` isn't supported in v8. Delete rows in bulk with `POST /db/:tableName/bulk-delete`, sending `rowIds` and/or `filters` (and `force`) in the body, or one row with `DELETE /db/:tableName/:rowId`.",
+      "code": "database/unsupported-route"
+    }
+    ```
+  </Accordion>
   <Accordion title="Unauthorized — 401">
     The setting needs a signed-in user (`owner` or `signedIn`) and the request has no token. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
   </Accordion>
@@ -108,15 +123,6 @@ It is a `POST` because the targets travel in the request body: up to 100 IDs and
   <Accordion title="Table Not Found — 404">
     ```json
     { "error": "Table \"orders\" not found.", "code": "database/table-not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Unsupported Route — 400">
-    `DELETE /v8/:projectId/db/:tableName`, with the targets in a request body, is not a v8 route. It returns this error whatever the request carries.
-    ```json
-    {
-      "error": "`DELETE /db/:tableName` isn't supported in v8. Delete rows in bulk with `POST /db/:tableName/bulk-delete`, sending `rowIds` and/or `filters` (and `force`) in the body, or one row with `DELETE /db/:tableName/:rowId`.",
-      "code": "database/unsupported-route"
-    }
     ```
   </Accordion>
   <Accordion title="Table Busy — 409">

@@ -4,11 +4,11 @@ description: "Fetch a paginated, filtered, and sorted list of entities"
 icon: "plug"
 ---
 
-<Note>
-  **Requires the `entities` bundle.** A project without the entities bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
-</Note>
-
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Import | `import { useFetchManyEntities } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`entities`](/v8/bundles) |
+| **Endpoint** | [`GET /entities`](/v8/api-reference/entities/fetch-many-entities) |
 
 ## Overview
 
@@ -48,99 +48,104 @@ function EntityFeed() {
 
 Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
 
-<ParamField path="page" type="number">
+<ParamField body="page" type="number">
   Page number (1-indexed). Defaults to `1`.
 </ParamField>
 
-<ParamField path="limit" type="number">
+<ParamField body="limit" type="number">
   Results per page: a whole number from `1` to `100`. Defaults to `10`. A larger value is rejected with `400 entity/invalid-query`, never lowered to `100`.
 </ParamField>
 
-<ParamField path="sortBy" type="string">
+<ParamField body="sortBy" type="string">
   Field to sort by. Options: `"createdAt"`, `"top"`, `"hot"`, `"controversial"`, or `"metadata.<property>"` to sort by a metadata field.
 </ParamField>
 
-<ParamField path="sortByReaction" type="string">
+<ParamField body="sortByReaction" type="string">
   Which reaction `top` ranks by. Only sent when `sortBy` is `"top"`; ignored for every other sort.
 </ParamField>
 
-<ParamField path="sortDir" type="string">
+<ParamField body="sortDir" type="string">
   Sort direction: `"asc"` or `"desc"`. Not accepted with `"hot"` or `"controversial"`, which rank one way only.
 </ParamField>
 
-<ParamField path="sortType" type="string">
+<ParamField body="sortType" type="string">
   Sort algorithm type. Options: `"auto"`, `"numeric"`, `"text"`, `"boolean"`, `"timestamp"`. Used when sorting by a metadata field.
 </ParamField>
 
-<ParamField path="timeFrame" type="string">
+<ParamField body="timeFrame" type="string">
   Filter entities to a time window. Options: `"day"`, `"week"`, `"month"`, `"year"`.
 </ParamField>
 
-<ParamField path="sourceId" type='string | "none"'>
+<ParamField body="sourceId" type='string | "none"'>
   Only entities from this source, or `"none"` for entities with no source. Left out: any source.
 </ParamField>
 
-<ParamField path="spaceId" type='string | "none"'>
+<ParamField body="spaceId" type='string | "none"'>
   Only entities in this space, or `"none"` for entities in no space. Left out: any space, or none.
 </ParamField>
 
-<ParamField path="userId" type="string">
+<ParamField body="userId" type="string">
   Filter to entities created by a specific user.
 </ParamField>
 
-<ParamField path="followedOnly" type="boolean">
+<ParamField body="followedOnly" type="boolean">
   If `true`, return only entities from users the signed-in user follows. With no signed-in user the request fails with `400 entity/viewer-required`, so leave it off for signed-out visitors.
 </ParamField>
 
-<ParamField path="keywordsFilters" type="object">
+<ParamField body="keywordsFilters" type="object">
   Filter by keywords. See [Entity List Filters](/v8/sdk/entity-lists/filters) for the full filter schema.
 
   Each array of values holds at most 100.
 </ParamField>
 
-<ParamField path="titleFilters" type="object">
+<ParamField body="titleFilters" type="object">
   Filter by title content. See [Entity List Filters](/v8/sdk/entity-lists/filters).
 
   An `includes` or `doesNotInclude` array holds at most 100 values.
 </ParamField>
 
-<ParamField path="contentFilters" type="object">
+<ParamField body="contentFilters" type="object">
   Filter by body content. See [Entity List Filters](/v8/sdk/entity-lists/filters).
 
   An `includes` or `doesNotInclude` array holds at most 100 values.
 </ParamField>
 
-<ParamField path="attachmentsFilters" type="object">
+<ParamField body="attachmentsFilters" type="object">
   Filter by attachments data. See [Entity List Filters](/v8/sdk/entity-lists/filters).
 </ParamField>
 
-<ParamField path="locationFilters" type="object">
+<ParamField body="locationFilters" type="object">
   Filter by geographic proximity. See [Entity List Filters](/v8/sdk/entity-lists/filters).
 </ParamField>
 
-<ParamField path="metadataFilters" type="object">
+<ParamField body="metadataFilters" type="object">
   Filter by metadata fields. See [Entity List Filters](/v8/sdk/entity-lists/filters).
 
   `includesAny`, `exists` and `doesNotExist` hold at most 100 items each, and `doesNotInclude` at most 100 keys.
 </ParamField>
 
-<ParamField path="nsfwFilter" type='"include-all" | "exclude" | "only"'>
+<ParamField body="nsfwFilter" type='"include-all" | "exclude" | "only"'>
   Filter by **effective** NSFW status (`entity.nsfw OR its space's nsfwEffective`). `"include-all"` (default) adds no predicate; `"exclude"` drops effective-NSFW entities; `"only"` returns only effective-NSFW entities. On projects without the spaces bundle it applies against the entity's own `nsfw` flag alone. See [Entity NSFW flagging](/v8/data-models/entity#nsfw-flagging).
 </ParamField>
 
-<ParamField path="include" type="EntityIncludeParam">
+<ParamField body="include" type="EntityIncludeParam">
   Populate related fields, as a single value or an array. Accepted values: `"user"`, `"space"`, `"topComments"`, `"saved"`, `"files"`, `"grants"`.
 </ParamField>
 
-<ParamField path="topCommentsLimit" type="number">
+<ParamField body="topCommentsLimit" type="number">
   With `"topComments"` included: how many top comments per entity. Server default `1`, maximum `5`. Not sent when `include` doesn't contain `"topComments"`.
 </ParamField>
 
-<ParamField path="topCommentsSortByReaction" type="ReactionType">
+<ParamField body="topCommentsSortByReaction" type="ReactionType">
   With `"topComments"` included: the reaction whose raw count ranks the top comments. Server default `"upvote"`. Not sent when `include` doesn't contain `"topComments"`.
 </ParamField>
 
-<SpaceReputationParams variant="context" field="path" />
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 ## Returns
 

@@ -4,9 +4,11 @@ description: "Create a new entity with optional file and image uploads"
 icon: "plug"
 ---
 
-<Note>
-  **Requires the `entities` bundle.** A project without the entities bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
-</Note>
+| Import | `import { useCreateEntity } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`entities`](/v8/bundles) |
+| **Endpoint** | [`POST /entities`](/v8/api-reference/entities/create-entity) |
 
 ## Overview
 
@@ -33,7 +35,7 @@ function NewPost() {
 }
 ```
 
-### With image upload
+### With Image Upload
 
 ```tsx
 const entity = await createEntity({
@@ -44,73 +46,73 @@ const entity = await createEntity({
 
 ## Parameters
 
-<ParamField path="foreignId" type="string | null">
+<ParamField body="foreignId" type="string | null">
   An ID from your own system to link this entity to an existing item. Up to 255 characters. `null` or an empty string is the same as leaving it out.
 </ParamField>
 
-<ParamField path="sourceId" type="string | null">
+<ParamField body="sourceId" type="string | null">
   An identifier for grouping entities by source (e.g., a section of your app). For no source, leave it out or pass `null`. Up to 255 characters. `"none"`, `"null"` and `"undefined"` are reserved and refused with `400 entity/invalid-body`.
 </ParamField>
 
-<ParamField path="spaceId" type="string | null">
+<ParamField body="spaceId" type="string | null">
   The ID of the space this entity belongs to. Set at creation only: leave it out or pass `null` for no space; an empty string is refused. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
 </ParamField>
 
-<ParamField path="title" type="string | null">
+<ParamField body="title" type="string | null">
   Entity title. Up to 300 characters. `null` or an empty string is the same as leaving it out. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
-<ParamField path="content" type="string | null">
+<ParamField body="content" type="string | null">
   Entity body content. Up to 100,000 characters. `null` or an empty string is the same as leaving it out.
 </ParamField>
 
-<ParamField path="attachments" type="Record<string, any>[]">
+<ParamField body="attachments" type="Record<string, any>[]">
   Array of attachment objects. Flexible structure — can represent media URLs, file metadata, or any structured data.
 
   At most 50.
 </ParamField>
 
-<ParamField path="keywords" type="string[]">
+<ParamField body="keywords" type="string[]">
   Tags or keywords for filtering and discovery.
 
   At most 50, each up to 500 characters.
 </ParamField>
 
-<ParamField path="mentions" type="Mention[]">
+<ParamField body="mentions" type="Mention[]">
   Users mentioned in the entity content.
 
   At most 50.
 </ParamField>
 
-<ParamField path="location" type="{ latitude: number; longitude: number } | null">
+<ParamField body="location" type="{ latitude: number; longitude: number } | null">
   Geographic location for the entity. `null` is the same as leaving it out.
 </ParamField>
 
-<ParamField path="metadata" type="Record<string, any>">
+<ParamField body="metadata" type="Record<string, any>">
   Arbitrary project-specific data. Up to 64 KB as JSON.
 </ParamField>
 
-<ParamField path="nsfw" type="boolean">
+<ParamField body="nsfw" type="boolean">
   Marks the entity's own NSFW flag. Defaults to `false`. This is only the entity's own flag — its effective NSFW status also inherits from its space. Sublay labels and filters NSFW content but does not blur or age-gate it. See [Entity NSFW flagging](/v8/data-models/entity#nsfw-flagging).
 </ParamField>
 
-<ParamField path="isDraft" type="boolean">
+<ParamField body="isDraft" type="boolean">
   If `true`, creates the entity as a draft (not publicly visible). Default `false`.
 </ParamField>
 
-<ParamField path="images" type="{ files: UploadFileInput[] }">
+<ParamField body="images" type="{ files: UploadFileInput[] }">
   Images to upload and attach, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for entity images. Each file is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. Sends a multipart request. Requires the `files-images` bundle.
 </ParamField>
 
-<ParamField path="files" type="{ files: UploadFileInput[] }">
+<ParamField body="files" type="{ files: UploadFileInput[] }">
   Files to upload and attach, stored as uploaded. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Sends a multipart request.
 </ParamField>
 
-<ParamField path="pathParts" type="string[]">
+<ParamField body="pathParts" type="string[]">
   Sub-folders for the files this call uploads, under the project's base folder for the `entities` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 entity/client-folders-off` when the project's settings turn client sub-folders off for that kind; not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
-<ParamField path="include" type="FilesIncludeParam">
+<ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the entity's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent. Sent automatically when the call uploads files, so the response carries them.
 </ParamField>
 

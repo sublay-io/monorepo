@@ -4,13 +4,17 @@ api: "POST /v8/:projectId/search/ask"
 description: "AI-powered Q&A grounded in your project's content"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Request | `POST /v8/:projectId/search/ask` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`ai-search`](/v8/bundles) |
+| **Rate limit** | 10 requests per minute per IP |
 
 Answers a natural language question using content from your project as context. The endpoint first performs semantic retrieval to find relevant content, then sends the context to an LLM to generate a grounded answer. Responds via **Server-Sent Events (SSE)** for streaming output.
 
 **Requires a paid plan with semantic search enabled.**
 
-**Authentication required.** Send the user's access token as `Authorization: Bearer <token>`. Requests without a valid token are rejected before any work is done — missing token → `401`, invalid/expired token → `403` (refresh the access token and retry). A service key is accepted too, and must name the user to ask as in `actingUserId` (`400 search/missing-user-id` without it); it then gets exactly what that user's own token would get.
+Send the user's access token as `Authorization: Bearer <token>`. Requests without a valid token are rejected before any work is done — missing token → `401`, invalid/expired token → `403` (refresh the access token and retry). A service key is accepted too, and must name the user to ask as in `actingUserId` (`400 search/missing-user-id` without it); it then gets exactly what that user's own token would get.
 
 **AI needs a named user.** Every Ask runs as one user and counts against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps): the question's embedding tokens, the tokens the model reads (the question and the content it's given) and the tokens it writes. A `query` longer than the project's question cap is refused (`400 search/query-too-long`); a user who doesn't have enough left gets `429 ai/user-limit-reached`; and the answer stops at the project's answer cap or at what's left of the user's written tokens, whichever is smaller (`finishReason` in the `done` event says which).
 
@@ -28,7 +32,7 @@ Answers a natural language question using content from your project as context. 
   Restrict the context lookup to a specific space. It narrows the lookup; it never widens what the user can read. Without `includeChildSpaces`, a space the user can't read, or one that doesn't exist, gives no context and an empty `sources` array, not an error.
 </ParamField>
 
-<ParamField body="includeChildSpaces" type="boolean" default="false">
+<ParamField body="includeChildSpaces" type="boolean" default={false}>
   Only applies with a `spaceId`. When `true`, the context lookup also includes every space nested under it — children, grandchildren, the whole subtree at any depth — not just the named space. Use it to ask across a space and all of its sub-spaces at once. Only the spaces in the subtree the user can read are used: a readable sub-space is used even when the user can't read the named space itself, whose own content is then left out. Ignored without a `spaceId`.
 </ParamField>
 
@@ -44,15 +48,27 @@ Answers a natural language question using content from your project as context. 
   Service key only, and required with one: the user to ask as. The context follows that user's access — their chats, their blocks — and the Ask counts against their AI limits. A service key without it gets `400 search/missing-user-id`. A user token always acts as its own user and must not send it (`400 search/acting-user-not-allowed`).
 </ParamField>
 
-<ParamField body="limit" type="number" default="20">
+<ParamField body="limit" type="number" default={20}>
   Maximum number of content chunks to retrieve for context. Maximum `50`.
 </ParamField>
 
-### Space-scoped reputation
+### Space-scoped Reputation
 
 This endpoint has a space in context, so it accepts the opt-in reputation params, in the body with the other fields (`spaceReputationDescendants` as a JSON boolean). They add a `spaceReputation` field to each source record's populated `user`, alongside the always-present `reputation` total. Only spaces the viewer can read count: a space they can't read reads `0` (see [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation)). Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation) for the full contract.
 
-<SpaceReputationParams variant="context" field="body" rest />
+<ParamField body="spaceReputationId" type="string">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - A space ID: the reputation earned in that space.
+  - `none`: the reputation earned outside any space.
+  - `context`: the reputation earned in the space the request is about (in a list, each result's own space).
+
+  Any other value, an empty string included, is refused with a `400`.
+</ParamField>
+
+<ParamField body="spaceReputationDescendants" type="boolean" default={false}>
+  `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
+</ParamField>
 
 <Note>
   Every field goes in the body. A body field sent in the query string returns `400 search/wrong-location`.
@@ -102,9 +118,6 @@ data: {"finishReason": "complete"}
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Authentication Required — 401 / 403">
-    The endpoint requires a user token or a service key. A missing token returns a bare `401`; an invalid or expired token returns a bare `403` — refresh the access token and retry. These are returned before streaming starts.
-  </Accordion>
   <Accordion title="Wrong Location — 400">
     ```json
     { "error": "`spaceReputationId` goes in the request body on this endpoint.", "code": "search/wrong-location", "param": "spaceReputationId" }
@@ -117,18 +130,6 @@ data: {"finishReason": "complete"}
     ```
     Returned when a user token, or a request with no credentials, sends `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "search/user-not-found" }
-    ```
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-  </Accordion>
-  <Accordion title="Plan Required — 403">
-    ```json
-    { "error": "Semantic search requires a paid plan.", "code": "project/plan-required" }
-    ```
-    Only returned when headers have not yet been sent (i.e., before streaming starts).
-  </Accordion>
   <Accordion title="Missing User ID — 400">
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "search/missing-user-id" }
@@ -140,6 +141,21 @@ data: {"finishReason": "complete"}
     { "error": "The query is too long: this project allows at most 2000 characters.", "code": "search/query-too-long", "details": { "max": 2000 } }
     ```
     Returned when `query` is longer than the project's question cap (`maxQuestionChars`). Characters are counted as Unicode code points, so an emoji counts as one. `details.max` is the cap. Nothing is spent.
+  </Accordion>
+  <Accordion title="Authentication Required — 401 / 403">
+    The endpoint requires a user token or a service key. A missing token returns a bare `401`; an invalid or expired token returns a bare `403` — refresh the access token and retry. These are returned before streaming starts.
+  </Accordion>
+  <Accordion title="Plan Required — 403">
+    ```json
+    { "error": "Semantic search requires a paid plan.", "code": "project/plan-required" }
+    ```
+    Only returned when headers have not yet been sent (i.e., before streaming starts).
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "search/user-not-found" }
+    ```
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
   </Accordion>
   <Accordion title="AI Limit Reached — 429">
     ```json

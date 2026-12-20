@@ -30,6 +30,8 @@ A file uploaded with this module isn't attached to anything: it has no entity, c
 
 Uploads a file without server-side processing: any file except programs, scripts, installers, disk images and Office files with macros, which are refused with `400 storage/unsupported-file-type` ([Accepted files](/v8/data-models/file#accepted-files)). The File's `originalMimeType` is `mimeType` checked against the file's contents, and its `type` comes from it ([File type](/v8/data-models/file#file-type)).
 
+**Endpoint:** [`POST /storage`](/v8/api-reference/storage/upload-file)
+
 ```typescript
 import { readFile } from "node:fs/promises";
 
@@ -85,7 +87,7 @@ const file = await sublay.storage.uploadFile({
   The user the service key acts as, who owns the upload. Omit it for a backend/project-owned file. A user that doesn't exist returns `404 storage/user-not-found`.
 </ParamField>
 
-**Returns** — `Promise<File>`: the [`File`](/v8/data-models/file), keyed `id`;
+**Returns:** `Promise<File>`: the [`File`](/v8/data-models/file), keyed `id`;
 `originalPath` is its signed link. The file is stored as uploaded, so `image` is
 `null`, even for an image.
 
@@ -94,6 +96,8 @@ const file = await sublay.storage.uploadFile({
 ### uploadImage
 
 Uploads an image, processes it, and stores the original plus its variants. How it's processed (the variants, format, quality, stored original size and EXIF handling) is set per project in the dashboard for standalone images; by default it gets `thumbnail`, `medium` and `large` WebP variants ([Upload settings](/v8/sdk/storage/upload-settings)). The call sends only the image.
+
+**Endpoint:** [`POST /storage/images`](/v8/api-reference/storage/upload-image)
 
 ```typescript
 import { readFile } from "node:fs/promises";
@@ -149,7 +153,7 @@ const file = await sublay.storage.uploadImage({
   The user the service key acts as, who owns the upload. Omit it for a backend/project-owned file. A user that doesn't exist returns `404 storage/user-not-found`.
 </ParamField>
 
-**Returns** — `Promise<File>`: the [`File`](/v8/data-models/file), keyed `id`,
+**Returns:** `Promise<File>`: the [`File`](/v8/data-models/file), keyed `id`,
 with its `image` data (`originalWidth`, `originalHeight`, `variants`, and the
 processing details). Each variant is `{ publicPath, width, height, size, format }`.
 
@@ -158,6 +162,8 @@ processing details). Each variant is `{ publicPath, width, height, size, format 
 ### fetchFile
 
 Fetches a file by ID. For a processed image, its `image` data (variants, processing details) is included. A file the viewer can't see answers 404, like a missing one.
+
+**Endpoint:** [`GET /storage/:fileId`](/v8/api-reference/storage/fetch-file)
 
 ```typescript
 const file = await sublay.storage.fetchFile({
@@ -170,11 +176,11 @@ const file = await sublay.storage.fetchFile({
   The UUID of the file to retrieve.
 </ParamField>
 
-<ParamField query="actingUserId" type="string">
+<ParamField body="actingUserId" type="string">
   The user this read acts as: the answer is exactly what that user sees. Without it, only files that belong to nothing, and those anyone can see, come back.
 </ParamField>
 
-**Returns** — `Promise<File>`: the [`File`](/v8/data-models/file), the same
+**Returns:** `Promise<File>`: the [`File`](/v8/data-models/file), the same
 shape the uploads return. Every owner column (`userId`, `entityId`, `eventId`,
 `commentId`, `chatMessageId`, `spaceId`) is present, `null` when unset; `image`
 is the image data of a processed image and `null` otherwise.
@@ -186,6 +192,8 @@ is the image data of a processed image and `null` otherwise.
 Fresh links for files whose links expired. Every file link stops working at its
 File's `linksExpireAt`, 24 to 48 hours after it was read; store file ids, and
 ask for fresh links when you need them.
+
+**Endpoint:** [`POST /files/links`](/v8/api-reference/storage/refresh-file-links)
 
 ```typescript
 const { data: files } = await sublay.storage.refreshFileLinks({
@@ -202,7 +210,7 @@ const { data: files } = await sublay.storage.refreshFileLinks({
   The user this read acts as. Without it, only files that belong to nothing, and those anyone can see, come back.
 </ParamField>
 
-**Returns** — `Promise<{ data: File[] }>`: a fresh [`File`](/v8/data-models/file)
+**Returns:** `Promise<{ data: File[] }>`: a fresh [`File`](/v8/data-models/file)
 for each id the viewer can see, in the order asked for. A file that's missing,
 or that the viewer can't see, is left out. See
 [Refresh File Links](/v8/api-reference/storage/refresh-file-links).
@@ -212,6 +220,8 @@ or that the viewer can't see, is left out. See
 ### deleteFile
 
 Deletes a file record and removes all associated storage objects (for images, every generated variant too).
+
+**Endpoint:** [`DELETE /storage/:fileId`](/v8/api-reference/storage/delete-file)
 
 ```typescript
 await sublay.storage.deleteFile({
@@ -228,4 +238,4 @@ await sublay.storage.deleteFile({
   The user this delete acts as. Required when the file has an owner: pass the owner, and the delete runs exactly as their own (`400 storage/missing-user-id` without it; anyone else gets `403`). Omit it only for a backend-owned file.
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`

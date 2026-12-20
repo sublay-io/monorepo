@@ -4,6 +4,12 @@ api: "DELETE /v8/:projectId/collections/:collectionId/entities/:entityId"
 description: "Remove a saved entity from a collection"
 ---
 
+| Request | `DELETE /v8/:projectId/collections/:collectionId/entities/:entityId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`collections`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Removes an entity from the specified collection. Removing an entity that is not in the collection is not an error: it answers `200` with the same body.
 
 ## Path Parameters
@@ -41,16 +47,6 @@ Returns HTTP `200` with the collection's summary after the removal, whether or n
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Collection Not Found — 404">
-    ```json
-    { "error": "Collection not found.", "code": "collection/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    { "error": "Internal server error.", "code": "collection/server-error" }
-    ```
-  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -61,12 +57,6 @@ Returns HTTP `200` with the collection's summary after the removal, whether or n
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "collection/acting-user-not-allowed" }
-    ```
-  </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "collection/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
@@ -90,6 +80,22 @@ Returns HTTP `200` with the collection's summary after the removal, whether or n
       "code": "collection/unsupported-param",
       "param": "userId"
     }
+    ```
+  </Accordion>
+  <Accordion title="Collection Not Found — 404">
+    ```json
+    { "error": "Collection not found.", "code": "collection/not-found" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "collection/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Server Error — 500">
+    ```json
+    { "error": "Internal server error.", "code": "collection/server-error" }
     ```
   </Accordion>
 </AccordionGroup>

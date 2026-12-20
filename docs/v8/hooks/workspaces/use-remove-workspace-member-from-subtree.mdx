@@ -4,6 +4,12 @@ description: "Offboarding convenience — remove a user from this workspace and 
 icon: "plug"
 ---
 
+| Import | `import { useRemoveWorkspaceMemberFromSubtree } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Endpoint** | [`POST /workspaces/:workspaceId/members/:userId/remove-from-subtree`](/v8/api-reference/workspaces/members/remove-from-subtree) |
+
 ## Overview
 
 `useRemoveWorkspaceMemberFromSubtree` returns a callable that removes a user's **direct** memberships on this workspace and every descendant **you can reach**, in one action. Each deletion fires `workspace.member.removed`.
@@ -55,11 +61,11 @@ function OffboardButton({
 
 ## Parameters
 
-<ParamField path="workspaceId" type="string" required>
+<ParamField body="workspaceId" type="string" required>
   The workspace UUID — the subtree root.
 </ParamField>
 
-<ParamField path="targetUserId" type="string" required>
+<ParamField body="targetUserId" type="string" required>
   The **target** user to offboard — a path param, not an acting user.
 </ParamField>
 
@@ -78,7 +84,7 @@ Each entry names a descendant where the target is **still a member** after this 
 - `reason` is currently always `"out-of-reach"`.
 - Only descendants where the target **actually still holds a direct membership** are listed — unreachable descendants they were never in are never disclosed.
 
-### Reading the owned-workspaces block
+### Reading the Owned-workspaces Block
 
 The 409 body carries `ownedWorkspaces: { id: string | null; name: string | null }[]`, one entry per reported owned workspace. Entries for workspaces you have standing on carry `id` and `name` and are always reported. Owned workspaces you have no standing on are reported as `{ id: null, name: null }`, and only when the target holds a membership this call would remove; otherwise they are left out. Named entries come first, in tree order, then the anonymous ones. Only an owner can transfer ownership, so anonymous entries mean you need an owner of this workspace to resolve them.
 
@@ -103,7 +109,7 @@ try {
 }
 ```
 
-## Error codes
+## Error Codes
 
 | Code | Status | Meaning |
 |------|--------|---------|
@@ -112,7 +118,7 @@ try {
 | `workspace/forbidden` | 403 | You can see the workspace but lack the `remove-member` capability. |
 | `workspace/not-found` | 404 | No such workspace, or you have no relation to it (answered alike). |
 
-## Related
+## See Also
 
 - [`useRemoveWorkspaceMember`](/v8/hooks/workspaces/use-remove-workspace-member) — this node only
 - [Remove From Subtree API](/v8/api-reference/workspaces/members/remove-from-subtree)

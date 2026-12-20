@@ -1,20 +1,16 @@
 ---
 title: "Social Comments Features"
-description: "Feature overview for social comments"
+description: "How the social comment section behaves, state by state, and which file changes each part"
 icon: "star"
 ---
 
-# Social Comments Features
+This page describes what the social comment section does once installed, and where to change it. Everything here works the same in both styling variants unless it says otherwise.
 
-Instagram-style comment system features.
+## Comments and Replies
 
----
+### One Level of Replies
 
-## Core Features
-
-### Single-Level Nesting
-
-Maximum 2 levels: comments and replies. Keeps conversations simple and easy to follow.
+The section shows two levels: comments and replies.
 
 ```
 Comment 1
@@ -25,26 +21,72 @@ Comment 2
   └─ Reply to Comment 2
 ```
 
----
+Replying to a reply posts under the same top-level comment and starts the text with an @mention of the author being replied to. An author without a username can't be mentioned: the reply still works, and `userCantBeMentionedCallback` is called.
 
-### Heart/Like System
+When replying to a top-level comment, a "Replying to …" banner shows above the input until the reply is sent or the banner is closed. Closing it makes the text a top-level comment again. A reply to a reply shows no banner, only the mention.
 
-Positive-only engagement with heart icons.
+### Writing a Comment
 
-- Heart button with like count display
-- One like per user per comment
-- Unlike at any time
-- No downvotes — positive community focus
+The form has a text input with an emoji bar above it, a **Post** button, and a [GIF button](#gif-support-optional). On web, Enter posts and Shift+Enter or Ctrl+Enter leaves the key to the browser, so Shift+Enter starts a new line. On React Native and Expo the input has one line and the keyboard's return key posts. Picking a GIF posts it right away, without any text: as a reply when the user is replying, otherwise as a top-level comment.
 
----
+The user's own comment shows immediately, before the server answers: a top-level comment at the top of the list, a reply after the comment's other replies.
 
-### Loading Replies
+A comment needs at least two characters, or a GIF. A shorter one calls `commentTooShortCallback`.
 
-Replies load on demand: a "View more replies (N)" button ("View N more replies" on React Native) under each comment loads them in place, then the next batch while there are more, and "Hide replies" collapses them once all are loaded. The count subtracts the replies the user just posted, which are already shown.
+Posting and liking need a signed-in user with a username. Anyone else triggers `loginRequiredCallback` or `usernameRequiredCallback` instead, which you edit in [`use-social-comments.tsx`](/v8/components/components/social/file-structure#use-social-comments-tsx).
 
-Top-level comments load 10 at a time — with a **Load more comments** button on web, and as the list scrolls on React Native.
+### Likes
 
----
+Every comment and reply has a heart with its like count.
+
+- One like per user on each comment. Clicking the heart again removes it.
+- There are no downvotes.
+- The heart records Sublay's `like` [reaction](/v8/data-models/reaction). On React Native and Expo the device vibrates when an empty heart is tapped.
+
+### Loading More
+
+Top-level comments load 10 at a time, with a **Load more comments** button on web and as the list scrolls on React Native.
+
+Replies load on demand, 5 at a time: a "View more replies (N)" button ("View N more replies" on React Native) under each comment loads them in place, then the next batch while there are more, and "Hide replies" collapses them once all are loaded. The count subtracts the replies the user just posted, which are already shown.
+
+The section does not update live, and it doesn't check for new comments on its own. Other users' new comments, replies and likes appear when the list loads again from the first page:
+
+- the section is opened again
+- the user changes the sort
+- the user signs in, signs out or switches accounts
+- the section is given another entity
+
+To reload it yourself, for example from a refresh button, call `refetch` from [`useCommentSection`](/v8/sdk/comments/comment-section#usecommentsection-return-values) in a component inside the section. It keeps the replies already loaded under each comment as they are.
+
+### Sorting
+
+Three buttons above the list switch the order of the top-level comments. The section opens on **Top**.
+
+- **Top** — Most liked comments first: ranked by the `like` reaction, which is what the heart records
+- **New** — Newest comments first
+- **Old** — Oldest comments first
+
+Replies keep their own order whatever the section's sort: oldest first, so a conversation under a comment reads top to bottom. To rank them differently, set `replySortBy` (with `replySortDir` / `replySortByReaction`) where the hook sets up the comment section — see [`CommentSectionProvider`](/v8/sdk/comments/comment-section).
+
+### @ Mentions
+
+Typing `@` and at least three more characters suggests up to five users whose username contains them, about a second after the user stops typing. It works in comments and in replies.
+
+- A mention in a posted comment is clickable: it calls `otherUserClickCallback` with the user's ID, or `currentUserClickCallback` for the user's own.
+- Only users with a username are suggested.
+- A mentioned user who can see the entity gets a [notification](/v8/sdk/app-notifications/overview), when the project has the `notifications` bundle.
+
+## Moderation
+
+### Deleting
+
+Users can delete their own comments. On web, hovering over a comment shows a three-dots menu with **Delete**; on React Native and Expo, a long press opens the same menu as a sheet. After a confirmation the comment shows as `[deleted]`, and its replies stay in place.
+
+There is no option to edit a comment. To add one, call `updateComment` from [`useCommentSection`](/v8/sdk/comments/comment-section#usecommentsection-return-values).
+
+### Reporting
+
+The same menu on another user's comment has **Report**. The user picks one of nine reasons (spam, inappropriate content, harassment, misinformation, hate speech, violence, illegal activity, self-harm, other) and submits, and the form closes. A signed-out user can open the form, but submitting it calls `loginRequiredCallback`. Reports appear in the [Sublay dashboard](https://dash.sublay.io) for review.
 
 ### Blocked Users
 
@@ -53,83 +95,36 @@ When the `moderation` bundle is installed, comments involving a block render as 
 - **"This comment is unavailable"** — the comment's author blocked the user. No author, content, reply or reaction controls are shown. If the user had reacted before, they can still remove their reaction.
 - **"Comment from a user you blocked"** — the user blocked this author. The row starts collapsed with a **Show anyway** button; once shown, the comment can be replied to and reacted to as usual.
 
-Edit the row text in `comment.tsx`. See [Comment → Blocked authors](/v8/data-models/comment#blocked-authors) for the underlying flags.
+Edit the row text in `utils/strings.ts`. See [Comment → Blocked Authors](/v8/data-models/comment#blocked-authors) for the underlying flags.
 
----
-
-### Deleted & Removed Comments
+### Deleted and Removed Comments
 
 A comment its author deleted shows `[deleted]` in place of the author name and the text; a comment a moderator removed shows `[removed]`. The row has no reply, reaction or menu controls, and the replies under it stay in place. Replying to a reply goes to its top-level comment, so the replies under a deleted or removed comment have no Reply button either. The author of a removed comment still sees it in full, with a muted note under the text — `Removed by a moderator · only you can see this`, or `Removed by a moderator: <reason> · only you can see this` when the moderator gave a reason. Their row keeps delete, but has no Reply or like button, since the server refuses both. A comment whose author blocked the user shows as **"This comment is unavailable"** instead, even when it is also deleted or removed — and the replies under it have no Reply button, for the same reason.
 
-Edit the row text in `comment.tsx`. See [Comment → Placeholders](/v8/data-models/comment#placeholders) for the underlying fields.
+Edit the row text in `utils/strings.ts`. See [Comment → Placeholders](/v8/data-models/comment#placeholders) for the underlying fields.
 
----
-
-### Sorting
-
-Built-in Top/New/Old sorting that users can switch on the fly. The section opens on **Top**.
-
-- **Top** — Most liked comments first: ranked by the `like` reaction, which is what the heart records
-- **New** — Newest comments first
-- **Old** — Oldest comments first
-
-Replies keep their own order whatever the section's sort: oldest first, so a conversation under a comment reads top to bottom. To rank them differently, set `replySortBy` (with `replySortDir` / `replySortByReaction`) where the hook sets up the comment section — see [`CommentSectionProvider`](/v8/sdk/comments/comment-section).
-
----
-
-### @ Mentions
-
-Tag users with `@username`.
-
-- Autocomplete suggestions as you type
-- Clickable mentions link to user profiles (via `otherUserClickCallback`)
-- Mentioned users receive notifications (if enabled)
-- Works in both comments and replies
-
----
-
-### Delete
-
-Comment authors can delete their own comments.
-
-- **Delete:** "Remove" in the comment menu ("Delete" on React Native), then a confirmation; the comment shows as `[deleted]`, keeping its replies in place
-
----
-
-### Reporting
-
-Built-in reporting for inappropriate content.
-
-- Click "Report" from the action menu
-- Select a reason and submit
-- Reports appear in the [Sublay Dashboard](https://dash.sublay.io) for admin review
-
-A comment with no author (your app's own, or one a deleted account left behind) has no Report option, since only content users posted can be reported.
-
----
+## States
 
 ### Loading States
 
-Skeleton loaders while fetching comments — prevents layout shift and provides visual feedback.
-
----
+Skeleton rows show while the first comments load. Edit them in `fetching-comments-skeletons.tsx`.
 
 ### Empty States
 
-Friendly placeholder when no comments exist. Customize `no-comments-placeholder.tsx` to change messaging or add illustrations.
-
----
+"No comments yet" and "Start the conversation." show when the entity has no comments. Change the text in `utils/strings.ts` and the design in `no-comments-placeholder.tsx`, or pass your own content as [`children`](/v8/components/components/social/props-api#param-children).
 
 ### Error States
 
 When a load fails, the component shows a retry instead of a wrong or stuck state:
 
 - **First load fails** — "Couldn't load comments" with a **Try again** button, in place of the empty state.
-- **The entity can't be loaded** — the same "Couldn't load comments" with **Try again**. This is the case when the section looks the entity up from `entityId`, `foreignId` or `shortId` and the lookup fails or finds nothing. A `foreignId` that has no entity yet finds nothing unless the section is given [`createIfNotFound`](/v8/components/components/social/props-api#createifnotfound).
+- **The entity can't be loaded** — the same "Couldn't load comments" with **Try again**. This is the case when the section looks the entity up from `entityId`, `foreignId` or `shortId` and the lookup fails or finds nothing. A `foreignId` that has no entity yet finds nothing unless the section is given [`createIfNotFound`](/v8/components/components/social/props-api#param-create-if-not-found).
 - **Loading more top-level comments fails** — "Couldn't load more · Try again" in place of the **Load more comments** button on web, and at the bottom of the list on React Native.
 - **Loading replies fails** — the same "Couldn't load more · Try again" in place of the "View more replies" button.
 
-**Try again** calls the same `loadMore()` that failed, which re-sends the failed request. When the entity couldn't be loaded, it looks the entity up again first, and the comments load once it is found. Edit the text in `comments-feed.tsx` (and `comments-footer-component.tsx` on React Native) and `comment/replies/show-hide-button.tsx`.
+**Try again** calls the same `loadMore()` that failed, which re-sends the failed request. When the entity couldn't be loaded, it looks the entity up again first, and the comments load once it is found. Edit the text in `utils/strings.ts`.
+
+#### When Posting Fails
 
 When posting a comment or a reply fails, a short muted message appears by the comment form — under the input on web, above it on React Native:
 
@@ -137,40 +132,22 @@ When posting a comment or a reply fails, a short muted message appears by the co
 - **Replying to a comment a moderator removed in the meantime** — "This comment was removed, so you can't reply to it."
 - **Any other failure** — "Couldn't post your comment. Try again."
 
-The text you typed stays in the input, and the message goes away when you edit the text or send again. A GIF that fails to post keeps the text and mentions in the input too. In the first two cases the comment also turns into its `[deleted]` / `[removed]` row (or, for its author, the removed-note row), which has no Reply. The "Replying to …" banner stays, as after any failed reply; close it to post the text as a top-level comment instead.
+The text you typed stays in the input, and the message goes away when you edit the text or send again. A GIF that fails to post keeps the text and mentions in the input too. In the first two cases the comment also turns into its `[deleted]` / `[removed]` row (or, for its author, the removed-note row), which has no Reply. The text is still a reply to the same comment. If the "Replying to …" banner was showing, it stays, as after any failed reply; close it to post the text as a top-level comment instead.
 
 The messages are chosen in `utils/comment-create-error.ts`, worded in `utils/strings.ts` and rendered in `new-comment-form.tsx`, from the section's [`createError`](/v8/sdk/comments/comment-section#usecommentsection-return-values).
 
----
-
-### Real-Time Updates
-
-Comments automatically update when other users post. No configuration required — powered by `@sublay/react-js` subscriptions.
-
----
+## Appearance
 
 ### Dark Mode
 
-Full dark mode support.
+- **Inline styles variant, and every React Native and Expo variant:** pass [`theme`](/v8/components/components/social/props-api#with-dark-mode), `"light"` or `"dark"`.
+- **Tailwind variant on React:** follows Tailwind's `dark` class on an element above the section.
 
-**Inline Styles Variant:**
-```tsx
-<SocialCommentSection
-  entityId={entity.id}
-  theme={isDark ? 'dark' : 'light'}
-/>
-```
+See [With Dark Mode](/v8/components/components/social/props-api#with-dark-mode) for both.
 
-**Tailwind Variant on React:**
-```tsx
-<html className={isDark ? 'dark' : ''}>
-  <SocialCommentSection entityId={entity.id} />
-</html>
-```
+### Languages and Right-to-Left
 
-On React Native and Expo, the Tailwind variant takes `theme` the same way as the inline styles variant.
-
----
+The text is in `utils/strings.ts`. `add` installs it in English, or in one of 46 other languages with `--lang`. The layout follows the reading direction of your app. See [Languages & Right-to-Left](/v8/components/customization/languages-rtl).
 
 ### GIF Support (Optional)
 
@@ -184,45 +161,27 @@ GIFs come from Giphy and need a Giphy API key, read from your app's environment.
 | Expo | `EXPO_PUBLIC_GIPHY_API_KEY` |
 | Other web frameworks, React Native without Expo | None: `utils/env.ts` reads nothing until you edit it to read your key. On other web frameworks it also can't tell development from production, so until you edit it the GIF button, and without a key the alert, show in production too |
 
-To use a different variable, change its name in `utils/env.ts`. Without a key, the GIF button shows only in development, and clicking it shows an alert naming the variable to set. In production the button is hidden until there is a key (on other web frameworks, once `isDevelopment` in `utils/env.ts` reads your framework's development flag).
+To use a different variable, change its name in `utils/env.ts`. Without a key, the GIF button shows only in development, and clicking it shows an alert naming the variable to set. The button also hides while there is text in the input. In production it is hidden until there is a key (on other web frameworks, once `isDevelopment` in `utils/env.ts` reads your framework's development flag).
 
----
+## Where to Change What
 
-## Feature Matrix
+| Feature | File |
+|---------|------|
+| Like icon | `heart-button.tsx`; its colors and count in `comment.tsx` |
+| Sort options | `sortOptions` in `social-comment-section.tsx` |
+| Page size, default sort, and reply order | `providerProps` in `use-social-comments.tsx` |
+| Mention suggestions | `mention-suggestions.tsx` |
+| Delete confirmation | `comment-menu-modal-owner.tsx` (React), `comment-options-sheet-owner.tsx` (React Native, Expo) |
+| Report form | `report-content.tsx` (React), `report-comment-sheet.tsx` (React Native, Expo) |
+| Loading and empty states | `fetching-comments-skeletons.tsx`, `no-comments-placeholder.tsx` |
+| All text | `utils/strings.ts` |
+| Giphy key | `utils/env.ts` |
 
-| Feature | Included | Customizable |
-|---------|:--------:|:------------:|
-| Single-level nesting | ✅ | ✅ |
-| Heart/like system | ✅ | ✅ (icon, color, animation) |
-| Sorting (Top/New/Old) | ✅ | ✅ (remove options, rename) |
-| @ Mentions | ✅ | ✅ (autocomplete styling) |
-| Delete comments | ✅ | ✅ (confirmation UI) |
-| Reporting | ✅ | ✅ (reasons, modal styling) |
-| Loading states | ✅ | ✅ (skeleton design) |
-| Empty states | ✅ | ✅ (messaging, design) |
-| Error states with retry | ✅ | ✅ (messaging, design) |
-| Real-time updates | ✅ | ❌ (handled by core SDK) |
-| Dark mode | ✅ | ✅ |
-| GIF support | ✅ | ✅ (Giphy key read in `utils/env.ts`) |
+## See Also
 
----
-
-## Next Steps
-
-<CardGroup cols={2}>
-  <Card title="Props & API" icon="sliders" href="/v8/components/components/social/props-api">
-    Props reference
-  </Card>
-
-  <Card title="Customization" icon="paintbrush" href="/v8/components/customization/overview">
-    Customize components
-  </Card>
-
-  <Card title="File Structure" icon="folder-tree" href="/v8/components/components/social/file-structure">
-    File organization
-  </Card>
-
-  <Card title="Installation" icon="download" href="/v8/components/components/social/installation">
-    Installation guide
-  </Card>
-</CardGroup>
+- [Social Comments Overview](/v8/components/components/social/overview)
+- [Installing Social Comments](/v8/components/components/social/installation)
+- [Social Comments Props](/v8/components/components/social/props-api)
+- [Social Comments File Structure](/v8/components/components/social/file-structure)
+- [Customization](/v8/components/customization/overview)
+- [Comment Section guide](/v8/sdk/comments/comment-section)

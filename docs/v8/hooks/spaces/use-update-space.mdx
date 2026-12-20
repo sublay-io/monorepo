@@ -4,6 +4,12 @@ description: "Update a space's settings, name, description, or images"
 icon: "plug"
 ---
 
+| Import | `import { useUpdateSpace } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Endpoint** | [`PATCH /spaces/:spaceId`](/v8/api-reference/spaces/update-space) |
+
 ## Overview
 
 `useUpdateSpace` returns a callable function for updating a space. Only space admins can update a space. Supports replacing the avatar and banner images (`avatarFile`, `bannerFile`) and removing them (`removeFileIds`).
@@ -34,17 +40,17 @@ function SpaceSettings({ spaceId }: { spaceId: string }) {
 
 ## Parameters
 
-<ParamField path="spaceId" type="string" required>
+<ParamField body="spaceId" type="string" required>
   UUID of the space to update.
 </ParamField>
 
 The changes go next to `spaceId`, all optional, not inside an `update` object (an `update` key throws a `SublayError` before anything is sent).
 
-<ParamField path="name" type="string">
+<ParamField body="name" type="string">
   New display name (3–100 characters after trimming). Leave it out to keep the current name; a name can't be removed.
 </ParamField>
 
-<ParamField path="slug" type="string | null">
+<ParamField body="slug" type="string | null">
   New URL slug. `null` or an empty string clears it. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 
   <Warning>
@@ -52,47 +58,47 @@ The changes go next to `spaceId`, all optional, not inside an `update` object (a
   </Warning>
 </ParamField>
 
-<ParamField path="description" type="string | null">
+<ParamField body="description" type="string | null">
   New description. `null` or an empty string clears it.
 </ParamField>
 
-<ParamField path="readingPermission" type='"anyone" | "members"'>
+<ParamField body="readingPermission" type='"anyone" | "members"'>
   Updated reading permission.
 </ParamField>
 
-<ParamField path="postingPermission" type='"anyone" | "members" | "team"'>
+<ParamField body="postingPermission" type='"anyone" | "members" | "team"'>
   Updated posting permission: `"anyone"`, `"members"` (active members), or `"team"` (the space's admins and moderators, including those of the spaces above it).
 </ParamField>
 
-<ParamField path="visibility" type='"public" | "unlisted" | "private"'>
+<ParamField body="visibility" type='"public" | "unlisted" | "private"'>
   Updated visibility: who can find and see the space (and the spaces under it). Independent of `readingPermission`. See [Space visibility](/v8/data-models/space#visibility).
 </ParamField>
 
-<ParamField path="nsfw" type="boolean">
+<ParamField body="nsfw" type="boolean">
   Updated NSFW own-flag. Toggling it recomputes this space's effective NSFW and cascades it top-down to every descendant space (and, live, to their entities) in the same transaction. See [Space NSFW flagging](/v8/data-models/space#nsfw-flagging).
 </ParamField>
 
-<ParamField path="requireJoinApproval" type="boolean">
+<ParamField body="requireJoinApproval" type="boolean">
   Updated join approval requirement.
 </ParamField>
 
-<ParamField path="metadata" type="Record<string, any>">
+<ParamField body="metadata" type="Record<string, any>">
   Updated metadata.
 </ParamField>
 
-<ParamField path="avatarFile" type="{ file: UploadFileInput }">
+<ParamField body="avatarFile" type="{ file: UploadFileInput }">
   New avatar image, replacing the current one. `file` is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. With an image, the request is sent as `multipart/form-data`.
 </ParamField>
 
-<ParamField path="bannerFile" type="{ file: UploadFileInput }">
+<ParamField body="bannerFile" type="{ file: UploadFileInput }">
   New banner image, replacing the current one; same shape as `avatarFile`.
 </ParamField>
 
-<ParamField path="pathParts" type="string[]">
+<ParamField body="pathParts" type="string[]">
   Sub-folders for the files this call uploads, under the project's base folder for the `spaces` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 space/client-folders-off` when the project's settings turn client sub-folders off for that kind; not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
-<ParamField path="removeFileIds" type="string[]">
+<ParamField body="removeFileIds" type="string[]">
   Files to remove: the space's `avatarFileId` and/or `bannerFileId`. Removing one clears that image. Any other id refuses the whole update (`400 space/invalid-remove-file-ids`).
 
   At most 100.
@@ -102,7 +108,7 @@ The changes go next to `spaceId`, all optional, not inside an `update` object (a
   Pass `null` to clear a field, with or without a file. With `avatarFile` or `bannerFile`, the SDK sends a cleared field as an empty value; the result is the same.
 </Note>
 
-<ParamField path="include" type="FilesIncludeParam">
+<ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Sent automatically when the call uploads or removes images, so a removed one comes back as `null`.
 </ParamField>
 

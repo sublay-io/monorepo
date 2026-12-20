@@ -4,6 +4,12 @@ description: "Revoke a user's invite to an event (host-only)"
 icon: "plug"
 ---
 
+| Import | `import { useRemoveInvite } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`events`](/v8/bundles) |
+| **Endpoint** | [`DELETE /events/:eventId/invites/:userId`](/v8/api-reference/events/remove-invite) |
+
 ## Overview
 
 `useRemoveInvite` returns a callable that removes a user's invite. **Host-only**: the logged-in user must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member`); the admins and moderators of the space, or of a space above it, can't (`403 event/forbidden`). Removing the invite revokes access to an `invite` event. The user's RSVP is deleted (decrementing the count) only when an invite was actually removed and they can no longer RSVP to the event: on an `invite` event, a host with standing (an active member of the event's space, or an admin or moderator of a space above it, not banned there or above) keeps it, and anyone else (a space admin or moderator who isn't a host included) loses it; on `public` and `members` events the RSVP is never touched. Removing a non-invited user is an idempotent no-op. It sends `DELETE /events/:eventId/invites/:userId`, with the invitee in the path and no body.
@@ -25,10 +31,10 @@ function UninviteButton({ eventId }: { eventId: string }) {
 
 ## Parameters
 
-<ParamField path="eventId" type="string" required>The event ID.</ParamField>
-<ParamField path="userId" type="string" required>The invitee to remove.</ParamField>
+<ParamField body="eventId" type="string" required>The event ID.</ParamField>
+<ParamField body="userId" type="string" required>The invitee to remove.</ParamField>
 
-<ParamField path="include" type="FilesIncludeParam">
+<ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 

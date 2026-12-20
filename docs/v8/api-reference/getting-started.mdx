@@ -48,11 +48,11 @@ Content-Type: application/json
 }
 ```
 
-### Requests with a file
+### Requests with a File
 
 A `multipart/form-data` body sends every field as text, so it can't carry JSON `null`. An empty field (`""` or only whitespace) means "no value" instead: on an update it clears an optional field, on a create it is the same as leaving the field out, and on a required or defaulted field it is a `400`, exactly as `null` would be in a JSON body. A placement or parent id, such as `spaceId` on a create, refuses an empty field: leave it out for none. Fields sent as JSON text (`location`, `gif`, `metadata`, lists such as `keywords`) also read the text `null` as JSON `null`, so `location` and `gif` clear either way, while lists and `metadata` refuse both and take `[]` or `{}` to empty them. In a plain text field, the text `null` is the four letters. The SDKs handle this for you: pass `null` to clear a field, with or without a file. On an update with a file the SDK sends each `null` field as an empty field, and on a create it leaves `null` fields out. Request inputs such as `actingUserId` and `include` are never left out: a `null` there reaches the server, which refuses it. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set) for each kind of field.
 
-## `include` and files
+## `include` and Files
 
 Every endpoint that returns files, people or spaces takes `include`: a fixed list of extras that endpoint can add to its response. Each endpoint's page lists its values. It goes in the **query** on GET and DELETE, and in the **body** on POST, PATCH and PUT. In a `multipart/form-data` body it is a form field: a JSON array as text (`["files"]`), a comma string (`files,user`) or the field repeated. An unknown value is a `400` naming the allowed ones.
 
@@ -138,7 +138,7 @@ Paginated responses always return the same envelope:
 
 ```json
 {
-  "data": [...],
+  "data": [],
   "pagination": {
     "page": 1,
     "pageSize": 20,
@@ -179,17 +179,29 @@ Some errors add keys:
   }
   ```
 
-- A `500`'s code is `<area>/server-error`, with two exceptions on [sign-out](/v8/api-reference/auth/sign-out): `auth/device-deregistration-failed` and `auth/sign-out-failed`. The underlying failure is recorded in Sublay's server logs, not returned in the response.
 - Some errors add keys of their own (`missingTables`, `bundleId` and `dashboardUrl` on a missing bundle, `verificationId` on an unverified sign-in); each endpoint's page lists them.
 
 Two exceptions:
 
-- An access token that is missing, expired or invalid gets a bare `401 Unauthorized` / `403 Forbidden` with no JSON body. See [Authentication](/v8/api-reference/authentication).
+- An access token that is missing, expired or invalid gets a plain-text `401 Unauthorized` or `403 Forbidden` instead of JSON. See [Missing or Bad Token](#missing-or-bad-token).
 - The pages Sublay hosts for your users to open in a browser answer their errors as pages, not JSON: the [email verification link](/v8/api-reference/auth/verify-email-link) (its `429` is a plain sentence) and the password reset page.
 
-### Request errors
+## Shared Errors
 
-These can come from any endpoint, because they are about the HTTP request itself rather than the resource. For a body the rule is: a `request/` code means the body couldn't be read at all; once it is read, anything wrong with its content gets the endpoint's own area code (`<area>/invalid-body`, the upload errors below).
+Most endpoints can answer the errors in this section, so their own pages don't repeat them. `<area>` is the endpoint's own code prefix, such as `comment`, `entity` or `space`.
+
+| What happened | Status | Code |
+|---|---|---|
+| [The request can't be read, or is refused before it reaches an endpoint](#request-errors) | `400`, `403`, `404`, `413`, `415`, `429` | `request/*` |
+| [The token is missing, expired or invalid](#missing-or-bad-token) | `401`, `403` | None: the body is plain text |
+| [A field is in the wrong place](#fields-in-the-wrong-place) | `400` | `<area>/body-not-allowed`, `<area>/wrong-location` |
+| [The project id is wrong, or the project can't take requests](#project-errors) | `400`, `404`, `423`, `429` | `project/*` |
+| [The endpoint's bundle isn't installed](#missing-bundle) | `403`, `503` | `database/tables-not-available`, `database/tables-provisioning` |
+| [Sublay failed](#server-errors) | `500` | `<area>/server-error` |
+
+### Request Errors
+
+These are about the HTTP request itself rather than the resource. For a body the rule is: a `request/` code means the body couldn't be read at all; once it is read, anything wrong with its content gets the endpoint's own area code (`<area>/invalid-body`, the upload errors below).
 
 | Status | Code | When |
 |--------|------|------|
@@ -204,7 +216,112 @@ These can come from any endpoint, because they are about the HTTP request itself
 | `429` | `request/rate-limited` | The endpoint's rate limit for your IP is exceeded. See [Rate Limiting](#rate-limiting). |
 | `500` | `request/server-error` | An unexpected failure outside any endpoint's own handling. |
 
-### Upload errors
+```json
+{ "error": "The request body is not valid JSON.", "code": "request/invalid-json" }
+```
+
+### Missing or Bad Token
+
+On an endpoint whose Sign-in row says **Required**, a request without usable credentials gets a plain-text body (`text/plain`), with no `error` or `code`:
+
+| Status | Body | When |
+|--------|------|------|
+| `401` | `Unauthorized` | No `Authorization` header was sent. |
+| `403` | `Forbidden` | The header was sent, but its token is expired, malformed or from another project, or it's a service key that isn't this project's. |
+
+A request that sends `actingUserId` without a valid service key can get `400 <area>/acting-user-not-allowed` instead, because most endpoints check that field before sign-in. If you did send a service key, check that it is current and belongs to this project.
+
+For an expired access token, [get a new one](/v8/api-reference/auth/request-access-token) and retry. Every other `401` or `403` from a `/v8` endpoint is JSON with a `code`, and a new access token doesn't fix it.
+
+Where the Sign-in row says something else:
+
+- **Optional:** a token or key that can't be verified is ignored, and the request is answered as if nobody were signed in (with `actingUserId`, it gets `400 <area>/acting-user-not-allowed`, except on custom-table rows). Two cases get the plain-text `403` instead: a filter that needs a signed-in user (`followedOnly` on [Fetch Entities](/v8/api-reference/entities/fetch-many-entities), `myRsvp` on [Fetch Events](/v8/api-reference/events/fetch-many-events)), and the rows of a [custom table](/v8/custom-tables), which also answer the plain-text `401` when the table needs a signed-in user and no header was sent.
+- **Service key only:** anything but this project's service key gets `403 auth/elevated-auth-required`, as JSON. Each page lists it.
+- **User token only:** a service key gets `403 <area>/user-token-required`, as JSON. Each page lists it.
+
+### Fields in the Wrong Place
+
+Each field is read from one place, which [the method decides](#request-format). `param` names the misplaced field.
+
+| Status | Code | When |
+|--------|------|------|
+| `400` | `<area>/body-not-allowed` | A GET or DELETE has a body. An empty JSON object is let through. Instead of `param`, `params` lists the fields of a JSON body. |
+| `400` | `<area>/wrong-location` | A POST, PATCH or PUT has one of its body fields in the query string, `actingUserId` from a service key included. |
+
+```json
+{ "error": "A GET request takes no body: send its fields in the query string. Received: `limit`.", "code": "comment/body-not-allowed", "params": ["limit"] }
+```
+
+```json
+{ "error": "`entityId` goes in the request body on this endpoint.", "code": "comment/wrong-location", "param": "entityId" }
+```
+
+### Project Errors
+
+These are checked before the endpoint runs, so they come before any sign-in or validation error.
+
+| Status | Code | When | `error` |
+|--------|------|------|---------|
+| `400` | `project/wrong-location` | `projectId` is in the query string or the body, or the request has a project-id header. `param` is `projectId`. | `` `projectId` is read from the URL path only (`/v8/:projectId/...`). `` |
+| `400` | `project/invalid-id` | The project id in the path isn't a UUID. `param` is `projectId`. | `Invalid projectId.` |
+| `404` | `project/not-found` | No project has this id. | `Project not found.` |
+| `423` | `project/pending-deletion` | The project is scheduled for deletion. | `This project is pending deletion and is not available.` |
+| `429` | `project/quota-reached` | The project used its plan's API calls for the month, on the free plan or with **Stay within plan limits** chosen in the dashboard's billing settings. | Names the metric and the numbers, as below. |
+| `500` | `project/server-error` | The project or its usage couldn't be loaded. | Varies. |
+
+```json
+{
+  "error": "Quota reached for apiCallsPerMonth. Current: 250000, Action size: 1, Limit: 250000.",
+  "code": "project/quota-reached",
+  "details": { "current": 250000, "actionSize": 1, "limit": 250000, "metric": "apiCallsPerMonth" }
+}
+```
+
+Other uses of the `project/` prefix belong to particular endpoints, and their pages list them: `project/quota-reached` for stored records or file storage, `project/plan-required` and `project/interest-matching-disabled`.
+
+### Missing Bundle
+
+The endpoint needs a [bundle](/v8/bundles), named in the table at the top of its page, that this project doesn't have.
+
+| Status | Code | When |
+|--------|------|------|
+| `403` | `database/tables-not-available` | The bundle isn't installed. `bundleId` names it, `missingTables` its missing tables, and `dashboardUrl` is the page to install it from. |
+| `503` | `database/tables-provisioning` | The bundle is being installed. Retry shortly. There is no `dashboardUrl`. |
+
+```json
+{
+  "error": "This endpoint needs tables that aren't installed in this project (Comments). Install their bundle from the dashboard.",
+  "code": "database/tables-not-available",
+  "missingTables": ["Comments"],
+  "bundleId": "comments",
+  "dashboardUrl": "https://dash.sublay.io/<projectId>/database"
+}
+```
+
+```json
+{
+  "error": "The \"comments\" bundle is being installed for this project. Try again shortly.",
+  "code": "database/tables-provisioning",
+  "missingTables": ["Comments"],
+  "bundleId": "comments"
+}
+```
+
+An endpoint that needs a bundle only for part of a request, such as `files-images` for uploads, answers the same codes with its own `error`, and its page lists them.
+
+### Server Errors
+
+An unexpected failure answers `500` with `<area>/server-error`. The `error` text varies between endpoints. The cause isn't in the response.
+
+```json
+{ "error": "Internal server error.", "code": "comment/server-error" }
+```
+
+[Sign-out](/v8/api-reference/auth/sign-out) has two more `500` codes: `auth/device-deregistration-failed` and `auth/sign-out-failed`.
+
+## Errors on Some Endpoints
+
+### Upload Errors
 
 Endpoints that take a file in a `multipart/form-data` body answer a refused file with a code in the endpoint's area (`entity`, `event`, `comment`, `space`, `user`, `auth`, `chat`, `storage`):
 
@@ -220,7 +337,7 @@ Endpoints that take a file in a `multipart/form-data` body answer a refused file
 
 The limits are per request, the same on every endpoint: at most 50 MB per file, 20 files in total, and 250 MB for the whole body. A project can set a lower per-file limit for each kind of upload, under the 50 MB ([Size limits](/v8/sdk/storage/upload-settings#size-limits)). A field that holds a list of files takes up to 20 of them; a field that holds one file (`avatarFile`, `bannerFile`, `coverFile`) takes one. They don't cap how many files a record holds: an update can add more. A record's files are sent in the same fields everywhere: one image in a slot (`avatarFile`, `bannerFile`, `coverFile`), and a list as `images` (processed into variants) and `files` (stored as uploaded). How images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)), so a file field takes no options. One optional top-level `pathParts` field (a JSON array of folder names) picks sub-folders for every file the request stores, when the project allows them. An update that holds files takes `removeFileIds`. Endpoints that process images add their own checks (for example `422 <area>/invalid-image` for a file that isn't a valid image in a format image fields take, including one that is cut off or corrupt, with `param` naming its field); an id in `removeFileIds` that isn't the record's own file gets `400 <area>/invalid-remove-file-ids`, and uploads that would take the project past its plan's file-storage limit get `429 project/quota-reached`. Each endpoint's page lists them.
 
-### File link errors
+### File Link Errors
 
 Loading a file through its link (an `originalPath` or `publicPath`, which is how `<img>` and image components load it) needs no credentials: the link itself is the proof. A link that doesn't work answers:
 
@@ -233,7 +350,7 @@ Loading a file through its link (an `originalPath` or `publicPath`, which is how
 | `400` | `project/invalid-id` | The project id in the link isn't a valid id. |
 | `404` | `project/not-found` | The project id in the link names no project. |
 
-### Same situation, same answer
+### Same Situation, Same Answer
 
 The same situation gets the same status and the same kind of code on every endpoint, so you can handle each one once:
 
@@ -250,7 +367,7 @@ The same situation gets the same status and the same kind of code on every endpo
 | A write in a direct conversation frozen by a block: sending, editing or deleting a message, or reacting. The caller can still read it | `403` | `chat/conversation-read-only` |
 | A list's filters are missing, combined or half-filled | `400` | `<area>/invalid-query`, with `param` naming the field to fix |
 | Your validation webhook rejected the request | `400` | `<area>/webhook-validation-failed`, with your webhook's message as `error` |
-| The feature, or one part of the request, needs a bundle that isn't installed | `403` | `database/tables-not-available`, with `missingTables`, `bundleId` and `dashboardUrl`; `503 database/tables-provisioning` while the bundle is being installed. See [Bundles](/v8/bundles#what-happens-if-a-bundle-isnt-installed) |
+| The feature, or one part of the request, needs a bundle that isn't installed | `403` | `database/tables-not-available`, with `missingTables`, `bundleId` and `dashboardUrl`; `503 database/tables-provisioning` while the bundle is being installed. See [Bundles](/v8/bundles#what-happens-if-a-bundle-is-not-installed) |
 
 ### Common HTTP Status Codes
 
@@ -264,8 +381,10 @@ The same situation gets the same status and the same kind of code on every endpo
 | `404` | Not found — it doesn't exist, or the caller can't see it (the two answer alike) |
 | `409` | Conflict — the value is already taken (`auth/email-taken`, `<area>/username-taken`, `<area>/foreign-id-taken`), the request is no longer pending (`<area>/not-pending`), or the change would leave nobody in charge (`space/last-admin`, `chat/last-admin`, `workspace/sole-owner`) |
 | `413` | Payload too large — a body over the size limit (`request/body-too-large`), a file over the upload limit (`<area>/file-too-large`), or more files than a request takes (`<area>/too-many-files`) |
+| `423` | Locked — the project is scheduled for deletion (`project/pending-deletion`) |
 | `429` | Too many requests — the endpoint's rate limit (`request/rate-limited`) or the project's plan quota (`project/quota-reached`) |
 | `500` | Internal server error — `<area>/server-error` |
+| `503` | Temporarily unavailable, such as a bundle still being installed (`database/tables-provisioning`). Retry shortly |
 
 <Note>
   An **expired token returns `403`, not `401`** — see
@@ -284,4 +403,11 @@ Each endpoint has its own rate limit, counted per client IP. When a limit is exc
 }
 ```
 
-The response carries the standard rate-limit headers. Limits are noted per endpoint in this reference.
+The response carries `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` (a Unix time in seconds) and, on a `429`, `Retry-After` (seconds). Browser code on another origin can't read them. Each endpoint's page gives its limit in the table at the top.
+
+## See Also
+
+- [All endpoints](/v8/api-reference/all-endpoints)
+- [Authentication](/v8/api-reference/authentication): tokens, service keys and refreshing
+- [Inputs and acting as a user](/v8/authentication)
+- [Bundles](/v8/bundles)

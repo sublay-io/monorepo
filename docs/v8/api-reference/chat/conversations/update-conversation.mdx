@@ -4,6 +4,12 @@ api: "PATCH /v8/:projectId/chat/conversations/:conversationId"
 description: "Update a group or space conversation's name, description, avatar, or posting permissions"
 ---
 
+| Request | `PATCH /v8/:projectId/chat/conversations/:conversationId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`chat`](/v8/bundles) |
+| **Rate limit** | 30 requests per 5 minutes per IP |
+
 Updates one or more fields on a conversation. Only `group` and `space` conversations can be updated — direct conversations return a 400. A conversation the acting user can't see answers `404 chat/not-found`, exactly like one that doesn't exist, ahead of that and every other check ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
 
 Send a JSON body, or `multipart/form-data` when uploading a new avatar. `removeFileIds` removes the current avatar.
@@ -68,7 +74,7 @@ Returns the updated [Conversation](/v8/data-models/conversation) object (with `a
 
 The `conversation:updated` event below doesn't carry them.
 
-## Real-time event
+## Real-time Event
 
 When the request sets at least one field, every active member of the conversation connected to chat receives a `conversation:updated` socket event naming the conversation and carrying each field the request set, as stored:
 
@@ -86,19 +92,10 @@ When the request sets at least one field, every active member of the conversatio
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Not signed in — 401 / 403">
-    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired. Checked before any uploaded file is read, so a request with no credentials gets `401` rather than a body or acting-user error.
-  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
-    ```
-  </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
@@ -140,38 +137,14 @@ When the request sets at least one field, every active member of the conversatio
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
-    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
-    ```json
-    { "error": "Conversation not found.", "code": "chat/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Cannot Update DM — 400 Bad Request">
+  <Accordion title="Cannot Update DM — 400">
     ```json
     { "error": "Direct conversations cannot be updated.", "code": "chat/cannot-update-dm" }
     ```
   </Accordion>
-  <Accordion title="Invalid Field — 400 Bad Request">
+  <Accordion title="Invalid Field — 400">
     ```json
     { "error": "'postingPermission' can only be set on space conversations.", "code": "chat/invalid-field" }
-    ```
-  </Accordion>
-  <Accordion title="Not a Member — 403">
-    The acting user is a former member of the group (they left or were removed). Someone who isn't an active member of a space conversation's space, or can't see it, gets `404 chat/not-found` instead.
-    ```json
-    { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
-    ```
-  </Accordion>
-  <Accordion title="Forbidden (group) — 403">
-    The acting user is a member of the group without the `admin` role.
-    ```json
-    { "error": "Only group admins can update this conversation.", "code": "chat/forbidden" }
-    ```
-  </Accordion>
-  <Accordion title="Forbidden (space) — 403">
-    The acting user is an active member of the space without the `admin` or `moderator` role in the space.
-    ```json
-    { "error": "Only admins and moderators of the space, or of a space above it, can update the space conversation.", "code": "chat/forbidden" }
     ```
   </Accordion>
   <Accordion title="Invalid File Ids — 400">
@@ -180,27 +153,6 @@ When the request sets at least one field, every active member of the conversatio
     { "error": "`removeFileIds` may name only this conversation's own avatar file (its `avatarFileId`).", "code": "chat/invalid-remove-file-ids", "param": "removeFileIds", "invalidIds": ["9b2f…"] }
     ```
     A `removeFileIds` that isn't an array of file ids gets `400 chat/invalid-body` instead.
-  </Accordion>
-  <Accordion title="Bundle Not Installed — 403">
-    Returned when an avatar is uploaded on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
-    ```json
-    { "error": "Conversation avatar uploads require the files-images bundle. Enable it for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
-    ```
-  </Accordion>
-  <Accordion title="Image Too Large — 413">
-    ```json
-    { "error": "`avatarFile` is over the 50 MB per-file limit.", "code": "chat/file-too-large", "param": "avatarFile" }
-    ```
-  </Accordion>
-  <Accordion title="Invalid Image — 422">
-    The file can't be read as an image.
-    ```json
-    { "error": "Avatar file is not a valid image.", "code": "chat/invalid-image", "param": "avatarFile" }
-    ```
-    An image over 10000 px on a side gets the same code. `error` gives its size:
-    ```json
-    { "error": "Avatar file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "chat/invalid-image", "param": "avatarFile" }
-    ```
   </Accordion>
   <Accordion title="Upload Options Sent — 400">
     The request sent `avatarFile.options`. Uploads take no options: how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not the file itself was sent, and nothing is stored. `param` names the field.
@@ -230,5 +182,59 @@ When the request sets at least one field, every active member of the conversatio
   </Accordion>
   <Accordion title="Upload Refused — 400 / 413">
     A file was refused as the body was read: `chat/unsupported-file-type` or `chat/unexpected-file-field`, with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 chat/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 chat/invalid-image`. See [Accepted files](/v8/data-models/file#accepted-files). A file over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `conversations` kind gets `413 chat/file-too-large`, naming the limit.
+  </Accordion>
+  <Accordion title="Not signed in — 401 / 403">
+    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired. Checked before any uploaded file is read, so a request with no credentials gets `401` rather than a body or acting-user error.
+  </Accordion>
+  <Accordion title="Not a Member — 403">
+    The acting user is a former member of the group (they left or were removed). Someone who isn't an active member of a space conversation's space, or can't see it, gets `404 chat/not-found` instead.
+    ```json
+    { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
+    ```
+  </Accordion>
+  <Accordion title="Forbidden (group) — 403">
+    The acting user is a member of the group without the `admin` role.
+    ```json
+    { "error": "Only group admins can update this conversation.", "code": "chat/forbidden" }
+    ```
+  </Accordion>
+  <Accordion title="Forbidden (space) — 403">
+    The acting user is an active member of the space without the `admin` or `moderator` role in the space.
+    ```json
+    { "error": "Only admins and moderators of the space, or of a space above it, can update the space conversation.", "code": "chat/forbidden" }
+    ```
+  </Accordion>
+  <Accordion title="Bundle Not Installed — 403">
+    Returned when an avatar is uploaded on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
+    ```json
+    { "error": "Conversation avatar uploads require the files-images bundle. Enable it for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
+    ```json
+    { "error": "Conversation not found.", "code": "chat/not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Image Too Large — 413">
+    ```json
+    { "error": "`avatarFile` is over the 50 MB per-file limit.", "code": "chat/file-too-large", "param": "avatarFile" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Image — 422">
+    The file can't be read as an image.
+    ```json
+    { "error": "Avatar file is not a valid image.", "code": "chat/invalid-image", "param": "avatarFile" }
+    ```
+    An image over 10000 px on a side gets the same code. `error` gives its size:
+    ```json
+    { "error": "Avatar file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "chat/invalid-image", "param": "avatarFile" }
+    ```
   </Accordion>
 </AccordionGroup>

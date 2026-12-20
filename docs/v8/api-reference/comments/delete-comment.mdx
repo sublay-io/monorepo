@@ -4,13 +4,29 @@ api: "DELETE /v8/:projectId/comments/:commentId"
 description: "Delete a comment"
 ---
 
-Deletes a comment. Only the comment's author may delete it: with their own access token, or with a service key naming them in `actingUserId` — the request then runs exactly as theirs (their own delete, which leaves the same placeholder). A comment with no author belongs to your app: only a service key naming nobody may delete it, and a user token gets `403`.
+| Request | `DELETE /v8/:projectId/comments/:commentId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`comments`](/v8/bundles) |
+| **Rate limit** | 10 requests per 5 minutes per IP |
 
-**Authentication required.**
+Deletes a comment. Only the comment's author may delete it: with their own access token, or with a service key naming them in `actingUserId` — the request then runs exactly as theirs (their own delete, which leaves the same placeholder). A suspended author can't delete (`403 user/suspended`).
 
-A deleted comment stays in its thread as a [placeholder](/v8/data-models/comment#placeholders), so the replies under it keep their place. What the author wrote is erased.
+A deleted comment stays in its thread as a [placeholder](/v8/data-models/comment#placeholders), so the replies under it keep their place. What the author wrote is erased. An author can also delete a comment of theirs that a moderator removed.
 
-## What a delete erases
+## Path Parameters
+
+<ParamField path="commentId" type="string" required>
+  The UUID of the comment to delete.
+</ParamField>
+
+## Query Parameters
+
+<ParamField query="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as. Name the comment's author: the request then runs exactly as their own token's, and naming anyone else gets what their token gets. Without it, a service key gets `400 comment/missing-user-id`. An id that matches no user gets `404 comment/user-not-found`. A user token always acts as its own user and must not send it (`400 comment/acting-user-not-allowed`).
+</ParamField>
+
+## What a Delete Erases
 
 **Erased:**
 
@@ -30,21 +46,9 @@ The author's reputation for creating the comment is taken back.
 
 A delete doesn't reach copies of the text that already left the comment: [notifications](/v8/data-models/app-notification) other users received about it, which store its text, push notifications already delivered, and [webhook](/v8/webhooks) payloads your server received. See [Handling erasure requests](/v8/erasure-requests).
 
-## Path Parameters
-
-<ParamField path="commentId" type="string" required>
-  The UUID of the comment to delete.
-</ParamField>
-
-## Query Parameters
-
-<ParamField query="actingUserId" type="string">
-  Service key only: the user this delete acts as. Required when the comment has an author: name the author, and the request runs exactly as their own access token's (naming anyone else gets what their token gets). Leave it out only for an app-owned comment (no author). A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 comment/acting-user-not-allowed`).
-</ParamField>
-
 ## Blocks
 
-A comment on an entity whose author has blocked the caller is hidden from them, so when the caller isn't the comment's author, the delete is refused with `404 comment/not-found` — the same response as a missing comment. This check runs before the others, so such a caller gets `comment/not-found` rather than `comment/already-deleted` or a `403`. A comment's author can always delete their own comment, also through a service key acting as them, and an app-owned comment deleted by a service key naming nobody isn't subject to this check. It applies only when the `moderation` bundle is installed.
+A comment on an entity whose author has blocked the caller is hidden from them, so when the caller isn't the comment's author, the delete is refused with `404 comment/not-found` — the same response as a missing comment. This check runs before the others, so such a caller gets `comment/not-found` rather than `comment/already-deleted` or a `403`. A comment's author can always delete their own comment, also through a service key acting as them. It applies only when the `moderation` bundle is installed.
 
 ## Spaces
 
@@ -58,6 +62,8 @@ Returns `204 No Content` on success. The comment's open report, if any, is [clos
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
   <Accordion title="Invalid Params — 400">
     Returned when `commentId` isn't a valid UUID.
@@ -66,27 +72,15 @@ Returns `204 No Content` on success. The comment's open report, if any, is [clos
     { "error": "Invalid comment id: expected a UUID.", "code": "comment/invalid-params", "param": "commentId" }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
-    Returned when the comment doesn't exist, or when the caller isn't the comment's author and the author of the comment's entity has blocked them (see [Blocks](#blocks)) or its entity is in a space they can't read (see [Spaces](#spaces)).
+  <Accordion title="Invalid Query — 400">
+    Returned when `actingUserId` isn't a valid UUID.
 
     ```json
-    { "error": "Comment not found.", "code": "comment/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Already Deleted — 404">
-    ```json
-    { "error": "Comment already deleted.", "code": "comment/already-deleted" }
-    ```
-  </Accordion>
-  <Accordion title="Forbidden — 403">
-    Returned when the acting user isn't the comment's author, or when a user token, or a service key naming a user, deletes a comment with no author.
-
-    ```json
-    { "error": "You do not have permission to delete this comment.", "code": "comment/forbidden" }
+    { "error": "actingUserId: Invalid UUID format.", "code": "comment/invalid-query", "param": "actingUserId" }
     ```
   </Accordion>
   <Accordion title="Missing User ID — 400">
-    A service key sent no `actingUserId` for a comment that has an author. Name the author: the request then runs exactly as their own.
+    A service key sent no `actingUserId`. Name the comment's author: the request then runs exactly as their own.
 
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "comment/missing-user-id" }
@@ -99,6 +93,39 @@ Returns `204 No Content` on success. The comment's open report, if any, is [clos
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "comment/acting-user-not-allowed" }
     ```
   </Accordion>
+  <Accordion title="Forbidden — 403">
+    Returned when the acting user isn't the comment's author.
+
+    ```json
+    { "error": "You do not have permission to delete this comment.", "code": "comment/forbidden" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The comment's author is suspended, also when a service key acts as them. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    Returned when the comment doesn't exist, or when the caller isn't the comment's author and the author of the comment's entity has blocked them (see [Blocks](#blocks)) or its entity is in a space they can't read, or when its entity is soft-deleted (see [Spaces](#spaces)).
+
+    ```json
+    { "error": "Comment not found.", "code": "comment/not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Already Deleted — 404">
+    Returned when the comment was already deleted, by its author or because their account was deleted.
+
+    ```json
+    { "error": "Comment already deleted.", "code": "comment/already-deleted" }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
     Returned when a service key names an `actingUserId` that isn't a user in this project.
 
@@ -107,3 +134,11 @@ Returns `204 No Content` on success. The comment's open report, if any, is [clos
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useDeleteComment`](/v8/hooks/comments/use-delete-comment): the React hook
+- [`comments.deleteComment` in the Node SDK](/v8/node-sdk/comments#deletecomment)
+- [`comments.deleteComment` in the JS SDK](/v8/js-sdk/comments#deletecomment)
+- [Update Comment](/v8/api-reference/comments/update-comment)
+- [Handling erasure requests](/v8/erasure-requests)

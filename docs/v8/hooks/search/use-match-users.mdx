@@ -4,6 +4,12 @@ description: "Match people by activity-derived interest facets, passively or by 
 icon: "plug"
 ---
 
+| Import | `import { useMatchUsers } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`interest-matching`](/v8/bundles) |
+| **Endpoint** | [`POST /match/users`](/v8/api-reference/match/match-users) |
+
 ## Overview
 
 Returns state and a `match` function for ranking users by **activity-derived interest facets**. In `passive` mode it matches against the current user's own facets ("who is like me?"); in `directed` mode it matches against a free-text topic ("who is into biotech?").
@@ -37,35 +43,35 @@ function PeopleForYou() {
 
 Call `match` with:
 
-<ParamField path="mode" type="'passive' | 'directed'" required>
+<ParamField body="mode" type="'passive' | 'directed'" required>
   `"passive"` matches against the current user's facets; `"directed"` matches against `query`.
 </ParamField>
 
-<ParamField path="query" type="string">
+<ParamField body="query" type="string">
   The free-text topic to match against. Required in `directed` mode; must be non-empty (a blank directed query is a no-op). TypeScript refuses it in `passive` mode. At most the project's question cap (`maxQuestionChars`) long, counted in characters; a longer one fails with `400 match/query-too-long`. A `directed` match counts the query's embedding tokens against the user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps); a `passive` match counts against none.
 </ParamField>
 
-<ParamField path="limit" type="number">
+<ParamField body="limit" type="number">
   Maximum number of matched users (max `50`).
 </ParamField>
 
-<ParamField path="spaceId" type="string">
+<ParamField body="spaceId" type="string">
   Restrict candidates to users active in this space. Without `includeChildSpaces`, a space the current user can't read (see [Who can read content](/v8/data-models/space#who-can-read-content)), or one that doesn't exist, matches nobody: `results` is empty, with no error.
 </ParamField>
 
-<ParamField path="includeChildSpaces" type="boolean">
+<ParamField body="includeChildSpaces" type="boolean">
   With `spaceId`, also include users active in the space's subtree, counting only the spaces in it the current user can read. A sub-space they can read counts even when they can't read the named space itself; activity in a space they can't read never counts.
 </ParamField>
 
-<ParamField path="includeSampleContent" type="boolean">
+<ParamField body="includeSampleContent" type="boolean">
   Request illustrative sample content per matched facet (only honored when the project has `exposeSampleContent` enabled).
 </ParamField>
 
-<ParamField path="excludeSelf" type="boolean">
+<ParamField body="excludeSelf" type="boolean">
   Exclude the current user from results. Defaults to `true` server-side.
 </ParamField>
 
-<ParamField path="include" type="FilesIncludeParam">
+<ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 

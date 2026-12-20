@@ -4,9 +4,15 @@ api: "POST /v8/:projectId/spaces"
 description: "Create a new space"
 ---
 
+| Request | `POST /v8/:projectId/spaces` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Rate limit** | 20 requests per 5 minutes per IP |
+
 Creates a new space. Its creator — the signed-in user, or the user a service key names in `actingUserId` — is automatically added as an admin. A space always has a creator, so a service key must name one. A top-level space's owner (its `userId`) is its creator. A sub-space gets its parent space's owner, so one user owns the whole tree: whoever creates a sub-space becomes its admin, not its owner, and can't [delete](/v8/api-reference/spaces/delete-space) it unless they also own the top-level space. Under a space with no owner, the new sub-space has no owner either (`userId: null`). See [Owner](/v8/data-models/space#owner). A new sub-space has one member, its creator: the parent space's admins and moderators aren't added to it, and have their power there from above (see [Power from above](/v8/data-models/space-member#power-from-above)). See the [Space](/v8/data-models/space) data model. Send `multipart/form-data` to upload an avatar or banner with it (other fields as form fields, objects as JSON strings); without files, use `application/json`. To change or remove the images later, use [Update Space](/v8/api-reference/spaces/update-space).
 
-**Authentication required.** A request with no credentials returns `401`.
+A request with no credentials returns `401`.
 
 ## Body Parameters
 
@@ -73,9 +79,6 @@ Returns the created [Space](/v8/data-models/space) object with `membersCount`, `
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Not signed in — 401 / 403">
-    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired. Checked before any uploaded file is read, so a request with no credentials gets `401` rather than a body or acting-user error.
-  </Accordion>
   <Accordion title="Missing or Invalid Name — 400">
     Every space has a name. `name` was left out, sent as `null`, or isn't 3–100 characters after trimming (an empty or whitespace-only name included). Over multipart, a missing `name` form field is the same as leaving it out.
     ```json
@@ -103,12 +106,6 @@ Returns the created [Space](/v8/data-models/space) object with `membersCount`, `
     { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "space/wrong-location", "param": "actingUserId" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
 
@@ -132,58 +129,9 @@ Returns the created [Space](/v8/data-models/space) object with `membersCount`, `
     }
     ```
   </Accordion>
-  <Accordion title="Slug Taken — 409">
-    ```json
-    { "error": "A space with this slug already exists.", "code": "space/slug-taken", "param": "slug" }
-    ```
-  </Accordion>
-  <Accordion title="Parent Not Found — 404">
-    The parent space doesn't exist, or the caller can't see it (see [Space visibility](/v8/data-models/space#visibility)). Checked before the parent-admin check.
-    ```json
-    { "error": "Parent space not found.", "code": "space/parent-not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Parent Admin Required — 403">
-    The caller isn't an admin of the parent space or of a space above it.
-    ```json
-    { "error": "Only admins of the parent space, or of a space above it, can create child spaces.", "code": "space/parent-admin-required" }
-    ```
-  </Accordion>
-  <Accordion title="Banned — 403">
-    The creator was banned in the parent space (or above) while the child space was being created.
-    ```json
-    { "error": "You are banned from a parent of this space.", "code": "space/banned" }
-    ```
-  </Accordion>
   <Accordion title="Max Depth Exceeded — 400">
     ```json
     { "error": "Maximum nesting depth (10) exceeded.", "code": "space/max-depth-exceeded" }
-    ```
-  </Accordion>
-  <Accordion title="Bundle Not Installed — 403">
-    Returned when an avatar or banner is uploaded on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
-    ```json
-    { "error": "Space avatar/banner uploads require the files-images bundle. Enable it for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
-    ```
-  </Accordion>
-  <Accordion title="Image Too Large — 413">
-    The image is over 50 MB. `param` names its field: `avatarFile` or `bannerFile`.
-    ```json
-    { "error": "`avatarFile` is over the 50 MB per-file limit.", "code": "space/file-too-large", "param": "avatarFile" }
-    ```
-  </Accordion>
-  <Accordion title="Invalid Image — 422">
-    ```json
-    { "error": "Avatar file is not a valid image.", "code": "space/invalid-image", "param": "avatarFile" }
-    ```
-    The file can't be read as an image. Also returned for the banner, with `param: "bannerFile"`.
-    An image over 10000 px on a side gets the same code. `error` gives its size:
-    ```json
-    { "error": "Avatar file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "space/invalid-image", "param": "avatarFile" }
-    ```
-    For `bannerFile`:
-    ```json
-    { "error": "Banner file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "space/invalid-image", "param": "bannerFile" }
     ```
   </Accordion>
   <Accordion title="Upload Options Sent — 400">
@@ -215,6 +163,66 @@ Returns the created [Space](/v8/data-models/space) object with `membersCount`, `
   <Accordion title="Upload Refused — 400 / 413">
     A file was refused as the body was read: `space/unsupported-file-type` or `space/unexpected-file-field` (a file in another field, or a second file in `avatarFile` or `bannerFile`), with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 space/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 space/invalid-image`. See [Accepted files](/v8/data-models/file#accepted-files). A file over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `spaces` kind gets `413 space/file-too-large`, naming the limit.
   </Accordion>
+  <Accordion title="Not signed in — 401 / 403">
+    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired. Checked before any uploaded file is read, so a request with no credentials gets `401` rather than a body or acting-user error.
+  </Accordion>
+  <Accordion title="Parent Admin Required — 403">
+    The caller isn't an admin of the parent space or of a space above it.
+    ```json
+    { "error": "Only admins of the parent space, or of a space above it, can create child spaces.", "code": "space/parent-admin-required" }
+    ```
+  </Accordion>
+  <Accordion title="Banned — 403">
+    The creator was banned in the parent space (or above) while the child space was being created.
+    ```json
+    { "error": "You are banned from a parent of this space.", "code": "space/banned" }
+    ```
+  </Accordion>
+  <Accordion title="Bundle Not Installed — 403">
+    Returned when an avatar or banner is uploaded on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
+    ```json
+    { "error": "Space avatar/banner uploads require the files-images bundle. Enable it for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Parent Not Found — 404">
+    The parent space doesn't exist, or the caller can't see it (see [Space visibility](/v8/data-models/space#visibility)). Checked before the parent-admin check.
+    ```json
+    { "error": "Parent space not found.", "code": "space/parent-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Slug Taken — 409">
+    ```json
+    { "error": "A space with this slug already exists.", "code": "space/slug-taken", "param": "slug" }
+    ```
+  </Accordion>
+  <Accordion title="Image Too Large — 413">
+    The image is over 50 MB. `param` names its field: `avatarFile` or `bannerFile`.
+    ```json
+    { "error": "`avatarFile` is over the 50 MB per-file limit.", "code": "space/file-too-large", "param": "avatarFile" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Image — 422">
+    ```json
+    { "error": "Avatar file is not a valid image.", "code": "space/invalid-image", "param": "avatarFile" }
+    ```
+    The file can't be read as an image. Also returned for the banner, with `param: "bannerFile"`.
+    An image over 10000 px on a side gets the same code. `error` gives its size:
+    ```json
+    { "error": "Avatar file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "space/invalid-image", "param": "avatarFile" }
+    ```
+    For `bannerFile`:
+    ```json
+    { "error": "Banner file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "space/invalid-image", "param": "bannerFile" }
+    ```
+  </Accordion>
 </AccordionGroup>
 
-See also: [useCreateSpace](/v8/hooks/spaces/use-create-space)
+## See Also
+
+- [useCreateSpace](/v8/hooks/spaces/use-create-space)

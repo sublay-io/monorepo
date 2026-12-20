@@ -4,6 +4,12 @@ api: "PATCH /v8/:projectId/events/:eventId"
 description: "Edit an event's mutable fields and curate its files (host-only)"
 ---
 
+| Request | `PATCH /v8/:projectId/events/:eventId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`events`](/v8/bundles) |
+| **Rate limit** | 200 requests per 5 minutes per IP |
+
 Updates an event. **Host-only**: the caller must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it. The space's admins and moderators can't edit events they don't host. A service key acts as the host it names in `actingUserId`. Every provided field is updated; omitted fields are left untouched.
 
 Whenever the update sends `type`, `url`, `address` or `location`, the online/in-person rule is checked on the event as it will be saved: its stored values with the update applied. An `online` event needs a `url`, a `physical` one an `address` or `location`, and a `hybrid` one both. So clearing the `url` of an online event, or changing a physical event to `online` without a `url` stored or sent, is refused with `400 event/invalid-body` naming the missing field. An update that sends none of these four fields isn't checked.
@@ -14,7 +20,7 @@ Files can be curated in one request: a new `coverFile` **replaces** the existing
 
 When the event's times change (its kind, `startTime`, `endTime`, `startDate`, `endDate` or `timezone`) or a location field (`location`/`url`/`venueName`/`address`) actually changes, an `event-updated` notification is fanned out to the `going`/`maybe` RSVP holders who can still see the event (best-effort, requires the `notifications` bundle).
 
-## Times, dates and timezone
+## Times, Dates and Timezone
 
 An event is [timed or all-day](/v8/data-models/event#event-times), and each kind edits its own fields:
 
@@ -23,7 +29,7 @@ An event is [timed or all-day](/v8/data-models/event#event-times), and each kind
 
 The order rule is checked on the event as it will be saved: moving only `startTime` past the stored `endTime` is refused with `400 event/end-before-start`, so move both together. A timed event's `endTime` must be after its `startTime` whenever the update sends a time or switches the kind; an update that leaves the times alone isn't refused for times already stored. An all-day event's `endDate` must be on or after its `startDate`.
 
-### Switching kind
+### Switching Kind
 
 Send the other kind's full pair to switch an event's kind. The old pair is cleared; it can be left out, or sent as `null` or empty strings.
 
@@ -97,9 +103,6 @@ Returns the updated [Event](/v8/data-models/event) object. With `include: "files
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Not signed in — 401 / 403">
-    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired. Checked before any uploaded file is read, so a request with no credentials gets `401` rather than a body or acting-user error.
-  </Accordion>
   <Accordion title="Missing Acting User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -143,18 +146,6 @@ Returns the updated [Event](/v8/data-models/event) object. With `include: "files
     The sent `timezone` isn't a supported timezone name, or a switch would keep a stored one that isn't (see [Switching kind](#switching-kind)).
     ```json
     { "error": "`timezone` \"Eastern Time\" isn't a supported timezone name. Send an IANA timezone name such as \"Europe/London\" (offsets and abbreviations aren't accepted).", "code": "event/invalid-timezone", "param": "timezone" }
-    ```
-  </Accordion>
-  <Accordion title="Timezone Check Unavailable — 503">
-    The timezone couldn't be checked at that moment. Nothing was changed; retry after the `Retry-After` header's seconds.
-    ```json
-    { "error": "Timezones can't be checked right now. Try again shortly.", "code": "event/timezone-check-unavailable" }
-    ```
-  </Accordion>
-  <Accordion title="Conflict — 409">
-    The event changed while the update was being handled, and the result would have broken the event-time rules. Nothing was saved; fetch the event and try again.
-    ```json
-    { "error": "The event changed while this request was being handled. Try again.", "code": "event/conflict" }
     ```
   </Accordion>
   <Accordion title="Wrong Location — 400">
@@ -206,64 +197,12 @@ Returns the updated [Event](/v8/data-models/event) object. With `include: "files
     }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "event/user-not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Not Found — 404">
-    The event doesn't exist, or the caller can't [see it](/v8/data-models/event#visibility) and isn't one of its hosts.
-    ```json
-    { "error": "Event not found.", "code": "event/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Forbidden (not a host) — 403">
-    ```json
-    { "error": "Only a host of this event may update it.", "code": "event/forbidden" }
-    ```
-  </Accordion>
-  <Accordion title="Host Not an Active Member — 403">
-    The caller is a host, but the event is in a space they aren't an active member of (nor an admin or moderator of a space above it), or they are banned in it or a space above it. One body for every case.
-    ```json
-    { "error": "Hosts must be active members of this event's space, or admins or moderators of a space above it, and not banned from it or a space above it, to do this.", "code": "event/not-space-member" }
-    ```
-  </Accordion>
-  <Accordion title="Bundle Not Installed — 403">
-    Returned when a cover, images or files are uploaded or `removeFileIds` is sent on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
-    ```json
-    { "error": "Event cover images and files require the files-images bundle. Enable it for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
-    ```
-  </Accordion>
   <Accordion title="Invalid File Ids — 400">
     `removeFileIds` names a file that isn't one of this event's files. `invalidIds` lists those ids. Checked before anything is uploaded, so nothing is stored or removed.
     ```json
     { "error": "`removeFileIds` may name only this event's own files: its cover (`coverImageId`) and the files in its `files`.", "code": "event/invalid-remove-file-ids", "param": "removeFileIds", "invalidIds": ["9b2f…"] }
     ```
     A `removeFileIds` that isn't an array of file ids gets `400 event/invalid-body` instead.
-  </Accordion>
-  <Accordion title="Image Too Large — 413">
-    ```json
-    { "error": "`coverFile` is over the 50 MB per-file limit.", "code": "event/file-too-large", "param": "coverFile" }
-    ```
-    A file is over 50 MB. `param` names its field.
-  </Accordion>
-  <Accordion title="Invalid Image — 422">
-    ```json
-    { "error": "Cover file is not a valid image.", "code": "event/invalid-image", "param": "coverFile" }
-    ```
-    The cover can't be read as an image. A file in `images` that can't be read gets the same code with `param: "images"`:
-    ```json
-    { "error": "File \"photo.jpg\" is not a valid image.", "code": "event/invalid-image", "param": "images" }
-    ```
-    An image over 10000 px on a side gets the same code. `error` gives its size:
-    ```json
-    { "error": "Cover file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "event/invalid-image", "param": "coverFile" }
-    ```
-    A file in `images`:
-    ```json
-    { "error": "File \"photo.jpg\" is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "event/invalid-image", "param": "images" }
-    ```
   </Accordion>
   <Accordion title="Upload Options Sent — 400">
     The request sent `coverFile.options`, `images.options` or `files.options`. Uploads take no options: how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not the file itself was sent, and nothing is stored. `param` names the field.
@@ -295,6 +234,70 @@ Returns the updated [Event](/v8/data-models/event) object. With `include: "files
     { "error": "Together with this project's base folder for events uploads, pathParts can take at most 500 bytes, joined by '/'.", "code": "event/invalid-body", "param": "pathParts" }
     ```
   </Accordion>
+  <Accordion title="Upload Refused — 400 / 413">
+    A file was refused as the body was read: `event/unsupported-file-type` or `event/unexpected-file-field` (a file in another field, the old `cover` and `gallery` included, or a second file in `coverFile`), with `param` naming the field when there is one, or `413 event/too-many-files` for more than 20 files in the request. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 event/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 event/invalid-image`. A file in `files` that is a program, script, installer, disk image or Office file with macros, or that couldn't be checked, refuses the whole request with `400 event/unsupported-file-type`, `param` `files` and `error` naming the file (for example ``"Programs, scripts and files with macros can't be uploaded: `invoice.exe`."``). See [Accepted files](/v8/data-models/file#accepted-files). A file over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `events` kind gets `413 event/file-too-large`, naming the limit. A file in `files` that isn't among the [file types](/v8/sdk/storage/upload-settings#accepted-file-types) the project accepts for the `events` kind gets `400 event/unsupported-file-type` ("This project doesn't accept application/zip files for events uploads.").
+  </Accordion>
+  <Accordion title="Not signed in — 401 / 403">
+    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired. Checked before any uploaded file is read, so a request with no credentials gets `401` rather than a body or acting-user error.
+  </Accordion>
+  <Accordion title="Forbidden (not a host) — 403">
+    ```json
+    { "error": "Only a host of this event may update it.", "code": "event/forbidden" }
+    ```
+  </Accordion>
+  <Accordion title="Host Not an Active Member — 403">
+    The caller is a host, but the event is in a space they aren't an active member of (nor an admin or moderator of a space above it), or they are banned in it or a space above it. One body for every case.
+    ```json
+    { "error": "Hosts must be active members of this event's space, or admins or moderators of a space above it, and not banned from it or a space above it, to do this.", "code": "event/not-space-member" }
+    ```
+  </Accordion>
+  <Accordion title="Bundle Not Installed — 403">
+    Returned when a cover, images or files are uploaded or `removeFileIds` is sent on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
+    ```json
+    { "error": "Event cover images and files require the files-images bundle. Enable it for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "event/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    The event doesn't exist, or the caller can't [see it](/v8/data-models/event#visibility) and isn't one of its hosts.
+    ```json
+    { "error": "Event not found.", "code": "event/not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Conflict — 409">
+    The event changed while the update was being handled, and the result would have broken the event-time rules. Nothing was saved; fetch the event and try again.
+    ```json
+    { "error": "The event changed while this request was being handled. Try again.", "code": "event/conflict" }
+    ```
+  </Accordion>
+  <Accordion title="Image Too Large — 413">
+    ```json
+    { "error": "`coverFile` is over the 50 MB per-file limit.", "code": "event/file-too-large", "param": "coverFile" }
+    ```
+    A file is over 50 MB. `param` names its field.
+  </Accordion>
+  <Accordion title="Invalid Image — 422">
+    ```json
+    { "error": "Cover file is not a valid image.", "code": "event/invalid-image", "param": "coverFile" }
+    ```
+    The cover can't be read as an image. A file in `images` that can't be read gets the same code with `param: "images"`:
+    ```json
+    { "error": "File \"photo.jpg\" is not a valid image.", "code": "event/invalid-image", "param": "images" }
+    ```
+    An image over 10000 px on a side gets the same code. `error` gives its size:
+    ```json
+    { "error": "Cover file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "event/invalid-image", "param": "coverFile" }
+    ```
+    A file in `images`:
+    ```json
+    { "error": "File \"photo.jpg\" is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "event/invalid-image", "param": "images" }
+    ```
+  </Accordion>
   <Accordion title="Storage Quota Reached — 429">
     ```json
     {
@@ -305,9 +308,14 @@ Returns the updated [Event](/v8/data-models/event) object. With `include: "files
     ```
     The uploaded files would take the project past its plan's file-storage limit. The event is unchanged and nothing is stored.
   </Accordion>
-  <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `event/unsupported-file-type` or `event/unexpected-file-field` (a file in another field, the old `cover` and `gallery` included, or a second file in `coverFile`), with `param` naming the field when there is one, or `413 event/too-many-files` for more than 20 files in the request. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 event/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 event/invalid-image`. A file in `files` that is a program, script, installer, disk image or Office file with macros, or that couldn't be checked, refuses the whole request with `400 event/unsupported-file-type`, `param` `files` and `error` naming the file (for example ``"Programs, scripts and files with macros can't be uploaded: `invoice.exe`."``). See [Accepted files](/v8/data-models/file#accepted-files). A file over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `events` kind gets `413 event/file-too-large`, naming the limit. A file in `files` that isn't among the [file types](/v8/sdk/storage/upload-settings#accepted-file-types) the project accepts for the `events` kind gets `400 event/unsupported-file-type` ("This project doesn't accept application/zip files for events uploads.").
+  <Accordion title="Timezone Check Unavailable — 503">
+    The timezone couldn't be checked at that moment. Nothing was changed; retry after the `Retry-After` header's seconds.
+    ```json
+    { "error": "Timezones can't be checked right now. Try again shortly.", "code": "event/timezone-check-unavailable" }
+    ```
   </Accordion>
 </AccordionGroup>
 
-See also: [useUpdateEvent](/v8/hooks/events/use-update-event)
+## See Also
+
+- [useUpdateEvent](/v8/hooks/events/use-update-event)

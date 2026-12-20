@@ -4,6 +4,12 @@ api: "PATCH /v8/:projectId/chat/conversations/:conversationId/messages/:messageI
 description: "Edit the content of a message"
 ---
 
+| Request | `PATCH /v8/:projectId/chat/conversations/:conversationId/messages/:messageId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`chat`](/v8/bundles) |
+| **Rate limit** | 120 requests per 5 minutes per IP |
+
 Updates the content, GIF, mentions, or metadata of an existing message. Only the message author can edit their own messages. Deleted or moderator-removed messages cannot be edited.
 
 If no fields actually changed — including resending the metadata or mentions the message already has — the endpoint returns the current message without updating `editedAt`, and no `message:updated` event is sent.
@@ -67,12 +73,6 @@ Returns the updated [ChatMessage](/v8/data-models/chat-message), with `editedAt`
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
 
@@ -102,10 +102,9 @@ Returns the updated [ChatMessage](/v8/data-models/chat-message), with `editedAt`
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
-  <Accordion title="Conversation Not Found — 404">
-    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
+  <Accordion title="Empty Result — 400">
     ```json
-    { "error": "Conversation not found.", "code": "chat/not-found" }
+    { "error": "Edited message must have at least content, a GIF, or a file.", "code": "chat/empty-message" }
     ```
   </Accordion>
   <Accordion title="Forbidden — 403 (not a member)">
@@ -126,20 +125,27 @@ Returns the updated [ChatMessage](/v8/data-models/chat-message), with `editedAt`
     { "error": "You are banned from this space or a space above it.", "code": "chat/banned" }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
-    No message has this ID in the conversation, or the message was [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages): it can't be edited, and answers like a missing one. Checked before the author check.
-    ```json
-    { "error": "Message not found.", "code": "chat/message-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Forbidden — 403 (not the author)">
     ```json
     { "error": "Only the message author can edit this message.", "code": "chat/forbidden" }
     ```
   </Accordion>
-  <Accordion title="Empty Result — 400 Bad Request">
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
     ```json
-    { "error": "Edited message must have at least content, a GIF, or a file.", "code": "chat/empty-message" }
+    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Conversation Not Found — 404">
+    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
+    ```json
+    { "error": "Conversation not found.", "code": "chat/not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    No message has this ID in the conversation, or the message was [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages): it can't be edited, and answers like a missing one. Checked before the author check.
+    ```json
+    { "error": "Message not found.", "code": "chat/message-not-found" }
     ```
   </Accordion>
 </AccordionGroup>

@@ -4,13 +4,17 @@ api: "GET /v8/:projectId/push-notifications/vapid-public-key"
 description: "Retrieve the project's VAPID public key for Web Push subscriptions"
 ---
 
+| Request | `GET /v8/:projectId/push-notifications/vapid-public-key` |
+|---|---|
+| **Sign-in** | None |
+| **Bundle** | [`push`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Returns the VAPID (Voluntary Application Server Identification) public key for this project. The browser's `PushManager.subscribe()` requires this key as `applicationServerKey` when creating a Web Push subscription.
 
 This endpoint is intentionally **unauthenticated** — a VAPID public key is not a secret (only the matching private key, which is never returned by any endpoint, provides security). The `webPushTokenAdapter` calls this automatically before the user has signed in, which is a common browser pattern.
 
 Returns `{ publicKey: null }` if the `web-push` provider has not been configured for the project.
-
-Requires the `push` bundle.
 
 ## Response
 
@@ -36,6 +40,11 @@ Requires the `push` bundle.
     }
     ```
   </Accordion>
+  <Accordion title="Server Error — 500">
+    ```json
+    { "error": "Internal server error.", "code": "push-vapid-key/server-error" }
+    ```
+  </Accordion>
   <Accordion title="Bundle Provisioning — 503">
     ```json
     {
@@ -46,11 +55,6 @@ Requires the `push` bundle.
     }
     ```
     Returned while the `push` bundle is mid-install. Retry shortly.
-  </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    { "error": "Internal server error.", "code": "push-vapid-key/server-error" }
-    ```
   </Accordion>
 </AccordionGroup>
 

@@ -1,6 +1,6 @@
 ---
 title: "Claude Code Plugin"
-description: "Install the Sublay plugin for Claude Code to give your coding agent an accurate, built-in map of the Sublay platform."
+description: "Install the Sublay plugin for Claude Code to give your coding agent an accurate, built-in map of the Sublay platform"
 icon: "plug"
 ---
 
@@ -21,22 +21,34 @@ In Claude Code, add the marketplace and install the plugin:
 
 The first command registers Sublay's plugin marketplace; the second installs the `sublay` plugin from it.
 
-## What you get
+## What You Get
 
 <CardGroup cols={1}>
   <Card title="implementation-expert skill" icon="map">
-    A complete, domain-organized map of Sublay — the mental model (project scoping, bundles, the Provider + Hook SDK pattern), every bundle, and each model and capability (entities, spaces, chat, custom tables, storage, semantic search & AI, and more). The agent consults it automatically when you work on anything Sublay-related, so it picks the right SDK hook, REST route, or dashboard surface.
+    A map of Sublay by domain: the mental model (project scoping, bundles, the Provider + Hook pattern), every bundle, and each model and capability (entities, spaces, chat, custom tables, storage, semantic search and AI, and more). It covers v7 and v8, and has the rules that decide whether v8 code works: who a request acts as, where inputs go, files, errors, hook shapes and names.
   </Card>
   <Card title="Docs MCP, auto-connected" icon="brain-circuit">
-    The plugin bundles the public [docs MCP](/v8/mcp-server) (`https://docs.sublay.io/mcp`, no auth), so when the agent needs exact hook signatures, params, or endpoint shapes, it can search the live docs without any extra setup.
+    The plugin connects the public [docs MCP](/v8/mcp-server) server as `sublay-docs`, with no sign-in, so the agent can look up exact hook signatures, inputs and endpoint shapes.
   </Card>
 </CardGroup>
 
-## How it behaves
+## Use It with v8
 
-The skill is a **first point of contact, not a full spec**. It holds the shape of the platform — what exists and why — and defers precise, field-level detail to the docs (via the MCP or [docs.sublay.io](https://docs.sublay.io)). That keeps the agent from guessing at APIs while staying lightweight.
+The skill works out the version before it writes code:
 
-You don't need to invoke it manually — Claude Code loads it when your request involves Sublay. You can also call it explicitly with `/sublay:implementation-expert`.
+1. **From the installed packages.** `8.x` of `@sublay/react-js`, `react-native`, `expo`, `core`, `node` or `js`, such as `8.0.0-beta.2`, means v8. It ignores the versions of `@sublay/cli` and the `ui-core` packages, which are the same for v7 and v8.
+2. **From the API path**, when there is no SDK: `/v8/` in the address your code calls.
+3. **By asking you**, when there is neither. With no preference, it uses v7.
+
+So in a new project, say that you want v8. The surest way is to paste the [ready-made `CLAUDE.md` block](/v8/mcp-server#instructions-for-your-agent), which also covers sessions where the skill doesn't load.
+
+On v8, the skill tells the agent to search the docs with `version: "8.0.0"`, read pages under `/v8`, install `@beta` packages and add components with `--ref v8`. Names and types change between betas, so when the skill or the docs disagree with the installed package, the agent follows the package's type definitions and tells you.
+
+## How It Behaves
+
+The skill is a **first point of contact, not a full spec**. It holds what exists and why, and leaves exact fields to the docs, which the agent reads through the MCP server.
+
+You don't need to start it: Claude Code loads it when your request involves Sublay. You can also call it with `/sublay:implementation-expert`.
 
 ## Updating
 
@@ -47,3 +59,9 @@ When Sublay ships new skills or updates, run:
 ```
 
 then reinstall or update the plugin to pick up the latest version.
+
+## See Also
+
+- [MCP Server](/v8/mcp-server)
+- [Build your first Sublay app](/v8/quick-start)
+- [Bundles](/v8/bundles)

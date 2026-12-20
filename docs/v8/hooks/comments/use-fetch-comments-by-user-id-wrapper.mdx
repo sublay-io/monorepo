@@ -4,11 +4,29 @@ description: "Stateful, cursor-paginated list of a user's comments with sorting"
 icon: "cube"
 ---
 
+| Import | `import { useFetchCommentsByUserIdWrapper } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`comments`](/v8/bundles) |
+| **Endpoint** | [`GET /users/:userId/comments`](/v8/api-reference/users/fetch-comments-by-user-id) |
+
 ## Overview
 
-`useFetchCommentsByUserIdWrapper` is a stateful wrapper around [`useFetchCommentsByUserId`](/v8/hooks/comments/use-fetch-comments-by-user-id) that manages the list, the cursor and the sort for a user's comment history — for example, the comments tab of a profile page.
+`useFetchCommentsByUserIdWrapper` lists a user's comments across entities, for example for the comments tab of a profile page, and manages the list, the cursor and the sort for you. To fetch one page at a time, with the cursor in your hands, use [`useFetchCommentsByUserId`](/v8/hooks/comments/use-fetch-comments-by-user-id).
 
-The hook doesn't fetch until `userId` is set. Changing the sort, or any prop, resets the list and fetches from the start. See [Fetch Comments by User](/v8/api-reference/users/fetch-comments-by-user-id) for which comments the list contains.
+It works signed in or signed out.
+
+Nothing is fetched until `userId` is set. The list starts over from the first page when a setter changes the sort, when any parameter except `defaultSortBy` and `defaultSortByReaction` changes (those two are read once), and when the project or the signed-in user changes. It doesn't update live: call `refetch()` to bring in newer comments.
+
+The list holds the user's top-level comments and replies alike, across every entity:
+
+- **Deleted comments** are left out, and so are comments on a [soft-deleted entity](/v8/api-reference/entities/delete-entity#deletion-modes).
+- **Comments a moderator removed** are left out of other people's history. The signed-in user's own history has them in full, marked `moderationStatus: "removed"`.
+- **Comments in spaces** the signed-in user can't read are left out, their own included.
+- **Comments by a user with a block** between them and the signed-in user are left out (see `blockedFilter`).
+- **Comments on an entity whose author blocked the signed-in user** are left out, except the signed-in user's own, so they can find and delete them. On those, `entity` and `parentComment` are `null` when requested, and replying, reacting and editing are refused.
+
+`include` never changes which comments are returned. `entity` is `null` when the entity isn't available to the signed-in user (for example, removed by a moderator), and doesn't say why.
 
 ## Usage Example
 
@@ -17,30 +35,27 @@ import { useFetchCommentsByUserIdWrapper } from "@sublay/react-js";
 
 function ProfileComments({ userId }: { userId: string }) {
   const { comments, loading, error, hasMore, sortBy, setSortBy, loadMore } =
-    useFetchCommentsByUserIdWrapper({
-      userId,
-      limit: 10,
-      include: ["entity"],
-    });
+    useFetchCommentsByUserIdWrapper({ userId, limit: 20, include: "entity" });
 
   return (
     <div>
-      <select value={sortBy} onChange={(e) => setSortBy(e.target.value as any)}>
-        <option value="createdAt">Newest</option>
-        <option value="top">Top</option>
-      </select>
+      <button onClick={() => setSortBy("createdAt")} disabled={sortBy === "createdAt"}>
+        Newest
+      </button>
+      <button onClick={() => setSortBy("top")} disabled={sortBy === "top"}>
+        Top
+      </button>
       <ul>
         {comments.map((comment) => (
           <li key={comment.id}>
-            {comment.content}
-            {comment.entity && <span> — on {comment.entity.title}</span>}
+            {comment.content} (on {comment.entity?.title ?? "an unavailable entity"})
           </li>
         ))}
       </ul>
       {error && <p>Couldn't load comments.</p>}
       {hasMore && (
         <button onClick={() => loadMore()} disabled={loading}>
-          Load more
+          {error ? "Try again" : "Load more"}
         </button>
       )}
     </div>
@@ -51,47 +66,59 @@ function ProfileComments({ userId }: { userId: string }) {
 ## Parameters
 
 <ParamField body="userId" type="string | null | undefined" required>
-  The user whose comments to list.
+  The user whose comments to list. An unknown user gives an empty list.
 </ParamField>
 
-<ParamField body="entityId" type="string | null" optional>
+<ParamField body="entityId" type="string | null">
   Only comments on this entity.
 </ParamField>
 
-<ParamField body="sourceId" type='string | "none" | null' optional>
+<ParamField body="sourceId" type='string | "none" | null'>
   Only comments on entities from this source, or `"none"` for comments on entities with no source. Left out or `null`: any source.
 </ParamField>
 
-<ParamField body="blockedFilter" type='"exclude" | "include-outbound-blocked" | null' optional>
-  Server default `"exclude"`. `"include-outbound-blocked"` re-includes comments by users the signed-in user blocked, marked `isAuthorBlocked: true`.
+<ParamField body="blockedFilter" type='"exclude" | "include-outbound-blocked" | null' default="exclude">
+  `"exclude"` leaves out comments by users with a block between them and the signed-in user. `"include-outbound-blocked"` brings back comments by users the signed-in user blocked, marked `isAuthorBlocked: true`; comments by users who blocked them stay out. Does nothing without the `moderation` bundle.
 </ParamField>
 
-<ParamField body="limit" type="number" optional>
-  Comments per page. Default: `10`.
+<ParamField body="limit" type="number" default={10}>
+  Comments per page. At most `100`; a higher number is treated as `100`.
 </ParamField>
 
-<ParamField body="include" type="CommentIncludeParam" optional>
-  Related data to populate: `"user"`, `"entity"`, `"space"`, `"parent"`, `"grants"`, `"files"`. `"files"` adds every file record in the response: the comment's images and files, the `avatarFile` of its author and of the space it is in, and the own files of the parent comment and the entity when those are included (empty without the `files-images` bundle). The author is a [user summary](/v8/data-models/user#user-summary) and the space a [space summary](/v8/data-models/space#space-summary).
+<ParamField body="include" type="CommentIncludeParam">
+  Extra data to add, as a single value or an array:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary).
+  - `"entity"`: the entity the comment is on, as [its stored record](/v8/data-models/comment#the-included-entity). `null` when it isn't available to the signed-in user.
+  - `"space"`: the entity's space, as `entity.space`, a [space summary](/v8/data-models/space#space-summary). It also brings `entity`.
+  - `"parent"`: `parentComment`, for replies. With `"user"`, it carries its own author.
+  - `"grants"`: the comment's [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
+  - `"files"`: every file record in the response: the comment's images and files, the `avatarFile` of its author and of `entity.space`, and the own files of the parent comment and the entity when those are included. Empty without the `files-images` bundle.
 </ParamField>
 
-<ParamField body="defaultSortBy" type="CommentsSortByOptions" optional>
-  Initial sort: `"createdAt"`, `"top"` or `"controversial"`. Default: `"createdAt"`.
+<ParamField body="defaultSortBy" type="CommentsSortByOptions" default="createdAt">
+  The first sort: `"createdAt"`, `"top"` (by the count of one reaction) or `"controversial"`. Change it later with `setSortBy`.
 </ParamField>
 
-<ParamField body="defaultSortDir" type='"asc" | "desc"' optional>
-  Initial sort direction for `"createdAt"` and `"top"`; ignored (not sent) for `"controversial"`, which ranks one way only. Default: `"desc"`.
+<ParamField body="defaultSortDir" type='"asc" | "desc"' default="desc">
+  The first sort direction. Not used by `"controversial"`, which always ranks most controversial first.
 </ParamField>
 
-<ParamField body="defaultSortByReaction" type="ReactionType" optional>
-  With `sortBy: "top"`: the reaction to rank by. Server default: `"upvote"`.
+<ParamField body="defaultSortByReaction" type="ReactionType" default="upvote">
+  The reaction `"top"` ranks by. One of `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Change it later with `setSortByReaction`.
 </ParamField>
 
-The opt-in `spaceReputation` object is accepted too; only spaces the viewer can read count — see [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+<ParamField body="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean } | null">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Needs `"user"` in `include`. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for the space of each comment's entity, or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
 
 ## Returns
 
 <ResponseField name="comments" type="Comment[]">
-  The fetched comments. Each `loadMore` appends the next page; a comment already in the list isn't added twice.
+  The fetched [comments](/v8/data-models/comment), without nested `replies`. Each `loadMore` appends the next page; a comment already in the list isn't added twice.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
@@ -99,41 +126,48 @@ The opt-in `spaceReputation` object is accepted too; only spaces the viewer can 
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The last failure loading the list. Cleared when the next load starts. Call `loadMore()` to retry — `hasMore` stays `true` after a failure, and the retry asks for the same page again, including a first page that failed. A [`SublayError`](/v8/hooks/overview#sublayerror).
+  The last failure loading the list, as a [`SublayError`](/v8/hooks/overview#sublayerror). Cleared when the next load starts.
 </ResponseField>
 
 <ResponseField name="hasMore" type="boolean">
-  `true` when more comments are available.
+  `true` when `loadMore` has something to fetch: a next page, or the page that failed. Also `true` before the first page arrives.
 </ResponseField>
 
 <ResponseField name="loadMore" type="() => Promise<void>">
-  Loads the next page, or retries the page that failed. Does nothing while a page is loading or when `hasMore` is `false`, and never throws — failures land in `error`.
+  Loads the next page, or retries the page that failed, including a first page. Does nothing while a page is loading or when `hasMore` is `false`. Never rejects: failures land in `error`.
 </ResponseField>
 
 <ResponseField name="refetch" type="() => Promise<void>">
-  Reloads from the first page with the current filters and sort. The loaded comments stay until the new first page replaces them. Never rejects — failures land in `error`.
+  Reloads from the first page with the current parameters and sort. The loaded comments stay until the new first page replaces them. Never rejects: failures land in `error`.
 </ResponseField>
 
 <ResponseField name="sortBy" type="CommentsSortByOptions">
-  Current sort.
+  The current sort.
 </ResponseField>
 
 <ResponseField name="setSortBy" type="(sortBy: CommentsSortByOptions) => void">
-  Changes the sort and reloads from the start.
+  Changes the sort and reloads from the first page. The direction stays as it is.
 </ResponseField>
 
 <ResponseField name="sortDir" type='"asc" | "desc"'>
-  Current sort direction.
+  The current sort direction. Not used by `"controversial"`.
 </ResponseField>
 
 <ResponseField name="setSortDir" type='(sortDir: "asc" | "desc") => void'>
-  Changes the sort direction and reloads from the start.
+  Changes the sort direction and reloads from the first page.
 </ResponseField>
 
 <ResponseField name="sortByReaction" type="ReactionType | undefined">
-  The reaction `"top"` ranks by. Only sent with `sortBy: "top"`.
+  The reaction `"top"` ranks by. `undefined` means the default, `"upvote"`.
 </ResponseField>
 
 <ResponseField name="setSortByReaction" type="(reaction: ReactionType | undefined) => void">
-  Changes the ranking reaction. While `sortBy` is `"top"` this reloads from the start; under any other sort the value is kept for later and nothing reloads.
+  Changes the ranking reaction. While `sortBy` is `"top"` this reloads from the first page; under any other sort the value is kept for later and nothing reloads.
 </ResponseField>
+
+## See Also
+
+- [Fetch Comments by User](/v8/api-reference/users/fetch-comments-by-user-id): the endpoint
+- [Fetch comments by user](/v8/hooks/comments/use-fetch-comments-by-user-id)
+- [Use comments](/v8/hooks/comments/use-fetch-many-comments-wrapper)
+- [Comment data model](/v8/data-models/comment)

@@ -1,12 +1,10 @@
 ---
 title: "Webhooks"
-description: "How Sublay calls your server — event notifications, validation hooks, and signature verification."
+description: "How Sublay calls your server — event notifications, validation hooks, and signature verification"
 icon: "webhook"
 ---
 
 Sublay can call your server when things happen in your project. **Project webhooks** deliver broadcast and validation events for the project as a whole, configured once in the project dashboard. They use HTTP POST with HMAC-SHA256 signatures.
-
----
 
 ## Configuration
 
@@ -15,8 +13,6 @@ Webhooks are configured per project in the dashboard. You need to set:
 - **Webhook URL** — the endpoint on your server that Sublay will call
 - **Webhook secret** — a shared secret used to sign outgoing requests and verify incoming responses
 - **Subscribed events** — the specific event types you want to receive (you only get called for events you opt into)
-
----
 
 ## Event Types
 
@@ -75,8 +71,6 @@ When the project requires email verification before sign-in, the `user.created` 
   Validation webhooks are synchronous. A slow or unavailable webhook endpoint will block the operation and cause it to fail. Ensure your webhook handler is fast and reliable.
 </Warning>
 
----
-
 ## Payload Format
 
 All webhook deliveries use the same envelope:
@@ -97,7 +91,7 @@ All webhook deliveries use the same envelope:
 | `actingUserId` | The user who acted: the signed-in user, or the user a service key acts as (named in `actingUserId`). `null` when no user acted. See [Who acted](#who-acted) |
 | `data` | The event payload — the created/updated object or notification data |
 
-### Who acted
+### Who Acted
 
 Every event carries `actingUserId`, so your handler can decide based on who is making the change, and not only on whose record it is. The two can differ: a space admin who isn't the space's owner edits the space, and `actingUserId` names the admin while `data.userId` still names the owner.
 
@@ -111,7 +105,7 @@ Every event carries `actingUserId`, so your handler can decide based on who is m
 
 The update events (`user.updated`, `entity.updated`, `comment.updated`, `space.updated`) and the user, entity, comment and space `.complete` events name their record in `data.id`. The create validation events run before the record exists, so their `data` has no `id`, except `entity.created` when a draft is published, which carries the draft's `id`.
 
-### Fields with no value
+### Fields with No Value
 
 Validation events carry the write as it will be saved, and broadcast events carry the saved record. A field with no value appears like this:
 
@@ -132,8 +126,6 @@ Validation events carry the write as it will be saved, and broadcast events carr
 On `user.updated`, `name`, `username`, `avatar`, `bio`, `birthdate` and `location` can each arrive as `null`. On `entity.updated`, `title`, `content` and `location` can. Handle `null` in every one of them: validation events fail closed, so a handler that crashes on a `null`, and answers with an error or not at all, rejects the change, and the user can't clear that field.
 
 See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set) for how each kind of field treats `null` and blank values.
-
----
 
 ## Signature Verification
 
@@ -182,8 +174,6 @@ function verifyWebhookSignature(
 }
 ```
 
----
-
 ## Responding to Validation Events
 
 For validation webhooks, your server must respond with a signed JSON body indicating whether the operation should proceed.
@@ -225,8 +215,6 @@ res.json(responseBody);
 <Warning>
   If the response signature is missing or invalid, Sublay treats the validation as failed and rejects the operation — even if the body contained `{ "valid": true }`.
 </Warning>
-
----
 
 ## Common Use Cases
 

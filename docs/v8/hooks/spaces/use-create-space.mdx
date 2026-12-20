@@ -4,6 +4,12 @@ description: "Create a new space with optional avatar and banner images"
 icon: "plug"
 ---
 
+| Import | `import { useCreateSpace } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Endpoint** | [`POST /spaces`](/v8/api-reference/spaces/create-space) |
+
 ## Overview
 
 `useCreateSpace` returns a callable function for creating a new space. The request can include an avatar and a banner image (`avatarFile`, `bannerFile`). The creator is automatically added as an admin. A sub-space gets its parent space's [owner](/v8/data-models/space#owner) (its `userId`), not whoever created the sub-space: they are its admin, not its owner. Under a space with no owner, the new sub-space has no owner either. A new sub-space has one member, its creator; the parent space's admins and moderators have their power there from above (see [Power from above](/v8/data-models/space-member#power-from-above)).
@@ -41,61 +47,61 @@ const space = await createSpace({
 
 ## Parameters
 
-<ParamField path="name" type="string" required>
+<ParamField body="name" type="string" required>
   Display name for the space: 3–100 characters after trimming. Every space has a name; without one the server returns `400 space/invalid-body`.
 </ParamField>
 
-<ParamField path="slug" type="string | null">
+<ParamField body="slug" type="string | null">
   Optional URL slug. Must be unique per project. Supports letters, numbers, hyphens, and underscores (Unicode allowed). `null` or an empty string is the same as leaving it out.
 </ParamField>
 
-<ParamField path="description" type="string | null">
+<ParamField body="description" type="string | null">
   Optional description. Up to 1,000 characters. `null` or an empty string is the same as leaving it out.
 </ParamField>
 
-<ParamField path="avatarFile" type="{ file: UploadFileInput }">
+<ParamField body="avatarFile" type="{ file: UploadFileInput }">
   Optional avatar image to upload, up to 50 MB. `file` is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. With an image, the request is sent as `multipart/form-data`.
 </ParamField>
 
-<ParamField path="bannerFile" type="{ file: UploadFileInput }">
+<ParamField body="bannerFile" type="{ file: UploadFileInput }">
   Optional banner image to upload; same shape as `avatarFile`.
 </ParamField>
 
-<ParamField path="pathParts" type="string[]">
+<ParamField body="pathParts" type="string[]">
   Sub-folders for the files this call uploads, under the project's base folder for the `spaces` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 space/client-folders-off` when the project's settings turn client sub-folders off for that kind; not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
-<ParamField path="readingPermission" type='"anyone" | "members"'>
+<ParamField body="readingPermission" type='"anyone" | "members"'>
   Who can read content. Defaults to `"anyone"`.
 </ParamField>
 
-<ParamField path="postingPermission" type='"anyone" | "members" | "team"'>
+<ParamField body="postingPermission" type='"anyone" | "members" | "team"'>
   Who can post entities: `"anyone"`, `"members"` (active members), or `"team"` (the space's admins and moderators, including those of the spaces above it). Defaults to `"members"`.
 </ParamField>
 
-<ParamField path="visibility" type='"public" | "unlisted" | "private"'>
+<ParamField body="visibility" type='"public" | "unlisted" | "private"'>
   Who can find and see the space. Defaults to `"public"`. Independent of `readingPermission` (which governs content). `"unlisted"` keeps the space out of the directory and search, and out of sub-space lists for anyone who isn't a member of it or an admin or moderator of a space above it, but reachable by id, short id or slug; `"private"` makes it seen only by its active members and the admins and moderators of the spaces above it (everyone else gets `404`), and it can't be joined by anyone who can't see it (an admin or moderator of a space above can see it, and join it): members are [added](/v8/api-reference/spaces/membership/add-member) by its moderators and admins. See [Space visibility](/v8/data-models/space#visibility).
 </ParamField>
 
-<ParamField path="nsfw" type="boolean">
+<ParamField body="nsfw" type="boolean">
   The space's own NSFW flag. Defaults to `false`. If the space is created under an NSFW parent, its effective NSFW status is `true` regardless of this value (a live rollup — see [Space NSFW flagging](/v8/data-models/space#nsfw-flagging)). Sublay labels and filters NSFW content; it does not blur or age-gate it.
 </ParamField>
 
-<ParamField path="requireJoinApproval" type="boolean">
+<ParamField body="requireJoinApproval" type="boolean">
   Whether new members must be approved. Defaults to `true`.
 </ParamField>
 
-<ParamField path="metadata" type="Record<string, any>">
+<ParamField body="metadata" type="Record<string, any>">
   Optional custom metadata. Up to 64 KB.
 </ParamField>
 
-<ParamField path="parentSpaceId" type="string | null">
+<ParamField body="parentSpaceId" type="string | null">
   Optional UUID of a parent space. The creator must be an admin of the parent space, or of a space above it. Set at creation only: leave it out or pass `null` for a top-level space; an empty string is refused. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
 </ParamField>
 
 With `avatarFile` or `bannerFile`, the request is `multipart/form-data`. On a create the SDK leaves `null` fields out, with or without a file; the result is the same.
 
-<ParamField path="include" type="FilesIncludeParam">
+<ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Sent automatically when the call uploads files, so the response carries them.
 </ParamField>
 

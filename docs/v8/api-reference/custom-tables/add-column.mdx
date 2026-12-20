@@ -4,10 +4,16 @@ api: "POST /v8/:projectId/db/tables/:tableName/columns"
 description: "Add a column to an existing custom table"
 ---
 
+| Request | `POST /v8/:projectId/db/tables/:tableName/columns` |
+|---|---|
+| **Sign-in** | Required: a service key |
+| **Bundle** | None |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Adds one column to a custom table.
 
 <Warning>
-  **Service key required.** The request always acts as your app, so `actingUserId` is refused (`400 database/unsupported-param`).
+  The request always acts as your app, so `actingUserId` is refused (`400 database/unsupported-param`).
 </Warning>
 
 ## Path Parameters
@@ -71,6 +77,13 @@ Returns `201 Created`.
     { "error": "The default for column \"priority\" must be a whole number in the 64-bit range, written as digits, such as \"42\".", "code": "database/invalid-default-value", "param": "defaultValue" }
     ```
   </Accordion>
+  <Accordion title="Unsupported Parameter — 400">
+    The request sent `actingUserId`. This endpoint always acts as the app, so no caller may name a user.
+
+    ```json
+    { "error": "`actingUserId` isn't accepted here: this endpoint always acts as the app.", "code": "database/unsupported-param", "param": "actingUserId" }
+    ```
+  </Accordion>
   <Accordion title="Elevated Auth Required — 403">
     ```json
     {
@@ -117,13 +130,6 @@ Returns `201 Created`.
   <Accordion title="Server Error — 500">
     ```json
     { "error": "Something went wrong.", "code": "database/server-error" }
-    ```
-  </Accordion>
-  <Accordion title="Unsupported Parameter — 400">
-    The request sent `actingUserId`. This endpoint always acts as the app, so no caller may name a user.
-
-    ```json
-    { "error": "`actingUserId` isn't accepted here: this endpoint always acts as the app.", "code": "database/unsupported-param", "param": "actingUserId" }
     ```
   </Accordion>
 </AccordionGroup>

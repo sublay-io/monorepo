@@ -4,7 +4,11 @@ api: "POST /v8/:projectId/chat/conversations/:conversationId/messages"
 description: "Send a message to a conversation"
 ---
 
-import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";
+| Request | `POST /v8/:projectId/chat/conversations/:conversationId/messages` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`chat`](/v8/bundles) |
+| **Rate limit** | 60 requests per minute per IP |
 
 Creates a new message in a conversation. The caller must be an active member. At least one of `content`, `gif`, or an uploaded image or file is required.
 
@@ -76,11 +80,23 @@ The message's `files` list the images first, then the files, each in upload orde
   Service key only, and required with one: the user this request acts as. The message author; must be an active member. On a multipart request, send it as a form field. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
 
-### Space-scoped reputation
+### Space-scoped Reputation
 
 This endpoint has a space in context, so it accepts the opt-in reputation params, in the body with the other fields. They add a `spaceReputation` field to the message sender's `user`, alongside the always-present `reputation` total. In JSON, `spaceReputationDescendants` is a boolean; on a multipart request both are form fields, with `spaceReputationDescendants` as `"true"` or `"false"`. Only spaces the viewer can read count: a space they can't read reads `0` (see [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation)). Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation) for the full contract.
 
-<SpaceReputationParams variant="context" field="body" rest />
+<ParamField body="spaceReputationId" type="string">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - A space ID: the reputation earned in that space.
+  - `none`: the reputation earned outside any space.
+  - `context`: the reputation earned in the space the request is about (in a list, each result's own space).
+
+  Any other value, an empty string included, is refused with a `400`.
+</ParamField>
+
+<ParamField body="spaceReputationDescendants" type="boolean" default={false}>
+  `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
+</ParamField>
 
 <Note>
   Every field goes in the body (or the multipart form). A body field sent in the query string returns `400 chat/wrong-location`.
@@ -93,9 +109,6 @@ Returns the created [ChatMessage](/v8/data-models/chat-message) object, with `us
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Not signed in — 401 / 403">
-    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired. Checked before any uploaded file is read, so a request with no credentials gets `401` rather than a body or acting-user error.
-  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
@@ -106,12 +119,6 @@ Returns the created [ChatMessage](/v8/data-models/chat-message) object, with `us
     A body field — `actingUserId`, `content`, `spaceReputationId`, `spaceReputationDescendants` or any other — was sent in the query string.
     ```json
     { "error": "`spaceReputationId` goes in the request body on this endpoint.", "code": "chat/wrong-location", "param": "spaceReputationId" }
-    ```
-  </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
@@ -143,48 +150,18 @@ Returns the created [ChatMessage](/v8/data-models/chat-message) object, with `us
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
-  <Accordion title="Empty Message — 400 Bad Request">
+  <Accordion title="Empty Message — 400">
     ```json
     { "error": "Message must have content, a GIF, or at least one file.", "code": "chat/empty-message" }
     ```
   </Accordion>
-  <Accordion title="Conversation Not Found — 404">
-    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
-    ```json
-    { "error": "Conversation not found.", "code": "chat/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Forbidden — 403">
-    The acting user can see the conversation but has no active membership row in it: a former member of the group (who left or was removed), or an active member of the space who hasn't opened its chat yet or left it while staying in the space ([Get Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it again).
-    ```json
-    { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
-    ```
-  </Accordion>
-  <Accordion title="Conversation Read-Only — 403">
-    A direct conversation between two users where one has blocked the other. It stays readable, but takes no new messages. The response doesn't say why.
-    ```json
-    { "error": "Messages can't be sent in this conversation.", "code": "chat/conversation-read-only" }
-    ```
-  </Accordion>
-  <Accordion title="Team Only — 403">
-    The space chat's `postingPermission` is `"team"` and the caller isn't an admin or moderator of the space or of a space above it. Power from above doesn't make anyone a member of the chat: they still need to be in it to post.
-    ```json
-    { "error": "Only admins and moderators of the space, or of a space above it, can post in this conversation.", "code": "chat/forbidden" }
-    ```
-  </Accordion>
-  <Accordion title="Banned — 403">
-    The caller is an active member of the chat's space but is banned in a space above it. Banned in the space itself answers `404 chat/not-found` instead.
-    ```json
-    { "error": "You are banned from this space or a space above it.", "code": "chat/banned" }
-    ```
-  </Accordion>
-  <Accordion title="Invalid Parent — 400 Bad Request">
+  <Accordion title="Invalid Parent — 400">
     The parent isn't a message in this conversation, was [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages), or is itself a reply.
     ```json
     { "error": "Parent message not found, not in this conversation, deleted or removed, or is itself a reply.", "code": "chat/invalid-parent", "param": "parentMessageId" }
     ```
   </Accordion>
-  <Accordion title="Invalid Quote — 400 Bad Request">
+  <Accordion title="Invalid Quote — 400">
     The quoted message is not in this conversation, or was [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages).
     ```json
     { "error": "Quoted message not found in this conversation.", "code": "chat/invalid-quote", "param": "quotedMessageId" }
@@ -198,22 +175,6 @@ Returns the created [ChatMessage](/v8/data-models/chat-message) object, with `us
   </Accordion>
   <Accordion title="Upload Refused — 400 / 413">
     A file was refused as the body was read: `413 chat/file-too-large` (a file over 50 MB), `413 chat/too-many-files` (more than 20 files), `chat/unsupported-file-type` or `chat/unexpected-file-field` (a file in a field other than `images` and `files`), with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 chat/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 chat/invalid-image`. A file in `files` that is a program, script, installer, disk image or Office file with macros, or that couldn't be checked, refuses the whole request with `400 chat/unsupported-file-type`, `param` `files` and `error` naming the file (for example ``"Programs, scripts and files with macros can't be uploaded: `invoice.exe`."``). See [Accepted files](/v8/data-models/file#accepted-files). A file over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `chat` kind gets `413 chat/file-too-large`, naming the limit. A file in `files` that isn't among the [file types](/v8/sdk/storage/upload-settings#accepted-file-types) the project accepts for the `chat` kind gets `400 chat/unsupported-file-type` ("This project doesn't accept application/zip files for chat uploads.").
-  </Accordion>
-  <Accordion title="Bundle Not Installed — 403">
-    Returned when images or files are uploaded on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
-    ```json
-    { "error": "Message images and files require the files-images bundle. Enable it for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
-    ```
-  </Accordion>
-  <Accordion title="Invalid Image — 422">
-    ```json
-    { "error": "File \"photo.png\" is not a valid image.", "code": "chat/invalid-image", "param": "images" }
-    ```
-    A file in `images` can't be read as an image. `error` names the file as it was uploaded.
-    An image over 10000 px on a side gets the same code. `error` gives its size:
-    ```json
-    { "error": "File \"photo.png\" is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "chat/invalid-image", "param": "images" }
-    ```
   </Accordion>
   <Accordion title="Upload Options Sent — 400">
     The request sent `images.options` or `files.options`. Uploads take no options: how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not the file itself was sent, and nothing is stored. `param` names the field.
@@ -243,6 +204,61 @@ Returns the created [ChatMessage](/v8/data-models/chat-message) object, with `us
     The base folder and `pathParts` take more than 500 bytes together:
     ```json
     { "error": "Together with this project's base folder for chat uploads, pathParts can take at most 500 bytes, joined by '/'.", "code": "chat/invalid-body", "param": "pathParts" }
+    ```
+  </Accordion>
+  <Accordion title="Not signed in — 401 / 403">
+    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired. Checked before any uploaded file is read, so a request with no credentials gets `401` rather than a body or acting-user error.
+  </Accordion>
+  <Accordion title="Forbidden — 403">
+    The acting user can see the conversation but has no active membership row in it: a former member of the group (who left or was removed), or an active member of the space who hasn't opened its chat yet or left it while staying in the space ([Get Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it again).
+    ```json
+    { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
+    ```
+  </Accordion>
+  <Accordion title="Conversation Read-Only — 403">
+    A direct conversation between two users where one has blocked the other. It stays readable, but takes no new messages. The response doesn't say why.
+    ```json
+    { "error": "Messages can't be sent in this conversation.", "code": "chat/conversation-read-only" }
+    ```
+  </Accordion>
+  <Accordion title="Team Only — 403">
+    The space chat's `postingPermission` is `"team"` and the caller isn't an admin or moderator of the space or of a space above it. Power from above doesn't make anyone a member of the chat: they still need to be in it to post.
+    ```json
+    { "error": "Only admins and moderators of the space, or of a space above it, can post in this conversation.", "code": "chat/forbidden" }
+    ```
+  </Accordion>
+  <Accordion title="Banned — 403">
+    The caller is an active member of the chat's space but is banned in a space above it. Banned in the space itself answers `404 chat/not-found` instead.
+    ```json
+    { "error": "You are banned from this space or a space above it.", "code": "chat/banned" }
+    ```
+  </Accordion>
+  <Accordion title="Bundle Not Installed — 403">
+    Returned when images or files are uploaded on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
+    ```json
+    { "error": "Message images and files require the files-images bundle. Enable it for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Conversation Not Found — 404">
+    The conversation doesn't exist, or the acting user can't see it ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
+    ```json
+    { "error": "Conversation not found.", "code": "chat/not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Image — 422">
+    ```json
+    { "error": "File \"photo.png\" is not a valid image.", "code": "chat/invalid-image", "param": "images" }
+    ```
+    A file in `images` can't be read as an image. `error` names the file as it was uploaded.
+    An image over 10000 px on a side gets the same code. `error` gives its size:
+    ```json
+    { "error": "File \"photo.png\" is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "chat/invalid-image", "param": "images" }
     ```
   </Accordion>
   <Accordion title="Storage Quota Reached — 429">

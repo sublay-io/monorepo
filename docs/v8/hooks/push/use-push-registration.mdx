@@ -4,6 +4,12 @@ description: "Request push permission and register or unregister the current use
 icon: "cube"
 ---
 
+| Import | `import { usePushRegistration } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`push`](/v8/bundles) |
+| **Endpoint** | [`POST /auth/request-new-access-token`](/v8/api-reference/auth/request-access-token), [`POST /push-notifications/devices`](/v8/api-reference/push-notifications/register-device), [`POST /push-notifications/devices/deregister`](/v8/api-reference/push-notifications/deregister-device) |
+
 ## Overview
 
 Explicit, developer-triggered hook for registering and unregistering the current user's device for push notifications. Unlike auth-token restoration, requesting OS or browser push permission is a deliberate action and should happen in response to a user gesture (for example, when they opt in to notifications in your settings screen) — not silently on mount.
@@ -131,7 +137,7 @@ function NotificationSettings() {
 
 ## Parameters
 
-<ParamField path="adapter" type="PushTokenAdapter" required>
+<ParamField body="adapter" type="PushTokenAdapter" required>
   A platform adapter implementing `requestPermission()` and `getDeviceIdentifier()`, and optionally `subscribeToIdentifierChanges()`. Import one of the three built-in adapters or implement your own.
 </ParamField>
 
@@ -157,7 +163,7 @@ function NotificationSettings() {
   The hook requires an authenticated user — `register()` and `unregister()` throw immediately if no user session is available.
 </Note>
 
-### What `register()` does beyond the API call
+### What `register()` Does Beyond the API Call
 
 On success it also:
 
@@ -172,7 +178,7 @@ On success it also:
 
 Only the **active** account is bound by this call, and the return value reports on that registration. Binding the others here would mean spending each one's stored refresh token on a one-time-use exchange in the background, which permanently locks an account out if it is interrupted — see [When notifications are paused](/v8/sdk/authentication/multi-account#when-notifications-are-paused).
 
-### `unregister()` is a preference, not a logout step
+### `unregister()` is a Preference, Not a Logout Step
 
 `unregister()` silences the active account on this device **durably**: the flag is stored in the account map and merged into the entry on every rebuild, so it survives switches and relaunches until `register()` or the per-account toggle turns it back on. It does *not* clear the stored device identifier — that is device state shared with every other account on the device, and clearing it would break their deregistration too. It does record the identifier it fetched, so a device with none stored acquires one here.
 
@@ -275,7 +281,7 @@ The subscription is gated on the adapter alone, so an app whose adapter omits it
 
 So the guarantee to state honestly is: **native gets rotation coverage for as long as the hook is mounted; web gets a single reconciliation each time it mounts.** Root-mounting is the right advice on both, for the two different reasons above.
 
-### Reading the current identifier on mount (native)
+### Reading the Current Identifier on Mount (Native)
 
 Both native subscriptions are rotation-only, so a device whose token never rotates would never emit one — and every path that *unbinds* push is gated on having a stored identifier. To cover that, the built-in native adapters declare `canReadIdentifierWithoutPrompting`, and the hook reads the current identifier once on mount and feeds it through the same path a rotation takes. An identifier equal to the stored one changes nothing, which is the common case.
 
@@ -286,7 +292,7 @@ Two conditions gate it, and both matter:
 
 This does not require a permission *prompt* and never raises one; it reads a grant that already exists. A device whose permission is granted but which never registered for Sublay push simply stores an identifier that matches no binding — sign-out then asks for an unbind that removes nothing.
 
-#### The permission gate is bypassed once per device
+#### The Permission Gate is Bypassed Once per Device
 
 A grant proves nothing about the past. Turning notifications off in system settings does not invalidate an APNs or FCM token and does not remove a binding: the provider still accepts the notification and the OS simply does not display it, and the server prunes a token only on an uninstall or dead-token signal from the provider. So a device that registered on an SDK release which stored no identifier, and has since revoked permission, holds a live binding that the gate makes unreachable — no identifier means sign-out, account removal and the per-account toggle all no-op, and re-enabling notifications later delivers that account's notifications to a device nobody is signed into.
 

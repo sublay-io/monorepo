@@ -15,6 +15,8 @@ The `push` module lets your backend fan a notification out to every registered d
 
 Sends a push notification to all registered devices for the given user IDs. Dispatches to APNs, FCM, and Web Push in parallel.
 
+**Endpoint:** [`POST /push-notifications/send`](/v8/api-reference/push-notifications/send)
+
 ```typescript
 const result = await sublay.push.send({
   userIds: ["usr_abc123", "usr_def456"],
@@ -50,7 +52,7 @@ const result = await sublay.push.send({
   **One notification per account, not per device.** A physical device can be bound to several accounts at once. If two of the `userIds` are signed in on the same device, that device receives two notifications — one per account, each carrying its own `recipientUserId`.
 </Note>
 
-#### Rich payload fields
+#### Rich Payload Fields
 
 All optional. Each maps to whichever platform(s) support it and is silently ignored elsewhere (e.g. `subtitle`/`threadId` are iOS-only, `channelId` is Android-only). See [Rich notification payloads](/v8/push-notifications#rich-notification-payloads) for the platform setup each one needs.
 
@@ -100,7 +102,7 @@ All optional. Each maps to whichever platform(s) support it and is silently igno
   iOS `mutable-content` flag, letting your Notification Service Extension modify the payload (e.g. attach `imageUrl`). Set implicitly when `imageUrl` is provided.
 </ParamField>
 
-**Returns** — `Promise<SendPushResult>`
+**Returns:** `Promise<SendPushResult>`
 
 ```typescript
 interface SendPushResult {
@@ -142,7 +144,7 @@ Common `reason` values when `success` is `false`:
 
 ---
 
-## Notification preferences
+## Notification Preferences
 
 Read and update a user's per-type push preferences — the set of event types they've disabled for push. See [Notification Preferences & Mute](/v8/notification-preferences) for the model and the full event palette.
 
@@ -154,6 +156,8 @@ Read and update a user's per-type push preferences — the set of event types th
 
 Reads a user's disabled push types. Returns an empty array (all-on) when no preferences are set.
 
+**Endpoint:** [`GET /push-notifications/preferences`](/v8/api-reference/push-notifications/get-preferences)
+
 ```typescript
 const { disabledTypes } = await sublay.push.fetchNotificationPreferences({
   actingUserId: "usr_abc123",
@@ -164,7 +168,7 @@ const { disabledTypes } = await sublay.push.fetchNotificationPreferences({
   The user the service key acts as, whose preferences to read.
 </ParamField>
 
-**Returns** — `Promise<NotificationPreferences>`
+**Returns:** `Promise<NotificationPreferences>`
 
 ```typescript
 interface NotificationPreferences {
@@ -177,6 +181,8 @@ interface NotificationPreferences {
 ### updateNotificationPreferences
 
 Replaces a user's disabled-types set (upsert). Send the **complete** set you want stored, not a delta; only valid event type names are accepted.
+
+**Endpoint:** [`PUT /push-notifications/preferences`](/v8/api-reference/push-notifications/update-preferences)
 
 ```typescript
 import { PUSH_EVENT_TYPES } from "@sublay/node";
@@ -195,10 +201,10 @@ await sublay.push.updateNotificationPreferences({
   The user the service key acts as, whose preferences to write.
 </ParamField>
 
-**Returns** — `Promise<NotificationPreferences>` (the stored, deduplicated set).
+**Returns:** `Promise<NotificationPreferences>` (the stored, deduplicated set).
 
 ---
 
-## Conversation mute
+## Conversation Mute
 
 Setting or clearing a conversation mute lives on the **`chat`** module (it's a `/chat/...` route): [`chat.muteConversation`](/v8/node-sdk/chat#muteconversation). Like the preference endpoints it is per-user — name the acting user with `actingUserId` — and takes a duration **choice**, never a timestamp.

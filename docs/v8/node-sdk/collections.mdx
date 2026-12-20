@@ -20,6 +20,8 @@ The `collections` module manages a user's saved-content collections. Every user 
 
 Fetches a user's root collection, creating it on first access if it does not yet exist.
 
+**Endpoint:** [`GET /collections/root`](/v8/api-reference/collections/fetch-root)
+
 ```typescript
 const root = await sublay.collections.fetchRootCollection({
   actingUserId: "usr_abc123",
@@ -30,13 +32,15 @@ const root = await sublay.collections.fetchRootCollection({
   The user the service key acts as, whose root collection to fetch.
 </ParamField>
 
-**Returns** — `Promise<Collection>`
+**Returns:** `Promise<Collection>`
 
 ---
 
 ### fetchSubCollections
 
 Fetches the direct child collections nested under a given collection.
+
+**Endpoint:** [`GET /collections/:collectionId/sub-collections`](/v8/api-reference/collections/fetch-sub-collections)
 
 ```typescript
 const { data: subCollections } = await sublay.collections.fetchSubCollections({
@@ -53,13 +57,15 @@ const { data: subCollections } = await sublay.collections.fetchSubCollections({
   The user the service key acts as, who owns the collection.
 </ParamField>
 
-**Returns** — `Promise<{ data: Collection[] }>` — the direct children, oldest first, each with its `entityCount`.
+**Returns:** `Promise<{ data: Collection[] }>` — the direct children, oldest first, each with its `entityCount`.
 
 ---
 
 ### createNewCollection
 
 Creates a new sub-collection under an existing parent collection.
+
+**Endpoint:** [`POST /collections/:collectionId/sub-collections`](/v8/api-reference/collections/create-sub-collection)
 
 ```typescript
 const collection = await sublay.collections.createNewCollection({
@@ -81,13 +87,15 @@ const collection = await sublay.collections.createNewCollection({
   The user the service key acts as, who will own the collection.
 </ParamField>
 
-**Returns** — `Promise<Collection>`
+**Returns:** `Promise<Collection>`
 
 ---
 
 ### fetchCollectionEntities
 
 Fetches a paginated list of entities saved in a collection.
+
+**Endpoint:** [`GET /collections/:collectionId/entities`](/v8/api-reference/collections/fetch-entities)
 
 ```typescript
 const { data, pagination } = await sublay.collections.fetchCollectionEntities({
@@ -143,13 +151,15 @@ const { data, pagination } = await sublay.collections.fetchCollectionEntities({
   With `include` containing `"topComments"`: the reaction whose raw count ranks the top comments. Server default `"upvote"`. Rejected (`400`) without `"topComments"` in `include`.
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<Entity>>`
+**Returns:** `Promise<PaginatedResponse<Entity>>`
 
 ---
 
 ### addEntityToCollection
 
 Saves an entity into a collection.
+
+**Endpoint:** [`POST /collections/:collectionId/entities`](/v8/api-reference/collections/add-entity)
 
 ```typescript
 const collection = await sublay.collections.addEntityToCollection({
@@ -171,13 +181,15 @@ const collection = await sublay.collections.addEntityToCollection({
   The user the service key acts as, who owns the collection.
 </ParamField>
 
-**Returns** — `Promise<{ id: string; name: string; entityCount: number }>`: the collection's summary after the save. The same whether the entity was just added or already in the collection, so a repeat save is safe.
+**Returns:** `Promise<{ id: string; name: string; entityCount: number }>`: the collection's summary after the save. The same whether the entity was just added or already in the collection, so a repeat save is safe.
 
 ---
 
 ### removeEntityFromCollection
 
 Removes an entity from a collection.
+
+**Endpoint:** [`DELETE /collections/:collectionId/entities/:entityId`](/v8/api-reference/collections/remove-entity)
 
 ```typescript
 await sublay.collections.removeEntityFromCollection({
@@ -199,13 +211,15 @@ await sublay.collections.removeEntityFromCollection({
   The user the service key acts as, who owns the collection.
 </ParamField>
 
-**Returns** — `Promise<{ id: string; name: string; entityCount: number }>`: the collection's summary after the removal, whether or not the entity was in it.
+**Returns:** `Promise<{ id: string; name: string; entityCount: number }>`: the collection's summary after the removal, whether or not the entity was in it.
 
 ---
 
 ### updateCollection
 
 Renames a collection.
+
+**Endpoint:** [`PATCH /collections/:collectionId`](/v8/api-reference/collections/update-collection)
 
 ```typescript
 const collection = await sublay.collections.updateCollection({
@@ -227,13 +241,15 @@ const collection = await sublay.collections.updateCollection({
   The new collection name. Must be a non-empty string.
 </ParamField>
 
-**Returns** — `Promise<Collection>`
+**Returns:** `Promise<Collection>`
 
 ---
 
 ### deleteCollection
 
 Deletes a collection and every collection under it, at any depth. The root collection can't be deleted.
+
+**Endpoint:** [`DELETE /collections/:collectionId`](/v8/api-reference/collections/delete-collection)
 
 ```typescript
 const { deletedCollectionIds } = await sublay.collections.deleteCollection({
@@ -250,4 +266,4 @@ const { deletedCollectionIds } = await sublay.collections.deleteCollection({
   The user the service key acts as, who owns the collection.
 </ParamField>
 
-**Returns** — `Promise<{ deletedCollectionIds: string[] }>`: the deleted collection and every collection under it. See [Delete Collection](/v8/api-reference/collections/delete-collection).
+**Returns:** `Promise<{ deletedCollectionIds: string[] }>`: the deleted collection and every collection under it. See [Delete Collection](/v8/api-reference/collections/delete-collection).

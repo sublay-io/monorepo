@@ -4,6 +4,12 @@ api: "GET /v8/:projectId/workspaces/:workspaceId/authority/me"
 description: "The resolved standing of a user on a workspace — permissions as a service"
 ---
 
+| Request | `GET /v8/:projectId/workspaces/:workspaceId/authority/me` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Rate limit** | 500 requests per 5 minutes per IP |
+
 Returns the caller's **resolved standing** on a workspace: `{ reasons, capabilities, permissions, rank }`, computed via the [authority resolver](/v8/data-models/workspace#reach-and-the-wall-door-rule) (fast-path + bounded ancestor climb). This is the endpoint your authorization server reads (via the [node SDK](/v8/node-sdk/workspaces)) to make its own app-level decisions.
 
 `reasons` is an array of **structured entries** — `{ type, viaWorkspaceId? }` — distinguishing **`owner` / `ancestor-owner` / `member` / `reach-holder`**, so you always know *why* a user has what they have **and which workspace grants it**. It is the same object shape a [roster](/v8/api-reference/workspaces/members/list-members) entry's `reasons` carries. `viaWorkspaceId` names the granting ancestor and is present on `ancestor-owner` / `reach-holder` only (`owner` / `member` are grants on the workspace itself). A user reaching in from several ancestors carries **one entry per granting ancestor**.
@@ -74,6 +80,12 @@ This read is inherently a **self** read (or a privileged-key read of a named use
     ```
     A `GET` takes every field, `actingUserId` included, in the query string, so any request body is refused: a JSON object with keys, a non-empty array, or a non-JSON payload such as multipart (then `params` is omitted). An absent body and `{}` pass.
   </Accordion>
+  <Accordion title="Invalid Path Parameter — 400">
+    ```json
+    { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
+    ```
+    Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
+  </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
@@ -86,12 +98,10 @@ This read is inherently a **self** read (or a privileged-key read of a named use
     ```
     No workspace with this id exists in this project, or the acting user has no relation to it (not its owner, an ancestor owner, a member or a reach-holder): the two answer alike, so the response never confirms that a workspace exists.
   </Accordion>
-  <Accordion title="Invalid Path Parameter — 400">
-    ```json
-    { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
-    ```
-    Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
-  </Accordion>
 </AccordionGroup>
 
-See also: [useFetchWorkspaceAuthority](/v8/hooks/workspaces/use-fetch-workspace-authority) · [fetchWorkspaceAuthority (node-sdk)](/v8/node-sdk/workspaces) · [fetchWorkspaceAuthority (js-sdk)](/v8/js-sdk/workspaces)
+## See Also
+
+- [useFetchWorkspaceAuthority](/v8/hooks/workspaces/use-fetch-workspace-authority)
+- [fetchWorkspaceAuthority (node-sdk)](/v8/node-sdk/workspaces)
+- [fetchWorkspaceAuthority (js-sdk)](/v8/js-sdk/workspaces)

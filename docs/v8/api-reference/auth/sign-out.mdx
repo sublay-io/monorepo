@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/auth/sign-out"
 description: "Sign out the current user, invalidate the refresh token family, and optionally unbind the device's push"
 ---
 
+| Request | `POST /v8/:projectId/auth/sign-out` |
+|---|---|
+| **Sign-in** | None |
+| **Bundle** | None |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Signs out a user by invalidating their refresh token and the entire token family associated with it. All rotated tokens from the same session are revoked, preventing future token refreshes.
 
 A plain sign-out — a body carrying only `refreshToken` — always returns `204 No Content`, even if the refresh token is missing, invalid, or already expired. This keeps sign-out safe to call unconditionally: a user must always be able to end their session locally, whatever state their credential is in.
@@ -37,7 +43,7 @@ Supplying the optional `pushDevice` object changes that in one narrowly scoped w
   </Expandable>
 </ParamField>
 
-## Atomic push deregistration
+## Atomic Push Deregistration
 
 A device can be signed into several accounts at once, and each account has its own push binding on it. Signing out of an account without removing its binding would leave that account's notifications arriving on a device nobody is signed into — and once the credential is gone there is nothing left to repair it with.
 
@@ -65,7 +71,7 @@ Details worth knowing:
 
 Returns `204 No Content` with no body on every success path but one, described next.
 
-### Signed out, unbind skipped — 200
+### Signed Out, Unbind Skipped — 200
 
 One success case answers with a body instead. When `pushDevice` was supplied and the server could not determine whether the project has the `push` bundle, it signs the user out and does **not** attempt an unbind:
 

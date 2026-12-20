@@ -4,7 +4,13 @@ api: "GET /v8/:projectId/spaces/mutual/:userId"
 description: "Get spaces shared between the authenticated user and another user"
 ---
 
-Returns a paginated list of spaces that both the authenticated user and another user are active members of — i.e. their spaces in common. Requires an authenticated user. Only spaces the authenticated user can see are listed; as an active member, they can see every space they share. Sub-spaces are counted in each space's `childSpacesCount` only when the user can see them.
+| Request | `GET /v8/:projectId/spaces/mutual/:userId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Rate limit** | 200 requests per 5 minutes per IP |
+
+Returns a paginated list of spaces that both the authenticated user and another user are active members of — i.e. their spaces in common. Only spaces the authenticated user can see are listed; as an active member, they can see every space they share. Sub-spaces are counted in each space's `childSpacesCount` only when the user can see them.
 
 ## Path Parameters
 
@@ -13,10 +19,6 @@ Returns a paginated list of spaces that both the authenticated user and another 
 </ParamField>
 
 ## Query Parameters
-
-<ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as, whose spaces are compared with the user in the path. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
-</ParamField>
 
 <ParamField query="page" type="number">
   Page number (1-indexed): a whole number, `1` or more. Defaults to `1`. Any other value returns `400 space/invalid-query` with `param: "page"`.
@@ -39,6 +41,10 @@ Returns a paginated list of spaces that both the authenticated user and another 
   - `files` — the `avatarFile` and `bannerFile` on each space (`null` when there is none or without the `files-images` bundle)
 
   Matching ignores case. An unknown value returns `400 space/invalid-query`.
+</ParamField>
+
+<ParamField query="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as, whose spaces are compared with the user in the path. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -87,4 +93,6 @@ Returns a paginated list of spaces that both the authenticated user and another 
   </Accordion>
 </AccordionGroup>
 
-See also: [useFetchMutualSpaces](/v8/hooks/spaces/use-fetch-mutual-spaces)
+## See Also
+
+- [useFetchMutualSpaces](/v8/hooks/spaces/use-fetch-mutual-spaces)

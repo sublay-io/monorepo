@@ -4,7 +4,13 @@ api: "GET /v8/:projectId/spaces/:spaceId/rules/:ruleId"
 description: "Get a single rule of a space by its ID"
 ---
 
-Fetches a single rule by ID. No sign-in is required. A rule of a space the viewer (the signed-in user, or the user a service key names in `actingUserId`) can't see answers `404 space/not-found`, like a space that doesn't exist. `readingPermission` doesn't apply: anyone who can see the space reads its rules, including a non-member of a members-only space.
+| Request | `GET /v8/:projectId/spaces/:spaceId/rules/:ruleId` |
+|---|---|
+| **Sign-in** | Optional: a user token, a service key, or neither |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Rate limit** | 1000 requests per 5 minutes per IP |
+
+Fetches a single rule by ID. A rule of a space the viewer (the signed-in user, or the user a service key names in `actingUserId`) can't see answers `404 space/not-found`, like a space that doesn't exist. `readingPermission` doesn't apply: anyone who can see the space reads its rules, including a non-member of a members-only space.
 
 ## Path Parameters
 
@@ -35,17 +41,6 @@ A single Rule object with all fields.
     { "error": "Invalid space id: expected a UUID.", "code": "space/invalid-params", "param": "spaceId" }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
-    ```json
-    { "error": "Rule not found.", "code": "rule/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Space Not Found — 404">
-    The space doesn't exist, or the viewer can't see it (see [Space visibility](/v8/data-models/space#visibility)).
-    ```json
-    { "error": "Space not found.", "code": "space/not-found" }
-    ```
-  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token, or a request with no credentials, sent `actingUserId`. Only a service key names the user it acts as.
     ```json
@@ -58,6 +53,17 @@ A single Rule object with all fields.
     { "error": "…", "code": "rule/invalid-query" }
     ```
   </Accordion>
+  <Accordion title="Not Found — 404">
+    ```json
+    { "error": "Rule not found.", "code": "rule/not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Space Not Found — 404">
+    The space doesn't exist, or the viewer can't see it (see [Space visibility](/v8/data-models/space#visibility)).
+    ```json
+    { "error": "Space not found.", "code": "space/not-found" }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
     A service key names an `actingUserId` that isn't a user in this project.
     ```json
@@ -66,4 +72,6 @@ A single Rule object with all fields.
   </Accordion>
 </AccordionGroup>
 
-See also: [useFetchRule](/v8/hooks/spaces/rules/use-fetch-rule)
+## See Also
+
+- [useFetchRule](/v8/hooks/spaces/rules/use-fetch-rule)

@@ -4,6 +4,12 @@ description: "Create an event, optionally with an inline cover image, images and
 icon: "plug"
 ---
 
+| Import | `import { useCreateEvent } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`events`](/v8/bundles) |
+| **Endpoint** | [`POST /events`](/v8/api-reference/events/create-event) |
+
 ## Overview
 
 `useCreateEvent` returns a callable that creates an event. The logged-in user becomes the event's [owner](/v8/data-models/event#owner-and-hosts) (`userId`) and is auto-added to `hostIds`. For an event in a space, the request is refused when the user isn't an active member of the space or an admin or moderator of a space above it, or is banned in it (`403 event/not-space-member`), when they are banned in a space above it or the space's `postingPermission` is `"team"` and they aren't one of its admins or moderators (`403 space/posting-not-allowed`), or when a user in `hostIds` isn't an active member of the space or an admin or moderator of a space above it (`409 event/host-not-member`). Pass `coverFile`, `images` and/or `files` to upload them inline — the hook sends `multipart/form-data` automatically (requires the `files-images` bundle).
@@ -49,42 +55,42 @@ function CreateEvent() {
 
 The parameters are typed as one of two kinds: a **timed** event (`startTime`, `endTime`, `timezone`) or an **all-day** event (`startDate`, `endDate`, optional `timezone`). Passing fields of both kinds, or half of one, is a type error. See [Event times](/v8/data-models/event#event-times).
 
-<ParamField path="title" type="string" required>Event title. 1–300 characters.</ParamField>
-<ParamField path="type" type='"online" | "physical" | "hybrid"' required>
+<ParamField body="title" type="string" required>Event title. 1–300 characters.</ParamField>
+<ParamField body="type" type='"online" | "physical" | "hybrid"' required>
   `online` requires `url`; `physical` requires `address` or `location`; `hybrid` requires both.
 </ParamField>
-<ParamField path="description" type="string | null">Optional description. `null` or an empty string is the same as leaving it out (see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
-<ParamField path="startTime" type="string | Date">A timed event's start: an ISO 8601 datetime in UTC (ending in `Z`), or a `Date` (sent as its ISO string). A timed event sends `startTime`, `endTime` and `timezone`.</ParamField>
-<ParamField path="endTime" type="string | Date">A timed event's end, after its start: an ISO 8601 datetime in UTC, or a `Date`.</ParamField>
-<ParamField path="startDate" type="string">An all-day event's first day, as `YYYY-MM-DD`. An all-day event sends `startDate` and `endDate` instead of the times.</ParamField>
-<ParamField path="endDate" type="string">An all-day event's last day, as `YYYY-MM-DD`, on or after `startDate` (the same date for a one-day event).</ParamField>
-<ParamField path="timezone" type="string | null">An IANA timezone name such as `"America/New_York"` (see [Timezone names](/v8/data-models/event#timezone-names)). Required on a timed event. On an all-day event, optional: with one, its days are that place's days; `null`, an empty string or leaving it out makes it floating (its days are each viewer's own).</ParamField>
-<ParamField path="url" type="string | null">Join/stream URL. Must start with `http://` or `https://`. `null` or an empty string for none.</ParamField>
-<ParamField path="venueName" type="string | null">Venue name. `null` or an empty string for none.</ParamField>
-<ParamField path="address" type="string | null">Street address. `null` or an empty string for none.</ParamField>
-<ParamField path="location" type="{ latitude: number; longitude: number } | null">Coordinates for proximity search. `null` for none.</ParamField>
-<ParamField path="spaceId" type="string | null">Scope to a space. Required when `visibility` is `"members"`. Set at creation only: leave it out or pass `null` for no space; an empty string is refused. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).</ParamField>
-<ParamField path="visibility" type='"public" | "members" | "invite"'>Defaults to `"public"`.</ParamField>
-<ParamField path="capacity" type="number | null">Max `going` RSVPs. Leave it out or pass `null` for no limit.</ParamField>
-<ParamField path="allowMaybe" type="boolean">Allow `"maybe"` RSVPs. Defaults to `true`.</ParamField>
-<ParamField path="guestListVisible" type="boolean">Expose the named guest list to everyone who can see the event. When `false`, only hosts who are active members of the event's space (or admins or moderators of a space above it) and not banned in it or a space above it and the space's admins and moderators see it. Defaults to `true`.</ParamField>
-<ParamField path="hostIds" type="string[]">Additional host user IDs (the logged-in user is auto-added). For an event in a space, each must be an active member of it or an admin or moderator of a space above it. At most 20 at creation; more hosts can be added afterwards, one at a time.</ParamField>
-<ParamField path="metadata" type="Record<string, any>">Arbitrary key-value data. Up to 64 KB.</ParamField>
-<ParamField path="coverFile" type="{ file: UploadFileInput }">
+<ParamField body="description" type="string | null">Optional description. `null` or an empty string is the same as leaving it out (see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
+<ParamField body="startTime" type="string | Date">A timed event's start: an ISO 8601 datetime in UTC (ending in `Z`), or a `Date` (sent as its ISO string). A timed event sends `startTime`, `endTime` and `timezone`.</ParamField>
+<ParamField body="endTime" type="string | Date">A timed event's end, after its start: an ISO 8601 datetime in UTC, or a `Date`.</ParamField>
+<ParamField body="startDate" type="string">An all-day event's first day, as `YYYY-MM-DD`. An all-day event sends `startDate` and `endDate` instead of the times.</ParamField>
+<ParamField body="endDate" type="string">An all-day event's last day, as `YYYY-MM-DD`, on or after `startDate` (the same date for a one-day event).</ParamField>
+<ParamField body="timezone" type="string | null">An IANA timezone name such as `"America/New_York"` (see [Timezone names](/v8/data-models/event#timezone-names)). Required on a timed event. On an all-day event, optional: with one, its days are that place's days; `null`, an empty string or leaving it out makes it floating (its days are each viewer's own).</ParamField>
+<ParamField body="url" type="string | null">Join/stream URL. Must start with `http://` or `https://`. `null` or an empty string for none.</ParamField>
+<ParamField body="venueName" type="string | null">Venue name. `null` or an empty string for none.</ParamField>
+<ParamField body="address" type="string | null">Street address. `null` or an empty string for none.</ParamField>
+<ParamField body="location" type="{ latitude: number; longitude: number } | null">Coordinates for proximity search. `null` for none.</ParamField>
+<ParamField body="spaceId" type="string | null">Scope to a space. Required when `visibility` is `"members"`. Set at creation only: leave it out or pass `null` for no space; an empty string is refused. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).</ParamField>
+<ParamField body="visibility" type='"public" | "members" | "invite"'>Defaults to `"public"`.</ParamField>
+<ParamField body="capacity" type="number | null">Max `going` RSVPs. Leave it out or pass `null` for no limit.</ParamField>
+<ParamField body="allowMaybe" type="boolean">Allow `"maybe"` RSVPs. Defaults to `true`.</ParamField>
+<ParamField body="guestListVisible" type="boolean">Expose the named guest list to everyone who can see the event. When `false`, only hosts who are active members of the event's space (or admins or moderators of a space above it) and not banned in it or a space above it and the space's admins and moderators see it. Defaults to `true`.</ParamField>
+<ParamField body="hostIds" type="string[]">Additional host user IDs (the logged-in user is auto-added). For an event in a space, each must be an active member of it or an admin or moderator of a space above it. At most 20 at creation; more hosts can be added afterwards, one at a time.</ParamField>
+<ParamField body="metadata" type="Record<string, any>">Arbitrary key-value data. Up to 64 KB.</ParamField>
+<ParamField body="coverFile" type="{ file: UploadFileInput }">
   The cover image, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for event covers. Sends multipart. The cover is returned in the event's `files`, and `coverImageId` points at it. Requires the `files-images` bundle.
 </ParamField>
-<ParamField path="images" type="{ files: UploadFileInput[] }">
+<ParamField body="images" type="{ files: UploadFileInput[] }">
   Images in the event's files, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for event images. Each file is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. A request takes at most 20 files in all. Sends multipart. Requires the `files-images` bundle.
 </ParamField>
-<ParamField path="files" type="{ files: UploadFileInput[] }">
+<ParamField body="files" type="{ files: UploadFileInput[] }">
   Files in the event's files, stored as uploaded. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Sends multipart. Requires the `files-images` bundle.
 </ParamField>
 
-<ParamField path="pathParts" type="string[]">
+<ParamField body="pathParts" type="string[]">
   Sub-folders for the files this call uploads, under the project's base folder for the `events` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 event/client-folders-off` when the project's settings turn client sub-folders off for that kind; not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
-<ParamField path="include" type="FilesIncludeParam">
+<ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent. Sent automatically when the call uploads files, so the response carries them.
 </ParamField>
 

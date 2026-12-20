@@ -4,6 +4,12 @@ api: "PATCH /v8/:projectId/spaces/:spaceId"
 description: "Update a space's settings, name, description, or images"
 ---
 
+| Request | `PATCH /v8/:projectId/spaces/:spaceId` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Updates a space. Only the space's admin can update it. Send `multipart/form-data` to upload a new avatar or banner; without files, use `application/json`. Every other field goes as a form field on a multipart request (objects and arrays as JSON strings).
 
 ## Path Parameters
@@ -83,9 +89,6 @@ Returns the updated [Space](/v8/data-models/space) object, with `avatarFile` and
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Not signed in — 401 / 403">
-    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired. Checked before any uploaded file is read, so a request with no credentials gets `401` rather than a body or acting-user error.
-  </Accordion>
   <Accordion title="Invalid Id — 400">
     Returned when `spaceId` isn't a valid UUID. Checked before sign-in, permissions and the endpoint's other checks.
     ```json
@@ -122,60 +125,12 @@ Returns the updated [Space](/v8/data-models/space) object, with `avatarFile` and
     { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "space/wrong-location", "param": "actingUserId" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Not an Admin — 403">
-    The caller (or the user named by `actingUserId`) is not an admin of the space or of a space above it.
-    ```json
-    { "error": "Admin access required.", "code": "space/admin-required" }
-    ```
-  </Accordion>
-  <Accordion title="Not Found — 404">
-    ```json
-    { "error": "Space not found.", "code": "space/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Slug Taken — 409">
-    ```json
-    { "error": "A space with this slug already exists.", "code": "space/slug-taken", "param": "slug" }
-    ```
-  </Accordion>
   <Accordion title="Invalid File Ids — 400">
     `removeFileIds` names a file that isn't this space's current avatar or banner. `invalidIds` lists those ids. Checked before anything is uploaded, so nothing is stored or removed.
     ```json
     { "error": "`removeFileIds` may name only this space's own avatar and banner files (its `avatarFileId` and `bannerFileId`).", "code": "space/invalid-remove-file-ids", "param": "removeFileIds", "invalidIds": ["9b2f…"] }
     ```
     A `removeFileIds` that isn't an array of file ids gets `400 space/invalid-body` instead.
-  </Accordion>
-  <Accordion title="Bundle Not Installed — 403">
-    Returned when an avatar or banner is uploaded on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
-    ```json
-    { "error": "Space avatar/banner uploads require the files-images bundle. Enable it for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
-    ```
-  </Accordion>
-  <Accordion title="Image Too Large — 413">
-    The image is over 50 MB. `param` names its field: `avatarFile` or `bannerFile`.
-    ```json
-    { "error": "`avatarFile` is over the 50 MB per-file limit.", "code": "space/file-too-large", "param": "avatarFile" }
-    ```
-  </Accordion>
-  <Accordion title="Invalid Image — 422">
-    ```json
-    { "error": "Avatar file is not a valid image.", "code": "space/invalid-image", "param": "avatarFile" }
-    ```
-    The file can't be read as an image. Also returned for the banner, with `param: "bannerFile"`.
-    An image over 10000 px on a side gets the same code. `error` gives its size:
-    ```json
-    { "error": "Avatar file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "space/invalid-image", "param": "avatarFile" }
-    ```
-    For `bannerFile`:
-    ```json
-    { "error": "Banner file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "space/invalid-image", "param": "bannerFile" }
-    ```
   </Accordion>
   <Accordion title="Upload Options Sent — 400">
     The request sent `avatarFile.options` or `bannerFile.options`. Uploads take no options: how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not the file itself was sent, and nothing is stored. `param` names the field.
@@ -206,6 +161,59 @@ Returns the updated [Space](/v8/data-models/space) object, with `avatarFile` and
   <Accordion title="Upload Refused — 400 / 413">
     A file was refused as the body was read: `space/unsupported-file-type` or `space/unexpected-file-field` (a file in another field, or a second file in `avatarFile` or `bannerFile`), with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 space/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 space/invalid-image`. See [Accepted files](/v8/data-models/file#accepted-files). A file over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `spaces` kind gets `413 space/file-too-large`, naming the limit.
   </Accordion>
+  <Accordion title="Not signed in — 401 / 403">
+    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired. Checked before any uploaded file is read, so a request with no credentials gets `401` rather than a body or acting-user error.
+  </Accordion>
+  <Accordion title="Not an Admin — 403">
+    The caller (or the user named by `actingUserId`) is not an admin of the space or of a space above it.
+    ```json
+    { "error": "Admin access required.", "code": "space/admin-required" }
+    ```
+  </Accordion>
+  <Accordion title="Bundle Not Installed — 403">
+    Returned when an avatar or banner is uploaded on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
+    ```json
+    { "error": "Space avatar/banner uploads require the files-images bundle. Enable it for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    ```json
+    { "error": "Space not found.", "code": "space/not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Slug Taken — 409">
+    ```json
+    { "error": "A space with this slug already exists.", "code": "space/slug-taken", "param": "slug" }
+    ```
+  </Accordion>
+  <Accordion title="Image Too Large — 413">
+    The image is over 50 MB. `param` names its field: `avatarFile` or `bannerFile`.
+    ```json
+    { "error": "`avatarFile` is over the 50 MB per-file limit.", "code": "space/file-too-large", "param": "avatarFile" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Image — 422">
+    ```json
+    { "error": "Avatar file is not a valid image.", "code": "space/invalid-image", "param": "avatarFile" }
+    ```
+    The file can't be read as an image. Also returned for the banner, with `param: "bannerFile"`.
+    An image over 10000 px on a side gets the same code. `error` gives its size:
+    ```json
+    { "error": "Avatar file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "space/invalid-image", "param": "avatarFile" }
+    ```
+    For `bannerFile`:
+    ```json
+    { "error": "Banner file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "space/invalid-image", "param": "bannerFile" }
+    ```
+  </Accordion>
 </AccordionGroup>
 
-See also: [useUpdateSpace](/v8/hooks/spaces/use-update-space)
+## See Also
+
+- [useUpdateSpace](/v8/hooks/spaces/use-update-space)

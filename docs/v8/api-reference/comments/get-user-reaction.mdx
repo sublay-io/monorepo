@@ -1,12 +1,16 @@
 ---
-title: "Get User Reaction"
+title: "Fetch User Reaction"
 api: "GET /v8/:projectId/comments/:commentId/reactions/me"
 description: "Get the authenticated user's reaction on a comment"
 ---
 
-Returns the authenticated user's current reaction on the specified comment, or `null` if they have not reacted. A comment on an entity in a space the user can't read (see [who can read content](/v8/data-models/space#who-can-read-content)) answers `404 comment/not-found`, and so does a comment whose entity is [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes). A comment a moderator removed still answers with the user's reaction: it stays theirs to see and to [remove](/v8/api-reference/comments/remove-reaction).
+| Request | `GET /v8/:projectId/comments/:commentId/reactions/me` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`comments`](/v8/bundles), [`reactions`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
 
-**Authentication required.**
+Returns the authenticated user's current reaction on the specified comment, or `null` if they have not reacted. A comment on an entity in a space the user can't read (see [who can read content](/v8/data-models/space#who-can-read-content)) answers `404 comment/not-found`, and so does a comment whose entity is [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes). A comment its author deleted or a moderator removed still answers with the user's reaction: it stays theirs to see and to [remove](/v8/api-reference/comments/remove-reaction).
 
 ## Path Parameters
 
@@ -17,22 +21,22 @@ Returns the authenticated user's current reaction on the specified comment, or `
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as, whose reaction is returned. A key has no user of its own, so leaving it out returns `400 comment/missing-user-id`. A user token always acts as its own user and must not send it (`400 comment/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, whose reaction is returned. Without it, a service key gets `400 comment/missing-user-id`; an id that matches no user gets `404 comment/user-not-found`. A user token always acts as its own user and must not send it (`400 comment/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
+
+<ResponseField name="reactionType" type="string | null">
+  The user's reaction: `upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry` or `funny`. `null` when they have none.
+</ResponseField>
 
 ```json
 { "reactionType": "like" }
 ```
 
-or, if the user has no reaction:
-
-```json
-{ "reactionType": null }
-```
-
 ## Error Responses
+
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
 
 <AccordionGroup>
   <Accordion title="Invalid Params — 400">
@@ -42,6 +46,13 @@ or, if the user has no reaction:
     { "error": "Invalid comment id: expected a UUID.", "code": "comment/invalid-params", "param": "commentId" }
     ```
   </Accordion>
+  <Accordion title="Invalid Query — 400">
+    Returned when `actingUserId` isn't a valid UUID.
+
+    ```json
+    { "error": "actingUserId: Invalid UUID format.", "code": "comment/invalid-query", "param": "actingUserId" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     Returned when a user token sends `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
 
@@ -49,15 +60,8 @@ or, if the user has no reaction:
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "comment/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "comment/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
-    Returned when the request sends `userId`. On this route the user a service key acts as is `actingUserId`.
+    Returned when the request sends `userId` in the query string. On this route the user a service key acts as is `actingUserId`.
 
     With a service key:
 
@@ -86,11 +90,27 @@ or, if the user has no reaction:
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "comment/missing-user-id" }
     ```
   </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "comment/user-not-found" }
+    ```
+  </Accordion>
   <Accordion title="Not Found — 404">
-    Returned when the comment doesn't exist, is on an entity whose author has blocked the user (the user's own comments excepted), or is on an entity in a space the user can't read.
+    Returned when the comment doesn't exist, is on an entity whose author has blocked the user (the user's own comments excepted), is on an entity in a space the user can't read, or is on a soft-deleted entity.
 
     ```json
     { "error": "Comment not found.", "code": "comment/not-found" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`comments.fetchMyReaction` in the Node SDK](/v8/node-sdk/comments#fetchmyreaction)
+- [`comments.fetchMyReaction` in the JS SDK](/v8/js-sdk/comments#fetchmyreaction)
+- [Comment](/v8/data-models/comment): every read of a comment already carries the user's reaction, as `userReaction`
+- [Fetch Comment Reactions](/v8/api-reference/comments/fetch-reactions)
+- [Add Comment Reaction](/v8/api-reference/comments/add-reaction)
+- [Remove Comment Reaction](/v8/api-reference/comments/remove-reaction)

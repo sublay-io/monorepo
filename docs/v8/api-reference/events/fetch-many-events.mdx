@@ -4,6 +4,12 @@ api: "GET /v8/:projectId/events"
 description: "List events with visibility enforcement, filtering, sorting, geo, and free-text search"
 ---
 
+| Request | `GET /v8/:projectId/events` |
+|---|---|
+| **Sign-in** | Optional: a user token, a service key, or neither |
+| **Bundle** | [`events`](/v8/bundles) |
+| **Rate limit** | 100 requests per 5 minutes per IP |
+
 Returns a paginated list of events. The [server-side visibility predicate](/v8/data-models/event#visibility) is always applied, to the rows and to `totalItems` alike: anonymous callers see only `public` events; authenticated callers additionally see `members` events of spaces they belong to, `invite` events they were invited to, the events they host while they are active members of the event's space (a host who isn't sees only what a regular viewer would), and, as an active admin or moderator of a space, every event in that space and in the spaces below it (`invite` events included). Events in a space the caller can't read are left out, and so are events kept after the `spaces` bundle was uninstalled. A service key sees exactly what the user it names in `actingUserId` sees, and only what an anonymous caller sees when it names nobody.
 
 Each event includes inline `rsvpCounts`, and—with the `userRsvp` include and an authenticated caller—the caller's own `userRsvp`.
@@ -107,12 +113,6 @@ Returns a paginated response: `{ data: Event[], pagination: { page, pageSize, to
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "event/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "event/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
 
@@ -174,12 +174,6 @@ Returns a paginated response: `{ data: Event[], pagination: { page, pageSize, to
     { "error": "`timezone` \"EST\" isn't a supported timezone name. Send an IANA timezone name such as \"Europe/London\" (offsets and abbreviations aren't accepted).", "code": "event/invalid-timezone", "param": "timezone" }
     ```
   </Accordion>
-  <Accordion title="Timezone Check Unavailable — 503">
-    The timezone couldn't be checked at that moment. Retry after the `Retry-After` header's seconds.
-    ```json
-    { "error": "Timezones can't be checked right now. Try again shortly.", "code": "event/timezone-check-unavailable" }
-    ```
-  </Accordion>
   <Accordion title="Invalid Query — 400">
     Returned when `timezone` is missing or empty, with `param: "timezone"`:
     ```json
@@ -202,6 +196,21 @@ Returns a paginated response: `{ data: Event[], pagination: { page, pageSize, to
     { "error": "locationFilters.radius: Radius must be a number greater than 0 and at most 20000000 (meters).", "code": "event/invalid-query", "param": "locationFilters.radius" }
     ```
   </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "event/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Timezone Check Unavailable — 503">
+    The timezone couldn't be checked at that moment. Retry after the `Retry-After` header's seconds.
+    ```json
+    { "error": "Timezones can't be checked right now. Try again shortly.", "code": "event/timezone-check-unavailable" }
+    ```
+  </Accordion>
 </AccordionGroup>
 
-See also: [useFetchManyEvents](/v8/hooks/events/use-fetch-many-events) · [useFetchManyEventsWrapper](/v8/hooks/events/use-fetch-many-events-wrapper)
+## See Also
+
+- [useFetchManyEvents](/v8/hooks/events/use-fetch-many-events)
+- [useFetchManyEventsWrapper](/v8/hooks/events/use-fetch-many-events-wrapper)

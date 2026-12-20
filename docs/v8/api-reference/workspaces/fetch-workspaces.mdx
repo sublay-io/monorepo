@@ -4,6 +4,12 @@ api: "GET /v8/:projectId/workspaces"
 description: "List the workspaces the caller can open, or only the ones they own or are a member of"
 ---
 
+| Request | `GET /v8/:projectId/workspaces` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`workspaces`](/v8/bundles) |
+| **Rate limit** | 200 requests per 5 minutes per IP |
+
 Returns a paginated list of the caller's workspaces. By default that is **every workspace the caller can open** — every workspace [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) would return for them. With `relation=direct` it is only the workspaces they own or have a member row on. Every row carries `reasons`: why the caller can open it.
 
 ## Query Parameters
@@ -109,12 +115,6 @@ GET /v8/:projectId/workspaces?parentWorkspaceId=none&page=1&limit=10&include=mem
     ```
     A `GET` takes every field, `actingUserId` included, in the query string, so any request body is refused: a JSON object with keys, a non-empty array, or a non-JSON payload such as multipart (then `params` is omitted). An absent body and `{}` pass.
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
-    ```
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-  </Accordion>
   <Accordion title="Unsupported parentWorkspaceId, relation or sortDir value — 400">
     ```json
     { "error": "`parentWorkspaceId=null` isn't supported. Use `parentWorkspaceId=none` for top-level workspaces, or `parentWorkspaceId=any` for every level (the default).", "code": "workspace/unsupported-param", "param": "parentWorkspaceId" }
@@ -136,6 +136,16 @@ GET /v8/:projectId/workspaces?parentWorkspaceId=none&page=1&limit=10&include=mem
     ```
     This route declares `page`, `limit`, `relation`, `parentWorkspaceId`, `sortDir`, `include` and `actingUserId`, and refuses anything else rather than ignoring it. Two or more at once are named together: `Unrecognized keys: "sort", "order"`. The two exceptions across the bundle are the cache-busters `_` and `_t`, which are dropped before the request is read. See [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
   </Accordion>
+  <Accordion title="User Not Found — 404">
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
+    ```
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+  </Accordion>
 </AccordionGroup>
 
-See also: [useWorkspaceList](/v8/hooks/workspace-lists/use-workspace-list) · [useFetchManyWorkspaces](/v8/hooks/workspaces/use-fetch-many-workspaces) · [Fetch Mutual Workspaces](/v8/api-reference/workspaces/fetch-mutual-workspaces)
+## See Also
+
+- [useWorkspaceList](/v8/hooks/workspace-lists/use-workspace-list)
+- [useFetchManyWorkspaces](/v8/hooks/workspaces/use-fetch-many-workspaces)
+- [Fetch Mutual Workspaces](/v8/api-reference/workspaces/fetch-mutual-workspaces)

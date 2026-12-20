@@ -13,6 +13,8 @@ For membership management see [Space Members](/v8/js-sdk/spaces-members), and fo
 
 Creates a new space.
 
+**Endpoint:** [`POST /spaces`](/v8/api-reference/spaces/create-space)
+
 ```typescript
 const space = await sublay.spaces.createSpace({
   name: "Photography",
@@ -87,13 +89,15 @@ const space = await sublay.spaces.createSpace({
   A single value or an array; the only value is `"files"`, which adds the space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Send it with an upload to get the new images back.
 </ParamField>
 
-**Returns** — `Promise<SpaceWithPermissions>`: the created space, with the creator's `isMember` and `userStatus`, plus [`memberPermissions`](/v8/data-models/space#spacememberpermissions), what the creator may do in it.
+**Returns:** `Promise<SpaceWithPermissions>`: the created space, with the creator's `isMember` and `userStatus`, plus [`memberPermissions`](/v8/data-models/space#spacememberpermissions), what the creator may do in it.
 
 ---
 
 ### fetchSpace
 
 Fetches a single space, including detailed information, by its ID.
+
+**Endpoint:** [`GET /spaces/:spaceId`](/v8/api-reference/spaces/fetch-space)
 
 ```typescript
 const space = await sublay.spaces.fetchSpace({ spaceId: "spc_abc123" });
@@ -107,13 +111,15 @@ const space = await sublay.spaces.fetchSpace({ spaceId: "spc_abc123" });
   A single value or an array. The only value is `"files"`, which adds the space's `avatarFile` and `bannerFile`, and the `avatarFile` of `parentSpace` and each of `childSpaces` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
-**Returns** — `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (the space's `isMember` is then `false` and its `userStatus` `null`); a signed-out user gets the anonymous view. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
+**Returns:** `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (the space's `isMember` is then `false` and its `userStatus` `null`); a signed-out user gets the anonymous view. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
 
 ---
 
 ### fetchManySpaces
 
 Fetches a paginated, filterable list of public spaces (the space directory). For the spaces the logged-in user belongs to, whatever their visibility, use [fetchMySpaces](#fetchmyspaces).
+
+**Endpoint:** [`GET /spaces`](/v8/api-reference/spaces/fetch-spaces)
 
 ```typescript
 const { data, pagination } = await sublay.spaces.fetchManySpaces({
@@ -159,13 +165,15 @@ const { data, pagination } = await sublay.spaces.fetchManySpaces({
   A single value or an array. The only value is `"files"`, which adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<Space>>`
+**Returns:** `Promise<PaginatedResponse<Space>>`
 
 ---
 
 ### fetchSpaceBySlug
 
 Fetches a detailed space by its slug.
+
+**Endpoint:** [`GET /spaces/by-slug`](/v8/api-reference/spaces/fetch-space-by-slug)
 
 ```typescript
 const space = await sublay.spaces.fetchSpaceBySlug({ slug: "photography" });
@@ -179,13 +187,15 @@ const space = await sublay.spaces.fetchSpaceBySlug({ slug: "photography" });
   A single value or an array. The only value is `"files"`, which adds the space's `avatarFile` and `bannerFile`, and the `avatarFile` of `parentSpace` and each of `childSpaces` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
-**Returns** — `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (the space's `isMember` is then `false` and its `userStatus` `null`); a signed-out user gets the anonymous view. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
+**Returns:** `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (the space's `isMember` is then `false` and its `userStatus` `null`); a signed-out user gets the anonymous view. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
 
 ---
 
 ### fetchSpaceByShortId
 
 Fetches a detailed space by its short ID.
+
+**Endpoint:** [`GET /spaces/by-short-id`](/v8/api-reference/spaces/fetch-space-by-short-id)
 
 ```typescript
 const space = await sublay.spaces.fetchSpaceByShortId({ shortId: "a1b2c3" });
@@ -199,13 +209,15 @@ const space = await sublay.spaces.fetchSpaceByShortId({ shortId: "a1b2c3" });
   A single value or an array. The only value is `"files"`, which adds the space's `avatarFile` and `bannerFile`, and the `avatarFile` of `parentSpace` and each of `childSpaces` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
-**Returns** — `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (the space's `isMember` is then `false` and its `userStatus` `null`); a signed-out user gets the anonymous view. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
+**Returns:** `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (the space's `isMember` is then `false` and its `userStatus` `null`); a signed-out user gets the anonymous view. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
 
 ---
 
 ### fetchMySpaces
 
 Fetches the spaces the logged-in user belongs to (`GET /spaces/mine`), with the user's membership on each. Every space the user is an active member of is listed, whatever its visibility; a `pending`, `banned` or `rejected` membership of a space the user can't see (a private space, or one under it) is left out. It can search within them and sort them.
+
+**Endpoint:** [`GET /spaces/mine`](/v8/api-reference/spaces/fetch-my-spaces)
 
 ```typescript
 const mySpaces = await sublay.spaces.fetchMySpaces({
@@ -257,7 +269,7 @@ const mySpaces = await sublay.spaces.fetchMySpaces({
   Membership status to list: `"active"` (default), `"pending"`, or `"banned"`. Use `"pending"` to find join requests still awaiting approval.
 </ParamField>
 
-**Returns** — `Promise<MySpacesResponse>`
+**Returns:** `Promise<MySpacesResponse>`
 
 The list is always paged. To load every space the user is in, fetch page after page until `pagination.hasMore` is `false`; add `role: "admin,moderator"` to list only the spaces they moderate:
 
@@ -275,6 +287,8 @@ for (let page = 1; ; page++) {
 ### fetchMutualSpaces
 
 Fetches the spaces the logged-in user shares with another user — the spaces both are active members of.
+
+**Endpoint:** [`GET /spaces/mutual/:userId`](/v8/api-reference/spaces/fetch-mutual-spaces)
 
 ```typescript
 const mutual = await sublay.spaces.fetchMutualSpaces({
@@ -308,13 +322,15 @@ const mutual = await sublay.spaces.fetchMutualSpaces({
   A single value or an array. The only value is `"files"`, which adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<Space>>`
+**Returns:** `Promise<PaginatedResponse<Space>>`
 
 ---
 
 ### updateSpace
 
 Updates a space's settings.
+
+**Endpoint:** [`PATCH /spaces/:spaceId`](/v8/api-reference/spaces/update-space)
 
 ```typescript
 const space = await sublay.spaces.updateSpace({
@@ -397,13 +413,15 @@ if (space.bannerFileId) {
   A single value or an array; the only value is `"files"`, which adds the space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Send it when you upload or remove an image, so a removed one comes back as `null`.
 </ParamField>
 
-**Returns** — `Promise<SpaceWithPermissions>`: the updated space, with the user's `isMember` and `userStatus`, plus [`memberPermissions`](/v8/data-models/space#spacememberpermissions), what the user may do in it after the update (no `parentSpace` or `childSpaces`).
+**Returns:** `Promise<SpaceWithPermissions>`: the updated space, with the user's `isMember` and `userStatus`, plus [`memberPermissions`](/v8/data-models/space#spacememberpermissions), what the user may do in it after the update (no `parentSpace` or `childSpaces`).
 
 ---
 
 ### deleteSpace
 
 Deletes a space. Only the space's owner can delete it: its `userId`, which is the top-level space's creator, or whoever inherited the tree when the owner's account was deleted (see [Owner](/v8/data-models/space#owner)). The reputation users earned in the space and its sub-spaces is removed from their totals (see [Reputation](/v8/data-models/reputation#buckets)).
+
+**Endpoint:** [`DELETE /spaces/:spaceId`](/v8/api-reference/spaces/delete-space)
 
 ```typescript
 await sublay.spaces.deleteSpace({ spaceId: "spc_abc123" });
@@ -413,13 +431,15 @@ await sublay.spaces.deleteSpace({ spaceId: "spc_abc123" });
   The Sublay space ID.
 </ParamField>
 
-**Returns** — `Promise<void>`. It resolves with no value once the space is deleted.
+**Returns:** `Promise<void>`. It resolves with no value once the space is deleted.
 
 ---
 
 ### checkSlugAvailability
 
 Checks whether a space slug is available.
+
+**Endpoint:** [`GET /spaces/check-slug`](/v8/api-reference/spaces/check-slug)
 
 ```typescript
 const { available } = await sublay.spaces.checkSlugAvailability({
@@ -431,13 +451,15 @@ const { available } = await sublay.spaces.checkSlugAvailability({
   The slug to check.
 </ParamField>
 
-**Returns** — `Promise<{ available: boolean }>`
+**Returns:** `Promise<{ available: boolean }>`
 
 ---
 
 ### fetchSpaceBreadcrumb
 
 Fetches the path from the top-level space down to and including a space, root first, as the logged-in user may see it. A space the user can't see is answered `404 space/not-found`. Each entry carries `hidden`: a space above that the user can't see (a private space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it) is exactly `{ hidden: true }`, with no other field. Apps can skip those entries, show "…", or start after the last hidden one. See [Fetch Space Breadcrumb](/v8/api-reference/spaces/fetch-breadcrumb).
+
+**Endpoint:** [`GET /spaces/:spaceId/breadcrumb`](/v8/api-reference/spaces/fetch-breadcrumb)
 
 ```typescript
 const { data: breadcrumb } = await sublay.spaces.fetchSpaceBreadcrumb({
@@ -453,13 +475,15 @@ const { data: breadcrumb } = await sublay.spaces.fetchSpaceBreadcrumb({
   A single value or an array; the only value is `"files"`, which adds each visible space's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<SpaceBreadcrumb>`: `{ data }`, where each `data` entry is either a visible space — a [space summary](/v8/data-models/space#space-summary) with `hidden: false` (its `avatarFile` with `include: "files"`) — or `{ hidden: true }`. The requested space is the last entry, so its depth is `data.length - 1`.
+**Returns:** `Promise<SpaceBreadcrumb>`: `{ data }`, where each `data` entry is either a visible space — a [space summary](/v8/data-models/space#space-summary) with `hidden: false` (its `avatarFile` with `include: "files"`) — or `{ hidden: true }`. The requested space is the last entry, so its depth is `data.length - 1`.
 
 ---
 
 ### fetchSpaceConversation
 
 Gets the chat conversation object associated with a space.
+
+**Endpoint:** [`GET /spaces/:spaceId/conversation`](/v8/api-reference/spaces/chat/get-space-conversation)
 
 ```typescript
 const conversation = await sublay.spaces.fetchSpaceConversation({
@@ -475,7 +499,7 @@ const conversation = await sublay.spaces.fetchSpaceConversation({
   A single value or an array; the only value is `"files"`, which adds the conversation's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns** — `Promise<Conversation>`
+**Returns:** `Promise<Conversation>`
 
 <Note>
   Space chat messages are sent and read via the [chat](/v8/js-sdk/chat) module.

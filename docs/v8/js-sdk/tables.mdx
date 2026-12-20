@@ -37,6 +37,8 @@ Type each column by the form its values read back in: an `integer` column is a `
 
 Fetches a filtered, sorted, paginated page of rows. Returns the shared `{ data, pagination }` envelope.
 
+**Endpoint:** [`GET /db/:tableName`](/v8/api-reference/custom-tables/fetch-many-rows)
+
 ```typescript
 const { data, pagination } = await sublay.table<EventRow>("Events").find({
   page: 1,
@@ -76,13 +78,15 @@ const { data, pagination } = await sublay.table<EventRow>("Events").find({
   `false`.
 </ParamField>
 
-**Returns** — `Promise<PaginatedResponse<T>>`
+**Returns:** `Promise<PaginatedResponse<T>>`
 
 ---
 
 ### findOne
 
 Fetches a single row by its `id`. Throws (axios `404`) if the row doesn't exist or has been soft-deleted.
+
+**Endpoint:** [`GET /db/:tableName/:rowId`](/v8/api-reference/custom-tables/fetch-row)
 
 ```typescript
 const event = await sublay.table<EventRow>("Events").findOne("a1b2c3d4-...");
@@ -92,13 +96,15 @@ const event = await sublay.table<EventRow>("Events").findOne("a1b2c3d4-...");
   The row's `id` (UUID).
 </ParamField>
 
-**Returns** — `Promise<T>`
+**Returns:** `Promise<T>`
 
 ---
 
 ### create
 
 Inserts a single row. Managed columns (`id`, `createdAt`, `updatedAt`, `deletedAt`) are rejected from the body.
+
+**Endpoint:** [`POST /db/:tableName`](/v8/api-reference/custom-tables/insert-row)
 
 ```typescript
 const event = await sublay.table<EventRow>("Events").create({
@@ -111,13 +117,15 @@ const event = await sublay.table<EventRow>("Events").create({
   The column values for the new row.
 </ParamField>
 
-**Returns** — `Promise<T>`
+**Returns:** `Promise<T>`
 
 ---
 
 ### bulkCreate
 
 Inserts many rows in one call. Capped at **100 rows** per request.
+
+**Endpoint:** [`POST /db/:tableName/bulk`](/v8/api-reference/custom-tables/bulk-insert-rows)
 
 ```typescript
 const { data: rows } = await sublay.table<EventRow>("Events").bulkCreate([
@@ -130,13 +138,15 @@ const { data: rows } = await sublay.table<EventRow>("Events").bulkCreate([
   The rows to insert (max 100).
 </ParamField>
 
-**Returns** — `Promise<{ data: T[] }>` — the inserted rows.
+**Returns:** `Promise<{ data: T[] }>` — the inserted rows.
 
 ---
 
 ### update
 
 Updates a row by `id`. On a table with timestamps, `updatedAt` is bumped automatically. Managed columns are rejected from the body.
+
+**Endpoint:** [`PATCH /db/:tableName/:rowId`](/v8/api-reference/custom-tables/update-row)
 
 ```typescript
 const event = await sublay.table<EventRow>("Events").update("a1b2c3d4-...", {
@@ -152,13 +162,15 @@ const event = await sublay.table<EventRow>("Events").update("a1b2c3d4-...", {
   The column values to change.
 </ParamField>
 
-**Returns** — `Promise<T>`
+**Returns:** `Promise<T>`
 
 ---
 
 ### delete
 
 Deletes a row by `id`. On a **paranoid** table this is a soft delete; pass `force: true` to hard-delete. On a non-paranoid table it is always a hard delete.
+
+**Endpoint:** [`DELETE /db/:tableName/:rowId`](/v8/api-reference/custom-tables/delete-row)
 
 ```typescript
 await sublay.table("Events").delete("a1b2c3d4-...");
@@ -173,13 +185,15 @@ await sublay.table("Events").delete("a1b2c3d4-...", { force: true });
   When `true`, hard-deletes a paranoid row instead of soft-deleting it.
 </ParamField>
 
-**Returns** — `Promise<void>`
+**Returns:** `Promise<void>`
 
 ---
 
 ### bulkDelete
 
 Deletes many rows by an id list and/or a `filters` predicate (at least one required). Paranoid-aware and capped. It sends [`POST /db/:tableName/bulk-delete`](/v8/api-reference/custom-tables/bulk-delete-rows), with every field in the request body.
+
+**Endpoint:** [`POST /db/:tableName/bulk-delete`](/v8/api-reference/custom-tables/bulk-delete-rows)
 
 ```typescript
 await sublay.table("Events").bulkDelete({
@@ -199,13 +213,15 @@ await sublay.table("Events").bulkDelete({
   When `true`, hard-deletes matched paranoid rows.
 </ParamField>
 
-**Returns** — `Promise<{ deletedCount: number; soft: boolean }>`
+**Returns:** `Promise<{ deletedCount: number; soft: boolean }>`
 
 ---
 
 ### restore
 
 Clears `deletedAt` on a soft-deleted row. Only valid on a **paranoid** table.
+
+**Endpoint:** [`POST /db/:tableName/:rowId/restore`](/v8/api-reference/custom-tables/restore-row)
 
 ```typescript
 const event = await sublay.table<EventRow>("Events").restore("a1b2c3d4-...");
@@ -215,7 +231,7 @@ const event = await sublay.table<EventRow>("Events").restore("a1b2c3d4-...");
   The soft-deleted row's `id`.
 </ParamField>
 
-**Returns** — `Promise<T>`
+**Returns:** `Promise<T>`
 
 ---
 

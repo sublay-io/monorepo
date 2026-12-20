@@ -16,7 +16,7 @@ Every setting starts at a built-in default, so a project that never opens the pa
 
 A saved change applies to the next upload. Files already stored keep their variants, names and paths: each [File](/v8/data-models/file) keeps its own links.
 
-## Image areas
+## Image Areas
 
 Every processed image belongs to one area, and each area has one rule:
 
@@ -48,7 +48,7 @@ Every area stores WebP at quality 85, with EXIF data stripped. Avatars are cropp
 
 A variant is never enlarged past the uploaded image, and an original already within its limit keeps its size.
 
-### What an area's rule sets
+### What an Area's Rule Sets
 
 A custom rule replaces the area's default as a whole. It sets:
 
@@ -75,7 +75,7 @@ Each processed File records what was used: its image's `format`, `quality` and `
   **Renaming or removing a variant doesn't touch images already uploaded.** They keep the variant names they were processed with, while new uploads get the new names. Code that reads a variant by name (for example `image.variants.medium`) gets nothing for one an image doesn't have, so read it with a fallback, or pick a variant by its `width` and `height`.
 </Warning>
 
-## Record kinds
+## Record Kinds
 
 Folders, accepted file types and size limits are set per record kind, each covering every upload for that kind of record:
 
@@ -105,7 +105,7 @@ Every file is stored under the project, then its kind's **base folder**, then an
 
 Each kind's base folder starts as its own name in lower case: `users`, `spaces`, `conversations`, `entities`, `events`, `comments`, `chat`, `files`, `images`. In the dashboard you can rename it (up to 5 folders, at most 200 bytes together, joined by `/`) or clear it. A cleared base puts that kind's files directly at the project's top level, followed by any sub-folders and the server's structure above. Folder names follow the [folder rules](#folder-rules).
 
-### Client sub-folders
+### Client Sub-folders
 
 A request adds its own sub-folders with one top-level field, `pathParts`: a JSON array of folder names (a JSON string in a `multipart/form-data` body), for example `["albums", "2026"]`. It applies to every file the request stores. Every upload endpoint takes it, and the SDKs take it as a `pathParts` option on every call that uploads ([SDK storage overview](/v8/sdk/storage/overview)).
 
@@ -113,7 +113,7 @@ Whether `pathParts` is allowed is a switch per kind, **Client sub-folders**. Wit
 
 With the switch off, a request that stores a file and sends a non-empty `pathParts` is refused with `400 <area>/client-folders-off` and nothing is stored. A request that stores no file (an update that only changes text, say) doesn't use `pathParts`, but it's still checked against the [folder rules](#folder-rules). An empty array adds nothing and is never refused. The switch applies to every caller alike, a user token or a service key.
 
-### Folder rules
+### Folder Rules
 
 The same rules hold for a base folder and for `pathParts`, on every upload endpoint:
 
@@ -123,7 +123,7 @@ The same rules hold for a base folder and for `pathParts`, on every upload endpo
 - Folders are stored using only letters, digits, spaces and `_ / ! . * ' ( ) & $ = @ ; : + , -`: letters outside ASCII are transliterated (`תמונות` → `tmvnvt`, `中文` → `Zhong Wen`), characters with no transliteration (emoji) are dropped, an entry that has characters but converts to nothing (one made only of emoji, say) is stored as `folder` (nested inside a `pathParts` entry, as in `"a/😀"`, it counts as empty and is refused), and any other character (such as `%`, `\`, `[` or `~`) becomes `_`. The rules above apply to the folders as sent and again once converted.
 - A stored path takes at most 900 bytes. When the folders and ids leave less room than a file's name needs, the name is stored shortened, keeping its start and extension, and the upload isn't refused. `metadata.originalFilename` keeps the full name.
 
-### Accepted file types
+### Accepted File Types
 
 The five kinds that take generic files (entities, events and comments in `files`, chat attachments in `files`, and Upload File) can each restrict which files they accept. By default nothing is restricted: every file the platform accepts is taken ([Accepted files](/v8/data-models/file#accepted-files)). A restriction can only narrow that; it never lets in a file the platform refuses.
 
@@ -143,7 +143,7 @@ An extension the platform never accepts, one no known file type uses, or one who
 
 A file the restriction refuses is answered with `400 <area>/unsupported-file-type`, and nothing in the request is stored.
 
-### Size limits
+### Size Limits
 
 Each kind can have its own per-file size limit, from 1 KB up to the platform's 50 MB. It applies to every file of that kind, images and generic files alike, measured as the file was uploaded. With no limit set, the platform's 50 MB applies. The limit is checked once the request has been received, so it guards storage, not upload bandwidth.
 

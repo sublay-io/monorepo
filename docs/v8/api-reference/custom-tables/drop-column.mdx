@@ -4,6 +4,12 @@ api: "DELETE /v8/:projectId/db/tables/:tableName/columns/:columnName"
 description: "Permanently drop a column and its data from a custom table"
 ---
 
+| Request | `DELETE /v8/:projectId/db/tables/:tableName/columns/:columnName` |
+|---|---|
+| **Sign-in** | Required: a service key |
+| **Bundle** | None |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Drops one column from a custom table.
 
 <Warning>
@@ -11,7 +17,7 @@ Drops one column from a custom table.
 </Warning>
 
 <Warning>
-  **Service key required.** The request always acts as your app, so `actingUserId` is refused (`400 database/unsupported-param`).
+  The request always acts as your app, so `actingUserId` is refused (`400 database/unsupported-param`).
 </Warning>
 
 ## Path Parameters
@@ -42,6 +48,13 @@ Drops one column from a custom table.
     The column is server-managed and cannot be dropped.
     ```json
     { "error": "Column \"id\" is a managed column and cannot be dropped.", "code": "database/reserved-column", "param": "id" }
+    ```
+  </Accordion>
+  <Accordion title="Unsupported Parameter — 400">
+    The request sent `actingUserId`. This endpoint always acts as the app, so no caller may name a user.
+
+    ```json
+    { "error": "`actingUserId` isn't accepted here: this endpoint always acts as the app.", "code": "database/unsupported-param", "param": "actingUserId" }
     ```
   </Accordion>
   <Accordion title="Elevated Auth Required — 403">
@@ -77,13 +90,6 @@ Drops one column from a custom table.
   <Accordion title="Server Error — 500">
     ```json
     { "error": "Something went wrong.", "code": "database/server-error" }
-    ```
-  </Accordion>
-  <Accordion title="Unsupported Parameter — 400">
-    The request sent `actingUserId`. This endpoint always acts as the app, so no caller may name a user.
-
-    ```json
-    { "error": "`actingUserId` isn't accepted here: this endpoint always acts as the app.", "code": "database/unsupported-param", "param": "actingUserId" }
     ```
   </Accordion>
 </AccordionGroup>

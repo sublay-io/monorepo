@@ -4,6 +4,12 @@ api: "POST /v8/:projectId/spaces/:spaceId/join"
 description: "Join a space or submit a membership request"
 ---
 
+| Request | `POST /v8/:projectId/spaces/:spaceId/join` |
+|---|---|
+| **Sign-in** | Required: a user token or a service key |
+| **Bundle** | [`spaces`](/v8/bundles) |
+| **Rate limit** | 50 requests per 5 minutes per IP |
+
 Joins a space. If the space has `requireJoinApproval: true`, the membership is created with `status: "pending"` until approved. Otherwise it is immediately `active`. Joining always gives the `"member"` role.
 
 An active admin or moderator of a space above this one ([power from above](/v8/data-models/space-member#power-from-above)) gets in directly, as an active member, even when the space needs approval: a fresh join, a request of theirs that is still pending, and a join after a declined request all answer with an `active` membership. A ban in this space or between it and the space their role is in cancels this, as it cancels their other power here.
@@ -72,12 +78,6 @@ To read the user's standing and what they may do in the space now, fetch the spa
     { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "space/wrong-location", "param": "actingUserId" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
 
@@ -101,12 +101,6 @@ To read the user's standing and what they may do in the space now, fetch the spa
     }
     ```
   </Accordion>
-  <Accordion title="Space Not Found — 404">
-    The space doesn't exist, or the viewer can't see it (a private space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it). Both answer the same way, before any permission check. See [Space visibility](/v8/data-models/space#visibility).
-    ```json
-    { "error": "Space not found.", "code": "space/not-found" }
-    ```
-  </Accordion>
   <Accordion title="Banned — 403">
     ```json
     { "error": "You are banned from this space.", "code": "space/banned" }
@@ -114,6 +108,18 @@ To read the user's standing and what they may do in the space now, fetch the spa
     Also returned when the user is banned in a parent of this space; `bannedSpaceIds` lists those spaces:
     ```json
     { "error": "You are banned from a parent of this space.", "code": "space/banned", "bannedSpaceIds": ["…"] }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Space Not Found — 404">
+    The space doesn't exist, or the viewer can't see it (a private space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it). Both answer the same way, before any permission check. See [Space visibility](/v8/data-models/space#visibility).
+    ```json
+    { "error": "Space not found.", "code": "space/not-found" }
     ```
   </Accordion>
   <Accordion title="Membership Changed — 409">
@@ -125,4 +131,6 @@ To read the user's standing and what they may do in the space now, fetch the spa
   </Accordion>
 </AccordionGroup>
 
-See also: [useJoinSpace](/v8/hooks/spaces/use-join-space)
+## See Also
+
+- [useJoinSpace](/v8/hooks/spaces/use-join-space)

@@ -4,6 +4,12 @@ description: "Edit an event's fields and curate its cover, images and files (hos
 icon: "plug"
 ---
 
+| Import | `import { useUpdateEvent } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`events`](/v8/bundles) |
+| **Endpoint** | [`PATCH /events/:eventId`](/v8/api-reference/events/update-event) |
+
 ## Overview
 
 `useUpdateEvent` returns a callable that edits an event. **Host-only** (`403 event/forbidden`): the logged-in user must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member`). The space's admins and moderators can't edit events they don't host. The changes go next to `eventId`; `hostIds`, `status`, and `spaceId` are not editable here. Pass `coverFile` to **replace** the cover, `images` and `files` to **append** to the event's files, and `removeFileIds` to remove the event's files (list files and/or the cover). Uploads send `multipart/form-data`; any file operation requires the `files-images` bundle.
@@ -34,52 +40,52 @@ function EditEvent({ eventId }: { eventId: string }) {
 
 ## Parameters
 
-<ParamField path="eventId" type="string" required>The event to update.</ParamField>
+<ParamField body="eventId" type="string" required>The event to update.</ParamField>
 The changes go next to `eventId`, all optional, not inside an `update` object (an `update` key throws a `SublayError` before anything is sent).
 
-<ParamField path="title, description, type, url, venueName, address, visibility, capacity, allowMaybe, guestListVisible, metadata">
+<ParamField body="title, description, type, url, venueName, address, visibility, capacity, allowMaybe, guestListVisible, metadata">
   The event's mutable fields, as on [Update Event](/v8/api-reference/events/update-event). `description`, `url`, `venueName` and `address` are typed `string | null`: `null` or an empty string clears them. `capacity` is typed `number | null`: `null` clears it, leaving no limit. `url` must start with `http://` or `https://`. An online or hybrid event needs a `url`; a physical or hybrid event needs an `address` or a `location`. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
-<ParamField path="startTime, endTime" type="string | Date | null">
+<ParamField body="startTime, endTime" type="string | Date | null">
   A timed event's start and end: an ISO 8601 datetime in UTC, or a `Date` (sent as its ISO string). The end stays after the start. On an all-day event, sending both switches it to timed. `null` only when switching to all-day.
 </ParamField>
 
-<ParamField path="startDate, endDate" type="string | null">
+<ParamField body="startDate, endDate" type="string | null">
   An all-day event's first and last day, as `YYYY-MM-DD`. On a timed event, sending both switches it to all-day. `null` only when switching to timed.
 </ParamField>
 
-<ParamField path="timezone" type="string | null">
+<ParamField body="timezone" type="string | null">
   An IANA timezone name (see [Timezone names](/v8/data-models/event#timezone-names)). `null` or an empty string clears an all-day event's timezone (it becomes floating); a timed event's can't be cleared. Switching to timed needs one, sent or already stored. See [Times, dates and timezone](/v8/api-reference/events/update-event#times-dates-and-timezone).
 </ParamField>
 
-<ParamField path="location" type="{ latitude: number; longitude: number } | null">
+<ParamField body="location" type="{ latitude: number; longitude: number } | null">
   New coordinates. `null` clears them.
 </ParamField>
 
-<ParamField path="coverFile" type="{ file: UploadFileInput }">
+<ParamField body="coverFile" type="{ file: UploadFileInput }">
   New cover image, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for event covers — replaces the existing cover, whose file is deleted. `file` is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. Sends multipart.
 </ParamField>
 
-<ParamField path="images" type="{ files: UploadFileInput[] }">
+<ParamField body="images" type="{ files: UploadFileInput[] }">
   Images to append after the event's existing files, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for event images. A request takes at most 20 files in all. Sends multipart.
 </ParamField>
 
-<ParamField path="files" type="{ files: UploadFileInput[] }">
+<ParamField body="files" type="{ files: UploadFileInput[] }">
   Files to append after the event's existing files, stored as uploaded. Sends multipart.
 </ParamField>
 
-<ParamField path="pathParts" type="string[]">
+<ParamField body="pathParts" type="string[]">
   Sub-folders for the files this call uploads, under the project's base folder for the `events` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 event/client-folders-off` when the project's settings turn client sub-folders off for that kind; not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 Pass `null` to clear a field, with or without a file. With a file, the SDK sends a cleared field as an empty value; the result is the same.
 
-<ParamField path="include" type='"files" | "files"[]'>
+<ParamField body="include" type='"files" | "files"[]'>
   What the response adds: `"files"`, the event's files as they now are (cover first) and its owner's `avatarFile`. Defaults to `"files"` when the update uploads or removes files; otherwise the response has no `files`, and the event's cached files (in [`useEvent`](/v8/hooks/events/use-event)) are kept.
 </ParamField>
 
-<ParamField path="removeFileIds" type="string[]">
+<ParamField body="removeFileIds" type="string[]">
   Ids of the event's files to remove: list files and/or the cover (`coverImageId`; removing it clears the cover). Works alone or with uploads. Any other id refuses the whole update (`400 event/invalid-remove-file-ids`).
 
   At most 100.

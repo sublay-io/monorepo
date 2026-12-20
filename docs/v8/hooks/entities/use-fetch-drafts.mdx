@@ -20,9 +20,10 @@ The hook keeps no list of its own: append the pages yourself, and take a draft o
 
 ```tsx
 import { useEffect, useState } from "react";
-import { useFetchDrafts, useUser, type Entity } from "@sublay/react-js";
+import { useFetchDrafts, useAuth, useUser, type Entity } from "@sublay/react-js";
 
 function DraftsList() {
+  const { initialized } = useAuth();
   const { user } = useUser();
   const fetchDrafts = useFetchDrafts();
   const [entities, setEntities] = useState<Entity[]>([]);
@@ -46,6 +47,7 @@ function DraftsList() {
     };
   }, [fetchDrafts, user?.id]);
 
+  if (!initialized) return <p>Loading...</p>;
   if (!user) return <p>Sign in to see your drafts.</p>;
   if (status === "loading") return <p>Loading...</p>;
   if (status === "failed") return <p>Couldn't load your drafts.</p>;

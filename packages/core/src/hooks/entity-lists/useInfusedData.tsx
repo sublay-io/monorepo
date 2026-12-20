@@ -13,7 +13,10 @@ const useInfusedData = ({ entities, infuseData }: UseInfusedDataProps): (Entity 
   const [infusedEntities, setInfusedEntities] = useState<
     (Entity & { infusion: Record<string, any> })[]
   >([]);
-  const detailsCache = useRef<Record<string, Record<string, any>>>({});
+  // Loaded records by `foreignId`, with the run that loaded each.
+  const detailsCache = useRef(
+    new Map<string, { details: Record<string, any>; run: number }>(),
+  );
 
   // Cache the previous entities to detect actual changes
   const previousEntities = useRef<Entity[]>([]);
@@ -39,14 +42,18 @@ const useInfusedData = ({ entities, infuseData }: UseInfusedDataProps): (Entity 
     const infuseEntity = async (entity: Entity) => {
       if (!entity.foreignId) return { ...entity, infusion: {} };
 
-      const cached = detailsCache.current[entity.foreignId];
-      if (cached) return { ...entity, infusion: { ...cached } };
+      const cached = detailsCache.current.get(entity.foreignId);
+      if (cached) return { ...entity, infusion: { ...cached.details } };
 
       try {
         const details = await infuseData(entity.foreignId);
         if (!details) return { ...entity, infusion: {} };
 
-        detailsCache.current[entity.foreignId] = details;
+        // A slow lookup must not replace what a newer run loaded.
+        const loaded = detailsCache.current.get(entity.foreignId);
+        if (!loaded || loaded.run <= run) {
+          detailsCache.current.set(entity.foreignId, { details, run });
+        }
         return { ...entity, infusion: { ...details } };
       } catch (err) {
         // One failed lookup must not hold back the other entities. It isn't

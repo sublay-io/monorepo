@@ -209,6 +209,36 @@ describe("useInfusedData", () => {
     expect(result.current).toEqual([]);
   });
 
+  it("doesn't let a slow lookup replace a newer record in the cache", async () => {
+    const finish: ((value: Record<string, any>) => void)[] = [];
+    const infuseData = vi.fn(
+      () => new Promise<Record<string, any>>((resolve) => finish.push(resolve)),
+    );
+    const edited = (title: string) => ({ ...makeEntity("e1"), title }) as Entity;
+    const { result, rerender } = renderHook(
+      ({ entities }) => useInfusedData({ entities, infuseData }),
+      { initialProps: { entities: [edited("one")] } },
+    );
+    rerender({ entities: [edited("two")] });
+    await act(async () => finish[1]({ extra: "new" }));
+    await act(async () => finish[0]({ extra: "old" }));
+    expect(result.current[0].infusion).toEqual({ extra: "new" });
+
+    // Served from the cache.
+    rerender({ entities: [edited("three")] });
+    await waitFor(() => expect(result.current[0].title).toBe("three"));
+    expect(result.current[0].infusion).toEqual({ extra: "new" });
+    expect(infuseData).toHaveBeenCalledTimes(2);
+  });
+
+  it("looks up a foreignId that is also a built-in property name", async () => {
+    const infuseData = vi.fn(async () => ({ extra: "x" }));
+    const entities = [makeEntity("constructor")];
+    const { result } = renderHook(() => useInfusedData({ entities, infuseData }));
+    await waitFor(() => expect(result.current).toHaveLength(1));
+    expect(result.current[0].infusion).toEqual({ extra: "x" });
+  });
+
   it("settles under StrictMode", async () => {
     const infuseData = vi.fn(async () => ({ extra: "x" }));
     const entities = [makeEntity("e1")];

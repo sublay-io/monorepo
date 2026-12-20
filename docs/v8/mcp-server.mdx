@@ -4,7 +4,7 @@ description: "Integrate Sublay documentation into AI tools like Claude Code, Cur
 icon: "brain-circuit"
 ---
 
-The Sublay MCP (Model Context Protocol) server gives AI development tools direct access to the Sublay documentation. Once configured, your AI assistant can search and reference the complete docs in real-time — without you having to paste context manually.
+The Sublay MCP (Model Context Protocol) server gives AI development tools direct access to the Sublay documentation. Once configured, your AI assistant can search and reference the complete docs in real time, without you having to paste context manually.
 
 ## Server URL
 
@@ -12,42 +12,97 @@ The Sublay MCP (Model Context Protocol) server gives AI development tools direct
 https://docs.sublay.io/mcp
 ```
 
+It's public: no account or key is needed.
+
 ## Available Tools
 
 ### search_sublay_documentation
 
-Searches across the full Sublay documentation knowledge base to find relevant pages, code examples, API references, and guides.
+Searches the docs and returns matching passages, each with its page's title and link.
 
-**Useful for:**
-- Answering questions about how Sublay features work
-- Finding specific API endpoints or hook signatures
-- Understanding integration patterns and configuration options
-- Locating code examples for any SDK feature
+<ParamField body="query" type="string" required>
+  What to search for, as a question or keywords.
+</ParamField>
 
-**Returns:** Contextual content from documentation pages, including titles, descriptions, and direct links.
+<ParamField body="version" type="string">
+  Limits results to one API version. For v8, pass `8.0.0` exactly: `v8`, `8` and `8.0` return nothing. Without it, results mix every version, and code from another version doesn't work on v8.
+</ParamField>
+
+### query_docs_filesystem_sublay_documentation
+
+Reads pages. It runs one read-only shell command, such as `cat`, `head`, `ls`, `tree` or `rg`, over a copy of the docs. Nothing runs on your machine.
+
+<ParamField body="command" type="string" required>
+  The command to run. The root holds one folder per version: `/v6`, `/v7` and `/v8`. A page's path is its address plus `.mdx`. Output is cut at 30 KB.
+</ParamField>
+
+```bash
+cat /v8/hooks/comments/use-create-comment.mdx
+rg -l "useEntityList" /v8
+```
+
+There is no version filter here, so give paths under `/v8`.
+
+### submit_feedback
+
+Reports a mistake or a gap in the docs to the Sublay team.
+
+<ParamField body="path" type="string" required>
+  The page's address, without `.mdx`, such as `/v8/quick-start`.
+</ParamField>
+
+<ParamField body="feedback" type="string" required>
+  What is wrong, missing or confusing.
+</ParamField>
+
+## Instructions for Your Agent
+
+An agent doesn't know which version your project uses unless you tell it. Paste this into your project's `CLAUDE.md`, or the file your tool reads, such as `AGENTS.md`:
+
+```md
+## Sublay
+
+This project uses Sublay API v8, which is in beta.
+
+- **Searching the docs:** on every `search_sublay_documentation` call, pass `version: "8.0.0"`, exactly. Without it, results mix versions. `v8`, `8` and `8.0` return nothing.
+- **Reading the docs:** read only pages under `/v8`, for example `cat /v8/quick-start.mdx` with `query_docs_filesystem_sublay_documentation`. Don't copy code from `/v6` or `/v7` pages.
+- **Installing packages:** install every Sublay SDK package with the `@beta` tag: `@sublay/react-js@beta`, `@sublay/react-native@beta`, `@sublay/expo@beta`, `@sublay/node@beta`, `@sublay/js@beta`. Without the tag you get v7.
+- **Adding components:** always pass `--ref v8`: `npx @sublay/cli add <component> --ref v8`. Without it you get the v7 component. The CLI itself has no beta tag.
+- **Calling the REST API:** use `https://api.sublay.io/v8/:projectId/...`.
+- **When the docs and the installed package disagree:** names and types change between betas. Follow the installed package's type definitions and tell me. Don't upgrade a package without asking.
+```
+
+The docs MCP server has to be connected for the first two rules to work: see [Installation](#installation).
 
 ## Installation
 
 ### Claude Code
 
+The [Claude Code plugin](/v8/claude-code) connects the server for you. To connect it on its own:
+
 <Steps>
-  <Step title="Open MCP settings">
-    Run `/mcp` in Claude Code or open the MCP configuration file.
-  </Step>
-  <Step title="Add the Sublay server">
-    Add the following entry:
+  <Step title="Add the server">
+    Run this in your project's folder:
+
+    ```bash
+    claude mcp add --transport http sublay-docs https://docs.sublay.io/mcp
+    ```
+
+    To share it with everyone who works on the project, put it in a `.mcp.json` file at the project's root instead:
+
     ```json
     {
       "mcpServers": {
-        "sublay": {
+        "sublay-docs": {
+          "type": "http",
           "url": "https://docs.sublay.io/mcp"
         }
       }
     }
     ```
   </Step>
-  <Step title="Restart Claude Code">
-    The Sublay MCP server will be available in your next session.
+  <Step title="Check the connection">
+    Start a new session and run `/mcp`. `sublay-docs` should be listed as connected.
   </Step>
 </Steps>
 
@@ -81,31 +136,11 @@ Searches across the full Sublay documentation knowledge base to find relevant pa
 
 ## Usage
 
-Once installed, your AI assistant uses the MCP server automatically when you ask about Sublay. Example prompts:
+Once connected, your assistant uses the server on its own when you ask about Sublay. Without the [instructions above](#instructions-for-your-agent), name the version in your prompt:
 
-- "How do I set up authentication with an external user system in Sublay?"
-- "Show me how to use `useEntityList` with filters"
-- "What fields does the Space data model have?"
-- "How do I configure webhooks for push notifications?"
-
-The assistant retrieves accurate, up-to-date answers directly from the official documentation rather than relying on training data.
-
-## Benefits
-
-<CardGroup cols={2}>
-  <Card title="Always Current" icon="arrows-rotate">
-    The MCP server always reflects the live documentation — no stale training data.
-  </Card>
-  <Card title="Accurate Code Examples" icon="code">
-    Suggestions are grounded in actual Sublay patterns and API shapes.
-  </Card>
-  <Card title="No Context Pasting" icon="bolt">
-    Skip copying documentation into prompts — the assistant fetches what it needs automatically.
-  </Card>
-  <Card title="Works Across Tools" icon="plug">
-    Any MCP-compatible AI tool can use the same server.
-  </Card>
-</CardGroup>
+- "Using the Sublay v8 docs, how do I sign in users from my own auth system?"
+- "Show me how to use `useEntityList` with filters in Sublay v8"
+- "What fields does the Space data model have in Sublay v8?"
 
 ## Troubleshooting
 
@@ -115,3 +150,11 @@ If the integration is not working:
 2. Confirm your AI tool supports MCP (Claude Code, Cursor, and Windsurf all do)
 3. Restart the tool after adding the server
 4. Check that `https://docs.sublay.io/mcp` is reachable from your network
+
+If the assistant searches and finds nothing, check the `version` it passed: only `8.0.0` matches v8. If its code uses names these docs don't have, it read another version's pages.
+
+## See Also
+
+- [Claude Code Plugin](/v8/claude-code)
+- [Build your first Sublay app](/v8/quick-start)
+- [All endpoints](/v8/api-reference/all-endpoints)

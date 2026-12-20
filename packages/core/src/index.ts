@@ -392,6 +392,8 @@ export {
 export {
   useEntityList,
   useEntityListActions,
+  useInfusedData,
+  type UseInfusedDataProps,
   type UseEntityListProps,
   type UseEntityListValues,
   type EntityListFetchEntitiesProps,

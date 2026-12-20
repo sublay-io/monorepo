@@ -1,10 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import _ from "lodash";
 
 import { Entity } from "../../interfaces/models/Entity";
 import { handleError } from "../../utils/handleError";
-
-// export type InfusedEntity = Entity & Record<string, any>;
 
 export interface UseInfusedDataProps {
   entities: Entity[];
@@ -20,58 +18,48 @@ const useInfusedData = ({ entities, infuseData }: UseInfusedDataProps): (Entity 
   // Cache the previous entities to detect actual changes
   const previousEntities = useRef<Entity[]>([]);
 
-  const infuseEntities = useCallback(
-    async (entities: Entity[]) => {
-      if (!infuseData) return;
-      try {
-        const newCombinedData: (Entity & { infusion: Record<string, any> })[] =
-          await Promise.all(
-            entities.map(async (entity) => {
-              if (!entity.foreignId) return { ...entity, infusion: {} };
-              // Check if we already have the post_details cached
-              if (detailsCache.current[entity.foreignId]) {
-                const cachedDetails = detailsCache.current[entity.foreignId];
-                return { ...entity, infusion: { ...cachedDetails } };
-              }
+  // Only the newest run may set state, so a slow lookup for an older list
+  // can't overwrite a newer one.
+  const latestRun = useRef(0);
 
-              try {
-                const details: Record<string, any> | null = await infuseData(
-                  entity.foreignId
-                );
-
-                if (!details) return { ...entity, infusion: {} };
-
-                // Update the cache
-                detailsCache.current[entity.foreignId] = details;
-
-                return { ...entity, infusion: { ...details } } as Entity & {
-                  infusion: Record<string, any>;
-                };
-              } catch (err) {
-                // Handle data fetch errors
-                console.error("Data fetch error:", err);
-                // Re-throw other errors to be handled by the outer catch
-                throw err;
-              }
-            })
-          );
-        setInfusedEntities(newCombinedData);
-      } catch (err) {
-        handleError(err, "Failed to infuse entity details: ");
-      }
-    },
-    [infuseData]
-  );
-
-  // When entities change, fetch details for new entities
   useEffect(() => {
-    if (!entities.length) return;
-
-    if (!_.isEqual(previousEntities.current, entities)) {
-      previousEntities.current = entities;
-      infuseEntities(entities);
+    // Nothing to infuse: clear what an earlier list left behind.
+    if (!infuseData || !entities.length) {
+      latestRun.current++;
+      previousEntities.current = [];
+      setInfusedEntities((current) => (current.length ? [] : current));
+      return;
     }
-  }, [entities, infuseEntities]);
+
+    if (_.isEqual(previousEntities.current, entities)) return;
+    previousEntities.current = entities;
+
+    const run = ++latestRun.current;
+
+    const infuseEntity = async (entity: Entity) => {
+      if (!entity.foreignId) return { ...entity, infusion: {} };
+
+      const cached = detailsCache.current[entity.foreignId];
+      if (cached) return { ...entity, infusion: { ...cached } };
+
+      try {
+        const details = await infuseData(entity.foreignId);
+        if (!details) return { ...entity, infusion: {} };
+
+        detailsCache.current[entity.foreignId] = details;
+        return { ...entity, infusion: { ...details } };
+      } catch (err) {
+        // One failed lookup must not hold back the other entities. It isn't
+        // cached, so the next change to the list tries it again.
+        handleError(err, "Failed to infuse entity details: ");
+        return { ...entity, infusion: {} };
+      }
+    };
+
+    Promise.all(entities.map(infuseEntity)).then((infused) => {
+      if (run === latestRun.current) setInfusedEntities(infused);
+    });
+  }, [entities, infuseData]);
 
   return infusedEntities;
 };

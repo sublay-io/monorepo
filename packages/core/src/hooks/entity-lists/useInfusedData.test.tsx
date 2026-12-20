@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { renderHook, waitFor, cleanup } from "@testing-library/react";
+import { StrictMode } from "react";
+import { act, renderHook, waitFor, cleanup } from "@testing-library/react";
 
 import useInfusedData from "./useInfusedData";
 import type { Entity } from "../../interfaces/models/Entity";
@@ -12,11 +13,10 @@ afterEach(() => {
 });
 
 describe("useInfusedData", () => {
-  it("returns entities as-is (empty infusion) when no infuseData fn is provided", () => {
+  it("returns an empty array when no infuseData fn is provided", () => {
     const { result } = renderHook(() =>
       useInfusedData({ entities: [makeEntity("e1")] }),
     );
-    // No infuseData => infuseEntities short-circuits, so state never updates from [].
     expect(result.current).toEqual([]);
   });
 
@@ -82,15 +82,85 @@ describe("useInfusedData", () => {
     expect(infuseData).toHaveBeenCalledTimes(1);
   });
 
-  it("swallows a thrown error from infuseData without crashing", async () => {
-    const infuseData = vi.fn(async () => {
-      throw new Error("network down");
+  it("gives a failed lookup an empty infusion and still infuses the others", async () => {
+    const infuseData = vi.fn(async (foreignId: string) => {
+      if (foreignId === "bad") throw new Error("network down");
+      return { extra: foreignId };
     });
-    const { result } = renderHook(() =>
-      useInfusedData({ entities: [makeEntity("e1")], infuseData }),
+    const { result } = renderHook(
+      ({ entities }) => useInfusedData({ entities, infuseData }),
+      { initialProps: { entities: [makeEntity("bad"), makeEntity("e2")] } },
     );
 
-    await new Promise((r) => setTimeout(r, 10));
-    expect(result.current).toEqual([]);
+    await waitFor(() => expect(result.current).toHaveLength(2));
+    expect(result.current.map((e) => e.infusion)).toEqual([{}, { extra: "e2" }]);
+  });
+
+  it("tries a failed lookup again when the list changes", async () => {
+    const infuseData = vi
+      .fn<(foreignId: string) => Promise<Record<string, any> | null>>()
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockImplementation(async (foreignId) => ({ extra: foreignId }));
+    const { result, rerender } = renderHook(
+      ({ entities }) => useInfusedData({ entities, infuseData }),
+      { initialProps: { entities: [makeEntity("e1")] } },
+    );
+    await waitFor(() => expect(result.current[0]?.infusion).toEqual({}));
+
+    rerender({ entities: [makeEntity("e1"), makeEntity("e2")] });
+    await waitFor(() => expect(result.current).toHaveLength(2));
+    expect(result.current[0].infusion).toEqual({ extra: "e1" });
+  });
+
+  it("empties when the list becomes empty", async () => {
+    const infuseData = vi.fn(async () => ({ extra: "x" }));
+    const { result, rerender } = renderHook(
+      ({ entities }) => useInfusedData({ entities, infuseData }),
+      { initialProps: { entities: [makeEntity("e1")] } },
+    );
+    await waitFor(() => expect(result.current).toHaveLength(1));
+
+    rerender({ entities: [] });
+    await waitFor(() => expect(result.current).toEqual([]));
+
+    // The same list coming back is infused again.
+    rerender({ entities: [makeEntity("e1")] });
+    await waitFor(() => expect(result.current).toHaveLength(1));
+  });
+
+  it("ignores a slow lookup for a list that has since changed", async () => {
+    let finishSlow: (value: Record<string, any>) => void = () => {};
+    const infuseData = vi.fn((foreignId: string) =>
+      foreignId === "slow"
+        ? new Promise<Record<string, any>>((resolve) => (finishSlow = resolve))
+        : Promise.resolve({ extra: foreignId }),
+    );
+    const { result, rerender } = renderHook(
+      ({ entities }) => useInfusedData({ entities, infuseData }),
+      { initialProps: { entities: [makeEntity("slow")] } },
+    );
+    rerender({ entities: [makeEntity("fast")] });
+    await waitFor(() => expect(result.current[0]?.id).toBe("fast"));
+
+    await act(async () => finishSlow({ extra: "late" }));
+    expect(result.current.map((e) => e.id)).toEqual(["fast"]);
+  });
+
+  it("settles under StrictMode", async () => {
+    const infuseData = vi.fn(async () => ({ extra: "x" }));
+    const entities = [makeEntity("e1")];
+    const { result } = renderHook(() => useInfusedData({ entities, infuseData }), {
+      wrapper: StrictMode,
+    });
+    await waitFor(() => expect(result.current).toHaveLength(1));
+  });
+
+  it("doesn't loop when the caller passes a new empty array and no infuseData", () => {
+    let renders = 0;
+    renderHook(() => {
+      renders++;
+      return useInfusedData({ entities: [] });
+    });
+    expect(renders).toBeLessThan(5);
   });
 });

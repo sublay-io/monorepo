@@ -10,6 +10,8 @@ const CORE = "@sublay/core";
 const APP_PACKAGES = ["@sublay/react-js", "@sublay/react-native", "@sublay/expo"];
 // Longer lists of allowed values are given in a table or on a shared page.
 const MAX_VALUES = 12;
+// Hooks explained in a guide, where they only make sense, instead of on a page of their own.
+const GUIDE_HOOKS = { useSublaySelector: "v8/sdk/authentication/multi-account" };
 
 export function checkSdk(context, report) {
   checkReact(context, report);
@@ -54,7 +56,7 @@ function checkReact({ pages, byPath, surface, facts, internal }, report) {
         checkHook(page, entry, fieldsAbout(page, name, exports), internal, report);
       } else if (shared) {
         checkHook(shared, entry, fieldsAbout(shared, name, exports), internal, report);
-      } else {
+      } else if (!new RegExp(`\\b${name}\\b`).test(byPath.get(GUIDE_HOOKS[name])?.body)) {
         report("v8/hooks", "sdk-export", `${name} has no page \`hooks/<area>/use-<name>\`, nor a heading on another hook's page`);
       }
     } else if (entry.kind === "provider") {
@@ -125,7 +127,7 @@ function checkHook(page, hook, about, internal, report) {
 // -- node and js -------------------------------------------------------------------------
 
 // Module pages that aren't named after their one module.
-const PAGE_MODULES = {
+export const PAGE_MODULES = {
   "spaces-members": ["spaces"],
   "spaces-moderation": ["spaces"],
   search: ["search", "ai"],
@@ -134,14 +136,16 @@ const PAGE_MODULES = {
   "push-notifications": ["push"],
 };
 
+/** The functions of each module of the Node or JS client, `table()` included. */
+export function clientModules(surface, dir) {
+  const { modules, client } = surface.packages[`@sublay/${dir}`];
+  return { ...modules, ...Object.fromEntries(client.filter((m) => m.accessor).map((m) => [`${m.name}()`, m.accessor])) };
+}
+
 function checkClient(dir, { pages, byPath, surface, facts, internal }, report) {
   const sdk = surface.packages[`@sublay/${dir}`];
-  const modules = { ...sdk.modules };
-  const methods = [];
-  for (const method of sdk.client) {
-    if (method.accessor) modules[`${method.name}()`] = method.accessor;
-    else methods.push(method);
-  }
+  const modules = clientModules(surface, dir);
+  const methods = sdk.client.filter((method) => !method.accessor);
   const found = new Set();
 
   for (const page of pages.filter((p) => p.type === "module" && p.path.startsWith(`v8/${dir}-sdk/`))) {

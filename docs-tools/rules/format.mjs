@@ -13,7 +13,7 @@ const SMALL_WORDS = new Set(
 const PROPER_WORDS =
   /^(Sublay\w*|React|Native|Expo|Redux|Node|JS|TypeScript|OAuth|Google|GitHub|Apple|ID|IDs|URL|URLs|AI|JWT|RSVP|RSVPs|GIF|GIFs|NSFW|API|SDK|[A-Z]\w*Provider)$/;
 // Names that start lowercase wherever they are.
-const LOWERCASE_NAMES = /^(iOS|npm|pnpm|iPhone|macOS)$/;
+const LOWERCASE_NAMES = /^(iOS|npm|pnpm|iPhone|macOS|v\d+)$/;
 
 function words(text) {
   return text
@@ -24,7 +24,7 @@ function words(text) {
     .filter(Boolean);
 }
 
-function titleCaseErrors(text) {
+export function titleCaseErrors(text) {
   const all = words(text);
   return all.filter((word, i) => {
     if (!/^\p{Ll}/u.test(word) || LOWERCASE_NAMES.test(word)) return false;
@@ -85,7 +85,7 @@ const COMPONENT = {
   ],
   "props-api": ["Component Import", "Props Interface", "Required Props", "Optional Props", "Usage Examples", "See Also"],
 };
-const SECTIONS = {
+export const SECTIONS = {
   endpoint: [
     "Headers?",
     "Path Parameters?",
@@ -108,7 +108,7 @@ function template(page) {
 }
 
 // Other names the standard sections go by.
-const RENAMES = {
+export const RENAMES = {
   endpoint: {
     "Path Params": "Path Parameters",
     "Query Params": "Query Parameters",
@@ -127,7 +127,7 @@ const RENAMES = {
   },
   component: { "Basic Usage": "Using the Component", "Complete Examples": "Usage Examples", "Complete Example": "Usage Examples" },
 };
-const CLOSING = /^(related( \w+)?|next steps?|see also|learn more|further reading)$/i;
+export const CLOSING = /^(related( \w+)?|next steps?|see also|learn more|further reading)$/i;
 
 function sections(page, report) {
   const wanted = template(page);
@@ -286,6 +286,8 @@ function fields(page, report) {
     const value = attrs.default;
     if (typeof value === "string" && /^(true|false|-?\d+(\.\d+)?)$/.test(value)) {
       say(`write the default as \`default={${value}}\``);
+    } else if (/^(["']).*\1$/.test(value)) {
+      say("write a text default without inner quotes");
     }
   }
 }

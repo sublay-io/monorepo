@@ -155,6 +155,7 @@ const CASES = [
   ["two inputs in one field", HOOK, 'body="spaceId"', 'body="spaceId, color"', "field", "one field per input"],
   ["`path` outside an endpoint page", HOOK, 'body="spaceId"', 'path="spaceId"', "field", "name it with `body`"],
   ["a quoted number default", HOOK, 'default="red"', 'default="10"', "field", "default={10}"],
+  ["inner quotes in a default", HOOK, 'default="red"', "default='\"red\"'", "field", "without inner quotes"],
   ["a Date in a response", STATE_HOOK, 'type="Note | null"', 'type="Date"', "field", "`string`"],
   ["a link to another version", MODEL, "/v8/api-reference/notes/create-note", "/v7/notes", "link", "start with `/v8/`"],
   ["a link to no page", MODEL, "/v8/api-reference/notes/create-note", "/v8/nothing", "link", "no such page"],

@@ -17,10 +17,11 @@
 //
 // Exit code 0 when the docs match the baseline exactly, 1 otherwise.
 
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { compareWithBaseline, group, withoutFixed } from "./lib/baseline.mjs";
 import { createFacts } from "./lib/facts.mjs";
+import { DOCS, TOOLS, address, loadTexts, readJson } from "./lib/files.mjs";
 import { createInternal } from "./lib/internal.mjs";
 import { headingOf, parsePage } from "./lib/pages.mjs";
 import { checkEndpoints } from "./rules/endpoints.mjs";
@@ -28,8 +29,6 @@ import { checkFormat } from "./rules/format.mjs";
 import { checkSamples, classify } from "./rules/samples.mjs";
 import { checkSdk } from "./rules/sdk.mjs";
 
-const TOOLS = import.meta.dirname;
-const DOCS = resolve(TOOLS, "../docs");
 const BASELINE = join(TOOLS, "baseline.json");
 
 /**
@@ -68,23 +67,6 @@ export function checkDocs({ texts, docsJson, routes, surface, internal: lists, i
   return { failures, samples };
 }
 
-function loadTexts() {
-  return new Map(
-    readdirSync(join(DOCS, "v8"), { recursive: true })
-      .filter((file) => file.endsWith(".mdx"))
-      .sort()
-      .map((file) => {
-        const path = join(DOCS, "v8", file);
-        return [address(path), readFileSync(path, "utf8")];
-      }),
-  );
-}
-
-/** `docs/v8/quick-start.mdx` -> `v8/quick-start` */
-function address(path) {
-  return relative(DOCS, path).split("\\").join("/").replace(/\.mdx$/, "");
-}
-
 function main(args) {
   const flags = new Set(args.filter((a) => a.startsWith("--")));
   const known = ["--no-samples", "--fragments", "--all", "--update-baseline"];
@@ -99,13 +81,12 @@ function main(args) {
   const isChosen = (page) => chosen.length === 0 || chosen.some((path) => within(page, path));
   const typecheck = !flags.has("--no-samples");
 
-  const read = (file) => JSON.parse(readFileSync(file, "utf8"));
   const { failures, samples } = checkDocs({
     texts,
-    docsJson: read(join(DOCS, "docs.json")),
-    routes: read(join(TOOLS, "v8-routes.json")),
-    surface: read(join(TOOLS, "sdk-surface.json")),
-    internal: read(join(TOOLS, "internal.json")),
+    docsJson: JSON.parse(readFileSync(join(DOCS, "docs.json"), "utf8")),
+    routes: readJson("v8-routes.json"),
+    surface: readJson("sdk-surface.json"),
+    internal: readJson("internal.json"),
     isChosen,
     typecheck,
   });
@@ -130,7 +111,7 @@ function main(args) {
     console.log(`Created docs-tools/baseline.json with ${failures.length} failures.`);
     return 0;
   }
-  const baseline = creating ? {} : read(BASELINE);
+  const baseline = creating ? {} : readJson("baseline.json");
   const { added, fixed, accepted } = compareWithBaseline(failures, baseline, inScope);
 
   if (flags.has("--all")) print(accepted, "known");

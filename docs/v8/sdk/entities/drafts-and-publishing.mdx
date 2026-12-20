@@ -1,92 +1,136 @@
 ---
 title: "Drafts & Publishing"
-description: "Create entities as drafts and publish them when ready"
+description: "Save entities as drafts and publish them when they are ready"
 ---
 
-Sublay supports a draft/publish workflow for entities. An entity created with `isDraft: true` is stored but not publicly visible. When the creator is ready, they publish it and it becomes visible to others.
+With drafts, users can save an entity, come back to finish it, and publish it when it is ready. Until then only its author can see it: it isn't in lists, and opening its ID or share link finds nothing for anyone else.
 
-## Creating a Draft
+You need the `entities` [bundle](/v8/bundles) in your project, and the user must be signed in: a draft always has an author.
 
-Pass `isDraft: true` to `useCreateEntity`:
+## Creating and Editing a Draft
+
+Pass `isDraft: true` to [`useCreateEntity`](/v8/hooks/entities/use-create-entity). To save later changes, use [`useUpdateEntity`](/v8/hooks/entities/use-update-entity) with the draft's ID, as for any entity:
 
 ```tsx
-import { useCreateEntity } from "@sublay/react-js";
+import { useState } from "react";
+import { useCreateEntity, useUpdateEntity } from "@sublay/react-js";
 
-function NewPostEditor() {
+export function DraftEditor() {
   const createEntity = useCreateEntity();
+  const updateEntity = useUpdateEntity();
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const [title, setTitle] = useState("");
+  const [content, setContent] = useState("");
+  const [message, setMessage] = useState("");
 
   const saveDraft = async () => {
-    const draft = await createEntity({
-      title: "My Post",
-      content: "Work in progress...",
-      isDraft: true,
-    });
-    console.log("Draft saved:", draft.id);
+    try {
+      if (draftId) {
+        await updateEntity({ entityId: draftId, title, content });
+      } else {
+        const draft = await createEntity({ title, content, isDraft: true });
+        setDraftId(draft.id);
+      }
+      setMessage("Draft saved.");
+    } catch {
+      setMessage("Couldn't save your draft. Try again.");
+    }
   };
 
-  return <button onClick={saveDraft}>Save Draft</button>;
-}
-```
-
-## Listing the Current User's Drafts
-
-Use `useFetchDrafts` to retrieve all unpublished drafts for the authenticated user:
-
-```tsx
-import { useFetchDrafts } from "@sublay/react-js";
-import { useEffect, useState } from "react";
-
-function DraftsList() {
-  const fetchDrafts = useFetchDrafts();
-  const [drafts, setDrafts] = useState([]);
-
-  useEffect(() => {
-    fetchDrafts({ page: 1, limit: 20 }).then((res) => setDrafts(res.data));
-  }, []);
-
   return (
-    <ul>
-      {drafts.map((d) => (
-        <li key={d.id}>{d.title || "Untitled draft"}</li>
-      ))}
-    </ul>
+    <>
+      <input value={title} onChange={(e) => setTitle(e.target.value)} />
+      <textarea value={content} onChange={(e) => setContent(e.target.value)} />
+      <button onClick={saveDraft}>Save draft</button>
+      <p>{message}</p>
+    </>
   );
 }
 ```
 
-`useFetchDrafts` parameters:
+Creating a draft notifies nobody it mentions and earns no reputation: both wait until it is published. Its space can only be set when it is created, so a draft meant for a space needs its `spaceId` in that first call, and the user must be allowed to post there.
 
-| Param | Type | Description |
-|-------|------|-------------|
-| `page` | `number` | Page number for pagination |
-| `limit` | `number` | Results per page, `1` to `100` (default `10`); a larger value is rejected with `400 entity/invalid-query` |
-| `sourceId` | `string` | Only drafts from this source, or `"none"` for drafts with no source. Left out or `null`: any source |
-| `spaceId` | `string` | Only drafts in this space, or `"none"` for drafts in no space. Left out or `null`: any space, or none |
-| `include` | `DraftIncludeParam` | Populate related data, as a single value or an array: `"user"`, `"space"`, `"files"`, `"grants"` |
+## Listing and Publishing Drafts
 
-Returns a paginated response: `{ data: Entity[], pagination: { page, pageSize, totalPages, totalItems, hasMore } }`.
-
-## Publishing a Draft
-
-Use `usePublishDraft` to publish an existing draft:
+[`useFetchDrafts`](/v8/hooks/entities/use-fetch-drafts) fetches the signed-in user's drafts a page at a time, most recently updated first. [`usePublishDraft`](/v8/hooks/entities/use-publish-draft) publishes one:
 
 ```tsx
-import { usePublishDraft } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useFetchDrafts, usePublishDraft, type Entity } from "@sublay/react-js";
 
-function DraftItem({ entityId }: { entityId: string }) {
+export function DraftsList() {
+  const fetchDrafts = useFetchDrafts();
   const publishDraft = usePublishDraft();
+  const [drafts, setDrafts] = useState<Entity[]>([]);
+  const [message, setMessage] = useState("");
 
-  const handlePublish = async () => {
-    const published = await publishDraft({ entityId });
-    console.log("Published:", published.isDraft); // false
+  useEffect(() => {
+    let current = true;
+    fetchDrafts({ page: 1, limit: 20 })
+      .then((result) => current && setDrafts(result.data))
+      .catch(() => current && setMessage("Couldn't load your drafts."));
+    return () => {
+      current = false;
+    };
+  }, [fetchDrafts]);
+
+  const handlePublish = async (entityId: string) => {
+    setMessage("");
+    try {
+      await publishDraft({ entityId });
+      setDrafts((all) => all.filter((draft) => draft.id !== entityId));
+    } catch {
+      setMessage("Couldn't publish it. Try again.");
+    }
   };
 
-  return <button onClick={handlePublish}>Publish</button>;
+  return (
+    <>
+      <ul>
+        {drafts.map((draft) => (
+          <li key={draft.id}>
+            {draft.title ?? "Untitled draft"}
+            <button onClick={() => handlePublish(draft.id)}>Publish</button>
+          </li>
+        ))}
+      </ul>
+      <p>{message}</p>
+    </>
+  );
 }
 ```
 
-After publishing, `entity.isDraft` is `false` and the entity is publicly visible.
+`useFetchDrafts` can limit the drafts to one source or space (`sourceId`, `spaceId`), and takes `"user"`, `"space"`, `"files"` and `"grants"` in `include`. The result's `pagination` says whether there are more pages.
 
-<Note>
-  Only the entity's creator can publish their own drafts. The request requires an authenticated user.
-</Note>
+## What Publishing Does
+
+- The entity becomes visible to everyone who can read its space, and shows in lists. `isDraft` is `false`.
+- Its `createdAt` and `updatedAt` are set to now, so it lists as new.
+- The users it mentions are notified, with the `notifications` bundle.
+- Its author earns 5 reputation points, with the `reputation` bundle.
+
+Publishing can't be undone. To take the entity back, [delete it](/v8/hooks/entities/use-delete-entity).
+
+A loaded list doesn't show the published entity by itself: call its `refetch()`.
+
+## When Publishing Is Refused
+
+A refused draft stays a draft. The promise rejects with a [`SublayError`](/v8/hooks/overview#sublayerror); check its `code`:
+
+| Code | Meaning |
+|---|---|
+| `space/posting-not-allowed` | The user can no longer post in the draft's space |
+| `user/suspended` | The user is [suspended](/v8/sdk/moderation/suspensions) |
+| `entity/not-found` | The draft was already published, deleted, or removed by a moderator |
+| `entity/webhook-validation-failed` | Your validation webhook rejected the entity; `message` is the webhook's text |
+
+A draft that was removed (`moderationStatus: "removed"`) is still in its author's drafts, and can only be deleted.
+
+## See Also
+
+- [usePublishDraft](/v8/hooks/entities/use-publish-draft)
+- [useFetchDrafts](/v8/hooks/entities/use-fetch-drafts)
+- [useCreateEntity](/v8/hooks/entities/use-create-entity)
+- [useUpdateEntity](/v8/hooks/entities/use-update-entity)
+- [Publish Entity](/v8/api-reference/entities/publish-entity): the endpoint
+- [Entity data model](/v8/data-models/entity)

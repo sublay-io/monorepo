@@ -1,6 +1,6 @@
 ---
 title: "Delete entity"
-description: "Delete an entity"
+description: "Delete an entity as the project's deletion mode sets"
 icon: "plug"
 ---
 
@@ -12,34 +12,57 @@ icon: "plug"
 
 ## Overview
 
-`useDeleteEntity` returns a function that deletes an entity. It only sends the delete: an `EntityProvider` holding that entity is not changed. To delete the entity a provider holds and update the provider too, use `deleteEntity` from [`useEntity`](/v8/hooks/entities/use-entity). Deleting a published entity takes back the author's reputation for creating it, once: not for a draft, and not again for an entity already deleted.
+`useDeleteEntity` returns a function that deletes an entity. Only its author can delete it, also after a moderator removed it, so the user must be signed in.
 
-What the delete does follows the project's [deletion mode](/v8/api-reference/entities/delete-entity#deletion-modes), set in the dashboard:
+The hook only sends the delete: nothing on screen changes by itself. Use a sibling instead when the entity is:
 
-- **Permanent** (default): the entity and everything under it are erased.
-- **Soft**: the entity and its comments are hidden, and can be brought back with [`useRestoreEntity`](/v8/hooks/entities/use-restore-entity). [`useFetchDeletedEntitiesWrapper`](/v8/hooks/entities/use-fetch-deleted-entities-wrapper) lists them.
-- **Ghost**: the entity's content and author are removed, and it stays in place as deleted with its discussion open. There is no undo.
+- held by an `EntityProvider`: `deleteEntity` from [`useEntity`](/v8/hooks/entities/use-entity) also updates the provider;
+- in an entity list: `deleteEntity` from [`useEntityList`](/v8/hooks/entity-lists/use-entity-list) also takes it out of the list.
 
-The hook has no option to choose a mode: the project's mode decides every delete.
+Both log a failure instead of rejecting, so use `useDeleteEntity` when you need to know whether the delete succeeded.
+
+### What a Delete Does
+
+The project's [deletion mode](/v8/api-reference/entities/delete-entity#deletion-modes), set in the dashboard, decides. The call has no option to choose one.
+
+- **Permanent** (the default): the entity and everything under it are erased.
+- **Soft**: the entity and its comments are hidden. Its author can list it with [`useFetchDeletedEntitiesWrapper`](/v8/hooks/entities/use-fetch-deleted-entities-wrapper) and bring it back with [`useRestoreEntity`](/v8/hooks/entities/use-restore-entity).
+- **Ghost**: the entity's content and author are erased, and it stays in place as a [deleted entity](/v8/data-models/entity#deleted-entities) with its discussion open. It can't be undone.
+
+Deleting a published entity also takes back the reputation its author earned for creating it.
 
 ## Usage Example
 
 ```tsx
+import { useState } from "react";
 import { useDeleteEntity } from "@sublay/react-js";
 
-function DeleteButton({ entityId }: { entityId: string }) {
+function DeleteButton({ entityId, onDeleted }: { entityId: string; onDeleted: () => void }) {
   const deleteEntity = useDeleteEntity();
+  const [failed, setFailed] = useState(false);
 
   const handleDelete = async () => {
-    await deleteEntity({ entityId });
-    console.log("Deleted");
+    setFailed(false);
+    try {
+      await deleteEntity({ entityId });
+      onDeleted();
+    } catch {
+      setFailed(true);
+    }
   };
 
-  return <button onClick={handleDelete}>Delete</button>;
+  return (
+    <>
+      <button onClick={handleDelete}>Delete</button>
+      {failed && <p>Couldn't delete it. Try again.</p>}
+    </>
+  );
 }
 ```
 
 ## Parameters
+
+Passed to the returned function, as one object.
 
 <ParamField body="entityId" type="string" required>
   The ID of the entity to delete.
@@ -47,4 +70,25 @@ function DeleteButton({ entityId }: { entityId: string }) {
 
 ## Returns
 
-`Promise<void>` — resolves when the entity is deleted.
+The function resolves to nothing (`Promise<void>`) once the entity is deleted.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `entityId`.
+
+| Code | Meaning |
+|---|---|
+| `entity/not-found` | No such entity, or it isn't available to this user. Authors can still delete their own entity after losing access to its space |
+| `entity/forbidden` | The signed-in user isn't the entity's author |
+| `entity/delete-failed` | The entity was already deleted |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
+
+See [Delete Entity](/v8/api-reference/entities/delete-entity#error-responses) for the full list.
+
+## See Also
+
+- [Delete Entity](/v8/api-reference/entities/delete-entity): the endpoint
+- [Use entity](/v8/hooks/entities/use-entity)
+- [Restore entity](/v8/hooks/entities/use-restore-entity)
+- [Use deleted entities](/v8/hooks/entities/use-fetch-deleted-entities-wrapper)
+- [Entity data model](/v8/data-models/entity)

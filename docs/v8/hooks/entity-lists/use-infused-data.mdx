@@ -1,6 +1,6 @@
 ---
 title: "Use infused data"
-description: "Merge an array of Sublay entities with data fetched from your own backend"
+description: "Add a record from your own backend to each entity in an array"
 icon: "cube"
 ---
 
@@ -12,13 +12,11 @@ icon: "cube"
 
 ## Overview
 
-`useInfusedData` takes an array of entities and an optional `infuseData` function, and returns an array of those entities merged with external data under an `infusion` key. Results are cached by `foreignId` per hook instance.
+`useInfusedData` adds a record from your own backend to each entity in an array. You give it the entities and a function that loads a record by the entity's `foreignId`; it returns the same entities with that record under `infusion`.
 
-[`useEntityList`](/v8/hooks/entity-lists/use-entity-list) does this for you when you pass it `infuseData`. Use `useInfusedData` for entities from anywhere else: a collection, search results or a list you fetched yourself.
+[`useEntityList`](/v8/hooks/entity-lists/use-entity-list) does this for you when you pass it `infuseData`. Use `useInfusedData` for entities from anywhere else: a collection, search results or a list you fetched yourself. See [Infusing Data](/v8/sdk/entity-lists/infuse-data) for the guide.
 
-The returned array updates once every lookup for the list has settled. Until then it holds the previous result, or `[]` the first time. When the list grows, for example with a next page, the earlier entities don't wait for the new ones.
-
-See [Infusing Data](/v8/sdk/entity-lists/infuse-data) for a full guide.
+The hook makes no request to Sublay, so it works signed in or signed out.
 
 ## Usage Example
 
@@ -49,17 +47,28 @@ function ProductList() {
 ## Parameters
 
 <ParamField body="entities" type="Entity[]" required>
-  The entities to infuse.
+  The entities to add records to.
 </ParamField>
 
 <ParamField body="infuseData" type="(foreignId: string) => Promise<Record<string, any> | null>">
-  Called with each entity's `foreignId`. A record it returns is kept and not fetched again; after `null` or an error, the next change to `entities` asks again. Return `null` if the external record is not found. Without this function the hook returns `[]`.
+  Loads your record for an entity, called with its `foreignId`. Return `null` when there is none. Without this function the hook returns `[]`.
 
-  Passing a different function doesn't refetch records already loaded. It is used for the records still missing, the next time `entities` changes.
+  A record it returns is kept while the component is mounted and not fetched again. After `null` or an error, it is asked again the next time `entities` changes.
+
+  Passing a different function doesn't fetch again the records already loaded. It is used for the missing ones, the next time `entities` changes.
 </ParamField>
 
 ## Returns
 
-`(Entity & { infusion: Record<string, any> })[]`
+The hook returns an array of type `(Entity & { infusion: Record<string, any> })[]`: the entities, each with your record as `infusion`.
 
-Each item in the returned array is the original entity with an added `infusion` property containing the data returned by `infuseData`. Entities without a `foreignId`, and those where `infuseData` returns `null` or throws, have `infusion: {}`. An error is logged and doesn't affect the other entities.
+`infusion` is `{}` for an entity with no `foreignId`, and when `infuseData` returned `null` or threw. An error is logged and doesn't affect the other entities.
+
+The array updates once every lookup for the list has finished. Until then it holds the previous result, or `[]` the first time. When the list grows, for example with a next page, the earlier entities don't wait for the new ones.
+
+## See Also
+
+- [Infusing Data](/v8/sdk/entity-lists/infuse-data)
+- [Use entity list](/v8/hooks/entity-lists/use-entity-list)
+- [Use entities](/v8/hooks/entities/use-fetch-many-entities-wrapper)
+- [Entity data model](/v8/data-models/entity)

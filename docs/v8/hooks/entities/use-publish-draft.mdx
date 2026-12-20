@@ -1,6 +1,6 @@
 ---
 title: "Publish draft"
-description: "Publish a draft entity, making it publicly visible"
+description: "Publish a draft so other users can see it"
 icon: "plug"
 ---
 
@@ -12,37 +12,93 @@ icon: "plug"
 
 ## Overview
 
-`usePublishDraft` returns a function that publishes a draft entity. After publishing, `entity.isDraft` becomes `false` and the entity is visible to other users.
+`usePublishDraft` returns a function that publishes one of the signed-in user's drafts. Other users can then see the entity, and it appears in lists. Publishing can't be undone: a published entity can't become a draft again.
+
+Publishing also:
+
+- sets the entity's `createdAt` and `updatedAt` to now, so it lists as new;
+- notifies the users it mentions (with the `notifications` bundle);
+- earns its author 5 reputation points (with the `reputation` bundle).
+
+Nothing on screen changes by itself: take the entity out of your drafts list, and reload the lists it should appear in. For the whole flow, see [Drafts and publishing](/v8/sdk/entities/drafts-and-publishing).
 
 ## Usage Example
 
 ```tsx
-import { usePublishDraft } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, usePublishDraft, type Entity } from "@sublay/react-js";
 
-function PublishButton({ entityId }: { entityId: string }) {
+function PublishButton({
+  entityId,
+  onPublished,
+}: {
+  entityId: string;
+  onPublished: (entity: Entity) => void;
+}) {
   const publishDraft = usePublishDraft();
+  const [message, setMessage] = useState("");
 
   const handlePublish = async () => {
-    const entity = await publishDraft({ entityId });
-    console.log("Published, isDraft:", entity.isDraft); // false
+    setMessage("");
+    try {
+      onPublished(await publishDraft({ entityId }));
+    } catch (err) {
+      if (isSublayError(err) && err.code === "space/posting-not-allowed") {
+        setMessage("You can't post in this space.");
+      } else {
+        setMessage("Couldn't publish it. Try again.");
+      }
+    }
   };
 
-  return <button onClick={handlePublish}>Publish</button>;
+  return (
+    <>
+      <button onClick={handlePublish}>Publish</button>
+      <p>{message}</p>
+    </>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="entityId" type="string" required>
-  The ID of the draft entity to publish.
+  The ID of the draft to publish.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the entity's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+  Extra data to add to the returned entity. The only value is `"files"`: it adds the entity's `files` (`[]` for none and without the `files-images` bundle) and its author's `avatarFile`. Without it those keys are absent.
 </ParamField>
 
 ## Returns
 
-<ResponseField name="Entity" type="Entity">
-  The published entity with `isDraft: false`. See [Entity data model](/v8/data-models/entity).
+The function resolves to the published [`Entity`](/v8/data-models/entity).
+
+<ResponseField name="entity" type="Entity">
+  The entity with `isDraft: false`, its new `createdAt` and its author (`user`) as a [user summary](/v8/data-models/user#user-summary).
 </ResponseField>
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `entityId`.
+
+| Code | Meaning |
+|---|---|
+| `entity/not-found` | The draft doesn't exist, was already published, or was deleted or removed by a moderator |
+| `entity/forbidden` | The draft belongs to another user |
+| `space/posting-not-allowed` | The user can't post in the draft's space |
+| `entity/space-not-found` | The draft's space is gone, or the user can't see it |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
+| `entity/webhook-validation-failed` | Your validation webhook rejected the entity; `message` is the webhook's text |
+
+A refused draft stays a draft. See [Publish Entity](/v8/api-reference/entities/publish-entity#error-responses) for the full list.
+
+## See Also
+
+- [Publish Entity](/v8/api-reference/entities/publish-entity): the endpoint
+- [Drafts and publishing](/v8/sdk/entities/drafts-and-publishing)
+- [Fetch drafts](/v8/hooks/entities/use-fetch-drafts)
+- [Create entity](/v8/hooks/entities/use-create-entity)
+- [Entity data model](/v8/data-models/entity)

@@ -1,102 +1,134 @@
 ---
 title: "Filters"
-description: "Complete filter reference for entity list queries"
+description: "Limit a list of entities by author, age, keywords, text, metadata, location and more"
 ---
 
-Filters are passed as `filters` in the object `fetchEntities` takes. They narrow down which entities are returned without affecting the sort order.
+With filters you can limit a list to one author, a time window, some keywords, a place and more. They choose which entities are in the list, not their order.
+
+Pass them as `filters` to `fetchEntities` of [`useEntityList`](/v8/hooks/entity-lists/use-entity-list), as here, or as parameters of their own to [`useFetchManyEntitiesWrapper`](/v8/hooks/entities/use-fetch-many-entities-wrapper) and [`useFetchManyEntities`](/v8/hooks/entities/use-fetch-many-entities).
 
 ```tsx
-fetchEntities({
-  filters: {
-    followedOnly: true,
-    keywordsFilters: { includes: ["react"] },
-    metadataFilters: { includes: { category: "tutorial" } },
-  },
-  sort: { sortBy: "createdAt" },
-});
+import { useEffect } from "react";
+import { useEntityList } from "@sublay/react-js";
+
+export function Tutorials() {
+  const { entities, fetchEntities } = useEntityList({ listId: "tutorials" });
+
+  useEffect(() => {
+    fetchEntities({
+      filters: {
+        timeFrame: "month",
+        keywordsFilters: { includes: ["react"] },
+        metadataFilters: { includes: { category: "tutorial" } },
+      },
+      sort: { sortBy: "top" },
+      options: { fetchImmediately: true },
+    });
+  }, [fetchEntities]);
+
+  return (
+    <ul>
+      {entities.map((entity) => (
+        <li key={entity.id}>{entity.title}</li>
+      ))}
+    </ul>
+  );
+}
 ```
+
+An entity must match every filter you send, so different filters narrow the list together. Two limits apply:
+
+- in `titleFilters`, and in `contentFilters`, send one condition per request;
+- use `followedOnly` or `userId`, not both.
+
+`useEntityList` keeps a filter until you change it: a later call with other filters adds to it. Pass `null` to clear one filter, or `options: { resetFilters: true }` to clear them all. To limit a list to a source or a space, use `config` instead; see [List Settings](/v8/sdk/entity-lists/fetch-entities#list-settings).
+
+The other samples on this page are the `filters` object alone.
 
 ## `timeFrame`
 
-Limits results to entities created within a recent window.
+Only entities created within a time window, counted back from now: `"hour"`, `"day"`, `"week"`, `"month"` or `"year"`.
 
-| Value | Description |
-|-------|-------------|
-| `"day"` | Last 24 hours |
-| `"week"` | Last 7 days |
-| `"month"` | Last 30 days |
-| `"year"` | Last 365 days |
-
-```tsx
-fetchEntities({ filters: { timeFrame: "week" }, sort: { sortBy: "top" } });
+```ts
+const filters = { timeFrame: "week" };
 ```
 
 ## `userId`
 
-Filters to entities created by a specific user.
+Only entities whose author is this user. When users list their own, the list also has those a moderator removed.
 
-```tsx
-fetchEntities({ filters: { userId: "user_abc123" }, sort: { sortBy: "createdAt" } });
+```ts
+const filters = { userId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57" };
 ```
 
 ## `followedOnly`
 
-When `true`, returns only entities from users the signed-in user follows. With no signed-in user the server refuses it (`400 entity/viewer-required`), so leave it off for signed-out visitors.
+`true` shows only entities by users the signed-in user follows. Requires the `follows` bundle.
 
-```tsx
-fetchEntities({ filters: { followedOnly: true }, sort: { sortBy: "hot" } });
+```ts
+const filters = { followedOnly: true };
 ```
+
+With nobody signed in, the list fails with `entity/viewer-required`, so leave it off for signed-out visitors.
 
 ## `keywordsFilters`
 
-Filters by the entity's `keywords` array.
+Filters by the entity's `keywords`. Both fields take an array, even for one keyword, of at most 100.
 
 ```ts
 interface KeywordsFilters {
-  includes?: string[];       // Entity must include ALL of these keywords
-  doesNotInclude?: string[]; // Entity must not include ANY of these keywords
+  includes?: string[]; // The entity has ALL of these keywords
+  doesNotInclude?: string[]; // The entity has NONE of these keywords
 }
 ```
 
-```tsx
-// Entities tagged with both "react" and "typescript"
-fetchEntities({ filters: { keywordsFilters: { includes: ["react", "typescript"] } }, sort: { sortBy: "createdAt" } });
+Keywords match whole and by case: `"react"` matches neither `"React"` nor `"react-native"`. Save them in one form, such as lower case, so filters find them.
 
-// Exclude entities tagged "archived"
-fetchEntities({ filters: { keywordsFilters: { doesNotInclude: ["archived"] } }, sort: { sortBy: "hot" } });
+```ts
+const filters = {
+  keywordsFilters: { includes: ["react", "typescript"], doesNotInclude: ["archived"] },
+};
 ```
 
 ## `titleFilters`
 
-Filters by the entity's `title` field.
+Filters by the entity's `title`, ignoring case.
 
 ```ts
 interface TitleFilters {
-  hasTitle?: boolean;                // Only entities that have (or don't have) a title
-  includes?: string | string[];      // Title must contain this text (case-insensitive)
-  doesNotInclude?: string | string[]; // Title must not contain this text
+  hasTitle?: boolean; // true: has a title. false: has none
+  includes?: string | string[]; // Contains this text, or AT LEAST ONE of these
+  doesNotInclude?: string | string[]; // Contains NONE of this text or these texts
 }
 ```
 
-```tsx
-fetchEntities({ filters: { titleFilters: { includes: "product launch" } }, sort: { sortBy: "createdAt" } });
+Send one of the three per request. An array holds at most 100 texts.
+
+```ts
+const filters = { titleFilters: { includes: ["product launch", "release"] } };
 ```
 
 ## `contentFilters`
 
-Filters by the entity's `content` field.
+Filters by the entity's `content`, with the same rules as `titleFilters`: send one of the three per request.
 
 ```ts
 interface ContentFilters {
-  hasContent?: boolean;
-  includes?: string | string[];
-  doesNotInclude?: string | string[];
+  hasContent?: boolean; // true: has text. false: has none
+  includes?: string | string[]; // Contains this text, or AT LEAST ONE of these
+  doesNotInclude?: string | string[]; // Contains NONE of this text or these texts
 }
 ```
 
+```ts
+const filters = { contentFilters: { includes: "getting started" } };
+```
+
+To search by meaning instead of exact text, use [semantic search](/v8/semantic-search-ai).
+
 ## `attachmentsFilters`
 
-Filters by whether the entity has attachments.
+Filters by whether the entity has `attachments`, the objects you store with it yourself. Uploaded images and files (`files`) don't count.
 
 ```ts
 interface AttachmentsFilters {
@@ -104,102 +136,82 @@ interface AttachmentsFilters {
 }
 ```
 
-```tsx
-// Only entities with attachments
-fetchEntities({ filters: { attachmentsFilters: { hasAttachments: true } }, sort: { sortBy: "createdAt" } });
+```ts
+const filters = { attachmentsFilters: { hasAttachments: true } };
 ```
 
 ## `locationFilters`
 
-Filters to entities within a geographic radius.
+Only entities whose `location` is within a distance of a point. Entities with no location are left out. All three fields are required.
 
 ```ts
 interface LocationFilters {
-  latitude: number;
-  longitude: number;
-  radius: number;  // in meters, greater than 0 and at most 20,000,000
+  latitude: number; // From -90 to 90
+  longitude: number; // From -180 to 180
+  radius: number; // In meters, greater than 0 and at most 20,000,000
 }
 ```
 
-A `radius` outside that range, or one that isn't a finite number, is rejected with `400 entity/invalid-query`. 20,000 km is about half the Earth's circumference, so the largest radius already reaches any point.
-
-```tsx
-fetchEntities({
-  filters: {
-    locationFilters: {
-      latitude: 37.7749,
-      longitude: -122.4194,
-      radius: 10000, // 10 km
-    },
-  },
-  sort: { sortBy: "createdAt" },
-});
+```ts
+const filters = {
+  locationFilters: { latitude: 37.7749, longitude: -122.4194, radius: 10000 }, // 10 km
+};
 ```
+
+A value out of its range fails with `entity/invalid-query`. The largest radius, 20,000 km, already reaches any point on Earth.
 
 ## `metadataFilters`
 
-Filters by fields inside the entity's `metadata` object.
+Filters by fields of the entity's `metadata`. An entity must match every field you send.
 
 ```ts
 interface MetadataFilters {
-  includes?: Record<string, unknown>;        // All key-value pairs must match exactly
-  includesAny?: Record<string, unknown>[];   // At least one object in the array must match
-  doesNotInclude?: Record<string, unknown>;  // None of these key-value pairs may match
-  exists?: string[];                         // These metadata keys must exist
-  doesNotExist?: string[];                   // These metadata keys must not exist
+  includes?: Record<string, unknown>; // Has ALL of these pairs
+  includesAny?: Record<string, unknown>[]; // Has all the pairs of AT LEAST ONE of these objects
+  doesNotInclude?: Record<string, unknown>; // Has NONE of these pairs
+  exists?: string[]; // Has all of these top-level keys
+  doesNotExist?: string[]; // Has none of these top-level keys
 }
 ```
 
-Keys and values can't contain a NUL character (`\u0000`), which metadata can never hold. A filter with one anywhere is rejected with `400 entity/invalid-query`.
-
-```tsx
-// Only "tutorial" category entities
-fetchEntities({ filters: { metadataFilters: { includes: { category: "tutorial" } } }, sort: { sortBy: "hot" } });
-
-// Entities that have a "price" metadata key
-fetchEntities({ filters: { metadataFilters: { exists: ["price"] } }, sort: { sortBy: "createdAt" } });
-
-// Entities in either "news" or "announcements" category
-fetchEntities({
-  filters: {
-    metadataFilters: {
-      includesAny: [{ category: "news" }, { category: "announcements" }],
-    },
+```ts
+const filters = {
+  metadataFilters: {
+    includesAny: [{ category: "news" }, { category: "announcements" }],
+    doesNotInclude: { status: "archived" },
+    exists: ["price"],
   },
-  sort: { sortBy: "hot" },
-});
+};
 ```
+
+Match text, and `true` or `false` at the top level of the metadata. With the SDKs, a filter can't match a number, or a boolean inside a nested object: store such a value as text when you need to filter by it. From your own backend, you can instead [send the filter as JSON](/v8/api-reference/entities/fetch-many-entities#object-filters), which keeps the types.
+
+A nested object matches when it contains the pairs you name. Each array, and the keys of `doesNotInclude`, hold at most 100. Keys and values can't contain a NUL character (`\u0000`): a filter with one fails with `entity/invalid-query`.
 
 ## `nsfwFilter`
 
-Filters by an entity's **effective** NSFW status — `entity.nsfw OR its space's nsfwEffective` (which itself folds in the space's whole ancestor chain). On projects without the spaces bundle it applies against the entity's own `nsfw` flag alone.
+Filters by whether an entity counts as NSFW: its own `nsfw` flag is set, or its space counts as NSFW. Without the `spaces` bundle, only its own flag counts.
 
-| Value | Description |
+| Value | The list shows |
 |-------|-------------|
-| `"include-all"` | **Default.** No NSFW predicate — all entities returned regardless of NSFW status. |
-| `"exclude"` | Drops effective-NSFW entities. |
-| `"only"` | Returns only effective-NSFW entities. |
+| `"include-all"` | Every entity. The default |
+| `"exclude"` | Only entities that aren't NSFW |
+| `"only"` | Only NSFW entities |
 
-```tsx
-// Hide NSFW content from the feed
-fetchEntities({ filters: { nsfwFilter: "exclude" }, sort: { sortBy: "hot" } });
+```ts
+const filters = { nsfwFilter: "exclude" };
 ```
 
-Sublay only labels (`nsfw`) and filters (`nsfwFilter`) NSFW content — it does not blur, age-gate, or store a per-viewer preference. Presentation is your app's responsibility. See [Entity NSFW flagging](/v8/data-models/entity#nsfw-flagging).
+Sublay labels and filters NSFW content. It doesn't blur it, age-gate it or store what each user prefers: that is up to your app. See [NSFW Flagging](/v8/data-models/entity#nsfw-flagging).
 
-## Combining Filters
+## Blocked Users
 
-All filters can be combined. An entity must satisfy all specified conditions.
+With the `moderation` bundle, a list leaves out entities of users the signed-in user blocked and of users who blocked them. `useEntityList` always does. [`useFetchManyEntitiesWrapper`](/v8/hooks/entities/use-fetch-many-entities-wrapper) and [`useFetchManyEntities`](/v8/hooks/entities/use-fetch-many-entities) take `blockedFilter: "include-outbound-blocked"` to bring back those the user blocked, for a "view anyway" choice.
 
-```tsx
-fetchEntities({
-  filters: {
-    timeFrame: "week",
-    keywordsFilters: { includes: ["design"] },
-    metadataFilters: { includes: { status: "published" } },
-    attachmentsFilters: { hasAttachments: true },
-  },
-  sort: { sortBy: "top" },
-  config: { limit: 20, include: ["user"] },
-});
-```
+## See Also
+
+- [Fetching Entities](/v8/sdk/entity-lists/fetch-entities)
+- [useEntityList](/v8/hooks/entity-lists/use-entity-list)
+- [useFetchManyEntitiesWrapper](/v8/hooks/entities/use-fetch-many-entities-wrapper)
+- [Fetch Many Entities](/v8/api-reference/entities/fetch-many-entities): the endpoint
+- [Entity data model](/v8/data-models/entity)

@@ -1,6 +1,6 @@
 ---
 title: "Use entity list actions"
-description: "Low-level actions for fetching, creating, and deleting entities in a list"
+description: "Fetch, create and delete entities in any list by its ID"
 icon: "cube"
 ---
 
@@ -12,72 +12,166 @@ icon: "cube"
 
 ## Overview
 
-`useEntityListActions` provides the low-level Redux-backed actions that power `useEntityList`. In most cases you should use `useEntityList` directly. Use this hook when you need to trigger fetch, create, or delete operations from a component that is separate from the one consuming the list state.
+`useEntityListActions` returns the requests behind [`useEntityList`](/v8/hooks/entity-lists/use-entity-list): fetch a page into a list, create an entity into it, and delete one from it. Each takes the `listId` with the call and rejects when it fails, so one component can act on several lists and report failures itself.
+
+In most cases use `useEntityList` instead, also in a component that doesn't show the list: call it there with the same `listId`. Its `fetchEntities` and `refetch` keep the list's filters and sort; these actions don't know them. After a `fetchEntities` from this hook, `loadMore` and `refetch` of `useEntityList` still use the filters, sort and page size last set through `useEntityList`, so page such a list from here too.
 
 ## Usage Example
 
 ```tsx
+import { useState } from "react";
 import { useEntityListActions } from "@sublay/react-js";
 
-function RefreshButton() {
-  const { fetchEntities } = useEntityListActions();
+function QuickCreate({ spaceId }: { spaceId: string }) {
+  const { createEntity } = useEntityListActions();
+  const [title, setTitle] = useState("");
+  const [failed, setFailed] = useState(false);
 
-  const handleRefresh = async () => {
-    await fetchEntities({
-      listId: "my-feed",
-      page: 1,
-      sortBy: "hot",
-      limit: 20,
-    });
+  const handleCreate = async () => {
+    setFailed(false);
+    try {
+      // Shows at the top of the list that `useEntityList` renders elsewhere.
+      await createEntity({ listId: `space-${spaceId}`, spaceId, title });
+      setTitle("");
+    } catch {
+      setFailed(true);
+    }
   };
 
-  return <button onClick={handleRefresh}>Refresh</button>;
+  return (
+    <>
+      <input value={title} onChange={(e) => setTitle(e.target.value)} />
+      <button onClick={handleCreate}>Create</button>
+      {failed && <p>Couldn't create it. Try again.</p>}
+    </>
+  );
 }
 ```
 
 ## Returns
 
-<ResponseField name="fetchEntities" type="({ listId, ...props }: { listId: string } & FetchEntitiesOptions) => Promise<Entity[] | null>">
-  Fetches a page of entities and dispatches the result into the Redux list state.
+<ResponseField name="fetchEntities" type="(props: { listId: string } & FetchEntitiesOptions) => Promise<Entity[] | null>">
+  Fetches one page into the list and resolves to its entities. Page `1` replaces the list, a later page is added to it. Nothing about the request is stored with the list.
 
-  <Expandable title="FetchEntitiesOptions">
+  Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the request fails; `error` of `useEntityList` isn't set.
+
+  <Expandable title="Options">
+    <ResponseField name="listId" type="string" required>
+      The list to fill. It is created when it doesn't exist yet.
+    </ResponseField>
+
     <ResponseField name="page" type="number" required>
-      Page number (1-indexed).
+      The page to fetch, starting at `1`.
     </ResponseField>
-    <ResponseField name="sortBy" type='"createdAt" | "hot" | "top" | "controversial" | "metadata.field"' required>
-      Sort algorithm. See [Fetching Entities](/v8/sdk/entity-lists/fetch-entities) for options.
-    </ResponseField>
+
     <ResponseField name="limit" type="number" required>
-      Results per page.
+      Entities per page. A whole number from `1` to `100`. A larger one is refused with `entity/invalid-query`, never lowered to `100`.
     </ResponseField>
-    <ResponseField name="sortByReaction" type='"upvote" | "downvote" | "like" | "love" | "wow" | "sad" | "angry" | "funny"'>
-      Which reaction `top` ranks by. Only sent while `sortBy` is `"top"`.
+
+    <ResponseField name="sortBy" type="EntityListSortByOptions" required>
+      `"createdAt"`, `"top"`, `"hot"`, `"controversial"` or `"metadata.<property>"`. See [Sorting](/v8/sdk/entity-lists/fetch-entities#sorting).
     </ResponseField>
-    <ResponseField name="sortDir" type='"asc" | "desc"'>Sort direction. Not sent with `"hot"` or `"controversial"`, which rank one way only.</ResponseField>
-    <ResponseField name="sortType" type='"auto" | "numeric" | "text" | "boolean" | "timestamp"'>
-      Type hint for metadata sorts.
+
+    <ResponseField name="sortDir" type='"asc" | "desc" | null' default="desc">
+      The sort direction. Not used by `"hot"` and `"controversial"`, which always rank highest first.
     </ResponseField>
-    <ResponseField name="sourceId" type='string | "none" | null'>Only entities from this source, or `"none"` for entities with no source. `null` or left out: any source.</ResponseField>
-    <ResponseField name="spaceId" type='string | "none" | null'>Only entities in this space, or `"none"` for entities in no space. `null` or left out: any space, or none.</ResponseField>
-    <ResponseField name="userId" type="string">Filter by user ID.</ResponseField>
-    <ResponseField name="followedOnly" type="boolean">Only show entities from followed users. With no signed-in user the server refuses it (`400 entity/viewer-required`).</ResponseField>
-    <ResponseField name="timeFrame" type='"day" | "week" | "month" | "year"'>Time window filter.</ResponseField>
-    <ResponseField name="include" type="EntityIncludeParam | null">Populate related data, as a single value or an array: `"user"`, `"space"`, `"topComments"`, `"saved"`, `"files"`, `"grants"`.</ResponseField>
-    <ResponseField name="topCommentsLimit" type="number | null">With `"topComments"` included: top comments per entity (server default `1`, max `5`).</ResponseField>
-    <ResponseField name="topCommentsSortByReaction" type="ReactionType | null">With `"topComments"` included: the reaction whose raw count ranks them (server default `"upvote"`).</ResponseField>
-    <ResponseField name="keywordsFilters" type="KeywordsFilters">Filter by keywords.</ResponseField>
-    <ResponseField name="titleFilters" type="TitleFilters">Filter by title content.</ResponseField>
-    <ResponseField name="contentFilters" type="ContentFilters">Filter by body content.</ResponseField>
-    <ResponseField name="attachmentsFilters" type="AttachmentsFilters">Filter by attachments.</ResponseField>
-    <ResponseField name="locationFilters" type="LocationFilters">Filter by geographic proximity.</ResponseField>
-    <ResponseField name="metadataFilters" type="MetadataFilters">Filter by metadata fields.</ResponseField>
+
+    <ResponseField name="sortByReaction" type="SortByReaction" default="upvote">
+      The reaction `"top"` ranks by: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Ignored under any other sort.
+    </ResponseField>
+
+    <ResponseField name="sortType" type="SortType" default="auto">
+      How a `"metadata.<property>"` sort reads the values: `"auto"` (by their own type), `"numeric"`, `"text"`, `"boolean"` or `"timestamp"`. See [Sorting by Metadata](/v8/sdk/entity-lists/fetch-entities#sorting-by-metadata).
+    </ResponseField>
+
+    <ResponseField name="timeFrame" type="TimeFrame | null">
+      Only entities created within the last `"hour"`, `"day"`, `"week"`, `"month"` or `"year"`, counted back from now.
+    </ResponseField>
+
+    <ResponseField name="sourceId" type='string | "none" | null'>
+      Only entities from this source, or `"none"` for entities with no source. Left out or `null`: any source, or none.
+    </ResponseField>
+
+    <ResponseField name="spaceId" type='string | "none" | null'>
+      Only entities in this space (not in the spaces below it), or `"none"` for entities in no space. Left out or `null`: any space, or none.
+    </ResponseField>
+
+    <ResponseField name="userId" type="string | null">
+      Only entities whose author is this user. A user who lists their own also gets those a moderator removed.
+    </ResponseField>
+
+    <ResponseField name="followedOnly" type="boolean" default={false}>
+      `true` returns only entities whose author the signed-in user follows. With nobody signed in the request fails with `entity/viewer-required`, so leave it off for signed-out visitors. Don't combine it with `userId`. Requires the `follows` bundle.
+    </ResponseField>
+
+    <ResponseField name="keywordsFilters" type="KeywordsFilters | null">
+      `{ includes?: string[]; doesNotInclude?: string[] }`: the entity has all, or none, of these keywords. They match exactly, by case. See [Keywords](/v8/sdk/entity-lists/filters#keywordsfilters).
+    </ResponseField>
+
+    <ResponseField name="titleFilters" type="TitleFilters | null">
+      `{ hasTitle?, includes?, doesNotInclude? }`: what the title contains, ignoring case. Send one of the three per request. See [Title](/v8/sdk/entity-lists/filters#titlefilters).
+    </ResponseField>
+
+    <ResponseField name="contentFilters" type="ContentFilters | null">
+      `{ hasContent?, includes?, doesNotInclude? }`: the same for the text. Send one of the three per request. See [Content](/v8/sdk/entity-lists/filters#contentfilters).
+    </ResponseField>
+
+    <ResponseField name="attachmentsFilters" type="AttachmentsFilters | null">
+      `{ hasAttachments?: boolean }`: whether the entity has `attachments`. Uploaded files don't count. See [Attachments](/v8/sdk/entity-lists/filters#attachmentsfilters).
+    </ResponseField>
+
+    <ResponseField name="locationFilters" type="LocationFilters | null">
+      `{ latitude, longitude, radius }`, all numbers: only entities within `radius` meters of the point. See [Location](/v8/sdk/entity-lists/filters#locationfilters).
+    </ResponseField>
+
+    <ResponseField name="metadataFilters" type="MetadataFilters | null">
+      `{ includes?, includesAny?, doesNotInclude?, exists?, doesNotExist? }`: what the metadata holds. It can match text and top-level booleans, but not numbers. See [Metadata](/v8/sdk/entity-lists/filters#metadatafilters).
+    </ResponseField>
+
+    <ResponseField name="nsfwFilter" type="NsfwFilter | null" default="include-all">
+      `"include-all"`, `"exclude"` (leave out NSFW entities) or `"only"` (only NSFW ones). An entity counts as NSFW when its own flag is set or its space counts as NSFW. See [NSFW Flagging](/v8/data-models/entity#nsfw-flagging).
+    </ResponseField>
+
+    <ResponseField name="include" type="EntityIncludeParam | null">
+      Extra data added to every entity, as a single value or an array: `"user"`, `"space"`, `"topComments"`, `"saved"`, `"files"` or `"grants"`. See [The `include` Parameter](/v8/sdk/entities/overview#the-include-parameter).
+    </ResponseField>
+
+    <ResponseField name="topCommentsLimit" type="number" default={1}>
+      How many top comments to bring for each entity, from `1`. A number above `5` is treated as `5`. Used only with `"topComments"` in `include`.
+    </ResponseField>
+
+    <ResponseField name="topCommentsSortByReaction" type="ReactionType" default="upvote">
+      The reaction whose count ranks the top comments: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Used only with `"topComments"` in `include`.
+    </ResponseField>
+
+    <ResponseField name="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean } | null">
+      Adds a `spaceReputation` number to each returned author: their reputation in one space. Covers the entities' authors (needs `"user"` in `include`) and the authors of `topComments`. Requires the `reputation` bundle. A space the user can't read counts as `0`, and so does one where the author has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+      - `spaceId`: a space ID, `"context"` for each entity's own space, or `"none"` for the reputation earned outside any space.
+      - `includeDescendants`: `true` adds up the space and all the spaces below it that the user can read. Only used with a space ID.
+    </ResponseField>
   </Expandable>
 </ResponseField>
 
-<ResponseField name="createEntity" type="({ listId, ...props }: { listId: string } & CreateEntityOptions) => Promise<Entity | undefined>">
-  Creates an entity and inserts it into the specified list. JSON only: it takes no `images` or `files`. To create an entity with uploads, use [`useCreateEntity`](/v8/hooks/entities/use-create-entity).
+<ResponseField name="createEntity" type="(props: { listId: string } & CreateEntityOptions) => Promise<Entity | undefined>">
+  Creates an entity, adds it to the list and resolves to it. When no such list is loaded, the entity is created all the same and shows the next time the list is fetched.
+
+  Takes `listId`; `foreignId`, `title`, `content`, `attachments`, `keywords`, `location`, `metadata`, `sourceId` and `spaceId`, as [`useCreateEntity`](/v8/hooks/entities/use-create-entity#parameters) does; and `insertPosition`, `"first"` (the default) or `"last"`. The entity doesn't take the list's source or space by itself: pass them. To send images, files, mentions, an NSFW flag or a draft, use `useCreateEntity`.
+
+  Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the create is refused or fails.
 </ResponseField>
 
-<ResponseField name="deleteEntity" type="({ listId, entityId }: { listId: string; entityId: string }) => Promise<void>">
-  Deletes an entity and removes it from the specified list.
+<ResponseField name="deleteEntity" type="(props: { listId: string; entityId: string }) => Promise<void>">
+  Deletes an entity and takes it out of the list. Other lists that hold it keep it. Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the delete is refused or fails, and the entity stays in the list.
 </ResponseField>
+
+The codes to expect are those of [`useFetchManyEntities`](/v8/hooks/entities/use-fetch-many-entities#error-codes), [`useCreateEntity`](/v8/hooks/entities/use-create-entity#error-codes) and [`useDeleteEntity`](/v8/hooks/entities/use-delete-entity#error-codes).
+
+## See Also
+
+- [Use entity list](/v8/hooks/entity-lists/use-entity-list)
+- [Fetching Entities](/v8/sdk/entity-lists/fetch-entities)
+- [Filters](/v8/sdk/entity-lists/filters)
+- [Create entity](/v8/hooks/entities/use-create-entity)
+- [Delete entity](/v8/hooks/entities/use-delete-entity)
+- [Entity data model](/v8/data-models/entity)

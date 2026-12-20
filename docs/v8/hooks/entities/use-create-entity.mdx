@@ -1,6 +1,6 @@
 ---
 title: "Create entity"
-description: "Create a new entity with optional file and image uploads"
+description: "Create an entity, optionally with images and files or as a draft"
 icon: "plug"
 ---
 
@@ -12,112 +12,167 @@ icon: "plug"
 
 ## Overview
 
-`useCreateEntity` returns a function that creates a new entity. It supports both JSON and multipart form requests — the hook automatically selects multipart when images or files are included. A signed-in user's entity is always theirs. Without a signed-in user, the entity has no author, and the request is allowed only while the project's **Who can create entities without an author** setting is **Everyone** (the default); otherwise it fails with `403 entity/authorless-creation-not-allowed`. See [Create Entity](/v8/api-reference/entities/create-entity).
+`useCreateEntity` returns a function that creates an entity, with or without images and files. A signed-in user is always the author of what they create.
+
+Use a sibling instead when you want:
+
+- the new entity in a list that is on screen: `createEntity` from [`useEntityList`](/v8/hooks/entity-lists/use-entity-list) adds it to the list, but sends no files, mentions, NSFW flag or draft flag. An entity created with `useCreateEntity` doesn't appear in any loaded list by itself;
+- an empty entity for a record you already have, such as an article: [`useFetchOrCreateEntityByForeignId`](/v8/hooks/entities/use-fetch-or-create-entity-by-foreign-id).
+
+Creating an entity that isn't a draft also notifies the users it mentions (with the `notifications` bundle) and earns its author 5 reputation points (with the `reputation` bundle). For a draft, both wait until it is [published](/v8/hooks/entities/use-publish-draft).
+
+### Without a Signed-in User
+
+A signed-out visitor creates an entity with no author. Nobody can edit or delete it from a client afterwards: only your backend can, with a service key. The project's **Who can create entities without an author** setting decides whether visitors may: under **Everyone** (the default) they can, otherwise the function rejects with `entity/authorless-creation-not-allowed`. A draft always needs a signed-in user. See [Create Entity](/v8/api-reference/entities/create-entity).
 
 ## Usage Example
 
 ```tsx
-import { useCreateEntity } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useCreateEntity } from "@sublay/react-js";
 
-function NewPost() {
+function NewEntityForm({ spaceId }: { spaceId?: string }) {
   const createEntity = useCreateEntity();
+  const [title, setTitle] = useState("");
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [message, setMessage] = useState("");
 
-  const handleCreate = async () => {
-    const entity = await createEntity({
-      title: "Hello World",
-      content: "My first post",
-      keywords: ["intro", "welcome"],
-    });
-    console.log("Created:", entity.id);
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    try {
+      const entity = await createEntity({
+        title,
+        spaceId,
+        keywords: ["photography"],
+        images: photo ? { files: [photo] } : undefined,
+      });
+      setTitle("");
+      setPhoto(null);
+      // With an upload, `entity.files` holds the image and its variants.
+      setMessage(`Created with ${entity.files?.length ?? 0} image(s).`);
+    } catch (err) {
+      if (isSublayError(err) && err.code === "space/posting-not-allowed") {
+        setMessage("You can't post in this space.");
+      } else {
+        setMessage("Couldn't create it. Try again.");
+      }
+    }
   };
 
-  return <button onClick={handleCreate}>Create Post</button>;
+  return (
+    <form onSubmit={handleSubmit}>
+      <input value={title} onChange={(e) => setTitle(e.target.value)} />
+      <input
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        onChange={(e) => setPhoto(e.target.files?.[0] ?? null)}
+      />
+      <button type="submit" disabled={!title.trim()}>
+        Create
+      </button>
+      <p>{message}</p>
+    </form>
+  );
 }
-```
-
-### With Image Upload
-
-```tsx
-const entity = await createEntity({
-  title: "Sunset over the bay",
-  images: { files: [imageFile] },
-});
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object. No field is required.
+
 <ParamField body="foreignId" type="string | null">
-  An ID from your own system to link this entity to an existing item. Up to 255 characters. `null` or an empty string is the same as leaving it out.
+  Your application's identifier for this entity, such as the ID of an article it belongs to. Up to 255 characters, and unique among the project's entities, deleted ones that still hold theirs included. `null` or a blank string is the same as leaving it out.
 </ParamField>
 
 <ParamField body="sourceId" type="string | null">
-  An identifier for grouping entities by source (e.g., a section of your app). For no source, leave it out or pass `null`. Up to 255 characters. `"none"`, `"null"` and `"undefined"` are reserved and refused with `400 entity/invalid-body`.
+  Groups entities by source, such as a section of your app, so a list can be limited to it. Up to 255 characters. `null` or a blank string is the same as leaving it out. The strings `"none"`, `"null"` and `"undefined"` are reserved and refused with `entity/invalid-body`.
 </ParamField>
 
 <ParamField body="spaceId" type="string | null">
-  The ID of the space this entity belongs to. Set at creation only: leave it out or pass `null` for no space; an empty string is refused. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
+  The ID of the space this entity belongs to. Set at creation only: leave it out or pass `null` for no space; an empty string is refused. The user must be allowed to post in the space. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
 </ParamField>
 
 <ParamField body="title" type="string | null">
-  Entity title. Up to 300 characters. `null` or an empty string is the same as leaving it out. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
+  The title, up to 300 characters. `null` or a blank string is the same as leaving it out. See [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 <ParamField body="content" type="string | null">
-  Entity body content. Up to 100,000 characters. `null` or an empty string is the same as leaving it out.
+  The main text, up to 100,000 characters. `null` or a blank string is the same as leaving it out.
 </ParamField>
 
-<ParamField body="attachments" type="Record<string, any>[]">
-  Array of attachment objects. Flexible structure — can represent media URLs, file metadata, or any structured data.
-
-  At most 50.
+<ParamField body="attachments" type="Record<string, any>[]" default="[]">
+  Objects of any shape to store with the entity, such as links to media you host. At most 50. To upload files to Sublay, use `images` and `files`.
 </ParamField>
 
-<ParamField body="keywords" type="string[]">
-  Tags or keywords for filtering and discovery.
-
-  At most 50, each up to 500 characters.
+<ParamField body="keywords" type="string[]" default="[]">
+  Tags to filter lists by. At most 50, each up to 500 characters. [Keyword filters](/v8/sdk/entity-lists/filters#keywordsfilters) match them exactly, by case.
 </ParamField>
 
-<ParamField body="mentions" type="Mention[]">
-  Users mentioned in the entity content.
-
-  At most 50.
+<ParamField body="mentions" type="Mention[]" default="[]">
+  Users or spaces mentioned in the entity: `{ type: "user", id, username, foreignId? }` or `{ type: "space", id, slug }`. Mentioned users are notified when the entity is created, or when it is published if it is a draft. At most 50.
 </ParamField>
 
 <ParamField body="location" type="{ latitude: number; longitude: number } | null">
-  Geographic location for the entity. `null` is the same as leaving it out.
+  Where the entity is, for [location filters](/v8/sdk/entity-lists/filters#locationfilters). `null` is the same as leaving it out.
 </ParamField>
 
-<ParamField body="metadata" type="Record<string, any>">
-  Arbitrary project-specific data. Up to 64 KB as JSON.
+<ParamField body="metadata" type="Record<string, any>" default="{}">
+  Any custom data to store with the entity, up to 64 KB as JSON. Lists can be [filtered](/v8/sdk/entity-lists/filters#metadatafilters) and sorted by it.
 </ParamField>
 
-<ParamField body="nsfw" type="boolean">
-  Marks the entity's own NSFW flag. Defaults to `false`. This is only the entity's own flag — its effective NSFW status also inherits from its space. Sublay labels and filters NSFW content but does not blur or age-gate it. See [Entity NSFW flagging](/v8/data-models/entity#nsfw-flagging).
+<ParamField body="nsfw" type="boolean" default={false}>
+  Flags the entity itself as NSFW. An entity also counts as NSFW when its space does. Sublay labels and filters NSFW content but doesn't blur or age-gate it. See [NSFW Flagging](/v8/data-models/entity#nsfw-flagging).
 </ParamField>
 
-<ParamField body="isDraft" type="boolean">
-  If `true`, creates the entity as a draft (not publicly visible). Default `false`.
+<ParamField body="isDraft" type="boolean" default={false}>
+  `true` creates a [draft](/v8/sdk/entities/drafts-and-publishing), which only its author sees until it is published. Needs a signed-in user.
 </ParamField>
 
 <ParamField body="images" type="{ files: UploadFileInput[] }">
-  Images to upload and attach, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for entity images. Each file is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. Sends a multipart request. Requires the `files-images` bundle.
+  Images to upload, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for entity images. Each item is a `File`, a `Blob` or a React Native file `{ uri, name, type? }`; a React Native file without `type` is sent as `image/jpeg`. Takes JPEG, PNG, WebP, AVIF or TIFF, up to 50 MB each (or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits)). At most 20 files in one call, over `images` and `files` together. Requires the `files-images` bundle.
 </ParamField>
 
 <ParamField body="files" type="{ files: UploadFileInput[] }">
-  Files to upload and attach, stored as uploaded. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Sends a multipart request.
+  Files to upload, stored as they are. Items are the same as for `images`; a React Native file without `type` is sent as `application/octet-stream`. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Takes any file except programs, scripts, installers, disk images and Office files with macros ([Accepted files](/v8/data-models/file#accepted-files)), unless the project [accepts fewer types](/v8/sdk/storage/upload-settings#accepted-file-types) for entities. Requires the `files-images` bundle.
 </ParamField>
 
 <ParamField body="pathParts" type="string[]">
-  Sub-folders for the files this call uploads, under the project's base folder for the `entities` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 entity/client-folders-off` when the project's settings turn client sub-folders off for that kind; not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
+  Sub-folders for the files this call uploads, such as `["albums", "2026"]`, under the project's base folder for the `entities` kind ([Folders](/v8/sdk/storage/upload-settings#folders)). An upload with `pathParts` is refused with `entity/client-folders-off` unless the project turned [client sub-folders](/v8/sdk/storage/upload-settings#client-sub-folders) on for that kind; they are off by default. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the entity's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent. Sent automatically when the call uploads files, so the response carries them.
+  Extra data to add to the returned entity. The only value is `"files"`: it adds the entity's `files` and its author's `avatarFile`. Added for you when the call uploads files.
 </ParamField>
 
 ## Returns
 
-<ResponseField name="Entity" type="Entity">
-  The newly created entity. See [Entity data model](/v8/data-models/entity).
+The function resolves to the new [`Entity`](/v8/data-models/entity).
+
+<ResponseField name="entity" type="Entity">
+  Its author (`user`) is a [user summary](/v8/data-models/user#user-summary), `null` when nobody was signed in. With `include: "files"`, or after an upload, it carries `files` (images with their variants, `[]` for none) and the author's `avatarFile`; without the `files-images` bundle they are empty (`files: []`, `avatarFile: null`). Otherwise those keys are absent.
 </ResponseField>
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror).
+
+| Code | Meaning |
+|---|---|
+| `entity/authorless-creation-not-allowed` | Nobody is signed in, and the project doesn't let visitors create entities |
+| `entity/draft-requires-user` | `isDraft` was `true` with nobody signed in |
+| `space/posting-not-allowed` | The user can't post in this space |
+| `entity/space-not-found` | The space doesn't exist, or the user can't see it |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
+| `entity/foreign-id-taken` | Another entity already uses this `foreignId`, possibly a deleted one |
+| `entity/webhook-validation-failed` | Your validation webhook rejected the entity; `message` is the webhook's text |
+| `entity/unsupported-file-type`, `entity/file-too-large`, `entity/too-many-files`, `entity/invalid-image` | An uploaded file was refused |
+
+See [Create Entity](/v8/api-reference/entities/create-entity#error-responses) for the full list.
+
+## See Also
+
+- [Create Entity](/v8/api-reference/entities/create-entity): the endpoint
+- [Update entity](/v8/hooks/entities/use-update-entity)
+- [Publish draft](/v8/hooks/entities/use-publish-draft)
+- [Use entity list](/v8/hooks/entity-lists/use-entity-list)
+- [Entity data model](/v8/data-models/entity)

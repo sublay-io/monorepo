@@ -1,6 +1,6 @@
 ---
 title: "Fetch many entities"
-description: "Fetch a paginated, filtered, and sorted list of entities"
+description: "Fetch one page of entities, filtered and sorted"
 icon: "plug"
 ---
 
@@ -12,32 +12,56 @@ icon: "plug"
 
 ## Overview
 
-`useFetchManyEntities` returns a function that fetches a paginated list of entities with full filtering and sorting support. It keeps no state of its own. For continuous-scroll or load-more list UIs, use [`useEntityList`](/v8/hooks/entity-lists/use-entity-list), which keeps the list and its pagination state, or [`useFetchManyEntitiesWrapper`](/v8/hooks/entities/use-fetch-many-entities-wrapper), which wraps this hook with pagination and sort state.
+`useFetchManyEntities` returns a function that fetches one page of entities, filtered and sorted as you ask. It keeps no state: use it for a one-off fetch, or when you manage the pages yourself.
+
+For a list on screen, use a sibling that keeps the pages, the sort and the loading state:
+
+- [`useEntityList`](/v8/hooks/entity-lists/use-entity-list): a list shared between components by its `listId`, that shows the user's own edits, reactions and saves by itself;
+- [`useFetchManyEntitiesWrapper`](/v8/hooks/entities/use-fetch-many-entities-wrapper): a list kept in one component.
+
+It works signed in or signed out. A signed-in user also gets what only they can see, such as their own `userReaction` and entities in spaces they are a member of.
+
+Drafts, deleted entities and entities in spaces the user can't read are always left out. So are those a moderator removed, except when the user lists their own with `userId`. Every entity on a fetched page counts as viewed.
 
 ## Usage Example
 
 ```tsx
-import { useFetchManyEntities } from "@sublay/react-js";
 import { useEffect, useState } from "react";
+import { useFetchManyEntities, type Entity } from "@sublay/react-js";
 
-function EntityFeed() {
+function PopularThisWeek() {
   const fetchEntities = useFetchManyEntities();
-  const [entities, setEntities] = useState([]);
+  const [entities, setEntities] = useState<Entity[]>([]);
+  const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
 
   useEffect(() => {
+    let current = true;
     fetchEntities({
-      page: 1,
-      limit: 20,
-      sortBy: "hot",
-      spaceId: "space_abc",
-      include: ["user"],
-    }).then((res) => setEntities(res.data));
-  }, []);
+      sortBy: "top",
+      timeFrame: "week",
+      limit: 5,
+      include: "user",
+    })
+      .then((result) => {
+        if (!current) return;
+        setEntities(result.data);
+        setStatus("ready");
+      })
+      .catch(() => current && setStatus("failed"));
+    return () => {
+      current = false;
+    };
+  }, [fetchEntities]);
+
+  if (status === "loading") return <p>Loading...</p>;
+  if (status === "failed") return <p>Couldn't load the list.</p>;
 
   return (
     <ul>
-      {entities.map((e) => (
-        <li key={e.id}>{e.title}</li>
+      {entities.map((entity) => (
+        <li key={entity.id}>
+          {entity.title} by {entity.user?.username ?? "someone"}
+        </li>
       ))}
     </ul>
   );
@@ -46,129 +70,142 @@ function EntityFeed() {
 
 ## Parameters
 
-Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
+Passed to the returned function, as one object. Every field is optional, and `null` is the same as leaving it out.
 
-<ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
+<ParamField body="page" type="number" default={1}>
+  The page to fetch, starting at `1`.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Results per page: a whole number from `1` to `100`. Defaults to `10`. A larger value is rejected with `400 entity/invalid-query`, never lowered to `100`.
+<ParamField body="limit" type="number" default={10}>
+  Entities per page. A whole number from `1` to `100`. A larger one is refused with `entity/invalid-query`, never lowered to `100`.
 </ParamField>
 
-<ParamField body="sortBy" type="string">
-  Field to sort by. Options: `"createdAt"`, `"top"`, `"hot"`, `"controversial"`, or `"metadata.<property>"` to sort by a metadata field.
+<ParamField body="sortBy" type="EntityListSortByOptions" default="createdAt">
+  What to sort by: `"createdAt"` (newest first), `"top"` (by the count of one reaction), `"hot"` (an engagement score that fades with age, see [Hot Ranking](/v8/sdk/entity-lists/fetch-entities#hot-ranking)), `"controversial"` (many up and down votes with a close split) or `"metadata.<property>"`, such as `"metadata.price"`.
 </ParamField>
 
-<ParamField body="sortByReaction" type="string">
-  Which reaction `top` ranks by. Only sent when `sortBy` is `"top"`; ignored for every other sort.
+<ParamField body="sortDir" type='"asc" | "desc"' default="desc">
+  The sort direction. Not used by `"hot"` and `"controversial"`, which always rank highest first.
 </ParamField>
 
-<ParamField body="sortDir" type="string">
-  Sort direction: `"asc"` or `"desc"`. Not accepted with `"hot"` or `"controversial"`, which rank one way only.
+<ParamField body="sortByReaction" type="SortByReaction" default="upvote">
+  The reaction `"top"` ranks by: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Ignored under any other sort.
 </ParamField>
 
-<ParamField body="sortType" type="string">
-  Sort algorithm type. Options: `"auto"`, `"numeric"`, `"text"`, `"boolean"`, `"timestamp"`. Used when sorting by a metadata field.
+<ParamField body="sortType" type="SortType" default="auto">
+  How a `"metadata.<property>"` sort reads the values: `"auto"` (by their own type), `"numeric"`, `"text"`, `"boolean"` or `"timestamp"`. See [Sorting by Metadata](/v8/sdk/entity-lists/fetch-entities#sorting-by-metadata).
 </ParamField>
 
-<ParamField body="timeFrame" type="string">
-  Filter entities to a time window. Options: `"day"`, `"week"`, `"month"`, `"year"`.
+<ParamField body="timeFrame" type="TimeFrame">
+  Only entities created within the last `"hour"`, `"day"`, `"week"`, `"month"` or `"year"`, counted back from now.
 </ParamField>
 
 <ParamField body="sourceId" type='string | "none"'>
-  Only entities from this source, or `"none"` for entities with no source. Left out: any source.
+  Only entities from this source, or `"none"` for entities with no source. Left out: any source, or none.
 </ParamField>
 
 <ParamField body="spaceId" type='string | "none"'>
-  Only entities in this space, or `"none"` for entities in no space. Left out: any space, or none.
+  Only entities in this space (not in the spaces below it), or `"none"` for entities in no space. Left out: any space, or none.
 </ParamField>
 
 <ParamField body="userId" type="string">
-  Filter to entities created by a specific user.
+  Only entities whose author is this user. A user who lists their own also gets those a moderator removed.
 </ParamField>
 
-<ParamField body="followedOnly" type="boolean">
-  If `true`, return only entities from users the signed-in user follows. With no signed-in user the request fails with `400 entity/viewer-required`, so leave it off for signed-out visitors.
+<ParamField body="followedOnly" type="boolean" default={false}>
+  `true` returns only entities whose author the signed-in user follows. With nobody signed in the request fails with `entity/viewer-required`, so leave it off for signed-out visitors. Don't combine it with `userId`. Requires the `follows` bundle.
 </ParamField>
 
-<ParamField body="keywordsFilters" type="object">
-  Filter by keywords. See [Entity List Filters](/v8/sdk/entity-lists/filters) for the full filter schema.
-
-  Each array of values holds at most 100.
+<ParamField body="keywordsFilters" type="KeywordsFilters">
+  `{ includes?: string[]; doesNotInclude?: string[] }`: the entity has all, or none, of these keywords. They match exactly, by case. See [Keywords](/v8/sdk/entity-lists/filters#keywordsfilters).
 </ParamField>
 
-<ParamField body="titleFilters" type="object">
-  Filter by title content. See [Entity List Filters](/v8/sdk/entity-lists/filters).
-
-  An `includes` or `doesNotInclude` array holds at most 100 values.
+<ParamField body="titleFilters" type="TitleFilters">
+  `{ hasTitle?, includes?, doesNotInclude? }`: what the title contains, ignoring case. Send one of the three per request. See [Title](/v8/sdk/entity-lists/filters#titlefilters).
 </ParamField>
 
-<ParamField body="contentFilters" type="object">
-  Filter by body content. See [Entity List Filters](/v8/sdk/entity-lists/filters).
-
-  An `includes` or `doesNotInclude` array holds at most 100 values.
+<ParamField body="contentFilters" type="ContentFilters">
+  `{ hasContent?, includes?, doesNotInclude? }`: the same for the text. Send one of the three per request. See [Content](/v8/sdk/entity-lists/filters#contentfilters).
 </ParamField>
 
-<ParamField body="attachmentsFilters" type="object">
-  Filter by attachments data. See [Entity List Filters](/v8/sdk/entity-lists/filters).
+<ParamField body="attachmentsFilters" type="AttachmentsFilters">
+  `{ hasAttachments?: boolean }`: whether the entity has `attachments`. Uploaded files don't count. See [Attachments](/v8/sdk/entity-lists/filters#attachmentsfilters).
 </ParamField>
 
-<ParamField body="locationFilters" type="object">
-  Filter by geographic proximity. See [Entity List Filters](/v8/sdk/entity-lists/filters).
+<ParamField body="locationFilters" type="LocationFilters">
+  `{ latitude, longitude, radius }`, all numbers: only entities within `radius` meters of the point. See [Location](/v8/sdk/entity-lists/filters#locationfilters).
 </ParamField>
 
-<ParamField body="metadataFilters" type="object">
-  Filter by metadata fields. See [Entity List Filters](/v8/sdk/entity-lists/filters).
-
-  `includesAny`, `exists` and `doesNotExist` hold at most 100 items each, and `doesNotInclude` at most 100 keys.
+<ParamField body="metadataFilters" type="MetadataFilters">
+  `{ includes?, includesAny?, doesNotInclude?, exists?, doesNotExist? }`: what the metadata holds. It can match text and top-level booleans, but not numbers. See [Metadata](/v8/sdk/entity-lists/filters#metadatafilters).
 </ParamField>
 
-<ParamField body="nsfwFilter" type='"include-all" | "exclude" | "only"'>
-  Filter by **effective** NSFW status (`entity.nsfw OR its space's nsfwEffective`). `"include-all"` (default) adds no predicate; `"exclude"` drops effective-NSFW entities; `"only"` returns only effective-NSFW entities. On projects without the spaces bundle it applies against the entity's own `nsfw` flag alone. See [Entity NSFW flagging](/v8/data-models/entity#nsfw-flagging).
+<ParamField body="nsfwFilter" type="NsfwFilter" default="include-all">
+  `"include-all"`, `"exclude"` (leave out NSFW entities) or `"only"` (only NSFW ones). An entity counts as NSFW when its own flag is set or its space counts as NSFW. See [NSFW Flagging](/v8/data-models/entity#nsfw-flagging).
+</ParamField>
+
+<ParamField body="blockedFilter" type="BlockedFilter" default="exclude">
+  Entities of users in a [block](/v8/sdk/moderation/overview#blocking) with the signed-in user. `"exclude"` leaves them out, whichever of the two did the blocking. `"include-outbound-blocked"` brings back those of users the signed-in user blocked, for a "view anyway" choice.
 </ParamField>
 
 <ParamField body="include" type="EntityIncludeParam">
-  Populate related fields, as a single value or an array. Accepted values: `"user"`, `"space"`, `"topComments"`, `"saved"`, `"files"`, `"grants"`.
+  Extra data added to every entity, as a single value or an array:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary). `null` for an entity with no author.
+  - `"space"`: the space the entity is in, as a [space summary](/v8/data-models/space#space-summary) with the signed-in user's `isMember` and `userStatus`. `null` when it is in none.
+  - `"topComments"`: its best top-level comments, each with its author. See [Top Comments](/v8/data-models/entity#top-comments).
+  - `"saved"`: `{ isSaved, collections }`, whether the signed-in user saved it and in which of their collections. See [Saved State](/v8/data-models/entity#saved-state).
+  - `"files"`: every file record in the response: the entity's `files`, the `avatarFile` of its author and its space, and the files and avatars of its top comments. Empty without the `files-images` bundle.
+  - `"grants"`: its [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
 </ParamField>
 
-<ParamField body="topCommentsLimit" type="number">
-  With `"topComments"` included: how many top comments per entity. Server default `1`, maximum `5`. Not sent when `include` doesn't contain `"topComments"`.
+<ParamField body="topCommentsLimit" type="number" default={1}>
+  How many top comments to bring for each entity, from `1`. A number above `5` is treated as `5`. Used only with `"topComments"` in `include`.
 </ParamField>
 
-<ParamField body="topCommentsSortByReaction" type="ReactionType">
-  With `"topComments"` included: the reaction whose raw count ranks the top comments. Server default `"upvote"`. Not sent when `include` doesn't contain `"topComments"`.
+<ParamField body="topCommentsSortByReaction" type="ReactionType" default="upvote">
+  The reaction whose count ranks the top comments: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Used only with `"topComments"` in `include`.
 </ParamField>
 
-<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
-  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+<ParamField body="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean } | null">
+  Adds a `spaceReputation` number to each returned author: their reputation in one space. Covers the entities' authors (needs `"user"` in `include`) and the authors of `topComments`. Requires the `reputation` bundle. A space the user can't read counts as `0`, and so does one where the author has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
-  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+  - `spaceId`: a space ID, `"context"` for each entity's own space, or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the user can read. Only used with a space ID.
 </ParamField>
 
 ## Returns
 
+The function resolves to one page of entities:
+
 <ResponseField name="data" type="Entity[]">
-  Array of entities for the current page. When `spaceReputation` is requested, each embedded author carries an added `spaceReputation` number. See [Reputation](/v8/data-models/reputation).
+  The [entities](/v8/data-models/entity) on this page, with the data `include` asked for.
 </ResponseField>
 
-<ResponseField name="pagination.page" type="number">
-  Current page number.
+<ResponseField name="pagination" type="{ page: number; pageSize: number; totalPages: number; totalItems: number; hasMore: boolean }">
+  Where this page sits in the list:
+
+  - `page`, `pageSize`: the page and the page size that were fetched.
+  - `totalPages`, `totalItems`: how many pages and how many matching entities there are in all.
+  - `hasMore`: `true` when there is a next page.
 </ResponseField>
 
-<ResponseField name="pagination.pageSize" type="number">
-  Number of results per page.
-</ResponseField>
+## Error Codes
 
-<ResponseField name="pagination.totalPages" type="number">
-  Total number of pages matching the filters.
-</ResponseField>
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with a metadata property name in `sortBy` that has characters other than letters, digits and `_`.
 
-<ResponseField name="pagination.totalItems" type="number">
-  Total count of entities matching the filters (across all pages).
-</ResponseField>
+| Code | Meaning |
+|---|---|
+| `entity/invalid-query` | `limit` is above `100`, or another field has a value it doesn't take |
+| `entity/viewer-required` | `followedOnly` with nobody signed in |
+| `database/tables-not-available` | `followedOnly` without the `follows` bundle |
 
-<ResponseField name="pagination.hasMore" type="boolean">
-  `true` if there are additional pages available.
-</ResponseField>
+See [Fetch Many Entities](/v8/api-reference/entities/fetch-many-entities#error-responses) for the full list.
+
+## See Also
+
+- [Fetch Many Entities](/v8/api-reference/entities/fetch-many-entities): the endpoint
+- [Use entities](/v8/hooks/entities/use-fetch-many-entities-wrapper)
+- [Use entity list](/v8/hooks/entity-lists/use-entity-list)
+- [Filters](/v8/sdk/entity-lists/filters)
+- [Entity data model](/v8/data-models/entity)

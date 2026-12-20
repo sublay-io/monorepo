@@ -1,103 +1,152 @@
 ---
 title: "Fetching Entities"
-description: "Loading, paginating, sorting, and managing entities in a list"
+description: "Fill, sort and page a list of entities, and create or delete entities in it"
 ---
 
-`useEntityList` is the main hook for building entity feeds. Each list is identified by a `listId`, allowing multiple independent lists on the same page.
+This guide shows how to fill, sort and page a list with [`useEntityList`](/v8/hooks/entity-lists/use-entity-list), and how to create and delete entities in it. You need the `entities` [bundle](/v8/bundles) in your project.
 
 ## Basic Setup
 
+Give the list a `listId` and call `fetchEntities` to load its first page. Nothing loads before that.
+
 ```tsx
-import { useEntityList } from "@sublay/react-js";
 import { useEffect } from "react";
+import { useEntityList, useUser } from "@sublay/react-js";
 
-function Feed() {
-  const { entities, loading, hasMore, fetchEntities, loadMore } = useEntityList({
-    listId: "main-feed",
-  });
+export function Feed() {
+  const { user } = useUser();
+  const { entities, loading, error, hasMore, fetchEntities, loadMore } =
+    useEntityList({ listId: "main-feed" });
 
+  // Runs again when the user signs in, signs out or switches accounts.
   useEffect(() => {
     fetchEntities({
-      sort: { sortBy: "hot" },                     // sort config (no filters: every entity)
-      config: { limit: 20, include: ["user"] },    // list config
+      sort: { sortBy: "hot" },
+      config: { limit: 20, include: "user" },
+      options: { fetchImmediately: true },
     });
-  }, []);
+  }, [fetchEntities, user?.id]);
 
   return (
-    <>
-      {loading && <p>Loading...</p>}
+    <div>
       {entities.map((entity) => (
-        <div key={entity.id}>{entity.title}</div>
+        <h2 key={entity.id}>
+          {entity.title} by {entity.user?.username ?? "someone"}
+        </h2>
       ))}
+      {error && <p>Couldn't load the list.</p>}
       {hasMore && (
-        <button onClick={loadMore} disabled={loading}>
-          Load more
+        <button onClick={() => loadMore()} disabled={loading}>
+          {error ? "Try again" : "Load more"}
         </button>
       )}
-    </>
+    </div>
   );
 }
 ```
 
-## `fetchEntities` Signature
+Components that call `useEntityList` with the same `listId` share the list, so a filter bar and the list it controls can be separate components. The list outlives them: when the user leaves the page and comes back, it is still loaded.
 
-```ts
-fetchEntities({
-  filters?: Partial<EntityListFilters>, // merged into the list's current filters
-  sort?: Partial<EntityListSort>,
-  config?: EntityListConfig,
-  options?: EntityListFetchOptions,
-}) => void
+Signing out or switching accounts empties every list, and no change of user reloads one. The example fetches again when `user?.id` changes.
+
+A list never holds drafts, deleted entities, or entities in spaces the user can't read. See [Fetch Many Entities](/v8/api-reference/entities/fetch-many-entities) for everything that is left out.
+
+## What `fetchEntities` Takes
+
+One object with four optional parts. The call returns nothing: follow `loading` and `error`.
+
+| Part | What it sets | When you leave something out |
+|------|-------------|------------------------------|
+| `filters` | Which entities to show. See [Filters](/v8/sdk/entity-lists/filters) | It stays as the list has it. `null` clears a filter |
+| `sort` | Their order. See [Sorting](#sorting) | It stays as the list has it |
+| `config` | The page size, the source and space, and the data each entity carries. See [List Settings](#list-settings) | It goes back to its default |
+| `options` | How this one fetch runs. See [Timing and Resetting](#timing-and-resetting) | The default |
+
+So a filter bar can send one filter and keep the rest, but must send the whole `config` each time:
+
+```tsx
+import { useEntityList } from "@sublay/react-js";
+
+const config = { limit: 20, include: "user" } as const;
+
+export function FeedControls() {
+  const { sortBy, timeFrame, fetchEntities } = useEntityList({ listId: "main-feed" });
+
+  return (
+    <div>
+      <button
+        disabled={sortBy === "top"}
+        onClick={() => fetchEntities({ sort: { sortBy: "top" }, config })}
+      >
+        Top
+      </button>
+      <button
+        onClick={() =>
+          fetchEntities({
+            filters: { timeFrame: timeFrame === "week" ? null : "week" },
+            config,
+          })
+        }
+      >
+        {timeFrame === "week" ? "Any time" : "This week"}
+      </button>
+    </div>
+  );
+}
 ```
 
-### Filters
+## Sorting
 
-| Param | Type | Description |
-|-------|------|-------------|
-| `timeFrame` | `"day" \| "week" \| "month" \| "year"` | Filter by age |
-| `userId` | `string` | Filter to a specific user's entities |
-| `followedOnly` | `boolean` | Only show entities from users the current user follows. With no signed-in user the server refuses it (`400 entity/viewer-required`), so leave it off for signed-out visitors. |
-| `keywordsFilters` | `KeywordsFilters` | Filter by keywords |
-| `titleFilters` | `TitleFilters` | Filter by title content |
-| `contentFilters` | `ContentFilters` | Filter by body content |
-| `attachmentsFilters` | `AttachmentsFilters` | Filter by attachments data |
-| `locationFilters` | `LocationFilters` | Filter by geographic proximity |
-| `metadataFilters` | `MetadataFilters` | Filter by metadata fields |
+<ParamField body="sort.sortBy" type="EntityListSortByOptions" default="createdAt">
+  What to sort by:
 
-### Sort Config
+  - `"createdAt"`: creation time, newest first.
+  - `"top"`: the count of one reaction (`sortByReaction`), highest first.
+  - `"hot"`: an engagement score that fades with age. See [Hot Ranking](#hot-ranking).
+  - `"controversial"`: many up and down votes with a close split first.
+  - `"metadata.<property>"`: a metadata field. See [Sorting by Metadata](#sorting-by-metadata).
+</ParamField>
 
-| Param | Type | Description |
-|-------|------|-------------|
-| `sortBy` | `"createdAt" \| "hot" \| "top" \| "controversial" \| "metadata.field"` | Sort algorithm. Default: `"createdAt"` (newest first) |
-| `sortByReaction` | `"upvote" \| "downvote" \| "like" \| "love" \| "wow" \| "sad" \| "angry" \| "funny"` | Which reaction `top` ranks by; only sent while `sortBy` is `"top"` |
-| `sortDir` | `"asc" \| "desc"` | Sort direction (not sent with `"hot"` or `"controversial"`, which rank one way only) |
-| `sortType` | `"auto" \| "numeric" \| "text" \| "boolean" \| "timestamp"` | Type hint for metadata sorts |
+<ParamField body="sort.sortDir" type='"asc" | "desc" | null' default="desc">
+  The sort direction. Not used by `"hot"` and `"controversial"`, which always rank highest first. It is kept when you change `sortBy` alone.
+</ParamField>
 
-### List Config
+<ParamField body="sort.sortByReaction" type="SortByReaction" default="upvote">
+  The reaction `"top"` ranks by: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Ignored under any other sort.
+</ParamField>
 
-| Param | Type | Description |
-|-------|------|-------------|
-| `limit` | `number` | Results per page. Default: `10` |
-| `sourceId` | `string \| "none"` | Only entities from this source, or `"none"` for entities with no source. Default: no source filter, so every entity |
-| `spaceId` | `string \| "none"` | Only entities in this space, or `"none"` for entities in no space. Default: no space filter |
-| `include` | `EntityIncludeParam` | Populate related data, as a single value or an array: `"user"`, `"space"`, `"topComments"`, `"saved"`, `"files"`, `"grants"` |
-| `topCommentsLimit` | `number` | With `"topComments"` included: top comments per entity. Server default `1`, max `5`. Not sent when `include` doesn't contain `"topComments"` |
-| `topCommentsSortByReaction` | `ReactionType` | With `"topComments"` included: the reaction whose raw count ranks them. Server default `"upvote"`. Not sent when `include` doesn't contain `"topComments"` |
+<ParamField body="sort.sortType" type="SortType" default="auto">
+  How a metadata sort reads the values: `"auto"`, `"numeric"`, `"text"`, `"boolean"` or `"timestamp"`. See [Sorting by Metadata](#sorting-by-metadata).
+</ParamField>
 
-A filter set to `null` is left out of the request, the same as leaving it out; `"none"` is sent only when you pass it (see [Saying "no value"](/v8/authentication#saying-no-value)).
+### Sorting by Metadata
 
-Each `fetchEntities` call sets the whole list config: a field you leave out goes back to its default (`limit` 10, the others unset) rather than keeping the value from the previous call, and `loadMore` uses the config of the last `fetchEntities` call.
+Sort by any top-level field of the entities' metadata with `"metadata.<property>"`. The name can hold letters, digits and `_`.
 
-### Fetch Options
+```tsx
+import { useEntityList } from "@sublay/react-js";
 
-| Param | Type | Description |
-|-------|------|-------------|
-| `fetchImmediately` | `boolean` | Skip debounce and fetch right away |
-| `clearImmediately` | `boolean` | Clear the current list before fetching |
-| `resetFilters` | `boolean` | Reset all filters to defaults before applying new ones |
-| `resetSort` | `boolean` | Reset sort to defaults before applying new sort |
+export function CheapestFirst() {
+  const { fetchEntities } = useEntityList({ listId: "products" });
 
-## Hot Ranking
+  return (
+    <button
+      onClick={() =>
+        fetchEntities({
+          sort: { sortBy: "metadata.price", sortType: "numeric", sortDir: "asc" },
+          options: { fetchImmediately: true },
+        })
+      }
+    >
+      Cheapest first
+    </button>
+  );
+}
+```
+
+`"auto"` compares each value as the type it was stored with. Set another `sortType` when the same field holds mixed types, such as numbers saved as text (`"numeric"`) or dates (`"timestamp"`). Entities without the field, or with a value that can't be read as the type, come last in both directions. See [`sortType`](/v8/api-reference/entities/fetch-many-entities#param-sort-type) for what each type accepts.
+
+### Hot Ranking
 
 `sortBy: "hot"` ranks entities by a score that combines engagement and age:
 
@@ -105,11 +154,11 @@ Each `fetchEntities` call sets the whole list config: a field you leave out goes
 - **Age.** The whole score decays over time, so newer entities overtake older ones. Entities also get a small boost during their first 6 hours.
 - **Ties.** Entities with equal scores are ordered newest first.
 
-Scores are recalculated when an entity is fetched, at most once every 5 minutes. An entity that hasn't been loaded in a while is rescored on its next fetch.
+Scores are recalculated when an entity is fetched in a list, at most once every 5 minutes. An entity that hasn't been loaded in a while is rescored on its next fetch.
 
 ### Feed Decay
 
-How fast scores decay is a per-project setting: **Settings → SDK → Feed Decay** in the [dashboard](https://dash.sublay.io). It ranges from 6 hours to 1 month and defaults to 5 days. After one period, an entity's score has dropped to about 37% of what it would otherwise be.
+How fast scores decay is a per-project setting: **Settings → General → SDK → Feed Decay** in the [dashboard](https://dash.sublay.io). It ranges from 6 hours to 1 month and defaults to 5 days. After one period, an entity's score has dropped to about 37% of what it would otherwise be.
 
 Choose it based on how often new entities arrive:
 
@@ -120,64 +169,138 @@ Choose it based on how often new entities arrive:
 | Less than one per day | 2 weeks – 1 month |
 
 <Warning>
-  A decay that is too short for your posting volume makes every entity's score drop to almost nothing within a couple of days. Engagement then stops affecting the order, and `hot` behaves like newest first.
+  A decay that is too short for how often entities arrive makes every score drop to almost nothing within a couple of days. Engagement then stops affecting the order, and `hot` behaves like newest first.
 </Warning>
+
+## List Settings
+
+Each `fetchEntities` call sets the whole `config`, and `loadMore` and `refetch` keep using it.
+
+<ParamField body="config.limit" type="number" default={10}>
+  Entities per page. A whole number from `1` to `100`. A larger one is refused with `entity/invalid-query`, never lowered to `100`.
+</ParamField>
+
+<ParamField body="config.sourceId" type='string | "none" | null'>
+  Only entities from this source, or `"none"` for entities with no source. Left out or `null`: any source, or none.
+</ParamField>
+
+<ParamField body="config.spaceId" type='string | "none" | null'>
+  Only entities in this space (not in the spaces below it), or `"none"` for entities in no space. Left out or `null`: any space, or none.
+</ParamField>
+
+<ParamField body="config.include" type="EntityIncludeParam | null">
+  Extra data added to every entity, as a single value or an array: `"user"`, `"space"`, `"topComments"`, `"saved"`, `"files"` or `"grants"`. See [The `include` Parameter](/v8/sdk/entities/overview#the-include-parameter).
+</ParamField>
+
+<ParamField body="config.topCommentsLimit" type="number | null" default={1}>
+  How many top comments to bring for each entity, from `1`. A number above `5` is treated as `5`. Used only with `"topComments"` in `include`.
+</ParamField>
+
+<ParamField body="config.topCommentsSortByReaction" type="ReactionType | null" default="upvote">
+  The reaction whose count ranks the top comments: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Used only with `"topComments"` in `include`.
+</ParamField>
+
+<ParamField body="config.spaceReputation" type="{ spaceId: string; includeDescendants?: boolean } | null">
+  Adds a `spaceReputation` number to each returned author: their reputation in one space. Covers the entities' authors (needs `"user"` in `include`) and the authors of `topComments`. Requires the `reputation` bundle. A space the user can't read counts as `0`, and so does one where the author has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for each entity's own space, or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the user can read. Only used with a space ID.
+</ParamField>
+
+## Timing and Resetting
+
+A call with `filters` or `sort` waits 800 ms before it fetches, and a newer call replaces it. That keeps a search box from sending a request for every letter. Any other call fetches at once.
+
+<ParamField body="options.fetchImmediately" type="boolean" default={false}>
+  `true` fetches at once. Use it for the first load, and for buttons and tabs.
+</ParamField>
+
+<ParamField body="options.clearImmediately" type="boolean" default={false}>
+  `true` empties the list at once, instead of keeping the loaded entities on screen until the new ones arrive.
+</ParamField>
+
+<ParamField body="options.resetFilters" type="boolean" default={false}>
+  `true` clears every filter the list has before applying the ones in this call.
+</ParamField>
+
+<ParamField body="options.resetSort" type="boolean" default={false}>
+  `true` puts the sort back to newest first before applying the one in this call.
+</ParamField>
 
 ## Infinite Scroll
 
-Call `loadMore()` to append the next page. The hook tracks pagination state internally. A failed load lands in `error` and keeps `hasMore` `true`, so the same `loadMore()` retries it; `refetch()` reloads page 1 with the list's stored filters, sort and config.
+Call `loadMore()` to add the next page. An entity already in the list isn't added twice. A failed load lands in `error` and keeps `hasMore` `true`, so the same `loadMore()` retries it. `refetch()` reloads the first page with the list's current filters, sort and settings.
+
+When you load the next page automatically, stop while `error` is set and let the user retry from a button. Otherwise a failing request repeats in a loop:
 
 ```tsx
-<button onClick={loadMore} disabled={loading || !hasMore}>
-  Load More
-</button>
+import { useEffect, useRef } from "react";
+import { useEntityList } from "@sublay/react-js";
+
+export function InfiniteEnd() {
+  const { loadMore, hasMore, loading, error } = useEntityList({ listId: "main-feed" });
+  const end = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!end.current || !hasMore || loading || error) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) loadMore();
+    });
+    observer.observe(end.current);
+    return () => observer.disconnect();
+  }, [loadMore, hasMore, loading, error]);
+
+  return (
+    <div ref={end}>
+      {error && <button onClick={() => loadMore()}>Try again</button>}
+    </div>
+  );
+}
 ```
 
-`hasMore` reflects the value returned by the server, based on the total item count, and is also `true` after a failed load. When you load the next page automatically (on scroll), skip it while `error` is set and let the user retry from a button, so a failing request isn't repeated in a loop:
+## Creating and Deleting in a List
+
+`createEntity` creates an entity and adds it to the list, and `deleteEntity` deletes one and takes it out:
 
 ```tsx
-const { loadMore, hasMore, loading, error } = useEntityList({ listId: "my-feed" });
+import { useState } from "react";
+import { useEntityList } from "@sublay/react-js";
 
-// Called by your scroll / in-view trigger
-const onReachEnd = () => {
-  if (hasMore && !loading && !error) loadMore();
-};
+export function Composer() {
+  const { createEntity } = useEntityList({ listId: "main-feed" });
+  const [title, setTitle] = useState("");
+  const [failed, setFailed] = useState(false);
 
-{error && <button onClick={() => loadMore()}>Try again</button>}
+  const handleCreate = async () => {
+    const entity = await createEntity({ title, insertPosition: "first" });
+    setFailed(!entity);
+    if (entity) setTitle("");
+  };
+
+  return (
+    <>
+      <input value={title} onChange={(e) => setTitle(e.target.value)} />
+      <button onClick={handleCreate}>Create</button>
+      {failed && <p>Couldn't create it. Try again.</p>}
+    </>
+  );
+}
+
+export function DeleteButton({ entityId }: { entityId: string }) {
+  const { deleteEntity } = useEntityList({ listId: "main-feed" });
+
+  return <button onClick={() => deleteEntity({ entityId })}>Delete</button>;
+}
 ```
 
-## Creating Entities Within a List
+- **Placement.** The new entity goes first in the list, or last with `insertPosition: "last"`, whatever the sort and filters. It gets the source and the space the list is limited to.
+- **Failures.** Neither rejects: a failure is logged, `createEntity` resolves to `undefined`, and `deleteEntity` leaves the entity in the list. When you need the reason, use [`useEntityListActions`](/v8/hooks/entity-lists/use-entity-list-actions), which rejects.
+- **Files.** `createEntity` sends no images, files, mentions, NSFW flag or draft flag. For those, use [`useCreateEntity`](/v8/hooks/entities/use-create-entity) and then `refetch()` the list.
 
-`createEntity` creates an entity and automatically inserts it into the list:
+## See Also
 
-```tsx
-const { createEntity } = useEntityList({ listId: "my-feed" });
-
-await createEntity({
-  title: "New Post",
-  content: "Hello!",
-  insertPosition: "first", // "first" or "last"
-});
-```
-
-## Deleting Entities From a List
-
-`deleteEntity` removes an entity from both the server and the local list state:
-
-```tsx
-const { deleteEntity } = useEntityList({ listId: "my-feed" });
-
-await deleteEntity({ entityId: "ent_abc123" });
-```
-
-## Sorting by Metadata
-
-You can sort by any metadata field using the `metadata.fieldName` syntax:
-
-```tsx
-fetchEntities({ sort: { sortBy: "metadata.price", sortType: "numeric", sortDir: "asc" } });
-```
-
-<Note>
-  Metadata field names must contain only alphanumeric characters and underscores.
-</Note>
+- [Filters](/v8/sdk/entity-lists/filters)
+- [Infusing Data](/v8/sdk/entity-lists/infuse-data)
+- [useEntityList](/v8/hooks/entity-lists/use-entity-list)
+- [Fetch Many Entities](/v8/api-reference/entities/fetch-many-entities): the endpoint
+- [Entity data model](/v8/data-models/entity)

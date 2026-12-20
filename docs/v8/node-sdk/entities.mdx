@@ -1,737 +1,839 @@
 ---
 title: "Entities"
-description: "Create and manage content entities, reactions, drafts, and view counts from your server"
+description: "Create, fetch, update and delete entities, and manage drafts, reactions and view counts, from your server"
 ---
 
-<Note>
-  **Requires the `entities` bundle.** A project without the entities bundle returns `403 database/tables-not-available` for entity calls. See [Bundles](/v8/bundles).
-</Note>
+The `entities` module creates, fetches, updates and deletes entities, publishes drafts, and manages reactions and view counts, with your service key. Use it to import content, keep entities in step with your own records, or read entity data in your backend. It needs the [`entities`](/v8/bundles) bundle; the reaction functions also need [`reactions`](/v8/bundles).
 
-Entities are the central content objects in Sublay — posts, articles, products, or any item in your application that users interact with. The `entities` module gives you full server-side control over their lifecycle.
+Writes run as the user in `actingUserId`, under the same rules as that user's own access token: space access, bans and suspensions included. Without it, a write acts as your app, which can create, update, delete and restore only entities that have no author. Reads take it optionally; without it they return what a signed-out visitor sees.
 
 ---
 
 ### createEntity
 
-Creates a new entity, with optional images and files.
+Creates an entity, optionally with images and files. The author is the user in `actingUserId`; without one, the entity has no author and belongs to your app.
+
+An entity that isn't a draft also notifies the users it mentions (with the `notifications` bundle) and earns its author 5 reputation points (with the `reputation` bundle). For a draft, both wait until it is [published](#publishdraft).
 
 **Endpoint:** [`POST /entities`](/v8/api-reference/entities/create-entity)
 
 ```typescript
+import { readFile } from "node:fs/promises";
+import { SublayClient } from "@sublay/node";
+
+const sublay = await SublayClient.init({
+  projectId: "YOUR_PROJECT_ID",
+  apiKey: process.env.SUBLAY_API_KEY!,
+});
+
 const entity = await sublay.entities.createEntity({
-  title: "My First Post",
-  content: "Hello world",
-  keywords: ["intro", "welcome"],
-  actingUserId: "usr_abc123",
+  title: "A week in Lisbon",
+  content: "Seven days, two cameras.",
+  keywords: ["travel", "lisbon"],
   metadata: { category: "blog" },
+  images: {
+    files: [
+      { file: await readFile("./tram.jpg"), filename: "tram.jpg", mimeType: "image/jpeg" },
+    ],
+  },
+  include: "files",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
 });
 ```
 
 <ParamField body="foreignId" type="string | null">
-  Your application's identifier for this entity. Used for idempotent lookups via `fetchEntityByForeignId`. Up to 255 characters. `null` or an empty string is the same as leaving it out.
+  Your application's identifier for this entity, to fetch it by with [`fetchEntityByForeignId`](#fetchentitybyforeignid). Up to 255 characters, and unique among the project's entities, deleted ones that still hold theirs included. `null` or a blank string is the same as leaving it out.
 </ParamField>
 
 <ParamField body="sourceId" type="string | null">
-  An optional secondary identifier for grouping or filtering entities. For no source, leave it out or pass `null`. Up to 255 characters. `"none"`, `"null"` and `"undefined"` are reserved and refused with `400 entity/invalid-body`.
+  Groups entities by source, such as a section of your app, so a list can be limited to it. Up to 255 characters. `null` or a blank string is the same as leaving it out. The strings `"none"`, `"null"` and `"undefined"` are reserved and refused with `400 entity/invalid-body`.
 </ParamField>
 
 <ParamField body="spaceId" type="string | null">
-  The space this entity belongs to. Set at creation only: leave it out or pass `null` for no space; an empty string is refused. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
+  The ID of the space this entity belongs to. Set at creation only: leave it out or pass `null` for no space; an empty string is refused. The author must be allowed to post in the space. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
 </ParamField>
 
 <ParamField body="title" type="string | null">
-  Title text for the entity. Up to 300 characters. `null` or an empty string is the same as leaving it out. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
+  The title, up to 300 characters. `null` or a blank string is the same as leaving it out. See [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 <ParamField body="content" type="string | null">
-  Body/content text for the entity. Up to 100,000 characters. `null` or an empty string is the same as leaving it out.
+  The main text, up to 100,000 characters. `null` or a blank string is the same as leaving it out.
 </ParamField>
 
-<ParamField body="attachments" type="array">
-  File or media attachments.
-
-  At most 50.
+<ParamField body="attachments" type="any[]" default="[]">
+  Objects of any shape to store with the entity, such as links to media you host. At most 50. To upload files to Sublay, use `images` and `files`.
 </ParamField>
 
-<ParamField body="keywords" type="string[]">
-  Tags or keywords used for filtering and discovery.
-
-  At most 50, each up to 500 characters.
+<ParamField body="keywords" type="string[]" default="[]">
+  Tags to filter lists by. At most 50, each up to 500 characters. Filters match them exactly, by case.
 </ParamField>
 
-<ParamField body="mentions" type="array">
-  User mentions embedded in the entity.
-
-  At most 50.
+<ParamField body="mentions" type="Mention[]" default="[]">
+  Users or spaces mentioned in the entity: `{ type: "user", id, username, foreignId? }` or `{ type: "space", id, slug }`. Mentioned users are notified when the entity is created, or when it is published if it is a draft. At most 50.
 </ParamField>
 
-<ParamField body="location" type="object | null">
-  Geographic coordinates `{ latitude: number; longitude: number }`. `null` is the same as leaving it out.
+<ParamField body="location" type="{ latitude: number; longitude: number } | null">
+  Where the entity is, for location filters. `null` is the same as leaving it out.
 </ParamField>
 
-<ParamField body="metadata" type="object">
-  Arbitrary public metadata, up to 64 KB as JSON.
+<ParamField body="metadata" type="Record<string, any>" default="{}">
+  Any custom data to store with the entity, up to 64 KB as JSON. Lists can be filtered and sorted by it.
 </ParamField>
 
-<ParamField body="actingUserId" type="string">
-  The user the service key acts as, who authors the entity; the create runs under that user's own checks. Omit it to create an app-owned entity with no author, which only your service key naming nobody can later edit, publish or delete. A user that doesn't exist returns `404 entity/user-not-found`.
+<ParamField body="nsfw" type="boolean" default={false}>
+  Flags the entity itself as NSFW. An entity also counts as NSFW when its space does. See [NSFW Flagging](/v8/data-models/entity#nsfw-flagging).
 </ParamField>
 
-<ParamField body="nsfw" type="boolean">
-  The entity's own NSFW flag. Defaults to `false`. Effective NSFW also inherits from the entity's space. See [Entity NSFW flagging](/v8/data-models/entity#nsfw-flagging).
-</ParamField>
-
-<ParamField body="isDraft" type="boolean">
-  When `true`, the entity is created as an unpublished draft. Defaults to `false`. A draft needs an owner, so it requires `actingUserId` (`400 entity/draft-requires-user` otherwise).
-</ParamField>
-
-<ParamField body="createdAt" type="string | Date | null">
-  Backdates the entity's creation time: a `Date`, or a full UTC timestamp string such as `"2024-03-01T12:00:00.000Z"` (`date.toISOString()`). A string in another format (a date alone, or a time with an offset) is refused with `400 entity/invalid-body` and `param` naming the field. A service key ability, also with `actingUserId` (for imports with original authors and dates). More than five minutes in the future returns `400 entity/invalid-body` (`createdAt can't be in the future.`). `null` or an empty string is the same as leaving it out.
-</ParamField>
-
-<ParamField body="updatedAt" type="string | Date | null">
-  Same format as `createdAt`, used to backdate the entity's last update time. More than five minutes in the future returns `400 entity/invalid-body` (`updatedAt can't be in the future.`). `null` or an empty string is the same as leaving it out.
+<ParamField body="isDraft" type="boolean" default={false}>
+  `true` creates a draft, which only its author sees until it is [published](#publishdraft). Needs `actingUserId`; without it the call is refused with `400 entity/draft-requires-user`.
 </ParamField>
 
 <ParamField body="images" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[] }">
-  Images to attach, up to 50 MB each, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for entity images. Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png`, `image/webp`, `image/avif` or `image/tiff`; without it the file goes as `application/octet-stream` and is refused with `400 entity/unsupported-file-type`); a `Blob` keeps its own type. A PDF goes in `files`: in `images` it isn't a valid image (`422 entity/invalid-image`). A part without a `filename` is named `image`. With images or files, the request is sent as `multipart/form-data`. A request takes at most 20 files in all. Requires the `files-images` bundle.
+  Images to upload, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for entity images. Takes JPEG, PNG, WebP, AVIF or TIFF, up to 50 MB each (or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits)). Pass `mimeType` with a `Uint8Array`; without it the file is sent as `application/octet-stream` and refused with `400 entity/unsupported-file-type`. A `Blob` keeps its own type. A PDF goes in `files`: in `images` it is refused. At most 20 files in one call, over `images` and `files` together. With either, the request is sent as `multipart/form-data`. Requires the `files-images` bundle. One without a `filename` is named `image`.
 </ParamField>
 
 <ParamField body="files" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[] }">
-  Files to attach, stored as uploaded (any file except programs, scripts, installers, disk images and Office files with macros, see [Accepted files](/v8/data-models/file#accepted-files); pass `mimeType` with a `Uint8Array`), up to 50 MB each. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. A part without a `filename` is named `file`. Requires the `files-images` bundle.
+  Files to upload, stored as they are. Pass `mimeType` with a `Uint8Array`. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Takes any file except programs, scripts, installers, disk images and Office files with macros ([Accepted files](/v8/data-models/file#accepted-files)), unless the project [accepts fewer types](/v8/sdk/storage/upload-settings#accepted-file-types) for entities. Requires the `files-images` bundle. One without a `filename` is named `file`.
 </ParamField>
 
 <ParamField body="pathParts" type="string[]">
-  Sub-folders for the files this call uploads, under the project's base folder for the `entities` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 entity/client-folders-off` when the project's settings turn client sub-folders off for that kind; a service key follows the setting like any caller. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
+  Sub-folders for the files this call uploads, such as `["albums", "2026"]`, under the project's base folder for the `entities` kind ([Folders](/v8/sdk/storage/upload-settings#folders)). An upload with `pathParts` is refused with `400 entity/client-folders-off` unless the project turned [client sub-folders](/v8/sdk/storage/upload-settings#client-sub-folders) on for that kind; they are off by default, and a service key follows the setting like any caller. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the entity's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent. Send `"files"` with an upload to get the uploaded files back.
+  Extra data to add to the returned entity, as a single value or an array. The only value is `"files"`: it adds the entity's `files` and its author's `avatarFile`, which are otherwise absent. Pass it with an upload to get the uploaded files back.
 </ParamField>
 
-**Returns:** `Promise<Entity>`
+<ParamField body="createdAt" type="string | Date | null" default="the current time">
+  The creation time to store, for importing content from another system with its original authors and dates: a `Date`, or a full UTC timestamp string such as `"2026-01-15T09:30:00.000Z"` (`date.toISOString()`). `null` or an empty string is the same as leaving it out. A string in another format (a date alone, or a time with an offset) and a time more than five minutes in the future are refused with `400 entity/invalid-body`, `param` naming the field.
+</ParamField>
+
+<ParamField body="updatedAt" type="string | Date | null" default="createdAt">
+  The last-update time to store, in the same format and with the same limits as `createdAt`. Needs `createdAt` and must not be earlier than it; otherwise the call is refused with `400 entity/invalid-timestamp`.
+</ParamField>
+
+<ParamField body="actingUserId" type="string">
+  The user the service key acts as, who becomes the entity's author; the create runs under that user's own rules. Without it the entity has no author, may go in any space, and can later be edited and deleted only by your service key without `actingUserId`.
+</ParamField>
+
+**Returns:** `Promise<Entity>`, the new [entity](/v8/data-models/entity), its author (`user`) a [user summary](/v8/data-models/user#user-summary), `null` when it has none. With `include: "files"` it also carries `files` (images with their variants, `[]` for none) and the author's `avatarFile`; without the `files-images` bundle they are empty (`files: []`, `avatarFile: null`).
+
+**Errors:** `404 entity/space-not-found` (the space doesn't exist, or the author can't see it), `403 space/posting-not-allowed` (the author can't post in the space), `403 user/suspended`, `409 entity/foreign-id-taken`, `400 entity/webhook-validation-failed` (your validation webhook rejected it), `404 entity/user-not-found` (no user matches `actingUserId`). A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`. See [Create Entity](/v8/api-reference/entities/create-entity#error-responses) for the full list.
 
 ---
 
 ### fetchEntity
 
-Fetches a single entity by its Sublay ID. A removed entity is returned in full to its author and as a [placeholder](/v8/data-models/entity#removed-entities) to everyone else.
+Fetches a single entity by its Sublay ID.
 
 **Endpoint:** [`GET /entities/:entityId`](/v8/api-reference/entities/fetch-entity)
 
 ```typescript
-const entity = await sublay.entities.fetchEntity({ entityId: "ent_xyz789" });
+const entity = await sublay.entities.fetchEntity({
+  entityId: "0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30",
+  include: ["user", "topComments"],
+  topCommentsLimit: 3,
+});
 ```
 
 <ParamField body="entityId" type="string" required>
-  The Sublay entity ID.
-</ParamField>
-
-<ParamField body="actingUserId" type="string">
-  The user to read as: you get exactly what their own access token would get (their drafts, blocks, `saved`, their own reaction, top comments), and the read counts as their view. Omit it for the anonymous view (drafts return `404`; no view is counted).
+  The ID of the entity to fetch.
 </ParamField>
 
 <ParamField body="include" type="EntityIncludeParam">
-  Associations to populate, as a single value or an array: `"user"`, `"space"`, `"topComments"`, `"saved"`, `"files"`, `"grants"`. `"topComments"` adds the entity's best top-level comments as full `Comment` objects — see [Top comments](/v8/data-models/entity#top-comments). `"saved"` adds `saved: { isSaved, collections }`, the user's saved state for the entity — see [Saved state](/v8/data-models/entity#saved-state).
+  Extra data to add, as a single value or an array:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary). `null` for an entity with no author.
+  - `"space"`: the space the entity is in, as a [space summary](/v8/data-models/space#space-summary) with the acting user's `isMember` and `userStatus`. `null` when it is in none.
+  - `"topComments"`: its best top-level comments, each with its author. See [Top Comments](/v8/data-models/entity#top-comments).
+  - `"saved"`: `{ isSaved, collections }`, whether the acting user saved it and in which of their collections. See [Saved State](/v8/data-models/entity#saved-state).
+  - `"files"`: every file record in the response: the entity's `files`, the `avatarFile` of its author and its space, and the files and avatars of its top comments. Empty without the `files-images` bundle.
+  - `"grants"`: its [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
 </ParamField>
 
-<ParamField body="topCommentsLimit" type="number">
-  With `include` containing `"topComments"`: how many top comments per entity. Server default `1`, maximum `5`. Rejected (`400`) without `"topComments"` in `include`.
+<ParamField body="topCommentsLimit" type="number" default={1}>
+  How many top comments to bring, from `1`. A number above `5` is treated as `5`. Needs `"topComments"` in `include`; without it the call is refused with `400 entity/invalid-query`.
 </ParamField>
 
-<ParamField body="topCommentsSortByReaction" type="ReactionType">
-  With `include` containing `"topComments"`: the reaction whose raw count ranks the top comments. Server default `"upvote"`. Rejected (`400`) without `"topComments"` in `include`.
+<ParamField body="topCommentsSortByReaction" type="ReactionType" default="upvote">
+  The reaction whose count ranks the top comments: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Needs `"topComments"` in `include`; without it the call is refused with `400 entity/invalid-query`.
 </ParamField>
 
-<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
-  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+<ParamField body="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean }">
+  Adds a `spaceReputation` number to each returned author: their reputation in one space. Covers the entity's author (needs `"user"` in `include`) and the authors of `topComments`. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the author has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
-  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `spaceId`: a space ID, `"context"` for the entity's space, or `"none"` for the reputation earned outside any space.
   - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
 </ParamField>
 
-**Returns:** `Promise<Entity>`
+<ParamField body="actingUserId" type="string">
+  The user to read as: you get exactly what their own access token would get (their drafts, blocks, saved state and own reaction, and moderation details only where they may see them), and the read counts as their view. Without it you get what a signed-out visitor would, with no drafts, and no view is counted; an entity in a members-only or private space gets `404`.
+</ParamField>
+
+**Returns:** `Promise<Entity>`, the [entity](/v8/data-models/entity). An entity deleted in ghost mode comes back as a [deleted entity](/v8/data-models/entity#deleted-entities), and one a moderator removed as a [placeholder](/v8/data-models/entity#removed-entities), except to its author.
+
+**Errors:** `404 entity/not-found` when no such entity exists, or when it isn't available to the caller: it is someone else's draft, soft-deleted, in a space they can't read, or its author blocked them. `404 entity/user-not-found` when no user matches `actingUserId`.
 
 ---
 
 ### fetchEntityByForeignId
 
-Fetches an entity by your application's own identifier. It only reads: an entity that doesn't exist throws a `404`. To create the entity when missing, use [`fetchOrCreateEntityByForeignId`](#fetchorcreateentitybyforeignid). A removed entity is returned in full to its author and as a [placeholder](/v8/data-models/entity#removed-entities) to everyone else.
+Fetches a single entity by the `foreignId` you gave it when it was created. It only reads: to create the entity when it is missing, use [`fetchOrCreateEntityByForeignId`](#fetchorcreateentitybyforeignid).
 
 **Endpoint:** [`GET /entities/by-foreign-id`](/v8/api-reference/entities/fetch-entity-by-foreign-id)
 
 ```typescript
 const entity = await sublay.entities.fetchEntityByForeignId({
-  foreignId: "post-42",
+  foreignId: "article-42",
 });
 ```
 
 <ParamField body="foreignId" type="string" required>
-  Your application's entity identifier, matched exactly as sent. An empty or whitespace-only `foreignId` throws `400 entity/invalid-query`; nothing is looked up or created.
-</ParamField>
-
-<ParamField body="actingUserId" type="string">
-  The user to read as: you get exactly what their own access token would get (their drafts, blocks, `saved`, their own reaction, top comments), and the read counts as their view. Omit it for the anonymous view (drafts return `404`; no view is counted).
+  Your ID for the entity, matched exactly as sent. A blank one is refused with `400 entity/invalid-query`.
 </ParamField>
 
 <ParamField body="include" type="EntityIncludeParam">
-  Associations to populate, as a single value or an array: `"user"`, `"space"`, `"topComments"`, `"saved"`, `"files"`, `"grants"`. `"topComments"` adds the entity's best top-level comments as full `Comment` objects — see [Top comments](/v8/data-models/entity#top-comments). `"saved"` adds `saved: { isSaved, collections }`, the user's saved state for the entity — see [Saved state](/v8/data-models/entity#saved-state).
+  Extra data to add, as a single value or an array:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary). `null` for an entity with no author.
+  - `"space"`: the space the entity is in, as a [space summary](/v8/data-models/space#space-summary) with the acting user's `isMember` and `userStatus`. `null` when it is in none.
+  - `"topComments"`: its best top-level comments, each with its author. See [Top Comments](/v8/data-models/entity#top-comments).
+  - `"saved"`: `{ isSaved, collections }`, whether the acting user saved it and in which of their collections. See [Saved State](/v8/data-models/entity#saved-state).
+  - `"files"`: every file record in the response: the entity's `files`, the `avatarFile` of its author and its space, and the files and avatars of its top comments. Empty without the `files-images` bundle.
+  - `"grants"`: its [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
 </ParamField>
 
-<ParamField body="topCommentsLimit" type="number">
-  With `include` containing `"topComments"`: how many top comments per entity. Server default `1`, maximum `5`. Rejected (`400`) without `"topComments"` in `include`.
+<ParamField body="topCommentsLimit" type="number" default={1}>
+  How many top comments to bring, from `1`. A number above `5` is treated as `5`. Needs `"topComments"` in `include`; without it the call is refused with `400 entity/invalid-query`.
 </ParamField>
 
-<ParamField body="topCommentsSortByReaction" type="ReactionType">
-  With `include` containing `"topComments"`: the reaction whose raw count ranks the top comments. Server default `"upvote"`. Rejected (`400`) without `"topComments"` in `include`.
+<ParamField body="topCommentsSortByReaction" type="ReactionType" default="upvote">
+  The reaction whose count ranks the top comments: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Needs `"topComments"` in `include`; without it the call is refused with `400 entity/invalid-query`.
 </ParamField>
 
-**Returns:** `Promise<Entity>`
+<ParamField body="actingUserId" type="string">
+  The user to read as: you get exactly what their own access token would get (their drafts, blocks, saved state and own reaction, and moderation details only where they may see them), and the read counts as their view. Without it you get what a signed-out visitor would, with no drafts, and no view is counted; an entity in a members-only or private space gets `404`.
+</ParamField>
+
+**Returns:** `Promise<Entity>`, the [entity](/v8/data-models/entity), under the same rules as [`fetchEntity`](#fetchentity).
+
+**Errors:** `404 entity/not-found` when no such entity exists, or when it isn't available to the caller: it is someone else's draft, soft-deleted, in a space they can't read, or its author blocked them. `404 entity/user-not-found` when no user matches `actingUserId`.
 
 ---
 
 ### fetchOrCreateEntityByForeignId
 
-Returns the entity with your application's identifier, or creates it when there is none. The entity it creates carries only the `foreignId`: no title, content or author (an app-owned entity). A service key may always create it, whatever the project's **Who can create entities without an author** setting, except when it names a suspended user in `actingUserId`: that returns `403 user/suspended` and nothing is created. Props type: `FetchOrCreateEntityByForeignIdProps`. A removed entity is returned in full to its author and as a [placeholder](/v8/data-models/entity#removed-entities) to everyone else.
+Fetches the entity with a `foreignId`, or creates it when there is none. Use it to add comments and reactions to content you keep in your own system, such as articles. The entity it creates carries only the `foreignId`: no title, content or author. A service key may always create it, whatever the project's **Who can create entities without an author** setting.
 
 **Endpoint:** [`GET /entities/by-foreign-id`](/v8/api-reference/entities/fetch-entity-by-foreign-id)
 
 ```typescript
 const { entity, created } = await sublay.entities.fetchOrCreateEntityByForeignId({
-  foreignId: "post-42",
+  foreignId: "article-42",
 });
 ```
 
 <ParamField body="foreignId" type="string" required>
-  Your application's entity identifier, matched exactly as sent. An empty or whitespace-only `foreignId` throws `400 entity/invalid-query`; nothing is looked up or created.
-</ParamField>
-
-<ParamField body="actingUserId" type="string">
-  The user to read as, as on [`fetchEntityByForeignId`](#fetchentitybyforeignid). It shapes the read only: an entity this call creates is always app-owned. An existing entity this user can't read comes back as `404`, and nothing is created.
+  Your ID for the entity, matched exactly as sent. A blank one is refused with `400 entity/invalid-query`.
 </ParamField>
 
 <ParamField body="include" type="EntityIncludeParam">
-  Associations to populate, as a single value or an array: `"user"`, `"space"`, `"topComments"`, `"saved"`, `"files"`, `"grants"`. `"topComments"` adds the entity's best top-level comments as full `Comment` objects — see [Top comments](/v8/data-models/entity#top-comments). `"saved"` adds `saved: { isSaved, collections }`, the user's saved state for the entity — see [Saved state](/v8/data-models/entity#saved-state).
+  Extra data to add, as a single value or an array:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary). `null` for an entity with no author.
+  - `"space"`: the space the entity is in, as a [space summary](/v8/data-models/space#space-summary) with the acting user's `isMember` and `userStatus`. `null` when it is in none.
+  - `"topComments"`: its best top-level comments, each with its author. See [Top Comments](/v8/data-models/entity#top-comments).
+  - `"saved"`: `{ isSaved, collections }`, whether the acting user saved it and in which of their collections. See [Saved State](/v8/data-models/entity#saved-state).
+  - `"files"`: every file record in the response: the entity's `files`, the `avatarFile` of its author and its space, and the files and avatars of its top comments. Empty without the `files-images` bundle.
+  - `"grants"`: its [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
 </ParamField>
 
-<ParamField body="topCommentsLimit" type="number">
-  With `include` containing `"topComments"`: how many top comments per entity. Server default `1`, maximum `5`. Rejected (`400`) without `"topComments"` in `include`.
+<ParamField body="topCommentsLimit" type="number" default={1}>
+  How many top comments to bring, from `1`. A number above `5` is treated as `5`. Needs `"topComments"` in `include`; without it the call is refused with `400 entity/invalid-query`.
 </ParamField>
 
-<ParamField body="topCommentsSortByReaction" type="ReactionType">
-  With `include` containing `"topComments"`: the reaction whose raw count ranks the top comments. Server default `"upvote"`. Rejected (`400`) without `"topComments"` in `include`.
+<ParamField body="topCommentsSortByReaction" type="ReactionType" default="upvote">
+  The reaction whose count ranks the top comments: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Needs `"topComments"` in `include`; without it the call is refused with `400 entity/invalid-query`.
 </ParamField>
 
-**Returns:** `Promise<FetchOrCreateEntityByForeignIdResult>`: `{ entity: Entity; created: boolean }`. `created` is `true` when this call created the entity (HTTP `201`) and `false` when it already existed (HTTP `200`, also when another call created it concurrently). A `foreignId` whose entity was deleted stays taken: the call throws `409 entity/foreign-id-taken` and creates nothing. See [Fetch Entity by Foreign ID](/v8/api-reference/entities/fetch-entity-by-foreign-id).
+<ParamField body="actingUserId" type="string">
+  The user to read as, as on [`fetchEntityByForeignId`](#fetchentitybyforeignid). It shapes the read only: an entity this call creates still has no author.
+</ParamField>
+
+**Returns:** `Promise<FetchOrCreateEntityByForeignIdResult>`: `{ entity, created }`. `entity` is the [entity](/v8/data-models/entity), under the same rules as [`fetchEntity`](#fetchentity). `created` is `true` when this call created it, `false` when it already existed, also when another call created it at the same moment.
+
+**Errors:** `409 entity/foreign-id-taken` (a soft-deleted entity holds this `foreignId`; nothing is created), `404 entity/not-found` (the entity exists but isn't available to the caller), `403 user/suspended` (there is no such entity, and the user in `actingUserId` is suspended), `400 entity/webhook-validation-failed`, `404 entity/user-not-found` (no user matches `actingUserId`). See [Fetch Entity by Foreign ID](/v8/api-reference/entities/fetch-entity-by-foreign-id#error-responses) for the full list.
 
 ---
 
 ### fetchEntityByShortId
 
-Fetches an entity by its short, human-readable ID (used in share URLs). A removed entity is returned in full to its author and as a [placeholder](/v8/data-models/entity#removed-entities) to everyone else.
+Fetches a single entity by its `shortId`, the short identifier Sublay gives every entity for share links.
 
 **Endpoint:** [`GET /entities/by-short-id`](/v8/api-reference/entities/fetch-entity-by-short-id)
 
 ```typescript
-const entity = await sublay.entities.fetchEntityByShortId({ shortId: "abc12" });
+const entity = await sublay.entities.fetchEntityByShortId({
+  shortId: "k7Qm2x",
+});
 ```
 
 <ParamField body="shortId" type="string" required>
-  The entity's short ID.
-</ParamField>
-
-<ParamField body="actingUserId" type="string">
-  The user to read as: you get exactly what their own access token would get (their drafts, blocks, `saved`, their own reaction, top comments), and the read counts as their view. Omit it for the anonymous view (drafts return `404`; no view is counted).
+  The entity's `shortId`.
 </ParamField>
 
 <ParamField body="include" type="EntityIncludeParam">
-  Associations to populate, as a single value or an array: `"user"`, `"space"`, `"topComments"`, `"saved"`, `"files"`, `"grants"`. `"topComments"` adds the entity's best top-level comments as full `Comment` objects — see [Top comments](/v8/data-models/entity#top-comments). `"saved"` adds `saved: { isSaved, collections }`, the user's saved state for the entity — see [Saved state](/v8/data-models/entity#saved-state).
+  Extra data to add, as a single value or an array:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary). `null` for an entity with no author.
+  - `"space"`: the space the entity is in, as a [space summary](/v8/data-models/space#space-summary) with the acting user's `isMember` and `userStatus`. `null` when it is in none.
+  - `"topComments"`: its best top-level comments, each with its author. See [Top Comments](/v8/data-models/entity#top-comments).
+  - `"saved"`: `{ isSaved, collections }`, whether the acting user saved it and in which of their collections. See [Saved State](/v8/data-models/entity#saved-state).
+  - `"files"`: every file record in the response: the entity's `files`, the `avatarFile` of its author and its space, and the files and avatars of its top comments. Empty without the `files-images` bundle.
+  - `"grants"`: its [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
 </ParamField>
 
-<ParamField body="topCommentsLimit" type="number">
-  With `include` containing `"topComments"`: how many top comments per entity. Server default `1`, maximum `5`. Rejected (`400`) without `"topComments"` in `include`.
+<ParamField body="topCommentsLimit" type="number" default={1}>
+  How many top comments to bring, from `1`. A number above `5` is treated as `5`. Needs `"topComments"` in `include`; without it the call is refused with `400 entity/invalid-query`.
 </ParamField>
 
-<ParamField body="topCommentsSortByReaction" type="ReactionType">
-  With `include` containing `"topComments"`: the reaction whose raw count ranks the top comments. Server default `"upvote"`. Rejected (`400`) without `"topComments"` in `include`.
+<ParamField body="topCommentsSortByReaction" type="ReactionType" default="upvote">
+  The reaction whose count ranks the top comments: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Needs `"topComments"` in `include`; without it the call is refused with `400 entity/invalid-query`.
 </ParamField>
 
-**Returns:** `Promise<Entity>`
+<ParamField body="actingUserId" type="string">
+  The user to read as: you get exactly what their own access token would get (their drafts, blocks, saved state and own reaction, and moderation details only where they may see them), and the read counts as their view. Without it you get what a signed-out visitor would, with no drafts, and no view is counted; an entity in a members-only or private space gets `404`.
+</ParamField>
+
+**Returns:** `Promise<Entity>`, the [entity](/v8/data-models/entity), under the same rules as [`fetchEntity`](#fetchentity).
+
+**Errors:** `404 entity/not-found` when no such entity exists, or when it isn't available to the caller: it is someone else's draft, soft-deleted, in a space they can't read, or its author blocked them. `404 entity/user-not-found` when no user matches `actingUserId`.
 
 ---
 
 ### fetchManyEntities
 
-Fetches a filtered, paginated list of entities. Supports rich filtering by metadata, keywords, location, and more.
+Fetches one page of entities, filtered and sorted. Drafts, soft-deleted and ghost-deleted entities, and entities in spaces the caller can't read, are always left out.
 
 **Endpoint:** [`GET /entities`](/v8/api-reference/entities/fetch-many-entities)
 
 ```typescript
 const { data, pagination } = await sublay.entities.fetchManyEntities({
-  spaceId: "spc_abc123",
-  sortBy: "hot",
+  sortBy: "top",
+  timeFrame: "week",
+  keywordsFilters: { includes: ["travel"] },
+  metadataFilters: { includes: { category: "blog" } },
+  include: "user",
   page: 1,
   limit: 20,
-  metadataFilters: { includes: { category: "blog" } },
 });
 ```
 
+<ParamField body="page" type="number" default={1}>
+  Page number, starting at `1`.
+</ParamField>
+
+<ParamField body="limit" type="number" default={10}>
+  Entities per page: a whole number from `1` to `100`. A larger one is refused with `400 entity/invalid-query`, never lowered to `100`.
+</ParamField>
+
+<ParamField body="sortBy" type="string" default="createdAt">
+  What to sort by:
+
+  - `"createdAt"`: creation time.
+  - `"top"`: the count of one reaction, `sortByReaction`.
+  - `"hot"`: an engagement score that fades with age. See [Hot Ranking](/v8/sdk/entity-lists/fetch-entities#hot-ranking).
+  - `"controversial"`: many up and down votes with a close split first.
+  - `"metadata.<property>"`: a top-level metadata field, such as `"metadata.price"`. The name can hold letters, digits and `_`.
+</ParamField>
+
+<ParamField body="sortDir" type='"asc" | "desc"' default="desc">
+  The sort direction. Leave it out with `"hot"` and `"controversial"`, which rank one way only: sending it is refused with `400 entity/invalid-query`.
+</ParamField>
+
+<ParamField body="sortByReaction" type="ReactionType" default="upvote">
+  With `sortBy: "top"` only: the reaction to rank by. One of `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Not sent with any other sort.
+</ParamField>
+
+<ParamField body="sortType" type='"auto" | "numeric" | "text" | "boolean" | "timestamp"' default="auto">
+  How a `"metadata.<property>"` sort reads the values. `"auto"` compares them by their own type. See [Sorting by Metadata](/v8/sdk/entity-lists/fetch-entities#sorting-by-metadata).
+</ParamField>
+
+<ParamField body="timeFrame" type='"hour" | "day" | "week" | "month" | "year"'>
+  Only entities created within this window, counted back from now.
+</ParamField>
+
 <ParamField body="sourceId" type='string | "none"'>
-  Only entities from this source, or `"none"` for entities with no source. Left out: any source.
+  Only entities from this source, or `"none"` for entities with no source. Left out: any source, or none.
 </ParamField>
 
 <ParamField body="spaceId" type='string | "none"'>
-  Only entities in this space, or `"none"` for entities in no space. Left out: any space, or none.
-</ParamField>
-
-<ParamField body="sortBy" type="string">
-  Sort order: `"createdAt"` (chronological — honors `sortDir`), `"hot"` (trending), `"top"` (highest scored), or `"controversial"`. A `"metadata.<prop>"` value is also accepted to sort by a metadata field.
-</ParamField>
-
-<ParamField body="sortDir" type="string">
-  Sort direction: `"asc"` or `"desc"`. Not accepted with `"hot"` or `"controversial"`, which rank one way only.
-</ParamField>
-
-<ParamField body="sortType" type="string">
-  How to interpret a metadata sort value: `"auto"`, `"numeric"`, `"text"`, `"boolean"`, or `"timestamp"`.
-</ParamField>
-
-<ParamField body="sortByReaction" type="string">
-  Which reaction `top` ranks by: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"`, or `"funny"`. Defaults to `"upvote"`. Only used with `sortBy: "top"`; with any other sort it is ignored and not sent.
-</ParamField>
-
-<ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
-</ParamField>
-
-<ParamField body="limit" type="number">
-  Results per page: a whole number from `1` to `100`. Defaults to `10`. A larger value is rejected with `400 entity/invalid-query`, never lowered to `100`.
-</ParamField>
-
-<ParamField body="include" type="EntityIncludeParam">
-  Associations to populate, as a single value or an array: `"user"`, `"space"`, `"topComments"`, `"saved"`, `"files"`, `"grants"`. `"topComments"` adds the entity's best top-level comments as full `Comment` objects — see [Top comments](/v8/data-models/entity#top-comments). `"saved"` adds `saved: { isSaved, collections }`, the user's saved state for the entity — see [Saved state](/v8/data-models/entity#saved-state).
-</ParamField>
-
-<ParamField body="topCommentsLimit" type="number">
-  With `include` containing `"topComments"`: how many top comments per entity. Server default `1`, maximum `5`. Rejected (`400`) without `"topComments"` in `include`.
-</ParamField>
-
-<ParamField body="topCommentsSortByReaction" type="ReactionType">
-  With `include` containing `"topComments"`: the reaction whose raw count ranks the top comments. Server default `"upvote"`. Rejected (`400`) without `"topComments"` in `include`.
-</ParamField>
-
-<ParamField body="timeFrame" type="string">
-  Time window to restrict results to: `"hour"`, `"day"`, `"week"`, `"month"`, or `"year"`.
+  Only entities in this space (not in the spaces below it), or `"none"` for entities in no space. Left out: any space, or none.
 </ParamField>
 
 <ParamField body="userId" type="string">
-  Author filter: returns only entities authored by this user. Not the viewer: that is `actingUserId`.
+  Only entities whose author is this user. This isn't the viewer: that is `actingUserId`. When both name the same user, the list also has their own entities a moderator removed.
 </ParamField>
 
-<ParamField body="actingUserId" type="string">
-  The user to list as: you get exactly what their own access token would get (`followedOnly` and `blockedFilter` for them, their own removed entities when `userId` names them, `saved`, their own reactions, top comments), and the reads count as their views. Omit it for the anonymous view.
+<ParamField body="followedOnly" type="boolean" default={false}>
+  `true` returns only entities whose author the acting user follows. Use it or `userId`, not both. Without `actingUserId` the call is refused with `400 entity/viewer-required`. Requires the `follows` bundle.
 </ParamField>
 
-<ParamField body="followedOnly" type="boolean">
-  When `true`, returns only entities from users the viewer (`actingUserId`) follows. Without `actingUserId` the request is refused with `400 entity/viewer-required`.
+<ParamField body="keywordsFilters" type="{ includes?: string[]; doesNotInclude?: string[] }">
+  The entity has all (`includes`) or none (`doesNotInclude`) of these keywords. They match whole and by case. At most 100 in each array.
 </ParamField>
 
-<ParamField body="keywordsFilters" type="object">
-  Filter by keyword tags: `{ includes?: string[]; doesNotInclude?: string[] }`.
+<ParamField body="titleFilters" type="{ hasTitle?: boolean; includes?: string | string[]; doesNotInclude?: string | string[] }">
+  Filters by the title. Send one of the three per request:
 
-  Each array of values holds at most 100.
+  - `hasTitle`: `true` for entities with a title, `false` for those without.
+  - `includes`: the title contains this text, or at least one of an array of texts, ignoring case.
+  - `doesNotInclude`: the title contains none of them, ignoring case.
+
+  An array holds at most 100 texts.
 </ParamField>
 
-<ParamField body="metadataFilters" type="object">
-  Filter by metadata fields: `{ includes?, includesAny?, doesNotInclude?, exists?: string[], doesNotExist?: string[] }`.
-
-  `includesAny`, `exists` and `doesNotExist` hold at most 100 items each, and `doesNotInclude` at most 100 keys.
+<ParamField body="contentFilters" type="{ hasContent?: boolean; includes?: string | string[]; doesNotInclude?: string | string[] }">
+  Filters by the text, with the same rules as `titleFilters`: send one of the three per request.
 </ParamField>
 
-<ParamField body="titleFilters" type="object">
-  Filter by title: `{ hasTitle?: boolean; includes?: string | string[]; doesNotInclude?: string | string[] }`. `hasTitle: true` keeps only entities with a title, `false` only those without.
-
-  An `includes` or `doesNotInclude` array holds at most 100 values.
+<ParamField body="attachmentsFilters" type="{ hasAttachments?: boolean }">
+  `true` for entities with `attachments`, `false` for those without. Uploaded `files` don't count.
 </ParamField>
 
-<ParamField body="contentFilters" type="object">
-  Filter by content: `{ hasContent?: boolean; includes?: string | string[]; doesNotInclude?: string | string[] }`. `hasContent: true` keeps only entities with content, `false` only those without.
-
-  An `includes` or `doesNotInclude` array holds at most 100 values.
+<ParamField body="locationFilters" type="{ latitude: string; longitude: string; radius: string }">
+  Only entities within `radius` meters of a point. All three are strings, such as `{ latitude: "40.7128", longitude: "-74.0060", radius: "5000" }`. `radius` is greater than `0` and at most 20,000,000.
 </ParamField>
 
-<ParamField body="attachmentsFilters" type="object">
-  Filter by attachments: `{ hasAttachments?: boolean }`. `true`: only entities with attachments; `false`: only entities without.
+<ParamField body="metadataFilters" type="{ includes?: Record<string, any>; includesAny?: Record<string, any>[]; doesNotInclude?: Record<string, any>; exists?: string[]; doesNotExist?: string[] }">
+  Filters by the metadata. The entity must match every field you send:
+
+  - `includes`: it has all of these pairs.
+  - `includesAny`: it has all the pairs of at least one of these objects.
+  - `doesNotInclude`: it has none of these pairs.
+  - `exists`, `doesNotExist`: it has all, or none, of these top-level keys.
+
+  Filters match text, and `true` or `false` at the top level, but not numbers or booleans inside a nested object. To match those, store them as text, or [send the filter as JSON](/v8/api-reference/entities/fetch-many-entities#object-filters) to the endpoint yourself. Each array, and the keys of `doesNotInclude`, hold at most 100.
 </ParamField>
 
-<ParamField body="locationFilters" type="object">
-  Filter within a geographic radius: `{ latitude: string; longitude: string; radius: string }`.
+<ParamField body="nsfwFilter" type='"include-all" | "exclude" | "only"' default="include-all">
+  `"exclude"` leaves out NSFW entities, `"only"` returns only those. An entity counts as NSFW when its own flag is set or its space counts as NSFW. See [NSFW Flagging](/v8/data-models/entity#nsfw-flagging).
 </ParamField>
 
-<ParamField body="nsfwFilter" type='"include-all" | "exclude" | "only"'>
-  Filter by effective NSFW (`entity.nsfw OR its space's nsfwEffective`). `"include-all"` (default) adds no predicate; `"exclude"` drops effective-NSFW entities; `"only"` returns only them. See [Entity NSFW flagging](/v8/data-models/entity#nsfw-flagging).
+<ParamField body="blockedFilter" type='"exclude" | "include-outbound-blocked"' default="exclude">
+  Entities of users in a [block](/v8/sdk/moderation/overview#blocking) with the acting user. `"exclude"` leaves them out, whichever of the two did the blocking. `"include-outbound-blocked"` brings back those of users the acting user blocked, for a "view anyway" choice. Needs the `moderation` bundle to have an effect.
 </ParamField>
 
-<ParamField body="blockedFilter" type='"exclude" | "include-outbound-blocked"'>
-  How to treat entities authored by users the viewer is [block-edged](/v8/sdk/moderation/overview#blocking) with. `"exclude"` (default) hides them; `"include-outbound-blocked"` re-includes only the viewer's own outbound-blocked authors — never content from users who blocked the viewer. No effect without the `moderation` bundle.
+<ParamField body="include" type="EntityIncludeParam">
+  Extra data to add to every entity, as a single value or an array:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary). `null` for an entity with no author.
+  - `"space"`: the space the entity is in, as a [space summary](/v8/data-models/space#space-summary) with the acting user's `isMember` and `userStatus`. `null` when it is in none.
+  - `"topComments"`: its best top-level comments, each with its author. See [Top Comments](/v8/data-models/entity#top-comments).
+  - `"saved"`: `{ isSaved, collections }`, whether the acting user saved it and in which of their collections. See [Saved State](/v8/data-models/entity#saved-state).
+  - `"files"`: every file record in the response: the entity's `files`, the `avatarFile` of its author and its space, and the files and avatars of its top comments. Empty without the `files-images` bundle.
+  - `"grants"`: its [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
 </ParamField>
 
-<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
-  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+<ParamField body="topCommentsLimit" type="number" default={1}>
+  How many top comments to bring for each entity, from `1`. A number above `5` is treated as `5`. Needs `"topComments"` in `include`; without it the call is refused with `400 entity/invalid-query`.
+</ParamField>
 
-  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+<ParamField body="topCommentsSortByReaction" type="ReactionType" default="upvote">
+  The reaction whose count ranks the top comments: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Needs `"topComments"` in `include`; without it the call is refused with `400 entity/invalid-query`.
+</ParamField>
+
+<ParamField body="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean }">
+  Adds a `spaceReputation` number to each returned author: their reputation in one space. Covers the entities' authors (needs `"user"` in `include`) and the authors of `topComments`. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the author has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for each entity's own space, or `"none"` for the reputation earned outside any space.
   - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
 </ParamField>
 
-**Returns:** `Promise<PaginatedResponse<Entity>>`
-
----
-
-### updateEntity
-
-Updates fields on an existing entity, as its author, and adds or removes its files.
-
-**Endpoint:** [`PATCH /entities/:entityId`](/v8/api-reference/entities/update-entity)
-
-```typescript
-const entity = await sublay.entities.updateEntity({
-  entityId: "ent_xyz789",
-  actingUserId: "usr_abc123",
-  title: "Updated Title",
-  metadata: { featured: true },
-});
-```
-
-<ParamField body="entityId" type="string" required>
-  The Sublay entity ID to update.
-</ParamField>
-
-<ParamField body="title" type="string | null">
-  New title. Up to 300 characters. `null` or an empty string clears it. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
-</ParamField>
-
-<ParamField body="content" type="string | null">
-  New content body. Up to 100,000 characters. `null` or an empty string clears it.
-</ParamField>
-
-<ParamField body="attachments" type="array">
-  Updated attachments list.
-
-  At most 50.
-</ParamField>
-
-<ParamField body="keywords" type="string[]">
-  Updated keywords list.
-
-  At most 50, each up to 500 characters.
-</ParamField>
-
-<ParamField body="location" type="object | null">
-  Updated coordinates `{ latitude: number; longitude: number }`. `null` clears it.
-</ParamField>
-
-<ParamField body="metadata" type="object">
-  Replaces the entity's metadata wholesale (not merged). Up to 64 KB as JSON.
-</ParamField>
-
-<ParamField body="mentions" type="array">
-  Updated user mentions list.
-
-  At most 50.
-</ParamField>
-
 <ParamField body="actingUserId" type="string">
-  The user this edit acts as. Required when the entity has an author: pass the author, and the request runs exactly as their own (`400 entity/missing-user-id` without it; anyone else gets `403`). Omit it only for an app-owned entity.
+  The user to list as: you get exactly what their own access token would get (`followedOnly`, blocks, entities in spaces they can read, saved state and own reactions), and the entities on the page count as viewed by them. Without it you get what a signed-out visitor would, and no view is counted.
 </ParamField>
 
-<ParamField body="nsfw" type="boolean">
-  Updated NSFW own-flag (the owner's). A space moderator flagging another user's entity uses `spaces.setSpaceEntityNsfw` instead. See [Entity NSFW flagging](/v8/data-models/entity#nsfw-flagging).
-</ParamField>
+**Returns:** `Promise<PaginatedResponse<Entity>>`: `{ data, pagination: { page, pageSize, totalPages, totalItems, hasMore } }`, where `data` holds [entities](/v8/data-models/entity).
 
-<ParamField body="images" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[] }">
-  Images to append after the entity's files, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for entity images. Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png`, `image/webp`, `image/avif` or `image/tiff`; without it the file goes as `application/octet-stream` and is refused with `400 entity/unsupported-file-type`); a `Blob` keeps its own type. A PDF goes in `files`: in `images` it isn't a valid image (`422 entity/invalid-image`). With images or files, the request is sent as `multipart/form-data`. Requires the `files-images` bundle.
-</ParamField>
-
-<ParamField body="files" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[] }">
-  Files to append after the entity's files, stored as uploaded (any file except programs, scripts, installers, disk images and Office files with macros, see [Accepted files](/v8/data-models/file#accepted-files); pass `mimeType` with a `Uint8Array`). Requires the `files-images` bundle.
-</ParamField>
-
-<ParamField body="pathParts" type="string[]">
-  Sub-folders for the files this call uploads, under the project's base folder for the `entities` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 entity/client-folders-off` when the project's settings turn client sub-folders off for that kind; a service key follows the setting like any caller. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
-</ParamField>
-
-<ParamField body="removeFileIds" type="string[]">
-  Ids of the entity's files to remove (ids in its `files`). Works alone or with uploads. Any other id throws a `400` (`entity/invalid-remove-file-ids`, with `invalidIds`).
-
-  At most 100.
-</ParamField>
-
-<ParamField body="include" type='"files" | "files"[]'>
-  What the response adds: `"files"`, the entity's files as they now are and its author's `avatarFile` (empty values without the files-images bundle). Without it the response has no `files`, even after an upload or removal.
-</ParamField>
-
-Pass `null` to clear a field, with or without `images` or `files`. With a file, the SDK sends a cleared field as an empty value; the result is the same.
-
-**Returns:** `Promise<Entity>`. With `include: "files"`, the entity carries its `files` as they now are and its author's `avatarFile`.
-
----
-
-### deleteEntity
-
-Deletes an entity, as its author. What the delete does follows the project's [deletion mode](/v8/api-reference/entities/delete-entity#deletion-modes): permanent (the default) erases it with everything under it; soft hides it and its comments until [`restoreEntity`](#restoreentity) brings it back; ghost removes its content and author and keeps it in place as deleted, with no undo. No option changes the mode, and there is no method to purge a soft-deleted entity: that is done from the dashboard. Deleting a published entity takes back the author's reputation for creating it, once: not for a draft, and not again for an entity already deleted.
-
-**Endpoint:** [`DELETE /entities/:entityId`](/v8/api-reference/entities/delete-entity)
-
-```typescript
-await sublay.entities.deleteEntity({ entityId: "ent_xyz789", actingUserId: "usr_abc123" });
-```
-
-<ParamField body="entityId" type="string" required>
-  The Sublay entity ID to delete.
-</ParamField>
-
-<ParamField body="actingUserId" type="string">
-  The user this delete acts as. Required when the entity has an author: pass the author, and the request runs exactly as their own (`400 entity/missing-user-id` without it; anyone else gets `403`). Omit it only for an app-owned entity.
-</ParamField>
-
-**Returns:** `Promise<void>`
-
----
-
-### restoreEntity
-
-Restores a soft-deleted entity: the entity, its comments, its files and its author's reputation for creating it come back (collection entries and closed reports don't). Answers `404 entity/not-found` for an entity that isn't soft-deleted, was deleted in ghost mode, or isn't the acting user's. The restore follows the posting rules of the entity's space, with the refusals [Restore Entity](/v8/api-reference/entities/restore-entity#error-responses) lists.
-
-**Endpoint:** [`POST /entities/:entityId/restore`](/v8/api-reference/entities/restore-entity)
-
-```typescript
-const entity = await sublay.entities.restoreEntity({
-  entityId: "ent_xyz789",
-  actingUserId: "usr_abc123",
-});
-```
-
-<ParamField body="entityId" type="string" required>
-  The soft-deleted entity's ID.
-</ParamField>
-
-<ParamField body="actingUserId" type="string">
-  The user this restore acts as. Required when the entity has an author: pass the author, and the request runs exactly as their own (`400 entity/missing-user-id` without it; anyone else gets `404`). Omit it only for an app-owned entity.
-</ParamField>
-
-<ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the entity's `files` and its author's `avatarFile` (empty values without the files-images bundle).
-</ParamField>
-
-**Returns:** `Promise<Entity>`: the restored entity, with its author as `user`.
-
----
-
-### fetchDeletedEntities
-
-Lists soft-deleted entities, most recently deleted first: the acting user's own, or the app-owned (author-less) ones when no user is named. Soft-deleted drafts are included; entities deleted in ghost mode aren't. See [Fetch Deleted Entities](/v8/api-reference/entities/fetch-deleted-entities).
-
-**Endpoint:** [`GET /entities/deleted`](/v8/api-reference/entities/fetch-deleted-entities)
-
-```typescript
-const { data, pagination } = await sublay.entities.fetchDeletedEntities({
-  actingUserId: "usr_abc123",
-  page: 1,
-  limit: 20,
-});
-```
-
-<ParamField body="actingUserId" type="string">
-  The user whose soft-deleted entities to list. Omit it to list the app-owned ones.
-</ParamField>
-
-<ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
-</ParamField>
-
-<ParamField body="limit" type="number">
-  Results per page: a whole number from `1` to `100`. Defaults to `10`. A larger value is rejected with `400 entity/invalid-query`, never lowered to `100`.
-</ParamField>
-
-<ParamField body="include" type="DeletedEntityIncludeParam">
-  Associations to expand, as a single value or an array: `"user"`, `"space"`, `"files"`, `"grants"`.
-</ParamField>
-
-**Returns:** `Promise<PaginatedResponse<Entity>>`
-
----
-
-### incrementEntityViews
-
-Increments the view counter on an entity. Call this when a user views content to track engagement. It always acts as your app and takes no `actingUserId`.
-
-**Endpoint:** [`POST /entities/:entityId/increment-views`](/v8/api-reference/entities/increment-entity-views)
-
-```typescript
-const entity = await sublay.entities.incrementEntityViews({
-  entityId: "ent_xyz789",
-  count: 1,
-});
-```
-
-<ParamField body="entityId" type="string" required>
-  The Sublay entity ID.
-</ParamField>
-
-<ParamField body="count" type="number">
-  Number to add to the view counter: an integer of at least `1`. Defaults to `1`. Sent as a JSON number in the request body.
-</ParamField>
-
-<ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the entity's `files` (`[]` without the files-images bundle). Without it there is no `files` key.
-</ParamField>
-
-**Returns:** `Promise<EntityRecord & { files?: File[] }>`: the stored entity record, without the computed fields (`commentsCount`, `userReaction`, `nsfwEffective`) or the other associations (`user`, `space`, `topComments`, `saved`, `grants`); with `include: "files"`, its `files`. Moderation details (`moderationReason`, `moderatedById`, `moderatedByType`) read as `null`.
+**Errors:** `400 entity/invalid-query` (a field has a value it doesn't take, such as a `limit` above `100`), `400 entity/viewer-required`, `403 database/tables-not-available` (`followedOnly` without the `follows` bundle), `404 entity/user-not-found` (no user matches `actingUserId`). See [Fetch Many Entities](/v8/api-reference/entities/fetch-many-entities#error-responses) for the full list.
 
 ---
 
 ### fetchDrafts
 
-Fetches a user's unpublished draft entities. A draft marked removed (`moderationStatus: "removed"`) is listed too, but it can't be published or edited, only deleted.
+Fetches one page of a user's drafts, most recently updated first. A draft a moderator removed (`moderationStatus: "removed"`) is listed too; it can't be edited or published, only deleted.
 
 **Endpoint:** [`GET /entities/drafts`](/v8/api-reference/entities/fetch-drafts)
 
 ```typescript
 const { data, pagination } = await sublay.entities.fetchDrafts({
-  actingUserId: "usr_abc123",
   page: 1,
   limit: 20,
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
 });
 ```
 
-<ParamField body="actingUserId" type="string" required>
-  The user the service key acts as, whose drafts to fetch.
+<ParamField body="page" type="number" default={1}>
+  Page number, starting at `1`.
 </ParamField>
 
-<ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
-</ParamField>
-
-<ParamField body="limit" type="number">
-  Results per page: a whole number from `1` to `100`. Defaults to `10`. A larger value is rejected with `400 entity/invalid-query`, never lowered to `100`.
+<ParamField body="limit" type="number" default={10}>
+  Drafts per page: a whole number from `1` to `100`. A larger one is refused with `400 entity/invalid-query`, never lowered to `100`.
 </ParamField>
 
 <ParamField body="sourceId" type='string | "none"'>
-  Only drafts from this source, or `"none"` for drafts with no source. Left out: any source.
+  Only drafts from this source, or `"none"` for drafts with no source. Left out: any source, or none.
 </ParamField>
 
 <ParamField body="spaceId" type='string | "none"'>
-  Only drafts in this space, or `"none"` for drafts in no space. Left out: any space, or none.
+  Only drafts in this space (not in the spaces below it), or `"none"` for drafts in no space. Left out: any space, or none.
 </ParamField>
 
 <ParamField body="include" type="DraftIncludeParam">
-  Associations to populate: `"user"`, `"space"`, `"files"`, `"grants"` (a single value or an array).
+  Extra data to add to every entity, as a single value or an array:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary).
+  - `"space"`: the space the entity is in, as a [space summary](/v8/data-models/space#space-summary). `null` when it is in none.
+  - `"files"`: the entity's `files`, and the `avatarFile` of its author and its space. Empty without the `files-images` bundle.
+  - `"grants"`: its [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
 </ParamField>
 
-**Returns:** `Promise<PaginatedResponse<Entity>>`
+<ParamField body="actingUserId" type="string" required>
+  The user whose drafts to fetch. Without it the server refuses the call with `400 entity/missing-user-id`.
+</ParamField>
+
+**Returns:** `Promise<PaginatedResponse<Entity>>`: `{ data, pagination: { page, pageSize, totalPages, totalItems, hasMore } }`, where `data` holds [entities](/v8/data-models/entity) with `isDraft: true`.
+
+**Errors:** `400 entity/invalid-query`, `404 entity/user-not-found` (no user matches `actingUserId`).
+
+---
+
+### fetchDeletedEntities
+
+Fetches one page of soft-deleted entities, most recently deleted first: the acting user's own or, without `actingUserId`, those with no author. Bring one back with [`restoreEntity`](#restoreentity). Drafts are included. Entities deleted in another [deletion mode](/v8/api-reference/entities/delete-entity#deletion-modes) can't be restored, so they aren't listed.
+
+**Endpoint:** [`GET /entities/deleted`](/v8/api-reference/entities/fetch-deleted-entities)
+
+```typescript
+const { data, pagination } = await sublay.entities.fetchDeletedEntities({
+  page: 1,
+  limit: 20,
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
+});
+```
+
+<ParamField body="page" type="number" default={1}>
+  Page number, starting at `1`.
+</ParamField>
+
+<ParamField body="limit" type="number" default={10}>
+  Entities per page: a whole number from `1` to `100`. A larger one is refused with `400 entity/invalid-query`, never lowered to `100`.
+</ParamField>
+
+<ParamField body="include" type="DeletedEntityIncludeParam">
+  Extra data to add to every entity, as a single value or an array:
+
+  - `"user"`: the author, as a [user summary](/v8/data-models/user#user-summary).
+  - `"space"`: the space the entity is in, as a [space summary](/v8/data-models/space#space-summary). `null` when it is in none.
+  - `"files"`: the entity's `files`, and the `avatarFile` of its author and its space. Empty without the `files-images` bundle.
+  - `"grants"`: its [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary).
+</ParamField>
+
+<ParamField body="actingUserId" type="string">
+  The user whose soft-deleted entities to list. Without it you get the soft-deleted entities that have no author.
+</ParamField>
+
+**Returns:** `Promise<PaginatedResponse<Entity>>`: `{ data, pagination: { page, pageSize, totalPages, totalItems, hasMore } }`, where `data` holds [entities](/v8/data-models/entity) with `deletedAt` set.
+
+**Errors:** `400 entity/invalid-query`, `404 entity/user-not-found` (no user matches `actingUserId`).
+
+---
+
+### updateEntity
+
+Changes an entity's fields, and adds or removes its files. Only its author can, or your app when it has no author, drafts included. Leave a field out to keep it as it is. `foreignId`, `sourceId`, `spaceId` and the draft state can't be changed here.
+
+**Endpoint:** [`PATCH /entities/:entityId`](/v8/api-reference/entities/update-entity)
+
+```typescript
+const entity = await sublay.entities.updateEntity({
+  entityId: "0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30",
+  title: "Two weeks in Lisbon",
+  metadata: { category: "blog", featured: true },
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
+});
+```
+
+<ParamField body="entityId" type="string" required>
+  The ID of the entity to update.
+</ParamField>
+
+<ParamField body="title" type="string | null">
+  The new title, up to 300 characters. `null` or a blank string clears it. See [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
+</ParamField>
+
+<ParamField body="content" type="string | null">
+  The new text, up to 100,000 characters. `null` or a blank string clears it.
+</ParamField>
+
+<ParamField body="attachments" type="Record<string, any>[]">
+  The new attachments, replacing the stored ones. At most 50. `[]` removes them all. Uploaded files are separate: see `images`, `files` and `removeFileIds`.
+</ParamField>
+
+<ParamField body="keywords" type="string[]">
+  The new keywords, replacing the stored ones. At most 50, each up to 500 characters. `[]` removes them all.
+</ParamField>
+
+<ParamField body="mentions" type="Mention[]">
+  Users or spaces mentioned in the entity: `{ type: "user", id, username, foreignId? }` or `{ type: "space", id, slug }`. Replaces the stored mentions, and notifies nobody. At most 50. `[]` removes them all.
+</ParamField>
+
+<ParamField body="location" type="{ latitude: number; longitude: number } | null">
+  The new location. `null` clears it.
+</ParamField>
+
+<ParamField body="metadata" type="Record<string, any>">
+  Your own data for the entity, up to 64 KB as JSON. Replaces the stored metadata as a whole, with no merging; `{}` clears it.
+</ParamField>
+
+<ParamField body="nsfw" type="boolean">
+  The entity's own NSFW flag. Turning it off doesn't make an entity safe while its space counts as NSFW. A space moderator flags another user's entity with [`spaces.setSpaceEntityNsfw`](/v8/node-sdk/spaces-moderation#setspaceentitynsfw) instead. See [NSFW Flagging](/v8/data-models/entity#nsfw-flagging).
+</ParamField>
+
+<ParamField body="images" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[] }">
+  Images to upload, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for entity images. Takes JPEG, PNG, WebP, AVIF or TIFF, up to 50 MB each (or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits)). Pass `mimeType` with a `Uint8Array`; without it the file is sent as `application/octet-stream` and refused with `400 entity/unsupported-file-type`. A `Blob` keeps its own type. A PDF goes in `files`: in `images` it is refused. At most 20 files in one call, over `images` and `files` together. With either, the request is sent as `multipart/form-data`. Requires the `files-images` bundle. New images are added after the files the entity already has.
+</ParamField>
+
+<ParamField body="files" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[] }">
+  Files to upload, stored as they are. Pass `mimeType` with a `Uint8Array`. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Takes any file except programs, scripts, installers, disk images and Office files with macros ([Accepted files](/v8/data-models/file#accepted-files)), unless the project [accepts fewer types](/v8/sdk/storage/upload-settings#accepted-file-types) for entities. Requires the `files-images` bundle. New files are added after the ones the entity already has.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, such as `["albums", "2026"]`, under the project's base folder for the `entities` kind ([Folders](/v8/sdk/storage/upload-settings#folders)). An upload with `pathParts` is refused with `400 entity/client-folders-off` unless the project turned [client sub-folders](/v8/sdk/storage/upload-settings#client-sub-folders) on for that kind; they are off by default, and a service key follows the setting like any caller. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
+</ParamField>
+
+<ParamField body="removeFileIds" type="string[]">
+  The IDs of files to delete, from the entity's `files`. At most 100. Works alone or with uploads. An ID that isn't one of this entity's files refuses the whole update with `400 entity/invalid-remove-file-ids`, its `invalidIds` listing them.
+</ParamField>
+
+<ParamField body="include" type="EntityUpdateIncludeParam">
+  Extra data to add to the returned entity, as a single value or an array. The only value is `"files"`: it adds the entity's `files` as they are after the update and its author's `avatarFile`. Without it those keys are absent, even after an upload or removal.
+</ParamField>
+
+<ParamField body="actingUserId" type="string">
+  The user this edit acts as: the entity's author, and the request runs exactly as their own. Without it only an entity with no author can be updated; one with an author is refused with `400 entity/missing-user-id`.
+</ParamField>
+
+**Returns:** `Promise<Entity>`, the updated [entity](/v8/data-models/entity), its author (`user`) a [user summary](/v8/data-models/user#user-summary).
+
+**Errors:** `403 entity/forbidden` (the acting user isn't the author), `403 user/suspended`, `403 space/posting-not-allowed` (the author can't post in the entity's space), `404 entity/not-found` (missing, deleted, removed by a moderator, also for its author, or in a space the author can no longer read), `400 entity/webhook-validation-failed`, `404 entity/user-not-found` (no user matches `actingUserId`). See [Update Entity](/v8/api-reference/entities/update-entity#error-responses) for the full list.
+
+---
+
+### deleteEntity
+
+Deletes an entity. Only its author can, or your app when it has no author, also after a moderator removed it. The project's [deletion mode](/v8/api-reference/entities/delete-entity#deletion-modes), set in the dashboard, decides what that does; the call has no option to choose one:
+
+- **Permanent** (the default): the entity and everything under it are erased.
+- **Soft**: the entity and its comments are hidden until [`restoreEntity`](#restoreentity) brings it back. Only the dashboard can erase it for good.
+- **Ghost**: its content and author are erased, and it stays in place as a [deleted entity](/v8/data-models/entity#deleted-entities). It can't be undone.
+
+Deleting a published entity also takes back the reputation its author earned for creating it.
+
+**Endpoint:** [`DELETE /entities/:entityId`](/v8/api-reference/entities/delete-entity)
+
+```typescript
+await sublay.entities.deleteEntity({
+  entityId: "0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
+});
+```
+
+<ParamField body="entityId" type="string" required>
+  The ID of the entity to delete.
+</ParamField>
+
+<ParamField body="actingUserId" type="string">
+  The user this delete acts as: the entity's author, and the request runs exactly as their own. Without it only an entity with no author can be deleted; one with an author is refused with `400 entity/missing-user-id`.
+</ParamField>
+
+**Returns:** `Promise<void>`
+
+**Errors:** `403 entity/forbidden` (the acting user isn't the author), `403 user/suspended`, `404 entity/delete-failed` (already deleted), `404 entity/not-found`, `404 entity/user-not-found` (no user matches `actingUserId`).
+
+---
+
+### restoreEntity
+
+Brings back a soft-deleted entity, with its comments, its files and the reputation its author earned for creating it. Its collection entries and closed reports don't come back. A draft comes back as a draft. The author must still be allowed to post in the entity's space; otherwise it stays deleted.
+
+**Endpoint:** [`POST /entities/:entityId/restore`](/v8/api-reference/entities/restore-entity)
+
+```typescript
+const entity = await sublay.entities.restoreEntity({
+  entityId: "0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
+});
+```
+
+<ParamField body="entityId" type="string" required>
+  The ID of the soft-deleted entity.
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array. The only value is `"files"`: it adds the entity's `files` (`[]` for none and without the `files-images` bundle) and its author's `avatarFile`. Without it those keys are absent.
+</ParamField>
+
+<ParamField body="actingUserId" type="string">
+  The user this restore acts as: the entity's author, and the request runs exactly as their own. Without it only an entity with no author can be restored; one with an author is refused with `400 entity/missing-user-id`.
+</ParamField>
+
+**Returns:** `Promise<Entity>`, the restored [entity](/v8/data-models/entity) with `deletedAt: null`, its author (`user`) a [user summary](/v8/data-models/user#user-summary).
+
+**Errors:** `404 entity/not-found` (it isn't soft-deleted, was deleted in ghost mode, or isn't the acting user's own), `403 space/posting-not-allowed`, `404 entity/space-not-found` (the author can no longer see the space), `403 user/suspended`, `404 entity/user-not-found` (no user matches `actingUserId`).
 
 ---
 
 ### publishDraft
 
-Publishes a draft entity as its author, making it publicly visible.
+Publishes a draft as its author, so other users can see it. Publishing sets the entity's `createdAt` and `updatedAt` to now, notifies the users it mentions (with the `notifications` bundle) and earns its author 5 reputation points (with the `reputation` bundle). A published entity can't become a draft again.
 
 **Endpoint:** [`POST /entities/:entityId/publish`](/v8/api-reference/entities/publish-entity)
 
 ```typescript
-const entity = await sublay.entities.publishDraft({ entityId: "ent_xyz789", actingUserId: "usr_abc123" });
+const entity = await sublay.entities.publishDraft({
+  entityId: "0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
+});
 ```
 
 <ParamField body="entityId" type="string" required>
-  The Sublay entity ID of the draft to publish.
-</ParamField>
-
-<ParamField body="actingUserId" type="string" required>
-  The user this publish acts as: the draft's author, and the request runs exactly as their own (`400 entity/missing-user-id` without it; anyone else gets `403`). A draft with no author, which this API never creates, is answered as not found (`404 entity/not-found`).
+  The ID of the draft to publish.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the entity's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+  A single value or an array. The only value is `"files"`: it adds the entity's `files` (`[]` for none and without the `files-images` bundle) and its author's `avatarFile`. Without it those keys are absent.
 </ParamField>
 
-**Returns:** `Promise<Entity>`
+<ParamField body="actingUserId" type="string" required>
+  The user this publish acts as: the draft's author, and the request runs exactly as their own. Without it the server refuses the call with `400 entity/missing-user-id`.
+</ParamField>
+
+**Returns:** `Promise<Entity>`, the published [entity](/v8/data-models/entity), its author (`user`) a [user summary](/v8/data-models/user#user-summary).
+
+**Errors:** `404 entity/not-found` (the draft doesn't exist, was already published, or was deleted or removed), `403 entity/forbidden` (it is another user's draft), `403 space/posting-not-allowed`, `404 entity/space-not-found`, `403 user/suspended`, `400 entity/webhook-validation-failed`, `404 entity/user-not-found` (no user matches `actingUserId`). A refused draft stays a draft.
+
+---
+
+### incrementEntityViews
+
+Adds to an entity's view counter. Reads by a signed-in user, a signed-out visitor or a service key with `actingUserId` already count a view by themselves; use this for views they don't count, such as pages your backend renders or caches. It always acts as your app and takes no `actingUserId`.
+
+**Endpoint:** [`POST /entities/:entityId/increment-views`](/v8/api-reference/entities/increment-entity-views)
+
+```typescript
+const entity = await sublay.entities.incrementEntityViews({
+  entityId: "0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30",
+  count: 25,
+});
+```
+
+<ParamField body="entityId" type="string" required>
+  The ID of the entity.
+</ParamField>
+
+<ParamField body="count" type="number" default={1}>
+  How much to add: a whole number of at least `1`. Send the total of the views you buffered in one call.
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array. The only value is `"files"`: it adds the entity's `files` (`[]` for none and without the `files-images` bundle). Without it there is no `files` key.
+</ParamField>
+
+**Returns:** `Promise<EntityRecord & { files?: File[] }>`: the stored [entity](/v8/data-models/entity) with its new `views`. It has no computed or joined fields, such as `user`, `commentsCount`, `userReaction` and `nsfwEffective`, and its `moderationReason`, `moderatedById` and `moderatedByType` are `null`.
+
+**Errors:** `404 entity/not-found` (missing, a draft, deleted, or removed by a moderator), `400 entity/invalid-body` (`count` isn't a whole number of at least `1`).
 
 ---
 
 ### addReaction
 
-Adds a reaction from a user to an entity.
+Adds a user's reaction to an entity, or changes it to another type. Sending the reaction the user already has changes nothing. A new reaction notifies the entity's author and changes their reputation by the [reaction's effect](/v8/data-models/reaction#reactiontype), when the `notifications` and `reputation` bundles are installed.
 
 **Endpoint:** [`POST /entities/:entityId/reactions`](/v8/api-reference/entities/add-reaction)
 
 ```typescript
 const entity = await sublay.entities.addReaction({
-  entityId: "ent_xyz789",
-  actingUserId: "usr_abc123",
+  entityId: "0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30",
   reactionType: "like",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
 });
 ```
 
 <ParamField body="entityId" type="string" required>
-  The Sublay entity ID.
-</ParamField>
-
-<ParamField body="actingUserId" type="string" required>
-  The user the service key acts as: the reacting user.
+  The ID of the entity to react to.
 </ParamField>
 
 <ParamField body="reactionType" type="ReactionType" required>
-  One of: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"`, `"funny"`.
+  One of `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the entity's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+  A single value or an array. The only value is `"files"`: it adds the entity's `files` (`[]` for none and without the `files-images` bundle) and its author's `avatarFile`. Without it those keys are absent.
 </ParamField>
 
-**Returns:** `Promise<Entity>` — the updated entity, as the reacting user sees it: `userReaction` and `reactionCounts` reflect the new reaction.
+<ParamField body="actingUserId" type="string" required>
+  The user the service key acts as: the reacting user. Without it the server refuses the call with `400 entity/missing-user-id`.
+</ParamField>
+
+**Returns:** `Promise<Entity>`, the updated [entity](/v8/data-models/entity) as the reacting user sees it, with its author (`user`): `userReaction` and `reactionCounts` reflect the new reaction.
+
+**Errors:** `403 user/suspended`, `403 space/posting-not-allowed` (the user is banned in the space), `404 entity/not-found` (missing, deleted, removed by a moderator, or not available to the user), `404 entity/user-not-found` (no user matches `actingUserId`).
 
 ---
 
 ### removeReaction
 
-Removes a user's existing reaction from an entity. It sends `DELETE /entities/:entityId/reactions` with `actingUserId` in the query and no body. A removed entity is returned in full to its author and as a [placeholder](/v8/data-models/entity#removed-entities) to everyone else.
+Removes a user's reaction from an entity, also from a deleted or removed one. The reaction's effect on the author's reputation is taken back.
 
 **Endpoint:** [`DELETE /entities/:entityId/reactions`](/v8/api-reference/entities/remove-reaction)
 
 ```typescript
 const entity = await sublay.entities.removeReaction({
-  entityId: "ent_xyz789",
-  actingUserId: "usr_abc123",
+  entityId: "0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
 });
 ```
 
 <ParamField body="entityId" type="string" required>
-  The Sublay entity ID.
-</ParamField>
-
-<ParamField body="actingUserId" type="string" required>
-  The user the service key acts as, whose reaction to remove.
+  The ID of the entity to remove the reaction from.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the entity's `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+  A single value or an array. The only value is `"files"`: it adds the entity's `files` (`[]` for none and without the `files-images` bundle) and its author's `avatarFile`. Without it those keys are absent.
 </ParamField>
 
-**Returns:** `Promise<Entity>` — the updated entity, as that user sees it. When the user has no reaction on the entity, the entity comes back unchanged.
+<ParamField body="actingUserId" type="string" required>
+  The user the service key acts as, whose reaction to remove. Without it the server refuses the call with `400 entity/missing-user-id`.
+</ParamField>
 
-If the entity's author has blocked the user, this fails with `404 entity/not-found` and nothing changes.
+**Returns:** `Promise<Entity>`, the updated [entity](/v8/data-models/entity) as that user sees it, with its author (`user`). One a moderator removed comes back as a [placeholder](/v8/data-models/entity#removed-entities), except to its author. When the user has no reaction on the entity, it comes back unchanged.
+
+**Errors:** `403 user/suspended`, `404 entity/not-found` (missing, or not available to the user), `404 entity/user-not-found` (no user matches `actingUserId`).
 
 ---
 
 ### fetchReactions
 
-Fetches a paginated list of reactions on an entity, optionally filtered by reaction type.
+Fetches one page of the reactions on an entity, each with the user who reacted. Reactions by users with a block between them and the acting user, in either direction, are left out.
 
 **Endpoint:** [`GET /entities/:entityId/reactions`](/v8/api-reference/entities/fetch-reactions)
 
 ```typescript
 const { data, pagination } = await sublay.entities.fetchReactions({
-  entityId: "ent_xyz789",
+  entityId: "0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30",
   reactionType: "like",
   page: 1,
   limit: 20,
@@ -739,66 +841,67 @@ const { data, pagination } = await sublay.entities.fetchReactions({
 ```
 
 <ParamField body="entityId" type="string" required>
-  The Sublay entity ID.
-</ParamField>
-
-<ParamField body="actingUserId" type="string">
-  The user to list as, exactly as their own access token: reactions from users they are block-edged with are left out, and an entity whose author blocked them fails with `404 entity/not-found`. Omit it for the anonymous view.
-</ParamField>
-
-<ParamField body="reactionType" type="ReactionType">
-  Filter to a specific reaction type.
-</ParamField>
-
-<ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
-</ParamField>
-
-<ParamField body="limit" type="number">
-  Results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 entity/invalid-query`, never lowered to `100`.
-</ParamField>
-
-<ParamField body="sortDir" type="string">
-  Sort direction: `"asc"` or `"desc"`.
-</ParamField>
-
-<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
-  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
-
-  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
-  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+  The ID of the entity.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+  A single value or an array. The only value is `"files"`: it adds each user's `avatarFile` (`null` for none and without the `files-images` bundle). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns:** `Promise<PaginatedResponse<Reaction>>`
+<ParamField body="page" type="number" default={1}>
+  Page number, starting at `1`.
+</ParamField>
+
+<ParamField body="limit" type="number" default={20}>
+  Reactions per page: a whole number from `1` to `100`. A larger one is refused with `400 entity/invalid-query`, never lowered to `100`.
+</ParamField>
+
+<ParamField body="reactionType" type="ReactionType">
+  Only reactions of this type: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. Without it, all types are returned.
+</ParamField>
+
+<ParamField body="sortDir" type='"asc" | "desc"' default="desc">
+  Sort by the time of the reaction: `"desc"` is newest first.
+</ParamField>
+
+<ParamField body="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean }">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for the entity's space, or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+<ParamField body="actingUserId" type="string">
+  The user to list as, with their blocks, exactly as their own access token. Without it the list is the anonymous view.
+</ParamField>
+
+**Returns:** `Promise<PaginatedResponse<Reaction>>`: `{ data, pagination: { page, pageSize, totalPages, totalItems, hasMore } }`, where `data` holds [reactions](/v8/data-models/reaction), each with its `user`.
+
+**Errors:** `404 entity/not-found` (missing, a draft, removed by a moderator, or not available to the caller), `404 entity/user-not-found` (no user matches `actingUserId`).
 
 ---
 
 ### fetchMyReaction
 
-Checks what reaction (if any) a specific user has left on an entity.
+Fetches a user's own reaction on an entity. Every entity you fetch with `actingUserId` already carries it as `userReaction`.
 
 **Endpoint:** [`GET /entities/:entityId/reactions/me`](/v8/api-reference/entities/get-user-reaction)
 
 ```typescript
 const { reactionType } = await sublay.entities.fetchMyReaction({
-  entityId: "ent_xyz789",
-  actingUserId: "usr_abc123",
+  entityId: "0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
 });
-// reactionType is "like" | "upvote" | ... | null
 ```
 
 <ParamField body="entityId" type="string" required>
-  The Sublay entity ID.
+  The ID of the entity.
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user the service key acts as, whose reaction is checked.
+  The user the service key acts as, whose reaction is fetched. Without it the server refuses the call with `400 entity/missing-user-id`.
 </ParamField>
 
-**Returns:** `Promise<{ reactionType: ReactionType | null }>`
+**Returns:** `Promise<{ reactionType: ReactionType | null }>`: `null` when the user hasn't reacted.
 
-If the entity's author has blocked the user, this fails with `404 entity/not-found`.
+**Errors:** `404 entity/not-found` (missing, or not available to the user), `404 entity/user-not-found` (no user matches `actingUserId`).

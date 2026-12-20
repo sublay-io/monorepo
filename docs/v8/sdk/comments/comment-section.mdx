@@ -18,6 +18,7 @@ import { useState } from "react";
 import {
   CommentSectionProvider,
   useCommentSection,
+  type Comment,
   type CommentsSortByOptions,
 } from "@sublay/react-js";
 
@@ -25,7 +26,10 @@ export function Comments({ entityId }: { entityId: string }) {
   return (
     <CommentSectionProvider
       entityId={entityId}
-      callbacks={{ loginRequiredCallback: () => alert("Please sign in to comment") }}
+      callbacks={{
+        loginRequiredCallback: () => alert("Please sign in to comment"),
+        commentTooShortCallback: () => alert("Write a comment first"),
+      }}
     >
       <CommentForm />
       <CommentList />
@@ -53,6 +57,14 @@ function CommentForm() {
   );
 }
 
+// Hidden, deleted and removed comments keep their place in the list, without their text.
+export function commentLine(comment: Comment) {
+  if (comment.isUnavailable) return "This comment is unavailable.";
+  if (comment.userDeletedAt) return "This comment was deleted.";
+  if (comment.moderationStatus === "removed" && !comment.userId) return "This comment was removed.";
+  return `${comment.user?.username ?? "Unknown user"}: ${comment.content ?? ""}`;
+}
+
 function CommentList() {
   const {
     comments = [],
@@ -76,9 +88,7 @@ function CommentList() {
       </select>
 
       {[...newComments, ...comments].map((comment) => (
-        <p key={comment.id}>
-          {comment.user?.username ?? "Unknown user"}: {comment.content}
-        </p>
+        <p key={comment.id}>{commentLine(comment)}</p>
       ))}
 
       {loading && <p>Loading...</p>}
@@ -146,6 +156,7 @@ import {
   useReplies,
   type Comment,
 } from "@sublay/react-js";
+import { commentLine } from "./Comments"; // from the first example
 
 export function Discussion({ entityId }: { entityId: string }) {
   return (
@@ -185,9 +196,7 @@ function CommentThread({ comment }: { comment: Comment }) {
 
   return (
     <div style={{ marginInlineStart: 16 }}>
-      <p>
-        {comment.user?.username ?? "Unknown user"}: {comment.content}
-      </p>
+      <p>{commentLine(comment)}</p>
       {shown.map((reply) => (
         <CommentThread key={reply.id} comment={reply} />
       ))}
@@ -206,6 +215,10 @@ The same `CommentThread` works without `replyDepth`: every comment then starts w
 Each page can return at most 500 comments, nested replies included (`limit × (1 + replyLimit + … + replyLimit^replyDepth)`). The section sends its props as given; a combination over the limit is refused with `400 comment/reply-budget-exceeded`, which lands in `error`, and outside production builds (in development and in test runs) the SDK logs which values to lower.
 
 Show counts from `repliesCount` (for example "12 replies") and drive "load more" buttons from `hasMore`.
+
+### Reactions
+
+To let users react to a comment, call [`useReactionToggle`](/v8/hooks/reactions/use-reaction-toggle) in the component that shows it, with `targetType: "comment"`, `targetId: comment.id`, `initialReaction: comment.userReaction` and `initialReactionCounts: comment.reactionCounts`. It needs the `reactions` bundle and a signed-in user.
 
 ### Blocked Authors
 
@@ -299,7 +312,7 @@ Identify the entity with one of `entityId`, `foreignId`, `shortId` or `entity`, 
   - `loginRequiredCallback()` — called when no user is signed in
   - `usernameRequiredCallback()` — called when the user has no username. The username is checked only when you pass this callback; without it, users without a username can comment
   - `commentTooShortCallback()` — called when the comment has no GIF and its text is shorter than two characters; without it the comment is just not posted
-  - `commentCreateFailedCallback({ code?, message?, status?, parentCommentId })` — called when `createComment` sent a comment and the request failed. `code` and `message` come from the server's error response and `status` is its HTTP status — including `user/suspended` with `403` when the user is suspended; all three are `undefined` only when no response arrived (a network error). `parentCommentId` is the comment being replied to, or `null` for a top-level comment. The same details are in [`createError`](#usecommentsection-return-values).
+  - `commentCreateFailedCallback({ code?, message?, status?, parentCommentId })` — called when `createComment` sent a comment and the request failed. `code` and `message` come from the server's error response and `status` is its HTTP status — including `user/suspended` with `403` when the user is suspended; all three are `undefined` when no response arrived, as with a network error. `parentCommentId` is the comment being replied to, or `null` for a top-level comment. The same details are in [`createError`](#usecommentsection-return-values).
 
   The section doesn't call any other function in `callbacks`, but hands the whole object on as `callbacks`, so your components can read their own handlers from it.
 </ParamField>
@@ -353,7 +366,7 @@ The same fields are listed on the hook's page, [useCommentSection](/v8/hooks/com
 </ResponseField>
 
 <ResponseField name="createError" type="CommentCreateError | null">
-  The last failure creating a comment through `createComment`: `{ code?: string; message?: string; status?: number; parentCommentId: string | null }`. `code` and `message` come from the server's error response (see [Create Comment → Error Responses](/v8/api-reference/comments/create-comment#error-responses)) and `status` is its HTTP status; all three are `undefined` only when no response arrived (a network error). A comment refused because the user is suspended has `code: "user/suspended"` and `status: 403`. `parentCommentId` is the comment that was being replied to, or `null` for a top-level comment. Set when a create fails; cleared when the next create starts and when the section moves to another entity. A create stopped before it is sent — no signed-in user, no username, a comment that is too short — doesn't change it.
+  The last failure creating a comment through `createComment`: `{ code?: string; message?: string; status?: number; parentCommentId: string | null }`. `code` and `message` come from the server's error response (see [Create Comment → Error Responses](/v8/api-reference/comments/create-comment#error-responses)) and `status` is its HTTP status; all three are `undefined` when no response arrived, as with a network error. A comment refused because the user is suspended has `code: "user/suspended"` and `status: 403`. `parentCommentId` is the comment that was being replied to, or `null` for a top-level comment. Set when a create fails; cleared when the next create starts and when the section moves to another entity. A create stopped before it is sent — no signed-in user, no username, a comment that is too short — doesn't change it.
 
   ```tsx
   import { useCommentSection } from "@sublay/react-js";

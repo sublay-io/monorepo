@@ -10,7 +10,7 @@ description: "Delete a comment"
 | **Bundle** | [`comments`](/v8/bundles) |
 | **Rate limit** | 10 requests per 5 minutes per IP |
 
-Deletes a comment. Only the comment's author may delete it: with their own access token, or with a service key naming them in `actingUserId` — the request then runs exactly as theirs (their own delete, which leaves the same placeholder). A comment with no author belongs to your app: only a service key naming nobody may delete it, and a user token gets `403`. A suspended author can't delete (`403 user/suspended`).
+Deletes a comment. Only the comment's author may delete it: with their own access token, or with a service key naming them in `actingUserId` — the request then runs exactly as theirs (their own delete, which leaves the same placeholder). A suspended author can't delete (`403 user/suspended`).
 
 A deleted comment stays in its thread as a [placeholder](/v8/data-models/comment#placeholders), so the replies under it keep their place. What the author wrote is erased. An author can also delete a comment of theirs that a moderator removed.
 
@@ -23,7 +23,7 @@ A deleted comment stays in its thread as a [placeholder](/v8/data-models/comment
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Service key only: the user this request acts as. Without it, only a comment with no author can be deleted; one that has an author is refused with `400 comment/missing-user-id`. Name the comment's author: the request then runs exactly as their own token's, and naming anyone else gets what their token gets. An id that matches no user gets `404 comment/user-not-found`. A user token always acts as its own user and must not send it (`400 comment/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. Name the comment's author: the request then runs exactly as their own token's, and naming anyone else gets what their token gets. Without it, a service key gets `400 comment/missing-user-id`. An id that matches no user gets `404 comment/user-not-found`. A user token always acts as its own user and must not send it (`400 comment/acting-user-not-allowed`).
 </ParamField>
 
 ## What a Delete Erases
@@ -48,7 +48,7 @@ A delete doesn't reach copies of the text that already left the comment: [notifi
 
 ## Blocks
 
-A comment on an entity whose author has blocked the caller is hidden from them, so when the caller isn't the comment's author, the delete is refused with `404 comment/not-found` — the same response as a missing comment. This check runs before the others, so such a caller gets `comment/not-found` rather than `comment/already-deleted` or a `403`. A comment's author can always delete their own comment, also through a service key acting as them, and an app-owned comment deleted by a service key naming nobody isn't subject to this check. It applies only when the `moderation` bundle is installed.
+A comment on an entity whose author has blocked the caller is hidden from them, so when the caller isn't the comment's author, the delete is refused with `404 comment/not-found` — the same response as a missing comment. This check runs before the others, so such a caller gets `comment/not-found` rather than `comment/already-deleted` or a `403`. A comment's author can always delete their own comment, also through a service key acting as them. It applies only when the `moderation` bundle is installed.
 
 ## Spaces
 
@@ -80,7 +80,7 @@ Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any
     ```
   </Accordion>
   <Accordion title="Missing User ID — 400">
-    A service key sent no `actingUserId` for a comment that has an author. Name the author: the request then runs exactly as their own.
+    A service key sent no `actingUserId`. Name the comment's author: the request then runs exactly as their own.
 
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "comment/missing-user-id" }
@@ -94,7 +94,7 @@ Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any
     ```
   </Accordion>
   <Accordion title="Forbidden — 403">
-    Returned when the acting user isn't the comment's author, or when a user token, or a service key naming a user, deletes a comment with no author.
+    Returned when the acting user isn't the comment's author.
 
     ```json
     { "error": "You do not have permission to delete this comment.", "code": "comment/forbidden" }

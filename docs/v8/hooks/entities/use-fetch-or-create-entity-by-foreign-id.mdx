@@ -32,13 +32,15 @@ It only affects creating: anyone can still fetch an entity that exists.
 
 ```tsx
 import { useEffect, useState } from "react";
-import { useFetchOrCreateEntityByForeignId, type Entity } from "@sublay/react-js";
+import { useFetchOrCreateEntityByForeignId, useUser, type Entity } from "@sublay/react-js";
 
 function ArticleStats({ articleId }: { articleId: string }) {
+  const { user } = useUser();
   const fetchOrCreateEntity = useFetchOrCreateEntityByForeignId();
   const [entity, setEntity] = useState<Entity | null>(null);
   const [failed, setFailed] = useState(false);
 
+  // Runs again when the user signs in, signs out or switches accounts.
   useEffect(() => {
     let current = true;
     setEntity(null);
@@ -49,7 +51,7 @@ function ArticleStats({ articleId }: { articleId: string }) {
     return () => {
       current = false;
     };
-  }, [fetchOrCreateEntity, articleId]);
+  }, [fetchOrCreateEntity, articleId, user?.id]);
 
   if (failed) return <p>This entity isn't available.</p>;
   if (!entity) return <p>Loading...</p>;

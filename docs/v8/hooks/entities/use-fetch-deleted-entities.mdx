@@ -22,15 +22,20 @@ The hook keeps no list of its own. For a list that keeps its pages and handles r
 
 ```tsx
 import { useEffect, useState } from "react";
-import { useFetchDeletedEntities, type Entity } from "@sublay/react-js";
+import { useFetchDeletedEntities, useUser, type Entity } from "@sublay/react-js";
 
 function RecentlyDeleted() {
+  const { user } = useUser();
   const fetchDeletedEntities = useFetchDeletedEntities();
   const [entities, setEntities] = useState<Entity[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
 
+  // Runs again when the user signs in, signs out or switches accounts.
   useEffect(() => {
     let current = true;
+    setEntities([]);
+    setStatus("loading");
+    if (!user) return;
     fetchDeletedEntities({ page: 1, limit: 20 })
       .then((result) => {
         if (!current) return;
@@ -41,8 +46,9 @@ function RecentlyDeleted() {
     return () => {
       current = false;
     };
-  }, [fetchDeletedEntities]);
+  }, [fetchDeletedEntities, user?.id]);
 
+  if (!user) return <p>Sign in to see your deleted items.</p>;
   if (status === "loading") return <p>Loading...</p>;
   if (status === "failed") return <p>Couldn't load your deleted items.</p>;
 

@@ -49,7 +49,7 @@ Components that call `useEntityList` with the same `listId` share the list, so a
 
 Signing out or switching accounts empties every list, and no change of user reloads one. The example fetches again when `user?.id` changes.
 
-Every entity on a fetched page counts as viewed.
+Every entity on a fetched page counts as viewed. Show lists only once `initialized` from [`useAuth`](/v8/hooks/auth/use-auth) is `true`, as the [quick start](/v8/quick-start) does. Before that the SDK doesn't know who is signed in, so for a returning user the first page would be fetched twice and count two views.
 
 A list never holds drafts, deleted entities, or entities in spaces the user can't read. See [Fetch Many Entities](/v8/api-reference/entities/fetch-many-entities) for everything that is left out.
 
@@ -67,9 +67,9 @@ One object with four optional parts. The call returns nothing: follow `loading` 
 So a filter bar can send one filter and keep the rest, but must send the whole `config` each time:
 
 ```tsx
-import { useEntityList } from "@sublay/react-js";
+import { useEntityList, type EntityListConfig } from "@sublay/react-js";
 
-const config = { limit: 20, include: "user" } as const;
+const config: EntityListConfig = { limit: 20, include: "user" };
 
 export function FeedControls() {
   const { sortBy, timeFrame, fetchEntities } = useEntityList({ listId: "main-feed" });
@@ -153,6 +153,7 @@ export function CheapestFirst() {
 `sortBy: "hot"` ranks entities by a score that combines engagement and age:
 
 - **Engagement.** Upvotes, comments and shares raise the score; downvotes lower it. The total is weighed against the entity's views, so an entity that draws a reaction from more of its viewers ranks higher.
+- **Other reactions don't count.** If your app uses `like` or `love` instead of upvotes, rank with `sortBy: "top"` and `sortByReaction`.
 - **Age.** The whole score decays over time, so newer entities overtake older ones. Entities also get a small boost during their first 6 hours.
 - **Ties.** Entities with equal scores are ordered newest first.
 
@@ -294,6 +295,8 @@ export function DeleteButton({ entityId }: { entityId: string }) {
   return <button onClick={() => deleteEntity({ entityId })}>Delete</button>;
 }
 ```
+
+Show the form only to signed-in users. By default a signed-out visitor can create an entity too, but it has no author, so nobody can edit or delete it from the app. See [Without a Signed-in User](/v8/hooks/entities/use-create-entity#without-a-signed-in-user).
 
 - **Placement.** The new entity goes first in the list, or last with `insertPosition: "last"`, whatever the sort and filters. It gets the source and the space the list is limited to.
 - **Failures.** Neither rejects: a failure is logged, `createEntity` resolves to `undefined`, and `deleteEntity` leaves the entity in the list. When you need the reason, use [`useEntityListActions`](/v8/hooks/entity-lists/use-entity-list-actions), which rejects.

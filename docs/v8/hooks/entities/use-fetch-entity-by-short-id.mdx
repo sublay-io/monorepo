@@ -22,13 +22,15 @@ It works signed in or signed out. A signed-in user also gets what only they can 
 
 ```tsx
 import { useEffect, useState } from "react";
-import { useFetchEntityByShortId, type Entity } from "@sublay/react-js";
+import { useFetchEntityByShortId, useUser, type Entity } from "@sublay/react-js";
 
 function SharedEntity({ shortId }: { shortId: string }) {
+  const { user } = useUser();
   const fetchEntity = useFetchEntityByShortId();
   const [entity, setEntity] = useState<Entity | null>(null);
   const [failed, setFailed] = useState(false);
 
+  // Runs again when the user signs in, signs out or switches accounts.
   useEffect(() => {
     let current = true;
     setEntity(null);
@@ -39,7 +41,7 @@ function SharedEntity({ shortId }: { shortId: string }) {
     return () => {
       current = false;
     };
-  }, [fetchEntity, shortId]);
+  }, [fetchEntity, shortId, user?.id]);
 
   if (failed) return <p>This entity isn't available.</p>;
   if (!entity) return <p>Loading...</p>;

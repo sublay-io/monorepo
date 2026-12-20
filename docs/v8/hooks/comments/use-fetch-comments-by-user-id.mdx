@@ -30,13 +30,15 @@ The list holds the user's top-level comments and replies alike, across every ent
 
 ```tsx
 import { useEffect, useState } from "react";
-import { useFetchCommentsByUserId, type Comment } from "@sublay/react-js";
+import { useFetchCommentsByUserId, useUser, type Comment } from "@sublay/react-js";
 
 function LatestComments({ userId }: { userId: string }) {
+  const { user } = useUser();
   const fetchCommentsByUserId = useFetchCommentsByUserId();
   const [comments, setComments] = useState<Comment[]>([]);
   const [failed, setFailed] = useState(false);
 
+  // Runs again when the user signs in, signs out or switches accounts.
   useEffect(() => {
     let current = true;
     setComments([]);
@@ -47,7 +49,7 @@ function LatestComments({ userId }: { userId: string }) {
     return () => {
       current = false;
     };
-  }, [fetchCommentsByUserId, userId]);
+  }, [fetchCommentsByUserId, userId, user?.id]);
 
   if (failed) return <p>Couldn't load comments.</p>;
 

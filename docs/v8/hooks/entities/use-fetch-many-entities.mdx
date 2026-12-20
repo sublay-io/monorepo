@@ -27,15 +27,19 @@ Drafts, deleted entities and entities in spaces the user can't read are always l
 
 ```tsx
 import { useEffect, useState } from "react";
-import { useFetchManyEntities, type Entity } from "@sublay/react-js";
+import { useFetchManyEntities, useUser, type Entity } from "@sublay/react-js";
 
 function PopularThisWeek() {
+  const { user } = useUser();
   const fetchEntities = useFetchManyEntities();
   const [entities, setEntities] = useState<Entity[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
 
+  // Runs again when the user signs in, signs out or switches accounts.
   useEffect(() => {
     let current = true;
+    setEntities([]);
+    setStatus("loading");
     fetchEntities({
       sortBy: "top",
       timeFrame: "week",
@@ -51,7 +55,7 @@ function PopularThisWeek() {
     return () => {
       current = false;
     };
-  }, [fetchEntities]);
+  }, [fetchEntities, user?.id]);
 
   if (status === "loading") return <p>Loading...</p>;
   if (status === "failed") return <p>Couldn't load the list.</p>;

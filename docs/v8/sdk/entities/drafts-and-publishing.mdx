@@ -56,23 +56,28 @@ Creating a draft notifies nobody it mentions and earns no reputation: both wait 
 
 ```tsx
 import { useEffect, useState } from "react";
-import { useFetchDrafts, usePublishDraft, type Entity } from "@sublay/react-js";
+import { useFetchDrafts, usePublishDraft, useUser, type Entity } from "@sublay/react-js";
 
 export function DraftsList() {
+  const { user } = useUser();
   const fetchDrafts = useFetchDrafts();
   const publishDraft = usePublishDraft();
   const [drafts, setDrafts] = useState<Entity[]>([]);
   const [message, setMessage] = useState("");
 
+  // Runs again when the user signs in, signs out or switches accounts.
   useEffect(() => {
     let current = true;
+    setDrafts([]);
+    setMessage("");
+    if (!user) return;
     fetchDrafts({ page: 1, limit: 20 })
       .then((result) => current && setDrafts(result.data))
       .catch(() => current && setMessage("Couldn't load your drafts."));
     return () => {
       current = false;
     };
-  }, [fetchDrafts]);
+  }, [fetchDrafts, user?.id]);
 
   const handlePublish = async (entityId: string) => {
     setMessage("");

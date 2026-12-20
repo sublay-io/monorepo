@@ -11,6 +11,8 @@ This guide shows how to add a save button to a feed, let users browse, create, r
 
 To act on a fixed collection instead, pass its ID to the functions of [`useCollectionsActions`](/v8/hooks/collections/use-collections-actions).
 
+To have save buttons always save into the root, call `goToRoot()` when the user leaves your collections screen, for example in the cleanup of an effect. `useCollections` gives the root's ID only while the root is open (`currentCollection.isRoot`).
+
 ## Add a Save Button to a Feed
 
 Load the feed with `"saved"` in `include`. Each entity then carries `saved`: whether the user saved it, and in which collections. The button saves into the open collection, and takes a saved entity out of every collection that holds it:
@@ -210,6 +212,8 @@ export function NewCollection() {
 }
 ```
 
+A failed create shows nothing here and clears the form, since `createCollection` doesn't reject. The new collection opens only when it worked.
+
 Rename with `updateCollection` and delete with `deleteCollection`:
 
 ```tsx
@@ -249,6 +253,8 @@ export function CollectionActions({ collection }: { collection: Collection }) {
   );
 }
 ```
+
+Use it on the collections in `subCollections`. The open collection's own siblings aren't loaded, so the check can't see a name one of them has taken.
 
 Deleting a collection deletes every collection inside it, with no undo. The saved entities themselves stay. If the open collection was deleted, the last one opened before it that still exists is opened.
 

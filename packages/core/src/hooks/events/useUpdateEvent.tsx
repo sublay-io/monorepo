@@ -86,13 +86,18 @@ export interface UpdateEventProps {
   removeFileIds?: string[];
   /** New cover image (one image) — REPLACES the existing cover. Sends multipart. */
   coverFile?: ImageSlotUpload;
-  /**
-   * Images APPENDED to the event's files, processed into sizes per
-   * `options` (`mode` is required). Sends multipart.
-   */
+  /** Images APPENDED to the event's files. Sends multipart. */
   images?: ImageListUpload;
   /** Files APPENDED to the event's files, stored as uploaded. Sends multipart. */
   files?: FileListUpload;
+  /**
+   * The sub-folder uploaded files go in, under the project's base folder for
+   * this kind of upload (sent as the top-level `pathParts` field). Refused
+   * when the project's settings turn client sub-folders off for this kind.
+   * Not used when the request uploads nothing, but still checked against the
+   * folder rules.
+   */
+  pathParts?: string[];
   /**
    * What the response adds: `"files"`, the event's files as they now are
    * (cover first) and the host's avatar and banner files. Defaults to
@@ -132,8 +137,7 @@ function useUpdateEvent(): (props: UpdateEventProps) => Promise<Event> {
 
       if (hasCover || hasImages || hasFiles) {
         // Multipart path. Field names mirror the server PATCH route:
-        // `coverFile` + `coverFile.options`, `images` + `images.options`,
-        // `files` + `files.options`.
+        // `coverFile`, `images`, `files`.
         const formData = new FormData();
 
         // Every field as text (dates as ISO strings, objects and arrays as

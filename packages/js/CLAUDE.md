@@ -73,7 +73,7 @@ The server's zod schemas + controllers are the source of truth (`server/src/v8/c
 
 ### Multipart uploads
 
-File-bearing requests use `FormData` and the shared helpers in [src/core/multipart.ts](src/core/multipart.ts) (`appendField` / `appendFields` / `appendFile`): object/array fields are JSON-stringified (the server re-parses them), scalars are coerced to strings, `undefined` is skipped. Don't set `Content-Type` manually — axios sets it to `undefined` for a `FormData` body so the browser writes the multipart boundary. Used by `storage.uploadFile`/`uploadImage`, `chat.sendMessage` (field `files`), and `users.updateUser` (`avatarFile`/`bannerFile` + `<field>.options`).
+File-bearing requests use `FormData` and the shared helpers in [src/core/multipart.ts](src/core/multipart.ts) (`appendField` / `appendFields` / `appendFile`): object/array fields are JSON-stringified (the server re-parses them), scalars are coerced to strings, `undefined` is skipped. Don't set `Content-Type` manually — axios sets it to `undefined` for a `FormData` body so the browser writes the multipart boundary. Used by every upload: `storage.uploadFile`/`uploadImage` (`file`), the image slots (`avatarFile`/`bannerFile`/`coverFile`) and the record lists (`images`/`files`). No upload sends `<field>.options` (the server refuses it with 400 `<area>/unsupported-param`): image processing is set per project in the dashboard. The folder is one optional top-level `pathParts` (string[], sent as a JSON field) on every upload-taking call, placed under the project's base folder for that kind of upload when the project allows client sub-folders.
 
 ### Interfaces
 

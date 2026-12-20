@@ -111,7 +111,7 @@ describe("event hooks send `include`", () => {
         endTime: "2024-06-01T02:00:00.000Z",
         timezone: "UTC",
         type: "online",
-        coverFile: { file, options: { mode: "original-aspect", sizes: { full: 1200 } } },
+        coverFile: { file },
       });
     });
     const formData = axiosPrivate.calls("post")[0].body as FormData;

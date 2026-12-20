@@ -117,11 +117,14 @@ const conversation = await sublay.chat.createGroupConversation({
   Arbitrary key-value data attached to the conversation.
 </ParamField>
 
-<ParamField body="avatarFile" type="{ file: Blob | File; options: ImageOptions }">
-  The group's avatar image and its processing options (a `mode` and the fields
-  it needs; see [Image Processing Modes](/v8/sdk/storage/overview#image-processing-modes)).
+<ParamField body="avatarFile" type="{ file: Blob | File }">
+  The group's avatar image, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars.
   The request is then sent as `multipart/form-data`. Requires the
   `files-images` bundle.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `conversations` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 chat/client-folders-off` when the project's settings turn client sub-folders off for that kind. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
@@ -177,11 +180,14 @@ const conversation = await sublay.chat.updateConversation({
   New description. Trimmed; up to 500 characters. `null` or an empty string clears it.
 </ParamField>
 
-<ParamField body="avatarFile" type="{ file: Blob | File; options: ImageOptions }">
-  New avatar image and its processing options (a `mode` and the fields it
-  needs; see [Image Processing Modes](/v8/sdk/storage/overview#image-processing-modes)).
+<ParamField body="avatarFile" type="{ file: Blob | File }">
+  New avatar image, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars.
   The request is then sent as `multipart/form-data`, and the previous avatar,
   if any, is deleted.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `conversations` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 chat/client-folders-off` when the project's settings turn client sub-folders off for that kind. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 <ParamField body="removeFileIds" type="string[]">
@@ -488,12 +494,11 @@ const message = await sublay.chat.sendMessage({
   files: { files: Array.from(input.files) }, // stored as uploaded
 });
 
-// Images are processed into sizes; each comes back with its variants.
+// Images are processed as the project's settings set; each comes back with its variants.
 await sublay.chat.sendMessage({
   conversationId: "cnv_abc123",
   images: {
     files: [photo],
-    options: { mode: "original-aspect", sizes: { full: 1080, thumbnail: 200 } },
   },
 });
 ```
@@ -533,17 +538,20 @@ await sublay.chat.sendMessage({
   not stored. `null` or an empty string is the same as leaving it out.
 </ParamField>
 
-<ParamField body="images" type="{ files: (Blob | File)[]; options: ImageOptions }">
-  Images, at most 50 MB each, processed into sizes per `options` (`mode` is
-  required); each comes back with `image` and its variants. A request takes at
+<ParamField body="images" type="{ files: (Blob | File)[] }">
+  Images, at most 50 MB each, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for chat images; each comes back with `image` and its variants. A request takes at
   most 20 files in all. Triggers a `multipart/form-data` upload. Requires the
   `files-images` bundle.
 </ParamField>
 
-<ParamField body="files" type="{ files: (Blob | File)[]; options?: { pathParts?: string[] } }">
+<ParamField body="files" type="{ files: (Blob | File)[] }">
   Files, at most 50 MB each, stored as uploaded (`image` is `null`, an image sent
   here included). Triggers a `multipart/form-data` upload. Requires the
   `files-images` bundle.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `chat` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 chat/client-folders-off` when the project's settings turn client sub-folders off for that kind. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 <SpaceReputationParams variant="context" field="body" />

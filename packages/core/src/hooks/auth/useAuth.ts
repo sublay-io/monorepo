@@ -71,10 +71,18 @@ export interface SignUpWithEmailAndPasswordProps {
   birthdate?: string | Date | null;
   metadata?: Record<string, any>;
   secureMetadata?: Record<string, any>;
-  /** The user's avatar image: the file plus its processing options. */
+  /** The user's avatar image. */
   avatarFile?: ImageSlotUpload;
-  /** The user's banner image: the file plus its processing options. */
+  /** The user's banner image. */
   bannerFile?: ImageSlotUpload;
+  /**
+   * The sub-folder uploaded files go in, under the project's base folder for
+   * this kind of upload (sent as the top-level `pathParts` field). Refused
+   * when the project's settings turn client sub-folders off for this kind.
+   * Not used when the request uploads nothing, but still checked against the
+   * folder rules.
+   */
+  pathParts?: string[];
   /**
    * How the confirmation email is sent when the project requires email
    * verification before sign-in. Ignored when the setting is off.

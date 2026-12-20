@@ -6,7 +6,7 @@ icon: "plug"
 
 ## Overview
 
-Uploads an image to Sublay storage. The server processes the image, generates named variants according to the specified mode, and returns the [File](/v8/data-models/file) with signed links to the original and every variant. The links expire at the File's `linksExpireAt` ([File links](/v8/data-models/file#file-links)), so store the file's `id`, not a link. The options are sent as one JSON field, `file.options`: the same options a record's own images take (for example `avatarFile` on [`useUser`](/v8/hooks/user/use-user)).
+Uploads an image to Sublay storage. The server processes it into the variants the project's settings set for standalone images (by default `thumbnail`, `medium` and `large` WebP, see [Upload settings](/v8/sdk/storage/upload-settings)) and returns the [File](/v8/data-models/file) with signed links to the original and every variant. The links expire at the File's `linksExpireAt` ([File links](/v8/data-models/file#file-links)), so store the file's `id`, not a link. The call sends only the image: how it's processed is set per project in the dashboard.
 
 Works in both browser and React Native environments. Provides upload progress tracking.
 
@@ -23,19 +23,10 @@ function AvatarUploader() {
   const { uploadImage, uploading, progress } = useUploadImage();
 
   const handleFile = async (file: File) => {
-    const image = await uploadImage({
-      file,
-      mode: "exact-dimensions",
-      dimensions: {
-        avatar: { width: 200, height: 200 },
-        thumbnail: { width: 64, height: 64 },
-      },
-      format: "webp",
-      quality: 85,
-    });
+    const image = await uploadImage({ file, pathParts: ["avatars"] });
 
     saveFileId(image.id); // Store the id: the links below expire
-    console.log(image.image?.variants.avatar.publicPath);
+    console.log(image.image?.variants.medium?.publicPath);
   };
 
   return (
@@ -49,40 +40,14 @@ function AvatarUploader() {
 
 ## Parameters
 
-`uploadImage({ file, ...options })` takes one object: the `file`, plus the processing configuration (`UploadImageOptions`) and the call's own `onProgress` and `metadata`.
+`uploadImage({ file, pathParts?, metadata?, onProgress? })` takes one object:
 
 <ParamField body="file" type="BrowserFile | RNFile" required>
-  The image to upload: JPEG, PNG, WebP, AVIF or TIFF, up to 50 MB. In the browser, pass a standard `File` object. In React Native, pass `{ uri, name, type? }`. Not part of `file.options`. A GIF or HEIC image is refused: upload a GIF with [`useUploadFile`](/v8/hooks/storage/use-upload-file) to keep its animation, and convert HEIC to JPEG ([Accepted files](/v8/data-models/file#accepted-files)).
-</ParamField>
-
-<ParamField body="mode" type="string" required>
-  The processing mode. See [Processing Modes](#processing-modes) below. Every requested size is 1–10000 px, and `dimensions`, `widths`, `heights` and `sizes` take at most 30 entries (one variant each). Unknown keys in the options, a key of another mode included, are refused with `400 storage/invalid-body`. A variant name uses only letters, digits, `_`, `-` and `.`, is at most 64 characters, can't contain `..`, and can't be `original`.
-</ParamField>
-
-### Common Options (all modes)
-
-<ParamField body="quality" type="number">
-  JPEG/WebP quality, 1–100. Defaults to `85`.
-</ParamField>
-
-<ParamField body="format" type='"webp" | "jpeg" | "png" | "original"'>
-  Output format for all variants. Defaults to `"webp"`. `original` keeps the upload's format when it is JPEG, PNG or WebP, and stores an AVIF or TIFF image as WebP.
-</ParamField>
-
-<ParamField body="stripExif" type="boolean">
-  Whether to remove EXIF metadata from the output. Defaults to `true`.
-</ParamField>
-
-<ParamField body="fit" type="string">
-  How each variant fits its requested size. Defaults to `"inside"`. The values each mode takes are listed under [Processing Modes](#processing-modes).
-</ParamField>
-
-<ParamField body="originalMaxSize" type="number">
-  The longest side, in px, the stored original is shrunk to (50–10000). Defaults to `3840`. An original already within it keeps its dimensions. `originalSize`, `originalWidth` and `originalHeight` describe the stored original. A larger original takes more storage, which counts toward the project's file-storage limit.
+  The image to upload: JPEG, PNG, WebP, AVIF or TIFF, up to 50 MB (or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits) for standalone images). In the browser, pass a standard `File` object. In React Native, pass `{ uri, name, type? }`. A GIF or HEIC image is refused: upload a GIF with [`useUploadFile`](/v8/hooks/storage/use-upload-file) to keep its animation, and convert HEIC to JPEG ([Accepted files](/v8/data-models/file#accepted-files)).
 </ParamField>
 
 <ParamField body="pathParts" type="string[]">
-  Folder segments for the stored image. The new file's id is always added after them (`<pathParts>/<fileId>/<filename>`, the file name taking the stored format's extension). Defaults to `["images"]`. A folder that is, or contains, `.` or `..` (also written `%2e%2e`), or that contains `?`, `#` or an encoded slash (`%2f`, `%5c`), is refused with a 400, as are folders that together, joined by `/`, take more than 500 bytes (UTF-8).
+  Sub-folders for the stored image, under the project's base folder for standalone images (`images` by default), sent as the top-level `pathParts` field. The new file's id is always added after them (`<base>/<pathParts>/<fileId>/<filename>`, the file name taking the stored format's extension). Allowed unless the project's settings turn client sub-folders off for standalone images (`400 storage/client-folders-off`). Folders follow the [folder rules](/v8/sdk/storage/upload-settings#folder-rules): an empty or blank folder, or one that is, or contains, `.` or `..`, or that contains `?`, `#` or an encoded slash, is refused with `400 storage/invalid-body`, as are folders that, with the base folder, take more than 500 bytes (UTF-8) joined by `/`.
 </ParamField>
 
 <ParamField body="onProgress" type="(progress: number) => void">
@@ -90,80 +55,12 @@ function AvatarUploader() {
 </ParamField>
 
 <ParamField body="metadata" type="Record<string, any>">
-  Custom key-value data stored on the file, sent as its own field (not inside `file.options`). The server adds `originalFilename`, `originalFormat` and `originalDimensions` (the uploaded image's own name, format and size) alongside, replacing any values of yours under those keys.
+  Custom key-value data stored on the file, sent as its own field. The server adds `originalFilename`, `originalFormat` and `originalDimensions` (the uploaded image's own name, format and size) alongside, replacing any values of yours under those keys.
 </ParamField>
-
-## Processing Modes
-
-### `exact-dimensions`
-
-Each variant has an explicit pixel width and height.
-
-```ts
-{
-  mode: "exact-dimensions",
-  dimensions: {
-    thumbnail: { width: 64, height: 64 },
-    card:      { width: 400, height: 300 },
-  },
-  fit?: "cover" | "contain" | "inside" | "outside", // default: "inside"
-}
-```
-
-### `aspect-ratio-width-based`
-
-All variants share a fixed aspect ratio. You specify widths; heights are computed.
-
-```ts
-{
-  mode: "aspect-ratio-width-based",
-  aspectRatio: { width: 16, height: 9 },
-  widths: { small: 320, medium: 640, large: 1280 },
-  fit?: "cover" | "contain" | "inside" | "outside",
-}
-```
-
-### `aspect-ratio-height-based`
-
-All variants share a fixed aspect ratio. You specify heights; widths are computed.
-
-```ts
-{
-  mode: "aspect-ratio-height-based",
-  aspectRatio: { width: 1, height: 1 },
-  heights: { small: 100, medium: 200 },
-  fit?: "cover" | "contain" | "inside" | "outside",
-}
-```
-
-### `original-aspect`
-
-Preserves the original image's aspect ratio. You specify the longest-edge size for each variant.
-
-```ts
-{
-  mode: "original-aspect",
-  sizes: { thumbnail: 100, medium: 400, full: 1200 },
-  fit?: "inside" | "outside",
-}
-```
-
-### `multi-aspect-ratio`
-
-Picks the ratio in `aspectRatios` closest to the image and generates one variant per `sizes` entry.
-
-```ts
-{
-  mode: "multi-aspect-ratio",
-  aspectRatios: [{ width: 1, height: 1 }, { width: 16, height: 9 }],
-  sizes: { small: 200, large: 800 },
-  fit?: "cover" | "contain" | "inside" | "outside",
-}
-```
 
 ## Returns
 
-<ResponseField name="uploadImage" type="({ file, ...options }: UploadImageProps) => Promise<File>">
+<ResponseField name="uploadImage" type="(props: UploadImageProps) => Promise<File>">
   Async function that performs the upload and resolves with the [File](/v8/data-models/file) on success.
 </ResponseField>
 
@@ -193,11 +90,11 @@ The [File](/v8/data-models/file), the same shape [Fetch File](/v8/api-reference/
   image: {
     originalWidth: number;   // Of the stored original
     originalHeight: number;
-    variants: Record<string, FileImageVariant>; // Keyed by variant name
+    variants: Record<string, FileImageVariant>; // Keyed by the area's variant names
     processingStatus: "completed" | "failed";
     processingError: string | null;
-    format: string;        // Output format
-    quality: number;       // Output quality (85 when none was given)
+    format: string;        // Output format, from the project's settings
+    quality: number;       // Output quality, from the project's settings
     exifStripped: boolean;
     createdAt: string;
     updatedAt: string;

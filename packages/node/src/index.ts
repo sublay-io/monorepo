@@ -419,13 +419,3 @@ export type {
   ImageListUpload,
   FileListUpload,
 } from "./core/formData";
-export type {
-  ImageOptions,
-  ImageFit,
-  ImageFormat,
-  ExactDimensionsOptions,
-  AspectRatioWidthOptions,
-  AspectRatioHeightOptions,
-  OriginalAspectOptions,
-  MultiAspectRatioOptions,
-} from "./interfaces/ImageProcessing";

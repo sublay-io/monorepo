@@ -27,7 +27,6 @@ const event = await sublay.events.createEvent({
   capacity: 100,
   coverFile: {
     file: coverBlob,
-    options: { mode: "original-aspect", sizes: { full: 1600 }, format: "webp" },
   },
 });
 ```
@@ -55,14 +54,18 @@ The parameters are typed as one of two kinds: a **timed** event (`startTime`, `e
 <ParamField body="guestListVisible" type="boolean">Expose the named guest list. Defaults to `true`.</ParamField>
 <ParamField body="hostIds" type="string[]">Additional host user IDs (the logged-in user is auto-added). For an event in a space, each must be an active member of it or an admin or moderator of a space above it. At most 20 at creation; more hosts can be added afterwards, one at a time.</ParamField>
 <ParamField body="metadata" type="object">Arbitrary key-value data. Up to 64 KB.</ParamField>
-<ParamField body="coverFile" type="{ file: Blob | File; options: ImageOptions }">
+<ParamField body="coverFile" type="{ file: Blob | File }">
   The cover image plus its processing options (`mode` is required). It is returned in the event's `files`, and `coverImageId` points at it. Requires the `files-images` bundle.
 </ParamField>
-<ParamField body="images" type="{ files: (Blob | File)[]; options: ImageOptions }">
+<ParamField body="images" type="{ files: (Blob | File)[] }">
   Images in the event's files, plus the processing options applied to every one (`mode` is required). A request takes at most 20 files in all. Requires the `files-images` bundle.
 </ParamField>
-<ParamField body="files" type="{ files: (Blob | File)[]; options?: { pathParts?: string[] } }">
+<ParamField body="files" type="{ files: (Blob | File)[] }">
   Files in the event's files, stored as uploaded. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Requires the `files-images` bundle.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `events` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 event/client-folders-off` when the project's settings turn client sub-folders off for that kind. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
@@ -163,14 +166,18 @@ const event = await sublay.events.updateEvent({
 <ParamField body="allowMaybe" type="boolean">Allow `"maybe"` RSVPs.</ParamField>
 <ParamField body="guestListVisible" type="boolean">Expose the guest list.</ParamField>
 <ParamField body="metadata" type="object">New metadata.</ParamField>
-<ParamField body="coverFile" type="{ file: Blob | File; options: ImageOptions }">
+<ParamField body="coverFile" type="{ file: Blob | File }">
   New cover image plus its processing options — replaces the current cover, whose file is deleted.
 </ParamField>
-<ParamField body="images" type="{ files: (Blob | File)[]; options: ImageOptions }">
+<ParamField body="images" type="{ files: (Blob | File)[] }">
   Images to append after the event's existing files, plus their processing options (`mode` is required).
 </ParamField>
-<ParamField body="files" type="{ files: (Blob | File)[]; options?: { pathParts?: string[] } }">
+<ParamField body="files" type="{ files: (Blob | File)[] }">
   Files to append after the event's existing files, stored as uploaded.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `events` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 event/client-folders-off` when the project's settings turn client sub-folders off for that kind. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 <ParamField body="removeFileIds" type="string[]">
   Ids of the event's files to remove: list files and/or the cover (`coverImageId`; removing it clears the cover). Works alone or with uploads. Any other id throws a `400` (`event/invalid-remove-file-ids`, with `invalidIds`).

@@ -38,36 +38,34 @@ describe("useCreateSpace", () => {
     await act(async () => {
       await result.current({
         name: "Design",
-        avatarFile: { file, options: { mode: "original-aspect", sizes: { full: 256 } } },
+        avatarFile: { file },
       });
     });
 
     const [call] = axiosPrivate.calls("post");
     expect(call.body instanceof FormData).toBe(true);
     const formData = call.body as FormData;
-    expect([...formData.keys()].sort()).toEqual(["avatarFile", "avatarFile.options", "include", "name"]);
+    // Only the file: no `avatarFile.options`.
+    expect([...formData.keys()].sort()).toEqual(["avatarFile", "include", "name"]);
     // An upload asks for the files back.
     expect(formData.get("include")).toBe("files");
     expect(formData.get("name")).toBe("Design");
     expect(formData.get("avatarFile")).toBeInstanceOf(File);
-    expect(formData.get("avatarFile.options")).toBe(
-      JSON.stringify({ mode: "original-aspect", sizes: { full: 256 } }),
-    );
   });
 
-  it("sends a banner as bannerFile + bannerFile.options", async () => {
+  it("sends a banner as bannerFile (no options), with a top-level pathParts", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useCreateSpace());
     axiosPrivate.mockResponse("post", makeSpace(), 201);
 
     const file = new File(["binary"], "banner.png", { type: "image/png" });
-    const options = { mode: "original-aspect" as const, sizes: { full: 1200 } };
     await act(async () => {
-      await result.current({ name: "Design", bannerFile: { file, options } });
+      await result.current({ name: "Design", bannerFile: { file }, pathParts: ["teams"] });
     });
 
     const formData = axiosPrivate.calls("post")[0].body as FormData;
     expect((formData.get("bannerFile") as File).name).toBe("banner.png");
-    expect(formData.get("bannerFile.options")).toBe(JSON.stringify(options));
+    expect(formData.has("bannerFile.options")).toBe(false);
+    expect(formData.get("pathParts")).toBe(JSON.stringify(["teams"]));
     expect(formData.has("avatarFile")).toBe(false);
   });
 
@@ -80,7 +78,7 @@ describe("useCreateSpace", () => {
     await act(async () => {
       await result.current({
         name: "Design",
-        avatarFile: { file: nativeFile, options: { mode: "original-aspect", sizes: { full: 256 } } },
+        avatarFile: { file: nativeFile },
       });
     });
 
@@ -110,14 +108,13 @@ describe("useCreateSpace", () => {
         parentSpaceId: null,
         nsfw: true,
         metadata: { a: 1 },
-        avatarFile: { file, options: { mode: "original-aspect", sizes: { full: 256 } } },
+        avatarFile: { file },
       });
     });
 
     const formData = axiosPrivate.calls("post")[0].body as FormData;
     expect([...formData.keys()].sort()).toEqual([
       "avatarFile",
-      "avatarFile.options",
       "include",
       "metadata",
       "name",

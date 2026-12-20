@@ -1,5 +1,3 @@
-import type { UploadImageOptions } from "../interfaces/models/Image";
-
 /** A file picked in React Native / Expo: a local `uri` plus its name and type. */
 export interface NativeUploadFile {
   uri: string;
@@ -11,12 +9,12 @@ export interface NativeUploadFile {
 export type UploadFileInput = File | Blob | NativeUploadFile;
 
 /**
- * One image for a single-image field (`avatarFile`, `bannerFile`): the file
- * plus the processing options the server needs (`mode` is required).
+ * One image for a single-image field (`avatarFile`, `bannerFile`,
+ * `coverFile`). How it's processed (variants, format, quality) is set per
+ * project in the dashboard, so only the file is sent.
  */
 export interface ImageSlotUpload {
   file: UploadFileInput;
-  options: UploadImageOptions;
 }
 
 function isBlob(file: UploadFileInput): file is Blob {
@@ -24,23 +22,16 @@ function isBlob(file: UploadFileInput): file is Blob {
 }
 
 /**
- * A list of images (`images`): the files plus the processing options the
- * server needs with them (`mode` is required), applied to every image.
+ * A list of images (`images`). How they're processed is set per project in
+ * the dashboard, so only the files are sent.
  */
 export interface ImageListUpload {
   files: UploadFileInput[];
-  options: UploadImageOptions;
 }
 
-/**
- * A list of files stored as uploaded (`files`), with optional options
- * (`pathParts`, the folder they are stored under).
- */
+/** A list of files stored as uploaded (`files`). */
 export interface FileListUpload {
   files: UploadFileInput[];
-  options?: {
-    pathParts?: string[];
-  };
 }
 
 /**
@@ -69,14 +60,13 @@ export function appendUploadFile(
   } as any);
 }
 
-/** Appends a slot image as `<field>` plus its options as `<field>.options` (JSON). */
+/** Appends a slot image as `<field>`. */
 export function appendImageSlot(
   formData: FormData,
   field: string,
   upload: ImageSlotUpload,
 ): void {
   appendUploadFile(formData, field, upload.file);
-  formData.append(`${field}.options`, JSON.stringify(upload.options));
 }
 
 /** Whether a list upload has files to send. */
@@ -86,28 +76,21 @@ export function hasListFiles(
   return !!upload && upload.files.length > 0;
 }
 
-/** Appends a list's images as `images` plus their options as `images.options` (JSON). */
+/** Appends a list's images, each as `images`. */
 export function appendImageList(
   formData: FormData,
   upload: ImageListUpload,
 ): void {
   for (const file of upload.files) appendUploadFile(formData, "images", file);
-  formData.append("images.options", JSON.stringify(upload.options));
 }
 
-/**
- * Appends a list's raw files as `files` plus, when given, their options as
- * `files.options` (JSON).
- */
+/** Appends a list's raw files, each as `files`. */
 export function appendFileList(
   formData: FormData,
   upload: FileListUpload,
 ): void {
   for (const file of upload.files) {
     appendUploadFile(formData, "files", file, "application/octet-stream");
-  }
-  if (upload.options) {
-    formData.append("files.options", JSON.stringify(upload.options));
   }
 }
 

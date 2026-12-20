@@ -52,13 +52,13 @@ describe("useUploadFile", () => {
     expect(call.body instanceof FormData).toBe(true);
     const formData = call.body as FormData;
     expect(formData.get("file")).toBeInstanceOf(File);
-    // The folder goes inside `file.options`, never as a top-level field.
-    expect(formData.get("file.options")).toBe(JSON.stringify({ pathParts: ["uploads"] }));
-    expect(formData.has("pathParts")).toBe(false);
+    // The folder goes as the top-level `pathParts` field; no `file.options`.
+    expect(formData.get("pathParts")).toBe(JSON.stringify(["uploads"]));
+    expect(formData.has("file.options")).toBe(false);
     expect(formData.has("position")).toBe(false);
   });
 
-  it("sends no `file.options` without pathParts (the server's `files` folder)", async () => {
+  it("sends no `pathParts` (and no `file.options`) when none is given", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useUploadFile());
 
     axiosPrivate.mockResponse("post", makeUploadResponse());
@@ -158,7 +158,7 @@ describe("useUploadFile", () => {
     expect(axiosPrivate.calls("post")).toHaveLength(0);
   });
 
-  it("sends exactly the file, `file.options` and `metadata` fields", async () => {
+  it("sends exactly the file, `pathParts` and `metadata` fields", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useUploadFile());
     axiosPrivate.mockResponse("post", makeUploadResponse());
 
@@ -175,9 +175,9 @@ describe("useUploadFile", () => {
     const [call] = axiosPrivate.calls("post");
     expect(call.url).toBe("/test-project/storage");
     const formData = call.body as FormData;
-    expect([...formData.keys()]).toEqual(["file", "file.options", "metadata"]);
+    expect([...formData.keys()]).toEqual(["file", "pathParts", "metadata"]);
     expect((formData.get("file") as File).name).toBe("doc.pdf");
-    expect(formData.get("file.options")).toBe(JSON.stringify({ pathParts: ["a", "b"] }));
+    expect(formData.get("pathParts")).toBe(JSON.stringify(["a", "b"]));
     expect(formData.get("metadata")).toBe(JSON.stringify({ k: 1 }));
     expect(call.config?.headers).toMatchObject({ "Content-Type": "multipart/form-data" });
   });

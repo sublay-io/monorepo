@@ -29,7 +29,7 @@ function MessageInput({ conversationId }: { conversationId: string }) {
 
   const handlePhoto = async (photo: File) => {
     await send({
-      images: { files: [photo], options: { mode: "original-aspect", sizes: { full: 1080, thumbnail: 200 } } },
+      images: { files: [photo] },
     });
   };
 
@@ -78,12 +78,16 @@ The hook returns a function. That function accepts:
   ID of the parent message when sending a thread reply. Set at creation only: leave it out or pass `null` for none; an empty string is refused.
 </ParamField>
 
-<ParamField body="images" type="{ files: UploadFileInput[]; options: UploadImageOptions }">
-  Images on the message, processed into sizes per `options` (`mode` is required); each comes back with `image` and its variants. Each file is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. A request takes at most 20 files in all. When provided, the request is sent as `multipart/form-data`. Requires the `files-images` bundle.
+<ParamField body="images" type="{ files: UploadFileInput[] }">
+  Images on the message, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for chat images; each comes back with `image` and its variants. Each file is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. A request takes at most 20 files in all. When provided, the request is sent as `multipart/form-data`. Requires the `files-images` bundle.
 </ParamField>
 
-<ParamField body="files" type="{ files: UploadFileInput[]; options?: { pathParts?: string[] } }">
-  Files on the message, stored as uploaded (`image` is `null`, an image sent here included). When provided, the request is sent as `multipart/form-data`. Requires the `files-images` bundle.
+<ParamField body="files" type="{ files: UploadFileInput[] }">
+  Files on the message, stored as uploaded, of a type the project [accepts](/v8/sdk/storage/upload-settings#accepted-file-types) for chat (`image` is `null`, an image sent here included). When provided, the request is sent as `multipart/form-data`. Requires the `files-images` bundle.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `chat` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 chat/client-folders-off` when the project's settings turn client sub-folders off for that kind; not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 <SpaceReputationParams variant="context" field="body" />

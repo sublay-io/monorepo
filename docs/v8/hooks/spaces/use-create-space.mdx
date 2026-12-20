@@ -35,10 +35,7 @@ With an avatar:
 ```tsx
 const space = await createSpace({
   name: "Design Team",
-  avatarFile: {
-    file, // e.g. from an <input type="file">
-    options: { mode: "exact-dimensions", dimensions: { small: { width: 64, height: 64 }, large: { width: 256, height: 256 } } },
-  },
+  avatarFile: { file }, // e.g. from an <input type="file">
 });
 ```
 
@@ -56,12 +53,16 @@ const space = await createSpace({
   Optional description. Up to 1,000 characters. `null` or an empty string is the same as leaving it out.
 </ParamField>
 
-<ParamField path="avatarFile" type="{ file: UploadFileInput; options: UploadImageOptions }">
-  Optional avatar image to upload, up to 50 MB. `file` is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. `options` controls how the image is processed and must include `mode` (see [Upload Image](/v8/api-reference/storage/upload-image)). With an image, the request is sent as `multipart/form-data`.
+<ParamField path="avatarFile" type="{ file: UploadFileInput }">
+  Optional avatar image to upload, up to 50 MB. `file` is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. With an image, the request is sent as `multipart/form-data`.
 </ParamField>
 
-<ParamField path="bannerFile" type="{ file: UploadFileInput; options: UploadImageOptions }">
+<ParamField path="bannerFile" type="{ file: UploadFileInput }">
   Optional banner image to upload; same shape as `avatarFile`.
+</ParamField>
+
+<ParamField path="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `spaces` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 space/client-folders-off` when the project's settings turn client sub-folders off for that kind; not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 <ParamField path="readingPermission" type='"anyone" | "members"'>

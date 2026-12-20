@@ -198,14 +198,17 @@ File and image uploads, plus read/delete and fresh links. `uploadFile`, `uploadI
 
 - **Uploads** are multipart (`FormData`); `file` accepts a `Uint8Array` or `Blob`. Content-Type is left
   to axios so the multipart boundary is set correctly — do not hand-set it.
-- **`uploadFile`** takes optional `pathParts` (string[], sent as `file.options`; the server's
-  `files` folder when omitted), `metadata`, and `actingUserId` (owner; omit for an app-owned file).
+- **`uploadFile`** takes optional `pathParts` (string[], sent as the top-level `pathParts` field;
+  a sub-folder under the project's base folder for standalone files, refused when the project turns
+  client sub-folders off), `metadata`, and `actingUserId` (owner; omit for an app-owned file).
   Uploads belong to nothing: the server refuses `position` and
   `entityId`/`commentId`/`spaceId`/`eventId` (S#148, S#249).
-- **`uploadImage`** takes `imageOptions` — a discriminated union on `mode` (`exact-dimensions`,
-  `aspect-ratio-width-based`, `aspect-ratio-height-based`, `original-aspect`, `multi-aspect-ratio`),
-  mirroring the server schema (see `interfaces/ImageProcessing.ts`), sent whole as `file.options`
-  with the folder inside it (`imageOptions.pathParts`); plus optional `metadata` and `actingUserId`.
+- **`uploadImage`** takes no image options: how the image is processed (variants, format, quality)
+  is set per project in the dashboard. It takes the same optional top-level `pathParts`, plus
+  optional `metadata` and `actingUserId`.
+- **Inline uploads** (image slots `avatarFile`/`bannerFile`/`coverFile`, lists `images`/`files`) send
+  no `<field>.options` either (the server refuses it with 400 `<area>/unsupported-param`); each
+  upload-taking call takes one optional top-level `pathParts`.
 - **File links expire** (S#144): every `originalPath` / variant `publicPath` is a signed link that
   stops working at the File's `linksExpireAt` (24–48 h after the read). `refreshFileLinks({ fileIds,
   actingUserId? })` (`POST /files/links`, up to 100 ids) returns fresh Files for the ones the viewer

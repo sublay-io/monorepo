@@ -21,7 +21,7 @@ function EditEvent({ eventId }: { eventId: string }) {
       eventId,
       capacity: 150,
       description: "Now with more space!",
-      coverFile: { file: newCover, options: { mode: "original-aspect", sizes: { full: 1600 } } },
+      coverFile: { file: newCover },
     });
     console.log("Updated:", event.id);
   };
@@ -57,16 +57,20 @@ The changes go next to `eventId`, all optional, not inside an `update` object (a
   New coordinates. `null` clears them.
 </ParamField>
 
-<ParamField path="coverFile" type="{ file: UploadFileInput; options: UploadImageOptions }">
-  New cover image and its processing options (`mode` is required) — replaces the existing cover, whose file is deleted. `file` is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. Sends multipart.
+<ParamField path="coverFile" type="{ file: UploadFileInput }">
+  New cover image, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for event covers — replaces the existing cover, whose file is deleted. `file` is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. Sends multipart.
 </ParamField>
 
-<ParamField path="images" type="{ files: UploadFileInput[]; options: UploadImageOptions }">
-  Images to append after the event's existing files, processed into sizes per `options` (`mode` is required). A request takes at most 20 files in all. Sends multipart.
+<ParamField path="images" type="{ files: UploadFileInput[] }">
+  Images to append after the event's existing files, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for event images. A request takes at most 20 files in all. Sends multipart.
 </ParamField>
 
-<ParamField path="files" type="{ files: UploadFileInput[]; options?: { pathParts?: string[] } }">
+<ParamField path="files" type="{ files: UploadFileInput[] }">
   Files to append after the event's existing files, stored as uploaded. Sends multipart.
+</ParamField>
+
+<ParamField path="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `events` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 event/client-folders-off` when the project's settings turn client sub-folders off for that kind; not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 Pass `null` to clear a field, with or without a file. With a file, the SDK sends a cleared field as an empty value; the result is the same.

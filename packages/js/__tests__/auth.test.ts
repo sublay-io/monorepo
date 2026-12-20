@@ -599,16 +599,15 @@ describe("js-sdk auth — request shaping", () => {
 });
 
 describe("js-sdk auth — response mapping", () => {
-  it("signUp sends avatarFile/bannerFile with their `.options` as multipart, object fields as JSON", async () => {
+  it("signUp sends avatarFile/bannerFile (no `.options`) as multipart, object fields and pathParts as JSON", async () => {
     const { client, projectInstance } = makeRealClient();
-    const avatarOptions = { mode: "original-aspect" as const, sizes: { thumbnail: 200 } };
-    const bannerOptions = { mode: "original-aspect" as const, sizes: { full: 1000 } };
     await signUp(client, {
       email: "a@b.com",
       password: "pw",
       metadata: { plan: "pro" },
-      avatarFile: { file: new File(["a"], "avatar.png", { type: "image/png" }), options: avatarOptions },
-      bannerFile: { file: new Blob(["b"], { type: "image/png" }), options: bannerOptions },
+      avatarFile: { file: new File(["a"], "avatar.png", { type: "image/png" }) },
+      bannerFile: { file: new Blob(["b"], { type: "image/png" }) },
+      pathParts: ["sign-ups"],
     });
 
     const [path, body] = projectInstance.post.mock.calls[0];
@@ -616,12 +615,11 @@ describe("js-sdk auth — response mapping", () => {
     expect(body).toBeInstanceOf(FormData);
     const formData = body as FormData;
     expect([...formData.keys()].sort()).toEqual(
-      ["avatarFile", "avatarFile.options", "bannerFile", "bannerFile.options", "email", "metadata", "password"],
+      ["avatarFile", "bannerFile", "email", "metadata", "password", "pathParts"],
     );
     expect((formData.get("avatarFile") as File).name).toBe("avatar.png");
-    expect(formData.get("avatarFile.options")).toBe(JSON.stringify(avatarOptions));
     expect((formData.get("bannerFile") as File).name).toBe("banner");
-    expect(formData.get("bannerFile.options")).toBe(JSON.stringify(bannerOptions));
+    expect(formData.get("pathParts")).toBe(JSON.stringify(["sign-ups"]));
     expect(formData.get("metadata")).toBe(JSON.stringify({ plan: "pro" }));
   });
 
@@ -634,7 +632,6 @@ describe("js-sdk auth — response mapping", () => {
       bio: null,
       avatarFile: {
         file: new Blob(["a"], { type: "image/png" }),
-        options: { mode: "original-aspect", sizes: { thumbnail: 200 } },
       },
     });
     const [, body] = projectInstance.post.mock.calls[0];

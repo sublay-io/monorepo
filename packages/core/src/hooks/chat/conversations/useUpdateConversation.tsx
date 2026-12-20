@@ -17,10 +17,18 @@ export interface UpdateConversationParams {
   /** `null` (or an empty string) clears it. */
   description?: string | null;
   /**
-   * New avatar image. When present the request is sent as multipart form data
-   * and the server processes the image per `options`, replacing the old avatar.
+   * New avatar image, replacing the old avatar. When present the request is
+   * sent as multipart form data.
    */
   avatarFile?: ImageSlotUpload;
+  /**
+   * The sub-folder uploaded files go in, under the project's base folder for
+   * this kind of upload (sent as the top-level `pathParts` field). Refused
+   * when the project's settings turn client sub-folders off for this kind.
+   * Not used when the request uploads nothing, but still checked against the
+   * folder rules.
+   */
+  pathParts?: string[];
   /**
    * Files to remove: the conversation's `avatarFileId`. Removing it clears
    * the avatar. Any other id refuses the whole update.

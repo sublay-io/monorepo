@@ -42,16 +42,21 @@ export interface CreateCommentProps {
   referencedCommentId?: string | null;
   attachments?: Record<string, any>[];
   metadata?: Record<string, any>;
-  /**
-   * Images on the comment, processed into sizes per `options` (`mode` is
-   * required). Sends multipart. Requires the files-images bundle.
-   */
+  /** Images on the comment. Sends multipart. Requires the files-images bundle. */
   images?: ImageListUpload;
   /**
    * Files on the comment, stored as uploaded. Sends multipart. Requires the
    * files-images bundle.
    */
   files?: FileListUpload;
+  /**
+   * The sub-folder uploaded files go in, under the project's base folder for
+   * this kind of upload (sent as the top-level `pathParts` field). Refused
+   * when the project's settings turn client sub-folders off for this kind.
+   * Not used when the request uploads nothing, but still checked against the
+   * folder rules.
+   */
+  pathParts?: string[];
   /**
    * `"files"` returns the comment's files and its author's avatar. Sent
    * automatically when the comment uploads images or files, so the response
@@ -80,6 +85,7 @@ function useCreateComment(): (props: CreateCommentProps) => Promise<Comment> {
         metadata,
         images,
         files,
+        pathParts,
         include: includeProp,
       } = props;
       if (!projectId) {
@@ -124,6 +130,7 @@ function useCreateComment(): (props: CreateCommentProps) => Promise<Comment> {
         referencedCommentId,
         attachments,
         metadata,
+        pathParts,
       });
 
       if (hasImages || hasFiles) {

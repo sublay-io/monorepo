@@ -42,12 +42,19 @@ export interface SignUpProps {
   emailVerification?: EmailVerificationOptions;
   /**
    * The user's avatar image. When present (or `bannerFile` is), the request is
-   * sent as `multipart/form-data` and the server processes the image per
-   * `options`.
+   * sent as `multipart/form-data`.
    */
   avatarFile?: ImageSlotUpload;
   /** The user's banner image; same contract as {@link SignUpProps.avatarFile}. */
   bannerFile?: ImageSlotUpload;
+  /**
+   * The sub-folder the uploaded files go in, under the project's base folder
+   * for this kind of upload (sent as the top-level `pathParts` field). Refused
+   * when the project's settings turn client sub-folders off for this kind.
+   * Not used when the request uploads nothing, but still checked against the
+   * folder rules.
+   */
+  pathParts?: string[];
 }
 
 export interface SignUpResponse {

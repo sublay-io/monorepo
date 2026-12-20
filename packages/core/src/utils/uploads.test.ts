@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 
-import { appendFileList, appendImageList, updateIncludeFor } from "./uploads";
+import { appendFileList, appendImageList, appendImageSlot, updateIncludeFor } from "./uploads";
 
 describe("updateIncludeFor", () => {
   it("sends files alone when the update changes files and the caller passed none", () => {
@@ -48,15 +48,21 @@ describe("list uploads with React Native files", () => {
         { uri: "file:///a.jpg", name: "a.jpg" },
         { uri: "file:///b.png", name: "b.png", type: "image/png" },
       ],
-      options: { mode: "original-aspect", sizes: { full: 1080 } },
     });
-    expect(parts.filter(([name]) => name === "images").map(([, v]) => v)).toEqual([
-      { uri: "file:///a.jpg", name: "a.jpg", type: "image/jpeg" },
-      { uri: "file:///b.png", name: "b.png", type: "image/png" },
+    // Only the images: no `images.options` (the project's settings decide
+    // how images are processed).
+    expect(parts).toEqual([
+      ["images", { uri: "file:///a.jpg", name: "a.jpg", type: "image/jpeg" }],
+      ["images", { uri: "file:///b.png", name: "b.png", type: "image/png" }],
     ]);
-    expect(parts.find(([name]) => name === "images.options")?.[1]).toBe(
-      JSON.stringify({ mode: "original-aspect", sizes: { full: 1080 } }),
-    );
+  });
+
+  it("appends a slot image as the field alone, with no `<field>.options`", () => {
+    const { form, parts } = recordAppends();
+    appendImageSlot(form, "avatarFile", { file: { uri: "file:///a.jpg", name: "a.jpg" } });
+    expect(parts).toEqual([
+      ["avatarFile", { uri: "file:///a.jpg", name: "a.jpg", type: "image/jpeg" }],
+    ]);
   });
 
   it("defaults a raw file's type to application/octet-stream and keeps a given type", () => {

@@ -142,7 +142,6 @@ describe("useCreateComment", () => {
 
     const photo = new File(["binary"], "photo.png", { type: "image/png" });
     const doc = new File(["pdf"], "doc.pdf", { type: "application/pdf" });
-    const options = { mode: "original-aspect" as const, sizes: { full: 1080 } };
 
     await act(async () => {
       await result.current({
@@ -151,8 +150,9 @@ describe("useCreateComment", () => {
         gif: null,
         mentions: [],
         metadata: { a: 1 },
-        images: { files: [photo], options },
+        images: { files: [photo] },
         files: { files: [doc] },
+        pathParts: ["threads", "t1"],
       });
     });
 
@@ -168,9 +168,10 @@ describe("useCreateComment", () => {
     expect(form.get("mentions")).toBe("[]");
     expect(form.get("metadata")).toBe(JSON.stringify({ a: 1 }));
     expect(form.get("images")).toBeInstanceOf(File);
-    expect(form.get("images.options")).toBe(JSON.stringify(options));
+    expect(form.has("images.options")).toBe(false);
     expect(form.getAll("files")).toHaveLength(1);
     expect(form.has("files.options")).toBe(false);
+    expect(form.get("pathParts")).toBe(JSON.stringify(["threads", "t1"]));
     expect(call.config?.headers).toMatchObject({
       "Content-Type": "multipart/form-data",
     });

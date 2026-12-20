@@ -44,7 +44,7 @@ describe("useUpdateEvent", () => {
         eventId: "event-1",
         title: "With images",
         removeFileIds: ["file-1"],
-        images: { files: [file], options: { mode: "original-aspect", sizes: { full: 1200 } } },
+        images: { files: [file] },
         files: { files: [new File(["pdf"], "doc.pdf", { type: "application/pdf" })] },
       });
     });
@@ -56,9 +56,7 @@ describe("useUpdateEvent", () => {
     expect(formData.get("removeFileIds")).toBe(JSON.stringify(["file-1"]));
     expect(formData.has("removeImageIds")).toBe(false);
     expect(formData.get("images")).toBeInstanceOf(File);
-    expect(formData.get("images.options")).toBe(
-      JSON.stringify({ mode: "original-aspect", sizes: { full: 1200 } }),
-    );
+    expect(formData.has("images.options")).toBe(false);
     expect(formData.getAll("files")).toHaveLength(1);
     expect(formData.has("files.options")).toBe(false);
     expect(formData.has("gallery")).toBe(false);
@@ -69,16 +67,16 @@ describe("useUpdateEvent", () => {
     });
   });
 
-  it("replaces the cover via multipart coverFile + coverFile.options", async () => {
+  it("replaces the cover via multipart coverFile (no options), with a top-level pathParts", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateEvent());
     axiosPrivate.mockResponse("patch", makeEvent());
 
     const file = new File(["binary"], "cover.png", { type: "image/png" });
-    const options = { mode: "original-aspect" as const, sizes: { full: 1200 } };
     await act(async () => {
       await result.current({
         eventId: "event-1",
-        removeFileIds: ["old-cover"], coverFile: { file, options },
+        removeFileIds: ["old-cover"], coverFile: { file },
+        pathParts: ["covers"],
       });
     });
 
@@ -86,7 +84,8 @@ describe("useUpdateEvent", () => {
     expect(call.url).toBe("/test-project/events/event-1");
     const formData = call.body as FormData;
     expect(formData.get("coverFile")).toBeInstanceOf(File);
-    expect(formData.get("coverFile.options")).toBe(JSON.stringify(options));
+    expect(formData.has("coverFile.options")).toBe(false);
+    expect(formData.get("pathParts")).toBe(JSON.stringify(["covers"]));
     expect(formData.get("removeFileIds")).toBe(JSON.stringify(["old-cover"]));
     expect(formData.has("cover")).toBe(false);
     expect(formData.has("cover.options")).toBe(false);
@@ -101,7 +100,7 @@ describe("useUpdateEvent", () => {
       await result.current({
         eventId: "event-1",
         title: "T",
-        images: { files: [], options: { mode: "original-aspect", sizes: { full: 1200 } } },
+        images: { files: [] },
         files: { files: [] },
       });
     });
@@ -138,7 +137,7 @@ describe("useUpdateEvent", () => {
     await act(async () => {
       await result.current({
         eventId: "event-1",
-        images: { files: [file], options: { mode: "original-aspect", sizes: { full: 1200 } } },
+        images: { files: [file] },
       });
     });
     await act(async () => {
@@ -273,7 +272,7 @@ describe("useUpdateEvent with a file and `null` fields", () => {
         timezone: null,
         capacity: null,
         location: null,
-        coverFile: { file, options: { mode: "original-aspect", sizes: { full: 1200 } } },
+        coverFile: { file },
       });
     });
 

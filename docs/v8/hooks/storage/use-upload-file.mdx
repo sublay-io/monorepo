@@ -46,11 +46,11 @@ function DocumentUploader() {
 `uploadFile({ file, pathParts?, metadata?, onProgress? })` takes one object:
 
 <ParamField body="file" type="BrowserFile | RNFile" required>
-  The file to upload, up to 50 MB. In the browser, pass a standard `File` object. In React Native, pass `{ uri, name, type? }`.
+  The file to upload, up to 50 MB (or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits) for standalone files), of a type the project [accepts](/v8/sdk/storage/upload-settings#accepted-file-types). In the browser, pass a standard `File` object. In React Native, pass `{ uri, name, type? }`.
 </ParamField>
 
 <ParamField body="pathParts" type="string[]">
-  The folder segments the file is stored under, sent as `file.options`. The new file's id is always added after them: `["documents", "user-123"]` stores the file at `documents/user-123/<fileId>/<filename>`. Each part is slugified. Defaults to `["files"]`. A folder that is, or becomes, `.` or `..` is refused with `400 storage/invalid-body`, and so are folders that together, joined by `/`, take more than 500 bytes (UTF-8).
+  Sub-folders for the stored file, under the project's base folder for standalone files (`files` by default), sent as the top-level `pathParts` field. The new file's id is always added after them: `["documents", "user-123"]` stores the file at `files/documents/user-123/<fileId>/<filename>`. Allowed unless the project's settings turn client sub-folders off for standalone files (`400 storage/client-folders-off`). Folders follow the same [folder rules](/v8/sdk/storage/upload-settings#folder-rules) as every other upload: an empty or blank folder, or one that is, or contains, `.` or `..`, or that contains `?`, `#` or an encoded slash, is refused with `400 storage/invalid-body`, as are folders that, with the base folder, take more than 500 bytes (UTF-8) joined by `/`.
 </ParamField>
 
 <ParamField body="metadata" type="Record<string, any>">

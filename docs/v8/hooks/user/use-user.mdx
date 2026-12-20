@@ -45,14 +45,7 @@ function AvatarUpload({ file }: { file: File }) {
 
   const handleUpload = async () => {
     await updateUser({
-      avatarFile: {
-        file,
-        options: {
-          mode: "exact-dimensions",
-          dimensions: { small: { width: 64, height: 64 }, large: { width: 200, height: 200 } },
-          fit: "cover",
-        },
-      },
+      avatarFile: { file },
     });
   };
 
@@ -123,11 +116,14 @@ if (user?.avatarFile) {
     <ResponseField name="avatar" type="string | null">
       Avatar image URL. Must start with `http://` or `https://`. `null` or an empty string clears it. Separate from `avatarFile`, which uploads an image.
     </ResponseField>
-    <ResponseField name="avatarFile" type="{ file: UploadFileInput; options: UploadImageOptions }">
-      New avatar image to upload, replacing the current one (up to 50 MB). `file` is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`; `options` must include `mode` (see [Upload Image](/v8/api-reference/storage/upload-image)). With a file, the update is sent as `multipart/form-data`.
+    <ResponseField name="avatarFile" type="{ file: UploadFileInput }">
+      New avatar image to upload, replacing the current one (up to 50 MB). `file` is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. With a file, the update is sent as `multipart/form-data`.
     </ResponseField>
-    <ResponseField name="bannerFile" type="{ file: UploadFileInput; options: UploadImageOptions }">
-      New banner image to upload, replacing the current one; same shape as `avatarFile`.
+    <ResponseField name="bannerFile" type="{ file: UploadFileInput }">
+      New banner image to upload, replacing the current one; same shape as `avatarFile`, processed as the project's upload settings set for banners.
+    </ResponseField>
+    <ResponseField name="pathParts" type="string[]">
+      Sub-folders for the uploaded images, under the project's base folder for the `users` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 user/client-folders-off` when the project's settings turn client sub-folders off for that kind; not used when the update uploads nothing.
     </ResponseField>
     <ResponseField name="removeFileIds" type="string[]">
       Files to remove: the id of `user.avatarFile` and/or `user.bannerFile`. Removing one clears that image. Any other id refuses the whole update (`400 user/invalid-remove-file-ids`).

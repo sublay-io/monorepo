@@ -43,7 +43,6 @@ describe("js-sdk events — request shaping", () => {
       type: "physical",
       coverFile: {
         file,
-        options: { mode: "original-aspect", sizes: { thumbnail: 200 } },
       },
     });
 
@@ -56,9 +55,7 @@ describe("js-sdk events — request shaping", () => {
     expect(obj.title).toBe("Launch party");
     expect(obj.startTime).toBe("2026-07-01T18:00:00Z");
     expect(obj.type).toBe("physical");
-    expect(obj["coverFile.options"]).toBe(
-      JSON.stringify({ mode: "original-aspect", sizes: { thumbnail: 200 } })
-    );
+    expect(obj).not.toHaveProperty("coverFile.options");
     expect(obj.coverFile).toBeInstanceOf(File);
     expect(obj).not.toHaveProperty("cover");
     expect((obj.coverFile as File).name).toBe("cover.png");
@@ -74,7 +71,6 @@ describe("js-sdk events — request shaping", () => {
       type: "physical",
       coverFile: {
         file: new File(["cover-bytes"], "cover.png", { type: "image/png" }),
-        options: { mode: "original-aspect", sizes: { thumbnail: 200 } },
       },
     });
 
@@ -96,12 +92,11 @@ describe("js-sdk events — request shaping", () => {
       type: "online",
       images: {
         files: [file1, file2],
-        options: { mode: "original-aspect", sizes: { full: 1000 } },
       },
       files: {
         files: [new File(["c"], "doc.pdf", { type: "application/pdf" })],
-        options: { pathParts: ["events"] },
       },
+      pathParts: ["events"],
     });
 
     const [path, body] = projectInstance.post.mock.calls[0];
@@ -113,13 +108,10 @@ describe("js-sdk events — request shaping", () => {
     expect(imageEntries).toHaveLength(2);
     expect((imageEntries[0] as File).name).toBe("g1.png");
     expect((imageEntries[1] as File).name).toBe("g2.png");
-    expect(formData.get("images.options")).toBe(
-      JSON.stringify({ mode: "original-aspect", sizes: { full: 1000 } })
-    );
+    expect(formData.has("images.options")).toBe(false);
     expect(formData.getAll("files")).toHaveLength(1);
-    expect(formData.get("files.options")).toBe(
-      JSON.stringify({ pathParts: ["events"] })
-    );
+    expect(formData.has("files.options")).toBe(false);
+    expect(formData.get("pathParts")).toBe(JSON.stringify(["events"]));
     expect(formData.has("gallery")).toBe(false);
   });
 
@@ -131,7 +123,7 @@ describe("js-sdk events — request shaping", () => {
       endTime: "2026-08-01T20:00:00Z",
       timezone: "UTC",
       type: "online",
-      images: { files: [], options: { mode: "original-aspect", sizes: {} } },
+      images: { files: [] },
       files: { files: [] },
     });
 
@@ -249,7 +241,6 @@ describe("js-sdk events — request shaping", () => {
       removeFileIds: ["old-cover-id"],
       coverFile: {
         file,
-        options: { mode: "original-aspect", sizes: { thumbnail: 200 } },
       },
     });
 
@@ -263,9 +254,7 @@ describe("js-sdk events — request shaping", () => {
     expect(obj.coverFile).toBeInstanceOf(File);
     expect(obj).not.toHaveProperty("cover");
     expect((obj.coverFile as File).name).toBe("newcover.png");
-    expect(obj["coverFile.options"]).toBe(
-      JSON.stringify({ mode: "original-aspect", sizes: { thumbnail: 200 } })
-    );
+    expect(obj).not.toHaveProperty("coverFile.options");
   });
 
   it("updateEvent sends multipart/FormData with appended images", async () => {
@@ -275,7 +264,6 @@ describe("js-sdk events — request shaping", () => {
       eventId: "ev1",
       images: {
         files: [file1],
-        options: { mode: "original-aspect", sizes: { full: 1000 } },
       },
     });
 
@@ -285,9 +273,7 @@ describe("js-sdk events — request shaping", () => {
 
     const formData = body as FormData;
     expect(formData.getAll("images")).toHaveLength(1);
-    expect(formData.get("images.options")).toBe(
-      JSON.stringify({ mode: "original-aspect", sizes: { full: 1000 } })
-    );
+    expect(formData.has("images.options")).toBe(false);
   });
 
   it("updateEvent sends include in the body: as given in JSON, comma-joined in multipart", async () => {
@@ -302,7 +288,6 @@ describe("js-sdk events — request shaping", () => {
       include: ["files"],
       images: {
         files: [new File(["a"], "g1.png", { type: "image/png" })],
-        options: { mode: "original-aspect", sizes: { full: 1000 } },
       },
     });
     const [, body] = projectInstance.patch.mock.calls[1];
@@ -315,7 +300,7 @@ describe("js-sdk events — request shaping", () => {
     await updateEvent(client, {
       eventId: "ev1",
       title: "still json",
-      images: { files: [], options: { mode: "original-aspect", sizes: {} } },
+      images: { files: [] },
       files: { files: [] },
     });
 
@@ -448,7 +433,7 @@ describe("js-sdk events — response mapping", () => {
       endTime: "2026-07-01T20:00:00Z",
       timezone: "UTC",
       type: "physical",
-      coverFile: { file, options: { mode: "original-aspect", sizes: {} } },
+      coverFile: { file },
     });
 
     expect(result).toEqual(event);
@@ -504,7 +489,7 @@ describe("js-sdk events — response mapping", () => {
 
     const result = await updateEvent(client, {
       eventId: "ev1",
-      coverFile: { file, options: { mode: "original-aspect", sizes: {} } },
+      coverFile: { file },
     });
 
     expect(result).toEqual(event);

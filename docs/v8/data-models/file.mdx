@@ -42,7 +42,7 @@ A file whose record was deleted is shown to nobody. A service key sees what the 
 
 ## Accepted files
 
-Every upload takes at most 50 MB per file, 20 files per request (all file fields together) and 250 MB for the whole request.
+Every upload takes at most 50 MB per file, 20 files per request (all file fields together) and 250 MB for the whole request. A project can lower the per-file limit and narrow the file types for each kind of upload ([Upload settings](/v8/sdk/storage/upload-settings)).
 
 **Image fields** (`images`, `avatarFile`, `bannerFile`, `coverFile`, and [Upload Image](/v8/api-reference/storage/upload-image)) take JPEG, PNG, WebP, AVIF and TIFF. Each image is decoded and processed, so:
 
@@ -90,7 +90,7 @@ A file in a file field is stored byte for byte. Its `originalMimeType` is the ty
 | `image` | `image/*` |
 | `video` | `video/*` |
 | `audio` | `audio/*` |
-| `document` | `application/pdf`, `application/msword`, `application/rtf`, `text/rtf`, `text/plain`, `text/csv`, `text/markdown`, `application/json`, `application/epub+zip`, `application/vnd.openxmlformats-officedocument.*`, `application/vnd.oasis.opendocument.*`, `application/vnd.ms-*` (except `application/vnd.ms-fontobject`), `application/vnd.apple.pages`, `application/vnd.apple.numbers`, `application/vnd.apple.keynote` |
+| `document` | `application/pdf`, `application/msword`, `application/rtf`, `text/rtf`, `text/plain`, `text/csv`, `text/markdown`, `application/json`, `application/epub+zip`, `application/vnd.openxmlformats-officedocument.*`, `application/vnd.oasis.opendocument.*`, `application/vnd.ms-*` (except `application/vnd.ms-fontobject`), `application/vnd.apple.pages`, `application/vnd.apple.numbers`, `application/vnd.apple.keynote`, `application/x-iwork-pages-sffpages`, `application/x-iwork-numbers-sffnumbers`, `application/x-iwork-keynote-sffkey` |
 | `archive` | `application/zip`, `application/x-zip-compressed`, `application/x-7z-compressed`, `application/vnd.rar`, `application/x-rar-compressed`, `application/x-tar`, `application/gzip`, `application/x-gzip`, `application/x-bzip2`, `application/x-xz` |
 | `other` | anything else |
 
@@ -107,7 +107,7 @@ A file in a file field is stored byte for byte. Its `originalMimeType` is the ty
 | `spaceId` | `string \| null` | The space this file is associated with. It is set on a space's own avatar and banner; older files (an entity's or event's files, or a `POST /storage` upload associated with a space) may also carry a space. |
 | `type` | `"image" \| "video" \| "audio" \| "document" \| "archive" \| "other"` | The file category, from `originalMimeType`. A processed image is always `"image"`. See [File type](#file-type). |
 | `originalPath` | `string` | Signed link to the original file. Stops working at `linksExpireAt`. |
-| `originalSize` | `number` | Size in bytes of the stored original. A processed image's original is stored shrunk to its `originalMaxSize` (default 3840 px on the longest side), and this is its size as stored. |
+| `originalSize` | `number` | Size in bytes of the stored original. A processed image's original is stored shrunk to its image area's original max size, set in the project's [upload settings](/v8/sdk/storage/upload-settings) (by default 1024 px on the longest side for avatars, 2048 for comment and chat images, 2560 for the others), and this is its size as stored. |
 | `originalMimeType` | `string` | The stored file's MIME type: for a file stored as uploaded, the uploaded type checked against the file's contents (see [Stored MIME type](#stored-mime-type)); for a processed image, `image/<format>` of the stored original (e.g. `"image/webp"`). |
 | `position` | `number` | Display order when multiple files are attached to the same record: the first file is `0`, and each file added later takes the next number. An event cover is `-1`, so it sorts before the event's other files; an older cover may be `0`. Find an event's cover by `coverImageId`, not by position. |
 | `metadata` | `Record<string, any>` | Key-value data for this file: the uploader's own keys (storage uploads only), plus the server's `originalFilename` and, on an image, `originalFormat` and `originalDimensions` (the uploaded image's own format and size). |
@@ -122,14 +122,14 @@ For processed images, the `image` field contains processing results and variant 
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `originalWidth` | `number` | Width in pixels of the stored original (after it is shrunk to its `originalMaxSize`). |
-| `originalHeight` | `number` | Height in pixels of the stored original (after it is shrunk to its `originalMaxSize`). |
-| `variants` | `Record<string, FileImageVariant>` | Processed variants keyed by size name (e.g. `thumbnail`, `small`, `medium`, `large`). |
+| `originalWidth` | `number` | Width in pixels of the stored original (after it is shrunk to its image area's original max size). |
+| `originalHeight` | `number` | Height in pixels of the stored original (after it is shrunk to its image area's original max size). |
+| `variants` | `Record<string, FileImageVariant>` | Processed variants keyed by variant name. The names are the image area's, set in the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) (by default `small`, `medium` and `large` for avatars, and `thumbnail`, `medium` and `large` or a subset for other images). An image keeps the names it was processed with when the settings change later. |
 | `processingStatus` | `"completed" \| "failed"` | Whether image processing succeeded. |
 | `processingError` | `string \| null` | Error message if processing failed. |
-| `format` | `string` | The stored file's format: `"webp"`, `"jpeg"` or `"png"`. |
-| `quality` | `number` | The output quality requested (1–100). |
-| `exifStripped` | `boolean` | Whether EXIF metadata was removed from the output. |
+| `format` | `string` | The stored file's format: `"webp"`, `"jpeg"` or `"png"`, from the image area's rule (`"webp"` by default). |
+| `quality` | `number` | The output quality used (1–100), from the image area's rule in the project's upload settings (default `85`). |
+| `exifStripped` | `boolean` | Whether EXIF metadata was removed from the output, from the image area's rule (stripped by default). |
 | `createdAt` | `Date` | When the image record was created. |
 | `updatedAt` | `Date` | When the image record was last updated. |
 

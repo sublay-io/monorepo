@@ -50,18 +50,26 @@ export interface CreateCommentProps {
    */
   updatedAt?: string | Date | null;
   /**
-   * Images on the comment, processed into sizes per `options` (`mode` is required).
+   * Images on the comment.
    * Each carries its bytes and, for raw bytes, a `filename` and `mimeType`.
    * When present the request is sent as `multipart/form-data`. Requires the
    * `files-images` bundle.
    */
   images?: ImageListUpload;
   /**
-   * Files on the comment, stored as uploaded (`options.pathParts` optional). When
+   * Files on the comment, stored as uploaded. When
    * present the request is sent as `multipart/form-data`. Requires the
    * `files-images` bundle.
    */
   files?: FileListUpload;
+  /**
+   * The sub-folder the uploaded files go in, under the project's base folder
+   * for this kind of upload (sent as the top-level `pathParts` field). Refused
+   * when the project's settings turn client sub-folders off for this kind.
+   * Not used when the request uploads nothing, but still checked against the
+   * folder rules.
+   */
+  pathParts?: string[];
 }
 
 export async function createComment(

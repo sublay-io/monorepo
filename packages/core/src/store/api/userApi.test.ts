@@ -22,7 +22,6 @@ afterEach(() => {
   unstubFetchMock();
 });
 
-const options = { mode: "original-aspect" as const, sizes: { small: 64 } };
 const FILE_ID = "11111111-1111-4111-8111-111111111111";
 
 describe("userApi", () => {
@@ -81,42 +80,41 @@ describe("userApi", () => {
 describe("userUpdateHasFiles", () => {
   it("is true only when the update carries avatarFile or bannerFile", () => {
     const file = new File(["x"], "a.png", { type: "image/png" });
-    expect(userUpdateHasFiles({ avatarFile: { file, options } })).toBe(true);
-    expect(userUpdateHasFiles({ bannerFile: { file, options } })).toBe(true);
+    expect(userUpdateHasFiles({ avatarFile: { file } })).toBe(true);
+    expect(userUpdateHasFiles({ bannerFile: { file } })).toBe(true);
     expect(userUpdateHasFiles({ avatar: "https://cdn.example/a.png" })).toBe(false);
     expect(userUpdateHasFiles({ removeFileIds: [FILE_ID] })).toBe(false);
   });
 });
 
 describe("buildUserUpdateFormData", () => {
-  it("names the files avatarFile/bannerFile with their `.options`, and keeps the URL avatar as `avatar`", () => {
+  it("names the files avatarFile/bannerFile with no `.options`, sends `pathParts` as JSON, and keeps the URL avatar as `avatar`", () => {
     const avatar = new File(["a"], "avatar.png", { type: "image/png" });
     const banner = new File(["b"], "banner.png", { type: "image/png" });
     const formData = buildUserUpdateFormData({
       name: "New",
       avatar: "https://cdn.example/a.png",
-      avatarFile: { file: avatar, options },
-      bannerFile: { file: banner, options },
+      avatarFile: { file: avatar },
+      bannerFile: { file: banner },
       removeFileIds: [FILE_ID],
+      pathParts: ["members", "x"],
     });
 
     expect([...formData.keys()].sort()).toEqual(
       [
         "avatar",
         "avatarFile",
-        "avatarFile.options",
         "bannerFile",
-        "bannerFile.options",
         "name",
+        "pathParts",
         "removeFileIds",
       ].sort(),
     );
     expect(formData.get("name")).toBe("New");
     expect(formData.get("avatar")).toBe("https://cdn.example/a.png");
     expect((formData.get("avatarFile") as File).name).toBe("avatar.png");
-    expect(formData.get("avatarFile.options")).toBe(JSON.stringify(options));
     expect((formData.get("bannerFile") as File).name).toBe("banner.png");
-    expect(formData.get("bannerFile.options")).toBe(JSON.stringify(options));
+    expect(formData.get("pathParts")).toBe(JSON.stringify(["members", "x"]));
     expect(formData.get("removeFileIds")).toBe(JSON.stringify([FILE_ID]));
   });
 
@@ -125,7 +123,7 @@ describe("buildUserUpdateFormData", () => {
       location: { latitude: 1, longitude: 2 },
       metadata: { foo: "bar" },
       secureMetadata: { s: 1 },
-      bannerFile: { file: new File(["x"], "banner.png"), options },
+      bannerFile: { file: new File(["x"], "banner.png") },
     });
 
     expect(JSON.parse(formData.get("location") as string)).toEqual({ latitude: 1, longitude: 2 });
@@ -137,13 +135,13 @@ describe("buildUserUpdateFormData", () => {
     const file = new File(["x"], "a.png");
     const fromDate = buildUserUpdateFormData({
       birthdate: new Date("1990-05-17T00:00:00.000Z"),
-      avatarFile: { file, options },
+      avatarFile: { file },
     });
     expect(fromDate.get("birthdate")).toBe("1990-05-17T00:00:00.000Z");
 
     const fromString = buildUserUpdateFormData({
       birthdate: "1990-05-17T00:00:00.000Z",
-      avatarFile: { file, options },
+      avatarFile: { file },
     });
     expect(fromString.get("birthdate")).toBe("1990-05-17T00:00:00.000Z");
   });
@@ -154,7 +152,7 @@ describe("buildUserUpdateFormData", () => {
       bio: null,
       avatar: null,
       name: null,
-      avatarFile: { file, options },
+      avatarFile: { file },
     });
     expect(formData.get("bio")).toBe("");
     expect(formData.get("avatar")).toBe("");

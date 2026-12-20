@@ -111,14 +111,14 @@ describe("useUserActions", () => {
       });
       const { result, store } = renderHookWithStore(() => useUserActions());
       const currentUser = makeUser({ avatar: null });
-      const options = { mode: "original-aspect" as const, sizes: { small: 64 } };
 
       await act(async () => {
         await result.current.updateUser({
           userId: "user-1",
           name: "New",
-          avatarFile: { file: new File(["x"], "a.png", { type: "image/png" }), options },
+          avatarFile: { file: new File(["x"], "a.png", { type: "image/png" }) },
           removeFileIds: ["11111111-1111-4111-8111-111111111111"],
+          pathParts: ["avatars", "2026"],
           currentUser,
         });
       });
@@ -131,10 +131,11 @@ describe("useUserActions", () => {
       expect(call.body).toBeInstanceOf(FormData);
       const formData = call.body as FormData;
       expect([...formData.keys()].sort()).toEqual(
-        ["avatarFile", "avatarFile.options", "name", "removeFileIds"],
+        ["avatarFile", "name", "pathParts", "removeFileIds"],
       );
       expect((formData.get("avatarFile") as File).name).toBe("a.png");
-      expect(formData.get("avatarFile.options")).toBe(JSON.stringify(options));
+      // No `avatarFile.options`; the folder goes as the top-level `pathParts`.
+      expect(formData.get("pathParts")).toBe(JSON.stringify(["avatars", "2026"]));
       expect(formData.get("removeFileIds")).toBe(
         JSON.stringify(["11111111-1111-4111-8111-111111111111"]),
       );
@@ -160,7 +161,7 @@ describe("useUserActions", () => {
         await result.current.updateUser({
           userId: "user-1",
           bio: null,
-          avatarFile: { file: new File(["x"], "a.png"), options: { mode: "original-aspect", sizes: { small: 64 } } },
+          avatarFile: { file: new File(["x"], "a.png") },
           currentUser: makeUser({ bio: "old bio" }),
         });
       });
@@ -224,7 +225,7 @@ describe("useUserActions", () => {
           result.current.updateUser({
             userId: "user-1",
             name: "New Name",
-            bannerFile: { file: new File(["x"], "b.png"), options: { mode: "original-aspect", sizes: { full: 1200 } } },
+            bannerFile: { file: new File(["x"], "b.png") },
             currentUser,
           }),
         ).rejects.toBeTruthy();

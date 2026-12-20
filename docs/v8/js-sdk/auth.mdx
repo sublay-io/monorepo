@@ -74,12 +74,16 @@ if ("accessToken" in result) {
   How the confirmation email is sent when the project requires email verification before sign-in. `mode` defaults to `"link"`; `"code"` emails a 6-digit code and returns a `verificationId`. `redirectUrl` (link mode) must be on the project's Verified Domains; `null` for none. Ignored when the setting is off. See [Sign Up](/v8/api-reference/auth/sign-up#with-email-verification-required).
 </ParamField>
 
-<ParamField body="avatarFile" type="{ file: Blob | File; options: ImageOptions }">
-  An avatar image to upload, up to 50 MB. `options` says how to process it and must include `mode` (see [Upload Image](/v8/api-reference/storage/upload-image)). With an image, the sign-up is sent as `multipart/form-data`. On sign-up the SDK leaves `null` fields out, with or without a file; the result is the same. When it's sent, `avatar` is ignored.
+<ParamField body="avatarFile" type="{ file: Blob | File }">
+  An avatar image to upload, up to 50 MB. Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. With an image, the sign-up is sent as `multipart/form-data`. On sign-up the SDK leaves `null` fields out, with or without a file; the result is the same. When it's sent, `avatar` is ignored.
 </ParamField>
 
-<ParamField body="bannerFile" type="{ file: Blob | File; options: ImageOptions }">
+<ParamField body="bannerFile" type="{ file: Blob | File }">
   A banner image to upload; same shape as `avatarFile`.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `users` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 auth/client-folders-off` when the project's settings turn client sub-folders off for that kind. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 **Returns** — `Promise<SignUpResponse | EmailVerificationRequiredResponse>`: `{ success: true, user, accessToken, refreshToken }`, or, when the project requires email verification before sign-in, `{ success: true, emailVerificationRequired: true, verificationId? }` with no tokens. Tokens are stored only when they come back.

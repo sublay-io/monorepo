@@ -5,26 +5,6 @@ import { renderHookWithAxios, resetAxiosMocks } from "../../test-utils";
 import useUploadImage from "./useUploadImage";
 import type { File as SublayFile } from "../../interfaces/models/File";
 
-/** The fields the old flat encoding sent; the server now refuses each one. */
-const FLAT_FIELDS = [
-  "mode",
-  "dimensions",
-  "aspectRatio",
-  "widths",
-  "heights",
-  "sizes",
-  "aspectRatios",
-  "fit",
-  "quality",
-  "format",
-  "stripExif",
-  "pathParts",
-];
-
-function expectNoFlatFields(formData: FormData) {
-  for (const field of FLAT_FIELDS) expect(formData.has(field)).toBe(false);
-}
-
 afterEach(() => {
   resetAxiosMocks();
 });
@@ -71,7 +51,7 @@ function makeImageResponse(overrides: Partial<SublayFile> = {}): SublayFile {
 }
 
 describe("useUploadImage", () => {
-  it("uploads an image in exact-dimensions mode, its options as one `file.options` field", async () => {
+  it("uploads the image alone: no `file.options`, no processing fields", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useUploadImage());
 
     const response = makeImageResponse();
@@ -81,11 +61,7 @@ describe("useUploadImage", () => {
 
     let returned: SublayFile | undefined;
     await act(async () => {
-      returned = await result.current.uploadImage({
-        file,
-        mode: "exact-dimensions",
-        dimensions: { thumbnail: { width: 100, height: 100 } },
-      });
+      returned = await result.current.uploadImage({ file });
     });
 
     expect(returned).toEqual(response);
@@ -95,17 +71,13 @@ describe("useUploadImage", () => {
     expect(call.url).toBe("/test-project/storage/images");
     expect(call.body instanceof FormData).toBe(true);
     const formData = call.body as FormData;
-    expect(formData.get("file.options")).toBe(
-      JSON.stringify({
-        mode: "exact-dimensions",
-        dimensions: { thumbnail: { width: 100, height: 100 } },
-      }),
-    );
-    expectNoFlatFields(formData);
-    expect(formData.has("metadata")).toBe(false);
+    // The project's settings decide how the image is processed, so the
+    // request carries only the file.
+    expect([...formData.keys()]).toEqual(["file"]);
+    expect(call.config?.headers).toMatchObject({ "Content-Type": "multipart/form-data" });
   });
 
-  it("uploads an image in aspect-ratio-width-based mode", async () => {
+  it("sends `pathParts` as its own top-level JSON field", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useUploadImage());
 
     axiosPrivate.mockResponse("post", makeImageResponse());
@@ -113,25 +85,16 @@ describe("useUploadImage", () => {
     const file = new File(["binary"], "photo.png", { type: "image/png" });
 
     await act(async () => {
-      await result.current.uploadImage({
-        file,
-        mode: "aspect-ratio-width-based",
-        aspectRatio: { width: 16, height: 9 },
-        widths: { small: 320, large: 1280 },
-      });
+      await result.current.uploadImage({ file, pathParts: ["pics", "2026"] });
     });
 
     const [call] = axiosPrivate.calls("post");
     const formData = call.body as FormData;
-    expect(JSON.parse(formData.get("file.options") as string)).toEqual({
-      mode: "aspect-ratio-width-based",
-      aspectRatio: { width: 16, height: 9 },
-      widths: { small: 320, large: 1280 },
-    });
-    expectNoFlatFields(formData);
+    expect([...formData.keys()]).toEqual(["file", "pathParts"]);
+    expect(formData.get("pathParts")).toBe(JSON.stringify(["pics", "2026"]));
   });
 
-  it("uploads an image in multi-aspect-ratio mode", async () => {
+  it("sends exactly the file, `pathParts` and `metadata` fields", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useUploadImage());
 
     axiosPrivate.mockResponse("post", makeImageResponse());
@@ -141,87 +104,37 @@ describe("useUploadImage", () => {
     await act(async () => {
       await result.current.uploadImage({
         file,
-        mode: "multi-aspect-ratio",
-        aspectRatios: [
-          { width: 1, height: 1 },
-          { width: 16, height: 9 },
-        ],
-        sizes: { small: 320, large: 1280 },
-      });
-    });
-
-    const [call] = axiosPrivate.calls("post");
-    const formData = call.body as FormData;
-    expect(JSON.parse(formData.get("file.options") as string)).toEqual({
-      mode: "multi-aspect-ratio",
-      aspectRatios: [
-        { width: 1, height: 1 },
-        { width: 16, height: 9 },
-      ],
-      sizes: { small: 320, large: 1280 },
-    });
-    expectNoFlatFields(formData);
-  });
-
-  it("sends every option, pathParts and originalMaxSize included, inside `file.options`", async () => {
-    const { result, axiosPrivate } = renderHookWithAxios(() => useUploadImage());
-
-    axiosPrivate.mockResponse("post", makeImageResponse());
-
-    const file = new File(["binary"], "photo.png", { type: "image/png" });
-
-    await act(async () => {
-      await result.current.uploadImage({
-        file,
-        mode: "original-aspect",
-        sizes: { full: 1080 },
-        fit: "inside",
-        quality: 80,
-        format: "jpeg",
-        stripExif: false,
-        originalMaxSize: 2000,
         pathParts: ["pics"],
+        metadata: { label: "cover" },
+        onProgress: () => {},
       });
     });
 
     const [call] = axiosPrivate.calls("post");
     const formData = call.body as FormData;
-    expect(JSON.parse(formData.get("file.options") as string)).toEqual({
-      mode: "original-aspect",
-      sizes: { full: 1080 },
-      fit: "inside",
-      quality: 80,
-      format: "jpeg",
-      stripExif: false,
-      originalMaxSize: 2000,
-      pathParts: ["pics"],
-    });
-    expectNoFlatFields(formData);
+    expect([...formData.keys()]).toEqual(["file", "pathParts", "metadata"]);
+    expect(formData.get("metadata")).toBe(JSON.stringify({ label: "cover" }));
+    expect(formData.has("file.options")).toBe(false);
   });
 
-  it("sends `metadata` as its own field, never inside `file.options`", async () => {
+  it("uploads a React Native-shaped file object", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useUploadImage());
+    const appendSpy = vi.spyOn(FormData.prototype, "append");
 
     axiosPrivate.mockResponse("post", makeImageResponse());
 
-    const file = new File(["binary"], "photo.png", { type: "image/png" });
-
     await act(async () => {
       await result.current.uploadImage({
-        file,
-        mode: "original-aspect",
-        sizes: { full: 1080 },
-        metadata: { label: "cover" },
+        file: { uri: "file:///photo.jpg", name: "photo.jpg" },
       });
     });
 
-    const [call] = axiosPrivate.calls("post");
-    const formData = call.body as FormData;
-    expect(formData.get("metadata")).toBe(JSON.stringify({ label: "cover" }));
-    expect(JSON.parse(formData.get("file.options") as string)).toEqual({
-      mode: "original-aspect",
-      sizes: { full: 1080 },
+    expect(appendSpy).toHaveBeenCalledWith("file", {
+      uri: "file:///photo.jpg",
+      type: "image/jpeg",
+      name: "photo.jpg",
     });
+    appendSpy.mockRestore();
   });
 
   it("tracks upload progress via onUploadProgress and resets after completion", async () => {
@@ -234,12 +147,7 @@ describe("useUploadImage", () => {
 
     let uploadPromise!: Promise<SublayFile>;
     act(() => {
-      uploadPromise = result.current.uploadImage({
-        file,
-        mode: "original-aspect",
-        sizes: { full: 1080 },
-        onProgress,
-      });
+      uploadPromise = result.current.uploadImage({ file, onProgress });
     });
 
     expect(result.current.uploading).toBe(true);
@@ -251,11 +159,8 @@ describe("useUploadImage", () => {
 
     expect(result.current.progress).toBe(50);
     expect(onProgress).toHaveBeenCalledWith(50);
-    // The callback is the call's own; it never goes inside `file.options`.
-    expect(JSON.parse((call.body as FormData).get("file.options") as string)).toEqual({
-      mode: "original-aspect",
-      sizes: { full: 1080 },
-    });
+    // The callback is the call's own; nothing but the file is sent.
+    expect([...(call.body as FormData).keys()]).toEqual(["file"]);
 
     await act(async () => {
       await uploadPromise;
@@ -272,9 +177,7 @@ describe("useUploadImage", () => {
 
     const file = new File(["binary"], "photo.png", { type: "image/png" });
 
-    await expect(
-      result.current.uploadImage({ file,  mode: "original-aspect", sizes: { full: 1080 } }),
-    ).rejects.toMatchObject({ status: 500 });
+    await expect(result.current.uploadImage({ file })).rejects.toMatchObject({ status: 500 });
 
     await waitFor(() => expect(result.current.uploading).toBe(false));
   });
@@ -286,22 +189,29 @@ describe("useUploadImage", () => {
 
     const file = new File(["binary"], "photo.png", { type: "image/png" });
 
-    await expect(
-      result.current.uploadImage({ file,  mode: "original-aspect", sizes: { full: 1080 } }),
-    ).rejects.toThrow("No projectId available.");
+    await expect(result.current.uploadImage({ file })).rejects.toThrow(
+      "No projectId available.",
+    );
     expect(axiosPrivate.calls("post")).toHaveLength(0);
   });
 
   it("throws before making a request when no file is provided", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useUploadImage());
 
+    await expect(result.current.uploadImage({ file: null as any })).rejects.toThrow(
+      "No file provided.",
+    );
+    expect(axiosPrivate.calls("post")).toHaveLength(0);
+  });
+
+  it("throws before making a request when pathParts isn't an array", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useUploadImage());
+
+    const file = new File(["binary"], "photo.png", { type: "image/png" });
+
     await expect(
-      result.current.uploadImage({
-        file: null as any,
-        mode: "original-aspect",
-        sizes: { full: 1080 },
-      }),
-    ).rejects.toThrow("No file provided.");
+      result.current.uploadImage({ file, pathParts: "pics" as any }),
+    ).rejects.toThrow("Invalid arguments. pathParts must be an array.");
     expect(axiosPrivate.calls("post")).toHaveLength(0);
   });
 });

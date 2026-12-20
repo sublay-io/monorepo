@@ -22,7 +22,11 @@ type UniversalFile = BrowserFile | RNFile;
 /** What `uploadFile` takes. */
 export interface UploadFileProps {
   file: UniversalFile;
-  /** The folder (sent as `file.options`); without it the file goes in `files`. */
+  /**
+   * The sub-folder the file goes in, under the project's base folder for
+   * standalone files (sent as the top-level `pathParts` field). Refused when
+   * the project's settings turn client sub-folders off for these uploads.
+   */
   pathParts?: string[];
   /** Stored on the file. */
   metadata?: Record<string, any>;
@@ -81,9 +85,9 @@ function useUploadFile(): UseUploadFileValues {
           } as any);
         }
 
-        // The folder goes inside `file.options`, one JSON field
+        // The folder goes as its own JSON field, `pathParts`
         if (pathParts !== undefined) {
-          formData.append("file.options", JSON.stringify({ pathParts }));
+          formData.append("pathParts", JSON.stringify(pathParts));
         }
         if (metadata) {
           formData.append("metadata", JSON.stringify(metadata));

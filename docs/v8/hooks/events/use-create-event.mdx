@@ -70,14 +70,18 @@ The parameters are typed as one of two kinds: a **timed** event (`startTime`, `e
 <ParamField path="guestListVisible" type="boolean">Expose the named guest list to everyone who can see the event. When `false`, only hosts who are active members of the event's space (or admins or moderators of a space above it) and not banned in it or a space above it and the space's admins and moderators see it. Defaults to `true`.</ParamField>
 <ParamField path="hostIds" type="string[]">Additional host user IDs (the logged-in user is auto-added). For an event in a space, each must be an active member of it or an admin or moderator of a space above it. At most 20 at creation; more hosts can be added afterwards, one at a time.</ParamField>
 <ParamField path="metadata" type="Record<string, any>">Arbitrary key-value data. Up to 64 KB.</ParamField>
-<ParamField path="coverFile" type="{ file: UploadFileInput; options: UploadImageOptions }">
-  The cover image and its processing options (`mode` is required). Sends multipart. The cover is returned in the event's `files`, and `coverImageId` points at it. Requires the `files-images` bundle.
+<ParamField path="coverFile" type="{ file: UploadFileInput }">
+  The cover image, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for event covers. Sends multipart. The cover is returned in the event's `files`, and `coverImageId` points at it. Requires the `files-images` bundle.
 </ParamField>
-<ParamField path="images" type="{ files: UploadFileInput[]; options: UploadImageOptions }">
-  Images in the event's files, processed into sizes per `options` (`mode` is required). Each file is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. A request takes at most 20 files in all. Sends multipart. Requires the `files-images` bundle.
+<ParamField path="images" type="{ files: UploadFileInput[] }">
+  Images in the event's files, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for event images. Each file is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. A request takes at most 20 files in all. Sends multipart. Requires the `files-images` bundle.
 </ParamField>
-<ParamField path="files" type="{ files: UploadFileInput[]; options?: { pathParts?: string[] } }">
+<ParamField path="files" type="{ files: UploadFileInput[] }">
   Files in the event's files, stored as uploaded. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Sends multipart. Requires the `files-images` bundle.
+</ParamField>
+
+<ParamField path="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `events` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 event/client-folders-off` when the project's settings turn client sub-folders off for that kind; not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 <ParamField path="include" type="FilesIncludeParam">

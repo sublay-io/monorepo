@@ -27,14 +27,18 @@ describe("useUpdateConversation", () => {
     expect(call.body).toEqual({ name: "New name", include: ["files"] });
   });
 
-  it("sends a new avatar as multipart avatarFile + avatarFile.options", async () => {
+  it("sends a new avatar as multipart avatarFile (no options) plus top-level pathParts", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useUpdateConversation());
     axiosPrivate.mockResponse("patch", makeConversation());
 
     const file = new File(["bytes"], "a.png", { type: "image/png" });
-    const options = { mode: "original-aspect" as const, sizes: { small: 64 } };
     await act(async () => {
-      await result.current({ conversationId: "conversation-1", name: "New name", avatarFile: { file, options } });
+      await result.current({
+        conversationId: "conversation-1",
+        name: "New name",
+        avatarFile: { file },
+        pathParts: ["groups"],
+      });
     });
 
     const [call] = axiosPrivate.calls("patch");
@@ -42,7 +46,8 @@ describe("useUpdateConversation", () => {
     expect(call.body).toBeInstanceOf(FormData);
     const formData = call.body as FormData;
     expect(formData.get("avatarFile")).toBeInstanceOf(File);
-    expect(formData.get("avatarFile.options")).toBe(JSON.stringify(options));
+    expect(formData.has("avatarFile.options")).toBe(false);
+    expect(formData.get("pathParts")).toBe(JSON.stringify(["groups"]));
     expect(formData.get("name")).toBe("New name");
     expect(formData.has("avatar")).toBe(false);
     expect(formData.has("removeFileIds")).toBe(false);
@@ -66,11 +71,10 @@ describe("useUpdateConversation", () => {
     axiosPrivate.mockResponse("patch", makeConversation());
 
     const file = new File(["bytes"], "a.png", { type: "image/png" });
-    const options = { mode: "original-aspect" as const, sizes: { small: 64 } };
     await act(async () => {
       await result.current({
         conversationId: "conversation-1",
-        avatarFile: { file, options },
+        avatarFile: { file },
         removeFileIds: ["old-avatar"],
       });
     });
@@ -112,7 +116,7 @@ describe("useUpdateConversation with a file and `null` fields", () => {
         conversationId: "conv-1",
         name: null,
         description: null,
-        avatarFile: { file, options: { mode: "original-aspect", sizes: { small: 64 } } },
+        avatarFile: { file },
       });
     });
 

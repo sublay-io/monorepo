@@ -1,0 +1,238 @@
+---
+title: "Upload settings"
+description: "How each project sets image processing, storage folders, accepted file types and size limits for its uploads"
+---
+
+## Overview
+
+How a project's uploads are processed and stored is set per project in the [Sublay Dashboard](https://dash.sublay.io), under **Settings → Uploads**. Your app sends only the files: no client, SDK or service key chooses how an image is processed. The settings cover:
+
+- **Image processing**, per [image area](#image-areas): the variants each image is resized to, their format and quality, how large the stored original is kept, and whether EXIF data is stripped.
+- **Storage & files**, per [record kind](#record-kinds): the [base folder](#folders) files are stored under, whether clients may add [sub-folders](#client-sub-folders), which [file types](#accepted-file-types) are accepted, and a [size limit](#size-limits).
+
+The page has a tab per kind of record: Entities, Events, Comments, Chat messages, Avatars & banners (users, spaces and group conversations) and Standalone uploads. Each tab holds that record's image rules and its storage and file rules.
+
+Every setting starts at a built-in default, so a project that never opens the page works as described below. The settings are available on every plan, apply to the v8 API, and need the `files-images` bundle, as every upload does ([Bundles](/v8/bundles)).
+
+A saved change applies to the next upload. Files already stored keep their variants, names and paths: each [File](/v8/data-models/file) keeps its own links.
+
+## Image areas
+
+Every processed image belongs to one area, and each area has one rule:
+
+| Area | Images |
+|------|--------|
+| Avatars | User, space and group-conversation avatars (`avatarFile`) |
+| Banners | User and space banners (`bannerFile`) |
+| Event covers | An event's cover image (`coverFile`) |
+| Entity images | An entity's `images` |
+| Event images | An event's `images` |
+| Comment images | A comment's `images` |
+| Chat images | A chat message's `images` |
+| Standalone images | [Upload Image](/v8/api-reference/storage/upload-image) (`POST /storage/images`) |
+
+### Defaults
+
+Every area stores WebP at quality 85, with EXIF data stripped. Avatars are cropped to exact squares. Every other area keeps the image's shape: each size is the longest side, and nothing is cropped.
+
+| Area | Variants (px) | Original kept up to (px, longest side) |
+|------|---------------|-----------------------------------------|
+| Avatars | `small` 64×64, `medium` 256×256, `large` 512×512 | 1024 |
+| Banners | `medium` 800, `large` 1600 | 2560 |
+| Event covers | `medium` 800, `large` 1600 | 2560 |
+| Entity images | `thumbnail` 320, `medium` 800, `large` 1600 | 2560 |
+| Event images | `thumbnail` 320, `medium` 800, `large` 1600 | 2560 |
+| Comment images | `thumbnail` 320, `medium` 800 | 2048 |
+| Chat images | `thumbnail` 320, `medium` 1024 | 2048 |
+| Standalone images | `thumbnail` 320, `medium` 800, `large` 1600 | 2560 |
+
+A variant is never enlarged past the uploaded image, and an original already within its limit keeps its size.
+
+### What an area's rule sets
+
+A custom rule replaces the area's default as a whole. It sets:
+
+- **Mode**, how the variants' sizes are given:
+
+  | Mode | Variants |
+  |------|----------|
+  | Exact dimensions | Each variant has its own width and height. |
+  | Fixed aspect ratio, by width | Every variant has one aspect ratio; each sets its width and the height follows. |
+  | Fixed aspect ratio, by height | Every variant has one aspect ratio; each sets its height and the width follows. |
+  | Original aspect | Each variant keeps the image's shape; its size is the longest side. |
+  | Several aspect ratios | Each image takes the listed ratio closest to its own shape (1 to 10 ratios); each variant's size is set for that ratio. |
+
+- **Variants**: up to 10, each with a name and a size. Every side is 1–4096 px, the sides a ratio computes included. A name uses only letters, digits, `_`, `-` and `.`, is at most 64 characters, can't contain `..`, and can't be `original`, `__proto__`, `constructor` or `prototype`.
+- **Fit**: how a variant fills its size: `inside` (fit within, no crop), `outside` (fill, no crop), `cover` (fill, cropping the overflow) or `contain` (fit whole, padding the rest). Original aspect takes only `inside` or `outside`.
+- **Format**: `webp`, `jpeg` or `png`. The stored original and every variant use it, whatever format was uploaded.
+- **Quality**: 1–100 (JPEG and WebP).
+- **Original max size**: the longest side the stored original is shrunk to, 50–4096 px. A larger original takes more storage, which counts toward the project's file-storage limit.
+- **Strip EXIF**: on or off.
+
+Each processed File records what was used: its image's `format`, `quality` and `exifStripped`, and its `variants`, keyed by the area's variant names ([FileImage](/v8/data-models/file#fileimage)).
+
+<Warning>
+  **Renaming or removing a variant doesn't touch images already uploaded.** They keep the variant names they were processed with, while new uploads get the new names. Code that reads a variant by name (for example `image.variants.medium`) gets nothing for one an image doesn't have, so read it with a fallback, or pick a variant by its `width` and `height`.
+</Warning>
+
+## Record kinds
+
+Folders, accepted file types and size limits are set per record kind, each covering every upload for that kind of record:
+
+| Kind | Uploads |
+|------|---------|
+| Users | User avatars and banners, at [sign-up](/v8/api-reference/auth/sign-up) and on [Update User](/v8/api-reference/users/update-user) |
+| Spaces | Space avatars and banners |
+| Conversations | Group-conversation avatars |
+| Entities | An entity's `images` and `files` |
+| Events | An event's cover, `images` and `files` |
+| Comments | A comment's `images` and `files` |
+| Chat | A chat message's `images` and `files` |
+| Files | [Upload File](/v8/api-reference/storage/upload-file) (`POST /storage`) |
+| Images | [Upload Image](/v8/api-reference/storage/upload-image) (`POST /storage/images`) |
+
+### Folders
+
+Every file is stored under the project, then its kind's **base folder**, then any [sub-folders the request sends](#client-sub-folders), then the server's own structure:
+
+| Upload | Stored under `<projectId>/` |
+|--------|-----------------------------|
+| An avatar, banner or cover | `<base>/<sub-folders>/<recordId>/<avatar \| banner \| cover>/<fileId>/` |
+| A record's `images` or `files` | `<base>/<sub-folders>/<recordId>/<fileId>/` |
+| A chat message's `images` or `files` | `<base>/<sub-folders>/<conversationId>/attachments/<messageId>/<fileId>/` |
+| Upload File | `<base>/<sub-folders>/<fileId>/<filename>` |
+| Upload Image | `<base>/<sub-folders>/<fileId>/` |
+
+Each kind's base folder starts as its own name in lower case: `users`, `spaces`, `conversations`, `entities`, `events`, `comments`, `chat`, `files`, `images`. In the dashboard you can rename it (up to 5 folders, at most 200 bytes together, joined by `/`) or clear it. A cleared base puts that kind's files directly at the project's top level, followed by any sub-folders and the server's structure above. Folder names follow the [folder rules](#folder-rules).
+
+### Client sub-folders
+
+A request adds its own sub-folders with one top-level field, `pathParts`: a JSON array of folder names (a JSON string in a `multipart/form-data` body), for example `["albums", "2026"]`. It applies to every file the request stores. Every upload endpoint takes it, and the SDKs take it as a `pathParts` option on every call that uploads ([SDK storage overview](/v8/sdk/storage/overview)).
+
+Whether `pathParts` is allowed is a switch per kind, **Client sub-folders**. With nothing set, it's off for the record kinds (users, spaces, conversations, entities, events, comments, chat) and on for the standalone uploads (files, images). **Settings → Uploads** in the dashboard shows each kind's current value for your project.
+
+With the switch off, a request that stores a file and sends a non-empty `pathParts` is refused with `400 <area>/client-folders-off` and nothing is stored. A request that stores no file (an update that only changes text, say) doesn't use `pathParts`, but it's still checked against the [folder rules](#folder-rules). An empty array adds nothing and is never refused. The switch applies to every caller alike, a user token or a service key.
+
+### Folder rules
+
+The same rules hold for a base folder and for `pathParts`, on every upload endpoint:
+
+- Folders may be nested, also inside one `pathParts` entry (`"a/b"`). The base folder and `pathParts` together take at most 500 bytes (UTF-8), joined by `/`; more is `400 <area>/invalid-body` with `param` `pathParts`.
+- A folder in `pathParts` can't be empty or blank, wherever it appears (`""`, `" "`, `"/"`, `"a//b"`, `"a/"`): `400 <area>/invalid-body`, `param` `pathParts`.
+- A folder that is, or contains, a `.` or `..` segment (also written `%2e%2e`), or that contains `?`, `#` or an encoded slash (`%2f`, `%5c`), is refused with `400 <area>/invalid-body`, `param` `pathParts`.
+- Folders are stored using only letters, digits, spaces and `_ / ! . * ' ( ) & $ = @ ; : + , -`: letters outside ASCII are transliterated (`תמונות` → `tmvnvt`, `中文` → `Zhong Wen`), characters with no transliteration (emoji) are dropped, an entry that has characters but converts to nothing (one made only of emoji, say) is stored as `folder` (nested inside a `pathParts` entry, as in `"a/😀"`, it counts as empty and is refused), and any other character (such as `%`, `\`, `[` or `~`) becomes `_`. The rules above apply to the folders as sent and again once converted.
+- A stored path takes at most 900 bytes. When the folders and ids leave less room than a file's name needs, the name is stored shortened, keeping its start and extension, and the upload isn't refused. `metadata.originalFilename` keeps the full name.
+
+### Accepted file types
+
+The five kinds that take generic files (entities, events and comments in `files`, chat attachments in `files`, and Upload File) can each restrict which files they accept. By default nothing is restricted: every file the platform accepts is taken ([Accepted files](/v8/data-models/file#accepted-files)). A restriction can only narrow that; it never lets in a file the platform refuses.
+
+A restriction lists any mix of:
+
+- **Categories**: `image`, `video`, `audio`, `document`, `archive`, `other`. A file is in the category of its [File type](/v8/data-models/file#file-type).
+- **Specific types**, by extension: lower-case letters and digits without the dot (`pdf`, `csv`, `docx`).
+
+A file is accepted when its category is listed, or its format matches a listed type. A restriction needs at least one entry. How a file's format is matched depends on what the server can tell from its contents:
+
+- **A format recognised from its contents** matches every name that format goes by: `pdf` accepts a PDF sent as `application/pdf` or `application/x-pdf`. A listed type also accepts formats the server can't tell apart from it: MP4, MOV and M4A files share one container, so listing `m4a` or `mov` accepts any file of that family.
+- **Office files** (`.docx`, `.xlsx`, `.pptx`, and the older `.doc` and `.xls`) and other formats built on a ZIP or legacy-Office container (OpenDocument, EPUB, Apple iWork) are recognised only as that container, so they're matched by the type the client declares, but only when that declared type is itself one of these container-based formats. A container declared as anything else is matched as the container it is: a ZIP sent as `text/csv` doesn't pass a rule that lists only `csv` or the `document` category. A ZIP declared as nothing more specific matches only `zip` (or the `archive` category), whatever its name; a legacy-Office file declared as nothing more specific matches no listed type, and only the `other` category accepts it.
+- **Formats with no content signature** (CSV, Markdown and other text formats, some app formats) can't be verified, so they're matched by what the client declares: the declared type, or the extension of the file's name as uploaded.
+- **A file the server doesn't recognise at all** never matches a listed type. Only the `other` category accepts it.
+
+An extension the platform never accepts, one no known file type uses, or one whose only known type is `application/octet-stream` (such as `iso` or `bin`) can't be listed: these name no format a file could be checked against. List the `other` category to accept unrecognised files.
+
+A file the restriction refuses is answered with `400 <area>/unsupported-file-type`, and nothing in the request is stored.
+
+### Size limits
+
+Each kind can have its own per-file size limit, from 1 KB up to the platform's 50 MB. It applies to every file of that kind, images and generic files alike, measured as the file was uploaded. With no limit set, the platform's 50 MB applies. The limit is checked once the request has been received, so it guards storage, not upload bandwidth.
+
+A file over the limit is answered with `413 <area>/file-too-large`, and nothing in the request is stored.
+
+## Errors
+
+These come from any upload endpoint. `<area>` is the endpoint's own area (`user`, `auth`, `space`, `chat`, `entity`, `event`, `comment`, `storage`).
+
+<AccordionGroup>
+  <Accordion title="Unsupported Parameter — 400">
+    The request sent processing options for a file field (`avatarFile.options`, `bannerFile.options`, `coverFile.options`, `images.options`, `files.options` or `file.options`). Uploads take no options: the project's settings decide. Refused whether or not the file itself was sent, and nothing is stored. `param` names the field.
+
+    ```json
+    {
+      "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.",
+      "code": "entity/unsupported-param",
+      "param": "images.options"
+    }
+    ```
+
+    For `files.options` (on a request that takes `files`) and `file.options` on [Upload File](/v8/api-reference/storage/upload-file), the message has no image wording:
+
+    ```json
+    {
+      "error": "v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.",
+      "code": "storage/unsupported-param",
+      "param": "file.options"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Client Folders Off — 400">
+    The request stores a file and sent `pathParts`, but the project's settings turn client sub-folders off for this kind. `error` names the kind. Nothing is stored.
+
+    ```json
+    {
+      "error": "Custom sub-folders are turned off for entities uploads in this project's settings.",
+      "code": "entity/client-folders-off",
+      "param": "pathParts"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Body — 400">
+    `pathParts` isn't a JSON array of strings, or breaks the [folder rules](#folder-rules):
+
+    ```json
+    { "error": "pathParts: pathParts can't contain '.' or '..' segments, '?', '#' or encoded slashes.", "code": "entity/invalid-body", "param": "pathParts" }
+    ```
+
+    A folder in `pathParts` is empty or blank:
+
+    ```json
+    { "error": "pathParts: pathParts can't contain an empty or blank folder.", "code": "entity/invalid-body", "param": "pathParts" }
+    ```
+
+    The base folder and `pathParts` take more than 500 bytes together:
+
+    ```json
+    { "error": "Together with this project's base folder for entities uploads, pathParts can take at most 500 bytes, joined by '/'.", "code": "entity/invalid-body", "param": "pathParts" }
+    ```
+  </Accordion>
+  <Accordion title="Unsupported File Type — 400">
+    A file isn't among the kind's [accepted file types](#accepted-file-types). `error` names the file's type and the kind; `param` names its field. Nothing in the request is stored.
+
+    ```json
+    {
+      "error": "This project doesn't accept application/zip files for entities uploads.",
+      "code": "entity/unsupported-file-type",
+      "param": "files"
+    }
+    ```
+  </Accordion>
+  <Accordion title="File Too Large — 413">
+    A file is over the kind's [size limit](#size-limits). `error` names the limit and the kind; `param` names the file's field. Nothing in the request is stored.
+
+    ```json
+    {
+      "error": "`avatarFile` is over this project's 2 MB per-file limit for users uploads.",
+      "code": "user/file-too-large",
+      "param": "avatarFile"
+    }
+    ```
+
+    A file over the platform's 50 MB gets the same code: "`avatarFile` is over the 50 MB per-file limit."
+  </Accordion>
+</AccordionGroup>
+
+## See Also
+
+- [Storage overview](/v8/sdk/storage/overview)
+- [File data model](/v8/data-models/file)
+- [Upload errors](/v8/api-reference/getting-started#upload-errors)

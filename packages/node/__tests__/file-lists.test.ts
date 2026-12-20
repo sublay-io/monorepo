@@ -4,13 +4,12 @@ import { createComment } from "../src/modules/comments";
 import { makeClient } from "./helpers/mockClient";
 
 /**
- * Lists: `images` (with `images.options`, a JSON string) and `files` (with an
- * optional `files.options`), on entity, event and comment requests, plus
- * entity `removeFileIds`. JSON is kept when no file is sent.
+ * Lists: `images` and `files` (the files alone, never `*.options`), the
+ * top-level `pathParts`, on entity, event and comment requests, plus entity
+ * `removeFileIds`. JSON is kept when no file is sent.
  */
 
 const FILE_ID = "11111111-1111-4111-8111-111111111111";
-const imageOptions = { mode: "original-aspect" as const, sizes: { full: 1000 } };
 const bytes = () => new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 
 function keys(formData: FormData): string[] {
@@ -18,7 +17,7 @@ function keys(formData: FormData): string[] {
 }
 
 describe("node-sdk file lists — createEntity", () => {
-  it("sends images and files with their options as multipart, null fields left out", async () => {
+  it("sends images and files (no options) plus pathParts as multipart, null fields left out", async () => {
     const { client, projectInstance } = makeClient();
     await createEntity(client, {
       actingUserId: "u1",
@@ -30,9 +29,9 @@ describe("node-sdk file lists — createEntity", () => {
           { file: bytes(), filename: "a.png", mimeType: "image/png" },
           { file: bytes(), mimeType: "image/png" },
         ],
-        options: imageOptions,
       },
-      files: { files: [{ file: bytes(), filename: "d.pdf", mimeType: "application/pdf" }], options: { pathParts: ["docs"] } },
+      files: { files: [{ file: bytes(), filename: "d.pdf", mimeType: "application/pdf" }] },
+      pathParts: ["docs"],
     });
 
     const [path, body] = projectInstance.post.mock.calls[0];
@@ -40,20 +39,21 @@ describe("node-sdk file lists — createEntity", () => {
     const formData = body as FormData;
     expect(formData).toBeInstanceOf(FormData);
     expect(keys(formData)).toEqual(
-      ["actingUserId", "files", "files.options", "images", "images.options", "keywords", "title"],
+      ["actingUserId", "files", "images", "keywords", "pathParts", "title"],
     );
     const images = formData.getAll("images") as File[];
     expect(images.map((f) => f.name)).toEqual(["a.png", "image"]);
     expect(images[0].type).toBe("image/png");
-    expect(formData.get("images.options")).toBe(JSON.stringify(imageOptions));
+    expect(formData.has("images.options")).toBe(false);
     expect((formData.get("files") as File).name).toBe("d.pdf");
-    expect(formData.get("files.options")).toBe(JSON.stringify({ pathParts: ["docs"] }));
+    expect(formData.has("files.options")).toBe(false);
+    expect(formData.get("pathParts")).toBe(JSON.stringify(["docs"]));
     expect(formData.get("keywords")).toBe(JSON.stringify(["a"]));
   });
 
   it("stays JSON without files", async () => {
     const { client, projectInstance } = makeClient();
-    await createEntity(client, { title: "Post", images: { files: [], options: imageOptions } });
+    await createEntity(client, { title: "Post", images: { files: [] } });
     expect(projectInstance.post).toHaveBeenCalledWith("/entities", { title: "Post" });
   });
 });
@@ -114,13 +114,13 @@ describe("node-sdk file lists — events", () => {
       type: "online",
       startDate: "2026-07-01",
       endDate: "2026-07-02",
-      images: { files: [{ file: bytes(), mimeType: "image/png" }], options: imageOptions },
+      images: { files: [{ file: bytes(), mimeType: "image/png" }] },
       files: { files: [{ file: bytes(), filename: "agenda.pdf", mimeType: "application/pdf" }] },
     });
     const [, body] = projectInstance.post.mock.calls[0];
     const formData = body as FormData;
     expect(keys(formData)).toEqual(
-      ["actingUserId", "endDate", "files", "images", "images.options", "startDate", "title", "type"],
+      ["actingUserId", "endDate", "files", "images", "startDate", "title", "type"],
     );
     // An all-day event's dates go as the `YYYY-MM-DD` text given.
     expect(formData.get("startDate")).toBe("2026-07-01");
@@ -133,11 +133,11 @@ describe("node-sdk file lists — events", () => {
     await updateEvent(client, {
       eventId: "ev1",
       actingUserId: "u1",
-      images: { files: [{ file: bytes(), mimeType: "image/png" }], options: imageOptions },
+      images: { files: [{ file: bytes(), mimeType: "image/png" }] },
     });
     const [path, body] = projectInstance.patch.mock.calls[0];
     expect(path).toBe("/events/ev1");
-    expect(keys(body as FormData)).toEqual(["actingUserId", "images", "images.options"]);
+    expect(keys(body as FormData)).toEqual(["actingUserId", "images"]);
   });
 });
 
@@ -149,12 +149,12 @@ describe("node-sdk file lists — createComment", () => {
       entityId: "e1",
       content: null,
       parentCommentId: null,
-      images: { files: [{ file: bytes(), mimeType: "image/png" }], options: imageOptions },
+      images: { files: [{ file: bytes(), mimeType: "image/png" }] },
     });
     const [path, body] = projectInstance.post.mock.calls[0];
     expect(path).toBe("/comments");
     const formData = body as FormData;
-    expect(keys(formData)).toEqual(["actingUserId", "entityId", "images", "images.options"]);
+    expect(keys(formData)).toEqual(["actingUserId", "entityId", "images"]);
   });
 
   it("stays JSON without files", async () => {

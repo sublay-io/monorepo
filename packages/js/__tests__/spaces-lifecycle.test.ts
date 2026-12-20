@@ -30,7 +30,6 @@ describe("js-sdk spaces (lifecycle) — request shaping", () => {
       name: "My Space",
       avatarFile: {
         file,
-        options: { mode: "original-aspect", sizes: { thumbnail: 200 } },
       },
     });
 
@@ -43,9 +42,7 @@ describe("js-sdk spaces (lifecycle) — request shaping", () => {
     expect(obj.name).toBe("My Space");
     expect(obj.avatarFile).toBeInstanceOf(File);
     expect((obj.avatarFile as File).name).toBe("avatar.png");
-    expect(obj["avatarFile.options"]).toBe(
-      JSON.stringify({ mode: "original-aspect", sizes: { thumbnail: 200 } })
-    );
+    expect(obj).not.toHaveProperty("avatarFile.options");
     expect(obj).not.toHaveProperty("bannerFile");
   });
 
@@ -57,7 +54,6 @@ describe("js-sdk spaces (lifecycle) — request shaping", () => {
       parentSpaceId: null,
       avatarFile: {
         file: new File(["a"], "a.png", { type: "image/png" }),
-        options: { mode: "original-aspect", sizes: { thumbnail: 200 } },
       },
     });
     const obj = formDataToObject(projectInstance.post.mock.calls[0][1] as FormData);
@@ -74,7 +70,6 @@ describe("js-sdk spaces (lifecycle) — request shaping", () => {
       slug: null,
       avatarFile: {
         file: new File(["a"], "a.png", { type: "image/png" }),
-        options: { mode: "original-aspect", sizes: { thumbnail: 200 } },
       },
     });
     const [path, body] = projectInstance.patch.mock.calls[0];
@@ -103,7 +98,6 @@ describe("js-sdk spaces (lifecycle) — request shaping", () => {
       name: "My Space",
       bannerFile: {
         file,
-        options: { mode: "original-aspect", sizes: { full: 1000 } },
       },
     });
 
@@ -114,9 +108,7 @@ describe("js-sdk spaces (lifecycle) — request shaping", () => {
     const obj = formDataToObject(body as FormData);
     expect(obj.bannerFile).toBeInstanceOf(File);
     expect((obj.bannerFile as File).name).toBe("banner.png");
-    expect(obj["bannerFile.options"]).toBe(
-      JSON.stringify({ mode: "original-aspect", sizes: { full: 1000 } })
-    );
+    expect(obj).not.toHaveProperty("bannerFile.options");
     expect(obj).not.toHaveProperty("avatarFile");
   });
 
@@ -129,11 +121,9 @@ describe("js-sdk spaces (lifecycle) — request shaping", () => {
       metadata: { category: "tech" },
       avatarFile: {
         file: avatarFile,
-        options: { mode: "original-aspect", sizes: { thumbnail: 200 } },
       },
       bannerFile: {
         file: bannerFile,
-        options: { mode: "original-aspect", sizes: { full: 1000 } },
       },
     });
 
@@ -151,7 +141,6 @@ describe("js-sdk spaces (lifecycle) — request shaping", () => {
       name: "My Space",
       avatarFile: {
         file: blob,
-        options: { mode: "original-aspect", sizes: { thumbnail: 200 } },
       },
     });
 
@@ -296,18 +285,17 @@ describe("js-sdk spaces (lifecycle) — request shaping", () => {
       removeFileIds: ["11111111-1111-4111-8111-111111111111"],
       avatarFile: {
         file: new File(["a"], "a.png", { type: "image/png" }),
-        options: { mode: "original-aspect", sizes: { thumbnail: 200 } },
       },
     });
     const [, body] = projectInstance.patch.mock.calls[0];
     const formData = body as FormData;
     expect([...formData.keys()].sort()).toEqual(
-      ["avatarFile", "avatarFile.options", "removeFileIds"],
+      ["avatarFile", "removeFileIds"],
     );
     expect(formData.get("removeFileIds")).toBe(JSON.stringify(["11111111-1111-4111-8111-111111111111"]));
   });
 
-  it("updateSpace sends multipart/FormData with avatarFile + avatarFile.options when an avatar is attached", async () => {
+  it("updateSpace sends multipart/FormData with avatarFile (no options) when an avatar is attached", async () => {
     const { client, projectInstance } = makeClient();
     const file = new File(["avatar-bytes"], "newavatar.png", {
       type: "image/png",
@@ -317,8 +305,8 @@ describe("js-sdk spaces (lifecycle) — request shaping", () => {
       name: "New name",
       avatarFile: {
         file,
-        options: { mode: "original-aspect", sizes: { thumbnail: 200 } },
       },
+      pathParts: ["teams", "t1"],
     });
 
     const [path, body] = projectInstance.patch.mock.calls[0];
@@ -329,12 +317,12 @@ describe("js-sdk spaces (lifecycle) — request shaping", () => {
     expect(obj.name).toBe("New name");
     expect(obj.avatarFile).toBeInstanceOf(File);
     expect((obj.avatarFile as File).name).toBe("newavatar.png");
-    expect(obj["avatarFile.options"]).toBe(
-      JSON.stringify({ mode: "original-aspect", sizes: { thumbnail: 200 } })
-    );
+    expect(obj).not.toHaveProperty("avatarFile.options");
+    // The folder goes as the top-level `pathParts` field.
+    expect(obj.pathParts).toBe(JSON.stringify(["teams", "t1"]));
   });
 
-  it("updateSpace sends multipart/FormData with bannerFile + bannerFile.options when a banner is attached", async () => {
+  it("updateSpace sends multipart/FormData with bannerFile (no options) when a banner is attached", async () => {
     const { client, projectInstance } = makeClient();
     const file = new File(["banner-bytes"], "newbanner.png", {
       type: "image/png",
@@ -343,7 +331,6 @@ describe("js-sdk spaces (lifecycle) — request shaping", () => {
       spaceId: "s1",
       bannerFile: {
         file,
-        options: { mode: "original-aspect", sizes: { full: 1000 } },
       },
     });
 
@@ -353,9 +340,7 @@ describe("js-sdk spaces (lifecycle) — request shaping", () => {
     const obj = formDataToObject(body as FormData);
     expect(obj.bannerFile).toBeInstanceOf(File);
     expect((obj.bannerFile as File).name).toBe("newbanner.png");
-    expect(obj["bannerFile.options"]).toBe(
-      JSON.stringify({ mode: "original-aspect", sizes: { full: 1000 } })
-    );
+    expect(obj).not.toHaveProperty("bannerFile.options");
   });
 
   it("deleteSpace deletes /spaces/:spaceId", async () => {
@@ -384,7 +369,7 @@ describe("js-sdk spaces (lifecycle) — response mapping", () => {
 
     const result = await createSpace(client, {
       name: "My Space",
-      avatarFile: { file, options: { mode: "original-aspect", sizes: {} } },
+      avatarFile: { file },
     });
 
     expect(result).toEqual(space);
@@ -542,7 +527,7 @@ describe("js-sdk spaces (lifecycle) — response mapping", () => {
 
     const result = await updateSpace(client, {
       spaceId: "s1",
-      avatarFile: { file, options: { mode: "original-aspect", sizes: {} } },
+      avatarFile: { file },
     });
 
     expect(result).toEqual(space);

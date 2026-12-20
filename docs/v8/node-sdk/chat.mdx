@@ -122,8 +122,12 @@ const conversation = await sublay.chat.createGroupConversation({
 <ParamField body="description" type="string | null">Group description. Trimmed; up to 500 characters. `null` or an empty string for none.</ParamField>
 <ParamField body="memberIds" type="string[]">Initial members to add. At most 100 per request; more members can be added afterwards, one at a time.</ParamField>
 <ParamField body="metadata" type="object">Custom key-value data.</ParamField>
-<ParamField body="avatarFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string; options: ImageOptions }">
-  The group's avatar image, up to 50 MB. Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png`, `image/webp`, `image/avif` or `image/tiff`; without it the file goes as `application/octet-stream` and is refused with `400 chat/unsupported-file-type`); a `Blob` keeps its own type. `options` says how to process the image and must include `mode` (see [Upload Image](/v8/api-reference/storage/upload-image)). With an image, the request is sent as `multipart/form-data`. Requires the `files-images` bundle.
+<ParamField body="avatarFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string }">
+  The group's avatar image, up to 50 MB. Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png`, `image/webp`, `image/avif` or `image/tiff`; without it the file goes as `application/octet-stream` and is refused with `400 chat/unsupported-file-type`); a `Blob` keeps its own type. Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. With an image, the request is sent as `multipart/form-data`. Requires the `files-images` bundle.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `conversations` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 chat/client-folders-off` when the project's settings turn client sub-folders off for that kind; a service key follows the setting like any caller. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 ```typescript
@@ -136,7 +140,6 @@ const group = await sublay.chat.createGroupConversation({
     file: new Uint8Array(await readFile("./falcon.png")),
     filename: "falcon.png",
     mimeType: "image/png",
-    options: { mode: "exact-dimensions", dimensions: { small: { width: 64, height: 64 } } },
   },
 });
 ```
@@ -188,8 +191,12 @@ const conversation = await sublay.chat.updateConversation({
 <ParamField body="actingUserId" type="string" required>The acting user (must be a group admin).</ParamField>
 <ParamField body="name" type="string | null">Trimmed; 1 to 100 characters. `null` or an empty string clears it (see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
 <ParamField body="description" type="string | null">Trimmed; up to 500 characters. `null` or an empty string clears it.</ParamField>
-<ParamField body="avatarFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string; options: ImageOptions }">
-  A new avatar image, replacing the current one (up to 50 MB). Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png`, `image/webp`, `image/avif` or `image/tiff`; without it the file goes as `application/octet-stream` and is refused with `400 chat/unsupported-file-type`); a `Blob` keeps its own type. `options` says how to process the image and must include `mode` (see [Upload Image](/v8/api-reference/storage/upload-image)). With an image, the request is sent as `multipart/form-data`.
+<ParamField body="avatarFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string }">
+  A new avatar image, replacing the current one (up to 50 MB). Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png`, `image/webp`, `image/avif` or `image/tiff`; without it the file goes as `application/octet-stream` and is refused with `400 chat/unsupported-file-type`); a `Blob` keeps its own type. Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. With an image, the request is sent as `multipart/form-data`.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `conversations` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 chat/client-folders-off` when the project's settings turn client sub-folders off for that kind; a service key follows the setting like any caller. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 <ParamField body="removeFileIds" type="string[]">
   Files to remove: the conversation's `avatarFileId`, nothing else. Removing it clears the avatar. Works alone or with a new `avatarFile`. Any other id throws a `400` (`chat/invalid-remove-file-ids`, with `invalidIds`).
@@ -441,7 +448,7 @@ const message = await sublay.chat.sendMessage({
   mentions: [{ type: "user", id: "usr_def456", username: "dana" }],
 });
 
-// With an image (processed into sizes)
+// With an image (processed as the project's settings set)
 import { readFile } from "node:fs/promises";
 const buffer = await readFile("./diagram.png");
 
@@ -451,7 +458,6 @@ await sublay.chat.sendMessage({
   content: "See attached",
   images: {
     files: [{ file: new Uint8Array(buffer), filename: "diagram.png", mimeType: "image/png" }],
-    options: { mode: "original-aspect", sizes: { full: 1080 } },
   },
 });
 ```
@@ -465,11 +471,15 @@ await sublay.chat.sendMessage({
 <ParamField body="quotedMessageId" type="string | null">Quote another message. Set at creation only: leave it out or pass `null` for none; an empty string is refused.</ParamField>
 <ParamField body="metadata" type="object">Custom key-value data.</ParamField>
 <ParamField body="localId" type="string | null">Client-generated id echoed back on the created message (not stored). `null` or an empty string is the same as leaving it out.</ParamField>
-<ParamField body="images" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[]; options: ImageOptions }">
-  Images, 50 MB each, processed per `options` (`mode` is required); each comes back with `image` and its variants. Pass `mimeType` with a `Uint8Array`; a part without a `filename` is named `image`. A request takes at most 20 files in all. Requires the `files-images` bundle.
+<ParamField body="images" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[] }">
+  Images, 50 MB each, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for chat images; each comes back with `image` and its variants. Pass `mimeType` with a `Uint8Array`; a part without a `filename` is named `image`. A request takes at most 20 files in all. Requires the `files-images` bundle.
 </ParamField>
-<ParamField body="files" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[]; options?: { pathParts?: string[] } }">
+<ParamField body="files" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[] }">
   Files, 50 MB each, stored as uploaded (any file except programs, scripts, installers, disk images and Office files with macros, see [Accepted files](/v8/data-models/file#accepted-files); pass `mimeType` with a `Uint8Array`) (`image` is `null`, an image sent here included). A part without a `filename` is named `file`. Requires the `files-images` bundle.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `chat` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 chat/client-folders-off` when the project's settings turn client sub-folders off for that kind; a service key follows the setting like any caller. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 <SpaceReputationParams variant="context" field="body" />
 

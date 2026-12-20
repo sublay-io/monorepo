@@ -46,16 +46,18 @@ export interface CreateEntityProps {
   metadata?: Record<string, any>;
   nsfw?: boolean;
   isDraft?: boolean;
-  /**
-   * Images, processed into sizes per `options` (`mode` is required). Sends
-   * multipart. Requires the files-images bundle.
-   */
+  /** Images. Sends multipart. Requires the files-images bundle. */
   images?: ImageListUpload;
-  /**
-   * Files stored as uploaded (`options.pathParts` optional). Sends multipart.
-   * Requires the files-images bundle.
-   */
+  /** Files stored as uploaded. Sends multipart. Requires the files-images bundle. */
   files?: FileListUpload;
+  /**
+   * The sub-folder uploaded files go in, under the project's base folder for
+   * this kind of upload (sent as the top-level `pathParts` field). Refused
+   * when the project's settings turn client sub-folders off for this kind.
+   * Not used when the request uploads nothing, but still checked against the
+   * folder rules.
+   */
+  pathParts?: string[];
   /**
    * `"files"` returns the entity's files and its author's avatar. Sent
    * automatically when the create uploads images or files, so the response
@@ -85,6 +87,7 @@ function useCreateEntity(): (props: CreateEntityProps) => Promise<Entity> {
         isDraft,
         images,
         files,
+        pathParts,
         include: includeProp,
       } = props;
 
@@ -110,12 +113,12 @@ function useCreateEntity(): (props: CreateEntityProps) => Promise<Entity> {
         metadata,
         nsfw,
         isDraft,
+        pathParts,
       });
 
       if (hasImages || hasFiles) {
-        // Multipart: the files go as `images` / `files` with their options as
-        // `images.options` / `files.options`; every other field as text
-        // (objects and arrays as JSON).
+        // Multipart: the files go as `images` / `files`; every other field as
+        // text (objects and arrays as JSON).
         const formData = new FormData();
         appendFields(formData, fields);
         if (include !== undefined) formData.append("include", includeField(include));

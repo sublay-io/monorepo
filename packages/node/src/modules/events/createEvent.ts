@@ -86,25 +86,33 @@ interface CreateEventBaseProps {
   hostIds?: string[];
   metadata?: Record<string, any>;
   /**
-   * The cover image (one image, processed per `options`). When present the
+   * The cover image (one image). When present the
    * request is sent as `multipart/form-data`. Its file is returned in the
    * event's `files`, and `coverImageId` points at it. Requires the
    * `files-images` bundle.
    */
   coverFile?: ImageSlotUpload;
   /**
-   * Images in the event's files, processed into sizes per `options` (`mode` is required).
+   * Images in the event's files.
    * Each carries its bytes and, for raw bytes, a `filename` and `mimeType`.
    * When present the request is sent as `multipart/form-data`. Requires the
    * `files-images` bundle.
    */
   images?: ImageListUpload;
   /**
-   * Files in the event's files, stored as uploaded (`options.pathParts` optional). When
+   * Files in the event's files, stored as uploaded. When
    * present the request is sent as `multipart/form-data`. Requires the
    * `files-images` bundle.
    */
   files?: FileListUpload;
+  /**
+   * The sub-folder the uploaded files go in, under the project's base folder
+   * for this kind of upload (sent as the top-level `pathParts` field). Refused
+   * when the project's settings turn client sub-folders off for this kind.
+   * Not used when the request uploads nothing, but still checked against the
+   * folder rules.
+   */
+  pathParts?: string[];
   /**
    * The user the service key acts as: the event's creator, who is
    * auto-added to `hostIds`. Held to that user's own permissions (in a space,

@@ -39,6 +39,14 @@ export interface UpdateSpaceProps {
   /** A new banner image; same contract as {@link UpdateSpaceProps.avatarFile}. */
   bannerFile?: ImageSlotUpload;
   /**
+   * The sub-folder the uploaded files go in, under the project's base folder
+   * for this kind of upload (sent as the top-level `pathParts` field). Refused
+   * when the project's settings turn client sub-folders off for this kind.
+   * Not used when the request uploads nothing, but still checked against the
+   * folder rules.
+   */
+  pathParts?: string[];
+  /**
    * Files to remove: the space's `avatarFileId` and/or `bannerFileId` (no other
    * id is accepted). Removing one clears that image. Works with or without
    * uploads in the same request.

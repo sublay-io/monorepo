@@ -62,12 +62,16 @@ const space = await sublay.spaces.createSpace({
   Arbitrary metadata attached to the space.
 </ParamField>
 
-<ParamField body="avatarFile" type="{ file: Blob | File; options: ImageOptions }">
-  An avatar image to upload, up to 50 MB. `options` says how to process it and must include `mode` (see [Upload Image](/v8/api-reference/storage/upload-image)). With an image, the request is sent as `multipart/form-data`.
+<ParamField body="avatarFile" type="{ file: Blob | File }">
+  An avatar image to upload, up to 50 MB. Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. With an image, the request is sent as `multipart/form-data`.
 </ParamField>
 
-<ParamField body="bannerFile" type="{ file: Blob | File; options: ImageOptions }">
+<ParamField body="bannerFile" type="{ file: Blob | File }">
   A banner image to upload; same shape as `avatarFile`.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `spaces` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 space/client-folders-off` when the project's settings turn client sub-folders off for that kind. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 ```typescript
@@ -75,7 +79,6 @@ const space = await sublay.spaces.createSpace({
   name: "Photography",
   avatarFile: {
     file, // a File from an <input type="file">, or any Blob
-    options: { mode: "exact-dimensions", dimensions: { small: { width: 64, height: 64 } } },
   },
 });
 ```
@@ -365,12 +368,16 @@ const space = await sublay.spaces.updateSpace({
   Arbitrary metadata attached to the space.
 </ParamField>
 
-<ParamField body="avatarFile" type="{ file: Blob | File; options: ImageOptions }">
-  A new avatar image, replacing the current one (up to 50 MB). `options` must include `mode`. With an image, the request is sent as `multipart/form-data`. Pass `null` to clear a field, with or without an image: with one, the SDK sends a cleared field as an empty value, with the same result.
+<ParamField body="avatarFile" type="{ file: Blob | File }">
+  A new avatar image, replacing the current one (up to 50 MB). Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. With an image, the request is sent as `multipart/form-data`. Pass `null` to clear a field, with or without an image: with one, the SDK sends a cleared field as an empty value, with the same result.
 </ParamField>
 
-<ParamField body="bannerFile" type="{ file: Blob | File; options: ImageOptions }">
+<ParamField body="bannerFile" type="{ file: Blob | File }">
   A new banner image, replacing the current one; same shape as `avatarFile`.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the files this call uploads, under the project's base folder for the `spaces` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 space/client-folders-off` when the project's settings turn client sub-folders off for that kind. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 <ParamField body="removeFileIds" type="string[]">

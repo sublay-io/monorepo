@@ -169,7 +169,7 @@ describe("useSendMessage", () => {
     expect(formData.has("images")).toBe(false);
   });
 
-  it("sends images with images.options and files with files.options", async () => {
+  it("sends images and files with no `*.options`, and pathParts top-level", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() =>
       useSendMessage({ conversationId: "conversation-1" }),
     );
@@ -181,21 +181,19 @@ describe("useSendMessage", () => {
 
     await act(async () => {
       await result.current({
-        images: { files: [photo, photo], options: { mode: "original-aspect" } as any },
-        files: { files: [doc], options: { pathParts: ["chat"] } },
+        images: { files: [photo, photo] },
+        files: { files: [doc] },
+        pathParts: ["chat"],
       });
     });
 
     const [call] = axiosPrivate.calls("post");
     const formData = call.body as FormData;
     expect(formData.getAll("images")).toHaveLength(2);
-    expect(JSON.parse(formData.get("images.options") as string)).toEqual({
-      mode: "original-aspect",
-    });
+    expect(formData.has("images.options")).toBe(false);
     expect(formData.getAll("files")).toHaveLength(1);
-    expect(JSON.parse(formData.get("files.options") as string)).toEqual({
-      pathParts: ["chat"],
-    });
+    expect(formData.has("files.options")).toBe(false);
+    expect(formData.get("pathParts")).toBe(JSON.stringify(["chat"]));
   });
 
   it("sends the spaceReputation options in the JSON body, no query", async () => {

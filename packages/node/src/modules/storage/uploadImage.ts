@@ -1,17 +1,17 @@
 import { SublayHttpClient } from "../../core/client";
 import { appendFile, appendFields } from "../../core/formData";
 import { File } from "../../interfaces/File";
-import { ImageOptions } from "../../interfaces/ImageProcessing";
 
 export interface UploadImageProps {
   file: Uint8Array | Blob;
   filename?: string;
   mimeType?: string;
   /**
-   * Image-processing configuration, a discriminated union on `mode` — see
-   * {@link ImageOptions}. Sent as `file.options`, one JSON object.
+   * The sub-folder the image goes in, under the project's base folder for
+   * standalone images (sent as the top-level `pathParts` field). Refused when
+   * the project's settings turn client sub-folders off for these uploads.
    */
-  imageOptions: ImageOptions;
+  pathParts?: string[];
   /** Stored on the file, with the server's `originalFilename`, `originalFormat` and `originalDimensions` alongside. */
   metadata?: Record<string, any>;
   /**
@@ -23,20 +23,20 @@ export interface UploadImageProps {
 
 /**
  * `POST /storage/images`: processes an image into its variants and stores
- * it. Resolves with the File, its `image` included.
+ * it. How it's processed (variants, format, quality) is set per project in
+ * the dashboard. Resolves with the File, its `image` included.
  */
 export async function uploadImage(
   client: SublayHttpClient,
   data: UploadImageProps
 ): Promise<File> {
-  const { file, filename, mimeType, imageOptions, metadata, actingUserId } = data;
+  const { file, filename, mimeType, pathParts, metadata, actingUserId } = data;
 
   const formData = new FormData();
   appendFile(formData, "file", file, filename, mimeType);
-  // The processing options go as one JSON field, `file.options` (the folder
-  // inside it), as an inline `<field>.options` does.
+  // The folder and the metadata go as their own JSON fields.
   appendFields(formData, {
-    "file.options": imageOptions,
+    pathParts,
     metadata,
     actingUserId,
   });

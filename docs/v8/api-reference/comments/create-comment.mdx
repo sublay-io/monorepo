@@ -163,7 +163,7 @@ A comment marked [`isUnavailable`](/v8/data-models/comment#blocked-authors) can'
 
 Commenting and replying take part in the entity's space (see [Who can post and take part](/v8/data-models/space#who-can-post-and-take-part)). The commenting user must be able to read the space's content — otherwise the request returns `404 comment/entity-not-found`, the same as a missing entity — and must not be banned in the space or any space above it (`403 space/posting-not-allowed`). The space's `postingPermission` isn't consulted: a space whose posting is `"team"` still takes comments from everyone who reads it.
 
-An entity that is [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes) takes no comments: `404 comment/entity-not-found`, as for a missing entity, and its comments can't be replied to or quoted (`404 comment/entity-not-found`) until it's [restored](/v8/api-reference/entities/restore-entity). An entity deleted in ghost mode (a [deleted entity](/v8/data-models/entity#deleted-entities)) still takes comments and replies; its hidden author isn't notified of them, while replies to their own comments in the thread notify them as usual.
+A draft, and an entity a moderator removed, take no comments: `404 comment/entity-not-found`, for everyone. An entity that is [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes) takes none either: `404 comment/entity-not-found`, as for a missing entity, and its comments can't be replied to or quoted (`404 comment/entity-not-found`) until it's [restored](/v8/api-reference/entities/restore-entity). An entity deleted in ghost mode (a [deleted entity](/v8/data-models/entity#deleted-entities)) still takes comments and replies; its hidden author isn't notified of them, while replies to their own comments in the thread notify them as usual.
 
 ## Deleted and Removed Parents and Quotes
 
@@ -414,7 +414,7 @@ Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any
   <Accordion title="Entity Not Found — 404">
     One of these, and the response doesn't say which:
 
-    - the entity doesn't exist or is [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes);
+    - the entity doesn't exist, is a draft, was removed by a moderator or is [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes);
     - the entity is in a space the author can't read (see [Spaces](#spaces));
     - `parentCommentId` doesn't exist, belongs to another entity, or isn't visible to the author;
     - `referencedCommentId` doesn't exist or isn't visible to the author;

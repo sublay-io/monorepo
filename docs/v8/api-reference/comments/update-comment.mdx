@@ -10,7 +10,7 @@ description: "Edit a comment's content and/or metadata"
 | **Bundle** | [`comments`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Updates a comment's content, its metadata, or both. Only the comment's author may update it: with their own access token, or with a service key naming them in `actingUserId` — the request then runs exactly as theirs, blocks included. A comment with no author belongs to your app: only a service key naming nobody may update it, and a user token gets `403`.
+Updates a comment's content, its metadata, or both. Only the comment's author may update it: with their own access token, or with a service key naming them in `actingUserId` — the request then runs exactly as theirs, blocks included. A comment with no author belongs to your app: only a service key naming nobody may update it, and a user token gets `403`. A suspended author can't edit (`403 user/suspended`).
 
 An edit keeps no earlier version. When it changes the text, the old text's [AI search](/v8/semantic-search-ai) entry is removed as part of the edit, and the new text is indexed after the response (when the project's plan includes AI search), so it can take a moment to become searchable.
 
@@ -29,15 +29,15 @@ An edit keeps no earlier version. When it changes the text, the old text's [AI s
 </ParamField>
 
 <ParamField body="metadata" type="object">
-  Arbitrary JSON metadata, up to 64 KB as JSON. **Replaces** the stored metadata wholesale rather than merging into it.
+  Your own data for the comment, up to 64 KB as JSON. **Replaces** the stored metadata as a whole rather than merging into it: send `{}` to clear it. A larger object, or `null`, is refused with `400 comment/invalid-body`.
 </ParamField>
 
 <ParamField body="include" type="string | string[]">
-  `files` — adds the comment's own `files`. Without it those keys aren't returned; without the `files-images` bundle they're `files: []`. The only value. In the body, as a string or an array; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  Extra data to add to the response. The only value is `files`, in any letter case: it adds the comment's own `files` (images with their variants, `[]` for none and without the `files-images` bundle). Without it there is no `files` key. A string or an array. Any other value is refused with `400 comment/invalid-body`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Service key only: the user this edit acts as. Required when the comment has an author: name the author, and the request runs exactly as their own access token's (naming anyone else gets what their token gets). Leave it out only for an app-owned comment (no author). A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 comment/acting-user-not-allowed`).
+  Service key only: the user this request acts as. Without it, only a comment with no author can be edited; one that has an author is refused with `400 comment/missing-user-id`. Name the comment's author: the request then runs exactly as their own token's, and naming anyone else gets what their token gets. An id that matches no user gets `404 comment/user-not-found`. A user token always acts as its own user and must not send it (`400 comment/acting-user-not-allowed`).
 </ParamField>
 
 ## Deleted and Removed Comments
@@ -58,9 +58,11 @@ A comment on an entity whose author has blocked the caller is hidden from them, 
 
 ## Response
 
-Returns the updated [Comment](/v8/data-models/comment) object in full, as the caller sees it, without `user`. Its `files` come only with `include=files`.
+Returns the updated [Comment](/v8/data-models/comment) object in full, as the caller sees it, without `user`. Its `files` come only with `include: "files"`.
 
 ## Error Responses
+
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
 
 <AccordionGroup>
   <Accordion title="Invalid Params — 400">
@@ -71,7 +73,7 @@ Returns the updated [Comment](/v8/data-models/comment) object in full, as the ca
     ```
   </Accordion>
   <Accordion title="Invalid Body — 400">
-    Returned when neither `content` nor `metadata` is supplied, when the edit clears the text of a comment that has no GIF, attachments or files (it would leave nothing), when `metadata` isn't an object, or when `metadata` is larger than 64 KB.
+    Returned when neither `content` nor `metadata` is supplied, when the edit clears the text of a comment that has no GIF, attachments or files (it would leave nothing), when `metadata` isn't an object or is larger than 64 KB, when `include` has a value other than `files`, or when `actingUserId` isn't a UUID.
 
     ```json
     { "error": "Either content or metadata must be provided.", "code": "comment/invalid-body" }
@@ -82,7 +84,7 @@ Returns the updated [Comment](/v8/data-models/comment) object in full, as the ca
     ```
   </Accordion>
   <Accordion title="Rejected by Webhook — 400">
-    Returned when your project's `comment.updated` [validation webhook](/v8/webhooks#validation-events-blocking) doesn't approve the edit. Nothing is changed. `error` is the `message` your webhook responded with, when it sent one.
+    Returned when your project's `comment.updated` [validation webhook](/v8/webhooks#validation-events-blocking) didn't approve the edit, couldn't be reached, or sent a response without a valid signature. Nothing is changed. `error` is the `message` your webhook responded with, when it sent one.
 
     ```json
     { "error": "Validation rejected.", "code": "comment/webhook-validation-failed" }
@@ -102,14 +104,23 @@ Returns the updated [Comment](/v8/data-models/comment) object in full, as the ca
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "comment/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Missing token — 401">
-    No `Authorization` header was sent. The body is `text/plain` (`Unauthorized`), not JSON. An expired or invalid token returns `403` instead — see [Authentication](/v8/api-reference/authentication).
-  </Accordion>
   <Accordion title="Forbidden — 403">
     Returned when the acting user isn't the comment's author, or when a user token, or a service key naming a user, edits a comment with no author.
 
     ```json
     { "error": "You do not have permission to update this comment.", "code": "comment/forbidden" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The comment's author is suspended, also when a service key acts as them. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
     ```
   </Accordion>
   <Accordion title="Posting Not Allowed — 403">
@@ -120,7 +131,7 @@ Returns the updated [Comment](/v8/data-models/comment) object in full, as the ca
     ```
   </Accordion>
   <Accordion title="Not Found — 404">
-    Returned when the comment doesn't exist, when its author deleted it or a moderator removed it (see [Deleted and removed comments](#deleted-and-removed-comments)), when it's in a space the caller can't read (see [Spaces](#spaces)), or when a block refuses the edit — including when the caller isn't the comment's author and the author of the comment's entity has blocked them (see [Blocks](#blocks)).
+    Returned when the comment doesn't exist, when its author deleted it or a moderator removed it (see [Deleted and Removed Comments](#deleted-and-removed-comments)), when it's in a space the caller can't read or on a soft-deleted entity (see [Spaces](#spaces)), or when a block refuses the edit — including when the caller isn't the comment's author and the author of the comment's entity has blocked them (see [Blocks](#blocks)).
 
     ```json
     { "error": "Comment not found.", "code": "comment/not-found" }
@@ -134,3 +145,11 @@ Returns the updated [Comment](/v8/data-models/comment) object in full, as the ca
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useUpdateComment`](/v8/hooks/comments/use-update-comment): the React hook
+- [`comments.updateComment` in the Node SDK](/v8/node-sdk/comments#updatecomment)
+- [`comments.updateComment` in the JS SDK](/v8/js-sdk/comments#updatecomment)
+- [Create Comment](/v8/api-reference/comments/create-comment)
+- [Delete Comment](/v8/api-reference/comments/delete-comment)

@@ -12,7 +12,7 @@ description: "Get a user's comment history — their comments at any depth, curs
 
 Returns a user's comments as one flat list — top-level comments and replies alike, across every entity — cursor-paginated. Use it for profile pages and activity views. To render a discussion, use [Fetch Many Comments](/v8/api-reference/comments/fetch-many-comments) instead.
 
-The history is read as the **caller**: the signed-in user, or — with a service key — the user named in `actingUserId`. Without one (no user token, or a key without `actingUserId`) the request is anonymous: deleted and moderator-removed comments are left out, no block rule applies, `isAuthorBlocked` and `isUnavailable` are always `false`, and `userReaction` isn't populated.
+The history is read as the **caller**: the signed-in user, or — with a service key — the user named in `actingUserId`. Without one (no user token, or a key without `actingUserId`) the request is anonymous: deleted and moderator-removed comments are left out, no block rule applies, `isAuthorBlocked` and `isUnavailable` are always `false`, and `userReaction` is always `null`.
 
 [Moderation details](/v8/data-models/comment#moderation-fields) (`moderationReason`, `moderatedById`, `moderatedByType`) follow the same reader: a key with `actingUserId` gets exactly what that user's own token would get, and a key naming nobody gets the anonymous view, with no moderation details.
 
@@ -32,12 +32,6 @@ An unknown `userId` returns an empty page.
 </ParamField>
 
 ## Query Parameters
-
-### Acting User
-
-<ParamField query="actingUserId" type="string">
-  Service key only: the user this request acts as, who reads the history. Leave it out to read anonymously. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 comment/acting-user-not-allowed`). With a key, the response is exactly what that user's own token would get: the rules below (own removed comments, blocks, `blockedFilter`, the `isAuthorBlocked` / `isUnavailable` flags and `userReaction`) and the moderation details apply from that user's perspective.
-</ParamField>
 
 ### Filtering
 
@@ -74,7 +68,7 @@ An unknown `userId` returns an empty page.
 </ParamField>
 
 <ParamField query="sortByReaction" type="string" default="upvote">
-  With `sortBy=top` only: the reaction to rank by (`upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry`, `funny`). Sending it with any other `sortBy` returns `400`.
+  With `sortBy=top` only: the reaction to rank by (`upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry`, `funny`). Sending it with any other `sortBy` returns `400 comment/invalid-query`.
 </ParamField>
 
 ### Optional Associations
@@ -93,7 +87,7 @@ An unknown `userId` returns an empty page.
 
 ### Space-scoped Reputation
 
-This endpoint accepts the opt-in reputation params, resolved against each comment's space. They add a `spaceReputation` field to each populated author `user`, alongside the always-present `reputation` total. Only spaces the viewer can read count: a space they can't read reads `0` (see [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation)). Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation).
+This endpoint accepts the opt-in reputation params, resolved against each comment's space. They add a `spaceReputation` field to each returned author (`user`, so send `include=user` too), alongside the always-present `reputation` total. Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation) for the full contract.
 
 <ParamField query="spaceReputationId" type="string">
   Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
@@ -109,11 +103,28 @@ This endpoint accepts the opt-in reputation params, resolved against each commen
   `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
 </ParamField>
 
+### Acting User
+
+<ParamField query="actingUserId" type="string">
+  Service key only: the user this request acts as. Without it, the history is read anonymously. With it, the response is exactly what that user's own token gets: the rules above (own removed comments, blocks), `blockedFilter`, the `isAuthorBlocked` / `isUnavailable` flags, `userReaction` and the moderation details apply from that user's perspective. An id that matches no user gets `404 comment/user-not-found`. A user token always acts as its own user and must not send it (`400 comment/acting-user-not-allowed`).
+</ParamField>
+
 ## Response
 
 ```json
 {
-  "data": [ ...Comment[] ],
+  "data": [
+    {
+      "id": "c1",
+      "entityId": "e1",
+      "userId": "u1",
+      "parentCommentId": null,
+      "content": "Great write-up!",
+      "isAuthorBlocked": false,
+      "isUnavailable": false,
+      "…": "…"
+    }
+  ],
   "pagination": { "nextCursor": "eyJ2Ijox…", "hasMore": true }
 }
 ```
@@ -140,8 +151,10 @@ These comments are **read-and-delete only**: replying under them, reacting to th
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Unsupported parameter — 400">
+  <Accordion title="Unsupported Parameter — 400">
     `page` isn't supported — comments use cursor pagination. `sortBy=new` and `sortBy=old` are rejected the same way, with `param: "sortBy"` and a message naming the replacement: `sortBy=createdAt` (newest first by default) or `sortBy=createdAt&sortDir=asc`.
 
     ```json
@@ -152,7 +165,7 @@ These comments are **read-and-delete only**: replying under them, reacting to th
     }
     ```
   </Accordion>
-  <Accordion title="Unsupported filter value — 400">
+  <Accordion title="Unsupported Filter Value — 400">
     `null` or `undefined` as the value of `sourceId` or `spaceReputationId`. The `error` names the spelling to use instead.
 
     ```json
@@ -163,17 +176,23 @@ These comments are **read-and-delete only**: replying under them, reacting to th
     }
     ```
   </Accordion>
-  <Accordion title="Invalid user ID — 400">
-    Returned with code `comment/invalid-params` when `userId` isn't a valid UUID.
+  <Accordion title="Invalid Params — 400">
+    Returned when `userId` isn't a valid UUID.
+
+    ```json
+    { "error": "Invalid user id: expected a UUID.", "code": "comment/invalid-params", "param": "userId" }
+    ```
   </Accordion>
-  <Accordion title="Invalid query — 400">
-    Returned with code `comment/invalid-query` for invalid values — for example an unknown `include` value, `limit` below `1` or not a whole number, or `sortByReaction` without `sortBy=top`.
+  <Accordion title="Invalid Query — 400">
+    Returned with code `comment/invalid-query` for invalid values — for example an unknown `include` value, a malformed id, `limit` below `1` or not a whole number, `sortDir` with `sortBy=controversial`, or `sortByReaction` without `sortBy=top`.
 
     ```json
     { "error": "include: Unknown include `replies`. Allowed: user, entity, space, grants, parent, files.", "code": "comment/invalid-query", "param": "include" }
     ```
   </Accordion>
-  <Accordion title="Invalid cursor — 400">
+  <Accordion title="Invalid Cursor — 400">
+    `cursor` isn't one this API returned.
+
     ```json
     {
       "error": "Invalid `cursor`. Pass `pagination.nextCursor` from a previous response unchanged, or leave `cursor` out to start from the beginning.",
@@ -181,7 +200,9 @@ These comments are **read-and-delete only**: replying under them, reacting to th
     }
     ```
   </Accordion>
-  <Accordion title="Cursor from a different sort — 400">
+  <Accordion title="Cursor from a Different Sort — 400">
+    `cursor` was created under another `sortBy`, `sortDir` or `sortByReaction`.
+
     ```json
     {
       "error": "This `cursor` was created under a different sort. Send the sort it was created under as `sortBy`, `sortDir` and `sortByReaction`: the request's own sort for `pagination.nextCursor`, or its reply sort (`replySortBy`, `replySortDir`, `replySortByReaction`) for a nested `replies.pagination.nextCursor`. Or leave `cursor` out to start from the beginning.",
@@ -210,7 +231,9 @@ These comments are **read-and-delete only**: replying under them, reacting to th
 
 ## See Also
 
-- [`useFetchCommentsByUserIdWrapper` hook](/v8/hooks/comments/use-fetch-comments-by-user-id-wrapper)
-- [`useFetchCommentsByUserId` hook](/v8/hooks/comments/use-fetch-comments-by-user-id)
+- [`useFetchCommentsByUserId`](/v8/hooks/comments/use-fetch-comments-by-user-id): the React hook
+- [`useFetchCommentsByUserIdWrapper`](/v8/hooks/comments/use-fetch-comments-by-user-id-wrapper): the React hook that holds the list
+- [`users.fetchCommentsByUserId` in the Node SDK](/v8/node-sdk/users#fetchcommentsbyuserid)
+- [`users.fetchCommentsByUserId` in the JS SDK](/v8/js-sdk/users#fetchcommentsbyuserid)
 - [Comment data model](/v8/data-models/comment)
 - [Fetch Many Comments](/v8/api-reference/comments/fetch-many-comments)

@@ -12,6 +12,13 @@ description: "Add or update a reaction on a comment"
 
 Adds a reaction of the specified type to a comment. If the user already has a reaction on this comment, it is replaced with the new type. The comment's `reactionCounts` map is updated accordingly. Sending the reaction the user already has changes nothing: the response is the same `200` with the comment, counts stay as they are, and no notification is sent.
 
+The reacting user must be able to read the comment, must not be banned from its entity's space (see [Spaces](#spaces)), and must not be suspended.
+
+A new or changed reaction also:
+
+- **Changes the comment author's reputation** by the [reaction's effect](/v8/data-models/reaction#reactiontype) (such as +1 for `upvote`, -1 for `downvote`), when the `reputation` bundle is installed. Changing the type takes back the old reaction's effect.
+- **Notifies the comment's author**, when the `notifications` bundle is installed: of the reaction, and of a milestone when the count of that type, or of all reactions together, reaches 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000 or 10000. Authors aren't notified of their own reactions, nor when they can no longer read the entity's space.
+
 ## Path Parameters
 
 <ParamField path="commentId" type="string" required>
@@ -25,13 +32,11 @@ Adds a reaction of the specified type to a comment. If the user already has a re
 </ParamField>
 
 <ParamField body="include" type="string | string[]">
-  `files` — adds the comment's own `files`. Without it those keys aren't returned; without the `files-images` bundle they're `files: []`. The only value. In the body, as a string or an array; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  Extra data to add to the response. The only value is `files`, in any letter case: it adds the comment's own `files` (images with their variants, `[]` for none and without the `files-images` bundle). Without it there is no `files` key. A string or an array. Any other value is refused with `400 comment/invalid-body`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as, who the reaction is attributed to. A key has no user of its own, so leaving it out returns `400 comment/missing-user-id`. A user token always acts as its own user and must not send it (`400 comment/acting-user-not-allowed`).
-
-  An `actingUserId` that doesn't match a user returns `404 comment/user-not-found`.
+  Service key only, and required with one: the user this request acts as, who the reaction is attributed to. Without it, a service key gets `400 comment/missing-user-id`; an id that matches no user gets `404 comment/user-not-found`. A user token always acts as its own user and must not send it (`400 comment/acting-user-not-allowed`).
 </ParamField>
 
 ## Blocks
@@ -50,7 +55,7 @@ Reacting to a comment takes part in its entity's space (see [Who can post and ta
 
 ## Deleted and Removed Comments
 
-A comment its author deleted can't be reacted to: the request returns `404 comment/not-found`, as for a missing comment (and as [editing it](/v8/api-reference/comments/update-comment) does), and changes nothing. This applies to everyone, including the comment's author, and covers changing an existing reaction to another type too. Removing your own reaction still works ([Remove Reaction](/v8/api-reference/comments/remove-reaction)).
+A comment its author deleted can't be reacted to: the request returns `404 comment/not-found`, as for a missing comment (and as [editing it](/v8/api-reference/comments/update-comment) does), and changes nothing. This applies to everyone, including the comment's author, and covers changing an existing reaction to another type too.
 
 Reacting to a moderator-removed comment returns `404 comment/not-found` — for everyone, including the removed comment's author.
 
@@ -60,9 +65,11 @@ Reactions already on a deleted or removed comment can still be taken off with [R
 
 ## Response
 
-Returns the updated [Comment](/v8/data-models/comment) object with the new `reactionCounts` map, shaped for the reacting user (with `isAuthorBlocked` and `isUnavailable` flags), the same way [Fetch Comment](/v8/api-reference/comments/fetch-comment) returns it, without `user`. Its `files` come only with `include=files`.
+Returns the updated [Comment](/v8/data-models/comment) object with the new `reactionCounts` map, shaped for the reacting user (with `isAuthorBlocked` and `isUnavailable` flags), the same way [Fetch Comment](/v8/api-reference/comments/fetch-comment) returns it, without `user`. Its `files` come only with `include: "files"`.
 
 ## Error Responses
+
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
 
 <AccordionGroup>
   <Accordion title="Invalid Params — 400">
@@ -73,7 +80,7 @@ Returns the updated [Comment](/v8/data-models/comment) object with the new `reac
     ```
   </Accordion>
   <Accordion title="Invalid Body — 400">
-    Returned when `reactionType` is missing or isn't one of the eight types, or when `actingUserId` isn't a valid UUID.
+    Returned when `reactionType` is missing or isn't one of the eight types, when `include` has a value other than `files`, or when `actingUserId` isn't a valid UUID.
 
     ```json
     {
@@ -119,6 +126,18 @@ Returns the updated [Comment](/v8/data-models/comment) object with the new `reac
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "comment/missing-user-id" }
     ```
   </Accordion>
+  <Accordion title="Suspended — 403">
+    The reacting user is suspended, also when a service key acts as them. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
   <Accordion title="Posting Not Allowed — 403">
     The reacting user can read the comment but is banned in its entity's space or in a space above it. Nothing is written.
 
@@ -134,10 +153,20 @@ Returns the updated [Comment](/v8/data-models/comment) object with the new `reac
     ```
   </Accordion>
   <Accordion title="Not Found — 404">
-    Returned when the comment doesn't exist, when its author deleted it or a moderator removed it, when its entity is in a space the reacting user can't read (see [Spaces](#spaces)), or when a block refuses the reaction (see [Blocks](#blocks)).
+    Returned when the comment doesn't exist, when its author deleted it or a moderator removed it, when its entity is soft-deleted (see [Deleted and Removed Comments](#deleted-and-removed-comments)), when its entity is in a space the reacting user can't read (see [Spaces](#spaces)), or when a block refuses the reaction (see [Blocks](#blocks)).
 
     ```json
     { "error": "Comment not found.", "code": "comment/not-found" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useAddReaction`](/v8/hooks/reactions/use-add-reaction): the React hook
+- [`comments.addReaction` in the Node SDK](/v8/node-sdk/comments#addreaction)
+- [`comments.addReaction` in the JS SDK](/v8/js-sdk/comments#addreaction)
+- [`useReactionToggle`](/v8/hooks/reactions/use-reaction-toggle): adds, changes or removes the user's reaction
+- [Remove Comment Reaction](/v8/api-reference/comments/remove-reaction)
+- [Fetch Comment Reactions](/v8/api-reference/comments/fetch-reactions)
+- [Fetch User Reaction](/v8/api-reference/comments/get-user-reaction)

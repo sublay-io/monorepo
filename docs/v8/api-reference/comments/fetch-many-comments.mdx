@@ -29,12 +29,6 @@ When there is a viewer — the signed-in user, or the user a service key names i
 
 ## Query Parameters
 
-### Acting User
-
-<ParamField query="actingUserId" type="string">
-  Service key only: the user to list as. The page is exactly what that user's own access token would get: the [blocked-author rules](#blocked-authors) below apply to them, a moderator-removed comment of theirs is shown in full, and moderation details (`moderationReason`, `moderatedById`, `moderatedByType`) appear only where that user may see them. Leave it out for the anonymous view, with no moderation details. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 comment/acting-user-not-allowed`).
-</ParamField>
-
 ### Thread
 
 <ParamField query="entityId" type="string">
@@ -75,7 +69,7 @@ When there is a viewer — the signed-in user, or the user a service key names i
 </ParamField>
 
 <ParamField query="sortByReaction" type="string" default="upvote">
-  With `sortBy=top` only: the reaction to rank by. One of `upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry`, `funny`. Sending it with any other `sortBy` returns `400`.
+  With `sortBy=top` only: the reaction to rank by. One of `upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry`, `funny`. Sending it with any other `sortBy` returns `400 comment/invalid-query`.
 </ParamField>
 
 <Note>
@@ -85,7 +79,7 @@ When there is a viewer — the signed-in user, or the user a service key names i
 ### Nested Replies
 
 <ParamField query="replyDepth" type="number" default={0}>
-  How many levels of replies to nest under each returned comment, from `0` (none) to `5`.
+  How many levels of replies to nest under each returned comment, from `0` (none) to `5`. Any other value returns `400 comment/invalid-query`.
 </ParamField>
 
 <ParamField query="replyLimit" type="number" default={3}>
@@ -101,7 +95,7 @@ When there is a viewer — the signed-in user, or the user a service key names i
 </ParamField>
 
 <ParamField query="replySortByReaction" type="string" default="upvote">
-  The reaction the nested levels rank by. Only accepted with `replySortBy=top` — otherwise `400`, including when only the level is sorted by `top`.
+  The reaction the nested levels rank by. Only accepted with `replySortBy=top` — otherwise `400 comment/invalid-query`, including when only the level is sorted by `top`.
 </ParamField>
 
 The params come in pairs: `limit` and `sortBy`/`sortDir`/`sortByReaction` describe the level you're asking for; `replyLimit` and `replySortBy`/`replySortDir`/`replySortByReaction` describe what's nested underneath. The reply sort has the same defaults as a `parentCommentId` request, so loading more of a nested level with the same sort params continues in the same order.
@@ -129,7 +123,7 @@ using the values after `limit` and `replyLimit` are capped at 100. Requests abov
 
 ### Space-scoped Reputation
 
-This endpoint has a space in context, so it accepts the opt-in reputation params. They add a `spaceReputation` field to each populated author `user` (at every level), alongside the always-present `reputation` total. Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation) for the full contract.
+This endpoint has a space in context, so it accepts the opt-in reputation params. They add a `spaceReputation` field to each returned author, at every level (`user`, so send `include=user` too), alongside the always-present `reputation` total. Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation) for the full contract.
 
 <ParamField query="spaceReputationId" type="string">
   Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
@@ -145,11 +139,17 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
   `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
 </ParamField>
 
+### Acting User
+
+<ParamField query="actingUserId" type="string">
+  Service key only: the user this request acts as. Without it, the thread is read anonymously, with no moderation details. With it, the page is exactly what that user's own token gets: the [blocked-author rules](#blocked-authors) below apply to them, a moderator-removed comment of theirs is shown in full, and moderation details (`moderationReason`, `moderatedById`, `moderatedByType`) appear only where that user may see them. An id that matches no user gets `404 comment/user-not-found`. A user token always acts as its own user and must not send it (`400 comment/acting-user-not-allowed`).
+</ParamField>
+
 ## Reading
 
 A thread follows its entity's space. When the entity is in a space the caller can't read (see [who can read content](/v8/data-models/space#who-can-read-content)), a request with that `entityId`, or with the `parentCommentId` of any comment on that entity, returns the same empty page. A service key without `actingUserId` reads as a signed-out caller, so threads on entities in members-only and private spaces come back empty; name a member in `actingUserId` to read them.
 
-While the entity is [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes), a request with that `entityId`, or with the `parentCommentId` of any comment on that entity, returns the same empty page, for every caller, until the entity is [restored](/v8/api-reference/entities/restore-entity). Comments on an entity deleted in ghost mode (a [deleted entity](/v8/data-models/entity#deleted-entities)) work as usual.
+While the entity is [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes), a request with that `entityId`, or with the `parentCommentId` of any comment on that entity, returns the same empty page, for every caller, until the entity is [restored](/v8/api-reference/entities/restore-entity). The thread of an entity a moderator removed is still returned. Comments on an entity deleted in ghost mode (a [deleted entity](/v8/data-models/entity#deleted-entities)) work as usual.
 
 ## Cursors
 
@@ -179,6 +179,7 @@ These parameters return `400` with code `comment/unsupported-param`, a `param` f
 | `sourceId` | A thread already belongs to one entity. To filter a user's comments by source, use [`GET /users/:userId/comments?sourceId=…`](/v8/api-reference/users/fetch-comments-by-user-id). |
 | `include=entity`, `include=space` | Every comment in a thread belongs to the entity you requested. Supported values: `user`, `grants`, `files`. |
 | `include=parent` | Top-level comments have no parent, and replies all share the one you requested. Available on [`GET /users/:userId/comments`](/v8/api-reference/users/fetch-comments-by-user-id) and the single-comment fetches. |
+| `spaceReputationId=null`, `spaceReputationId=undefined` | `spaceReputationId=none`, or leave it out. |
 | `sortBy=new` | `sortBy=createdAt&sortDir=desc`. |
 | `sortBy=old` | `sortBy=createdAt&sortDir=asc`. |
 
@@ -261,23 +262,19 @@ When the **entity's** author has blocked the caller, the whole thread is unavail
 
 ## Error Responses
 
-Checks run in this order; the first failing check is returned.
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer. The `actingUserId` errors are checked first, then the other `400`s in the order listed; the first failing check is returned.
 
 <AccordionGroup>
-  <Accordion title="Comments bundle not installed — 403">
-    Returned on a project without the `comments` bundle, ahead of the checks below. The body has no `error` field: it carries the `code`, the missing tables, and a link to the project's Database page in the dashboard, where the bundle is installed. See [Bundles](/v8/bundles).
+  <Accordion title="Acting User Not Allowed — 400">
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
 
     ```json
-    {
-      "error": "This endpoint needs tables that aren't installed in this project (Comments). Install their bundle from the dashboard.",
-      "code": "database/tables-not-available",
-      "missingTables": ["Comments"],
-      "bundleId": "comments",
-      "dashboardUrl": "https://<dashboard>/<projectId>/database"
-    }
+    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "comment/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Unsupported parameter — 400">
+  <Accordion title="Unsupported Parameter — 400">
+    The request sent a parameter or value from the [list above](#unsupported-parameters). `param` names it.
+
     ```json
     {
       "error": "`page` isn't supported on this endpoint. Comments use cursor pagination: leave `cursor` out on the first request, then pass `pagination.nextCursor` from the previous response to get the next batch.",
@@ -293,8 +290,18 @@ Checks run in this order; the first failing check is returned.
       "param": "parentId"
     }
     ```
+
+    `spaceReputationId=null` or `spaceReputationId=undefined`: send `none`, or leave it out.
+
+    ```json
+    {
+      "error": "`spaceReputationId=null` isn't supported. Use `spaceReputationId=none` for reputation earned outside any space, or leave it out to skip space reputation.",
+      "code": "comment/unsupported-param",
+      "param": "spaceReputationId"
+    }
+    ```
   </Accordion>
-  <Accordion title="Invalid query — 400">
+  <Accordion title="Invalid Query — 400">
     Returned with code `comment/invalid-query` for invalid values — for example neither or both of `entityId` and `parentCommentId`, a malformed id, an unknown `include` value, `sortByReaction` without `sortBy=top`, `replySortByReaction` without `replySortBy=top`, `sortDir` with `sortBy=controversial`, `replySortDir` with `replySortBy=controversial`, `limit` below `1` or not a whole number, `replyDepth` above `5`, or `replyLimit` below `1`. `error` names the first problem found:
 
     ```json
@@ -308,7 +315,9 @@ Checks run in this order; the first failing check is returned.
     { "error": "include: Unknown include `replies`. Allowed: user, grants, files.", "code": "comment/invalid-query", "param": "include" }
     ```
   </Accordion>
-  <Accordion title="Request too large — 400">
+  <Accordion title="Request Too Large — 400">
+    The request could return more than 500 comments (see [Request Size Limit](#request-size-limit)).
+
     ```json
     {
       "error": "This request could return up to 630 comments (max 500). Lower `limit`, `replyLimit` or `replyDepth`.",
@@ -318,7 +327,9 @@ Checks run in this order; the first failing check is returned.
     }
     ```
   </Accordion>
-  <Accordion title="Invalid cursor — 400">
+  <Accordion title="Invalid Cursor — 400">
+    `cursor` isn't one this API returned.
+
     ```json
     {
       "error": "Invalid `cursor`. Pass `pagination.nextCursor` from a previous response unchanged, or leave `cursor` out to start from the beginning.",
@@ -326,19 +337,14 @@ Checks run in this order; the first failing check is returned.
     }
     ```
   </Accordion>
-  <Accordion title="Cursor from a different sort — 400">
+  <Accordion title="Cursor from a Different Sort — 400">
+    `cursor` was created under another `sortBy`, `sortDir` or `sortByReaction`.
+
     ```json
     {
       "error": "This `cursor` was created under a different sort. Send the sort it was created under as `sortBy`, `sortDir` and `sortByReaction`: the request's own sort for `pagination.nextCursor`, or its reply sort (`replySortBy`, `replySortDir`, `replySortByReaction`) for a nested `replies.pagination.nextCursor`. Or leave `cursor` out to start from the beginning.",
       "code": "comment/cursor-sort-mismatch"
     }
-    ```
-  </Accordion>
-  <Accordion title="Acting User Not Allowed — 400">
-    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
-
-    ```json
-    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "comment/acting-user-not-allowed" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
@@ -352,7 +358,9 @@ Checks run in this order; the first failing check is returned.
 
 ## See Also
 
-- [Comment data model](/v8/data-models/comment)
-- [Fetch Comments by User](/v8/api-reference/users/fetch-comments-by-user-id)
+- [`useFetchManyComments`](/v8/hooks/comments/use-fetch-many-comments): the React hook
+- [`comments.fetchManyComments` in the Node SDK](/v8/node-sdk/comments#fetchmanycomments)
+- [`comments.fetchManyComments` in the JS SDK](/v8/js-sdk/comments#fetchmanycomments)
 - [`useReplies`](/v8/hooks/comments/use-replies) and [Comment Section](/v8/sdk/comments/comment-section)
-- [`useFetchManyComments`](/v8/hooks/comments/use-fetch-many-comments)
+- [Fetch Comments by User](/v8/api-reference/users/fetch-comments-by-user-id)
+- [Comment data model](/v8/data-models/comment)

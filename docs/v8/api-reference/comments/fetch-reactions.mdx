@@ -12,7 +12,7 @@ description: "Get a paginated list of reactions on a comment"
 
 Returns a paginated list of reactions for a comment, each with the reacting user's profile. Useful for displaying "reacted by" lists or per-type reaction breakdowns.
 
-A comment on an entity in a space the viewer can't read (see [who can read content](/v8/data-models/space#who-can-read-content)) answers `404 comment/not-found`, exactly like a comment that doesn't exist. So does a comment whose entity is [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes), until the entity is [restored](/v8/api-reference/entities/restore-entity).
+A comment on an entity in a space the viewer can't read (see [who can read content](/v8/data-models/space#who-can-read-content)) answers `404 comment/not-found`, exactly like a comment that doesn't exist. So does a comment whose entity is [soft-deleted](/v8/api-reference/entities/delete-entity#deletion-modes), until the entity is [restored](/v8/api-reference/entities/restore-entity). A comment a moderator removed answers the same `404` to everyone, its author included. A comment its author deleted still lists its reactions.
 
 When there is a viewer (the signed-in user, or the user a service key names in `actingUserId`), reactions from users with a block between them and the viewer, in either direction, are excluded from both the results and the count. Block filtering requires the `moderation` bundle.
 
@@ -25,27 +25,23 @@ When there is a viewer (the signed-in user, or the user a service key names in `
 ## Query Parameters
 
 <ParamField query="include" type="string | string[]">
-  `files` — adds each reacting user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
-</ParamField>
-
-<ParamField query="actingUserId" type="string">
-  Service key only: the user to list as, exactly as their own access token: their block filtering, and `404` for a comment on an entity whose author blocked them. Leave it out for the anonymous view. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 comment/acting-user-not-allowed`).
+  Extra data to add to the response. The only value is `files`, in any letter case: it adds each reacting user's `avatarFile` (`null` for none and without the `files-images` bundle). Without it there is no `avatarFile` key. Any other value is refused with `400 comment/invalid-query`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 <ParamField query="page" type="number" default={1}>
-  Page number (1-indexed): a whole number, `1` or more. Defaults to `1`. Any other value returns `400 comment/invalid-query` with `param: "page"`.
+  Page number, starting at `1`: a whole number. Any other value is refused with `400 comment/invalid-query`.
 </ParamField>
 
 <ParamField query="limit" type="number" default={20}>
-  Reactions per page: a whole number from `1` to `100`. Defaults to `20`. A larger value returns `400 comment/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
+  Reactions per page: a whole number from `1` to `100`. Any other value is refused with `400 comment/invalid-query`; a larger one isn't lowered to `100`. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
 <ParamField query="reactionType" type="string">
-  Filter to a specific reaction type. One of: `upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry`, `funny`. When omitted, all types are returned.
+  Only reactions of this type: `upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry` or `funny`. Without it, all types are returned.
 </ParamField>
 
 <ParamField query="sortDir" type="string" default="desc">
-  Sort by creation time, `"asc"` or `"desc"` (either case).
+  Sort by creation time: `asc` or `desc`, in any letter case.
 </ParamField>
 
 ### Space-scoped Reputation
@@ -64,6 +60,12 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
 
 <ParamField query="spaceReputationDescendants" type="boolean" default={false}>
   `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
+</ParamField>
+
+### Acting User
+
+<ParamField query="actingUserId" type="string">
+  Service key only: the user this request acts as. Without it, the list is the anonymous view. With it, the list is exactly what that user's own token gets: their blocks apply, and a comment on an entity whose author blocked them answers `404`. An id that matches no user gets `404 comment/user-not-found`. A user token always acts as its own user and must not send it (`400 comment/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -106,6 +108,8 @@ Each `user` is a [user summary](/v8/data-models/user#user-summary); with `includ
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
   <Accordion title="Invalid Params — 400">
     Returned when `commentId` isn't a valid UUID.
@@ -115,7 +119,7 @@ Each `user` is a [user summary](/v8/data-models/user#user-summary); with `includ
     ```
   </Accordion>
   <Accordion title="Invalid Query — 400">
-    Returned when `page` or `limit` breaks the [pagination rule](/v8/api-reference/getting-started#pagination) (`param` names it), `reactionType` isn't one of the eight types, or `sortDir` isn't `asc` or `desc`.
+    Returned when `page` or `limit` breaks the [pagination rule](/v8/api-reference/getting-started#pagination) (`param` names it), `reactionType` isn't one of the eight types, `sortDir` isn't `asc` or `desc`, `include` has a value other than `files`, `actingUserId` isn't a UUID, or `spaceReputationId` or `spaceReputationDescendants` has a value it doesn't take.
 
     ```json
     { "error": "page: Page must be a whole number of 1 or more.", "code": "comment/invalid-query", "param": "page" }
@@ -128,8 +132,19 @@ Each `user` is a [user summary](/v8/data-models/user#user-summary); with `includ
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "comment/acting-user-not-allowed" }
     ```
   </Accordion>
+  <Accordion title="Unsupported Parameter — 400">
+    `spaceReputationId=null` or `spaceReputationId=undefined`: send `none`, or leave it out.
+
+    ```json
+    {
+      "error": "`spaceReputationId=null` isn't supported. Use `spaceReputationId=none` for reputation earned outside any space, or leave it out to skip space reputation.",
+      "code": "comment/unsupported-param",
+      "param": "spaceReputationId"
+    }
+    ```
+  </Accordion>
   <Accordion title="Not Found — 404">
-    Returned when the comment doesn't exist, a moderator removed it, it is on an entity whose author has blocked the caller (the caller's own comments excepted), or it is on an entity in a space the caller can't read.
+    Returned when the comment doesn't exist, a moderator removed it, it is on an entity whose author has blocked the caller (the caller's own comments excepted), it is on an entity in a space the caller can't read, or its entity is soft-deleted.
 
     ```json
     { "error": "Comment not found.", "code": "comment/not-found" }
@@ -143,3 +158,13 @@ Each `user` is a [user summary](/v8/data-models/user#user-summary); with `includ
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useFetchCommentReactions`](/v8/hooks/reactions/use-fetch-comment-reactions): the React hook
+- [`comments.fetchReactions` in the Node SDK](/v8/node-sdk/comments#fetchreactions)
+- [`comments.fetchReactions` in the JS SDK](/v8/js-sdk/comments#fetchreactions)
+- [`useFetchCommentReactionsWrapper`](/v8/hooks/reactions/use-fetch-comment-reactions-wrapper): the React hook that holds the list
+- [Reaction data model](/v8/data-models/reaction)
+- [Add Comment Reaction](/v8/api-reference/comments/add-reaction)
+- [Fetch User Reaction](/v8/api-reference/comments/get-user-reaction)

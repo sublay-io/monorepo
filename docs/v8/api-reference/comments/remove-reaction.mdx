@@ -10,7 +10,7 @@ description: "Remove the authenticated user's reaction from a comment"
 | **Bundle** | [`comments`](/v8/bundles), [`reactions`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Removes the authenticated user's reaction from a comment. The comment's `reactionCounts` map is decremented for the removed reaction type.
+Removes the authenticated user's reaction from a comment. The comment's `reactionCounts` map is decremented for the removed reaction type, and the [effect](/v8/data-models/reaction#reactiontype) the reaction had on the comment author's reputation is taken back (when the `reputation` bundle is installed). Nobody is notified. A suspended user can't remove a reaction (`403 user/suspended`).
 
 ## Path Parameters
 
@@ -23,11 +23,11 @@ Removes the authenticated user's reaction from a comment. The comment's `reactio
 A DELETE takes no body: every field besides the path goes in the query string.
 
 <ParamField query="include" type="string | string[]">
-  `files` — adds the comment's own `files`. Without it those keys aren't returned; without the `files-images` bundle they're `files: []`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  Extra data to add to the response. The only value is `files`, in any letter case: it adds the comment's own `files` (images with their variants, `[]` for none and without the `files-images` bundle). Without it there is no `files` key. Any other value is refused with `400 comment/invalid-query`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 <ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as, whose reaction is removed. A key has no user of its own, so leaving it out returns `400 comment/missing-user-id`. A user token always acts as its own user and must not send it (`400 comment/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, whose reaction is removed. Without it, a service key gets `400 comment/missing-user-id`; an id that matches no user gets `404 comment/user-not-found`. A user token always acts as its own user and must not send it (`400 comment/acting-user-not-allowed`).
 </ParamField>
 
 ## Blocks
@@ -48,23 +48,21 @@ Returns the [Comment](/v8/data-models/comment) as you'd see it after the change 
 
 ## Error Responses
 
-<AccordionGroup>
-  <Accordion title="Body Not Allowed — 400">
-    Returned when the request carries a body. A DELETE takes no body: send `actingUserId` in the query string.
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
 
-    ```json
-    {
-      "error": "A DELETE request takes no body: send its fields in the query string. Received: `actingUserId`.",
-      "code": "comment/body-not-allowed",
-      "params": ["actingUserId"]
-    }
-    ```
-  </Accordion>
+<AccordionGroup>
   <Accordion title="Invalid Params — 400">
     Returned when `commentId` isn't a valid UUID.
 
     ```json
     { "error": "Invalid comment id: expected a UUID.", "code": "comment/invalid-params", "param": "commentId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Query — 400">
+    Returned when `actingUserId` isn't a valid UUID, or when `include` has a value other than `files`.
+
+    ```json
+    { "error": "actingUserId: Invalid UUID format.", "code": "comment/invalid-query", "param": "actingUserId" }
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
@@ -104,6 +102,18 @@ Returns the [Comment](/v8/data-models/comment) as you'd see it after the change 
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "comment/missing-user-id" }
     ```
   </Accordion>
+  <Accordion title="Suspended — 403">
+    The user is suspended, also when a service key acts as them. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
     Returned when a service key names an `actingUserId` that isn't a user in this project.
 
@@ -119,3 +129,12 @@ Returns the [Comment](/v8/data-models/comment) as you'd see it after the change 
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useRemoveReaction`](/v8/hooks/reactions/use-remove-reaction): the React hook
+- [`comments.removeReaction` in the Node SDK](/v8/node-sdk/comments#removereaction)
+- [`comments.removeReaction` in the JS SDK](/v8/js-sdk/comments#removereaction)
+- [Add Comment Reaction](/v8/api-reference/comments/add-reaction)
+- [Fetch Comment Reactions](/v8/api-reference/comments/fetch-reactions)
+- [Fetch User Reaction](/v8/api-reference/comments/get-user-reaction)

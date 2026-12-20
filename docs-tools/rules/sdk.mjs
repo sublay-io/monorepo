@@ -194,6 +194,32 @@ function checkFunction(page, block, entry, { name, facts, internal }, report) {
   }
   const fields = page.fields.filter((f) => f.start > block.start && f.start < block.end);
   checkInputs(page, fields, [inputsOf(entry)], { who: name, at: block, others: [], internal }, report);
+  checkRequired(page, block, fields, entry, facts, report);
+}
+
+/**
+ * An input is `required` here when it is on the endpoint's page. Two things
+ * differ by design: the SDK's type can require what the server leaves optional
+ * (Node's `refreshToken`), and `actingUserId` depends on who calls.
+ */
+function checkRequired(page, block, fields, entry, facts, report) {
+  const [route, ...more] = facts.routesOf(entry);
+  const endpoint = route && facts.pageOf(route);
+  if (!endpoint || more.length > 0) return;
+  const inputs = inputsOf(entry);
+  for (const field of fields.filter((f) => f.tag === "ParamField" && f.depth === 0 && f.name !== "actingUserId")) {
+    const other = endpoint.fields.find((f) => f.tag === "ParamField" && f.depth === 0 && f.name === field.name);
+    if (!other) continue;
+    const here = "required" in field.attrs;
+    const there = "required" in other.attrs;
+    if (here === there || (here && inputs.get(field.name)?.optional === false)) continue;
+    report(
+      page.path,
+      "required",
+      `${block.name}: \`${field.name}\` is ${here ? "required here but optional" : "optional here but required"} on ${endpoint.path}`,
+      field.line,
+    );
+  }
 }
 
 // -- inputs -----------------------------------------------------------------------------

@@ -23,6 +23,22 @@ const SIGN_IN = {
   none: "None",
 };
 
+/**
+ * Every facts table on a page, as `{ start, end }`, wherever it is and even when
+ * its header is written differently (`| **Request** |`).
+ */
+export function factsTables(page) {
+  return [...page.noFences.matchAll(/^[ \t]*\|[ \t]*\**(?:Request|Import)\**[ \t]*\|.*(?:\n[ \t]*\|.*)*/gm)].map((m) => ({
+    start: m.index,
+    end: m.index + m[0].length,
+  }));
+}
+
+/** Where the body starts: after the frontmatter and any imports. */
+export function bodyStart(page) {
+  return /^(\s*import .*\n)*\s*/.exec(page.body)[0].length;
+}
+
 const PROJECT = "/v8/:projectId";
 
 /** The address without param names, which SDKs and the server spell differently. */
@@ -34,7 +50,12 @@ export function routeKey(method, path) {
 export function createFacts({ routes, pages }) {
   const routeByKey = new Map(routes.map((r) => [routeKey(r.method, r.path), r]));
   // Reversed so the first of two pages for one route wins.
-  const pageByApi = new Map(pages.filter((p) => p.front.api).map((p) => [p.front.api, p.path]).reverse());
+  const pageByApi = new Map(pages.filter((p) => p.front.api).map((p) => [p.front.api, p]).reverse());
+
+  /** The parsed page of a route, if it has one. */
+  function pageOf(route) {
+    return pageByApi.get(`${route.method} ${route.path}`);
+  }
 
   function routeOf(call) {
     return routeByKey.get(routeKey(call.method, call.path));
@@ -47,8 +68,8 @@ export function createFacts({ routes, pages }) {
 
   function endpointLink(route) {
     const name = `\`${route.method} ${route.path.replace(PROJECT, "") || "/"}\``;
-    const page = pageByApi.get(`${route.method} ${route.path}`);
-    return page ? `[${name}](/${page})` : name;
+    const page = pageOf(route);
+    return page ? `[${name}](/${page.path})` : name;
   }
 
   /** The lines of an endpoint page's facts table. */
@@ -101,7 +122,7 @@ export function createFacts({ routes, pages }) {
     return found.length > 0 ? `**Endpoint:** ${found.map(endpointLink).join(", ")}` : null;
   }
 
-  return { endpointTable, hookTable, hookBundles, endpointLine, routesOf };
+  return { endpointTable, hookTable, hookBundles, endpointLine, routesOf, pageOf };
 }
 
 function bundles(names) {

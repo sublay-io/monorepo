@@ -23,6 +23,22 @@ export function compareWithBaseline(failures, baseline, inScope = () => true) {
   return { added, accepted, fixed: [...left.values()].flat() };
 }
 
+/**
+ * What `--update-baseline` writes, or an `error`. It takes fixed failures out;
+ * new ones go in only with `--accept-new`, from a run over everything.
+ */
+export function updateBaseline({ failures, baseline, inScope, acceptNew, everything }) {
+  if (acceptNew) {
+    if (!everything) return { error: "`--accept-new` needs a run over all pages, samples included." };
+    return { next: group(failures), message: `Wrote ${failures.length} failures to the baseline.` };
+  }
+  const { added, fixed } = compareWithBaseline(failures, baseline, inScope);
+  if (added.length > 0) {
+    return { error: `${added.length} failures aren't in the baseline. Fix them; \`--accept-new\` adds them, for when a rule changes.` };
+  }
+  return { next: withoutFixed(baseline, fixed), message: `Took ${fixed.length} fixed failures out of the baseline.` };
+}
+
 export function withoutFixed(baseline, fixed) {
   const drop = new Map();
   for (const f of fixed) drop.set(key(f), (drop.get(key(f)) ?? 0) + 1);

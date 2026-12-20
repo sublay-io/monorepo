@@ -95,7 +95,10 @@ function findFields(text, lineAt) {
   for (let m; (m = tag.exec(text)); ) {
     if (m[1]) {
       const field = open.pop();
-      if (field) field.content = text.slice(field.contentStart, m.index);
+      if (field) {
+        field.content = text.slice(field.contentStart, m.index);
+        field.end = text.indexOf(">", m.index) + 1;
+      }
       continue;
     }
     const { attrs, end, selfClosing } = attributes(text, tag.lastIndex);
@@ -106,10 +109,12 @@ function findFields(text, lineAt) {
       name: String(attrs[name] ?? ""),
       attrs,
       depth: open.length,
+      parent: open.at(-1)?.start,
       start: m.index,
       line: lineAt(m.index),
       contentStart: end,
       content: "",
+      end,
     };
     fields.push(field);
     if (!selfClosing) open.push(field);
@@ -142,14 +147,22 @@ function attributes(text, from) {
   return { attrs, end: from, selfClosing: true };
 }
 
-/** The address Mintlify gives a heading, or a title such as an accordion's. */
+/** The address Mintlify gives a heading. Dashes, slashes and the like stay in it. */
 export function slug(text) {
   return text
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+    .replace(/(?<=\w)'/g, "’")
+    .replace(/"([^"]*)"/g, "“$1”")
+    .replace(/(\w)\.(?=\w)/g, "$1-")
+    .replace(/[^\p{L}\p{N}\s_—–/=@&’“”-]/gu, "")
     .trim()
     .replace(/\s/g, "-");
+}
+
+/** The address of an accordion, a step or a tab: words joined by single dashes. */
+function titleSlug(title) {
+  return title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
 }
 
 /** `actingUserId` -> `acting-user-id`, as in a field's `#param-acting-user-id`. */
@@ -166,10 +179,8 @@ export function anchors(page) {
     found.add(name);
   };
   page.headings.forEach((h) => add(slug(h.text)));
-  // A dot in a heading, such as a file name: accept a dash or nothing for it.
-  for (const h of page.headings) if (/\w\.\w/.test(h.text)) found.add(slug(h.text.replace(/\./g, "-")));
-  for (const field of page.fields) found.add(`${field.tag === "ParamField" ? "param" : "response"}-${kebab(field.name)}`);
-  for (const m of page.noFences.matchAll(/\btitle="([^"]+)"/g)) add(slug(m[1]));
+  for (const field of page.fields) found.add(`param-${kebab(field.name)}`);
+  for (const m of page.noFences.matchAll(/\btitle="([^"]+)"/g)) add(titleSlug(m[1]));
   for (const m of page.noFences.matchAll(/\bid="([^"]+)"/g)) found.add(m[1]);
   return found;
 }

@@ -50,7 +50,12 @@ export function allEndpointsPage({ texts, routes, docsJson }) {
   return [INTRO, ...parts, CLOSING].join("\n");
 }
 
+/** The menu groups, a group inside another one right after it, each with its own pages. */
 function apiGroups(docsJson) {
   const version = docsJson.navigation.versions.find((v) => v.version.startsWith("8."));
-  return version.tabs.flatMap((t) => t.groups).filter((g) => g.pages.some((p) => p.startsWith?.("v8/api-reference/")));
+  const flat = (group) => [
+    { group: group.group, pages: [group.root, ...group.pages].filter((p) => typeof p === "string") },
+    ...group.pages.filter((p) => typeof p === "object").flatMap(flat),
+  ];
+  return version.tabs.flatMap((t) => t.groups ?? []).flatMap(flat);
 }

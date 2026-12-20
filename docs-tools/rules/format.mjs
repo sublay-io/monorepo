@@ -1,6 +1,7 @@
 // Format rules: what docs/STYLE.md says about every page and each page type,
 // as far as a script can tell.
 
+import { installCommandsIn, joinLines } from "../lib/commands.mjs";
 import { anchors, fieldsIn, headingOf } from "../lib/pages.mjs";
 
 // -- titles and headings --------------------------------------------------------
@@ -13,7 +14,7 @@ const SMALL_WORDS = new Set(
 const PROPER_WORDS =
   /^(Sublay\w*|React|Native|Expo|Redux|Node|JS|TypeScript|OAuth|Google|GitHub|Apple|ID|IDs|URL|URLs|AI|JWT|RSVP|RSVPs|GIF|GIFs|NSFW|API|SDK|[A-Z]\w*Provider)$/;
 // Names that start lowercase wherever they are.
-const LOWERCASE_NAMES = /^(iOS|npm|pnpm|iPhone|macOS|v\d+)$/;
+const LOWERCASE_NAMES = /^(iOS|npm|pnpm|iPhone|macOS|npx|yarn|v\d+)$/;
 
 function words(text) {
   return text
@@ -127,7 +128,7 @@ export const RENAMES = {
   },
   component: { "Basic Usage": "Using the Component", "Complete Examples": "Usage Examples", "Complete Example": "Usage Examples" },
 };
-export const CLOSING = /^(related( \w+)?|next steps?|see also|learn more|further reading)$/i;
+const CLOSING = /^(related( \w+)?|next steps?|see also|learn more|further reading)$/i;
 
 function sections(page, report) {
   const wanted = template(page);
@@ -214,10 +215,6 @@ const BANNED = [
     expected: 'say "entity"',
   },
   {
-    pattern: /\bmaster[ -]?key\b/gi,
-    expected: "only service keys exist for developers",
-  },
-  {
     pattern: /\bReplyke\b/gi,
     expected: 'the product is "Sublay"',
   },
@@ -250,9 +247,12 @@ function bannedWords(page, report) {
       for (const m of text.matchAll(pattern)) report("word", `"${m[0].trim()}": ${expected}`, line(m.index));
     }
   }
-  // These are wrong in code too.
-  for (const m of page.body.matchAll(/\/dashboard\/|\bmasterKey\b/g)) {
-    report("word", `"${m[0]}": not part of the API`, page.lineAt(m.index));
+  // These are wrong in code and addresses too.
+  views[0][0] = page.body;
+  for (const [text, line] of views) {
+    for (const m of text.matchAll(/\/dashboard\/|\/internal\/|\/v7\/|master[ _-]?keys?/gi)) {
+      report("word", `"${m[0]}": ${/^\/v7/.test(m[0]) ? "v8 pages use v8 addresses" : "not part of the API"}`, line(m.index));
+    }
   }
 }
 
@@ -263,6 +263,7 @@ function blankOut(text) {
 // -- fields -----------------------------------------------------------------------
 
 function fields(page, report) {
+  const seen = new Set();
   for (const field of page.fields) {
     const { tag, name, place, attrs, line } = field;
     const say = (message) => report("field", `\`${name}\`: ${message}`, line);
@@ -278,6 +279,12 @@ function fields(page, report) {
       if (/\bDate\b/.test(attrs.type)) say(`type ${code(attrs.type)}: dates in responses are \`string\``);
       continue;
     }
+    // Once per page on an endpoint page, elsewhere once under a heading, as one
+    // page can cover several functions. Fields inside another are on their own.
+    const under = field.parent ?? (page.type === "endpoint" ? place : page.headings.findLast((h) => h.start < field.start)?.start);
+    const key = `${under} ${name}`;
+    if (seen.has(key)) say("documented twice");
+    seen.add(key);
     if (page.type === "endpoint") {
       if (!["path", "query", "body", "header"].includes(place)) say("name it with `path`, `query` or `body`");
     } else if (place !== "body") {
@@ -298,8 +305,9 @@ const ASSET = /^\/(images|assets|logo)\//;
 
 function links(page, report, { byPath, anchorsOf, redirects }) {
   const found = [
-    ...page.noFences.matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g),
-    ...page.noFences.matchAll(/\bhref="([^"]+)"/g),
+    ...page.noFences.matchAll(/\]\(\s*<?([^)\s>]+)>?(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/g),
+    ...page.noFences.matchAll(/^[ \t]*\[[^\]\n]+\]:[ \t]*<?([^\s>]+)/gm),
+    ...page.noFences.matchAll(/\bhref=\{?\s*["'`]([^"'`]+)["'`]/g),
   ];
   for (const m of found) {
     const link = m[1];
@@ -349,20 +357,26 @@ export function checkMenu({ pages, byPath, docsJson }, report) {
 // -- commands and snippets ----------------------------------------------------------
 
 const BETA = /@sublay\/(core|react-js|react-native|expo|node|js)(?![\w/-])(@[\w.]+)?/g;
+// As in a package.json.
+const VERSION = /"(@sublay\/(?:core|react-js|react-native|expo|node|js))"\s*:\s*"([^"]*)"/g;
 const NO_BETA = /@sublay\/(cli|ui-core[\w-]*)@beta/g;
 
 function commands(page, report) {
-  page.body.split("\n").forEach((text, i) => {
-    if (/\b(npm (i|install)|(pnpm|yarn|bun|expo) (add|install|i))\b/.test(text)) {
-      for (const m of text.matchAll(BETA)) {
-        if (m[2] !== "@beta") report("install", `\`${m[0]}\`: install it with \`@beta\``, i + 1);
-      }
+  for (const { start, text } of installCommandsIn(page)) {
+    for (const m of text.matchAll(BETA)) {
+      if (m[2] !== "@beta") report("install", `\`${m[0]}\`: install it with \`@beta\``, page.lineAt(start + m.index));
     }
-    for (const m of text.matchAll(NO_BETA)) report("install", `\`${m[0]}\`: this package has no beta tag`, i + 1);
-    for (const m of text.matchAll(/(?:@sublay\/cli(?:@\w+)?|\bsublay) add +[\w<-][^`\n"]*/g)) {
-      if (!m[0].includes("--ref v8")) report("install", `\`${m[0].trim()}\`: v8 components install with \`--ref v8\``, i + 1);
+  }
+  const body = joinLines(page.body);
+  for (const m of body.matchAll(NO_BETA)) report("install", `\`${m[0]}\`: this package has no beta tag`, page.lineAt(m.index));
+  for (const m of body.matchAll(VERSION)) {
+    if (!/^([~^]|>=)?8\.|^beta$/.test(m[2])) report("install", `\`${m[0]}\`: v8 pages need version 8`, page.lineAt(m.index));
+  }
+  for (const m of body.matchAll(/(?:@sublay\/cli(?:@\w+)?|\bsublay) add +[\w<-][^`\n"]*/g)) {
+    if (!m[0].includes("--ref v8")) {
+      report("install", `\`${m[0].trim()}\`: v8 components install with \`--ref v8\``, page.lineAt(m.index));
     }
-  });
+  }
   for (const fence of page.fences.filter((f) => f.lang === "json")) {
     try {
       JSON.parse(fence.code);

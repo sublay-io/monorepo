@@ -2,13 +2,14 @@
 // one thing. Run with `pnpm docs:test`.
 
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { checkDocs } from "./check-docs.mjs";
-import { addBundles } from "./extract-sdk-surface.mjs";
+import { addBundles, surfaceChanges } from "./extract-sdk-surface.mjs";
 import { ALL_ENDPOINTS, allEndpointsPage } from "./lib/all-endpoints.mjs";
-import { compareWithBaseline, group, withoutFixed } from "./lib/baseline.mjs";
+import { compareWithBaseline, group, updateBaseline, withoutFixed } from "./lib/baseline.mjs";
 
 const FIXTURES = join(import.meta.dirname, "fixtures");
 
@@ -103,11 +104,16 @@ function run(input, options) {
   return checkDocs({ ...input, typecheck: false, ...options }).failures;
 }
 
+/** Leaves out the list of endpoints, where a route without exactly one page always fails. */
+function withoutList(failures) {
+  return failures.filter((f) => f.rule !== "all-endpoints");
+}
+
 /** Replaces text on one page, then expects only the given rule to fail, saying `message`. */
 function breaks(page, from, to, rule, message, options) {
   const input = project();
   const text = input.texts.get(page);
-  assert.ok(text.includes(from), `fixture ${page} has no "${from}"`);
+  assert.ok(from instanceof RegExp ? from.test(text) : text.includes(from), `fixture ${page} has no "${from}"`);
   input.texts.set(page, text.replace(from, to));
   expect(run(input, options), page, rule, message);
 }
@@ -152,7 +158,7 @@ const CASES = [
   ["a divider", GUIDE, "## Provider Props", "---\n\n## Provider Props", "divider", "---"],
   ["community", GUIDE, "loads a space.", "loads a community.", "word", 'say "space"'],
   ["post as a noun", GUIDE, "loads a space.", "loads a post.", "word", 'say "entity"'],
-  ["a key that isn't public", GUIDE, "loads a space.", "needs a master key.", "word", "service keys"],
+  ["a key that isn't public", GUIDE, "loads a space.", "needs a master key.", "word", "not part of the API"],
   ["a dashboard route", MODEL, "`id`", "`/v8/dashboard/notes`", "word", "not part of the API"],
   ["changelog wording", GUIDE, "loads a space.", "now supports spaces.", "word", "not what changed"],
   ["an `optional` attribute", GUIDE, 'type="string" required', 'type="string" optional required', "field", "drop `optional`"],
@@ -162,10 +168,20 @@ const CASES = [
   ["a quoted number default", HOOK, 'default="red"', 'default="10"', "field", "default={10}"],
   ["inner quotes in a default", HOOK, 'default="red"', "default='\"red\"'", "field", "without inner quotes"],
   ["a Date in a response", STATE_HOOK, 'type="Note | null"', 'type="Date"', "field", "`string`"],
-  ["a link to another version", MODEL, "/v8/api-reference/notes/create-note", "/v7/notes", "link", "start with `/v8/`"],
+  ["a link to another version", MODEL, "/v8/api-reference/notes/create-note", "/v6/notes", "link", "start with `/v8/`"],
   ["a link to no page", MODEL, "/v8/api-reference/notes/create-note", "/v8/nothing", "link", "no such page"],
   ["a link to a moved page", MODEL, "/v8/api-reference/notes/create-note", "/v8/old-page", "link", "moved"],
   ["a link to no heading", ENDPOINT, "note#properties", "note#nothing", "link", "no such heading"],
+  ["a single-quoted link title", MODEL, "/v8/api-reference/notes/create-note)", "/v6/notes 'Notes')", "link", "/v6/notes: links start"],
+  ["a reference link", MODEL, "A note.", "A note.\n\n[old]: /v6/notes\n", "link", "/v6/notes: links start"],
+  ["a link in a JSX expression", MODEL, "A note.", 'A <a href={"/v6/notes"}>note</a>.', "link", "/v6/notes: links start"],
+  ["a key that isn't public, in code", NODE, "const ready", "const MASTER_KEYS = 1;\nconst ready", "word", '"MASTER_KEY'],
+  ["a v7 address in code", ENDPOINT, '{ "id": "1" }', '{ "id": "https://api.sublay.io/v7/x" }', "word", "v8 addresses"],
+  ["an internal address", GUIDE, "loads a space.", "calls `/v8/internal/x`.", "word", "not part of the API"],
+  ["an input documented twice", ENDPOINT, '<ParamField body="actingUserId"', '<ParamField body="text" type="string" required>\n  Again.\n</ParamField>\n\n<ParamField body="actingUserId"', "field", "`text`: documented twice"],
+  ["an install over two lines", "v8/node-sdk/overview", "@sublay/node@beta", "\\\n  @sublay/node", "install", "`@beta`"],
+  ["npm add", "v8/node-sdk/overview", "npm install @sublay/node@beta", "npm add @sublay/node", "install", "`@beta`"],
+  ["a version 7 SDK in a package.json", ENDPOINT, '{ "id": "1" }', '{ "@sublay/react-js": "^7.0.0" }', "install", "version 8"],
   ["an SDK without a tag", "v8/node-sdk/overview", "@sublay/node@beta", "@sublay/node", "install", "`@beta`"],
   ["a beta tag on the CLI", COMPONENT, "@sublay/cli add", "@sublay/cli@beta add", "install", "no beta tag"],
   ["a component without its ref", COMPONENT, " --ref v8", "", "install", "--ref v8"],
@@ -189,6 +205,10 @@ const CASES = [
   ["an undocumented input", ENDPOINT, 'body="text"', 'header="text"', "params", "the body input `text` isn't documented"],
   ["an input that doesn't exist", ENDPOINT, 'body="text"', 'body="txt"', "params", "`txt` isn't an input"],
   ["an input in the wrong place", ENDPOINT, 'body="text"', 'query="text"', "params", "sent in the body"],
+  ["a second facts table", ENDPOINT, "Creates a note.", "| **Request** | `GET /v8/:projectId/old` |\n|---|---|\n| **Sign-in** | None |\n\nCreates a note.", "facts-table", "a second facts table"],
+  ["a bolded facts table header", ENDPOINT, "| Request |", "| **Request** |", "facts-table", "Request row should be"],
+  ["a row that contradicts another", ENDPOINT, "| **Bundle**", "| **Sign-in** | None |\n| **Bundle**", "facts-table", "unexpected row: | **Sign-in** | None |"],
+  ["facts rows in another order", ENDPOINT, /(\| \*\*Sign-in.*\n)(\| \*\*Bundle.*\n)/, "$2$1", "facts-table", "wrong order"],
   // sdk
   ["a wrong hook import", HOOK, 'useCreateNote } from "@sublay/react-js"', 'useCreateNote } from "@sublay/core"', "facts-table", "Import row"],
   ["a wrong provider row", STATE_HOOK, "| **Provider** | [SpaceProvider]", "| **Provider** | [Space]", "facts-table", "Provider row"],
@@ -229,15 +249,15 @@ test("every page is in the menu once, and every menu entry exists", () => {
 test("every route has one page", () => {
   const input = project();
   input.routes.push({ ...input.routes[0], method: "DELETE" });
-  expect(run(input), "v8/api-reference", "endpoint-page", "no page documents DELETE");
+  expect(withoutList(run(input)), "v8/api-reference", "endpoint-page", "no page documents DELETE");
   input.internal = { routes: [{ names: ["DELETE /v8/:projectId/spaces/:spaceId/notes"], reason: "On another page." }] };
-  assert.deepEqual(run(input), []);
+  assert.deepEqual(withoutList(run(input)), []);
 
   const copied = project();
   const copy = `${ENDPOINT}-again`;
   copied.texts.set(copy, copied.texts.get(ENDPOINT));
   copied.docsJson.navigation.versions[0].tabs[0].groups[0].pages.push(copy);
-  expect(run(copied), copy, "endpoint-page", "already has a page");
+  expect(withoutList(run(copied)), copy, "endpoint-page", "already has a page");
 });
 
 test("every export is documented or internal with a reason", () => {
@@ -261,6 +281,96 @@ test("every export is documented or internal with a reason", () => {
   assert.throws(() => run(input), /needs names and a reason/);
 });
 
+test("an input is required on Node and JS pages when it is on the endpoint's page", () => {
+  const optional = (input, dir) => (input.surface.packages[`@sublay/${dir}`].modules.notes[0].params[0].fields[0].optional = true);
+  // Required by the server, though not by the type.
+  const input = project();
+  optional(input, "node");
+  input.texts.set(NODE, input.texts.get(NODE).replace('type="string" required', 'type="string"'));
+  expect(run(input), NODE, "required", "createNote: `spaceId` is optional here but required on v8/api-reference");
+
+  // Optional on both sides, but marked.
+  const other = project();
+  optional(other, "node");
+  optional(other, "js");
+  other.texts.set(ENDPOINT, other.texts.get(ENDPOINT).replace('path="spaceId" type="string" required', 'path="spaceId" type="string"'));
+  expect(run(other), NODE, "required", "createNote: `spaceId` is required here but optional");
+
+  // The type can require more than the server does.
+  const strict = project();
+  strict.texts.set(ENDPOINT, strict.texts.get(ENDPOINT).replace('path="spaceId" type="string" required', 'path="spaceId" type="string"'));
+  assert.deepEqual(run(strict), []);
+});
+
+test("npx and package managers stay lowercase in headings", () => {
+  const input = project();
+  input.texts.set(GUIDE, input.texts.get(GUIDE).replace("## See Also", "## Using npx\n\nText.\n\n## npm, pnpm or yarn\n\nText.\n\n## See Also"));
+  assert.deepEqual(run(input), []);
+});
+
+test("anchors are the ones Mintlify gives", () => {
+  const input = project();
+  const headings = ["Server — Sending", 'Saying "No"', "What's Left", "Q & A", "The app.json File"];
+  const found = ["server-—-sending", "saying-“no”", "what’s-left", "q-&-a", "the-app-json-file"];
+  const page = (links) =>
+    project()
+      .texts.get(GUIDE)
+      .replace("## See Also", `${headings.map((h) => `## ${h}\n\nText.`).join("\n\n")}\n\n${links}\n\n## See Also`);
+  input.texts.set(GUIDE, page(found.map((a) => `[x](#${a})`).join(" ")));
+  assert.deepEqual(run(input), []);
+  input.texts.set(GUIDE, page("[x](#server--sending)"));
+  expect(run(input), GUIDE, "link", "#server--sending");
+  input.texts.set(GUIDE, page("[x](/v8/api-reference/notes/create-note#missing-text-400)"));
+  assert.deepEqual(run(input), []);
+});
+
+test("the list of endpoints follows nested menu groups, and each route is counted on it", () => {
+  const input = project();
+  const [group] = input.docsJson.navigation.versions[0].tabs[0].groups;
+  group.pages = [...group.pages.filter((p) => p !== ENDPOINT), { group: "Inner", pages: [ENDPOINT] }];
+  assert.match(allEndpointsPage(input), /\n## Inner\n[^#]*`POST \/spaces\/:spaceId\/notes`/);
+  assert.deepEqual(run(input), []);
+
+  // Out of the menu the generator skips it, and its own output matches.
+  group.pages.pop();
+  const failures = run(input).filter((f) => f.rule === "all-endpoints");
+  expect(failures, ALL_ENDPOINTS, "all-endpoints", "POST /spaces/:spaceId/notes is listed 0 times");
+});
+
+test("a run over some pages still reports what belongs to no page", () => {
+  const input = project();
+  input.routes.push({ ...input.routes[0], method: "DELETE" });
+  const failures = withoutList(run(input, { isChosen: (page) => page === GUIDE }));
+  expect(failures, "v8/api-reference", "endpoint-page", "no page documents DELETE");
+});
+
+test("updating the baseline adds failures only when told to", () => {
+  const a = { page: "v8/a", rule: "word", message: "x" };
+  const b = { page: "v8/b", rule: "link", message: "y" };
+  const update = (failures, options) => updateBaseline({ failures, baseline: group([a]), everything: true, ...options });
+  assert.deepEqual(update([]).next, {});
+  assert.match(update([a, b]).error, /1 failures aren't in the baseline/);
+  assert.deepEqual(update([a, b], { acceptNew: true }).next, group([a, b]));
+  assert.match(update([a, b], { acceptNew: true, everything: false }).error, /all pages/);
+});
+
+test("a missing baseline is an error", () => {
+  const missing = join(FIXTURES, "no-such-file.json");
+  const { status, stderr } = spawnSync(process.execPath, [join(FIXTURES, "../check-docs.mjs"), "--no-samples", "--update-baseline"], {
+    env: { ...process.env, DOCS_BASELINE: missing },
+    encoding: "utf8",
+  });
+  assert.equal(status, 1);
+  assert.match(stderr, /is missing/);
+  assert.equal(existsSync(missing), false);
+});
+
+test("an out-of-date sdk-surface.json is noticed", () => {
+  const current = readFileSync(join(FIXTURES, "../sdk-surface.json"), "utf8");
+  const changes = surfaceChanges(current.replace('"name": "useUser"', '"name": "useUserOld"'));
+  assert.ok(changes?.some((name) => name.includes("useUser")), String(changes));
+});
+
 test("an out-of-date list of endpoints fails", () => {
   const input = project();
   input.texts.set(ALL_ENDPOINTS, allEndpointsPage(input).replace("Create a note", "Make a note"));
@@ -282,7 +392,7 @@ test("a hook whose endpoints need different bundles needs an entry by hand", () 
   input.internal = { routes: [{ names: ["DELETE /v8/:projectId/spaces/:spaceId/notes"], reason: "Test." }] };
   const [hook] = input.surface.packages["@sublay/core"].exports;
   hook.endpoints = { calls: [...hook.endpoints.calls, { method: "DELETE", path: "/v8/:projectId/spaces/:id/notes" }] };
-  expect(run(input), HOOK, "facts-table", "hook-bundles.json");
+  expect(withoutList(run(input)), HOOK, "facts-table", "hook-bundles.json");
 });
 
 test("hook-bundles.json entries must match a hook and have a reason", () => {

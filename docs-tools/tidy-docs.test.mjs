@@ -83,53 +83,38 @@ test("lists every endpoint, grouped like the menu", () => {
   assert.match(list, /\n## Notes\n\n\| Endpoint \| What it does \|\n\|---\|---\|\n\| \[`GET \/notes\/:noteId`\]\(\/v8\/api-reference\/notes\/fetch-note\) \| Get a note \|\n\n## See Also/);
 });
 
-test("removes sentences that only repeat the table", () => {
-  const body = `Returns a note. Requires authentication. It can be long.
-
-<Note>
-  **Requires the \`notes\` bundle.** A project without the notes bundle returns \`403 database/tables-not-available\`. See [Bundles](/v8/bundles).
-</Note>
-
-**Authentication required.** **Rate limit:** 10 requests per 5 minutes.
-
-## Response
-
-Text.
-`;
-  assert.equal(
-    tidy({ [ENDPOINT]: body })[ENDPOINT],
-    `${ENDPOINT_TABLE}\nReturns a note. It can be long.\n\n## Response\n\nText.\n`,
-  );
+test("leaves a page alone when its facts table isn't first, or there are two", () => {
+  for (const body of [
+    `<Note>Careful.</Note>\n\n${ENDPOINT_TABLE}\nText.\n`,
+    `${ENDPOINT_TABLE}\nText.\n\n| **Request** | \`GET /x\` |\n|---|---|\n`,
+  ]) {
+    const out = tidy({ [ENDPOINT]: body });
+    assert.equal(out[ENDPOINT], body);
+    assert.match(out.skipped.join(), /facts table/);
+  }
+  // A header written differently is still the table.
+  const bold = ENDPOINT_TABLE.replace("| Request |", "| **Request** |");
+  assert.equal(tidy({ [ENDPOINT]: `${bold}\nText.\n` })[ENDPOINT], `${ENDPOINT_TABLE}\nText.\n`);
 });
 
-test("keeps sentences that say something else, and fields", () => {
-  const body = `Requires the \`reputation\` bundle.
+test("never edits or removes sentences", () => {
+  const sentences = `# Notes
 
-**Rate limit**: 10 requests per 5 minutes. Exceeding it returns \`429\`.
+Returns a note. Requires authentication. Requires the \`notes\` bundle.
 
-**Rate limit**: 30 requests per 5 minutes.
+**Rate limit:** 10 requests per 5 minutes.
 
-## Query Parameters
+**Authentication required.** See also: [A](/v8/a) · [B](/v8/b).
 
-<ParamField query="limit" type="number">
-  Requires authentication.
-</ParamField>
+[Get Followers](/v8/api-reference/users/follows/get-followers)
+
+## Related
+
+<Card title="A" href="/v8/a">About a</Card>
 `;
-  assert.equal(tidy({ [ENDPOINT]: body })[ENDPOINT], `${ENDPOINT_TABLE}\n${body}`);
-});
-
-test("puts plain text in place of the space-reputation snippet", () => {
-  const page = (props) =>
-    `import { SpaceReputationParams } from "/snippets/v8/space-reputation-params.mdx";\n\nText.\n\n<SpaceReputationParams ${props} />\n\nMore.\n`;
-  const out = tidy({
-    [ENDPOINT]: page('variant="user" field="query" rest'),
-    [HOOK]: page('variant="context" field="path"'),
-    [NODE]: page('variant="context" field="body"'),
-  });
-  assert.match(out[ENDPOINT], /<ParamField query="spaceReputationId" type="string">[\s\S]*`context` is refused[\s\S]*query="spaceReputationDescendants"[\s\S]*<\/ParamField>\n\nMore/);
-  assert.match(out[HOOK], /<ParamField body="spaceReputation" type='[^']* \| null'>[\s\S]*`"context"` for/);
-  assert.match(out[NODE], /<ParamField body="spaceReputation" type='\{ spaceId: string; includeDescendants\?: boolean \}'>/);
-  for (const path of [ENDPOINT, HOOK, NODE]) assert.doesNotMatch(out[path], /SpaceReputationParams/);
+  assert.equal(tidy({ [ENDPOINT]: sentences })[ENDPOINT], `${ENDPOINT_TABLE}\n${sentences}`);
+  const title = "v8/api-reference/users/follows/get-followers";
+  assert.equal(tidy({ [title]: "Text.\n" })[title], "Text.\n");
 });
 
 test("renames and orders the standard sections, and follows links to them", () => {
@@ -154,32 +139,6 @@ test("leaves sections alone when text points at one above or below", () => {
   assert.match(out.skipped.join(), /rules below/);
 });
 
-test("turns closing links into one See Also list", () => {
-  const see = "## See Also\n\n- [A](/v8/a)\n- [B](/v8/b)\n";
-  assert.equal(tidy({ [GUIDE]: "Text.\n\n## Related\n\n- [A](/v8/a)\n- [B](/v8/b)\n" })[GUIDE], `Text.\n\n${see}`);
-  assert.equal(tidy({ [GUIDE]: "Text.\n\nSee also: [A](/v8/a) · [B](/v8/b)\n" })[GUIDE], `Text.\n\n${see}`);
-  assert.equal(
-    tidy({
-      [GUIDE]: `Text.
-
----
-
-## Next Steps
-
-<CardGroup cols={2}>
-  <Card title="A" icon="x" href="/v8/a">
-    About a
-  </Card>
-  <Card title="B" icon="x" href="/v8/b" />
-</CardGroup>
-`,
-    })[GUIDE],
-    "Text.\n\n## See Also\n\n- [A](/v8/a): About a\n- [B](/v8/b)\n",
-  );
-  const prose = "Text.\n\nSee also: [A](/v8/a) for the rest\n";
-  assert.equal(tidy({ [GUIDE]: prose })[GUIDE], prose);
-});
-
 test("fixes field attributes", () => {
   const body = `## Query Parameters
 
@@ -202,13 +161,11 @@ test("fixes field attributes", () => {
 const error = (title, text = "Text.") => `  <Accordion title="${title}">\n    ${text}\n  </Accordion>\n`;
 const errors = (...entries) => `## Error Responses\n\n<AccordionGroup>\n${entries.join("")}</AccordionGroup>\n`;
 
-test("sorts errors by status and shortens their titles", () => {
+test("sorts errors by status", () => {
   const out = tidy({
-    [ENDPOINT]: errors(error("Gone — 404"), error("Bad B — 400 Bad Request"), error("Bad A — 400")),
-    [GUIDE]: "[bad](/v8/api-reference/notes/fetch-note#bad-b--400-bad-request)\n",
+    [ENDPOINT]: errors(error("Gone — 404"), error("Bad B — 400"), error("Bad A — 400")),
   });
   assert.equal(out[ENDPOINT], `${ENDPOINT_TABLE}\n${errors(error("Bad B — 400"), error("Bad A — 400"), error("Gone — 404"))}`);
-  assert.equal(out[GUIDE], "[bad](/v8/api-reference/notes/fetch-note#bad-b--400)\n");
 });
 
 test("doesn't sort errors whose text depends on the order", () => {
@@ -223,6 +180,14 @@ test("moves actingUserId to the end of its section", () => {
     tidy({ [ENDPOINT]: page("actingUserId", "limit", "include") })[ENDPOINT],
     `${ENDPOINT_TABLE}\n${page("limit", "include", "actingUserId")}`,
   );
+  // Fields that close themselves.
+  const acting = '<ParamField query="actingUserId" type="string" />';
+  const last = '<ParamField query="limit" type="number" />';
+  const rest = "## Response\n\n<ParamField query=\"x\" type=\"string\">\n  Text.\n</ParamField>\n";
+  assert.equal(
+    tidy({ [ENDPOINT]: `## Query Parameters\n\n${acting}\n\n${last}\n\n${rest}` })[ENDPOINT],
+    `${ENDPOINT_TABLE}\n## Query Parameters\n\n${last}\n\n${acting}\n\n${rest}`,
+  );
 });
 
 test("completes the function blocks of a module page", () => {
@@ -235,7 +200,7 @@ Fetches a note.
 
 ${fence}
 
-**Returns** — \`Promise<Note>\`
+**Returns:** \`Promise<Note>\`
 
 ### countNotes
 
@@ -245,7 +210,7 @@ ${fence}
 `;
   const fixed = body
     .replace("Fetches a note.\n\n", "Fetches a note.\n\n**Endpoint:** [`GET /notes/:noteId`](/v8/api-reference/notes/fetch-note)\n\n")
-    .replace("**Returns** — ", "**Returns:** ")
+    
     .replace("### countNotes", "---\n\n### countNotes");
   assert.equal(tidy({ [NODE]: body })[NODE], fixed);
 });
@@ -255,21 +220,29 @@ test("touches code only to add @beta to install commands", () => {
 
 Text.
 
+Run \`npm install x\`; \`@sublay/expo\` doesn't install it. See @sublay/js after npm install.
+
+## Using npx
+
+Text.
+
 ---
 
 \`\`\`bash
 # comment
 ---
 npm install @sublay/react-js @sublay/ui-core-react-js @sublay/cli @sublay/node@beta
+npm add left-pad \\
+  @sublay/core # not @sublay/expo
 import "@sublay/js";
 \`\`\`
 
 ### Writing notes for \`aNote\`
 `;
   const fixed = body
-    .replace("# Notes\n\n", "")
     .replace("Text.\n\n---\n\n", "Text.\n\n")
     .replace("@sublay/react-js ", "@sublay/react-js@beta ")
+    .replace("@sublay/core #", "@sublay/core@beta #")
     .replace("Writing notes for", "Writing Notes for");
   assert.equal(tidy({ [GUIDE]: body })[GUIDE], fixed);
 });

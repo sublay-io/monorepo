@@ -1,6 +1,7 @@
 // Endpoint pages against the server's list of public routes.
 
 import { ALL_ENDPOINTS, allEndpointsPage } from "../lib/all-endpoints.mjs";
+import { bodyStart, factsTables } from "../lib/facts.mjs";
 import { inputNames } from "../lib/pages.mjs";
 
 export function checkEndpoints({ texts, pages, docsJson, routes, facts, internal, routeOfPage }, report) {
@@ -30,28 +31,38 @@ export function checkEndpoints({ texts, pages, docsJson, routes, facts, internal
   if (texts.get(ALL_ENDPOINTS) !== allEndpointsPage({ texts, routes, docsJson })) {
     report(ALL_ENDPOINTS, "all-endpoints", "doesn't match the endpoint pages and the menu: run `pnpm docs:tidy`", 1);
   }
+  // Counted on the page itself, so a route the generator leaves out is noticed.
+  const listed = [...(texts.get(ALL_ENDPOINTS) ?? "").matchAll(/^\| \[`(\w+ [^`]+)`\]/gm)].map((m) => m[1]);
+  for (const { method, path } of routes) {
+    const name = `${method} ${path.replace("/v8/:projectId", "")}`;
+    const times = listed.filter((l) => l === name).length;
+    if (times !== 1) report(ALL_ENDPOINTS, "all-endpoints", `${name} is listed ${times} times, not once`, 1);
+  }
 }
 
-/** The facts table: first thing in the body, with exactly the generated rows. */
+/** The facts table: first thing in the body, with exactly the generated rows, and only once. */
 export function checkTable(page, expected, report) {
-  const lines = page.body.split("\n");
-  const first = lines.findIndex((line) => line.trim() && !line.startsWith("import "));
+  const say = (message, at) => report(page.path, "facts-table", message, page.lineAt(at));
   const label = (row) => row.split("|")[1].replaceAll("*", "").trim();
-  if (!lines[first]?.startsWith(`| ${label(expected[0])} |`)) {
-    report(page.path, "facts-table", `needs the facts table first in the body, starting \`${expected[0]}\``, first + 1);
-    return;
+  const start = bodyStart(page);
+  const tables = factsTables(page);
+  const first = tables.find((t) => t.start === start);
+  for (const table of tables) if (table !== first) say("a second facts table, or one that isn't first in the body", table.start);
+  if (!first) return say(`needs the facts table first in the body, starting \`${expected[0]}\``, start);
+
+  const rows = page.body.slice(first.start, first.end).split("\n");
+  const wrong = expected.filter((row) => !rows.includes(row));
+  for (const row of wrong) say(`${row.startsWith("|---") ? "table" : label(row)} row should be: ${row}`, start);
+  // What's left is a row the table shouldn't have, or has twice.
+  const allowed = [...expected];
+  const replaced = wrong.map(label);
+  for (const row of rows) {
+    if (allowed.includes(row)) allowed.splice(allowed.indexOf(row), 1);
+    else if (replaced.includes(label(row))) replaced.splice(replaced.indexOf(label(row)), 1);
+    else say(`unexpected row: ${row}`, start);
   }
-  const end = lines.findIndex((line, i) => i > first && !line.startsWith("|"));
-  const rows = lines.slice(first, end);
-  for (const row of expected) {
-    if (!rows.includes(row)) {
-      report(page.path, "facts-table", `${row.startsWith("|---") ? "table" : label(row)} row should be: ${row}`, first + 1);
-    }
-  }
-  for (const [i, row] of rows.entries()) {
-    if (!expected.some((e) => label(e) === label(row))) {
-      report(page.path, "facts-table", `unexpected row: ${row}`, first + 1 + i);
-    }
+  if (wrong.length === 0 && rows.length === expected.length && rows.join() !== expected.join()) {
+    say(`rows in the wrong order; the order is ${expected.map(label).filter((l) => !/^-+$/.test(l)).join(", ")}`, start);
   }
 }
 

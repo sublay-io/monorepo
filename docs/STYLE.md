@@ -8,7 +8,13 @@ Many readers are coding agents that fetch one page and build from it. Every page
 - Facts are in the page's text. Mintlify drops the `api:` frontmatter line from what agents receive, and can hand them a snippet's source code instead of its output. So repeat standard facts as plain text. Don't use snippets with variants.
 - Link to another page for depth, not for something the reader needs to make the call work.
 
-Strict parts are checked by the docs checker. Rows marked *generated* are written from the code by script: change the code or the generator, not the row.
+Strict parts are checked by the docs checker (`pnpm docs:check`). Rows marked *generated* are written from the code by script (`pnpm docs:tidy`, safe to run at any time): change the code or the generator, not the row.
+
+A passing check doesn't mean a page is right. Compare these with the code yourself:
+
+- **Endpoint pages:** a field's type, default, limits and text, whether it is `required`, and which errors are listed, with their codes and status. The checker knows only the names and places of inputs.
+- **Hook, Node and JS pages:** a field's type and default, and a `required` that the code doesn't ask for. The checker catches a missing `required`, and a Node or JS input marked differently from its endpoint page.
+- **Every page:** names, codes and behaviour mentioned in prose, and code samples that aren't complete (`--fragments` lists them).
 
 ## Rules for every page
 

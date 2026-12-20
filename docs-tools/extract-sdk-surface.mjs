@@ -41,7 +41,7 @@
 // need: those that call none, and those whose endpoints need different ones.
 // It comes from hook-bundles.json, written by hand.
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { createEndpointFinder, functionNode } from "./lib/endpoints.mjs";
@@ -358,23 +358,23 @@ function compare(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-if (import.meta.filename === process.argv[1]) {
+/** What differs between a version of the file and the SDK's code, or null when nothing does. */
+export function surfaceChanges(current = existsSync(OUTPUT) ? readFileSync(OUTPUT, "utf8") : "") {
   const text = formatJson(extractSurface());
+  return current === text ? null : changedEntries(current, text);
+}
+
+if (import.meta.filename === process.argv[1]) {
   if (process.argv.includes("--check")) {
-    let current = "";
-    try {
-      current = readFileSync(OUTPUT, "utf8");
-    } catch {
-      // Missing: reported as out of date below.
-    }
-    if (current !== text) {
+    const changes = surfaceChanges();
+    if (changes) {
       console.error("docs-tools/sdk-surface.json is out of date. Run `pnpm docs:sdk-surface` and commit it.");
-      for (const name of changedEntries(current, text)) console.error(`  ${name}`);
+      for (const name of changes) console.error(`  ${name}`);
       process.exit(1);
     }
     console.log("docs-tools/sdk-surface.json is up to date.");
   } else {
-    writeFileSync(OUTPUT, text);
+    writeFileSync(OUTPUT, formatJson(extractSurface()));
     console.log("Wrote docs-tools/sdk-surface.json");
   }
 }

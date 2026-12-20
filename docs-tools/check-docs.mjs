@@ -9,17 +9,22 @@
 //   --fragments        list the samples a script can't check, for a reader
 //   --all              also print failures that are in the baseline
 //   --update-baseline  take fixed failures out of the baseline
+//   --accept-new       with --update-baseline: also put new ones in
 //
 // baseline.json holds the known failures, by page and rule. It can only shrink:
 // a failure that isn't in it fails the run, and so does an entry that no longer
-// fails. `--update-baseline` removes entries and never adds any. To start over
-// after a rule changes, delete the file and run it.
+// fails. `--accept-new` is for a new or stricter rule, not for a new mistake.
+//
+// A run over some pages also prints the failures that belong to no page, such as
+// an endpoint nobody documented. It stops when sdk-surface.json doesn't match the
+// SDK's code (`--no-samples` skips this too).
 //
 // Exit code 0 when the docs match the baseline exactly, 1 otherwise.
 
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { compareWithBaseline, group, withoutFixed } from "./lib/baseline.mjs";
+import { surfaceChanges } from "./extract-sdk-surface.mjs";
+import { compareWithBaseline, updateBaseline } from "./lib/baseline.mjs";
 import { createFacts } from "./lib/facts.mjs";
 import { TOOLS, address, loadTexts, readDocsJson, readJson } from "./lib/files.mjs";
 import { createInternal } from "./lib/internal.mjs";
@@ -29,12 +34,14 @@ import { checkFormat } from "./rules/format.mjs";
 import { checkSamples, classify } from "./rules/samples.mjs";
 import { checkSdk } from "./rules/sdk.mjs";
 
-const BASELINE = join(TOOLS, "baseline.json");
+// The variable is for the tests.
+const BASELINE = process.env.DOCS_BASELINE ?? join(TOOLS, "baseline.json");
 
 /**
  * Runs the rules and returns `{ failures, samples }`. `texts` maps page
  * addresses (`v8/quick-start`) to their source. `isChosen` limits which pages
  * are reported; the rest are still read, for links and "one page per route".
+ * Failures that belong to no page are always reported.
  */
 export function checkDocs({ texts, docsJson, routes, surface, internal: lists, isChosen = () => true, typecheck = true }) {
   const pages = [...texts].map(([path, text]) => parsePage(path, text));
@@ -55,7 +62,7 @@ export function checkDocs({ texts, docsJson, routes, surface, internal: lists, i
 
   const failures = [];
   const report = (page, rule, message, line) => {
-    if (isChosen(page)) failures.push({ page, rule, message, line });
+    if (isChosen(page) || !texts.has(page)) failures.push({ page, rule, message, line });
   };
   checkFormat(context, report);
   checkEndpoints(context, report);
@@ -70,10 +77,15 @@ export function checkDocs({ texts, docsJson, routes, surface, internal: lists, i
 
 function main(args) {
   const flags = new Set(args.filter((a) => a.startsWith("--")));
-  const known = ["--no-samples", "--fragments", "--all", "--update-baseline"];
+  const known = ["--no-samples", "--fragments", "--all", "--update-baseline", "--accept-new"];
   const unknown = [...flags].filter((f) => !known.includes(f));
   if (unknown.length > 0) return fail(`Unknown option ${unknown.join(", ")}. See the top of docs-tools/check-docs.mjs.`);
 
+  if (flags.has("--accept-new") && !flags.has("--update-baseline")) return fail("`--accept-new` goes with `--update-baseline`.");
+  if (!flags.has("--no-samples")) {
+    const stale = surfaceChanges();
+    if (stale) return fail([`docs-tools/sdk-surface.json is out of date. Run \`pnpm docs:sdk-surface\` and commit it.`, ...stale].join("\n  "));
+  }
   const texts = loadTexts();
   const chosen = args.filter((a) => !a.startsWith("--")).map((a) => address(resolve(process.env.INIT_CWD ?? ".", a)));
   for (const path of chosen) {
@@ -104,37 +116,38 @@ function main(args) {
   );
 
   // Only what this run looked at can be compared with the baseline.
-  const inScope = (page, rule) => isChosen(page) && (typecheck || rule !== "sample");
-  const creating = !existsSync(BASELINE);
-  if (creating && flags.has("--update-baseline")) {
-    if (chosen.length > 0 || !typecheck) return fail("Create the baseline from a full run.");
-    writeFileSync(BASELINE, `${JSON.stringify(group(failures), null, 1)}\n`);
-    console.log(`Created docs-tools/baseline.json with ${failures.length} failures.`);
+  const inScope = (page, rule) => (isChosen(page) || !texts.has(page)) && (typecheck || rule !== "sample");
+  const acceptNew = flags.has("--accept-new");
+  if (!existsSync(BASELINE) && !acceptNew) return fail("docs-tools/baseline.json is missing. Get it back from git.");
+  const baseline = existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, "utf8")) : {};
+  const { added, fixed, accepted } = compareWithBaseline(failures, baseline, inScope);
+  const isPage = (page) => texts.has(page);
+
+  if (flags.has("--all")) print(accepted, "known", isPage);
+  if (!acceptNew) print(added, "new", isPage);
+  if (flags.has("--update-baseline")) {
+    const everything = chosen.length === 0 && typecheck;
+    const { next, message, error } = updateBaseline({ failures, baseline, inScope, acceptNew, everything });
+    if (error) return fail(error);
+    writeFileSync(BASELINE, `${JSON.stringify(next, null, 1)}\n`);
+    console.log(message);
     return 0;
   }
-  const baseline = creating ? {} : readJson("baseline.json");
-  const { added, fixed, accepted } = compareWithBaseline(failures, baseline, inScope);
-
-  if (flags.has("--all")) print(accepted, "known");
-  print(added, "new");
-  if (flags.has("--update-baseline")) {
-    writeFileSync(BASELINE, `${JSON.stringify(withoutFixed(baseline, fixed), null, 1)}\n`);
-    console.log(`Took ${fixed.length} fixed failures out of the baseline.`);
-  } else if (fixed.length > 0) {
-    for (const f of fixed) console.log(`${f.page}  [${f.rule}] no longer fails: ${f.message}`);
+  for (const f of fixed) console.log(`${f.page}  [${f.rule}] no longer fails: ${f.message}`);
+  if (fixed.length > 0) {
     console.log(`${fixed.length} baseline entries no longer fail. Run \`pnpm docs:check --update-baseline\` and commit it.`);
   }
   console.log(`${added.length} new failures, ${accepted.length} known ones in the baseline.`);
-  return added.length > 0 || (fixed.length > 0 && !flags.has("--update-baseline")) ? 1 : 0;
+  return added.length > 0 || fixed.length > 0 ? 1 : 0;
 }
 
 function within(page, path) {
   return page === path || page.startsWith(`${path}/`);
 }
 
-function print(failures, label) {
+function print(failures, label, isPage) {
   for (const { page, rule, message, line } of failures) {
-    const file = page.startsWith("v8/") && line ? `docs/${page}.mdx:${line}` : page;
+    const file = isPage(page) ? `docs/${page}.mdx:${line ?? 1}` : `(no page: ${page})`;
     console.log(`${file}  [${rule}] ${message}${label === "known" ? " (known)" : ""}`);
   }
 }

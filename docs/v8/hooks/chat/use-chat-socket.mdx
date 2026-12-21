@@ -1,6 +1,6 @@
 ---
 title: "Use chat socket"
-description: "Access the underlying Socket.io connection state for chat"
+description: "Read the chat socket and whether it is connected"
 icon: "cube"
 ---
 
@@ -12,21 +12,24 @@ icon: "cube"
 
 ## Overview
 
-Returns the shared Socket.io socket instance and its connection state from `ChatProvider`. Most applications will only need the `connected` flag for displaying connection status UI. Direct socket access is available for advanced use cases.
+Returns the Socket.io connection that [`ChatProvider`](/v8/sdk/chat/setup) opens for the signed-in user, and whether it is connected. Most apps only need `connected`, for a status line. The chat hooks already handle every event, so reach for `socket` only to listen to an event yourself.
 
-<Note>Requires `ChatProvider` in the component tree.</Note>
+It reads `ChatProvider`. Without one in the tree, or while no user is signed in, `socket` is `null` and `connected` is `false`.
 
 ## Usage Example
 
 ```tsx
-import { useChatSocket } from "@sublay/react-js";
+import { useChatSocket, useUser } from "@sublay/react-js";
 
-function ConnectionStatus() {
+export function ConnectionStatus() {
+  const { user } = useUser();
   const { connected } = useChatSocket();
 
+  if (!user) return null;
+
   return (
-    <span className={connected ? "text-green-500" : "text-gray-400"}>
-      {connected ? "Online" : "Connecting..."}
+    <span className={connected ? "text-green-600" : "text-gray-400"}>
+      {connected ? "Connected" : "Connecting…"}
     </span>
   );
 }
@@ -35,13 +38,15 @@ function ConnectionStatus() {
 ## Returns
 
 <ResponseField name="socket" type="Socket | null">
-  The underlying Socket.io socket instance. `null` when no user is authenticated or before the connection is established. For most use cases, prefer the higher-level chat hooks over accessing the socket directly.
+  The Socket.io client socket (from `socket.io-client`), typed with the chat events, so `socket.on("message:created", …)` gets a typed payload. `null` with no `ChatProvider`, while no user is signed in, and after sign-out. It is the same socket across access-token refreshes and account switches, which reconnect it with the new token. Listen with `socket.on(...)` and remove your listener with `socket.off(...)` in the effect's cleanup; never call `removeAllListeners()` or `disconnect()` on it, which would stop the SDK's own handlers. The events are listed in [Real-time Features](/v8/sdk/chat/real-time#socket-events).
 </ResponseField>
 
 <ResponseField name="connected" type="boolean">
-  `true` when the socket is connected and ready to receive events.
+  `true` while the socket is connected. It turns `false` when the connection drops and back to `true` when Socket.io reconnects by itself; a token refresh briefly turns it `false` too. Right after a connect, the server is still putting the socket in the rooms of the user's conversations, so an event sent in that moment can be missed.
 </ResponseField>
 
-## Notes
+## See Also
 
-- For integration guidance, see [Chat: Real-time](/v8/sdk/chat/real-time).
+- [Chat Setup](/v8/sdk/chat/setup): adding `ChatProvider`
+- [Real-time Features](/v8/sdk/chat/real-time)
+- [`useTypingIndicator`](/v8/hooks/chat/use-typing-indicator)

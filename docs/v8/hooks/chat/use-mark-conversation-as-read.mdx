@@ -1,6 +1,6 @@
 ---
 title: "Mark conversation as read"
-description: "Mark messages in a conversation as read up to a given message"
+description: "Mark a conversation as read up to a message"
 icon: "plug"
 ---
 
@@ -12,55 +12,85 @@ icon: "plug"
 
 ## Overview
 
-Returns an async function that marks a conversation as read up to a specific message. The unread count for the conversation is cleared in Redux immediately (optimistic update). The server is then notified to advance the user's `lastReadAt` timestamp.
+Returns a function that marks a conversation as read up to a message: the server moves the signed-in user's read position to that message's time, so it and everything before it stop counting as unread.
 
-<Note>Requires `ChatProvider` in the component tree.</Note>
+**You usually don't need it.** [`ConversationProvider`](/v8/sdk/chat/conversations#conversationprovider) marks its conversation read by itself, up to the newest loaded message, whenever that changes ([Read Position](/v8/sdk/chat/real-time#read-position)). Use this hook when you show a conversation without a `ConversationProvider`, for example with [`useLiveChatMessages`](/v8/hooks/chat/messages/use-live-chat-messages) or [`useConversationData`](/v8/hooks/chat/use-conversation-data), which returns the same function as `mark` but never calls it for you.
+
+**What it updates locally.** Before the request goes out, the conversation's `unreadCount` in the loaded conversation list becomes `0`, and its messages are taken off the totals [`useTotalUnreadCount`](/v8/hooks/chat/use-total-unread-count) and [`useUnreadConversationCount`](/v8/hooks/chat/use-unread-conversation-count) read. That happens even when the message you pass is older than the newest one, and only for a conversation in the loaded list: otherwise the totals catch up the next time `ChatProvider` fetches them.
+
+**When it fails**, nothing is undone and nothing is thrown: the failure is logged to the console and the function resolves. The local count stays `0` until the conversation list or the totals are fetched again.
+
+It works without `ChatProvider`. It needs a signed-in user: signed out, the request fails with `401` and is logged.
 
 ## Usage Example
 
-```tsx
-import { useMarkConversationAsRead } from "@sublay/react-js";
-import { useEffect } from "react";
+Marking a conversation read while it is on screen, without a `ConversationProvider`. Mount it with `key={user.id}` so it loads again when the signed-in user changes.
 
-function ConversationView({
-  conversationId,
-  messages,
-}: {
-  conversationId: string;
-  messages: { id: string }[];
-}) {
+```tsx
+import { useEffect, useRef } from "react";
+import {
+  useLiveChatMessages,
+  useMarkConversationAsRead,
+  useUser,
+} from "@sublay/react-js";
+
+function ConversationScreen({ conversationId }: { conversationId: string }) {
+  const { messages } = useLiveChatMessages({ conversationId });
   const mark = useMarkConversationAsRead({ conversationId });
+  const lastMarked = useRef<string | null>(null);
+
+  // The newest message the server has saved: copies still sending start with "temp-".
+  const newestId =
+    [...messages].reverse().find((m) => !m.id.startsWith("temp-"))?.id ?? null;
 
   useEffect(() => {
-    const lastMessage = messages[messages.length - 1];
-    if (lastMessage) {
-      mark({ messageId: lastMessage.id });
-    }
-  }, [messages]);
+    if (!newestId || lastMarked.current === newestId) return;
+    lastMarked.current = newestId;
+    void mark({ messageId: newestId });
+  }, [newestId, mark]);
 
-  // ...
+  return (
+    <ul>
+      {messages.map((m) => (
+        <li key={m.id}>{m.content}</li>
+      ))}
+    </ul>
+  );
+}
+
+export function ConversationPage({ conversationId }: { conversationId: string }) {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to read your messages.</p>;
+  return <ConversationScreen key={user.id} conversationId={conversationId} />;
 }
 ```
 
-## Props
-
-<ParamField body="conversationId" type="string" required>
-  The ID of the conversation to mark as read.
-</ParamField>
-
 ## Parameters
 
-The hook returns a function. That function accepts:
+<ParamField body="conversationId" type="string" required>
+  The conversation to mark. Passed to the hook. An empty string makes the function do nothing.
+</ParamField>
+
+The returned function takes one object:
 
 <ParamField body="messageId" type="string" required>
-  The ID of the message to mark as read up to. The server sets `lastReadAt` to this message's `createdAt`.
+  The message to mark as read up to: the newest one the user has seen in the conversation's main stream. The read position becomes its `createdAt`, and only moves forward. Pass a message the server has saved, not a copy still sending (its `id` starts with `temp-`), which answers `400 chat/invalid-body`. An empty string makes the function do nothing. The server doesn't check that the message belongs to this conversation ([Which Message to Send](/v8/api-reference/chat/messages/mark-as-read#which-message-to-send)).
 </ParamField>
 
 ## Returns
 
-`Promise<void>`
+<ResponseField name="mark" type="({ messageId }: { messageId: string }) => Promise<void>">
+  Resolves when the request has finished, whether it succeeded or not. Never rejects.
+</ResponseField>
 
 ## Notes
 
-- The failure to mark as read on the server (e.g. network error) is non-critical. The local Redux count is already cleared and reconciles against the server on the next reconnect or `ChatProvider` mount.
-- For integration guidance, see [Chat: Real-time](/v8/sdk/chat/real-time).
+- Nothing reaches the user's other devices or the other members live. The other devices show the new counts when they next fetch them; other members see the new `lastReadAt` on this user's member row the next time they load the members.
+- Mount it only for a conversation that is on screen: marking means "the user has seen these messages".
+
+## See Also
+
+- [Mark as Read](/v8/api-reference/chat/messages/mark-as-read): the endpoint
+- [Real-time Features: Read Position](/v8/sdk/chat/real-time#read-position)
+- [`useTotalUnreadCount`](/v8/hooks/chat/use-total-unread-count)
+- [`chat.markAsRead` in the JS SDK](/v8/js-sdk/chat#markasread)

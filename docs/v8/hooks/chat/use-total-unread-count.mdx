@@ -1,6 +1,6 @@
 ---
 title: "Use total unread count"
-description: "Get the total number of unread messages across all conversations"
+description: "Read the signed-in user's unread message count across all conversations"
 icon: "cube"
 ---
 
@@ -12,34 +12,48 @@ icon: "cube"
 
 ## Overview
 
-Returns the total count of unread messages across all of the current user's conversations. This value is fetched from the server on `ChatProvider` mount and kept in sync via socket events as new messages arrive.
+Returns how many messages are unread across all of the signed-in user's conversations, for a badge in the app's navigation. It reads the total [`ChatProvider`](/v8/sdk/chat/setup) keeps, so it is right before the conversation list is ever loaded. For the number of conversations with unread messages, use [`useUnreadConversationCount`](/v8/hooks/chat/use-unread-conversation-count); for one conversation's count, read `unreadCount` on its row in [`useConversations`](/v8/hooks/chat/conversations/use-conversations).
 
-<Note>Requires `ChatProvider` in the component tree.</Note>
+What counts is decided by the server: top-level messages from other users sent after the user's read position, not deleted or removed. Thread replies and the user's own messages never count; muted conversations do. See [Fetch Unread Count](/v8/api-reference/chat/conversations/unread-count#what-counts-as-unread).
+
+It needs `ChatProvider` and a signed-in user: without them it is always `0`. How the total is fetched and kept live is under [Unread Counts](/v8/sdk/chat/real-time#unread-counts).
 
 ## Usage Example
 
 ```tsx
-import { useTotalUnreadCount } from "@sublay/react-js";
+import { useTotalUnreadCount, useUser } from "@sublay/react-js";
 
-function ChatNavItem() {
+export function ChatNavLink() {
+  const { user } = useUser();
   const unread = useTotalUnreadCount();
 
+  if (!user) return null;
+
   return (
-    <div className="relative">
-      <ChatIcon />
+    <a href="/chat" className="relative">
+      Chat
       {unread > 0 && (
-        <span className="badge">{unread > 99 ? "99+" : unread}</span>
+        <span className="ms-1 rounded-full bg-red-600 px-1.5 text-xs text-white">
+          {unread > 99 ? "99+" : unread}
+        </span>
       )}
-    </div>
+    </a>
   );
 }
 ```
 
 ## Returns
 
-Returns a `number`: the total unread message count. It is `0` before the first fetch completes.
+A `number`: the unread messages across all conversations. `0` until `ChatProvider` has fetched it, and again right after the signed-in user changes, until the new user's total arrives.
 
 ## Notes
 
-- This count is accurate before the conversation list is ever loaded — useful for showing a badge in navigation without requiring the user to visit the chat screen first.
-- For integration guidance, see [Chat: Real-time](/v8/sdk/chat/real-time).
+- Opening a conversation in a `ConversationProvider`, or calling [`useMarkConversationAsRead`](/v8/hooks/chat/use-mark-conversation-as-read), takes that conversation's unread messages off the total at once, but only when the conversation is in the loaded conversation list, where its count is known. Otherwise the total catches up at the next refetch.
+- Some changes aren't applied live and wait for the next refetch (after a reconnect or an access-token refresh): a message deleted or removed after it arrived, a conversation read on another device, and a message the user sent from another device or tab into a loaded conversation they don't have open, which adds 1 here although the server doesn't count it.
+
+## See Also
+
+- [`useUnreadConversationCount`](/v8/hooks/chat/use-unread-conversation-count)
+- [Real-time Features: Unread Counts](/v8/sdk/chat/real-time#unread-counts)
+- [Fetch Unread Count](/v8/api-reference/chat/conversations/unread-count): the endpoint `ChatProvider` calls
+- [Mark as Read](/v8/api-reference/chat/messages/mark-as-read)

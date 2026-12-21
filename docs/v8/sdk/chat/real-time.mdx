@@ -1,15 +1,48 @@
 ---
 title: "Real-time Features"
-description: "Typing indicators, unread counts, and marking conversations as read"
+description: "The chat socket, live updates, typing indicators, unread counts and the read position"
 ---
 
-`ChatProvider` handles all real-time communication automatically. This guide explains what happens behind the scenes and which hooks you use to expose real-time state in your UI.
+`ChatProvider` keeps one Socket.io connection open for the signed-in user and applies what the server sends to the SDK's store, so the chat hooks re-render with current data. This page explains what that connection does, and how typing, unread counts and the read position work on top of it.
 
-## How Real-time Works
+## What Needs ChatProvider
 
-`ChatProvider` opens a single Socket.io connection for the authenticated user. All components using chat hooks share this one connection. The provider listens for server events and updates Redux state, so any component reading from the hooks will re-render with up-to-date data.
+The chat hooks call the API under `SublayProvider` alone. [`ChatProvider`](/v8/sdk/chat/setup) adds everything live:
 
-### Socket Events Handled Automatically
+- new, edited, deleted and removed messages, reactions, grants and reply counts appearing in loaded conversations and threads;
+- the [live conversation list](#live-conversation-list);
+- typing indicators ([`useTypingIndicator`](/v8/hooks/chat/use-typing-indicator) does nothing without it);
+- the unread totals ([`useTotalUnreadCount`](/v8/hooks/chat/use-total-unread-count) and [`useUnreadConversationCount`](/v8/hooks/chat/use-unread-conversation-count) stay `0` without it);
+- `ConversationProvider`'s reconnect catch-up and member updates.
+
+[`useMarkConversationAsRead`](/v8/hooks/chat/use-mark-conversation-as-read) and the message hooks work without it. Without `ChatProvider`, [`useChatSocket`](/v8/hooks/chat/use-chat-socket) returns `socket: null` and `connected: false`.
+
+## The Connection
+
+`ChatProvider` connects to the API's origin with the signed-in user's access token, while a user is signed in; signed out it makes no connection. Only a user's access token for this project can connect: a service key can't, and a token that is expired, invalid or from another project is refused, after which Socket.io doesn't retry until the token changes. Socket events are not rate-limited, and the requests `ChatProvider` makes (unread counts, previews of conversations to insert) are ordinary API requests.
+
+**Rooms.** On every connect the server puts the socket in a room for each conversation the user is an active member of, so events reach the user for every conversation, open or not. A space chat counts once the user has opened it, while they can see its space. Later, the user's sockets join a conversation's room when they create it or are added to it, and leave it when they leave or are removed. The room join takes a moment after the connect; an event sent in between is missed (reconnect catch-up covers new messages for mounted conversations).
+
+**What the client sends.** The SDK sends these for you:
+
+| Event | Payload | What the server does |
+|---|---|---|
+| `join:conversation` | `{ conversationId }` | Puts the socket in the conversation's room if the user is an active member of it; otherwise ignores it. `ConversationProvider` sends it on mount and after each reconnect |
+| `leave:conversation` | `{ conversationId }` | Takes the socket out of the room only when the user is no longer an active member. Closing a conversation therefore doesn't stop its live updates. `ConversationProvider` sends it on unmount |
+| `typing:start` | `{ conversationId }` | Relays `typing:start` with `{ userId, conversationId }` to the room, except to this socket. Only from a socket in the room |
+| `typing:stop` | `{ conversationId }` | The same, with `typing:stop` |
+
+A space chat the user opens for the first time after the socket connected isn't in its rooms yet: it joins when a `ConversationProvider` mounts for it, or at the next reconnect.
+
+**Reconnects, token refreshes and account changes.** Socket.io reconnects by itself after a drop. When the access token is refreshed, `ChatProvider` reconnects the same socket with the new token, and switching accounts does the same with the new user's token; the chat state in the store is emptied when the user changes. Signing out closes the socket. After every reconnect the server puts the socket back in its rooms, `ChatProvider` fetches the unread counts again, `useConversations` reloads its first page, and each mounted `ConversationProvider` and open thread loads what it missed ([Missed Messages After a Reconnect](#missed-messages-after-a-reconnect)). See [Chat Setup](/v8/sdk/chat/setup#signing-in-and-out).
+
+**Push notifications.** When a message is sent, a member with a connected chat socket at that moment gets no `message` push for it. That is any connected `ChatProvider` of theirs, not only one showing that conversation, since the socket is in the room of all their conversations. See [Notification Preferences & Mute](/v8/notification-preferences).
+
+**Bundle.** Without the `chat` bundle the socket still connects, but nothing is sent over it and the unread counts stay `0`.
+
+## Socket Events
+
+The events the server sends, and what `ChatProvider` (or, where noted, `ConversationProvider`) does with each. To react to one yourself, listen on the socket from [`useChatSocket`](/v8/hooks/chat/use-chat-socket).
 
 | Event | What the SDK does |
 |-------|------------------|
@@ -24,7 +57,8 @@ description: "Typing indicators, unread counts, and marking conversations as rea
 | `typing:stop` | Removes the user from the typing list |
 | `conversation:updated` | Applies the change to the conversation in the list and to the loaded conversation. Sent to the conversation's members when it's [updated](/v8/api-reference/chat/conversations/update-conversation). The payload is `{ conversationId, ...fields }`, with each field the update set: `name`, `description`, `avatarFileId`, `postingPermission` (on a space chat, `"members"` or `"team"`). When the avatar changed, `avatarFile` comes with `avatarFileId`: the new avatar's [File](/v8/data-models/file), with signed links, or `null` when the avatar was removed. The SDK puts `avatarFile` on the loaded conversation; a list row gets `avatarFileId`. Only updates made through the v8 API send this payload |
 | `conversation:created` | Inserts a newly created conversation (a new DM, group, or one you were added to) into the conversation list |
-| `member:left` | When it's the current user leaving or being removed, removes the conversation from the list |
+| `member:joined` | `{ conversationId, member }`, sent when a member is added to a group. `ConversationProvider` adds the member to its conversation's member list; `ChatProvider` does nothing with it |
+| `member:left` | `{ conversationId, userId }`, sent when a member leaves or is removed, and for a space chat when someone leaves the space or is removed or banned from it. When it's the current user, `ChatProvider` removes the conversation from the list; `ConversationProvider` removes the member from its member list |
 | `conversation:deleted` | Removes the conversation from the list. Sent when a conversation is [deleted](/v8/api-reference/chat/conversations/delete-conversation), and for each space chat a [space delete](/v8/api-reference/spaces/delete-space) removes |
 
 No event carries a message's `moderationReason`, `moderatedById` or `moderatedByType`, even to moderators. A message the SDK adds from `message:created` has them `null`, on it and on its `quotedMessage`; a message it already holds keeps what it had, and the other events leave them unchanged. Moderators fetch the message to read them. See [Moderation fields](/v8/data-models/chat-message#moderation-fields).
@@ -42,12 +76,18 @@ A REST response read without `include=files` carries no file keys, so the SDK ke
 
 ## Live Conversation List
 
-The conversation list returned by `useConversations` is fully live — you do not need to refetch it manually:
+With `ChatProvider` mounted, the list [`useConversations`](/v8/hooks/chat/conversations/use-conversations) holds stays current by itself:
 
-- **Reorders** to the top when a new message arrives in any conversation, across direct, group, and space chats.
-- **Inserts** new conversations as they appear — a DM someone starts with you, a group you're added to, or a paginated-out conversation that just received a message.
+- **Reorders** a conversation to the top when a message arrives in it, a thread reply included, across direct, group and space chats.
+- **Inserts** conversations as they appear: a group you're added to (`conversation:created`), a direct conversation someone starts with you, which arrives with its first message (`message:created`), and a conversation paginated out of the list that gets a message.
 - **Removes** conversations you leave, are removed from, or that are deleted.
-- **Self-heals on reconnect.** After a dropped socket reconnects, the list and unread counts reconcile against the server automatically, correcting anything missed while offline (deep pagination resets to the first page).
+- **Reloads its first page after a reconnect**, with the unread counts, to correct anything missed while offline (pages loaded beyond the first are dropped).
+
+Caveats:
+
+- Inserted rows aren't checked against the `types` the list was loaded with. Filter on `conversation.type` when rendering a list that must hold only some types.
+- A space chat opened for the first time after the socket connected gets no live updates until a `ConversationProvider` mounts for it or the socket reconnects.
+- Without `ChatProvider`, nothing here happens: call `refetch`.
 
 ## Missed Messages After a Reconnect
 
@@ -59,129 +99,152 @@ Catch-up loads new messages and replies. Edits, deletions and reactions made whi
 
 ## Connection State
 
-Use `useChatSocket` to read whether the socket is connected:
+`connected` from [`useChatSocket`](/v8/hooks/chat/use-chat-socket) says whether the socket is up. Show it only to a signed-in user, since a signed-out user has no connection:
 
 ```tsx
-import { useChatSocket } from "@sublay/react-js";
+import { useChatSocket, useUser } from "@sublay/react-js";
 
-function ConnectionStatus() {
+export function ConnectionStatus() {
+  const { user } = useUser();
   const { connected } = useChatSocket();
-  return <span>{connected ? "Connected" : "Reconnecting..."}</span>;
+
+  if (!user) return null;
+  return <span>{connected ? "Connected" : "Reconnecting…"}</span>;
 }
 ```
-
-See [`useChatSocket`](/v8/hooks/chat/use-chat-socket).
 
 ## Unread Counts
 
-`ChatProvider` fetches unread counts on mount and keeps them in sync via socket events, including for conversations not currently loaded in the list. Counts also reconcile against the server on socket reconnect.
+[`useTotalUnreadCount`](/v8/hooks/chat/use-total-unread-count) and [`useUnreadConversationCount`](/v8/hooks/chat/use-unread-conversation-count) read two totals `ChatProvider` keeps: unread messages, and conversations with at least one. Each row of the conversation list has its own `unreadCount`. The server decides what counts: top-level messages from other users, sent after the user's read position, not deleted or removed; thread replies and the user's own messages never count, and muted conversations do ([what counts as unread](/v8/api-reference/chat/conversations/unread-count#what-counts-as-unread)).
+
+**When they are fetched.** `ChatProvider` fetches both totals from [Fetch Unread Count](/v8/api-reference/chat/conversations/unread-count) when it mounts with a signed-in user, whenever the access token changes (a refresh or an account switch), after every reconnect, and shortly after an event touches a conversation that isn't in the loaded list.
+
+**What changes them live:**
+
+- A new top-level message from another user in a loaded conversation that isn't open in a `ConversationProvider` adds 1 to the row and the total (and 1 conversation when the row was at `0`).
+- A new message in a conversation that isn't in the loaded list makes `ChatProvider` fetch the totals again.
+- Opening a conversation in a `ConversationProvider`, or calling `useMarkConversationAsRead`, sets its row to `0` and takes its count off the totals, for a conversation in the loaded list.
+- Leaving a conversation, or its removal or deletion, takes its count off.
+
+**What waits for the next fetch:** a message deleted or removed after it arrived, a conversation read on another device, a conversation marked read that isn't in the loaded list, and a message the user sent from another device or tab into a loaded conversation they don't have open (it adds 1 although the server doesn't count it).
+
+An unread badge for the app's navigation:
 
 ```tsx
-import { useTotalUnreadCount, useUnreadConversationCount } from "@sublay/react-js";
+import { useTotalUnreadCount, useUser } from "@sublay/react-js";
 
-function ChatBadge() {
-  const total = useTotalUnreadCount();
-  const withUnread = useUnreadConversationCount();
+export function ChatBadge() {
+  const { user } = useUser();
+  const unread = useTotalUnreadCount();
+
+  if (!user || unread === 0) return null;
+  return <span className="badge">{unread > 99 ? "99+" : unread}</span>;
+}
+```
+
+## Read Position
+
+Each member has a read position in each conversation, `lastReadAt` on their [membership](/v8/data-models/conversation-member). Messages after it are unread. [Mark as Read](/v8/api-reference/chat/messages/mark-as-read) moves it forward to a message's time; it never moves back. A new member's position is empty, so all earlier messages are unread; being added back to a group, or reopening a space chat after leaving it, sets it to that moment.
+
+**`ConversationProvider` marks read for you.** When it mounts, the conversation's unread count is cleared locally right away, and whenever the newest loaded message changes (the first load, a live message, your own confirmed send, or messages caught up after a reconnect) the read position on the server moves to it. Loading older pages doesn't mark anything, and copies still sending are skipped until the server confirms them. While it is mounted, new messages in its conversation don't count as unread locally. Mounting a `ConversationProvider` therefore means "the user is viewing this conversation": don't mount one for a conversation that isn't on screen.
+
+**Outside a `ConversationProvider`**, call [`useMarkConversationAsRead`](/v8/hooks/chat/use-mark-conversation-as-read) when the user sees the conversation. Mount the component with `key={user.id}` so it loads again for each account:
+
+```tsx
+import { useEffect, useRef } from "react";
+import {
+  useLiveChatMessages,
+  useMarkConversationAsRead,
+  useUser,
+} from "@sublay/react-js";
+
+function OpenConversation({ conversationId }: { conversationId: string }) {
+  const { messages } = useLiveChatMessages({ conversationId });
+  const mark = useMarkConversationAsRead({ conversationId });
+  const lastMarked = useRef<string | null>(null);
+
+  // The newest saved message: copies still sending have ids starting with "temp-".
+  const newestId =
+    [...messages].reverse().find((m) => !m.id.startsWith("temp-"))?.id ?? null;
+
+  useEffect(() => {
+    if (!newestId || lastMarked.current === newestId) return;
+    lastMarked.current = newestId;
+    void mark({ messageId: newestId });
+  }, [newestId, mark]);
 
   return (
-    <div>
-      <span>{total} unread messages</span>
-      <span>{withUnread} conversations with unread messages</span>
-    </div>
+    <ul>
+      {messages.map((m) => (
+        <li key={m.id}>{m.content}</li>
+      ))}
+    </ul>
   );
 }
-```
 
-- [`useTotalUnreadCount`](/v8/hooks/chat/use-total-unread-count) — sum of all unread messages
-- [`useUnreadConversationCount`](/v8/hooks/chat/use-unread-conversation-count) — number of conversations that have at least one unread message
-
-<Note>
-  When an event touches a conversation not currently loaded in the list (e.g. paginated out), both `useTotalUnreadCount` and `useUnreadConversationCount` reconcile automatically against the server's authoritative unread summary — no manual refresh or remount is required.
-</Note>
-
-## Read Receipts
-
-`ConversationProvider` marks its conversation as read for you. When it mounts, the conversation's unread count is cleared right away, and whenever the newest loaded message changes (initial load, a live message, your own confirmed send, or messages caught up after a reconnect) the read position on the server advances to it. Loading older pages doesn't mark anything, and optimistic messages are skipped until the server confirms them. Mounting a `ConversationProvider` therefore means "the user is viewing this conversation" — don't mount one for a conversation that isn't on screen.
-
-To mark read yourself outside a `ConversationProvider`, call `useMarkConversationAsRead`. It clears the unread count in Redux immediately (optimistic) and sends the mark-as-read request to the server.
-
-```tsx
-import { useMarkConversationAsRead } from "@sublay/react-js";
-
-function ConversationView({ conversationId, messages }) {
-  const mark = useMarkConversationAsRead({ conversationId });
-
-  // Mark as read when the latest message becomes visible
-  useEffect(() => {
-    const lastMessage = messages[messages.length - 1];
-    if (lastMessage) {
-      mark({ messageId: lastMessage.id });
-    }
-  }, [messages]);
+export function ConversationScreen({ conversationId }: { conversationId: string }) {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to read your messages.</p>;
+  return <OpenConversation key={user.id} conversationId={conversationId} />;
 }
 ```
 
-See [`useMarkConversationAsRead`](/v8/hooks/chat/use-mark-conversation-as-read).
+**Read receipts.** Marking read sends no real-time event, to the user's other devices or to other members. Other members see each member's `lastReadAt` when they [list the members](/v8/api-reference/chat/members/list-members); compare it with a message's `createdAt` to show who has read it, and load the members again to update it.
 
 ## Typing Indicators
 
-`useTypingIndicator` manages both sending typing events to other users and receiving typing events from them.
+[`useTypingIndicator`](/v8/hooks/chat/use-typing-indicator) sends the user's typing and lists who else is typing in a conversation. `ConversationProvider` and `useConversationData` return the same values for their conversation.
 
-Typing events are relayed to the conversation's members (the SDK ignores your own). In a direct (1:1) conversation frozen by a [block](/v8/sdk/moderation/overview#blocking), neither person's typing is shown to the other. A typing indicator clears by itself after a few seconds without a new typing event.
+- **Sending.** Call `startTyping()` on every keystroke: the first call sends `typing:start`, then the hook resends it every 2 seconds until you call `stopTyping()`, which sends `typing:stop`. It keeps resending while the field sits idle, so call `stopTyping()` on send, when the input is cleared, on blur, and after a pause. The hook sends `typing:stop` itself on unmount.
+- **Receiving.** `typingUsers` holds the ids of the others typing. A user drops out on their `typing:stop`, or 5 seconds after their last `typing:start`. Your own typing, from any device, is never in it.
+- **Who gets it.** Every connected member of the conversation, whether they have it open or not, so an inbox row can show "typing…". In a direct (1:1) conversation frozen by a [block](/v8/sdk/moderation/overview#blocking), neither person's typing reaches the other.
+
+A typing line under a conversation:
 
 ```tsx
 import { useTypingIndicator } from "@sublay/react-js";
 
-function MessageInput({ conversationId }) {
-  const { typingUsers, startTyping, stopTyping } = useTypingIndicator({
-    conversationId,
-  });
+export function TypingLine({ conversationId }: { conversationId: string }) {
+  const { typingUsers } = useTypingIndicator({ conversationId });
 
+  if (typingUsers.length === 0) return null;
   return (
-    <div>
-      {typingUsers.length > 0 && (
-        <p>{typingUsers.length} person(s) typing...</p>
-      )}
-      <input
-        onChange={() => startTyping()}
-        onBlur={stopTyping}
-      />
-    </div>
+    <p className="text-sm text-gray-500">
+      {typingUsers.length === 1
+        ? "Someone is typing…"
+        : `${typingUsers.length} people are typing…`}
+    </p>
   );
 }
 ```
 
-### Sender Protocol
-
-- Call `startTyping()` on each keystroke. The hook throttles the emit to every 2 seconds internally — you do not need to debounce.
-- Call `stopTyping()` when the user sends the message, clears the input, or blurs the field.
-- The hook emits `typing:stop` automatically on unmount if the user was typing.
-
-### Receiver Side
-
-`typingUsers` is an array of user IDs currently typing in this conversation. The current user is excluded. Each typing user is auto-removed after 5 seconds of inactivity (no keep-alive event from the server).
-
-See [`useTypingIndicator`](/v8/hooks/chat/use-typing-indicator).
+The composer side, with the pause handling, is on [`useTypingIndicator`](/v8/hooks/chat/use-typing-indicator#usage-example).
 
 ## Reporting Messages
 
-Users can report messages for moderation review:
+Users can report a message for moderation review with the same hook as entity and comment reports. `targetId` is the message id; the server finds its conversation.
 
 ```tsx
 import { useCreateReport } from "@sublay/react-js";
 
-function MessageMenu({ messageId }) {
+export function ReportMessageButton({ messageId }: { messageId: string }) {
   const report = useCreateReport({ targetType: "message" });
 
   return (
-    <button onClick={() => report({ targetId: messageId, reason: "spam" })}>
+    <button onClick={() => report({ targetId: messageId, reason: "spam" }).catch(() => {})}>
       Report
     </button>
   );
 }
 ```
 
-Message reports use the same hook as entity and comment reports. `targetId` is
-the message id — the conversation is resolved server-side.
-
 See [`useCreateReport`](/v8/hooks/reports/use-create-report).
+
+## See Also
+
+- [Chat Setup](/v8/sdk/chat/setup)
+- [`useChatSocket`](/v8/hooks/chat/use-chat-socket)
+- [`useTypingIndicator`](/v8/hooks/chat/use-typing-indicator)
+- [`useTotalUnreadCount`](/v8/hooks/chat/use-total-unread-count) and [`useUnreadConversationCount`](/v8/hooks/chat/use-unread-conversation-count)
+- [`useMarkConversationAsRead`](/v8/hooks/chat/use-mark-conversation-as-read)
+- [Fetch Unread Count](/v8/api-reference/chat/conversations/unread-count) and [Mark as Read](/v8/api-reference/chat/messages/mark-as-read)

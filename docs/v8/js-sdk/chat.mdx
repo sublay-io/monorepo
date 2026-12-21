@@ -253,8 +253,7 @@ await sublay.chat.deleteConversation({ conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-
 
 ### fetchUnreadCount
 
-Returns the user's total unread message count and unread-conversation count. Takes
-no arguments.
+Returns the signed-in user's unread totals across all their conversations: unread messages, and conversations with at least one. Takes no arguments. A message counts when it is a top-level message from another user, sent after the user's read position in its conversation, and not deleted or removed; thread replies and the user's own messages never count, and muted conversations do. See [what counts as unread](/v8/api-reference/chat/conversations/unread-count#what-counts-as-unread).
 
 **Endpoint:** [`GET /chat/conversations/unread-count`](/v8/api-reference/chat/conversations/unread-count)
 
@@ -868,26 +867,28 @@ where `MessageReaction` is `{ emoji: string; user: UserSummary; createdAt: strin
 
 ### markAsRead
 
-Marks a conversation as read up to a given message.
+Moves the signed-in user's read position in a conversation forward to a message's time, so it and everything before it stop counting as unread. It never moves back: an older message changes nothing. The server doesn't check that the message is in this conversation, so pass one from it. The user must be an active member of the conversation (in a space chat, they must have opened it). Nothing is sent over the real-time connection; other members see the new `lastReadAt` on the user's member row.
 
 **Endpoint:** [`POST /chat/conversations/:conversationId/read`](/v8/api-reference/chat/messages/mark-as-read)
 
 ```typescript
 await sublay.chat.markAsRead({
-  conversationId: "cnv_abc123",
-  messageId: "msg_xyz789",
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+  messageId: "e1a3c5e7-9b2d-4f6a-8c0e-2a4c6e8b0d13",
 });
 ```
 
 <ParamField body="conversationId" type="string" required>
-  The conversation ID.
+  UUID of the conversation.
 </ParamField>
 
 <ParamField body="messageId" type="string" required>
-  The message up to which the conversation is marked read.
+  UUID of the message to mark as read up to: the newest one the user has seen in the conversation's main stream. An id that matches no message changes nothing.
 </ParamField>
 
 **Returns:** `Promise<void>`
+
+**Errors:** `400 chat/invalid-body`, `403 chat/not-a-member`, `404 chat/not-found`.
 
 ---
 

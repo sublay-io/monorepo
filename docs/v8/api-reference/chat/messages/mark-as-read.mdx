@@ -1,7 +1,7 @@
 ---
 title: "Mark as Read"
 api: "POST /v8/:projectId/chat/conversations/:conversationId/read"
-description: "Advance the current user's read cursor to a given message"
+description: "Move the acting user's read position in a conversation forward to a message"
 ---
 
 | Request | `POST /v8/:projectId/chat/conversations/:conversationId/read` |
@@ -10,27 +10,35 @@ description: "Advance the current user's read cursor to a given message"
 | **Bundle** | [`chat`](/v8/bundles) |
 | **Rate limit** | 300 requests per minute per IP |
 
-Updates the current user's `lastReadAt` timestamp on their conversation membership to the `createdAt` of the specified message. This reduces the unread count for the conversation.
+Sets the acting user's read position in a conversation (`lastReadAt` on their [membership](/v8/data-models/conversation-member)) to the `createdAt` of the given message. Messages sent after that time stay unread; everything up to it stops counting in the conversation's `unreadCount` and in [Fetch Unread Count](/v8/api-reference/chat/conversations/unread-count). Send the newest message the user has seen.
 
-The operation is monotonic — `lastReadAt` is never moved backward. If the provided message is older than the current `lastReadAt`, the call is a no-op.
+The read position only moves forward. A message older than the current position, or at the same time, changes nothing and still answers `204`.
 
-A conversation the caller can't see answers `404 chat/not-found`, exactly like one that doesn't exist: a direct or group conversation they were never in, or a space chat whose space they aren't an active member of or can't see ([visibility](/v8/data-models/space#visibility)), including a pending, rejected or banned member and someone who left or was removed from the space, even while they still hold a conversation membership. See [who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation).
+The acting user needs an active membership in the conversation. A suspended user can mark messages read. A conversation the caller can't see answers `404 chat/not-found`, exactly like one that doesn't exist: a direct or group conversation they were never in, or a space chat whose space they aren't an active member of or can't see ([visibility](/v8/data-models/space#visibility)), including a pending, rejected or banned member and someone who left or was removed from the space, even while they still hold a conversation membership. See [who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation).
 
 ## Path Parameters
 
 <ParamField path="conversationId" type="string" required>
-  The ID of the conversation.
+  UUID of the conversation.
 </ParamField>
 
 ## Body Parameters
 
 <ParamField body="messageId" type="string" required>
-  The ID of the message to mark as read. The user's `lastReadAt` will be set to this message's `createdAt`.
+  UUID of the message to mark as read up to. The read position becomes this message's `createdAt`. Missing, or not a UUID, returns `400 chat/invalid-body`.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Their read cursor is advanced. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. Their read position is moved. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
+
+## Which Message to Send
+
+The server reads only the message's `createdAt`. It doesn't check that the message is in this conversation, or that it is a top-level message: a message from another conversation moves the read position to that message's time, and an id that matches no message changes nothing and still answers `204`. Send the id of a message from this conversation's main stream, such as the newest one shown: thread replies never count as unread, so marking up to one only marks the top-level messages sent before it.
+
+## Other Devices and Members
+
+Nothing is sent over the real-time connection. The user's other devices show the new counts the next time they fetch them (in the React SDK, when `ChatProvider` refetches its unread totals, such as after a reconnect). Other members see the new `lastReadAt` on this user's row when they [list the members](/v8/api-reference/chat/members/list-members), which is how an app builds read receipts; nothing tells them it changed.
 
 ## Response
 
@@ -39,8 +47,14 @@ A conversation the caller can't see answers `404 chat/not-found`, exactly like o
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Params — 400">
+    `conversationId` isn't a UUID. Checked before sign-in and the endpoint's other checks.
+    ```json
+    { "error": "Invalid conversation id: expected a UUID.", "code": "chat/invalid-params", "param": "conversationId" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
     ```
@@ -68,20 +82,26 @@ A conversation the caller can't see answers `404 chat/not-found`, exactly like o
     }
     ```
   </Accordion>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Invalid Body — 400">
+    `messageId` is missing or isn't a UUID, or `actingUserId` isn't a UUID. `param` names the field.
+    ```json
+    { "error": "messageId: Invalid UUID format.", "code": "chat/invalid-body", "param": "messageId" }
+    ```
+  </Accordion>
+  <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
-  <Accordion title="Forbidden — 403">
+  <Accordion title="Not a Member — 403">
     The acting user can see the conversation but has no active membership row in it: a former member of the group (who left or was removed), or an active member of the space who hasn't opened its chat yet or left it while staying in the space ([Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it again).
     ```json
     { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
@@ -93,3 +113,11 @@ A conversation the caller can't see answers `404 chat/not-found`, exactly like o
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useMarkConversationAsRead`](/v8/hooks/chat/use-mark-conversation-as-read): the React hook. `ConversationProvider` calls it for you ([Read Position](/v8/sdk/chat/real-time#read-position))
+- [`chat.markAsRead` in the Node SDK](/v8/node-sdk/chat#markasread)
+- [`chat.markAsRead` in the JS SDK](/v8/js-sdk/chat#markasread)
+- [Fetch Unread Count](/v8/api-reference/chat/conversations/unread-count)
+- [List Members](/v8/api-reference/chat/members/list-members): each member's `lastReadAt`

@@ -12,27 +12,33 @@ icon: "cube"
 
 ## Overview
 
-The live, canonical view of a conversation's messages. Results are stored in Redux and kept in sync by `ChatProvider` socket events, so new messages, edits, reactions and reply-count changes appear in real time, and state is shared with `useSendMessage` (optimistic inserts), unread tracking and reconnect catch-up. Can be used for the main message stream or for a specific thread (by passing `parentMessageId`).
+The live view of a conversation's messages, or of one thread's replies when you pass `parentMessageId`. It loads the latest page on mount, keeps the messages in the SDK's store and shares them with every hook showing the same conversation: [`useSendMessage`](/v8/hooks/chat/messages/use-send-message)'s optimistic copies, [`ConversationProvider`](/v8/sdk/chat/conversations#conversationprovider), [`useConversationData`](/v8/hooks/chat/use-conversation-data) and the reconnect catch-up. `ConversationProvider` and `useConversationData` use it for you; call it directly for a message list of your own, or for a thread.
 
-<Note>Requires `ChatProvider` in the component tree.</Note>
+It loads pages under `SublayProvider` alone. [`ChatProvider`](/v8/sdk/chat/setup) is what makes it live: with it, `ChatProvider` applies the socket events to the stored messages, so new messages, edits, deletions, removals, reactions, reputation grants and reply counts show up without a reload ([Socket Events](/v8/sdk/chat/real-time#socket-events)). A new thread reply goes to its thread, if that thread is loaded, and never to the main stream. The signed-in user must be an active member of the conversation; otherwise the load fails and `error` is set.
+
+The hook doesn't mark the conversation read and doesn't stop new messages from counting as unread: `ConversationProvider` does both. Without it, call [`useMarkConversationAsRead`](/v8/hooks/chat/use-mark-conversation-as-read) yourself.
+
+**When the signed-in user changes**, the stored messages are emptied, and a mounted hook doesn't load again. Mount the component that calls it with `key={user.id}`, as the example does.
 
 <Tip>For a read-only or **filtered** query (e.g. "only messages that have replies") that should not be touched by live socket traffic, use [`useFetchConversationMessages` / `useFetchConversationMessagesWrapper`](/v8/hooks/chat/messages/use-fetch-conversation-messages) instead. The live hook intentionally does not take a `filters` prop.</Tip>
 
 ## Usage Example
 
 ```tsx
-import { useLiveChatMessages } from "@sublay/react-js";
+import { useLiveChatMessages, useUser } from "@sublay/react-js";
 
 function MessageList({ conversationId }: { conversationId: string }) {
-  const { messages, loading, hasMore, loadMore } = useLiveChatMessages({
+  const { messages, loading, error, hasMore, loadMore } = useLiveChatMessages({
     conversationId,
   });
 
   return (
     <div>
-      {hasMore && (
-        <button onClick={loadMore} disabled={loading}>
-          Load older messages
+      {error && <p>Couldn't load messages.</p>}
+      {/* Hidden until the first page is in: `hasMore` is true before it. */}
+      {hasMore && !loading && (messages.length > 0 || error) && (
+        <button onClick={() => void loadMore()}>
+          {error ? "Try again" : "Load older messages"}
         </button>
       )}
       {messages.map((msg) => (
@@ -50,6 +56,12 @@ function MessageList({ conversationId }: { conversationId: string }) {
     </div>
   );
 }
+
+export function ConversationMessages({ conversationId }: { conversationId: string }) {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to read your messages.</p>;
+  return <MessageList key={user.id} conversationId={conversationId} />;
+}
 ```
 
 ## Parameters
@@ -62,8 +74,8 @@ function MessageList({ conversationId }: { conversationId: string }) {
   When provided, loads thread replies for this parent message ID instead of the main stream. Replies are sorted ascending (oldest first); `loadMore` fetches newer replies.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Number of messages per page. Defaults to `50`.
+<ParamField body="limit" type="number" default={50}>
+  Messages per page, from `1` to `100`; any other value makes the load fail with `400 chat/invalid-query` in `error`.
 </ParamField>
 
 <ParamField body="include" type="ChatMessageListIncludeParam">
@@ -79,7 +91,7 @@ function MessageList({ conversationId }: { conversationId: string }) {
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` while a fetch is in progress.
+  `true` while a page is loading, for any hook showing the same conversation (or thread).
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
@@ -87,7 +99,7 @@ function MessageList({ conversationId }: { conversationId: string }) {
 </ResponseField>
 
 <ResponseField name="hasMore" type="boolean">
-  `true` while `loadMore()` has something to fetch: a next page, or a load that failed.
+  `true` while `loadMore()` has something to fetch: a next page, or a load that failed. It is also `true` before the first page has loaded, so hide a "load more" button until then.
 </ResponseField>
 
 <ResponseField name="loadMore" type="() => Promise<void>">
@@ -101,6 +113,13 @@ function MessageList({ conversationId }: { conversationId: string }) {
 
 ## Notes
 
-- New messages that arrive via the socket (`message:created`) are added to the store automatically — no manual refetch needed. Thread replies go to their thread, never to the main stream.
-- After the socket reconnects, a thread loads the replies sent while it was offline. The main stream's catch-up is done by `ConversationProvider` (see [Missed Messages After a Reconnect](/v8/sdk/chat/real-time#missed-messages-after-a-reconnect)).
-- For integration guidance, see [Chat: Messages](/v8/sdk/chat/messages).
+- Live updates need `ChatProvider` and reach only conversations whose socket room the user is in: every conversation they were an active member of when the socket connected, plus any a `ConversationProvider` joins. A space chat opened for the first time after connecting gets no live messages here until a `ConversationProvider` mounts for it or the socket reconnects.
+- After the socket reconnects, a thread loads the replies sent while it was offline. The main stream's catch-up is done by `ConversationProvider` ([Missed Messages After a Reconnect](/v8/sdk/chat/real-time#missed-messages-after-a-reconnect)); used on its own, this hook doesn't load the messages missed while offline until `refetch()` is called.
+
+## See Also
+
+- [Chat: Messages](/v8/sdk/chat/messages)
+- [`useSendMessage`](/v8/hooks/chat/messages/use-send-message)
+- [`useMessageThread`](/v8/hooks/chat/messages/use-message-thread): a thread's replies with its parent
+- [`useMarkConversationAsRead`](/v8/hooks/chat/use-mark-conversation-as-read)
+- [List Messages](/v8/api-reference/chat/messages/list-messages): the endpoint

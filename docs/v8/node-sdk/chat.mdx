@@ -264,7 +264,7 @@ await sublay.chat.deleteConversation({
 
 ### fetchUnreadCount
 
-Returns the acting user's unread totals across all conversations.
+Returns the acting user's unread totals across all their conversations: unread messages, and conversations with at least one. A message counts when it is a top-level message from another user, sent after the user's read position in its conversation, and not deleted or removed; thread replies and the user's own messages never count, and muted conversations do. See [what counts as unread](/v8/api-reference/chat/conversations/unread-count#what-counts-as-unread).
 
 **Endpoint:** [`GET /chat/conversations/unread-count`](/v8/api-reference/chat/conversations/unread-count)
 
@@ -274,9 +274,13 @@ const { totalUnread, unreadConversationCount } = await sublay.chat.fetchUnreadCo
 });
 ```
 
-<ParamField body="actingUserId" type="string" required />
+<ParamField body="actingUserId" type="string" required>
+  The user whose unread totals are returned. Without it the call is refused with `400 chat/missing-user-id`.
+</ParamField>
 
 **Returns:** `Promise<{ totalUnread: number; unreadConversationCount: number }>`
+
+**Errors:** `400 chat/missing-user-id`, `400 chat/invalid-query` (`actingUserId` isn't a UUID), `404 chat/user-not-found`.
 
 ---
 
@@ -763,23 +767,31 @@ const names = data.map((reaction) => reaction.user.username);
 
 ### markAsRead
 
-Marks the conversation read up to a given message.
+Moves the acting user's read position in a conversation forward to a message's time, so it and everything before it stop counting as unread. It never moves back: an older message changes nothing. The server doesn't check that the message is in this conversation, so pass one from it. Nothing is sent over the real-time connection; other members see the new `lastReadAt` on the user's member row.
 
 **Endpoint:** [`POST /chat/conversations/:conversationId/read`](/v8/api-reference/chat/messages/mark-as-read)
 
 ```typescript
 await sublay.chat.markAsRead({
-  conversationId: "cnv_abc123",
-  messageId: "msg_xyz",
-  actingUserId: "usr_abc123",
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+  messageId: "e1a3c5e7-9b2d-4f6a-8c0e-2a4c6e8b0d13",
+  actingUserId: "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
 });
 ```
 
-<ParamField body="conversationId" type="string" required />
-<ParamField body="messageId" type="string" required>The message up to which the conversation is marked read.</ParamField>
-<ParamField body="actingUserId" type="string" required>The acting user (must be a member).</ParamField>
+<ParamField body="conversationId" type="string" required>
+  UUID of the conversation.
+</ParamField>
+<ParamField body="messageId" type="string" required>
+  UUID of the message to mark as read up to: the newest one the user has seen in the conversation's main stream. An id that matches no message changes nothing.
+</ParamField>
+<ParamField body="actingUserId" type="string" required>
+  The user whose read position moves. They must be an active member of the conversation (in a space chat, they must have opened it). Without it the call is refused with `400 chat/missing-user-id`.
+</ParamField>
 
 **Returns:** `Promise<void>`
+
+**Errors:** `400 chat/invalid-body`, `400 chat/missing-user-id`, `403 chat/not-a-member`, `404 chat/not-found`, `404 chat/user-not-found`.
 
 ---
 
@@ -873,18 +885,18 @@ Removes a message in a space conversation.
 
 ```typescript
 await sublay.spaces.moderateSpaceChatMessage({
-  spaceId: "spc_abc123",
-  messageId: "msg_xyz",
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  messageId: "e1a3c5e7-9b2d-4f6a-8c0e-2a4c6e8b0d13",
   action: "remove",
   moderationReason: "Off-topic",
-  actingUserId: "usr_mod123",
+  actingUserId: "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
 });
 ```
 
 <ParamField body="spaceId" type="string" required />
 <ParamField body="messageId" type="string" required />
 <ParamField body="action" type='"remove"' required>The moderation action. Chat messages are never held for approval, so `"remove"` is the only value.</ParamField>
-<ParamField body="moderationReason" type="string | null">Why the message was removed, stored as its `moderationReason`, which its sender and the space's moderators can see. Trimmed; up to 1,000 characters. `null` or an empty string for no reason.</ParamField>
+<ParamField body="moderationReason" type="string | null">Why the message was removed, stored as its `moderationReason`, which its sender, the space's moderators and users whose project `role` is `admin` or `moderator` can see. Trimmed; up to 1,000 characters. `null` or an empty string for no reason.</ParamField>
 <ParamField body="actingUserId" type="string" required>The moderator the request acts as: they must be a moderator or admin of the space or of a space above it, and the action is recorded as theirs.</ParamField>
 
 **Returns:** `Promise<{ moderationStatus: "removed" | null }>`: `null` for a message its author deleted (and nobody removed), which is left as it was.

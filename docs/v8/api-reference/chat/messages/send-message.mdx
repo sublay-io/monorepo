@@ -10,74 +10,70 @@ description: "Send a message to a conversation"
 | **Bundle** | [`chat`](/v8/bundles) |
 | **Rate limit** | 60 requests per minute per IP |
 
-Creates a new message in a conversation. The caller must be an active member. At least one of `content`, `gif`, or an uploaded image or file is required.
+Sends a message to a conversation, or a reply in one of its threads. At least one of `content`, `gif`, or an uploaded image or file is required. The message can quote another message of the conversation (`quotedMessageId`) and reply in a thread (`parentMessageId`); threads are one level deep.
 
-For space conversations with `postingPermission: "team"`, only users with `admin` or `moderator` role in the parent Space can send messages.
+Who may send:
+
+- **Direct and group conversations:** an active member. A former member (who left or was removed) can still read the history up to when they left, but sending answers `403 chat/not-a-member`.
+- **Space chats:** an active member of the conversation, which means an active member of the space who has opened its chat ([Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it). An active member of the space who hasn't opened it yet gets `403 chat/not-a-member`. When the conversation's `postingPermission` is `"team"`, only admins and moderators of the space, or of a space above it, can send (`403 chat/forbidden`). Power from above doesn't make anyone a member of the chat: they still need to have opened it.
+- A suspended user can't send (`403 user/suspended`), also when a service key acts as them.
+- Banned in the space itself: `404 chat/not-found` (a ban ends the space membership and closes the chat to them). An active member of the space who is banned in a space above it: `403 chat/banned`.
+- In a direct conversation where one of the two users has blocked the other, sending answers `403 chat/conversation-read-only`. The conversation stays readable. Group and space conversations aren't affected by blocks.
 
 A conversation the caller can't see answers `404 chat/not-found`, exactly like one that doesn't exist: a direct or group conversation they were never in, or a space chat whose space they aren't an active member of or can't see ([visibility](/v8/data-models/space#visibility)), including a pending, rejected or banned member and someone who left or was removed from the space, even while they still hold a conversation membership. See [who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation).
 
-Sending is refused while the caller is banned. Banned in the space itself: `404 chat/not-found` (a ban ends the space membership and the chat membership). An active member of the space who is banned in a space above it: `403 chat/banned`.
-
-In a direct conversation where one of the two users has blocked the other, sending answers `403 chat/conversation-read-only`. The conversation stays readable.
-
-This endpoint accepts `multipart/form-data` to upload images and files with the message. A message's files are set when it is sent: editing a message changes its text only, and deleting it deletes its files.
+A message's files are set when it is sent: [editing](/v8/api-reference/chat/messages/edit-message) changes its text, GIF, mentions and metadata, never its files, and an author's [delete](/v8/api-reference/chat/messages/delete-message) deletes them.
 
 ## Path Parameters
 
 <ParamField path="conversationId" type="string" required>
-  The ID of the conversation to send the message to.
+  The UUID of the conversation to send the message to.
 </ParamField>
 
 ## Body Parameters
 
 <ParamField body="content" type="string | null">
-  Text content of the message. Optional if a GIF or file is provided. `null` or an empty string means no content; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
+  Text of the message, trimmed, up to 4000 characters; longer is refused with `400 chat/invalid-body`. Optional if a GIF or file is sent. `null` or an empty string means no content; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 <ParamField body="gif" type="object | null">
-  GIF attachment. Optional. See [GifData](/v8/data-models/chat-message#gifdata) for the expected shape. Its `url`, `gifUrl` and `gifPreviewUrl` must each be a web link starting with `http://` or `https://`; anything else is refused with `400 chat/invalid-body`, `param` naming the field (e.g. `"gif.gifUrl"`). `null` or an empty string for none.
+  GIF attachment, with all six [GifData](/v8/data-models/chat-message#gifdata) fields. Its `url`, `gifUrl` and `gifPreviewUrl` must each be a web link starting with `http://` or `https://`; anything else is refused with `400 chat/invalid-body`, `param` naming the field (e.g. `"gif.gifUrl"`). `null` or an empty string for none.
 </ParamField>
 
 <ParamField body="mentions" type="array">
-  Array of [Mention](/v8/data-models/chat-message#mention) objects for @mentions in the message content. Optional. At most 50 items: more refuses the request with `400 chat/invalid-body`.
+  [Mention](/v8/data-models/chat-message#mention) objects for @mentions in the text. At most 50 items: more refuses the request with `400 chat/invalid-body`. Mentions are stored with the message and returned as sent; the server doesn't check them against users or spaces, and doesn't notify the people mentioned.
 </ParamField>
 
 <ParamField body="parentMessageId" type="string | null">
-  ID of a message in this conversation to reply to in a thread. The referenced message must be a main-stream message (threads are one level deep only) that isn't [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages). Optional. Set at creation only. Leave it out or send `null` for a message that isn't a reply; `""` is refused (`400 chat/invalid-body`), and so is the string `"none"` (`400 chat/unsupported-param`). See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
+  UUID of a message in this conversation to reply to in its thread. It must be a top-level message (threads are one level deep) that isn't [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages); otherwise `400 chat/invalid-parent`. Set at creation only. Leave it out or send `null` for a message that isn't a reply; `""` is refused (`400 chat/invalid-body`), and so is the string `"none"` (`400 chat/unsupported-param`). See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
 </ParamField>
 
 <ParamField body="quotedMessageId" type="string | null">
-  ID of a message to quote inline. The message stays in the main stream but renders the quoted content as a preview. Must be a message in this conversation that isn't [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages). Optional. Set at creation only. Leave it out or send `null` for none; `""` is refused (`400 chat/invalid-body`), and so is the string `"none"` (`400 chat/unsupported-param`). See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
+  UUID of a message to quote inline. Must be a message in this conversation (a top-level message or a thread reply) that isn't [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages); otherwise `400 chat/invalid-quote`. The new message is returned with it as `quotedMessage`. Set at creation only. Leave it out or send `null` for none; `""` is refused (`400 chat/invalid-body`), and so is the string `"none"` (`400 chat/unsupported-param`). See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
 </ParamField>
 
 <ParamField body="metadata" type="object">
-  Custom key-value data, up to 64 KB as JSON; a larger object is refused with `400 chat/invalid-body`. Optional.
+  Custom key-value data, up to 64 KB as JSON. Defaults to `{}`. `null` and a larger object are refused with `400 chat/invalid-body`.
 </ParamField>
 
 <ParamField body="localId" type="string | null">
-  Client-generated identifier for optimistic deduplication. The server echoes it back in the response but never stores it. Optional. `null` or an empty string is the same as leaving it out.
+  An id of your own, up to 100 characters, for matching an optimistic copy of the message with the saved one. The response echoes it; it isn't stored, so no other read or event carries it. `null` or an empty string is the same as leaving it out.
 </ParamField>
 
 <ParamField body="images" type="file[]">
-  Images (multipart/form-data), up to 50 MB each, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for chat images: each comes back with `image` and its variants. A request takes at most 20 files over `images` and `files` together. Optional. Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)).
+  Images (multipart/form-data), up to 50 MB each, processed into variants as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for chat images: each comes back with `image` and its variants. A request takes at most 20 files over `images` and `files` together. Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)). Requires the `files-images` bundle.
 </ParamField>
 
 <ParamField body="files" type="file[]">
-  Files (multipart/form-data), up to 50 MB each, stored as uploaded. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)), and its `image` is `null`, an image sent here included. Optional. Takes any file except programs, scripts, installers, disk images and Office files with macros ([Accepted files](/v8/data-models/file#accepted-files)).
+  Files (multipart/form-data), up to 50 MB each, stored as uploaded. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)), and its `image` is `null`, an image sent here included. Takes any file except programs, scripts, installers, disk images and Office files with macros ([Accepted files](/v8/data-models/file#accepted-files)), and only the [file types](/v8/sdk/storage/upload-settings#accepted-file-types) the project accepts for the `chat` kind. Requires the `files-images` bundle.
 </ParamField>
 
 <ParamField body="pathParts" type="string[]">
   Sub-folders for every file this request stores, under the project's base folder for the `chat` kind (`chat` unless the project renamed or cleared it) and before the server's own structure ([Folders](/v8/sdk/storage/upload-settings#folders)). In a multipart body, send it as a JSON string (`'["albums", "2026"]'`). Refused with `400 chat/client-folders-off` when the project's settings turn client sub-folders off for the `chat` kind. A request that stores no file doesn't use it, but it's still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules): an empty or blank folder, or one that is, or contains, `.` or `..`, or that contains `?`, `#` or an encoded slash, gets `400 chat/invalid-body` with `param` `pathParts`, as do folders that, with the base folder, take more than 500 bytes (UTF-8) joined by `/`.
 </ParamField>
 
-The message's `files` list the images first, then the files, each in upload order. Uploads require the `files-images` bundle.
-
 <ParamField body="include" type="string | string[]">
   `files` — adds the message's `files` (images first, then files, images with their variants), its sender's `avatarFile`, and the quoted message's `files` and sender's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. In the body, as a string or an array (in a multipart body also a JSON-string array such as `'["files"]'` or a repeated field); matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
-</ParamField>
-
-<ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. The message author; must be an active member. On a multipart request, send it as a form field. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
 
 ### Space-scoped Reputation
@@ -98,17 +94,137 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
   `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
 </ParamField>
 
+<ParamField body="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as. The message's sender; must be an active member. On a multipart request, send it as a form field. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
+</ParamField>
+
 <Note>
   Every field goes in the body (or the multipart form). A body field sent in the query string returns `400 chat/wrong-location`.
 </Note>
 
+## File Uploads
+
+Send the message as `multipart/form-data` to upload images and files with it. Every other field is then text, so send `gif`, `mentions`, `metadata` and `pathParts` as JSON strings. A message with only images or files is valid.
+
+```ts
+async function sendPhoto(accessToken: string, conversationId: string, photo: File) {
+  const form = new FormData();
+  form.append("content", "From today's walk");
+  form.append("images", photo);
+  form.append("include", "files");
+
+  const response = await fetch(
+    `https://api.sublay.io/v8/YOUR_PROJECT_ID/chat/conversations/${conversationId}/messages`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${accessToken}` },
+      body: form,
+    }
+  );
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error);
+  return body; // the message; its `files` holds the photo
+}
+```
+
+Don't set `Content-Type` yourself: `fetch` adds it with the boundary. The message's `files` list the images first, then the files, each in upload order. The whole body can be up to 250 MB. A request with no credentials gets `401` before any uploaded file is read.
+
+## What Sending Does
+
+- **Real-time:** every connected socket in the conversation's room gets `message:created` with the message, the sender's own included. It always carries the message's files and the avatars, whatever the request's `include`, and never the [moderation fields](/v8/data-models/chat-message#moderation-fields). A thread reply also sends `thread:reply_count` with the parent's new `threadReplyCount`. See [Real-time](/v8/sdk/chat/real-time).
+- **The conversation:** `lastMessageAt` moves to the message's time, for a thread reply too. The conversation's `lastMessage` in the [conversation list](/v8/api-reference/chat/conversations/list-conversations) is always the newest top-level message, never a thread reply.
+- **Threads:** a reply adds 1 to its parent's `threadReplyCount`.
+- **Unread counts:** the message counts as unread for the other members, unless it is a thread reply. See [Unread Count](/v8/api-reference/chat/conversations/unread-count).
+- **Push:** the conversation's other active members get a `message` [push notification](/v8/notification-preferences), except those connected to chat at the time, those who muted the conversation and those who turned the `message` type off. No in-app notification is created, and mentions send nothing of their own.
+- **Webhooks:** the `message.created` [validation webhook](/v8/webhooks#validation-events-blocking) runs before anything is stored and can refuse the message (`400 chat/webhook-validation-failed`); `message.created.complete` is sent after it is saved. See [Webhooks](/v8/webhooks).
+- **AI search:** the text is indexed for [AI search](/v8/semantic-search-ai) after the response, when the project's plan includes it.
+
 ## Response
 
-Returns the created [ChatMessage](/v8/data-models/chat-message) object, with `user` (a [user summary](/v8/data-models/user#user-summary)), `quotedMessage`, `reactionCounts` (empty on creation), and `userReactions` (empty on creation). Its `files` (images with their variants) and the senders' `avatarFile` come only with `include=files`; send it with an upload to show the files without fetching the message again. The `message:created` event sent to the conversation always carries them (see [Real-time](/v8/sdk/chat/real-time)). If `localId` was provided, it is echoed in the response.
+Returns the created [ChatMessage](/v8/data-models/chat-message) with HTTP `201`, with `user` (a [user summary](/v8/data-models/user#user-summary)), `quotedMessage`, and `localId` if one was sent. It has no `reactionCounts` or `userReactions`: a new message has no reactions, and reads return them. Its `files` (images with their variants) and the senders' `avatarFile` come only with `include=files`; send it with an upload to show the files without fetching the message again. A sender is never shown its own message as a placeholder, but a quoted message removed after the quote check can be one.
+
+```json
+{
+  "id": "5c1e7a9b-3d2f-4e6a-8b0c-2d4f6a8b0c13",
+  "conversationId": "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+  "spaceId": null,
+  "userId": "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
+  "content": "See you at 6?",
+  "gif": null,
+  "mentions": [],
+  "metadata": {},
+  "parentMessageId": null,
+  "quotedMessageId": null,
+  "threadReplyCount": 0,
+  "editedAt": null,
+  "userDeletedAt": null,
+  "moderationStatus": null,
+  "moderatedAt": null,
+  "moderatedById": null,
+  "moderatedByType": null,
+  "moderationReason": null,
+  "createdAt": "2026-12-21T10:15:00.000Z",
+  "updatedAt": "2026-12-21T10:15:00.000Z",
+  "localId": "c0a8e7f2-5b1d-4f3a-9e6c-8d2b4a6f0e17",
+  "user": {
+    "id": "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
+    "foreignId": null,
+    "role": "visitor",
+    "name": "Dana Levi",
+    "username": "dana",
+    "avatar": null,
+    "avatarFileId": null,
+    "reputation": 12,
+    "metadata": {}
+  },
+  "quotedMessage": null
+}
+```
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Params — 400">
+    `conversationId` isn't a UUID. Checked before sign-in and the endpoint's other checks.
+    ```json
+    { "error": "Invalid conversation id: expected a UUID.", "code": "chat/invalid-params", "param": "conversationId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Body — 400">
+    A field fails validation. `error` names the field and the problem, and `param` the field:
+
+    - `content` is longer than 4000 characters;
+    - `gif` is missing one of its six fields, one isn't a string, or one of its links isn't a web link;
+    - a `mentions` item doesn't match one of the two shapes, or there are more than 50;
+    - `parentMessageId`, `quotedMessageId` or `actingUserId` isn't a UUID (`""` included);
+    - `metadata` isn't an object, or is larger than 64 KB;
+    - `localId` is longer than 100 characters;
+    - `include` has a value other than `files`.
+
+    ```json
+    { "error": "content: Too big: expected string to have <=4000 characters.", "code": "chat/invalid-body", "param": "content" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid JSON Field — 400">
+    On a `multipart/form-data` request, `gif`, `mentions` or `metadata` isn't valid JSON. `param` names the field.
+    ```json
+    { "error": "Invalid JSON in 'metadata' field.", "code": "chat/invalid-body", "param": "metadata" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Folders — 400">
+    `pathParts` isn't a JSON array of strings, or breaks the [folder rules](/v8/sdk/storage/upload-settings#folder-rules). Nothing is stored.
+    ```json
+    { "error": "pathParts: pathParts can't contain '.' or '..' segments, '?', '#' or encoded slashes.", "code": "chat/invalid-body", "param": "pathParts" }
+    ```
+    An empty or blank folder in `pathParts`:
+    ```json
+    { "error": "pathParts: pathParts can't contain an empty or blank folder.", "code": "chat/invalid-body", "param": "pathParts" }
+    ```
+    The base folder and `pathParts` take more than 500 bytes together:
+    ```json
+    { "error": "Together with this project's base folder for chat uploads, pathParts can take at most 500 bytes, joined by '/'.", "code": "chat/invalid-body", "param": "pathParts" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
@@ -143,6 +259,26 @@ Returns the created [ChatMessage](/v8/data-models/chat-message) object, with `us
       "param": "userId"
     }
     ```
+
+    `parentMessageId` or `quotedMessageId` is the string `"none"`:
+
+    ```json
+    {
+      "error": "`parentMessageId: \"none\"` isn't supported in a request body. For a message that isn't a reply, send `parentMessageId: null` or leave it out.",
+      "code": "chat/unsupported-param",
+      "param": "parentMessageId"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Upload Options Sent — 400">
+    The request sent `images.options` or `files.options`. Uploads take no options: how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not the file itself was sent, and nothing is stored. `param` names the field.
+    ```json
+    { "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.", "code": "chat/unsupported-param", "param": "images.options" }
+    ```
+    For `files.options`:
+    ```json
+    { "error": "v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.", "code": "chat/unsupported-param", "param": "files.options" }
+    ```
   </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
@@ -151,6 +287,7 @@ Returns the created [ChatMessage](/v8/data-models/chat-message) object, with `us
     ```
   </Accordion>
   <Accordion title="Empty Message — 400">
+    None of `content`, `gif`, `images` or `files` was sent. Blank `content` doesn't count.
     ```json
     { "error": "Message must have content, a GIF, or at least one file.", "code": "chat/empty-message" }
     ```
@@ -167,23 +304,31 @@ Returns the created [ChatMessage](/v8/data-models/chat-message) object, with `us
     { "error": "Quoted message not found in this conversation.", "code": "chat/invalid-quote", "param": "quotedMessageId" }
     ```
   </Accordion>
-  <Accordion title="Invalid JSON Field — 400">
-    On a `multipart/form-data` request, `gif`, `mentions` or `metadata` isn't valid JSON. `param` names the field.
+  <Accordion title="Unsupported File Type — 400">
+    One file of a type that isn't accepted refuses the whole request. `param` names its field.
+
+    In `images`, a file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF. `error` names the formats or, for a GIF or HEIC, says why:
+
     ```json
-    { "error": "Invalid JSON in 'metadata' field.", "code": "chat/invalid-body", "param": "metadata" }
+    { "error": "Unsupported image type: image/bmp. Image fields take JPEG, PNG, WebP, AVIF or TIFF.", "code": "chat/unsupported-file-type", "param": "images" }
+    ```
+
+    In `files`, a program, script, installer, disk image or Office file with macros, or a file that couldn't be checked (see [Accepted files](/v8/data-models/file#accepted-files)). `error` names the file:
+
+    ```json
+    { "error": "Programs, scripts and files with macros can't be uploaded: `invoice.exe`.", "code": "chat/unsupported-file-type", "param": "files" }
+    ```
+
+    In `files`, a type that isn't among the [file types](/v8/sdk/storage/upload-settings#accepted-file-types) the project accepts for the `chat` kind:
+
+    ```json
+    { "error": "This project doesn't accept application/zip files for chat uploads.", "code": "chat/unsupported-file-type", "param": "files" }
     ```
   </Accordion>
-  <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `413 chat/file-too-large` (a file over 50 MB), `413 chat/too-many-files` (more than 20 files), `chat/unsupported-file-type` or `chat/unexpected-file-field` (a file in a field other than `images` and `files`), with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 chat/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 chat/invalid-image`. A file in `files` that is a program, script, installer, disk image or Office file with macros, or that couldn't be checked, refuses the whole request with `400 chat/unsupported-file-type`, `param` `files` and `error` naming the file (for example ``"Programs, scripts and files with macros can't be uploaded: `invoice.exe`."``). See [Accepted files](/v8/data-models/file#accepted-files). A file over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `chat` kind gets `413 chat/file-too-large`, naming the limit. A file in `files` that isn't among the [file types](/v8/sdk/storage/upload-settings#accepted-file-types) the project accepts for the `chat` kind gets `400 chat/unsupported-file-type` ("This project doesn't accept application/zip files for chat uploads.").
-  </Accordion>
-  <Accordion title="Upload Options Sent — 400">
-    The request sent `images.options` or `files.options`. Uploads take no options: how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not the file itself was sent, and nothing is stored. `param` names the field.
+  <Accordion title="Unexpected File Field — 400">
+    A file was sent in a field other than `images` and `files`. `param` names the field. Malformed multipart bodies get the shared `request/*` errors ([Upload errors](/v8/api-reference/getting-started#upload-errors)).
     ```json
-    { "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.", "code": "chat/unsupported-param", "param": "images.options" }
-    ```
-    For `files.options`:
-    ```json
-    { "error": "v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.", "code": "chat/unsupported-param", "param": "files.options" }
+    { "error": "Unexpected file field `photo`: this endpoint doesn't take a file there, or not that many.", "code": "chat/unexpected-file-field", "param": "photo" }
     ```
   </Accordion>
   <Accordion title="Client Folders Off — 400">
@@ -192,24 +337,13 @@ Returns the created [ChatMessage](/v8/data-models/chat-message) object, with `us
     { "error": "Custom sub-folders are turned off for chat uploads in this project's settings.", "code": "chat/client-folders-off", "param": "pathParts" }
     ```
   </Accordion>
-  <Accordion title="Invalid Folders — 400">
-    `pathParts` isn't a JSON array of strings, or breaks the [folder rules](/v8/sdk/storage/upload-settings#folder-rules). Nothing is stored.
+  <Accordion title="Rejected by Webhook — 400">
+    Your project's `message.created` [validation webhook](/v8/webhooks#validation-events-blocking) didn't approve the message, couldn't be reached, or sent a response without a valid signature. Nothing is stored. `error` is the `message` your webhook responded with, when it sent one.
     ```json
-    { "error": "pathParts: pathParts can't contain '.' or '..' segments, '?', '#' or encoded slashes.", "code": "chat/invalid-body", "param": "pathParts" }
-    ```
-    An empty or blank folder in `pathParts`:
-    ```json
-    { "error": "pathParts: pathParts can't contain an empty or blank folder.", "code": "chat/invalid-body", "param": "pathParts" }
-    ```
-    The base folder and `pathParts` take more than 500 bytes together:
-    ```json
-    { "error": "Together with this project's base folder for chat uploads, pathParts can take at most 500 bytes, joined by '/'.", "code": "chat/invalid-body", "param": "pathParts" }
+    { "error": "Validation rejected.", "code": "chat/webhook-validation-failed" }
     ```
   </Accordion>
-  <Accordion title="Not signed in — 401 / 403">
-    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired. Checked before any uploaded file is read, so a request with no credentials gets `401` rather than a body or acting-user error.
-  </Accordion>
-  <Accordion title="Forbidden — 403">
+  <Accordion title="Not a Member — 403">
     The acting user can see the conversation but has no active membership row in it: a former member of the group (who left or was removed), or an active member of the space who hasn't opened its chat yet or left it while staying in the space ([Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it again).
     ```json
     { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
@@ -222,7 +356,7 @@ Returns the created [ChatMessage](/v8/data-models/chat-message) object, with `us
     ```
   </Accordion>
   <Accordion title="Team Only — 403">
-    The space chat's `postingPermission` is `"team"` and the caller isn't an admin or moderator of the space or of a space above it. Power from above doesn't make anyone a member of the chat: they still need to be in it to post.
+    The space chat's `postingPermission` is `"team"` and the caller isn't an admin or moderator of the space or of a space above it. Power from above doesn't make anyone a member of the chat: they still need to have opened it to post.
     ```json
     { "error": "Only admins and moderators of the space, or of a space above it, can post in this conversation.", "code": "chat/forbidden" }
     ```
@@ -231,6 +365,17 @@ Returns the created [ChatMessage](/v8/data-models/chat-message) object, with `us
     The caller is an active member of the chat's space but is banned in a space above it. Banned in the space itself answers `404 chat/not-found` instead.
     ```json
     { "error": "You are banned from this space or a space above it.", "code": "chat/banned" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting user is suspended, also when a service key acts as them. Nothing is sent. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
     ```
   </Accordion>
   <Accordion title="Bundle Not Installed — 403">
@@ -251,24 +396,49 @@ Returns the created [ChatMessage](/v8/data-models/chat-message) object, with `us
     { "error": "Conversation not found.", "code": "chat/not-found" }
     ```
   </Accordion>
+  <Accordion title="Too Many Files — 413">
+    The request carries more than 20 files, counting `images` and `files` together.
+    ```json
+    { "error": "A request takes at most 20 files, over all its file fields together.", "code": "chat/too-many-files" }
+    ```
+  </Accordion>
+  <Accordion title="File Too Large — 413">
+    A file is over 50 MB, or over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `chat` kind. `error` gives the limit and `param` the field (`images` or `files`). A whole body over 250 MB gets `413 request/body-too-large` instead.
+    ```json
+    { "error": "`images` is over the 50 MB per-file limit.", "code": "chat/file-too-large", "param": "images" }
+    ```
+    ```json
+    { "error": "`files` is over this project's 5 MB per-file limit for chat uploads.", "code": "chat/file-too-large", "param": "files" }
+    ```
+  </Accordion>
   <Accordion title="Invalid Image — 422">
+    A file in `images` can't be read as an image. `error` names the file as it was uploaded.
     ```json
     { "error": "File \"photo.png\" is not a valid image.", "code": "chat/invalid-image", "param": "images" }
     ```
-    A file in `images` can't be read as an image. `error` names the file as it was uploaded.
     An image over 10000 px on a side gets the same code. `error` gives its size:
     ```json
     { "error": "File \"photo.png\" is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "chat/invalid-image", "param": "images" }
     ```
   </Accordion>
   <Accordion title="Storage Quota Reached — 429">
+    The uploaded files would take the project past its plan's file-storage limit. Nothing is sent or stored.
     ```json
     {
-      "error": "Quota reached for storageFileBytes. Current: …, Action size: …, Limit: ….",
+      "error": "Quota reached for storageFileBytes. Current: 1073000000, Action size: 2400000, Limit: 1073741824.",
       "code": "project/quota-reached",
-      "details": { "current": 0, "actionSize": 0, "limit": 0, "metric": "storageFileBytes" }
+      "details": { "current": 1073000000, "actionSize": 2400000, "limit": 1073741824, "metric": "storageFileBytes" }
     }
     ```
-    The uploaded files would take the project past its plan's file-storage limit. Nothing is sent or stored.
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useSendMessage`](/v8/hooks/chat/messages/use-send-message): the React hook, with an optimistic copy
+- [`chat.sendMessage` in the Node SDK](/v8/node-sdk/chat#sendmessage)
+- [`chat.sendMessage` in the JS SDK](/v8/js-sdk/chat#sendmessage)
+- [ChatMessage](/v8/data-models/chat-message)
+- [Edit Message](/v8/api-reference/chat/messages/edit-message)
+- [List Messages](/v8/api-reference/chat/messages/list-messages)
+- [Real-time](/v8/sdk/chat/real-time)

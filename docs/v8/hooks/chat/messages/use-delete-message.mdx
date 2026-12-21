@@ -12,51 +12,105 @@ icon: "plug"
 
 ## Overview
 
-Returns an async function that deletes a message. Once the server accepts the delete, the message in the local store becomes the placeholder the server returns for it: for your own message, `userDeletedAt` is set and its content is cleared, sender kept; for another member's message (a group admin's delete), `moderationStatus` is `"removed"` and its content and sender are cleared. Every loaded copy is updated, including one quoted inside another message. See [Deleted and removed messages](/v8/data-models/chat-message#deleted-and-removed-messages).
+`useDeleteMessage` returns a function that deletes a message as the signed-in user:
 
-An author's delete erases the message's text, GIF, mentions, metadata, files and AI search entry, and keeps its sender, thread replies and reactions; a group admin's removal keeps the text. See [What an author's delete erases](/v8/api-reference/chat/messages/delete-message#what-deleting-your-own-message-erases).
+- **Their own message:** erases its text, GIF, mentions, metadata, files and AI search entry, and keeps its sender, thread replies and reactions. See [What an author's delete erases](/v8/api-reference/chat/messages/delete-message#what-deleting-your-own-message-erases). Someone who left the conversation can still delete their own messages, up to when they left.
+- **Another member's message, as an active `admin` of a group conversation:** removes it (`moderationStatus: "removed"`). Nothing is erased: its author still sees it, everyone else sees a placeholder. Direct conversations and space chats have no admins; a space's team removes messages with [Moderate Message](/v8/api-reference/spaces/moderation/moderate-message).
 
-<Note>Requires `ChatProvider` in the component tree.</Note>
+A suspended user can't delete. A deleted message can't be deleted again, and a removed one can't be removed again.
+
+**What it updates locally.** Nothing changes until the server answers (not optimistic). Then every loaded copy of the message, one quoted inside another message included, becomes the placeholder the server returns for it from then on: for your own message, `userDeletedAt` is set and its content is cleared, sender kept; for another member's, `moderationStatus` is `"removed"` and its content and sender are cleared. See [Deleted and removed messages](/v8/data-models/chat-message#deleted-and-removed-messages). Under [`ChatProvider`](/v8/sdk/chat/setup), the other members get `message:deleted` or `message:removed` and their copies change the same way. A failed delete leaves the message as it was and rejects.
 
 ## Usage Example
 
-```tsx
-import { useDeleteMessage } from "@sublay/react-js";
+A delete button with a confirmation. Show it on the signed-in user's own messages, and in a group conversation on everyone's when the user is an active admin (`conversation.currentMember?.isActive && conversation.currentMember.role === "admin"`, from [`useConversation`](/v8/hooks/chat/conversations/use-conversation)). Skip messages already deleted or removed, and copies still sending (their `id` starts with `temp-`).
 
-function MessageActions({
-  conversationId,
-  messageId,
+```tsx
+import { useState } from "react";
+import { useDeleteMessage, isSublayError, type ChatMessage } from "@sublay/react-js";
+
+export function DeleteMessageButton({
+  message,
+  isOwn,
 }: {
-  conversationId: string;
-  messageId: string;
+  message: ChatMessage;
+  isOwn: boolean;
 }) {
-  const deleteMsg = useDeleteMessage();
+  const deleteMessage = useDeleteMessage();
+  const [deleting, setDeleting] = useState<boolean>(false);
+  const [error, setError] = useState<string>("");
+
+  const handleDelete = async () => {
+    const question = isOwn
+      ? "Delete this message? Its text and files are erased."
+      : "Remove this message for everyone else?";
+    if (!window.confirm(question)) return;
+    setDeleting(true);
+    setError("");
+    try {
+      await deleteMessage({ conversationId: message.conversationId, messageId: message.id });
+    } catch (err) {
+      const code = isSublayError(err) ? err.code : undefined;
+      if (code === "chat/message-not-found") setError("This message is already gone.");
+      else if (code === "chat/forbidden") setError("Only the sender or a group admin can delete this.");
+      else setError("Couldn't delete the message. Try again.");
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
-    <button onClick={() => deleteMsg({ conversationId, messageId })}>
-      Delete
-    </button>
+    <>
+      <button onClick={handleDelete} disabled={deleting}>
+        {isOwn ? "Delete" : "Remove"}
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </>
   );
 }
 ```
 
 ## Parameters
 
-The hook returns a function. That function accepts:
+Passed to the returned function, as one object.
 
 <ParamField body="conversationId" type="string" required>
-  The ID of the conversation that contains the message.
+  The UUID of the conversation that holds the message.
 </ParamField>
 
 <ParamField body="messageId" type="string" required>
-  The ID of the message to delete.
+  The UUID of the message to delete.
 </ParamField>
 
 ## Returns
 
-`Promise<void>`
+<ResponseField name="deleteMessage" type="(params: DeleteMessageParams) => Promise<void>">
+  Deletes the message. Resolves with nothing once the server accepted it.
+</ResponseField>
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror), and logs the failure to the console. It has no `code` when no project is set, or when nobody is signed in (`401`).
+
+| Code | Meaning |
+|---|---|
+| `chat/invalid-params` | `conversationId` or `messageId` isn't a UUID |
+| `chat/forbidden` | Someone else's message, and the user isn't an active admin of this group conversation |
+| `chat/not-a-member` | The user was never a member of the conversation |
+| `chat/conversation-read-only` | A direct conversation where one user blocks the other |
+| `user/suspended` | The user is suspended |
+| `chat/not-found` | The conversation doesn't exist, or the user can't see it |
+| `chat/message-not-found` | The message doesn't exist in this conversation, was sent after the user left, is already deleted, or is already removed |
 
 ## Notes
 
-- Other participants see it in real time through the `message:deleted` or `message:removed` socket event, which `ChatProvider` handles automatically, and their local copy becomes the same placeholder.
-- For integration guidance, see [Chat: Messages](/v8/sdk/chat/messages).
+- A delete doesn't lower the parent's `threadReplyCount`, doesn't change the conversation's `lastMessageAt`, and sends no push or webhook.
+- Deleting your own message closes its open report, if any.
+
+## See Also
+
+- [Delete Message](/v8/api-reference/chat/messages/delete-message): the endpoint
+- [Use edit message](/v8/hooks/chat/messages/use-edit-message)
+- [Moderate Message](/v8/api-reference/spaces/moderation/moderate-message)
+- [Chat: Messages](/v8/sdk/chat/messages)
+- [ChatMessage](/v8/data-models/chat-message)

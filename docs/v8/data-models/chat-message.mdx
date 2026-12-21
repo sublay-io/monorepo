@@ -3,39 +3,39 @@ title: "ChatMessage"
 description: "The shape of a chat message object returned by the Chat API and SDK"
 ---
 
-A `ChatMessage` represents a single message in a conversation. Messages support text content, GIF attachments, file attachments, @mentions, emoji reactions, threading (replies to a parent message), and quoting.
+A `ChatMessage` represents a single message in a [conversation](/v8/data-models/conversation), in the [`chat`](/v8/bundles) bundle. Messages support text content, GIF attachments, file attachments (with the `files-images` bundle), @mentions, emoji reactions, threading (replies to a parent message), and quoting. Reads, [Send Message](/v8/api-reference/chat/messages/send-message), [Edit Message](/v8/api-reference/chat/messages/edit-message) and the `message:created` socket event all return this shape; the table says where a field is missing from one of them.
 
 ## Properties
 
 | Property | Type | Description |
 |----------|------|-------------|
 | `id` | `string` | Unique message identifier (UUID). |
-| `localId` | `string \| undefined` | Locally-generated UUID echoed by the server. Never stored in the database. Used for optimistic deduplication — matching a temporary local entry to the confirmed server response. |
+| `localId` | `string \| undefined` | The id the sender passed to [Send Message](/v8/api-reference/chat/messages/send-message), echoed only in that response. Never stored, so no read or event carries it. Used to match an optimistic local copy with the saved message; the React SDK sets it to a UUID of its own. |
 | `conversationId` | `string` | ID of the conversation this message is in. |
 | `spaceId` | `string \| null` | The space of the message's conversation, for a space chat message. `null` in direct and group conversations. |
-| `userId` | `string \| null` | ID of the user who sent the message. `null` if the sender's account has since been deleted, and on a [removed message](#deleted-and-removed-messages) for everyone but its author. |
+| `userId` | `string \| null` | ID of the user who sent the message, also on a [deleted message](#deleted-and-removed-messages). `null` if the sender's account has since been deleted, and on a removed message for everyone but its author. |
 | `user` | `UserSummary \| null` | The sender as a [`UserSummary`](/v8/data-models/user#user-summary), with `spaceReputation` added when requested and `avatarFile` with `include=files`. `null` when `userId` is `null`. |
-| `content` | `string \| null` | Text content of the message. `null` for GIF-only or file-only messages. |
-| `gif` | `GifData \| null` | GIF attachment data. `null` if no GIF was attached. |
-| `mentions` | `Mention[]` | Array of @mentions embedded in the message. |
+| `content` | `string \| null` | Text of the message, trimmed, up to 4000 characters. `null` for GIF-only or file-only messages, and on a placeholder. |
+| `gif` | `GifData \| null` | GIF attachment data. `null` if no GIF was attached, and on a placeholder. |
+| `mentions` | `Mention[]` | The @mentions the sender attached, as sent: the server doesn't check them against users or spaces, and mentioning someone sends them nothing. At most 50. `[]` on a placeholder. |
 | `files` | `File[] \| undefined` | The message's images and files, sent with it as `images` (processed: each carries `image` with its variants) and `files` (stored as uploaded: `image` is `null`), in upload order, images first. Present only when the request's `include` contains `"files"` (on the list, a single-message fetch, send and edit; `[]` without the `files-images` bundle), and always on the `message:created` socket event. |
 | `metadata` | `Record<string, any> \| null` | Custom key-value data. Limited to 64 KB. `null` on a [deleted message](#deleted-and-removed-messages), and on a removed one for everyone but its author. |
-| `parentMessageId` | `string \| null` | ID of the parent message if this is a thread reply. Thread replies are excluded from the main conversation stream. |
+| `parentMessageId` | `string \| null` | ID of the parent message if this is a thread reply. The parent is always a top-level message: threads are one level deep. Thread replies are excluded from the main conversation stream. |
 | `quotedMessageId` | `string \| null` | ID of a message being quoted. The message remains in the main stream but renders an inline preview of the quoted content. |
 | `quotedMessage` | `ChatMessage \| null` | The quoted message with its sender (a user summary), one level deep: without `reactionCounts`, `userReactions`, `grants` or a `quotedMessage` of its own. Its own `files` and its sender's `avatarFile` come with `include=files`, as on the quoting message. `null` when the message quotes nothing. |
 | `threadReplyCount` | `number` | Number of replies in this message's thread. Incremented on reply creation; never decremented. |
-| `reactionCounts` | `Record<string, number>` | Emoji reaction counts, keyed by emoji. Computed server-side (e.g. `{ "👍": 3, "❤️": 1 }`). Not on the message that [Send Message](/v8/api-reference/chat/messages/send-message) and [Edit Message](/v8/api-reference/chat/messages/edit-message) return. |
-| `userReactions` | `string[]` | Emojis the requesting user has reacted with on this message. Not on the message that Send Message and Edit Message return. |
-| `editedAt` | `Date \| null` | Timestamp when the message was last edited. `null` if never edited. |
-| `userDeletedAt` | `Date \| null` | Timestamp when the sender deleted the message, or when the sender's account was deleted (which deletes all of their messages). A deleted message is returned as a [placeholder](#deleted-and-removed-messages). |
+| `reactionCounts` | `Record<string, number>` | Emoji reaction counts, keyed by emoji (e.g. `{ "👍": 3, "❤️": 1 }`); `{}` with no reactions. Counted on every read, from every user. Not on the message that [Send Message](/v8/api-reference/chat/messages/send-message) and [Edit Message](/v8/api-reference/chat/messages/edit-message) return, nor on `message:created`. |
+| `userReactions` | `string[]` | Emojis the requesting user has reacted with on this message. Not on the message that Send Message and Edit Message return, nor on `message:created`. |
+| `editedAt` | `string \| null` | When the message was last edited, as an ISO date. `null` if never edited. |
+| `userDeletedAt` | `string \| null` | Timestamp when the sender deleted the message, or when the sender's account was deleted (which deletes all of their messages). A deleted message is returned as a [placeholder](#deleted-and-removed-messages). |
 | `moderationStatus` | `"removed" \| null` | Moderation status. A `"removed"` message is returned as a [placeholder](#deleted-and-removed-messages) to everyone but its author. Visible to everyone. |
-| `moderatedAt` | `Date \| null` | Timestamp when moderation action was taken. |
+| `moderatedAt` | `string \| null` | When the message was removed, as an ISO date. |
 | `moderatedById` | `string \| null` | ID of who removed the message: a user ID when `moderatedByType` is `"user"`, the dashboard account's ID when it is `"client"`. Visible only to some requesters — see [Moderation fields](#moderation-fields); `null` for everyone else. |
 | `moderatedByType` | `"client" \| "user" \| null` | `"user"` when a user removed the message: a space moderator (through a report or directly) or a group conversation admin deleting another member's message. `"client"` when it was removed from the dashboard. A message a space moderator removed through the v7 API also carries `"client"`, with that moderator's user ID (or `null`) in `moderatedById`. Visible only to some requesters — see [Moderation fields](#moderation-fields); `null` for everyone else. |
 | `moderationReason` | `string \| null` | Optional reason recorded with the moderation action. Visible only to some requesters, including the message's sender — see [Moderation fields](#moderation-fields); `null` for everyone else. |
 | `grants` | `GrantSummary \| undefined` | Per-item [reputation-grant](/v8/data-models/reputation-grant) summary — `{ total, count, viewerTotal }` over **positive** grants. Populated when the read asks for grants (`"grants"` in `include`). Zero-filled rather than omitted on a project with no grants, so `undefined` always means "nobody asked". |
-| `createdAt` | `Date` | Timestamp when the message was sent. |
-| `updatedAt` | `Date` | Timestamp of the last update to this record. |
+| `createdAt` | `string` | When the message was sent, as an ISO date. Messages are ordered by it, then by `id`. |
+| `updatedAt` | `string` | When the record last changed, as an ISO date. |
 
 ## Moderation Fields
 
@@ -51,6 +51,10 @@ A `ChatMessage` represents a single message in a conversation. Messages support 
 Direct and group conversations have no space, so in them only project-role admins and moderators and the message's sender qualify. A group conversation's admins don't qualify through that role.
 
 Real-time events never carry these three fields, whoever receives them: the `message:created` payload leaves them out (on the message and on its `quotedMessage`), and the other message events don't include them. A message the React SDK adds from `message:created` has them `null`; a message it already holds keeps what it had. Moderators fetch the message to read them. See [Real-time Features](/v8/sdk/chat/real-time).
+
+## Reactions
+
+A reaction is one user's emoji on one message, any single character of at most 10 code points. A user can react with several different emojis on the same message, one of each. [Toggle Message Reaction](/v8/api-reference/chat/messages/toggle-reaction) adds or removes one, and [Fetch Reaction Users](/v8/api-reference/chat/messages/fetch-reaction-users) lists who reacted with an emoji. Reactions earn no reputation and send no notification.
 
 ## Client-only Fields
 
@@ -88,7 +92,7 @@ Each entry in the `mentions` array is one of:
 | `type` | `"user"` | Discriminant. |
 | `id` | `string` | Sublay user ID. |
 | `foreignId` | `string \| null \| undefined` | Your app's user ID, if set. |
-| `username` | `string` | The @username at time of mention. |
+| `username` | `string` | The @username, as the sender wrote it. |
 
 **SpaceMention**
 
@@ -96,7 +100,7 @@ Each entry in the `mentions` array is one of:
 |----------|------|-------------|
 | `type` | `"space"` | Discriminant. |
 | `id` | `string` | Space ID. |
-| `slug` | `string` | The space's slug at time of mention. |
+| `slug` | `string` | The space's slug, as the sender wrote it. |
 
 ## Deleted and Removed Messages
 
@@ -125,3 +129,5 @@ Neither can be edited: [Edit Message](/v8/api-reference/chat/messages/edit-messa
 - [ConversationMember](/v8/data-models/conversation-member) — membership records that track read state
 - [File](/v8/data-models/file) — file attachments linked to a message
 - [ReputationGrant](/v8/data-models/reputation-grant) — grants that can be attached to a message, and the live `message:grant` broadcast
+- [List Messages](/v8/api-reference/chat/messages/list-messages) and [Send Message](/v8/api-reference/chat/messages/send-message)
+- [Chat: Messages](/v8/sdk/chat/messages) — the React guide

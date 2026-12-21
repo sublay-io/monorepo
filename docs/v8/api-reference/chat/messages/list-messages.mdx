@@ -10,24 +10,32 @@ description: "Fetch messages in a conversation or thread"
 | **Bundle** | [`chat`](/v8/bundles) |
 | **Rate limit** | 300 requests per minute per IP |
 
-Returns a cursor-paginated list of [ChatMessage](/v8/data-models/chat-message) objects. By default returns the main conversation stream (excludes thread replies). Pass `parentMessageId` to fetch replies for a specific thread.
+Returns a page of [ChatMessage](/v8/data-models/chat-message) objects. By default it lists the conversation's main stream: top-level messages only, newest first. Pass `parentMessageId` to list one thread's replies instead, oldest first.
 
 Deleted and removed messages stay in the list as placeholders, in their place: a removed message is shown in full to its author. See [Deleted and removed messages](/v8/data-models/chat-message#deleted-and-removed-messages).
 
 Pages are anchored on a message: pass the id of the first or last message you hold as `before` or `after` to get the messages next to it. See [Paging](#paging).
 
-The caller must have a membership row in the conversation, active or former: former members (who left) can only read messages up to when they left, and an active member of the space who hasn't opened its chat yet gets `403 chat/not-a-member` until [Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it. A conversation the caller can't see answers `404 chat/not-found`, exactly like one that doesn't exist: a direct or group conversation they were never in, or a space chat whose space they aren't an active member of or can't see ([visibility](/v8/data-models/space#visibility)), including a pending, rejected or banned member and someone who left or was removed from the space, even while they still hold a conversation membership. See [who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation). A former member of the space keeps no access to the history.
+Who may read:
+
+- **Direct and group conversations:** anyone with a membership row in it, active or former. A former member (who left or was removed) gets only the messages sent up to when they left.
+- **Space chats:** an active member of the space who has opened its chat ([Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it). An active member of the space who hasn't opened it yet gets `403 chat/not-a-member`. A former member of the space keeps no access to the history.
+- A suspended user can still read. A block in a direct conversation doesn't stop reading either.
+
+A conversation the caller can't see answers `404 chat/not-found`, exactly like one that doesn't exist: a direct or group conversation they were never in, or a space chat whose space they aren't an active member of or can't see ([visibility](/v8/data-models/space#visibility)), including a pending, rejected or banned member and someone who left or was removed from the space, even while they still hold a conversation membership. See [who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation).
+
+Listing messages doesn't mark them read; use [Mark as Read](/v8/api-reference/chat/messages/mark-as-read).
 
 ## Path Parameters
 
 <ParamField path="conversationId" type="string" required>
-  The ID of the conversation.
+  The UUID of the conversation.
 </ParamField>
 
 ## Query Parameters
 
 <ParamField query="parentMessageId" type="string">
-  If provided, returns thread replies to this message instead of the main stream. Named like the message's own `parentMessageId` field (and like sending a reply).
+  A message's UUID: lists that message's thread replies instead of the main stream. Named like the message's own `parentMessageId` field (and like sending a reply). A message with no replies, or an id that isn't a message here, gives an empty list. `parentId` is refused with `400 chat/unsupported-param`.
 </ParamField>
 
 <ParamField query="before" type="string">
@@ -38,12 +46,12 @@ The caller must have a membership row in the conversation, active or former: for
   A message id. Returns the `limit` messages just after that message. Used for loading newer messages: pass the newest message you hold. Mutually exclusive with `before`. See [Paging](#paging).
 </ParamField>
 
-<ParamField query="limit" type="number">
-  Number of messages to return, from `1` to `100`. Defaults to 50.
+<ParamField query="limit" type="number" default={50}>
+  Number of messages to return, from `1` to `100`. Anything else returns `400 chat/invalid-query`.
 </ParamField>
 
 <ParamField query="sortDir" type="string">
-  The order of the messages in `data`, by creation time: `asc` or `desc` (either case). Defaults to `desc` for the main stream, `asc` for threads. With `before` or `after` it only orders the page; which messages are in it is decided by the anchor.
+  The order of the messages in `data`, by creation time: `asc` or `desc` (either case). Defaults to `desc` for the main stream, `asc` for a thread. With `before` or `after` it only orders the page; which messages are in it is decided by the anchor. `sort` isn't accepted (`400 chat/invalid-query`).
 </ParamField>
 
 <ParamField query="include" type="string">
@@ -55,30 +63,12 @@ The caller must have a membership row in the conversation, active or former: for
 </ParamField>
 
 <ParamField query="filters" type="object">
-  Optional filters object, serialized as bracket-notation query params (e.g. `filters[hasReplies]=true`).
+  Optional filters, as bracket-notation query params (`filters[hasReplies]=true`) or a JSON string (`filters={"hasReplies":true}`). A JSON string that doesn't parse is ignored.
 
-  - `hasReplies` (boolean) — When `true`, returns only messages that have thread replies (`threadReplyCount > 0`). When `false`, returns only messages with no thread replies. This filters by **thread replies**, not quotings (`quotedMessageId`).
+  - `hasReplies` (`true` or `false`) — When `true`, returns only messages that have thread replies (`threadReplyCount > 0`). When `false`, returns only messages with no thread replies. This filters by **thread replies**, not quotings (`quotedMessageId`). Any other value returns `400 chat/invalid-query`.
 
   <Note>Threads are one level deep — a reply can never have its own replies. So `filters[hasReplies]=true` combined with `parentMessageId` always returns an empty list; the response includes a `notice` field explaining why.</Note>
 </ParamField>
-
-<ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Must be a member of the conversation. The response is what that user's own access token would get, [moderation details](/v8/data-models/chat-message#moderation-fields) (`moderationReason`, `moderatedById`, `moderatedByType`) included only where that user may see them. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
-</ParamField>
-
-### Paging
-
-A message's position is its `createdAt`, then its `id` for messages created at the same moment, so every message has exactly one place in the list and no page boundary skips or repeats one.
-
-- **No `before` or `after`:** with `sortDir=desc` (the main stream's default), the newest `limit` messages; with `asc` (a thread's default), the oldest `limit`.
-- **`before=<id>`:** the `limit` messages nearest that message on the older side. `pagination.hasMore` says whether there are older ones still.
-- **`after=<id>`:** the `limit` messages nearest that message on the newer side. `pagination.hasMore` says whether there are newer ones still.
-
-The anchor itself is never in the page. To keep going, pass the message at the far end of the page: for older messages the oldest one in `data` (its last item with `desc`), for newer ones the newest (its last item with `asc`).
-
-The anchor must be a message of this conversation at the same thread level as the request: a top-level message when `parentMessageId` is left out, a reply to that same message when it is sent. A deleted or moderated message is still a valid anchor. Anything else, such as an id that isn't a message, a message of another conversation, a reply from a different thread or, for a former member, a message sent after they left, returns `400 chat/invalid-cursor` with `param` naming `before` or `after`. If the message you paged from is gone, start again without an anchor.
-
-A former member only gets messages from before they left, whatever the anchor.
 
 ### Space-scoped Reputation
 
@@ -98,10 +88,28 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
   `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
 </ParamField>
 
+<ParamField query="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as. Must have a membership row in the conversation, as above. The response is what that user's own access token would get, [moderation details](/v8/data-models/chat-message#moderation-fields) (`moderationReason`, `moderatedById`, `moderatedByType`) and `userReactions` included. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
+</ParamField>
+
+## Paging
+
+A message's position is its `createdAt`, then its `id` for messages created at the same moment, so every message has exactly one place in the list and no page boundary skips or repeats one.
+
+- **No `before` or `after`:** with `sortDir=desc` (the main stream's default), the newest `limit` messages; with `asc` (a thread's default), the oldest `limit`.
+- **`before=<id>`:** the `limit` messages nearest that message on the older side. `pagination.hasMore` says whether there are older ones still.
+- **`after=<id>`:** the `limit` messages nearest that message on the newer side. `pagination.hasMore` says whether there are newer ones still.
+
+The anchor itself is never in the page. To keep going, pass the message at the far end of the page: for older messages the oldest one in `data` (its last item with `desc`), for newer ones the newest (its last item with `asc`).
+
+The anchor must be a message of this conversation at the same thread level as the request: a top-level message when `parentMessageId` is left out, a reply to that same message when it is sent. A deleted or moderated message is still a valid anchor. Anything else, such as an id that isn't a message, a message of another conversation, a reply from a different thread or, for a former member, a message sent after they left, returns `400 chat/invalid-cursor` with `param` naming `before` or `after`. If the message you paged from is gone, start again without an anchor.
+
+A former member only gets messages from before they left, whatever the anchor.
+
 ## Response
 
 <ResponseField name="data" type="ChatMessage[]">
-  The page of messages, in `sortDir` order. Each includes `reactionCounts`, `userReactions`, `user` (a [user summary](/v8/data-models/user#user-summary)), and `quotedMessage` fields. File attachments and avatars are included only when `include=files` is specified.
+  The page of messages, in `sortDir` order. Each includes `user` (a [user summary](/v8/data-models/user#user-summary)), `quotedMessage`, `reactionCounts` and `userReactions` (the emojis the acting user reacted with). File records and avatars are included only with `include=files`, and `grants` only with `include=grants`.
 </ResponseField>
 
 <ResponseField name="pagination" type="object">
@@ -116,9 +124,59 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
   Present only when a filter combination can't return results — e.g. `hasReplies: true` together with `parentMessageId`. Explains why the list is empty.
 </ResponseField>
 
+```json
+{
+  "data": [
+    {
+      "id": "5c1e7a9b-3d2f-4e6a-8b0c-2d4f6a8b0c13",
+      "conversationId": "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+      "spaceId": null,
+      "userId": "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
+      "content": "See you at 6?",
+      "gif": null,
+      "mentions": [],
+      "metadata": {},
+      "parentMessageId": null,
+      "quotedMessageId": null,
+      "threadReplyCount": 2,
+      "editedAt": null,
+      "userDeletedAt": null,
+      "moderationStatus": null,
+      "moderatedAt": null,
+      "moderatedById": null,
+      "moderatedByType": null,
+      "moderationReason": null,
+      "createdAt": "2026-12-21T10:15:00.000Z",
+      "updatedAt": "2026-12-21T10:15:00.000Z",
+      "user": {
+        "id": "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
+        "foreignId": null,
+        "role": "visitor",
+        "name": "Dana Levi",
+        "username": "dana",
+        "avatar": null,
+        "avatarFileId": null,
+        "reputation": 12,
+        "metadata": {}
+      },
+      "quotedMessage": null,
+      "reactionCounts": { "👍": 3 },
+      "userReactions": ["👍"]
+    }
+  ],
+  "pagination": { "hasMore": true }
+}
+```
+
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Params — 400">
+    `conversationId` isn't a UUID. Checked before sign-in and the endpoint's other checks.
+    ```json
+    { "error": "Invalid conversation id: expected a UUID.", "code": "chat/invalid-params", "param": "conversationId" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
@@ -147,9 +205,9 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
       "param": "userId"
     }
     ```
-  </Accordion>
-  <Accordion title="Unsupported parentId — 400">
-    The request sent `parentId`. A thread's replies are listed with `parentMessageId`.
+
+    The request sent `parentId`. A thread's replies are listed with `parentMessageId`:
+
     ```json
     {
       "error": "`parentId` isn't supported in v8. To list a thread's replies, send `parentMessageId`.",
@@ -175,7 +233,7 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
     ```
   </Accordion>
   <Accordion title="Invalid Query — 400">
-    For example `sortDir` other than `asc`/`desc`, both `before` and `after`, a `limit` outside 1–100, `sort` (not accepted; use `sortDir`), or an unknown `include` value. `error` starts with the field name.
+    For example `sortDir` other than `asc`/`desc`, both `before` and `after`, a `limit` outside 1–100, `sort` (not accepted; use `sortDir`), an unknown `include` value, a `hasReplies` other than `true`/`false`, or a `parentMessageId` or `actingUserId` that isn't a UUID. `error` starts with the field name, and `param` names it.
     ```json
     { "error": "sort: 'sort' is not accepted in v8; use 'sortDir'.", "code": "chat/invalid-query", "param": "sort" }
     ```
@@ -183,7 +241,7 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
     { "error": "include: Unknown include `reactions`. Allowed: files, grants.", "code": "chat/invalid-query", "param": "include" }
     ```
   </Accordion>
-  <Accordion title="Forbidden — 403">
+  <Accordion title="Not a Member — 403">
     The acting user can see the conversation but has no membership row in it: an active member of the space who hasn't opened its chat yet ([Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it).
     ```json
     { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
@@ -202,3 +260,13 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useLiveChatMessages`](/v8/hooks/chat/messages/use-live-chat-messages): the React hook for a live conversation
+- [`useFetchConversationMessagesWrapper`](/v8/hooks/chat/messages/use-fetch-conversation-messages-wrapper): a filtered, read-only list
+- [`chat.fetchConversationMessages` in the Node SDK](/v8/node-sdk/chat#fetchconversationmessages)
+- [`chat.fetchConversationMessages` in the JS SDK](/v8/js-sdk/chat#fetchconversationmessages)
+- [ChatMessage](/v8/data-models/chat-message)
+- [Fetch Message](/v8/api-reference/chat/messages/fetch-message)
+- [Send Message](/v8/api-reference/chat/messages/send-message)

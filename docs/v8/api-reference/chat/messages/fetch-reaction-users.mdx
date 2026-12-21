@@ -10,44 +10,44 @@ description: "List users who reacted to a message with a specific emoji"
 | **Bundle** | [`chat`](/v8/bundles) |
 | **Rate limit** | 120 requests per minute per IP |
 
-Returns a paginated list of users who reacted with a given emoji on a message. Useful for rendering a "who reacted" popover. The caller must be a member of the conversation. A former member only sees reactions on messages from before they left; a later message returns 404. A [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages) message still lists who reacted to it.
+Returns a page of the users who reacted to a message with one emoji, for a "who reacted" list. A message's `reactionCounts` give the emojis and their counts; this lists the people behind one of them. A [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages) message still lists who reacted to it.
+
+Who may read it is the same as for [List Messages](/v8/api-reference/chat/messages/list-messages): anyone with a membership row in a direct or group conversation, active or former, and in a space chat an active member of the space who has opened it. A former member only sees reactions on messages from before they left; a later message answers `404 chat/message-not-found`.
+
+Users with a block either way with the acting user are left out, of `data` and of `totalItems` alike, so `totalItems` can be lower than the message's count for that emoji in `reactionCounts`, which counts everyone.
 
 A conversation the caller can't see answers `404 chat/not-found`, exactly like one that doesn't exist: a direct or group conversation they were never in, or a space chat whose space they aren't an active member of or can't see ([visibility](/v8/data-models/space#visibility)), including a pending, rejected or banned member and someone who left or was removed from the space, even while they still hold a conversation membership. See [who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation).
 
 ## Path Parameters
 
 <ParamField path="conversationId" type="string" required>
-  The ID of the conversation.
+  The UUID of the conversation.
 </ParamField>
 
 <ParamField path="messageId" type="string" required>
-  The ID of the message.
+  The UUID of the message. It must be a message of this conversation.
 </ParamField>
 
 ## Query Parameters
 
 <ParamField query="emoji" type="string" required>
-  The emoji to filter by. A blank value (`""`, or only characters that draw nothing: whitespace, invisible or control characters such as a zero-width space, or accent marks with no letter under them), or one containing a NUL character (`\u0000`), returns `400 chat/invalid-query` with `param: "emoji"`.
+  The emoji to list, as it appears in `reactionCounts`; URL-encode it. An emoji nobody reacted with gives an empty list. A blank value (`""`, or only characters that draw nothing: whitespace, invisible or control characters such as a zero-width space, or accent marks with no letter under them), or one containing a NUL character (`\u0000`), returns `400 chat/invalid-query` with `param: "emoji"`.
 </ParamField>
 
-<ParamField query="page" type="number">
-  Page number (1-indexed): a whole number, `1` or more. Defaults to `1`. Any other value returns `400 chat/invalid-query` with `param: "page"`.
+<ParamField query="page" type="number" default={1}>
+  Page number (1-indexed): a whole number, `1` or more. Any other value returns `400 chat/invalid-query` with `param: "page"`.
 </ParamField>
 
-<ParamField query="limit" type="number">
-  Reactions per page: a whole number from `1` to `100`. Defaults to `50`. A larger value returns `400 chat/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
+<ParamField query="limit" type="number" default={50}>
+  Reactions per page: a whole number from `1` to `100`. A larger value returns `400 chat/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
-<ParamField query="sortDir" type="string">
+<ParamField query="sortDir" type="string" default="desc">
   By when each reaction was added: `desc` (newest first, the default) or `asc` (oldest first), in either case. Any other value returns `400 chat/invalid-query`. Reactions added at the same moment are ordered by their id, so pages neither repeat nor skip one.
 </ParamField>
 
 <ParamField query="include" type="string | string[]">
   `files` — adds each reacting user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
-</ParamField>
-
-<ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Must be a member of the conversation. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
 
 ### Space-scoped Reputation
@@ -66,6 +66,10 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
 
 <ParamField query="spaceReputationDescendants" type="boolean" default={false}>
   `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
+</ParamField>
+
+<ParamField query="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as. Must be able to read the conversation, as above. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -91,14 +95,43 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
     <ResponseField name="page" type="number">Current page.</ResponseField>
     <ResponseField name="pageSize" type="number">Items per page.</ResponseField>
     <ResponseField name="totalPages" type="number">Total number of pages.</ResponseField>
-    <ResponseField name="totalItems" type="number">Total number of reactions for this emoji.</ResponseField>
+    <ResponseField name="totalItems" type="number">How many users reacted with this emoji, leaving out users with a block either way with the acting user.</ResponseField>
     <ResponseField name="hasMore" type="boolean">Whether more pages exist.</ResponseField>
   </Expandable>
 </ResponseField>
 
+```json
+{
+  "data": [
+    {
+      "user": {
+        "id": "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
+        "foreignId": null,
+        "role": "visitor",
+        "name": "Dana Levi",
+        "username": "dana",
+        "avatar": null,
+        "avatarFileId": null,
+        "reputation": 12,
+        "metadata": {}
+      },
+      "emoji": "👍",
+      "createdAt": "2026-12-21T10:16:02.000Z"
+    }
+  ],
+  "pagination": { "page": 1, "pageSize": 50, "totalPages": 1, "totalItems": 1, "hasMore": false }
+}
+```
+
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Params — 400">
+    `conversationId` or `messageId` isn't a UUID. `param` names it. Checked before sign-in and the endpoint's other checks.
+    ```json
+    { "error": "Invalid message id: expected a UUID.", "code": "chat/invalid-params", "param": "messageId" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
@@ -134,7 +167,16 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
-  <Accordion title="Forbidden — 403">
+  <Accordion title="Invalid Query — 400">
+    `emoji` is missing, blank or contains a NUL character, `page`, `limit` or `sortDir` is out of range, `include` has a value other than `files`, or `actingUserId` isn't a UUID. `param` names the field.
+    ```json
+    { "error": "emoji: Emoji is required.", "code": "chat/invalid-query", "param": "emoji" }
+    ```
+    ```json
+    { "error": "limit: Limit must be at most 100.", "code": "chat/invalid-query", "param": "limit" }
+    ```
+  </Accordion>
+  <Accordion title="Not a Member — 403">
     The acting user can see the conversation but has no membership row in it: an active member of the space who hasn't opened its chat yet ([Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it).
     ```json
     { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
@@ -152,9 +194,17 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
     { "error": "Conversation not found.", "code": "chat/not-found" }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
+  <Accordion title="Message Not Found — 404">
+    No message has this ID in this conversation, or the caller is a former member and it was sent after they left.
     ```json
     { "error": "Message not found.", "code": "chat/message-not-found" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`chat.fetchReactions` in the Node SDK](/v8/node-sdk/chat#fetchreactions)
+- [`chat.fetchReactions` in the JS SDK](/v8/js-sdk/chat#fetchreactions)
+- [Reactions in the React guide](/v8/sdk/chat/messages#reactions): a "who reacted" list from React, which has no hook for this endpoint
+- [Toggle Message Reaction](/v8/api-reference/chat/messages/toggle-reaction)

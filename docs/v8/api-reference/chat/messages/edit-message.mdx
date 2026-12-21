@@ -10,9 +10,13 @@ description: "Edit the content of a message"
 | **Bundle** | [`chat`](/v8/bundles) |
 | **Rate limit** | 120 requests per 5 minutes per IP |
 
-Updates the content, GIF, mentions, or metadata of an existing message. Only the message author can edit their own messages. Deleted or moderator-removed messages cannot be edited.
+Updates the text, GIF, mentions or metadata of a message. Only its sender can edit it, while they are an active member of the conversation; a group admin can't edit other members' messages. A message's files can't be changed: they are set when it is [sent](/v8/api-reference/chat/messages/send-message). Deleted or moderator-removed messages can't be edited.
 
-If no fields actually changed — including resending the metadata or mentions the message already has — the endpoint returns the current message without updating `editedAt`, and no `message:updated` event is sent.
+A suspended user can't edit (`403 user/suspended`), also when a service key acts as them. A space chat's `postingPermission` doesn't apply to edits: in a `"team"` chat, any member can still edit their own earlier messages.
+
+If no fields actually changed — including resending the GIF, metadata or mentions the message already has — the endpoint returns the current message without updating `editedAt`, and no `message:updated` event is sent.
+
+When something changed, `editedAt` is set to the current time and every connected socket in the conversation's room gets `message:updated` with the message's `content`, `gif`, `mentions`, `metadata` and `editedAt` (see [Real-time](/v8/sdk/chat/real-time)). The conversation's `lastMessage` shows the new text on the next read; `lastMessageAt` doesn't change. No webhook is sent, and nobody is notified.
 
 An edit keeps no earlier version. When it changes the text, the old text's [AI search](/v8/semantic-search-ai) entry is removed as part of the edit, and the new text is indexed after the response (when the project's plan includes AI search), so it can take a moment to become searchable.
 
@@ -25,11 +29,11 @@ In a direct conversation where one of the two users has blocked the other, editi
 ## Path Parameters
 
 <ParamField path="conversationId" type="string" required>
-  The ID of the conversation.
+  The UUID of the conversation.
 </ParamField>
 
 <ParamField path="messageId" type="string" required>
-  The ID of the message to edit.
+  The UUID of the message to edit. It must be a message of this conversation.
 </ParamField>
 
 ## Body Parameters
@@ -37,15 +41,15 @@ In a direct conversation where one of the two users has blocked the other, editi
 All fields are optional. Only provided fields are updated.
 
 <ParamField body="content" type="string | null">
-  New text content. `null` or an empty string clears it; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set). After editing, the message must still have at least one of: content, GIF, or an attached file.
+  New text, trimmed, up to 4000 characters; longer is refused with `400 chat/invalid-body`. `null` or an empty string clears it; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set). After editing, the message must still have at least one of: text, a GIF, or a file (`400 chat/empty-message`).
 </ParamField>
 
 <ParamField body="gif" type="object | null">
-  Updated GIF attachment. See [GifData](/v8/data-models/chat-message#gifdata) for the expected shape. Its `url`, `gifUrl` and `gifPreviewUrl` must each be a web link starting with `http://` or `https://`; anything else is refused with `400 chat/invalid-body`, `param` naming the field (e.g. `"gif.gifUrl"`). `null` or an empty string removes the GIF.
+  Updated GIF attachment, with all six [GifData](/v8/data-models/chat-message#gifdata) fields. Its `url`, `gifUrl` and `gifPreviewUrl` must each be a web link starting with `http://` or `https://`; anything else is refused with `400 chat/invalid-body`, `param` naming the field (e.g. `"gif.gifUrl"`). `null` or an empty string removes the GIF.
 </ParamField>
 
 <ParamField body="mentions" type="array">
-  Updated array of [Mention](/v8/data-models/chat-message#mention) objects. At most 50 items: more refuses the request with `400 chat/invalid-body`.
+  Replaces the message's [Mention](/v8/data-models/chat-message#mention) objects; `[]` clears them. At most 50 items: more refuses the request with `400 chat/invalid-body`. Nobody is notified of a mention.
 </ParamField>
 
 <ParamField body="metadata" type="object">
@@ -62,15 +66,33 @@ All fields are optional. Only provided fields are updated.
 
 ## Response
 
-Returns the updated [ChatMessage](/v8/data-models/chat-message), with `editedAt` set to the current time when something changed. Its sender is a [user summary](/v8/data-models/user#user-summary); `files` and avatars come only with `include=files`.
+Returns the updated [ChatMessage](/v8/data-models/chat-message), with `editedAt` set to the current time when something changed, and its `user` and `quotedMessage`. Its sender is a [user summary](/v8/data-models/user#user-summary); `files` and avatars come only with `include=files`. It has no `reactionCounts`, `userReactions` or `grants`: keep the ones you already hold, or fetch the message again.
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Params — 400">
+    `conversationId` or `messageId` isn't a UUID. `param` names it. Checked before sign-in and the endpoint's other checks.
+    ```json
+    { "error": "Invalid message id: expected a UUID.", "code": "chat/invalid-params", "param": "messageId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Body — 400">
+    A field fails validation: `content` is longer than 4000 characters, `gif` is missing one of its six fields or has a link that isn't a web link, a `mentions` item has the wrong shape or there are more than 50, `metadata` is `null`, not an object or over 64 KB, `include` has a value other than `files`, or `actingUserId` isn't a UUID. `param` names the field.
+    ```json
+    { "error": "content: Too big: expected string to have <=4000 characters.", "code": "chat/invalid-body", "param": "content" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
+    ```
+  </Accordion>
+  <Accordion title="Wrong Location — 400">
+    A body field — `actingUserId`, `content` or any other — was sent in the query string.
+    ```json
+    { "error": "`content` goes in the request body on this endpoint.", "code": "chat/wrong-location", "param": "content" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
@@ -102,12 +124,13 @@ Returns the updated [ChatMessage](/v8/data-models/chat-message), with `editedAt`
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
-  <Accordion title="Empty Result — 400">
+  <Accordion title="Empty Message — 400">
+    The edit would leave the message with no text, no GIF and no file.
     ```json
     { "error": "Edited message must have at least content, a GIF, or a file.", "code": "chat/empty-message" }
     ```
   </Accordion>
-  <Accordion title="Forbidden — 403 (not a member)">
+  <Accordion title="Not a Member — 403">
     The acting user can see the conversation but has no active membership row in it: a former member of the group (who left or was removed), or an active member of the space who hasn't opened its chat yet or left it while staying in the space ([Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it again). Editing needs an active membership, like sending.
     ```json
     { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
@@ -125,9 +148,21 @@ Returns the updated [ChatMessage](/v8/data-models/chat-message), with `editedAt`
     { "error": "You are banned from this space or a space above it.", "code": "chat/banned" }
     ```
   </Accordion>
-  <Accordion title="Forbidden — 403 (not the author)">
+  <Accordion title="Not the Author — 403">
+    The message was sent by someone else. Checked after the message is found.
     ```json
     { "error": "Only the message author can edit this message.", "code": "chat/forbidden" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting user is suspended, also when a service key acts as them. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
@@ -142,10 +177,18 @@ Returns the updated [ChatMessage](/v8/data-models/chat-message), with `editedAt`
     { "error": "Conversation not found.", "code": "chat/not-found" }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
+  <Accordion title="Message Not Found — 404">
     No message has this ID in the conversation, or the message was [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages): it can't be edited, and answers like a missing one. Checked before the author check.
     ```json
     { "error": "Message not found.", "code": "chat/message-not-found" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useEditMessage`](/v8/hooks/chat/messages/use-edit-message): the React hook
+- [`chat.editMessage` in the Node SDK](/v8/node-sdk/chat#editmessage)
+- [`chat.editMessage` in the JS SDK](/v8/js-sdk/chat#editmessage)
+- [ChatMessage](/v8/data-models/chat-message)
+- [Delete Message](/v8/api-reference/chat/messages/delete-message)

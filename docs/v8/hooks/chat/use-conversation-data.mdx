@@ -1,0 +1,266 @@
+---
+title: "Use conversation data"
+description: "One conversation's messages, members, sending, read state and typing in one hook"
+icon: "cube"
+---
+
+| Import | `import { useConversationData } from "@sublay/react-js"` |
+|---|---|
+| **Also in** | `@sublay/react-native`, `@sublay/expo` |
+| **Bundle** | [`chat`](/v8/bundles) |
+| **Endpoint** | [`GET /chat/conversations/:conversationId/members`](/v8/api-reference/chat/members/list-members), [`POST /chat/conversations/:conversationId/members`](/v8/api-reference/chat/members/add-member), [`DELETE /chat/conversations/:conversationId/members/:userId`](/v8/api-reference/chat/members/remove-member), [`PATCH /chat/conversations/:conversationId/members/:userId/role`](/v8/api-reference/chat/members/update-member-role), [`DELETE /chat/conversations/:conversationId/members/me`](/v8/api-reference/chat/members/leave-conversation), [`GET /chat/conversations/:conversationId/messages`](/v8/api-reference/chat/messages/list-messages), [`POST /chat/conversations/:conversationId/messages`](/v8/api-reference/chat/messages/send-message), [`POST /chat/conversations/:conversationId/read`](/v8/api-reference/chat/messages/mark-as-read) |
+
+## Overview
+
+`useConversationData` gathers what a conversation screen needs into one object: its messages ([`useLiveChatMessages`](/v8/hooks/chat/messages/use-live-chat-messages)), `send` ([`useSendMessage`](/v8/hooks/chat/messages/use-send-message)), its members ([`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members)), `mark` ([`useMarkConversationAsRead`](/v8/hooks/chat/use-mark-conversation-as-read)) and typing ([`useTypingIndicator`](/v8/hooks/chat/use-typing-indicator)). Each field behaves as on its own hook's page.
+
+It is the hook [`ConversationProvider`](/v8/sdk/chat/conversations#conversationprovider) runs. Most screens use the provider and read it with [`useConversationContext`](#useconversationcontext), because the provider also does what an open conversation needs. Called on its own, `useConversationData` only loads and sends:
+
+| | `useConversationData` alone | `ConversationProvider` |
+|---|---|---|
+| Loads messages and members, sends | Yes | Yes |
+| Clears the conversation's unread count when it mounts | No | Yes |
+| Marks the newest loaded message read, as messages arrive | No: call `mark` | Yes |
+| Marks the conversation as open, so `ChatProvider` doesn't count its new messages as unread, and joins its socket room | No | Yes |
+| Fetches the messages sent while the socket was down, on reconnect | No | Yes |
+| Applies `member:joined` and `member:left` to `members` | No | Yes |
+| Calls `onDeleted` on `conversation:deleted` | No | Yes |
+
+Use it alone for a view of a conversation that shouldn't count as reading it, such as a preview. Messages, edits, deletions and reactions are live under [`ChatProvider`](/v8/sdk/chat/setup) either way, and typing needs it.
+
+Who may read, send and manage members is decided by the server, as on each hook's page: an active member sends; anyone with a membership row reads (a former member up to when they left); a space chat needs its space's active members to have opened it.
+
+The messages don't reload by themselves when the signed-in user changes: mount the screen with `key={user.id}`.
+
+## Usage Example
+
+A conversation screen: the provider at the top, the message list and the composer reading it. Older messages load on demand, and the button shows only once there are messages to page from.
+
+```tsx
+import { useState, type FormEvent } from "react";
+import { ConversationProvider, useConversationContext, useUser } from "@sublay/react-js";
+
+export function ConversationScreen({
+  conversationId,
+  onClose,
+}: {
+  conversationId: string;
+  onClose: () => void;
+}) {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to see this conversation.</p>;
+
+  return (
+    <ConversationProvider key={user.id} conversationId={conversationId} onDeleted={onClose}>
+      <MessageList />
+      <Composer />
+    </ConversationProvider>
+  );
+}
+
+function MessageList() {
+  const {
+    messages = [],
+    messagesLoading = false,
+    messagesError = null,
+    hasMore = false,
+    loadMore,
+    typingUsers = [],
+  } = useConversationContext();
+
+  return (
+    <div>
+      {!messagesLoading && hasMore && (messages.length > 0 || messagesError) && (
+        <button onClick={() => loadMore?.()}>{messagesError ? "Try again" : "Load older"}</button>
+      )}
+      {messagesLoading && <p>Loading…</p>}
+      {messagesError && <p role="alert">Couldn't load the messages.</p>}
+      {messages.map((m) => (
+        <p key={m.id}>
+          <strong>{m.user?.name ?? "Deleted user"}</strong>: {m.content ?? "Message deleted"}
+          {m.sendFailed && " (not sent)"}
+        </p>
+      ))}
+      {typingUsers.length > 0 && <p>Someone is typing…</p>}
+    </div>
+  );
+}
+
+function Composer() {
+  const { send, startTyping, stopTyping } = useConversationContext();
+  const [text, setText] = useState<string>("");
+  const [error, setError] = useState<string>("");
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!text.trim() || !send) return;
+    const draft = text;
+    setText("");
+    setError("");
+    stopTyping?.();
+    try {
+      await send({ content: draft });
+    } catch {
+      setError("Your message wasn't sent. Try again.");
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit}>
+      <input
+        value={text}
+        maxLength={4000}
+        onChange={(e) => {
+          setText(e.target.value);
+          startTyping?.();
+        }}
+      />
+      <button type="submit">Send</button>
+      {error && <p role="alert">{error}</p>}
+    </form>
+  );
+}
+```
+
+## Parameters
+
+Passed to the hook, as one object.
+
+<ParamField body="conversationId" type="string" required>
+  The UUID of the conversation.
+</ParamField>
+
+## Returns
+
+<ResponseField name="messages" type="ChatMessage[]">
+  The conversation's top-level messages loaded so far, oldest first, shared with every hook showing this conversation. See `messages` on [`useLiveChatMessages`](/v8/hooks/chat/messages/use-live-chat-messages#returns). A message still sending has an `id` starting with `temp-`; one that failed has `sendFailed: true`.
+</ResponseField>
+
+<ResponseField name="messagesLoading" type="boolean">
+  `true` while a page of messages is loading.
+</ResponseField>
+
+<ResponseField name="messagesError" type="SublayError | null">
+  The last failure loading messages, or `null`. Cleared when the next load starts; `loadMore()` retries it. A [`SublayError`](/v8/hooks/overview#sublayerror).
+</ResponseField>
+
+<ResponseField name="hasMore" type="boolean">
+  `true` while `loadMore()` has something to fetch: older messages, or a load that failed. It is also `true` before the first page arrives.
+</ResponseField>
+
+<ResponseField name="loadMore" type="() => Promise<void>">
+  Loads the next 50 older messages, or retries the load that failed. Never rejects.
+</ResponseField>
+
+<ResponseField name="refetchMessages" type="() => Promise<void>">
+  Reloads the latest messages, replacing the ones loaded (messages still sending, failed ones and newer live ones are kept). Never rejects.
+</ResponseField>
+
+<ResponseField name="send" type="(params: SendMessageParams) => Promise<SendMessageResult>">
+  Sends a message to this conversation, as [`useSendMessage`](/v8/hooks/chat/messages/use-send-message) does: shown at once, confirmed by the server, and rejects on failure.
+</ResponseField>
+
+<ResponseField name="members" type="ConversationMember[]">
+  The members loaded so far, oldest first. See `members` on [`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members#returns).
+</ResponseField>
+
+<ResponseField name="membersLoading" type="boolean">
+  `true` while a page of members is loading.
+</ResponseField>
+
+<ResponseField name="membersError" type="SublayError | null">
+  The last failure loading members, or `null`. `loadMoreMembers()` retries it.
+</ResponseField>
+
+<ResponseField name="membersHasMore" type="boolean">
+  `true` while `loadMoreMembers()` has something to fetch: more members, or a load that failed.
+</ResponseField>
+
+<ResponseField name="loadMoreMembers" type="() => Promise<void>">
+  Loads the next 50 members and appends them, or retries the load that failed. Never rejects.
+</ResponseField>
+
+<ResponseField name="refetchMembers" type="() => Promise<void>">
+  Reloads the members from the first page. Never rejects.
+</ResponseField>
+
+<ResponseField name="addMember" type="({ userId }: { userId: string }) => Promise<ConversationMember>">
+  A group admin adds a user. See [`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members#returns).
+</ResponseField>
+
+<ResponseField name="removeMember" type="({ userId }: { userId: string }) => Promise<void>">
+  A group admin removes another member. See [`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members#returns).
+</ResponseField>
+
+<ResponseField name="leave" type="() => Promise<void>">
+  The signed-in user leaves the conversation. See [`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members#returns).
+</ResponseField>
+
+<ResponseField name="changeRole" type="({ userId, role }: { userId: string; role: 'admin' | 'member' }) => Promise<ConversationMember>">
+  A group admin sets another member's role. See [`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members#returns).
+</ResponseField>
+
+<ResponseField name="upsertMember" type="(member: ConversationMember | SocketConversationMember) => void">
+  Adds or merges a member in the local list, without a request.
+</ResponseField>
+
+<ResponseField name="removeMemberLocally" type="({ userId }: { userId: string }) => void">
+  Removes a member from the local list, without a request.
+</ResponseField>
+
+<ResponseField name="mark" type="({ messageId }: { messageId: string }) => Promise<void>">
+  Marks the conversation read up to a message, and clears its unread count locally at once. Never rejects: a failure is logged. See [`useMarkConversationAsRead`](/v8/hooks/chat/use-mark-conversation-as-read).
+</ResponseField>
+
+<ResponseField name="typingUsers" type="string[]">
+  The ids of the users typing in the conversation. Needs `ChatProvider`. See [`useTypingIndicator`](/v8/hooks/chat/use-typing-indicator).
+</ResponseField>
+
+<ResponseField name="startTyping" type="() => void">
+  Tells the others the signed-in user is typing. Does nothing without `ChatProvider`.
+</ResponseField>
+
+<ResponseField name="stopTyping" type="() => void">
+  Tells the others the signed-in user stopped typing. Does nothing without `ChatProvider`.
+</ResponseField>
+
+## Error Codes
+
+Loading never rejects: failures land in `messagesError` and `membersError`. `send` rejects with the codes of [`useSendMessage`](/v8/hooks/chat/messages/use-send-message#error-codes), and `addMember`, `removeMember`, `leave` and `changeRole` with those of [`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members#error-codes).
+
+## useConversationContext
+
+`useConversationContext()` reads what the nearest [`ConversationProvider`](/v8/sdk/chat/conversations#conversationprovider) holds: the fields above, plus the provider's `conversationId`. Each can be `undefined` (all of them outside a provider), so give them defaults, as in the example above.
+
+<ResponseField name="messages" type="ChatMessage[] | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="messagesLoading" type="boolean | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="messagesError" type="SublayError | null | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="hasMore" type="boolean | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="loadMore" type="(() => Promise<void>) | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="refetchMessages" type="(() => Promise<void>) | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="send" type="((params: SendMessageParams) => Promise<SendMessageResult>) | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="members" type="ConversationMember[] | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="membersLoading" type="boolean | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="membersError" type="SublayError | null | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="membersHasMore" type="boolean | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="loadMoreMembers" type="(() => Promise<void>) | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="refetchMembers" type="(() => Promise<void>) | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="addMember" type="(({ userId }: { userId: string }) => Promise<ConversationMember>) | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="removeMember" type="(({ userId }: { userId: string }) => Promise<void>) | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="leave" type="(() => Promise<void>) | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="changeRole" type="(({ userId, role }: { userId: string; role: 'admin' | 'member' }) => Promise<ConversationMember>) | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="upsertMember" type="((member: ConversationMember | SocketConversationMember) => void) | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="removeMemberLocally" type="(({ userId }: { userId: string }) => void) | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="mark" type="(({ messageId }: { messageId: string }) => Promise<void>) | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="typingUsers" type="string[] | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="startTyping" type="(() => void) | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="stopTyping" type="(() => void) | undefined">As on `useConversationData`.</ResponseField>
+<ResponseField name="conversationId" type="string | undefined">The provider's `conversationId`.</ResponseField>
+
+## See Also
+
+- [ConversationProvider](/v8/sdk/chat/conversations#conversationprovider)
+- [Chat: Messages](/v8/sdk/chat/messages)
+- [Use live chat messages](/v8/hooks/chat/messages/use-live-chat-messages)
+- [Use conversation members](/v8/hooks/chat/conversations/use-conversation-members)
+- [Real-time](/v8/sdk/chat/real-time)

@@ -10,7 +10,11 @@ description: "Add or remove an emoji reaction on a chat message"
 | **Bundle** | [`chat`](/v8/bundles) |
 | **Rate limit** | 120 requests per minute per IP |
 
-Toggles an emoji reaction on a message. If the current user has not yet reacted with this emoji, the reaction is added. If they already have, it is removed. The caller must be an active member.
+Toggles an emoji reaction on a message, a top-level message or a thread reply. If the acting user has not yet reacted with this emoji, the reaction is added; if they already have, it is removed. A user can react with several different emojis on the same message, one of each. There is no list of allowed values: any single character counts, an emoji, a letter or a symbol.
+
+The caller must be an active member of the conversation (in a space chat, an active member of the space who has opened it). A space chat's `postingPermission` doesn't apply: in a `"team"` chat every member can react. A suspended user can't react (`403 user/suspended`), also when a service key acts as them.
+
+Every connected socket in the conversation's room gets `message:reaction` with `messageId`, `conversationId`, `emoji`, `userId` (who reacted), `delta` and the message's new `reactionCounts` (see [Real-time](/v8/sdk/chat/real-time)). Reacting sends no notification or webhook and doesn't change anyone's reputation.
 
 A [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages) message takes no new reaction, from anyone: adding one answers `404 chat/message-not-found`, as editing it does. Taking back your own reaction still works. Its existing reactions stay, in its `reactionCounts` and in [Fetch Reaction Users](/v8/api-reference/chat/messages/fetch-reaction-users).
 
@@ -20,22 +24,22 @@ Reacting is refused while the caller is banned. Banned in the space itself: `404
 
 In a direct conversation where one of the two users has blocked the other, reacting answers `403 chat/conversation-read-only`. The conversation stays readable.
 
-The `emoji` must be exactly one grapheme cluster (a single visible character, including multi-codepoint emoji like `👨‍👩‍👧`). A blank `emoji` (`""`, or only characters that draw nothing: whitespace, invisible or control characters such as a zero-width space, or accent marks with no letter under them), or one containing a NUL character (`\u0000`), is refused with `400 chat/invalid-body`.
+The `emoji` must be exactly one grapheme cluster (a single visible character, including multi-codepoint emoji like `👨‍👩‍👧`) of at most 10 code points. A blank `emoji` (`""`, or only characters that draw nothing: whitespace, invisible or control characters such as a zero-width space, or accent marks with no letter under them), or one containing a NUL character (`\u0000`), is refused with `400 chat/invalid-body`.
 
 ## Path Parameters
 
 <ParamField path="conversationId" type="string" required>
-  The ID of the conversation.
+  The UUID of the conversation.
 </ParamField>
 
 <ParamField path="messageId" type="string" required>
-  The ID of the message to react to.
+  The UUID of the message to react to. It must be a message of this conversation.
 </ParamField>
 
 ## Body Parameters
 
 <ParamField body="emoji" type="string" required>
-  The emoji to toggle. Must be exactly one grapheme cluster. Required: a blank value (`""`, or only characters that draw nothing: whitespace, invisible or control characters such as a zero-width space, or accent marks with no letter under them) returns `400 chat/invalid-body` with `param: "emoji"`, as does a value containing a NUL character (`\u0000`).
+  The emoji to toggle: exactly one grapheme cluster (`400 chat/invalid-emoji` otherwise), of at most 10 code points (`400 chat/invalid-body`). Stored as sent, without trimming. Required: a blank value (`""`, or only characters that draw nothing: whitespace, invisible or control characters such as a zero-width space, or accent marks with no letter under them) returns `400 chat/invalid-body` with `param: "emoji"`, as does a value containing a NUL character (`\u0000`).
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
@@ -45,24 +49,44 @@ The `emoji` must be exactly one grapheme cluster (a single visible character, in
 ## Response
 
 <ResponseField name="reactionCounts" type="Record<string, number>">
-  Updated emoji reaction counts for this message (e.g. `{ "👍": 3, "❤️": 1 }`).
+  The message's reaction counts after the toggle, keyed by emoji (e.g. `{ "👍": 3, "❤️": 1 }`). An emoji with no reactions left isn't a key. Counts include every reaction, also from users the acting user has blocked.
 </ResponseField>
 
 <ResponseField name="userReactions" type="string[]">
-  The current user's full set of reactions on this message after the toggle.
+  The acting user's full set of reactions on this message after the toggle.
 </ResponseField>
 
 <ResponseField name="delta" type="number">
   `1` if a reaction was added, `-1` if removed.
 </ResponseField>
 
+```json
+{
+  "reactionCounts": { "👍": 3, "❤️": 1 },
+  "userReactions": ["👍"],
+  "delta": 1
+}
+```
+
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Params — 400">
+    `conversationId` or `messageId` isn't a UUID. `param` names it. Checked before sign-in and the endpoint's other checks.
+    ```json
+    { "error": "Invalid message id: expected a UUID.", "code": "chat/invalid-params", "param": "messageId" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
+    ```
+  </Accordion>
+  <Accordion title="Wrong Location — 400">
+    A body field — `emoji`, `actingUserId` or any other — was sent in the query string.
+    ```json
+    { "error": "`emoji` goes in the request body on this endpoint.", "code": "chat/wrong-location", "param": "emoji" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
@@ -94,8 +118,8 @@ The `emoji` must be exactly one grapheme cluster (a single visible character, in
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
-  <Accordion title="Blank or NUL Emoji — 400">
-    `emoji` is `""`, or only characters that draw nothing: whitespace, invisible or control characters such as a zero-width space, or accent marks with no letter under them.
+  <Accordion title="Invalid Body — 400">
+    `emoji` is missing or `""`, or only characters that draw nothing: whitespace, invisible or control characters such as a zero-width space, or accent marks with no letter under them.
     ```json
     { "error": "emoji: Emoji is required.", "code": "chat/invalid-body", "param": "emoji" }
     ```
@@ -103,13 +127,18 @@ The `emoji` must be exactly one grapheme cluster (a single visible character, in
     ```json
     { "error": "emoji: Emoji can't contain a NUL character (\\u0000).", "code": "chat/invalid-body", "param": "emoji" }
     ```
+    `emoji` is longer than 10 code points, or `actingUserId` isn't a UUID:
+    ```json
+    { "error": "emoji: Too big: expected string to have <=10 characters.", "code": "chat/invalid-body", "param": "emoji" }
+    ```
   </Accordion>
   <Accordion title="Invalid Emoji — 400">
+    `emoji` is more than one grapheme cluster, such as two emojis or a word.
     ```json
     { "error": "Emoji must be exactly one grapheme cluster.", "code": "chat/invalid-emoji", "param": "emoji" }
     ```
   </Accordion>
-  <Accordion title="Forbidden — 403">
+  <Accordion title="Not a Member — 403">
     The acting user can see the conversation but has no active membership row in it: a former member of the group (who left or was removed), or an active member of the space who hasn't opened its chat yet or left it while staying in the space ([Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it again).
     ```json
     { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
@@ -127,6 +156,17 @@ The `emoji` must be exactly one grapheme cluster (a single visible character, in
     { "error": "You are banned from this space or a space above it.", "code": "chat/banned" }
     ```
   </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting user is suspended, also when a service key acts as them. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
     Returned when a service key names an `actingUserId` that isn't a user in this project.
     ```json
@@ -139,10 +179,18 @@ The `emoji` must be exactly one grapheme cluster (a single visible character, in
     { "error": "Conversation not found.", "code": "chat/not-found" }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
+  <Accordion title="Message Not Found — 404">
     No message has this ID in the conversation, or the message was deleted or removed and you haven't reacted to it with this emoji (only taking a reaction back works there).
     ```json
     { "error": "Message not found.", "code": "chat/message-not-found" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useToggleReaction`](/v8/hooks/chat/messages/use-toggle-reaction): the React hook
+- [`chat.toggleReaction` in the Node SDK](/v8/node-sdk/chat#togglereaction)
+- [`chat.toggleReaction` in the JS SDK](/v8/js-sdk/chat#togglereaction)
+- [Fetch Reaction Users](/v8/api-reference/chat/messages/fetch-reaction-users): who reacted with an emoji
+- [ChatMessage](/v8/data-models/chat-message)

@@ -10,20 +10,22 @@ description: "Fetch a single message by ID"
 | **Bundle** | [`chat`](/v8/bundles) |
 | **Rate limit** | 300 requests per minute per IP |
 
-Returns a single [ChatMessage](/v8/data-models/chat-message) by ID, with `user` (a [user summary](/v8/data-models/user#user-summary)), `quotedMessage`, `reactionCounts` and `userReactions`. Its `files` (images with their variants) and the senders' `avatarFile` come only with `include=files`. The caller must be a member of the conversation.
+Returns one [ChatMessage](/v8/data-models/chat-message) by ID, with `user` (a [user summary](/v8/data-models/user#user-summary)), `quotedMessage`, `reactionCounts` and `userReactions`. Its `files` (images with their variants) and the senders' `avatarFile` come only with `include=files`. It works for a top-level message and a thread reply alike. Use it to load a message you got an id for elsewhere, such as from a push notification or a [report](/v8/api-reference/reports/create-report).
 
 A deleted or removed message is returned as a placeholder, not a `404`; a removed message is returned in full to its author. The same goes for `quotedMessage`. See [Deleted and removed messages](/v8/data-models/chat-message#deleted-and-removed-messages).
+
+Who may read it is the same as for [List Messages](/v8/api-reference/chat/messages/list-messages): anyone with a membership row in a direct or group conversation, active or former, and in a space chat an active member of the space who has opened it. A former member gets `404 chat/message-not-found` for a message sent after they left. A suspended user can still read.
 
 A conversation the caller can't see answers `404 chat/not-found`, exactly like one that doesn't exist: a direct or group conversation they were never in, or a space chat whose space they aren't an active member of or can't see ([visibility](/v8/data-models/space#visibility)), including a pending, rejected or banned member and someone who left or was removed from the space, even while they still hold a conversation membership. See [who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation).
 
 ## Path Parameters
 
 <ParamField path="conversationId" type="string" required>
-  The ID of the conversation.
+  The UUID of the conversation.
 </ParamField>
 
 <ParamField path="messageId" type="string" required>
-  The ID of the message to fetch.
+  The UUID of the message to fetch. It must be a message of this conversation.
 </ParamField>
 
 ## Query Parameters
@@ -34,10 +36,6 @@ A conversation the caller can't see answers `404 chat/not-found`, exactly like o
   - `grants` — the [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary) for this message
 
   Matching ignores case. An unknown value returns `400 chat/invalid-query`.
-</ParamField>
-
-<ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Must be a member of the conversation. The response is what that user's own access token would get, [moderation details](/v8/data-models/chat-message#moderation-fields) (`moderationReason`, `moderatedById`, `moderatedByType`) included only where that user may see them. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
 
 ### Space-scoped Reputation
@@ -58,13 +56,62 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
   `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
 </ParamField>
 
+<ParamField query="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as. Must be able to read the conversation, as above. The response is what that user's own access token would get, [moderation details](/v8/data-models/chat-message#moderation-fields) (`moderationReason`, `moderatedById`, `moderatedByType`) included only where that user may see them. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
+</ParamField>
+
 ## Response
 
-Returns a [ChatMessage](/v8/data-models/chat-message) with all populated fields including `reactionCounts` and `userReactions` for the requesting user.
+Returns the [ChatMessage](/v8/data-models/chat-message), with `reactionCounts` and `userReactions` (the emojis the acting user reacted with), and `grants` with `include=grants`.
+
+```json
+{
+  "id": "5c1e7a9b-3d2f-4e6a-8b0c-2d4f6a8b0c13",
+  "conversationId": "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+  "spaceId": null,
+  "userId": "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
+  "content": "See you at 6?",
+  "gif": null,
+  "mentions": [],
+  "metadata": {},
+  "parentMessageId": null,
+  "quotedMessageId": null,
+  "threadReplyCount": 0,
+  "editedAt": null,
+  "userDeletedAt": null,
+  "moderationStatus": null,
+  "moderatedAt": null,
+  "moderatedById": null,
+  "moderatedByType": null,
+  "moderationReason": null,
+  "createdAt": "2026-12-21T10:15:00.000Z",
+  "updatedAt": "2026-12-21T10:15:00.000Z",
+  "user": {
+    "id": "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
+    "foreignId": null,
+    "role": "visitor",
+    "name": "Dana Levi",
+    "username": "dana",
+    "avatar": null,
+    "avatarFileId": null,
+    "reputation": 12,
+    "metadata": {}
+  },
+  "quotedMessage": null,
+  "reactionCounts": { "👍": 3, "❤️": 1 },
+  "userReactions": ["👍"]
+}
+```
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Params — 400">
+    `conversationId` or `messageId` isn't a UUID. `param` names it. Checked before sign-in and the endpoint's other checks.
+    ```json
+    { "error": "Invalid message id: expected a UUID.", "code": "chat/invalid-params", "param": "messageId" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
@@ -101,12 +148,12 @@ Returns a [ChatMessage](/v8/data-models/chat-message) with all populated fields 
     ```
   </Accordion>
   <Accordion title="Invalid Query — 400">
-    Returned for an unknown `include` value.
+    `include` has a value other than `files` and `grants`, or `actingUserId` isn't a UUID. `param` names the field.
     ```json
     { "error": "include: Unknown include `reactions`. Allowed: files, grants.", "code": "chat/invalid-query", "param": "include" }
     ```
   </Accordion>
-  <Accordion title="Forbidden — 403">
+  <Accordion title="Not a Member — 403">
     The acting user can see the conversation but has no membership row in it: an active member of the space who hasn't opened its chat yet ([Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it).
     ```json
     { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
@@ -124,10 +171,17 @@ Returns a [ChatMessage](/v8/data-models/chat-message) with all populated fields 
     { "error": "Conversation not found.", "code": "chat/not-found" }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
-    Also returned to a former member (who left, was removed or was banned) for a message sent after they left.
+  <Accordion title="Message Not Found — 404">
+    No message has this ID in this conversation, or the caller is a former member (who left or was removed) and it was sent after they left.
     ```json
     { "error": "Message not found.", "code": "chat/message-not-found" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`chat.fetchMessage` in the Node SDK](/v8/node-sdk/chat#fetchmessage)
+- [`chat.fetchMessage` in the JS SDK](/v8/js-sdk/chat#fetchmessage)
+- [ChatMessage](/v8/data-models/chat-message)
+- [List Messages](/v8/api-reference/chat/messages/list-messages)

@@ -454,40 +454,42 @@ await sublay.chat.leaveConversation({
 
 ### fetchConversationMessages
 
-Lists messages in a conversation. Pages are anchored on a message — pass a message id as `before` to page backwards, or as `after` to page forwards (`before`/`after` are mutually exclusive).
+Lists a conversation's top-level messages, newest first, or one thread's replies (`parentMessageId`), oldest first. Pages are anchored on a message: pass a message id as `before` to page backwards, or as `after` to page forwards (`before`/`after` are mutually exclusive). Deleted and removed messages come as [placeholders](/v8/data-models/chat-message#deleted-and-removed-messages). The acting user needs a membership row: a former member reads up to when they left, and a space chat needs an active member of the space who has opened it. A suspended user can read. Listing doesn't mark messages read.
 
 **Endpoint:** [`GET /chat/conversations/:conversationId/messages`](/v8/api-reference/chat/messages/list-messages)
 
 ```typescript
+const conversationId = "8c1d2f4e-5a6b-4c7d-9e0f-1a2b3c4d5e6f";
+const actingUserId = "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57";
+
 const { data: messages, pagination } = await sublay.chat.fetchConversationMessages({
-  conversationId: "cnv_abc123",
-  actingUserId: "usr_abc123",
+  conversationId,
   limit: 50,
+  actingUserId,
 });
 
 // Next (older) page: newest first by default, so the oldest message is the last one.
-if (pagination.hasMore) {
+if (pagination.hasMore && messages.length > 0) {
   const older = await sublay.chat.fetchConversationMessages({
-    conversationId: "cnv_abc123",
-    actingUserId: "usr_abc123",
+    conversationId,
     before: messages[messages.length - 1].id,
+    actingUserId,
   });
 }
 
 // Only messages that have thread replies.
 const withReplies = await sublay.chat.fetchConversationMessages({
-  conversationId: "cnv_abc123",
-  actingUserId: "usr_abc123",
+  conversationId,
   filters: { hasReplies: true },
+  actingUserId,
 });
 ```
 
-<ParamField body="conversationId" type="string" required />
-<ParamField body="actingUserId" type="string" required>The acting user (must be a member).</ParamField>
+<ParamField body="conversationId" type="string" required>The UUID of the conversation.</ParamField>
 <ParamField body="parentMessageId" type="string">List this message's thread replies (thread view), oldest first by default.</ParamField>
 <ParamField body="before" type="string">A message id: the `limit` messages just before it. Pass the oldest message you hold to load older ones. It must be a message of this conversation at the same thread level (`parentMessageId`), or the call is rejected with `400 chat/invalid-cursor`. Mutually exclusive with `after`.</ParamField>
 <ParamField body="after" type="string">A message id: the `limit` messages just after it. Pass the newest message you hold to load newer ones. Same rules as `before`. Mutually exclusive with `before`.</ParamField>
-<ParamField body="limit" type="number">1–100, defaults to `50`.</ParamField>
+<ParamField body="limit" type="number" default={50}>1–100.</ParamField>
 <ParamField body="sortDir" type='"asc" | "desc"'>The order of the page by creation time. Defaults to `"desc"` for the main stream and `"asc"` for a thread. With `before` or `after`, the anchor decides which messages are in the page; `sortDir` only orders them.</ParamField>
 <ParamField body="include" type="ChatMessageListIncludeParam">Associations to populate, as a single value or an array: `"files"` (the message's images and files, its sender's `avatarFile`, and the quoted message's files and sender's `avatarFile`) and `"grants"` (each message's [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary)). Pass `["files", "grants"]` for both.</ParamField>
 <ParamField body="filters" type="MessageFilters">Optional filters. `filters.hasReplies` (boolean): when `true`, returns only messages that have thread replies (`threadReplyCount > 0`); when `false`, only messages with none. Filters by thread replies, not quotings. Threads are one level deep, so `hasReplies: true` together with `parentMessageId` always returns an empty list — the response's `notice` field explains why.</ParamField>
@@ -497,8 +499,11 @@ const withReplies = await sublay.chat.fetchConversationMessages({
   - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
   - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
 </ParamField>
+<ParamField body="actingUserId" type="string" required>The user to read as. Without it the call is refused with `400 chat/missing-user-id`.</ParamField>
 
-**Returns:** `Promise<{ data: ChatMessage[]; pagination: { hasMore: boolean }; notice?: string }>`. `hasMore` says whether more messages exist past this page in the direction of travel: older with `before`, newer with `after`; with neither, older for `"desc"` and newer for `"asc"`. See [List Messages › Paging](/v8/api-reference/chat/messages/list-messages#paging).
+**Returns:** `Promise<{ data: ChatMessage[]; pagination: { hasMore: boolean }; notice?: string }>`. Each message carries its `reactionCounts` and the acting user's `userReactions`. `hasMore` says whether more messages exist past this page in the direction of travel: older with `before`, newer with `after`; with neither, older for `"desc"` and newer for `"asc"`. See [List Messages › Paging](/v8/api-reference/chat/messages/list-messages#paging).
+
+**Errors:** `400 chat/invalid-cursor` (`before` or `after` isn't a message of this conversation at the same thread level), `400 chat/invalid-query`, `403 chat/not-a-member` (never a member, or the space chat not opened), `404 chat/not-found` (the conversation doesn't exist or the acting user can't see it), `404 chat/user-not-found` (no user matches `actingUserId`). See [List Messages](/v8/api-reference/chat/messages/list-messages#error-responses) for the full list.
 
 ---
 
@@ -506,49 +511,57 @@ const withReplies = await sublay.chat.fetchConversationMessages({
 
 Sends a message as the acting user. A message must have content, a GIF, or at least one image or file. When `images` or `files` are attached the request is sent as `multipart/form-data`; otherwise it's a JSON body.
 
+The acting user must be an active member of the conversation, not suspended, and not banned from the chat's space or a space above it. In a direct conversation where one user blocks the other, nobody can send; in a space chat whose `postingPermission` is `"team"`, only the space's admins and moderators (or those of a space above it) can. Sending updates the conversation's `lastMessageAt`, counts as unread for the other members (a thread reply doesn't), sends them a push notification and fires the `message.created` webhooks. Mentions are stored as sent and notify nobody. See [What Sending Does](/v8/api-reference/chat/messages/send-message#what-sending-does).
+
 **Endpoint:** [`POST /chat/conversations/:conversationId/messages`](/v8/api-reference/chat/messages/send-message)
 
 ```typescript
+import { readFile } from "node:fs/promises";
+
+const conversationId = "8c1d2f4e-5a6b-4c7d-9e0f-1a2b3c4d5e6f";
+const actingUserId = "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57";
+
 // Text + mention
 const message = await sublay.chat.sendMessage({
-  conversationId: "cnv_abc123",
-  actingUserId: "usr_abc123",
+  conversationId,
   content: "Welcome aboard!",
-  mentions: [{ type: "user", id: "usr_def456", username: "dana" }],
+  mentions: [{ type: "user", id: "a4b8c2d6-7e1f-4a3b-9c5d-2e6f8a1b3c7d", username: "dana" }],
+  actingUserId,
 });
 
 // With an image (processed as the project's settings set)
-import { readFile } from "node:fs/promises";
 const buffer = await readFile("./diagram.png");
 
 await sublay.chat.sendMessage({
-  conversationId: "cnv_abc123",
-  actingUserId: "usr_abc123",
+  conversationId,
   content: "See attached",
   images: {
     files: [{ file: new Uint8Array(buffer), filename: "diagram.png", mimeType: "image/png" }],
   },
+  include: "files",
+  actingUserId,
 });
 ```
 
-<ParamField body="conversationId" type="string" required />
-<ParamField body="actingUserId" type="string" required>The message author (must be a member).</ParamField>
-<ParamField body="content" type="string | null">Up to 4000 characters. `null` or an empty string for no text; a message needs text, a GIF or a file (see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
-<ParamField body="gif" type="GifData | null">An attached GIF object. Its `url`, `gifUrl` and `gifPreviewUrl` must start with `http://` or `https://`.</ParamField>
-<ParamField body="mentions" type="Mention[]">User/space mentions. At most 50.</ParamField>
-<ParamField body="parentMessageId" type="string | null">Reply within a thread. Set at creation only: leave it out or pass `null` for none; an empty string is refused (see [Placement and parent ids](/v8/authentication#placement-and-parent-ids)).</ParamField>
-<ParamField body="quotedMessageId" type="string | null">Quote another message. Set at creation only: leave it out or pass `null` for none; an empty string is refused.</ParamField>
-<ParamField body="metadata" type="object">Custom key-value data.</ParamField>
-<ParamField body="localId" type="string | null">Client-generated id echoed back on the created message (not stored). `null` or an empty string is the same as leaving it out.</ParamField>
+<ParamField body="conversationId" type="string" required>The UUID of the conversation.</ParamField>
+<ParamField body="content" type="string | null">Trimmed, and at most 4,000 characters. `null` or an empty string for no text; a message needs text, a GIF or a file (see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
+<ParamField body="gif" type="GifData | null">A [GifData](/v8/data-models/chat-message#gifdata) object, with all six fields. Its `url`, `gifUrl` and `gifPreviewUrl` must start with `http://` or `https://`.</ParamField>
+<ParamField body="mentions" type="Mention[]">User/space mentions, at most 50. Stored as sent, not checked, and nobody is notified.</ParamField>
+<ParamField body="parentMessageId" type="string | null">Reply within a thread: a top-level message of this conversation that isn't deleted or removed. Set at creation only: leave it out or pass `null` for none; an empty string is refused (see [Placement and parent ids](/v8/authentication#placement-and-parent-ids)).</ParamField>
+<ParamField body="quotedMessageId" type="string | null">Quote another message of this conversation that isn't deleted or removed. Set at creation only: leave it out or pass `null` for none; an empty string is refused.</ParamField>
+<ParamField body="metadata" type="Record<string, any>">Custom key-value data, at most 64 KB as JSON.</ParamField>
+<ParamField body="localId" type="string | null">Client-generated id, up to 100 characters, echoed back on the created message (not stored). `null` or an empty string is the same as leaving it out.</ParamField>
 <ParamField body="images" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[] }">
   Images, 50 MB each, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for chat images; each comes back with `image` and its variants. Pass `mimeType` with a `Uint8Array`; a part without a `filename` is named `image`. A request takes at most 20 files in all. Requires the `files-images` bundle.
 </ParamField>
 <ParamField body="files" type="{ files: { file: Uint8Array | Blob; filename?: string; mimeType?: string }[] }">
   Files, 50 MB each, stored as uploaded (any file except programs, scripts, installers, disk images and Office files with macros, see [Accepted files](/v8/data-models/file#accepted-files); pass `mimeType` with a `Uint8Array`) (`image` is `null`, an image sent here included). A part without a `filename` is named `file`. Requires the `files-images` bundle.
 </ParamField>
-
 <ParamField body="pathParts" type="string[]">
   Sub-folders for the files this call uploads, under the project's base folder for the `chat` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 chat/client-folders-off` when the project's settings turn client sub-folders off for that kind; a service key follows the setting like any caller. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
+</ParamField>
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds the message's `files` and the `avatarFile` of its sender, plus the quoted message's `files` and its sender's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
   Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
@@ -556,30 +569,30 @@ await sublay.chat.sendMessage({
   - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
   - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
 </ParamField>
-
-<ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the message's `files` and the `avatarFile` of its sender, plus the quoted message's `files` and its sender's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
-</ParamField>
+<ParamField body="actingUserId" type="string" required>The message's sender, an active member of the conversation. Without it the call is refused with `400 chat/missing-user-id`.</ParamField>
 
 **Returns:** `Promise<SendMessageResponse>`: the created message as a `SentChatMessage` (a `ChatMessage` without `reactionCounts`, `userReactions` and `grants`), with `localId` when you passed one.
+
+**Errors:** `400 chat/empty-message`, `400 chat/invalid-parent`, `400 chat/invalid-quote`, `400 chat/webhook-validation-failed` (your `message.created` webhook refused it), `403 chat/not-a-member`, `403 chat/conversation-read-only` (a block in a direct conversation), `403 chat/forbidden` (a team-only space chat), `403 chat/banned`, `403 user/suspended`, `403 database/tables-not-available` (images or files without the `files-images` bundle), `404 chat/not-found`, `404 chat/user-not-found`. Uploads add `400 chat/unsupported-file-type`, `413 chat/file-too-large`, `413 chat/too-many-files`, `422 chat/invalid-image` and `429 project/quota-reached`. See [Send Message](/v8/api-reference/chat/messages/send-message#error-responses) for the full list.
 
 ---
 
 ### fetchMessage
 
+Fetches one message: a top-level message or a thread reply. Who may read is as for [fetchConversationMessages](#fetchconversationmessages); a message sent after a former member left answers `404 chat/message-not-found`.
+
 **Endpoint:** [`GET /chat/conversations/:conversationId/messages/:messageId`](/v8/api-reference/chat/messages/fetch-message)
 
 ```typescript
 const message = await sublay.chat.fetchMessage({
-  conversationId: "cnv_abc123",
-  messageId: "msg_xyz",
-  actingUserId: "usr_abc123",
+  conversationId: "8c1d2f4e-5a6b-4c7d-9e0f-1a2b3c4d5e6f",
+  messageId: "3e7a9c2b-1d4f-4a6e-8b0c-9f5d2e7a1c48",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
 });
 ```
 
-<ParamField body="conversationId" type="string" required />
-<ParamField body="messageId" type="string" required />
-<ParamField body="actingUserId" type="string" required>The acting user (must be a member).</ParamField>
+<ParamField body="conversationId" type="string" required>The UUID of the conversation.</ParamField>
+<ParamField body="messageId" type="string" required>The UUID of the message.</ParamField>
 <ParamField body="include" type="ChatMessageIncludeParam">A single value or an array: `"files"` adds the message's `files`, its sender's `avatarFile`, and the quoted message's `files` and sender's `avatarFile`; `"grants"` attaches the message's [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary) at `message.grants`. Without `"files"` the message has no `files` key.</ParamField>
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
   Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
@@ -587,63 +600,69 @@ const message = await sublay.chat.fetchMessage({
   - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
   - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
 </ParamField>
+<ParamField body="actingUserId" type="string" required>The user to read as. Without it the call is refused with `400 chat/missing-user-id`.</ParamField>
 
-**Returns:** `Promise<ChatMessage>`
+**Returns:** `Promise<ChatMessage>`, with its `reactionCounts` and the acting user's `userReactions`. A deleted or removed message comes as its [placeholder](/v8/data-models/chat-message#deleted-and-removed-messages).
+
+**Errors:** `403 chat/not-a-member`, `404 chat/not-found`, `404 chat/message-not-found`, `404 chat/user-not-found`.
 
 ---
 
 ### editMessage
 
-Edits a message. Requires the acting user to be the message author.
+Edits the text, GIF, mentions or metadata of a message; files can't be changed. The acting user must be its sender and an active member, not suspended and not banned from the chat's space or a space above it. A deleted or removed message can't be edited. An edit that changes something sets `editedAt` and sends `message:updated` to connected clients; one that changes nothing returns the message as it is. No webhook or notification is sent.
 
 **Endpoint:** [`PATCH /chat/conversations/:conversationId/messages/:messageId`](/v8/api-reference/chat/messages/edit-message)
 
 ```typescript
 const message = await sublay.chat.editMessage({
-  conversationId: "cnv_abc123",
-  messageId: "msg_xyz",
-  actingUserId: "usr_abc123",
+  conversationId: "8c1d2f4e-5a6b-4c7d-9e0f-1a2b3c4d5e6f",
+  messageId: "3e7a9c2b-1d4f-4a6e-8b0c-9f5d2e7a1c48",
   content: "Edited text",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
 });
 ```
 
-<ParamField body="conversationId" type="string" required />
-<ParamField body="messageId" type="string" required />
-<ParamField body="actingUserId" type="string" required>The acting user (must be the message author).</ParamField>
-<ParamField body="content" type="string | null">`null` or an empty string removes the text; the message must still have text, a GIF or a file.</ParamField>
+<ParamField body="conversationId" type="string" required>The UUID of the conversation.</ParamField>
+<ParamField body="messageId" type="string" required>The UUID of the message.</ParamField>
+<ParamField body="content" type="string | null">Trimmed, and at most 4,000 characters. `null` or an empty string removes the text; the message must still have text, a GIF or a file.</ParamField>
 <ParamField body="gif" type="GifData | null">A [GifData](/v8/data-models/chat-message#gifdata) attachment, or `null` to clear it. Its `url`, `gifUrl` and `gifPreviewUrl` must start with `http://` or `https://`.</ParamField>
-<ParamField body="mentions" type="Mention[]">At most 50.</ParamField>
-<ParamField body="metadata" type="object">
-  Replaces the message's metadata. Send `{}` to clear it; `null` isn't accepted (`400 chat/invalid-body`).
+<ParamField body="mentions" type="Mention[]">Replaces the mentions, at most 50. `[]` removes them all.</ParamField>
+<ParamField body="metadata" type="Record<string, any>">
+  Replaces the message's metadata, at most 64 KB as JSON. Send `{}` to clear it; `null` isn't accepted (`400 chat/invalid-body`).
 </ParamField>
-
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the message's `files` and the `avatarFile` of its sender, plus the quoted message's `files` and its sender's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
+<ParamField body="actingUserId" type="string" required>The message's sender. Without it the call is refused with `400 chat/missing-user-id`.</ParamField>
 
 **Returns:** `Promise<SentChatMessage>`: the edited message, without `reactionCounts`, `userReactions` and `grants`.
+
+**Errors:** `400 chat/empty-message`, `403 chat/forbidden` (the acting user isn't the sender), `403 chat/not-a-member`, `403 chat/conversation-read-only`, `403 chat/banned`, `403 user/suspended`, `404 chat/not-found`, `404 chat/message-not-found` (also a deleted or removed message), `404 chat/user-not-found`. See [Edit Message](/v8/api-reference/chat/messages/edit-message#error-responses).
 
 ---
 
 ### deleteMessage
 
-Deletes a message. Requires the acting user to be the author or a group admin. An author's delete erases the message's text, GIF, mentions, metadata, files and AI search entry, and keeps its sender, thread replies and reactions; a group admin's removal keeps the text. See [What an author's delete erases](/v8/api-reference/chat/messages/delete-message#what-deleting-your-own-message-erases).
+Deletes a message. Requires the acting user to be the author or an active admin of the group conversation. An author's delete erases the message's text, GIF, mentions, metadata, files and AI search entry, and keeps its sender, thread replies and reactions; a group admin's removal keeps the text. See [What an author's delete erases](/v8/api-reference/chat/messages/delete-message#what-deleting-your-own-message-erases). An author who left the conversation can still delete their own messages, up to when they left. A suspended user can't delete. Direct conversations and space chats have no admins: remove a space chat message with [`spaces.moderateSpaceChatMessage`](/v8/node-sdk/spaces-moderation#moderatespacechatmessage).
 
 **Endpoint:** [`DELETE /chat/conversations/:conversationId/messages/:messageId`](/v8/api-reference/chat/messages/delete-message)
 
 ```typescript
 await sublay.chat.deleteMessage({
-  conversationId: "cnv_abc123",
-  messageId: "msg_xyz",
-  actingUserId: "usr_abc123",
+  conversationId: "8c1d2f4e-5a6b-4c7d-9e0f-1a2b3c4d5e6f",
+  messageId: "3e7a9c2b-1d4f-4a6e-8b0c-9f5d2e7a1c48",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
 });
 ```
 
-<ParamField body="conversationId" type="string" required />
-<ParamField body="messageId" type="string" required />
-<ParamField body="actingUserId" type="string" required>The acting user (author or group admin).</ParamField>
+<ParamField body="conversationId" type="string" required>The UUID of the conversation.</ParamField>
+<ParamField body="messageId" type="string" required>The UUID of the message.</ParamField>
+<ParamField body="actingUserId" type="string" required>The message's author, or an active admin of the group. Without it the call is refused with `400 chat/missing-user-id`.</ParamField>
 
 **Returns:** `Promise<void>`
+
+**Errors:** `403 chat/forbidden` (neither the author nor a group admin), `403 chat/not-a-member`, `403 chat/conversation-read-only`, `403 user/suspended`, `404 chat/not-found`, `404 chat/message-not-found` (also one already deleted or removed), `404 chat/user-not-found`.
 
 ---
 
@@ -655,10 +674,10 @@ function — the same call that reports entities and comments.
 ```typescript
 await sublay.reports.createReport({
   targetType: "message",
-  targetId: "msg_xyz",
-  actingUserId: "usr_abc123",
+  targetId: "3e7a9c2b-1d4f-4a6e-8b0c-9f5d2e7a1c48",
   reason: "harassment",
   details: "Targeted insults",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
 });
 ```
 
@@ -672,54 +691,59 @@ and cannot report their own message. See [createReport](/v8/node-sdk/reports).
 
 ### toggleReaction
 
-Adds or removes the acting user's emoji reaction on a message. A [deleted or removed message](/v8/data-models/chat-message#deleted-and-removed-messages) takes no new reaction: adding one fails with `404 chat/message-not-found`, while taking back the acting user's own still works.
+Adds or takes back the acting user's emoji reaction on a message. The emoji is any single character (one grapheme, at most 10 code points); a user can add several different ones to the same message. The acting user must be an active member, not suspended and not banned from the chat's space or a space above it; a team-only space chat doesn't limit reactions. A [deleted or removed message](/v8/data-models/chat-message#deleted-and-removed-messages) takes no new reaction: adding one fails with `404 chat/message-not-found`, while taking back the acting user's own still works. Connected clients get `message:reaction`; nobody is notified.
 
 **Endpoint:** [`POST /chat/conversations/:conversationId/messages/:messageId/reactions`](/v8/api-reference/chat/messages/toggle-reaction)
 
 ```typescript
 const { delta, reactionCounts } = await sublay.chat.toggleReaction({
-  conversationId: "cnv_abc123",
-  messageId: "msg_xyz",
+  conversationId: "8c1d2f4e-5a6b-4c7d-9e0f-1a2b3c4d5e6f",
+  messageId: "3e7a9c2b-1d4f-4a6e-8b0c-9f5d2e7a1c48",
   emoji: "👍",
-  actingUserId: "usr_abc123",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
 });
-// delta === 1 when the reaction was added, -1 when it was removed
+// delta === 1 when the reaction was added, -1 when it was taken back
 ```
 
-<ParamField body="conversationId" type="string" required />
-<ParamField body="messageId" type="string" required />
-<ParamField body="emoji" type="string" required />
-<ParamField body="actingUserId" type="string" required>The reacting user (must be a member).</ParamField>
+<ParamField body="conversationId" type="string" required>The UUID of the conversation.</ParamField>
+<ParamField body="messageId" type="string" required>The UUID of the message.</ParamField>
+<ParamField body="emoji" type="string" required>The emoji to toggle: exactly one grapheme, at most 10 code points.</ParamField>
+<ParamField body="actingUserId" type="string" required>The reacting user, an active member. Without it the call is refused with `400 chat/missing-user-id`.</ParamField>
 
-**Returns:** `Promise<{ reactionCounts: Record<string, number>; userReactions: string[]; delta: 1 | -1 }>` (`delta` is `1` if the reaction was added, `-1` if removed).
+**Returns:** `Promise<{ reactionCounts: Record<string, number>; userReactions: string[]; delta: 1 | -1 }>`: every emoji's count after the toggle, the acting user's own emojis, and `1` if the reaction was added or `-1` if it was taken back.
+
+**Errors:** `400 chat/invalid-body` (a blank emoji, a NUL character, or over 10 code points), `400 chat/invalid-emoji` (more than one grapheme), `403 chat/not-a-member`, `403 chat/conversation-read-only`, `403 chat/banned`, `403 user/suspended`, `404 chat/not-found`, `404 chat/message-not-found`, `404 chat/user-not-found`.
 
 ---
 
 ### fetchReactions
 
-Lists the users who reacted with a given emoji.
+Lists the users who reacted to a message with one emoji, newest first. Users who block the acting user, or whom the acting user blocks, are left out, so `totalItems` can be lower than the emoji's count in `reactionCounts`. Who may read is as for [fetchConversationMessages](#fetchconversationmessages).
 
 **Endpoint:** [`GET /chat/conversations/:conversationId/messages/:messageId/reactions`](/v8/api-reference/chat/messages/fetch-reaction-users)
 
 ```typescript
 const { data, pagination } = await sublay.chat.fetchReactions({
-  conversationId: "cnv_abc123",
-  messageId: "msg_xyz",
+  conversationId: "8c1d2f4e-5a6b-4c7d-9e0f-1a2b3c4d5e6f",
+  messageId: "3e7a9c2b-1d4f-4a6e-8b0c-9f5d2e7a1c48",
   emoji: "👍",
-  actingUserId: "usr_abc123",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
 });
+const names = data.map((reaction) => reaction.user.username);
 ```
 
-<ParamField body="conversationId" type="string" required />
-<ParamField body="messageId" type="string" required />
+<ParamField body="conversationId" type="string" required>The UUID of the conversation.</ParamField>
+<ParamField body="messageId" type="string" required>The UUID of the message.</ParamField>
 <ParamField body="emoji" type="string" required>The emoji to list reactors for.</ParamField>
-<ParamField body="actingUserId" type="string" required>The acting user (must be a member).</ParamField>
-<ParamField body="page" type="number">Defaults to `1`.</ParamField>
-<ParamField body="limit" type="number">
-  Results per page: a whole number from `1` to `100`. Defaults to `50`. A larger value is rejected with `400 chat/invalid-query`, never lowered to `100`.
+<ParamField body="page" type="number" default={1}>The page, from `1`.</ParamField>
+<ParamField body="limit" type="number" default={50}>
+  Results per page: a whole number from `1` to `100`. A larger value is rejected with `400 chat/invalid-query`, never lowered to `100`.
 </ParamField>
-<ParamField body="sortDir" type="'asc' | 'desc'">
-  By when each reaction was added. Defaults to `"desc"` (newest first).
+<ParamField body="sortDir" type="'asc' | 'desc'" default="desc">
+  By when each reaction was added: `"desc"` newest first.
+</ParamField>
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
   Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
@@ -727,12 +751,11 @@ const { data, pagination } = await sublay.chat.fetchReactions({
   - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
   - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
 </ParamField>
+<ParamField body="actingUserId" type="string" required>The user to read as. Without it the call is refused with `400 chat/missing-user-id`.</ParamField>
 
-<ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
-</ParamField>
+**Returns:** `Promise<{ data: MessageReaction[]; pagination: PaginationMetadata }>`, where `MessageReaction` is `{ emoji: string; user: UserSummary; createdAt: string }`, the user a [user summary](/v8/data-models/user#user-summary) (its `avatarFile` with `include: "files"`, plus `spaceReputation` when requested), and `pagination` is `{ page: number; pageSize: number; totalPages: number; totalItems: number; hasMore: boolean }`.
 
-**Returns:** `Promise<{ data: MessageReaction[]; pagination: { page; limit; total; hasMore } }>`, where `MessageReaction` is `{ emoji: string; user: UserSummary; createdAt: string }` and the user is a [user summary](/v8/data-models/user#user-summary) (its `avatarFile` with `include: "files"`, plus `spaceReputation` when requested).
+**Errors:** `400 chat/invalid-query` (no emoji, or `limit` over 100), `403 chat/not-a-member`, `404 chat/not-found`, `404 chat/message-not-found`, `404 chat/user-not-found`.
 
 ---
 

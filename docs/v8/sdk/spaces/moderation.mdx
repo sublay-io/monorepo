@@ -109,7 +109,7 @@ Comments work the same way with `useModerateSpaceComment`, passing `commentId`. 
 
 Members report entities, comments and chat messages with [`useCreateReport`](/v8/hooks/reports/use-create-report); reports of one piece of content are grouped into one report with a count of reporters. [`useFetchModeratedReports`](/v8/hooks/reports/use-fetch-moderated-reports) returns one page of the reports filed in the spaces the signed-in user moderates, or in one space with `spaceId` (only that space, not the ones below it). Each report carries the content in `target`, its space in `space`, and every member's `reason` and `details` in `userReports`.
 
-A new report is `"pending"`; handling it sets `"dismissed"` or `"actioned"`, and the system sets `"auto-closed"` when the content or its author's account is deleted. Fetch with `status: "pending"` for the reports waiting on a moderator. `target` is `null` for content that can't be shown, such as an entity or comment already removed, so the queue still lists the report. Reports of content in no space, and of direct and group messages, never come back: your team handles them in the Sublay dashboard. The hook holds no state, so the queue below fetches again when the user or the filter changes, and drops a report once it's handled.
+A new report is `"pending"`; handling it sets `"dismissed"` or `"actioned"`, and the system sets `"auto-closed"` when the content or its author's account is deleted. Fetch with `status: "pending"` for the reports waiting on a moderator. `target` is `null` for content that can't be shown, such as an entity or comment already removed, so the queue still lists the report. Removing content directly (with `useModerateSpaceEntity`, `useModerateSpaceComment` or Moderate Message) doesn't touch its report: it stays `"pending"` until a moderator handles or dismisses it. Reports of content in no space, and of direct and group messages, never come back: your team handles them in the Sublay dashboard. The hook holds no state, so the queue below fetches again when the user or the filter changes, and drops a report once it's handled.
 
 ## Handling Reports
 
@@ -262,7 +262,8 @@ function ReportActions({
     setMessage("");
     try {
       await handleSpaceReport({
-        spaceId: space.id,
+        // The report's own space: in a queue of every space the user moderates, it can be a space below this one.
+        spaceId: report.spaceId ?? space.id,
         reportId: report.id,
         actions,
         summary,

@@ -167,7 +167,7 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
 <ResponseField name="target" type="object | null">
   The reported content's stored record: an [entity](/v8/data-models/entity), [comment](/v8/data-models/comment) or [chat message](/v8/data-models/chat-message), without the fields a regular fetch computes or joins (such as `userReaction`). Its author is in `user`, a [user summary](/v8/data-models/user#user-summary), or `null`. Its `files` and the author's `avatarFile` come only with `include=files`. Moderation fields, `moderationReason` included, are shown, since the caller moderates the space. A chat message a moderator removed is returned as it is. An entity deleted in ghost mode is a [deleted entity](/v8/data-models/entity#deleted-entities): `userId` and `user` `null`, content removed.
 
-  `null` when the content can't be shown: an entity or comment a moderator removed, an entity soft-deleted under the project's [entity deletion](/v8/api-reference/entities/delete-entity) setting (a soft delete keeps it for you, not for your app's moderators), or content that no longer exists. The open reports on a soft-deleted entity's comments keep their `target`, and moderators can still [handle them](/v8/api-reference/spaces/moderation/handle-report) and [moderate those comments](/v8/api-reference/spaces/moderation/moderate-comment); for everyone else those comments answer as not found until the entity is restored.
+  `null` when the content can't be shown: an entity or comment a moderator removed (removing content with [Moderate Entity](/v8/api-reference/spaces/moderation/moderate-entity), [Moderate Comment](/v8/api-reference/spaces/moderation/moderate-comment) or [Moderate Message](/v8/api-reference/spaces/moderation/moderate-message) doesn't touch its report, which stays `pending` until it is handled), an entity soft-deleted under the project's [entity deletion](/v8/api-reference/entities/delete-entity) setting (a soft delete keeps it for you, not for your app's moderators), or content that no longer exists. The open reports on a soft-deleted entity's comments keep their `target`, and moderators can still [handle them](/v8/api-reference/spaces/moderation/handle-report) and [moderate those comments](/v8/api-reference/spaces/moderation/moderate-comment); for everyone else those comments answer as not found until the entity is restored.
 </ResponseField>
 
 <ResponseField name="space" type="object">
@@ -242,7 +242,7 @@ A caller who moderates no space gets an empty `data` array, with `pagination` bu
     ```
   </Accordion>
   <Accordion title="Forbidden — 403">
-    `spaceId` names a space the caller doesn't moderate: they aren't an admin or moderator of it or of a space above it, or a ban cancels that. A caller who moderates no space at all gets an empty page instead.
+    `spaceId` names a space the caller doesn't moderate: they aren't an admin or moderator of it or of a space above it, a ban cancels that, or no such space exists. A caller who moderates no space at all gets an empty page instead.
     ```json
     { "error": "Moderator access required for this space.", "code": "report/forbidden" }
     ```

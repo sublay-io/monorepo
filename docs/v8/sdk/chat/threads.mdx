@@ -59,12 +59,25 @@ function ThreadPanel({ parent }: { parent: ChatMessage }) {
     <aside>
       <h3>Thread</h3>
       <p>
-        <strong>{parent.user?.name ?? "Deleted user"}</strong>: {parent.content ?? "Message deleted"}
+        {parent.moderationStatus === "removed" && !parent.user ? (
+          <em>Message removed</em>
+        ) : (
+          <>
+            <strong>{parent.user?.name ?? "Deleted user"}</strong>:{" "}
+            {parent.userDeletedAt ? <em>Message deleted</em> : parent.content ?? <em>{parent.gif ? "GIF" : "Attachment"}</em>}
+          </>
+        )}
       </p>
       {replies.map((reply) => (
         <p key={reply.id}>
-          <strong>{reply.user?.name ?? "Deleted user"}</strong>:{" "}
-          {reply.userDeletedAt ? <em>Reply deleted</em> : reply.content}
+          {reply.moderationStatus === "removed" && !reply.user ? (
+            <em>Reply removed</em>
+          ) : (
+            <>
+              <strong>{reply.user?.name ?? "Deleted user"}</strong>:{" "}
+              {reply.userDeletedAt ? <em>Reply deleted</em> : reply.content ?? <em>{reply.gif ? "GIF" : "Attachment"}</em>}
+            </>
+          )}
           {reply.sendFailed && <small> (not sent)</small>}
         </p>
       ))}
@@ -123,7 +136,13 @@ function ReplyList() {
   return (
     <ul>
       {replies.map((reply) => (
-        <li key={reply.id}>{reply.content ?? "Reply deleted"}</li>
+        <li key={reply.id}>
+          {reply.userDeletedAt
+            ? "Reply deleted"
+            : reply.moderationStatus === "removed" && !reply.user
+              ? "Reply removed"
+              : reply.content ?? (reply.gif ? "GIF" : "Attachment")}
+        </li>
       ))}
     </ul>
   );

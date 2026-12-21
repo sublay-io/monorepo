@@ -107,7 +107,14 @@ export function MessagesWithReplies({ conversationId }: { conversationId: string
     <div>
       <button onClick={refetch} disabled={loading}>Refresh</button>
       {messages.map((m) => (
-        <p key={m.id}>{m.content ?? "Message deleted"} · {m.threadReplyCount} replies</p>
+        <p key={m.id}>
+          {m.userDeletedAt
+            ? "Message deleted"
+            : m.moderationStatus === "removed" && !m.user
+              ? "Message removed"
+              : m.content ?? (m.gif ? "GIF" : "Attachment")}{" "}
+          · {m.threadReplyCount} replies
+        </p>
       ))}
       {!loading && hasMore && <button onClick={loadMore}>Load older</button>}
     </div>
@@ -292,7 +299,15 @@ export function OwnMessageActions({ message }: { message: ChatMessage }) {
         </>
       ) : (
         <>
-          <button onClick={() => setEditing(true)} disabled={busy}>Edit</button>
+          <button
+            onClick={() => {
+              setText(message.content ?? "");
+              setEditing(true);
+            }}
+            disabled={busy}
+          >
+            Edit
+          </button>
           <button onClick={remove} disabled={busy}>Delete</button>
         </>
       )}

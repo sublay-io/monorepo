@@ -65,7 +65,12 @@ export function MessagesWithReplies({ conversationId }: { conversationId: string
       <ul>
         {messages.map((m) => (
           <li key={m.id}>
-            {m.content ?? "Message deleted"} · {m.threadReplyCount} replies
+            {m.userDeletedAt
+              ? "Message deleted"
+              : m.moderationStatus === "removed" && !m.user
+                ? "Message removed"
+                : m.content ?? (m.gif ? "GIF" : "Attachment")}{" "}
+            · {m.threadReplyCount} replies
           </li>
         ))}
       </ul>

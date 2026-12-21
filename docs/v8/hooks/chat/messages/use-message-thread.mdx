@@ -59,13 +59,27 @@ export function ThreadPanel({ parent }: { parent: ChatMessage }) {
   return (
     <aside>
       <p>
-        <strong>{parent.user?.name ?? "Deleted user"}</strong>: {parent.content ?? "Message deleted"}
+        {parent.moderationStatus === "removed" && !parent.user ? (
+          <em>Message removed</em>
+        ) : (
+          <>
+            <strong>{parent.user?.name ?? "Deleted user"}</strong>:{" "}
+            {parent.userDeletedAt ? <em>Message deleted</em> : parent.content ?? <em>{parent.gif ? "GIF" : "Attachment"}</em>}
+          </>
+        )}
       </p>
       {replies
         .filter((reply) => !reply.sendFailed)
         .map((reply) => (
           <p key={reply.id}>
-            <strong>{reply.user?.name ?? "Deleted user"}</strong>: {reply.content}
+            {reply.moderationStatus === "removed" && !reply.user ? (
+              <em>Reply removed</em>
+            ) : (
+              <>
+                <strong>{reply.user?.name ?? "Deleted user"}</strong>:{" "}
+                {reply.userDeletedAt ? <em>Reply deleted</em> : reply.content ?? <em>{reply.gif ? "GIF" : "Attachment"}</em>}
+              </>
+            )}
           </p>
         ))}
       {loading && <p>Loading replies…</p>}

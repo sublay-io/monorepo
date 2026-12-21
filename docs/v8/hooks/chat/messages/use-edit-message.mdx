@@ -16,7 +16,7 @@ icon: "plug"
 
 Send only the fields to change. The server sets `editedAt` when something changed; an edit that changes nothing returns the message as it is.
 
-**What it updates locally.** Nothing changes until the server answers (not optimistic). Then every loaded copy of the message takes the new fields, keeping its reactions. Under [`ChatProvider`](/v8/sdk/chat/setup), the other members get the change through the `message:updated` event. A failed edit leaves the loaded message as it was and rejects.
+**What it updates locally.** Nothing changes until the server answers (not optimistic). Then the loaded message takes the new fields, keeping its reactions. Under [`ChatProvider`](/v8/sdk/chat/setup), every member, the signed-in user included, gets the `message:updated` event, which also updates the copies quoted inside other messages and the conversation's last-message preview; without it, those copies keep the old text. A failed edit leaves the loaded message as it was and rejects.
 
 ## Usage Example
 
@@ -124,7 +124,7 @@ The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror), and
 ## Notes
 
 - An edit doesn't change the conversation's `lastMessageAt`, its unread counts or its place in the inbox, and sends no push or webhook.
-- The `message:updated` event carries the changed fields and `editedAt`; see [Real-time](/v8/sdk/chat/real-time).
+- The `message:updated` event carries the message's `content`, `gif`, `mentions` and `metadata`, changed or not, and `editedAt`; see [Real-time](/v8/sdk/chat/real-time).
 
 ## See Also
 

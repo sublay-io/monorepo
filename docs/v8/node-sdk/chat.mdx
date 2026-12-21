@@ -10,12 +10,13 @@ The `chat` module is the server-side client for Sublay's messaging: direct and g
 Your service key has no implicit session user, so **every** chat call takes the user it acts as, in `actingUserId`. Where a function also takes a `userId` (`createDirectConversation`, `addMember`, `removeMember`, `changeMemberRole`), that `userId` is the *target* user. See [Acting on behalf of a user](/v8/node-sdk/overview#acting-on-behalf-of-a-user).
 
 <Warning>
-  **Membership is enforced against the acting user (resolve-then-check).** Sublay
-  resolves the named user first, then runs the normal conversation checks against
-  *that* user. So you can only act as a user who is genuinely a member of the
-  conversation, and admin-only actions (delete/update conversation, add/remove
-  members, change roles) require that user to be a group **admin**. A service key
-  cannot post into a conversation as a user who isn't in it.
+  **Every check runs against the acting user.** Sublay resolves the named user
+  first, then runs the normal conversation checks against *that* user. So you can
+  only act as a user who can see the conversation, admin-only actions (updating
+  or deleting a group, adding and removing members, changing roles) need that
+  user to be a group **admin**, and a suspended acting user is refused where a
+  suspended user would be. A service key can't post into a conversation as a user
+  who isn't in it.
 </Warning>
 
 <Note>
@@ -28,13 +29,13 @@ Your service key has no implicit session user, so **every** chat call takes the 
 
 ### fetchConversations
 
-Lists the acting user's conversations, newest activity first. Uses **cursor pagination** — pass `pagination.nextCursor` from the previous page as `cursor` to get the next one.
+Lists the acting user's conversations, newest activity first. Uses **cursor pagination** — pass `pagination.nextCursor` from the previous page as `cursor` to get the next one. A `direct` conversation is listed only once it has a message; a space chat only once the user has opened it, and while they are an active member of the space.
 
 **Endpoint:** [`GET /chat/conversations`](/v8/api-reference/chat/conversations/list-conversations)
 
 ```typescript
 const { data: conversations, pagination } = await sublay.chat.fetchConversations({
-  actingUserId: "usr_abc123",
+  actingUserId: "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
   types: ["direct", "group"],
   limit: 20,
 });
@@ -42,7 +43,7 @@ const { data: conversations, pagination } = await sublay.chat.fetchConversations
 // Next page (nextCursor is null on the last page):
 if (pagination.hasMore) {
   const next = await sublay.chat.fetchConversations({
-    actingUserId: "usr_abc123",
+    actingUserId: "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
     types: ["direct", "group"],
     cursor: pagination.nextCursor,
   });
@@ -59,7 +60,7 @@ if (pagination.hasMore) {
   `pagination.nextCursor` from the previous response, passed as returned; omit it (or pass `null`) for the first page. It is opaque: don't build or parse it. One the server can't read is rejected with `400 chat/invalid-cursor`.
 </ParamField>
 <ParamField body="limit" type="number">
-  Page size, 1–50. Defaults to `20`.
+  Page size: a whole number from `1` to `50`. Defaults to `20`. Any other value is rejected with `400 chat/invalid-query`.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
@@ -72,26 +73,26 @@ A `ConversationPreview` is the conversation's own fields plus:
 
 - `unreadCount` and `memberCount` (active members).
 - `mutedUntil` and `mutedForever`: the acting user's mute on the conversation (see [muteConversation](#muteconversation)).
-- `otherMembers` — up to 5 active members other than the acting user (`id`, `name`, `username`, `avatar`) for `direct`/`group` conversations, so a DM/group can render the counterparty without a separate members fetch. Capped at 5 (use `memberCount` for the group total); empty for `space` conversations.
+- `otherMembers` — up to 5 active members other than the acting user, as [user summaries](/v8/data-models/user#user-summary), for `direct`/`group` conversations, so a DM/group can render the counterparty without a separate members fetch. Capped at 5 (use `memberCount` for the group total); empty for `space` conversations.
 - `lastMessage` (`ConversationPreviewLastMessage | null`): a preview of the newest top-level message — `id`, `conversationId`, `content` (cut to 100 characters), `gif`, `userId`, `moderationStatus`, `userDeletedAt`, `createdAt`, `files` (only with `include: "files"`), and `user` (a [user summary](/v8/data-models/user#user-summary), on `group` and `space` rows only; `null` on `direct` rows). It has no mentions, quotes or reactions. A deleted or removed last message is its [placeholder](/v8/data-models/chat-message#deleted-and-removed-messages).
 
 ---
 
 ### createDirectConversation
 
-Returns the one-to-one conversation between the acting user and a target user, or creates it when there is none. Props type: `CreateDirectConversationProps`.
+Returns the one-to-one conversation between the acting user and a target user, or creates it when there is none. Props type: `CreateDirectConversationProps`. A project holds one direct conversation per pair of users. It stays out of both users' conversation lists until one of them sends a message. A suspended acting user is refused.
 
 **Endpoint:** [`POST /chat/conversations/direct`](/v8/api-reference/chat/conversations/create-direct)
 
 ```typescript
 const { conversation, created } = await sublay.chat.createDirectConversation({
-  actingUserId: "usr_abc123",
-  userId: "usr_def456",
+  actingUserId: "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
+  userId: "8c2e4f6a-1b3d-4a5c-9e7f-0d2b4c6e8a17",
 });
 ```
 
 <ParamField body="userId" type="string" required>
-  The other participant (the target).
+  The other participant (the target): a user of this project other than the acting user. Their own id is refused with `400 chat/invalid-direct-target`; a user who doesn't exist, or a block either way between the two, gets `404 chat/user-not-found`.
 </ParamField>
 <ParamField body="actingUserId" type="string" required>
   The user initiating the DM.
@@ -101,31 +102,33 @@ const { conversation, created } = await sublay.chat.createDirectConversation({
   A single value or an array; the only value is `"files"`, which adds the conversation's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns:** `Promise<CreateDirectConversationResult>`: `{ conversation: Conversation; created: boolean }`. `created` is `true` when this call created the conversation (HTTP `201`) and `false` when it already existed (HTTP `200`).
+**Returns:** `Promise<CreateDirectConversationResult>`: `{ conversation: Conversation; created: boolean }`. `created` is `true` when this call created the conversation (HTTP `201`) and `false` when it already existed (HTTP `200`). The conversation has no `currentMember` or `memberCount`.
+
+**Errors:** `chat/invalid-direct-target`, `chat/user-not-found`, `user/suspended`.
 
 ---
 
 ### createGroupConversation
 
-Creates a group conversation; the acting user becomes its admin.
+Creates a group conversation; the acting user becomes its admin and every user in `memberIds` a member. Members connected to chat get it in their conversation list at once. A suspended acting user is refused.
 
 **Endpoint:** [`POST /chat/conversations`](/v8/api-reference/chat/conversations/create-group)
 
 ```typescript
 const conversation = await sublay.chat.createGroupConversation({
-  actingUserId: "usr_abc123",
+  actingUserId: "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
   name: "Project Falcon",
-  memberIds: ["usr_def456", "usr_ghi789"],
+  memberIds: ["8c2e4f6a-1b3d-4a5c-9e7f-0d2b4c6e8a17", "b7d9f1a3-5c7e-4b9d-8f1a-3c5e7a9b1d26"],
 });
 ```
 
 <ParamField body="actingUserId" type="string" required>
   The acting user (becomes the group admin).
 </ParamField>
-<ParamField body="name" type="string | null">Group name. Trimmed; 1 to 100 characters. `null` or an empty string for none (see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
+<ParamField body="name" type="string | null">Group name. Trimmed; up to 100 characters. `null` or an empty string for none (see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
 <ParamField body="description" type="string | null">Group description. Trimmed; up to 500 characters. `null` or an empty string for none.</ParamField>
-<ParamField body="memberIds" type="string[]">Initial members to add. At most 100 per request; more members can be added afterwards, one at a time.</ParamField>
-<ParamField body="metadata" type="object">Custom key-value data.</ParamField>
+<ParamField body="memberIds" type="string[]">UUIDs of the users to add as members. Each must exist and have no block either way with the acting user, or the whole request gets `404 chat/user-not-found`. The acting user's own id is ignored and repeated ids count once. At most 100 per request; more members can be added afterwards, one at a time, with [addMember](#addmember).</ParamField>
+<ParamField body="metadata" type="object">Custom key-value data, up to 64 KB as JSON. Defaults to `{}`.</ParamField>
 <ParamField body="avatarFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string }">
   The group's avatar image, up to 50 MB. Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png`, `image/webp`, `image/avif` or `image/tiff`; without it the file goes as `application/octet-stream` and is refused with `400 chat/unsupported-file-type`); a `Blob` keeps its own type. Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. With an image, the request is sent as `multipart/form-data`. Requires the `files-images` bundle.
 </ParamField>
@@ -138,7 +141,7 @@ const conversation = await sublay.chat.createGroupConversation({
 import { readFile } from "node:fs/promises";
 
 const group = await sublay.chat.createGroupConversation({
-  actingUserId: "usr_abc123",
+  actingUserId: "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
   name: "Project Falcon",
   avatarFile: {
     file: new Uint8Array(await readFile("./falcon.png")),
@@ -152,52 +155,56 @@ const group = await sublay.chat.createGroupConversation({
   A single value or an array; the only value is `"files"`, which adds the conversation's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns:** `Promise<Conversation>`
+**Returns:** `Promise<Conversation>`, without `currentMember` or `memberCount`.
+
+**Errors:** `chat/invalid-body`, `chat/user-not-found`, `user/suspended`.
 
 ---
 
 ### fetchConversation
 
-Fetches a single conversation the acting user is a member of.
+Fetches a single conversation the acting user can see: a direct or group conversation they are or were a member of, or the chat of a space they are an active member of. Reading it marks nothing as read and doesn't open a space chat. Any other conversation gets `404 chat/not-found`, as one that doesn't exist does.
 
 **Endpoint:** [`GET /chat/conversations/:conversationId`](/v8/api-reference/chat/conversations/fetch-conversation)
 
 ```typescript
 const conversation = await sublay.chat.fetchConversation({
-  conversationId: "cnv_abc123",
-  actingUserId: "usr_abc123",
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+  actingUserId: "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
 });
 ```
 
 <ParamField body="conversationId" type="string" required />
-<ParamField body="actingUserId" type="string" required>The acting user (must be a member).</ParamField>
+<ParamField body="actingUserId" type="string" required>The acting user (must be able to see the conversation).</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the conversation's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns:** `Promise<Conversation>`, with `memberCount` (active members) and `currentMember` (the acting user's own [member row](/v8/data-models/conversation-member), or `null` when they have none).
+**Returns:** `Promise<Conversation>`, with `memberCount` (active members) and `currentMember` (the acting user's own [member row](/v8/data-models/conversation-member), `isActive: false` for a former member, or `null` for a member of the space who hasn't opened its chat).
+
+**Errors:** `chat/not-found`.
 
 ---
 
 ### updateConversation
 
-Updates a group conversation. Requires the acting user to be a group admin.
+Updates a `group` or `space` conversation; only the fields sent change. In a group the acting user must be an active admin; in a space chat, an active member of the space who is its admin or moderator, there or in a space above. Direct conversations can't be updated. A suspended acting user is refused. Connected members receive `conversation:updated`.
 
 **Endpoint:** [`PATCH /chat/conversations/:conversationId`](/v8/api-reference/chat/conversations/update-conversation)
 
 ```typescript
 const conversation = await sublay.chat.updateConversation({
-  conversationId: "cnv_abc123",
-  actingUserId: "usr_abc123",
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+  actingUserId: "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
   name: "Project Falcon (Q3)",
   postingPermission: "team",
 });
 ```
 
 <ParamField body="conversationId" type="string" required />
-<ParamField body="actingUserId" type="string" required>The acting user (must be a group admin).</ParamField>
-<ParamField body="name" type="string | null">Trimmed; 1 to 100 characters. `null` or an empty string clears it (see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
+<ParamField body="actingUserId" type="string" required>The acting user (must be allowed to update it, see above).</ParamField>
+<ParamField body="name" type="string | null">Trimmed; up to 100 characters. `null` or an empty string clears it (see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
 <ParamField body="description" type="string | null">Trimmed; up to 500 characters. `null` or an empty string clears it.</ParamField>
 <ParamField body="avatarFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string }">
   A new avatar image, replacing the current one (up to 50 MB). Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png`, `image/webp`, `image/avif` or `image/tiff`; without it the file goes as `application/octet-stream` and is refused with `400 chat/unsupported-file-type`); a `Blob` keeps its own type. Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. With an image, the request is sent as `multipart/form-data`.
@@ -211,7 +218,7 @@ const conversation = await sublay.chat.updateConversation({
 
   At most 100.
 </ParamField>
-<ParamField body="postingPermission" type='"members" | "team"'>Space conversations only: who may post — any active member (`"members"`) or only the space's admins and moderators, including those of the spaces above it (`"team"`).</ParamField>
+<ParamField body="postingPermission" type='"members" | "team"'>Space conversations only: who may post — any active member (`"members"`) or only the space's admins and moderators, including those of the spaces above it (`"team"`). Sent for a group, it's refused with `400 chat/invalid-field`.</ParamField>
 
 Pass `null` to clear a field, with or without a file. With a file, the SDK sends a cleared field as an empty value; the result is the same.
 
@@ -219,27 +226,31 @@ Pass `null` to clear a field, with or without a file. With a file, the SDK sends
   A single value or an array; the only value is `"files"`, which adds the conversation's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key. Send it when you upload or remove the avatar, so a removed avatar comes back as `null`.
 </ParamField>
 
-**Returns:** `Promise<Conversation>`, with `memberCount` (active members) and `currentMember` (the acting user's own [member row](/v8/data-models/conversation-member), or `null` when they have none).
+**Returns:** `Promise<Conversation>`, with `memberCount` (active members) and `currentMember` (the acting user's own [member row](/v8/data-models/conversation-member), or `null` for a space admin or moderator who hasn't opened the chat).
+
+**Errors:** `chat/cannot-update-dm`, `chat/forbidden`, `chat/not-a-member`, `chat/not-found`, `chat/invalid-field`, `user/suspended`.
 
 ---
 
 ### deleteConversation
 
-Deletes a group conversation. Requires the acting user to be a group admin.
+Permanently deletes a `group` or `space` conversation with its messages, members and avatar. In a group the acting user must be an active admin; in a space chat, an active member of the space who is its admin, there or in a space above (moderators can't). Direct conversations can't be deleted. Suspension doesn't stop it. Connected members receive `conversation:deleted`. Deleting a space chat doesn't delete the space; the next [fetchSpaceConversation](/v8/node-sdk/spaces#fetchspaceconversation) creates a new one.
 
 **Endpoint:** [`DELETE /chat/conversations/:conversationId`](/v8/api-reference/chat/conversations/delete-conversation)
 
 ```typescript
 await sublay.chat.deleteConversation({
-  conversationId: "cnv_abc123",
-  actingUserId: "usr_abc123",
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+  actingUserId: "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
 });
 ```
 
 <ParamField body="conversationId" type="string" required />
-<ParamField body="actingUserId" type="string" required>The acting user (must be a group admin).</ParamField>
+<ParamField body="actingUserId" type="string" required>The acting user (must be allowed to delete it, see above).</ParamField>
 
 **Returns:** `Promise<void>`
+
+**Errors:** `chat/cannot-delete-dm`, `chat/forbidden`, `chat/not-a-member`, `chat/not-found`.
 
 ---
 
@@ -251,7 +262,7 @@ Returns the acting user's unread totals across all conversations.
 
 ```typescript
 const { totalUnread, unreadConversationCount } = await sublay.chat.fetchUnreadCount({
-  actingUserId: "usr_abc123",
+  actingUserId: "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
 });
 ```
 
@@ -265,23 +276,25 @@ const { totalUnread, unreadConversationCount } = await sublay.chat.fetchUnreadCo
 
 ### fetchConversationMembers
 
+Lists a conversation's active members, oldest member first, each with its `user`. In a space chat these are the members who have opened it. The acting user must be an active member of the conversation (`403 chat/not-a-member` otherwise). Mute state appears only on the acting user's own row.
+
 **Endpoint:** [`GET /chat/conversations/:conversationId/members`](/v8/api-reference/chat/members/list-members)
 
 ```typescript
 const { data, pagination } = await sublay.chat.fetchConversationMembers({
-  conversationId: "cnv_abc123",
-  actingUserId: "usr_abc123",
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+  actingUserId: "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
   limit: 50,
 });
 ```
 
 <ParamField body="conversationId" type="string" required />
-<ParamField body="actingUserId" type="string" required>The acting user (must be a member).</ParamField>
-<ParamField body="page" type="number">Defaults to `1`.</ParamField>
+<ParamField body="actingUserId" type="string" required>The acting user (must be an active member).</ParamField>
+<ParamField body="page" type="number">Page number, `1` or more. Defaults to `1`.</ParamField>
 <ParamField body="limit" type="number">
   Results per page: a whole number from `1` to `100`. Defaults to `50`. A larger value is rejected with `400 chat/invalid-query`, never lowered to `100`.
 </ParamField>
-<ParamField body="role" type='"admin" | "member"'>Filter by role.</ParamField>
+<ParamField body="role" type='"admin" | "member"'>Only members with this role. Only group members have one, so on a direct or space conversation either value returns no one.</ParamField>
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
   Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
@@ -293,21 +306,23 @@ const { data, pagination } = await sublay.chat.fetchConversationMembers({
   A single value or an array; the only value is `"files"`, which adds each member's `user.avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns:** `Promise<PaginatedResponse<ConversationMember>>`
+**Returns:** `Promise<PaginatedResponse<ConversationMember>>`: `{ data, pagination: { page, pageSize, totalPages, totalItems, hasMore } }`, each member with its `user` as a [user summary](/v8/data-models/user#user-summary).
+
+**Errors:** `chat/not-a-member`, `chat/not-found`, `chat/invalid-query`.
 
 ---
 
 ### addMember
 
-Adds a member to a group. Requires the acting caller to be a group admin.
+Adds a user to a group. The acting user must be an active admin of the group and not suspended. The user must exist and have no block either way with the admin; they become a member at once. A former member is added back as `member`, with earlier messages counted as read; a current member is returned unchanged. Direct and space conversations refuse it (`400 chat/invalid-type`).
 
 **Endpoint:** [`POST /chat/conversations/:conversationId/members`](/v8/api-reference/chat/members/add-member)
 
 ```typescript
 await sublay.chat.addMember({
-  conversationId: "cnv_abc123",
-  userId: "usr_new789",      // member to add
-  actingUserId: "usr_abc123", // the admin performing the action
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+  userId: "b7d9f1a3-5c7e-4b9d-8f1a-3c5e7a9b1d26",      // member to add
+  actingUserId: "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64", // the admin performing the action
 });
 ```
 
@@ -319,21 +334,23 @@ await sublay.chat.addMember({
   A single value or an array; the only value is `"files"`, which adds the member's `user.avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns:** `Promise<ConversationMember>`, with the member's `user` as a [user summary](/v8/data-models/user#user-summary).
+**Returns:** `Promise<ConversationMember>`, with the member's `user` as a [user summary](/v8/data-models/user#user-summary), without their mute state.
+
+**Errors:** `chat/forbidden`, `chat/invalid-type`, `chat/user-not-found`, `user/suspended`.
 
 ---
 
 ### removeMember
 
-Removes another member from a group. Requires the acting caller to be a group admin. A `userId` equal to `actingUserId` is refused with `400 chat/own-member-id`: to leave, use [leaveConversation](#leaveconversation).
+Removes another member from a group, another admin included. The acting user must be an active admin and not suspended. The removed user's membership stays, inactive: they still read the history up to their removal, and an admin can add them back. A `userId` equal to `actingUserId` is refused with `400 chat/own-member-id`: to leave, use [leaveConversation](#leaveconversation).
 
 **Endpoint:** [`DELETE /chat/conversations/:conversationId/members/:userId`](/v8/api-reference/chat/members/remove-member)
 
 ```typescript
 await sublay.chat.removeMember({
-  conversationId: "cnv_abc123",
-  userId: "usr_new789",
-  actingUserId: "usr_abc123",
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+  userId: "b7d9f1a3-5c7e-4b9d-8f1a-3c5e7a9b1d26",
+  actingUserId: "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
 });
 ```
 
@@ -343,33 +360,37 @@ await sublay.chat.removeMember({
 
 **Returns:** `Promise<void>`
 
+**Errors:** `chat/own-member-id`, `chat/forbidden`, `chat/invalid-type`, `chat/member-not-found`, `user/suspended`.
+
 ---
 
 ### changeMemberRole
 
-Promotes or demotes another member. Requires the acting caller to be a group admin. A `userId` equal to `actingUserId` is refused with `400 chat/own-member-id`.
+Promotes or demotes another group member. The acting user must be an active admin and not suspended; they can demote any other admin, the group's creator included. No socket event is sent. A `userId` equal to `actingUserId` is refused with `400 chat/own-member-id`.
 
 **Endpoint:** [`PATCH /chat/conversations/:conversationId/members/:userId/role`](/v8/api-reference/chat/members/update-member-role)
 
 ```typescript
 await sublay.chat.changeMemberRole({
-  conversationId: "cnv_abc123",
-  userId: "usr_new789",
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+  userId: "b7d9f1a3-5c7e-4b9d-8f1a-3c5e7a9b1d26",
   role: "admin",
-  actingUserId: "usr_abc123",
+  actingUserId: "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
 });
 ```
 
 <ParamField body="conversationId" type="string" required />
 <ParamField body="userId" type="string" required>The member whose role changes (the target).</ParamField>
-<ParamField body="role" type='"admin" | "member"' required />
+<ParamField body="role" type='"admin" | "member"' required>The new role. Setting the role the member already has changes nothing.</ParamField>
 <ParamField body="actingUserId" type="string" required>The caller (must be a group admin).</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the member's `user.avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns:** `Promise<ConversationMember>`, with the member's `user` as a [user summary](/v8/data-models/user#user-summary).
+**Returns:** `Promise<ConversationMember>`, with the member's `user` as a [user summary](/v8/data-models/user#user-summary), without their mute state.
+
+**Errors:** `chat/own-member-id`, `chat/forbidden`, `chat/invalid-type`, `chat/member-not-found`, `user/suspended`.
 
 ---
 
@@ -381,8 +402,8 @@ Reads the acting user's own membership in a conversation (`GET /chat/conversatio
 
 ```typescript
 const membership = await sublay.chat.checkMyConversationMembership({
-  conversationId: "cnv_abc123",
-  actingUserId: "usr_abc123",
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+  actingUserId: "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
 });
 ```
 
@@ -401,14 +422,14 @@ A user who can't see the conversation gets the same error as reading it: `404 ch
 
 ### leaveConversation
 
-The acting user leaves a conversation (`DELETE /chat/conversations/:conversationId/members/me`).
+The acting user leaves a conversation (`DELETE /chat/conversations/:conversationId/members/me`). Their membership stays, inactive, with read access to the history up to `leftAt`. Direct conversations can't be left, and a group's last admin can't leave (they can delete the group). Leaving a space chat doesn't leave the space; [fetchSpaceConversation](/v8/node-sdk/spaces#fetchspaceconversation) opens it again. Suspension doesn't stop it.
 
 **Endpoint:** [`DELETE /chat/conversations/:conversationId/members/me`](/v8/api-reference/chat/members/leave-conversation)
 
 ```typescript
 await sublay.chat.leaveConversation({
-  conversationId: "cnv_abc123",
-  actingUserId: "usr_abc123",
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+  actingUserId: "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
 });
 ```
 
@@ -416,6 +437,8 @@ await sublay.chat.leaveConversation({
 <ParamField body="actingUserId" type="string" required>The user leaving.</ParamField>
 
 **Returns:** `Promise<void>`. It resolves with no value once the user has left.
+
+**Errors:** `chat/cannot-leave-dm`, `chat/last-admin`, `chat/not-a-member`, `chat/not-found`.
 
 ---
 
@@ -731,37 +754,39 @@ await sublay.chat.markAsRead({
 
 ### muteConversation
 
-Sets or clears a user's mute on a conversation. Muting suppresses the `message` push for this conversation only; the message is still delivered. See [Notification Preferences & Mute](/v8/notification-preferences).
+Sets or clears a user's mute on a conversation. Muting stops the `message` push for this conversation only; messages are still delivered and counted as unread. A timed mute ends by itself. Suspension doesn't stop it. See [Notification Preferences & Mute](/v8/notification-preferences).
 
 **Endpoint:** [`POST /chat/conversations/:conversationId/mute`](/v8/api-reference/chat/conversations/mute-conversation)
 
 ```typescript
 // Mute for a week
 await sublay.chat.muteConversation({
-  conversationId: "cnv_abc123",
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
   duration: "1w",
-  actingUserId: "usr_abc123",
+  actingUserId: "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
 });
 
 // Unmute
 await sublay.chat.muteConversation({
-  conversationId: "cnv_abc123",
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
   duration: null,
-  actingUserId: "usr_abc123",
+  actingUserId: "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
 });
 ```
 
 <Note>
-  Like every other `chat` call, the Node SDK names the acting user with `actingUserId`. The user must be a member of the conversation, and the returned `currentMember` is that user's own row. End-user-token clients (the React hooks, the browser JS SDK) act on the signed-in user and send no `actingUserId`.
+  Like every other `chat` call, the Node SDK names the acting user with `actingUserId`. The user needs an active membership in the conversation (in a space chat, they must have opened it), and the returned `currentMember` is that user's own row.
 </Note>
 
 <ParamField body="conversationId" type="string" required />
 <ParamField body="duration" type='"8h" | "24h" | "1w" | "forever" | null' required>
-  The mute **duration choice**, or `null` to clear the mute. Send the choice, never a raw timestamp.
+  The mute **duration choice**, or `null` to clear the mute. Send the choice, never a raw timestamp. The choices are exported as `MUTE_DURATIONS`. Any other value is refused with `400 chat/invalid-body`.
 </ParamField>
-<ParamField body="actingUserId" type="string" required>The user whose mute is set (must be a member).</ParamField>
+<ParamField body="actingUserId" type="string" required>The user whose mute is set (must be an active member).</ParamField>
 
 **Returns:** `Promise<{ currentMember: ConversationMember }>` — that user's own member row.
+
+**Errors:** `chat/not-a-member`, `chat/not-found`, `chat/invalid-body`.
 
 ```typescript
 interface ConversationMember {
@@ -779,16 +804,16 @@ interface ConversationMember {
 
 ## Space Conversations
 
-Each space has a single built-in conversation. These three live on **`client.spaces`** (they're `/spaces/...` routes), not on `client.chat`.
+Each space has one chat conversation. The functions for it live on **`sublay.spaces`** (they're `/spaces/...` routes), not on `sublay.chat`; once you have the conversation's `id`, the `chat` functions above work on it.
 
 ### spaces.fetchSpaceConversation
 
-Fetches-or-creates a space's conversation and joins the acting user to it. The acting user must be an active member of the space; a pending or rejected request, or a ban, is refused.
+Fetches a space's chat conversation, creating it the first time, and opens it for the acting user: they get an active membership in it, which reading and sending messages need. On their first open every existing message counts as unread; reopening after leaving the chat counts only new ones. The acting user must be an active member of the space itself: a pending or rejected request, a ban, or a role in a space above without membership here is refused (`403`), and a space they can't see gets `404 space/not-found`. It needs the `chat` and `spaces` bundles. Full description: [fetchSpaceConversation](/v8/node-sdk/spaces#fetchspaceconversation).
 
 ```typescript
 const conversation = await sublay.spaces.fetchSpaceConversation({
-  spaceId: "spc_abc123",
-  actingUserId: "usr_abc123",
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  actingUserId: "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
 });
 ```
 
@@ -799,7 +824,9 @@ const conversation = await sublay.spaces.fetchSpaceConversation({
   A single value or an array; the only value is `"files"`, which adds the conversation's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns:** `Promise<Conversation>`, with `memberCount` and `currentMember` (the acting user's own member row).
+**Returns:** `Promise<Conversation>`, with `memberCount` (the members who have opened the chat) and `currentMember` (the acting user's own member row; its `role` is always `null`, since roles in a space chat come from the space).
+
+**Errors:** `chat/not-a-member`, `chat/membership-pending`, `chat/banned`, `space/not-found`.
 
 ---
 

@@ -5,7 +5,10 @@ description: "Conversations, messages, members, reactions, and read state"
 
 The `chat` module powers direct, group, and space conversations — sending and
 editing messages (with file attachments), managing members, reacting, and tracking
-read state. All actions are performed as the logged-in user.
+read state. It needs the [`chat`](/v8/bundles) bundle. All actions are performed as the
+signed-in user, and a suspended user is refused where noted. A space's chat is opened
+with [`spaces.fetchSpaceConversation`](/v8/js-sdk/spaces#fetchspaceconversation); after
+that, the functions here work on its `id` like any other conversation's.
 
 <Note>
   **Two list endpoints page by cursor, not `page`/`limit`:**
@@ -18,7 +21,7 @@ read state. All actions are performed as the logged-in user.
 
 ### fetchConversations
 
-Lists the user's conversations, newest activity first, with cursor pagination.
+Lists the user's conversations, newest activity first, with cursor pagination. A `direct` conversation is listed only once it has a message; a space chat only once the user has opened it, and while they are an active member of the space.
 
 **Endpoint:** [`GET /chat/conversations`](/v8/api-reference/chat/conversations/list-conversations)
 
@@ -48,7 +51,7 @@ if (pagination.hasMore) {
 </ParamField>
 
 <ParamField body="limit" type="number">
-  Page size. Defaults to `20`, max `50`.
+  Page size: a whole number from `1` to `50`. Defaults to `20`. Any other value is rejected with `400 chat/invalid-query`.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
@@ -68,43 +71,45 @@ A `ConversationPreview` is the conversation's own fields plus:
 
 ### createDirectConversation
 
-Returns the 1:1 direct conversation with another user, or creates it when there is none. Props type: `CreateDirectConversationProps`.
+Returns the 1:1 direct conversation with another user, or creates it when there is none. Props type: `CreateDirectConversationProps`. A project holds one direct conversation per pair of users. It stays out of both users' conversation lists until one of them sends a message. A suspended user is refused.
 
 **Endpoint:** [`POST /chat/conversations/direct`](/v8/api-reference/chat/conversations/create-direct)
 
 ```typescript
 const { conversation, created } = await sublay.chat.createDirectConversation({
-  userId: "usr_abc123",
+  userId: "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
 });
 ```
 
 <ParamField body="userId" type="string" required>
-  The other participant's Sublay user ID.
+  The other participant's Sublay user ID, other than the signed-in user's own (refused with `400 chat/invalid-direct-target`). A user who doesn't exist, or a block either way between the two, gets `404 chat/user-not-found`.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the conversation's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns:** `Promise<CreateDirectConversationResult>`: `{ conversation: Conversation; created: boolean }`. `created` is `true` when this call created the conversation (HTTP `201`) and `false` when it already existed (HTTP `200`).
+**Returns:** `Promise<CreateDirectConversationResult>`: `{ conversation: Conversation; created: boolean }`. `created` is `true` when this call created the conversation (HTTP `201`) and `false` when it already existed (HTTP `200`). The conversation has no `currentMember` or `memberCount`.
+
+**Errors:** `chat/invalid-direct-target`, `chat/user-not-found`, `user/suspended`.
 
 ---
 
 ### createGroupConversation
 
-Creates a group conversation.
+Creates a group conversation; the signed-in user becomes its admin and every user in `memberIds` a member. Members connected to chat get it in their conversation list at once. A suspended user is refused.
 
 **Endpoint:** [`POST /chat/conversations`](/v8/api-reference/chat/conversations/create-group)
 
 ```typescript
 const conversation = await sublay.chat.createGroupConversation({
   name: "Design Team",
-  memberIds: ["usr_abc123", "usr_def456"],
+  memberIds: ["8c2e4f6a-1b3d-4a5c-9e7f-0d2b4c6e8a17", "b7d9f1a3-5c7e-4b9d-8f1a-3c5e7a9b1d26"],
 });
 ```
 
 <ParamField body="name" type="string | null">
-  Group name. Trimmed; 1 to 100 characters. `null` or an empty string for none. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
+  Group name. Trimmed; up to 100 characters. `null` or an empty string for none. See [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 <ParamField body="description" type="string | null">
@@ -112,13 +117,13 @@ const conversation = await sublay.chat.createGroupConversation({
 </ParamField>
 
 <ParamField body="memberIds" type="string[]">
-  Sublay user IDs to add to the group. Defaults to an empty list.
+  Sublay user IDs to add to the group. Defaults to an empty list. Each must exist and have no block either way with the signed-in user, or the whole request gets `404 chat/user-not-found`. The signed-in user's own id is ignored and repeated ids count once.
 
-  At most 100 per request; more members can be added afterwards, one at a time.
+  At most 100 per request; more members can be added afterwards, one at a time, with [addMember](#addmember).
 </ParamField>
 
 <ParamField body="metadata" type="object">
-  Arbitrary key-value data attached to the conversation.
+  Arbitrary key-value data attached to the conversation, up to 64 KB as JSON. Defaults to `{}`.
 </ParamField>
 
 <ParamField body="avatarFile" type="{ file: Blob | File }">
@@ -135,19 +140,21 @@ const conversation = await sublay.chat.createGroupConversation({
   A single value or an array; the only value is `"files"`, which adds the conversation's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns:** `Promise<Conversation>`
+**Returns:** `Promise<Conversation>`, without `currentMember` or `memberCount`.
+
+**Errors:** `chat/invalid-body`, `chat/user-not-found`, `user/suspended`.
 
 ---
 
 ### fetchConversation
 
-Fetches a single conversation by ID.
+Fetches a single conversation the user can see: a direct or group conversation they are or were a member of, or the chat of a space they are an active member of. Reading it marks nothing as read and doesn't open a space chat. Any other conversation gets `404 chat/not-found`, as one that doesn't exist does.
 
 **Endpoint:** [`GET /chat/conversations/:conversationId`](/v8/api-reference/chat/conversations/fetch-conversation)
 
 ```typescript
 const conversation = await sublay.chat.fetchConversation({
-  conversationId: "cnv_abc123",
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
 });
 ```
 
@@ -159,19 +166,21 @@ const conversation = await sublay.chat.fetchConversation({
   A single value or an array; the only value is `"files"`, which adds the conversation's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns:** `Promise<Conversation>`
+**Returns:** `Promise<Conversation>`, with `memberCount` (active members) and `currentMember` (the signed-in user's own [member row](/v8/data-models/conversation-member), `isActive: false` for a former member, or `null` for a member of the space who hasn't opened its chat).
+
+**Errors:** `chat/not-found`.
 
 ---
 
 ### updateConversation
 
-Updates a conversation's settings.
+Updates a `group` or `space` conversation; only the fields sent change. In a group the user must be an active admin; in a space chat, an active member of the space who is its admin or moderator, there or in a space above. Direct conversations can't be updated. A suspended user is refused. Connected members receive `conversation:updated`.
 
 **Endpoint:** [`PATCH /chat/conversations/:conversationId`](/v8/api-reference/chat/conversations/update-conversation)
 
 ```typescript
 const conversation = await sublay.chat.updateConversation({
-  conversationId: "cnv_abc123",
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
   name: "Renamed Group",
 });
 ```
@@ -181,7 +190,7 @@ const conversation = await sublay.chat.updateConversation({
 </ParamField>
 
 <ParamField body="name" type="string | null">
-  New name. Trimmed; 1 to 100 characters. `null` or an empty string clears it. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
+  New name. Trimmed; up to 100 characters. `null` or an empty string clears it. See [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 <ParamField body="description" type="string | null">
@@ -207,7 +216,7 @@ const conversation = await sublay.chat.updateConversation({
 </ParamField>
 
 <ParamField body="postingPermission" type='"members" | "team"'>
-  Space conversations only: who may post — any active member (`"members"`) or only the space's admins and moderators, including those of the spaces above it (`"team"`).
+  Space conversations only: who may post — any active member (`"members"`) or only the space's admins and moderators, including those of the spaces above it (`"team"`). Sent for a group, it's refused with `400 chat/invalid-field`.
 </ParamField>
 
 Pass `null` to clear a field, with or without a file. With a file, the SDK sends a cleared field as an empty value; the result is the same.
@@ -216,18 +225,20 @@ Pass `null` to clear a field, with or without a file. With a file, the SDK sends
   A single value or an array; the only value is `"files"`, which adds the conversation's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key. Send it when you upload or remove the avatar, so a removed avatar comes back as `null`.
 </ParamField>
 
-**Returns:** `Promise<Conversation>`, with `memberCount` (active members) and `currentMember` (the signed-in user's own [member row](/v8/data-models/conversation-member), or `null` when they have none).
+**Returns:** `Promise<Conversation>`, with `memberCount` (active members) and `currentMember` (the signed-in user's own [member row](/v8/data-models/conversation-member), or `null` for a space admin or moderator who hasn't opened the chat).
+
+**Errors:** `chat/cannot-update-dm`, `chat/forbidden`, `chat/not-a-member`, `chat/not-found`, `chat/invalid-field`, `user/suspended`.
 
 ---
 
 ### deleteConversation
 
-Deletes a conversation.
+Permanently deletes a `group` or `space` conversation with its messages, members and avatar. In a group the user must be an active admin; in a space chat, an active member of the space who is its admin, there or in a space above (moderators can't). Direct conversations can't be deleted. Suspension doesn't stop it. Connected members receive `conversation:deleted`. Deleting a space chat doesn't delete the space; the next [fetchSpaceConversation](/v8/js-sdk/spaces#fetchspaceconversation) creates a new one.
 
 **Endpoint:** [`DELETE /chat/conversations/:conversationId`](/v8/api-reference/chat/conversations/delete-conversation)
 
 ```typescript
-await sublay.chat.deleteConversation({ conversationId: "cnv_abc123" });
+await sublay.chat.deleteConversation({ conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24" });
 ```
 
 <ParamField body="conversationId" type="string" required>
@@ -235,6 +246,8 @@ await sublay.chat.deleteConversation({ conversationId: "cnv_abc123" });
 </ParamField>
 
 **Returns:** `Promise<void>`
+
+**Errors:** `chat/cannot-delete-dm`, `chat/forbidden`, `chat/not-a-member`, `chat/not-found`.
 
 ---
 
@@ -255,13 +268,13 @@ const { totalUnread, unreadConversationCount } = await sublay.chat.fetchUnreadCo
 
 ### fetchConversationMembers
 
-Lists the members of a conversation (standard page-based pagination).
+Lists a conversation's active members, oldest member first, each with its `user` (standard page-based pagination). In a space chat these are the members who have opened it. The user must be an active member of the conversation (`403 chat/not-a-member` otherwise). Mute state appears only on the user's own row.
 
 **Endpoint:** [`GET /chat/conversations/:conversationId/members`](/v8/api-reference/chat/members/list-members)
 
 ```typescript
 const { data, pagination } = await sublay.chat.fetchConversationMembers({
-  conversationId: "cnv_abc123",
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
   page: 1,
   limit: 50,
 });
@@ -272,7 +285,7 @@ const { data, pagination } = await sublay.chat.fetchConversationMembers({
 </ParamField>
 
 <ParamField body="page" type="number">
-  Page number (1-indexed).
+  Page number, `1` or more. Defaults to `1`.
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -280,7 +293,7 @@ const { data, pagination } = await sublay.chat.fetchConversationMembers({
 </ParamField>
 
 <ParamField body="role" type='"admin" | "member"'>
-  Filter members by role.
+  Only members with this role. Only group members have one, so on a direct or space conversation either value returns no one.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
@@ -294,20 +307,22 @@ const { data, pagination } = await sublay.chat.fetchConversationMembers({
   A single value or an array; the only value is `"files"`, which adds each member's `user.avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns:** `Promise<PaginatedResponse<ConversationMember>>`
+**Returns:** `Promise<PaginatedResponse<ConversationMember>>`: `{ data, pagination: { page, pageSize, totalPages, totalItems, hasMore } }`, each member with its `user` as a [user summary](/v8/data-models/user#user-summary).
+
+**Errors:** `chat/not-a-member`, `chat/not-found`, `chat/invalid-query`.
 
 ---
 
 ### addMember
 
-Adds a user as a member of a conversation.
+Adds a user to a group. The signed-in user must be an active admin of the group and not suspended. The user must exist and have no block either way with the admin; they become a member at once. A former member is added back as `member`, with earlier messages counted as read; a current member is returned unchanged. Direct and space conversations refuse it (`400 chat/invalid-type`).
 
 **Endpoint:** [`POST /chat/conversations/:conversationId/members`](/v8/api-reference/chat/members/add-member)
 
 ```typescript
 const member = await sublay.chat.addMember({
-  conversationId: "cnv_abc123",
-  userId: "usr_def456",
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+  userId: "8c2e4f6a-1b3d-4a5c-9e7f-0d2b4c6e8a17",
 });
 ```
 
@@ -323,20 +338,22 @@ const member = await sublay.chat.addMember({
   A single value or an array; the only value is `"files"`, which adds the member's `user.avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns:** `Promise<ConversationMember>`, with the member's `user` as a [user summary](/v8/data-models/user#user-summary).
+**Returns:** `Promise<ConversationMember>`, with the member's `user` as a [user summary](/v8/data-models/user#user-summary), without their mute state.
+
+**Errors:** `chat/forbidden`, `chat/invalid-type`, `chat/user-not-found`, `user/suspended`.
 
 ---
 
 ### removeMember
 
-Removes another member from a conversation. Passing the logged-in user's own id is refused with `400 chat/own-member-id`: to leave, use [leaveConversation](#leaveconversation).
+Removes another member from a group, another admin included. The signed-in user must be an active admin and not suspended. The removed user's membership stays, inactive: they still read the history up to their removal, and an admin can add them back. Passing the signed-in user's own id is refused with `400 chat/own-member-id`: to leave, use [leaveConversation](#leaveconversation).
 
 **Endpoint:** [`DELETE /chat/conversations/:conversationId/members/:userId`](/v8/api-reference/chat/members/remove-member)
 
 ```typescript
 await sublay.chat.removeMember({
-  conversationId: "cnv_abc123",
-  userId: "usr_def456",
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+  userId: "8c2e4f6a-1b3d-4a5c-9e7f-0d2b4c6e8a17",
 });
 ```
 
@@ -350,18 +367,20 @@ await sublay.chat.removeMember({
 
 **Returns:** `Promise<void>`
 
+**Errors:** `chat/own-member-id`, `chat/forbidden`, `chat/invalid-type`, `chat/member-not-found`, `user/suspended`.
+
 ---
 
 ### changeMemberRole
 
-Changes another member's role within a conversation. Passing the logged-in user's own id is refused with `400 chat/own-member-id`.
+Changes another group member's role. The signed-in user must be an active admin and not suspended; they can demote any other admin, the group's creator included. No socket event is sent. Passing the signed-in user's own id is refused with `400 chat/own-member-id`.
 
 **Endpoint:** [`PATCH /chat/conversations/:conversationId/members/:userId/role`](/v8/api-reference/chat/members/update-member-role)
 
 ```typescript
 const member = await sublay.chat.changeMemberRole({
-  conversationId: "cnv_abc123",
-  userId: "usr_def456",
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+  userId: "8c2e4f6a-1b3d-4a5c-9e7f-0d2b4c6e8a17",
   role: "admin",
 });
 ```
@@ -375,26 +394,28 @@ const member = await sublay.chat.changeMemberRole({
 </ParamField>
 
 <ParamField body="role" type='"admin" | "member"' required>
-  The new role.
+  The new role. Setting the role the member already has changes nothing.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the member's `user.avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns:** `Promise<ConversationMember>`, with the member's `user` as a [user summary](/v8/data-models/user#user-summary).
+**Returns:** `Promise<ConversationMember>`, with the member's `user` as a [user summary](/v8/data-models/user#user-summary), without their mute state.
+
+**Errors:** `chat/own-member-id`, `chat/forbidden`, `chat/invalid-type`, `chat/member-not-found`, `user/suspended`.
 
 ---
 
 ### checkMyConversationMembership
 
-Reads the logged-in user's own membership in a conversation (`GET /chat/conversations/:conversationId/members/me`).
+Reads the signed-in user's own membership in a conversation (`GET /chat/conversations/:conversationId/members/me`).
 
 **Endpoint:** [`GET /chat/conversations/:conversationId/members/me`](/v8/api-reference/chat/members/check-my-membership)
 
 ```typescript
 const membership = await sublay.chat.checkMyConversationMembership({
-  conversationId: "cnv_abc123",
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
 });
 ```
 
@@ -414,12 +435,12 @@ A user who can't see the conversation gets the same error as reading it: `404 ch
 
 ### leaveConversation
 
-The logged-in user leaves a conversation (`DELETE /chat/conversations/:conversationId/members/me`).
+The signed-in user leaves a conversation (`DELETE /chat/conversations/:conversationId/members/me`). Their membership stays, inactive, with read access to the history up to `leftAt`. Direct conversations can't be left, and a group's last admin can't leave (they can delete the group). Leaving a space chat doesn't leave the space; [fetchSpaceConversation](/v8/js-sdk/spaces#fetchspaceconversation) opens it again. Suspension doesn't stop it.
 
 **Endpoint:** [`DELETE /chat/conversations/:conversationId/members/me`](/v8/api-reference/chat/members/leave-conversation)
 
 ```typescript
-await sublay.chat.leaveConversation({ conversationId: "cnv_abc123" });
+await sublay.chat.leaveConversation({ conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24" });
 ```
 
 <ParamField body="conversationId" type="string" required>
@@ -427,6 +448,8 @@ await sublay.chat.leaveConversation({ conversationId: "cnv_abc123" });
 </ParamField>
 
 **Returns:** `Promise<void>`. It resolves with no value once the user has left.
+
+**Errors:** `chat/cannot-leave-dm`, `chat/last-admin`, `chat/not-a-member`, `chat/not-found`.
 
 ---
 
@@ -849,20 +872,20 @@ await sublay.chat.markAsRead({
 
 ### muteConversation
 
-Sets or clears the signed-in user's mute on a conversation. Muting suppresses the `message` push for this conversation only; the message is still delivered and readable. See [Notification Preferences & Mute](/v8/notification-preferences).
+Sets or clears the signed-in user's mute on a conversation. Muting stops the `message` push for this conversation only; messages are still delivered, readable and counted as unread. A timed mute ends by itself. The user needs an active membership (in a space chat, they must have opened it). Suspension doesn't stop it. See [Notification Preferences & Mute](/v8/notification-preferences).
 
 **Endpoint:** [`POST /chat/conversations/:conversationId/mute`](/v8/api-reference/chat/conversations/mute-conversation)
 
 ```typescript
 // Mute for 24 hours
 await sublay.chat.muteConversation({
-  conversationId: "cnv_abc123",
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
   duration: "24h",
 });
 
 // Unmute
 await sublay.chat.muteConversation({
-  conversationId: "cnv_abc123",
+  conversationId: "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
   duration: null,
 });
 ```
@@ -872,10 +895,12 @@ await sublay.chat.muteConversation({
 </ParamField>
 
 <ParamField body="duration" type='"8h" | "24h" | "1w" | "forever" | null' required>
-  The mute **duration choice**, or `null` to clear the mute. Send the choice, never a raw timestamp — the server resolves the window.
+  The mute **duration choice**, or `null` to clear the mute. Send the choice, never a raw timestamp — the server resolves the window. The choices are exported as `MUTE_DURATIONS`. Any other value is refused with `400 chat/invalid-body`.
 </ParamField>
 
 **Returns:** `Promise<{ currentMember: ConversationMember }>` — the signed-in user's own member row.
+
+**Errors:** `chat/not-a-member`, `chat/not-found`, `chat/invalid-body`.
 
 <Info>
   **"Forever" is an explicit signal.** A `forever` mute returns `mutedForever: true` with `mutedUntil: null`; a timed mute returns `mutedForever: false` with a real ISO `mutedUntil`. Read the boolean — never string-match a far-future date.

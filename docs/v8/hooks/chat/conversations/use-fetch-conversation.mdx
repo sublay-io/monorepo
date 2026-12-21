@@ -1,6 +1,6 @@
 ---
-title: "Use fetch conversation"
-description: "Fetch a single conversation by ID"
+title: "Fetch conversation"
+description: "Fetch one conversation, with the signed-in user's membership, when you call it"
 icon: "plug"
 ---
 
@@ -12,42 +12,95 @@ icon: "plug"
 
 ## Overview
 
-Returns an async function that fetches the full details of a single conversation by ID. This is a low-level hook — it makes the API call and returns the result without touching Redux state. Use it when you need to fetch a conversation on demand rather than on mount.
+`useFetchConversation` returns a function that fetches one conversation with the signed-in user's own membership (`currentMember`) and its number of active members (`memberCount`). It keeps nothing: the result isn't put in the SDK's store, so the inbox and [`useConversation`](/v8/hooks/chat/conversations/use-conversation) don't see it. Use it to read a conversation once, for example to check a link before opening it; to show one and keep it current, use `useConversation`.
 
-<Note>Requires `ChatProvider` in the component tree.</Note>
+The user must be signed in and able to see the conversation: a member of a direct or group conversation, current or former, or an active member of a space chat's space. Reading it changes nothing: it doesn't mark anything as read and doesn't open a space chat.
 
 ## Usage Example
 
+Checks a shared conversation link before opening it. The effect runs again when the user changes, and clears the last result first.
+
 ```tsx
-import { useFetchConversation } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import {
+  isSublayError,
+  useFetchConversation,
+  useUser,
+  type Conversation,
+} from "@sublay/react-js";
 
-function ConversationLoader({ conversationId }: { conversationId: string }) {
+export function ConversationLink({ conversationId }: { conversationId: string }) {
+  const { user } = useUser();
   const fetchConversation = useFetchConversation();
+  const [conversation, setConversation] = useState<Conversation | null>(null);
+  const [message, setMessage] = useState("");
 
-  const handleRefresh = async () => {
-    const conversation = await fetchConversation({ conversationId });
-    console.log(conversation);
-  };
+  useEffect(() => {
+    setConversation(null);
+    setMessage("");
+    if (!user) return;
+    let cancelled = false;
+    fetchConversation({ conversationId })
+      .then((result) => {
+        if (!cancelled) setConversation(result);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setMessage(
+          isSublayError(err) && err.code === "chat/not-found"
+            ? "This conversation doesn't exist or you can't see it."
+            : "Couldn't load the conversation."
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchConversation, conversationId, user?.id]);
 
-  return <button onClick={handleRefresh}>Refresh</button>;
+  if (!user) return <p>Sign in to open this conversation.</p>;
+  if (message) return <p>{message}</p>;
+  if (!conversation) return <p>Loading…</p>;
+
+  const isFormerMember = conversation.currentMember?.isActive === false;
+  return (
+    <p>
+      {conversation.name ?? "Conversation"} · {conversation.memberCount} members
+      {isFormerMember && " · you left this conversation"}
+    </p>
+  );
 }
 ```
 
 ## Parameters
 
-The hook returns a function. That function accepts:
+Passed to the returned function, as one object.
 
 <ParamField body="conversationId" type="string" required>
-  The ID of the conversation to fetch.
+  The UUID of the conversation.
 </ParamField>
 
 ## Returns
 
-<ResponseField name="Conversation" type="Conversation">
-  The fetched [Conversation](/v8/data-models/conversation) object. The hook always asks for `files`, so it carries `avatarFile` (`null` when there is none or without the files-images bundle).
+The function resolves to the [Conversation](/v8/data-models/conversation). The hook always asks for `files`, so it carries `avatarFile` (`null` when there is none or without the `files-images` bundle). It also has:
+
+<ResponseField name="currentMember" type="ConversationMember | null">
+  The signed-in user's own [membership row](/v8/data-models/conversation-member), with their mute state. `isActive: false` with a `leftAt` for a former member. `null` for an active member of the space who hasn't opened its chat.
 </ResponseField>
 
-## Notes
+<ResponseField name="memberCount" type="number">
+  The number of active members.
+</ResponseField>
 
-- This hook does not update Redux state. If you want the result stored and reactive, dispatch `setConversation` manually or use [`useConversation`](/v8/hooks/chat/conversations/use-conversation) instead.
-- For integration guidance, see [Chat: Conversations](/v8/sdk/chat/conversations).
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as a missing `conversationId`.
+
+| Code | Meaning |
+|---|---|
+| `chat/not-found` | The conversation doesn't exist, or the user can't see it |
+
+## See Also
+
+- [Fetch Conversation](/v8/api-reference/chat/conversations/fetch-conversation): the endpoint
+- [Use conversation](/v8/hooks/chat/conversations/use-conversation): load it and keep it current
+- [Check my conversation membership](/v8/hooks/chat/conversations/use-check-my-conversation-membership): only the user's membership

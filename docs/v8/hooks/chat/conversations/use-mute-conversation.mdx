@@ -1,7 +1,7 @@
 ---
-title: "Use mute conversation"
-description: "Set or clear the current user's mute on a conversation"
-icon: "bell-slash"
+title: "Mute conversation"
+description: "Mute or unmute a conversation's message push notifications for the signed-in user"
+icon: "plug"
 ---
 
 | Import | `import { useMuteConversation } from "@sublay/react-js"` |
@@ -12,65 +12,101 @@ icon: "bell-slash"
 
 ## Overview
 
-`useMuteConversation` returns a function that sets or clears the signed-in user's mute on a conversation. Muting suppresses the `message` push for that conversation only — the message is still delivered and readable. Timed mutes expire on their own; push resumes with no further action.
+`useMuteConversation` returns `muteConversation`, which sets or clears the signed-in user's mute on a conversation, and `muting`. Muting stops the `message` [push notifications](/v8/notification-preferences) for that conversation only: messages are still delivered, sent over the socket, counted as unread and readable. A timed mute ends by itself once its time passes. Each member's mute is their own; other members never see it. For per-type push settings, use [`useNotificationPreferences`](/v8/hooks/push/use-notification-preferences).
 
-The client passes a **duration choice**, never a raw timestamp — the server resolves the window and represents "forever" via an explicit signal on the returned member.
+You pass a **duration choice**, never a timestamp: the server works out the end from its own clock.
 
-<Note>Requires `ChatProvider` in the component tree, an authenticated user, and the `chat` bundle.</Note>
+The user must be signed in and an active member of the conversation. In a space chat that means having opened it (see [`useSpaceConversation`](/v8/hooks/chat/conversations/use-space-conversation)); someone who left the space or was banned from it gets `chat/not-found`. A suspended user can mute.
+
+On success the conversation's row in the inbox (`mutedUntil`, `mutedForever`) and the `currentMember` of the conversation in [`useConversation`](/v8/hooks/chat/conversations/use-conversation) are updated to the new state.
 
 ## Usage Example
 
+A mute menu that reads the current state from `useConversation`. Mount it for a signed-in user only.
+
 ```tsx
-import { useMuteConversation } from "@sublay/react-js";
+import { useState } from "react";
+import { useConversation, useMuteConversation, type MuteDuration } from "@sublay/react-js";
 
-function MuteMenu({ conversationId }: { conversationId: string }) {
+export function MuteMenu({ conversationId }: { conversationId: string }) {
+  const { conversation } = useConversation({ conversationId });
   const { muteConversation, muting } = useMuteConversation();
+  const [message, setMessage] = useState("");
 
-  const mute8h = () => muteConversation({ conversationId, duration: "8h" });
-  const muteForever = () => muteConversation({ conversationId, duration: "forever" });
-  const unmute = () => muteConversation({ conversationId, duration: null });
+  const me = conversation?.currentMember;
+  if (!me?.isActive) return null; // Only active members can mute.
+
+  const setMute = async (duration: MuteDuration | null) => {
+    setMessage("");
+    try {
+      await muteConversation({ conversationId, duration });
+    } catch {
+      setMessage("Couldn't change the mute.");
+    }
+  };
+
+  const status = me.mutedForever
+    ? "Muted"
+    : me.mutedUntil
+      ? `Muted until ${new Date(me.mutedUntil).toLocaleString()}`
+      : "Notifications on";
 
   return (
-    <>
-      <button onClick={mute8h} disabled={muting}>Mute 8h</button>
-      <button onClick={muteForever} disabled={muting}>Mute forever</button>
-      <button onClick={unmute} disabled={muting}>Unmute</button>
-    </>
+    <div>
+      <p>{status}</p>
+      <button onClick={() => setMute("8h")} disabled={muting}>Mute for 8 hours</button>
+      <button onClick={() => setMute("1w")} disabled={muting}>Mute for a week</button>
+      <button onClick={() => setMute("forever")} disabled={muting}>Mute</button>
+      <button onClick={() => setMute(null)} disabled={muting}>Unmute</button>
+      {message && <p>{message}</p>}
+    </div>
   );
 }
 ```
 
+A timed mute that has passed still shows its `mutedUntil` until the conversation is loaded again; compare it with the current time if the label must be exact.
+
 ## Parameters
 
-The hook returns `{ muteConversation, muting }`. `muteConversation` accepts:
+Passed to `muteConversation`, as one object.
 
 <ParamField body="conversationId" type="string" required>
-  The conversation to mute or unmute.
+  The UUID of the conversation to mute or unmute.
 </ParamField>
 
 <ParamField body="duration" type='"8h" | "24h" | "1w" | "forever" | null' required>
-  The mute **duration choice**, or `null` to clear the mute. Never a raw timestamp.
+  The mute duration choice: `"8h"`, `"24h"` or `"1w"` from now, `"forever"`, or `null` to clear the mute. A new value replaces the current mute. The choices are also exported as `MUTE_DURATIONS`.
 </ParamField>
 
 ## Returns
 
-`muteConversation` resolves to the acting user's own (self-serialized) `currentMember`. Read the resulting mute state off it:
+<ResponseField name="muteConversation" type="(props: { conversationId: string; duration: MuteDuration | null }) => Promise<ConversationMember>">
+  Sets or clears the mute and resolves to the signed-in user's own [membership row](/v8/data-models/conversation-member). Its `mutedForever` and `mutedUntil` give the new state:
 
-<ResponseField name="mutedForever" type="boolean">
-  `true` when the conversation is muted indefinitely (`mutedUntil` is then `null`).
+  - muted forever: `mutedForever: true`, `mutedUntil: null`;
+  - a timed mute: `mutedForever: false`, `mutedUntil` an ISO timestamp;
+  - not muted: `mutedForever: false`, `mutedUntil: null`.
+
+  Read the boolean; never compare `mutedUntil` with a far-future date.
 </ResponseField>
 
-<ResponseField name="mutedUntil" type="string | null">
-  Real ISO timestamp for a timed mute; `null` when not muted or muted forever.
+<ResponseField name="muting" type="boolean">
+  `true` while a mute request is in flight.
 </ResponseField>
 
-<Warning>
-  **"Forever" is an explicit boolean, not a magic date.** Check `mutedForever` — do not string-match a far-future `mutedUntil`. The SDK never receives the storage sentinel.
-</Warning>
+## Error Codes
 
-## Notes
+`muteConversation` rejects with a [`SublayError`](/v8/hooks/overview#sublayerror), and logs the failure to the console. It has no `code` when the SDK stopped the call before sending it: nobody signed in, or a missing `conversationId`.
 
-- Available on `@sublay/react-js`, `@sublay/react-native`, and `@sublay/expo` (inherited from `@sublay/core`).
-- Mute state is personal — it's returned only on the viewer's own member row, never on other members'.
-- On success the conversation's row in the loaded inbox (`mutedUntil`, `mutedForever`) and the loaded conversation's `currentMember` are updated to the new mute state.
-- For per-type push toggles, see [`useNotificationPreferences`](/v8/hooks/push/use-notification-preferences).
+| Code | Meaning |
+|---|---|
+| `chat/not-a-member` | The user has no active membership: they left, were removed, or haven't opened the space chat |
+| `chat/not-found` | The conversation doesn't exist, or the user can't see it |
+| `chat/invalid-body` | `duration` isn't one of the choices |
+
+## See Also
+
+- [Mute Conversation](/v8/api-reference/chat/conversations/mute-conversation): the endpoint
+- [Notification Preferences & Mute](/v8/notification-preferences)
+- [Use notification preferences](/v8/hooks/push/use-notification-preferences)
+- [Use conversation](/v8/hooks/chat/conversations/use-conversation)

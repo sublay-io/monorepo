@@ -1,6 +1,6 @@
 ---
-title: "Use update conversation"
-description: "Update a conversation's details"
+title: "Update conversation"
+description: "Rename a group or space conversation, change its description, avatar or who may post"
 icon: "plug"
 ---
 
@@ -12,73 +12,124 @@ icon: "plug"
 
 ## Overview
 
-Returns an async function that updates a conversation's details via the API. This is a low-level hook — it makes the PATCH request and returns the updated conversation without touching Redux state. Use it when you need direct control over when and how state is updated.
+`useUpdateConversation` returns a function that changes a `group` or `space` conversation: its name, description, avatar, and in a space chat who may post. Only the fields you pass change. Direct conversations can't be updated.
 
-<Note>Requires `ChatProvider` in the component tree.</Note>
+Who may update it:
+
+- **Group:** an active member whose `role` is `admin`.
+- **Space chat:** an active member of the space whose role there is `admin` or `moderator`, given in that space or coming from a space above it. Power from above counts only for an active member of the space itself, and a ban here or above cancels it.
+
+A suspended user is refused.
+
+The function puts nothing in the SDK's store. Other members connected to chat get the change through `conversation:updated`, and with [`ChatProvider`](/v8/sdk/chat/setup) mounted that event also reaches the signed-in user's own inbox and loaded conversation. To have the change on screen at once, use `update` from [`useConversation`](/v8/hooks/chat/conversations/use-conversation), which stores the result.
 
 ## Usage Example
 
+A space chat's "who can post" switch, for the space's admins and moderators.
+
 ```tsx
-import { useUpdateConversation } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useUpdateConversation } from "@sublay/react-js";
 
-function RenameButton({ conversationId }: { conversationId: string }) {
+export function PostingSwitch({
+  conversationId,
+  postingPermission,
+}: {
+  conversationId: string;
+  postingPermission: "members" | "team";
+}) {
   const updateConversation = useUpdateConversation();
+  const [value, setValue] = useState(postingPermission);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
 
-  const handleRename = async () => {
-    const updated = await updateConversation({
-      conversationId,
-      name: "New Name",
-    });
-    console.log(updated);
+  const change = async (next: "members" | "team") => {
+    if (saving) return;
+    setSaving(true);
+    setMessage("");
+    try {
+      const updated = await updateConversation({ conversationId, postingPermission: next });
+      setValue(updated.postingPermission ?? next);
+    } catch (err) {
+      setMessage(
+        isSublayError(err) && err.code === "chat/forbidden"
+          ? "Only the space's admins and moderators can change this."
+          : "Couldn't save the setting."
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
-  return <button onClick={handleRename}>Rename</button>;
+  return (
+    <div>
+      <select value={value} disabled={saving} onChange={(e) => change(e.target.value as "members" | "team")}>
+        <option value="members">Every member can post</option>
+        <option value="team">Only admins and moderators can post</option>
+      </select>
+      {message && <p>{message}</p>}
+    </div>
+  );
 }
 ```
 
 ## Parameters
 
-The hook returns a function. That function accepts:
+Passed to the returned function, as one object.
 
 <ParamField body="conversationId" type="string" required>
-  The ID of the conversation to update.
+  The UUID of the conversation to update.
 </ParamField>
 
 <ParamField body="name" type="string | null">
-  New conversation name. Trimmed; 1 to 100 characters. `null` or an empty string clears it. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
+  The new name. Trimmed; up to 100 characters. `null` or an empty string removes it. See [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 <ParamField body="description" type="string | null">
-  New conversation description. Trimmed; up to 500 characters. `null` or an empty string clears it.
+  The new description. Trimmed; up to 500 characters. `null` or an empty string clears it.
 </ParamField>
 
 <ParamField body="avatarFile" type="{ file: UploadFileInput }">
-  New avatar image, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. `file` is a browser `File` or `Blob`, or a React Native `{ uri, name, type }`. The request is sent as multipart form data, and the previous avatar, if any, is deleted.
+  A new avatar image, replacing the current one, which is deleted. `file` is a browser `File` or `Blob`, or a React Native `{ uri, name, type }`; JPEG, PNG, WebP, AVIF or TIFF, up to 50 MB. Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. The request is then sent as `multipart/form-data`, and needs the `files-images` bundle.
 </ParamField>
 
 <ParamField body="pathParts" type="string[]">
-  Sub-folders for the files this call uploads, under the project's base folder for the `conversations` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 chat/client-folders-off` when the project's settings turn client sub-folders off for that kind; not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
+  Sub-folders for the avatar under the project's base folder for the `conversations` kind ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 chat/client-folders-off` when the project's settings turn client sub-folders off for that kind. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 <ParamField body="removeFileIds" type="string[]">
-  Files to remove: the conversation's `avatarFileId`. Removing it clears the avatar. Works alone or with a new `avatarFile`. Any other id refuses the whole update (`400 chat/invalid-remove-file-ids`).
-
-  At most 100.
+  Files to remove: the conversation's `avatarFileId`, nothing else. Removing it clears the avatar. Works alone or with a new `avatarFile`. Any other id refuses the whole update (`400 chat/invalid-remove-file-ids`). At most 100.
 </ParamField>
 
 <ParamField body="postingPermission" type="'members' | 'team'">
-  Who can post messages: `'members'` (any active member) or `'team'` (only the space's admins and moderators, including those of the spaces above it). Only applicable to space conversations.
+  Who may post, in a space chat only: `'members'` (any active member; a space chat starts with this) or `'team'` (only the space's admins and moderators, including those of the spaces above it). Sent for a group, it's refused with `400 chat/invalid-field`.
 </ParamField>
 
 Pass `null` to clear a field, with or without a file. With a file, the SDK sends a cleared field as an empty value; the result is the same.
 
 ## Returns
 
-<ResponseField name="Conversation" type="Conversation">
-  The updated [Conversation](/v8/data-models/conversation) object. The hook always asks for `files`, so it carries `avatarFile` as it now is: `null` once removed.
-</ResponseField>
+The function resolves to the updated [Conversation](/v8/data-models/conversation), with `currentMember` (the signed-in user's own [membership row](/v8/data-models/conversation-member), or `null` for a space admin or moderator who hasn't opened the chat) and `memberCount`. The hook always asks for `files`, so it carries `avatarFile` as it now is: `null` once removed.
 
-## Notes
+## Error Codes
 
-- This hook does not update Redux state. If you want the result reflected in the UI, dispatch `setConversation` manually or use [`useConversation`](/v8/hooks/chat/conversations/use-conversation) which handles this automatically.
-- For integration guidance, see [Chat: Conversations](/v8/sdk/chat/conversations).
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). A suspended user gets a `SuspendedError` (`code` `user/suspended`, with `reason` and `endDate`).
+
+| Code | Meaning |
+|---|---|
+| `chat/cannot-update-dm` | The conversation is a direct conversation |
+| `chat/forbidden` | The user isn't a group admin, or in a space chat isn't an admin or moderator of the space |
+| `chat/not-a-member` | The user left or was removed from the group |
+| `chat/not-found` | The conversation doesn't exist, or the user can't see it |
+| `chat/invalid-body` | A field is invalid, such as a name over 100 characters |
+| `chat/invalid-field` | `postingPermission` was sent for a group |
+| `chat/invalid-remove-file-ids` | `removeFileIds` named a file that isn't the avatar |
+| `user/suspended` | The user is suspended |
+
+See [Update Conversation](/v8/api-reference/chat/conversations/update-conversation#error-responses) for the full list, including the avatar's file errors.
+
+## See Also
+
+- [Update Conversation](/v8/api-reference/chat/conversations/update-conversation): the endpoint
+- [Use conversation](/v8/hooks/chat/conversations/use-conversation): `update` that also stores the result
+- [Delete conversation](/v8/hooks/chat/conversations/use-delete-conversation)

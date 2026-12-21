@@ -1,6 +1,6 @@
 ---
 title: "Use conversation"
-description: "Fetch, update, and delete a single conversation"
+description: "Load one conversation, with the signed-in user's membership, and update or delete it"
 icon: "cube"
 ---
 
@@ -12,65 +12,145 @@ icon: "cube"
 
 ## Overview
 
-Fetches the full details of a single conversation by ID and provides `update` and `deleteConversation` actions. The conversation is loaded once on mount if it is not already in Redux state. A change made through `update` updates it at once; a change another member makes, and `memberCount`, are as of the last fetch. A copy that came from the inbox (for example a group you just created) is fetched in full when you open it, so `currentMember` is always loaded.
+`useConversation` loads one conversation with the signed-in user's own membership (`currentMember`) and the number of active members (`memberCount`), and returns `update` and `deleteConversation` for it. Use it for a conversation's header or settings screen. For its members use [`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members); for its messages, [`ConversationProvider`](/v8/sdk/chat/messages).
 
-<Note>Requires `ChatProvider` in the component tree.</Note>
+The user must be signed in and able to see the conversation: a member of a direct or group conversation, current or former, or an active member of a space chat's space. The conversation is kept in the SDK's store, shared with the inbox and the other chat hooks. The hook fetches it on mount unless a fully loaded copy is already there; a copy that came from the inbox or from a create (which has no `currentMember`) is fetched in full.
+
+What keeps it current:
+
+- `update` puts the updated conversation in the store at once.
+- With [`ChatProvider`](/v8/sdk/chat/setup) mounted, another member's update (`conversation:updated`) is applied to it, and when the conversation is deleted or the user leaves or is removed from it, it is taken out of the store and `conversation` becomes `null`.
+- `memberCount` is as of the last fetch.
+
+There is no `error`: a failed fetch is logged to the console, and `conversation` stays `null` with `loading` `false`, as it is for a conversation the user can't see (`404 chat/not-found`). The hook doesn't fetch again by itself after that, nor after the signed-in user changes (which empties the store); give the component the user's id as its `key`, as the example does, so it loads again for each account.
 
 ## Usage Example
 
+A group settings header. Only a group admin may rename or delete, so the buttons show only to them.
+
 ```tsx
-import { useConversation } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useConversation, useUser } from "@sublay/react-js";
 
-function ConversationHeader({ conversationId }: { conversationId: string }) {
-  const { conversation, loading, update, deleteConversation } = useConversation({
-    conversationId,
-  });
+export function ConversationSettings({
+  conversationId,
+  onClosed,
+}: {
+  conversationId: string;
+  onClosed: () => void;
+}) {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to see this conversation.</p>;
+  // A new key for each account, so the conversation loads again for the user now signed in.
+  return <Settings key={user.id} conversationId={conversationId} onClosed={onClosed} />;
+}
 
-  if (loading || !conversation) return <div>Loading...</div>;
+function Settings({ conversationId, onClosed }: { conversationId: string; onClosed: () => void }) {
+  const { conversation, loading, update, deleteConversation } = useConversation({ conversationId });
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  if (!conversation) return <p>{loading ? "Loading…" : "This conversation isn't available."}</p>;
+
+  const isGroupAdmin =
+    conversation.type === "group" &&
+    conversation.currentMember?.isActive === true &&
+    conversation.currentMember.role === "admin";
+
+  const rename = async () => {
+    if (busy) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      await update({ name: name.trim() || null });
+      setName("");
+    } catch (err) {
+      setMessage(
+        isSublayError(err) && err.code === "user/suspended"
+          ? "Your account is suspended."
+          : "Couldn't rename the conversation."
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    if (busy || !window.confirm("Delete this conversation and all its messages for everyone?")) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      await deleteConversation();
+      onClosed();
+    } catch {
+      setMessage("Couldn't delete the conversation.");
+      setBusy(false);
+    }
+  };
 
   return (
     <div>
-      <h2>{conversation.name ?? "Direct Message"}</h2>
-      <button onClick={() => update({ name: "Renamed Group" })}>Rename</button>
-      <button onClick={deleteConversation}>Delete</button>
+      <h2>{conversation.name ?? "Untitled conversation"}</h2>
+      <p>{conversation.memberCount} members</p>
+      {isGroupAdmin && (
+        <>
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} placeholder="New name" />
+          <button onClick={rename} disabled={busy}>Rename</button>
+          <button onClick={remove} disabled={busy}>Delete conversation</button>
+        </>
+      )}
+      {message && <p>{message}</p>}
     </div>
   );
 }
 ```
 
+In a space chat, the space's admins and moderators may update it and its admins may delete it (including those of spaces above it, when they are active members of this space); they have no `role` in the conversation, so decide from their space role instead.
+
 ## Parameters
 
 <ParamField body="conversationId" type="string" required>
-  The ID of the conversation to fetch and manage.
+  The UUID of the conversation.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="conversation" type="Conversation | null">
-  The full [Conversation](/v8/data-models/conversation) object, or `null` while loading or if not found.
+  The [Conversation](/v8/data-models/conversation), with `currentMember` (the signed-in user's own [membership row](/v8/data-models/conversation-member) with their mute state: `isActive: false` with a `leftAt` for a former member, `null` for a member of the space who hasn't opened its chat) and `memberCount`. The hook always asks for `files`, so it carries `avatarFile`. `null` until it has loaded, when it couldn't be loaded, and after it was deleted or the user left it.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` while the initial fetch is in progress.
+  `true` while the conversation is being fetched. `false` on the first render, before the fetch starts.
 </ResponseField>
 
-<ResponseField name="update" type="(params: { name?: string; description?: string; avatarFile?: { file: UploadFileInput }; pathParts?: string[]; removeFileIds?: string[]; postingPermission?: 'members' | 'team' }) => Promise<Conversation | undefined>">
-  Updates the conversation. Dispatches the updated conversation to Redux on success. `conversationId` is already bound from the hook props and should not be passed here.
-
-  | Field | Type | Description |
-  |-------|------|-------------|
-  | `name` | `string` | New conversation name |
-  | `description` | `string` | New description |
-  | `avatarFile` | `{ file: UploadFileInput }` | New avatar image, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars; the previous avatar is deleted |
-| `pathParts` | `string[]` | Sub-folders for the uploaded avatar, under the `conversations` base folder, when the project allows client sub-folders for it ([Folders](/v8/sdk/storage/upload-settings#folders)) |
-  | `removeFileIds` | `string[]` | Files to remove: the conversation's `avatarFileId` (removing it clears the avatar); any other id refuses the update |
-  | `postingPermission` | `'members' \| 'team'` | Who can post (space chats only): any active member, or only the space's admins and moderators, including those of the spaces above it |
+<ResponseField name="update" type="(params: Omit<UpdateConversationParams, 'conversationId'>) => Promise<Conversation | undefined>">
+  Updates the conversation and puts the result in the store, then resolves to it (with `currentMember` and `memberCount`). Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the update fails. Takes the inputs of [`useUpdateConversation`](/v8/hooks/chat/conversations/use-update-conversation#parameters) without `conversationId`: `name`, `description`, `avatarFile`, `pathParts`, `removeFileIds` and `postingPermission`. Direct conversations can't be updated.
 </ResponseField>
 
 <ResponseField name="deleteConversation" type="() => Promise<void>">
-  Deletes the conversation. Does not update local Redux state — the caller is responsible for navigating away or removing the conversation from local lists.
+  Deletes the conversation for everyone, with all its messages. Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when it fails. It changes nothing in the store itself: with `ChatProvider` connected, the `conversation:deleted` event takes it out of the inbox and sets `conversation` to `null`. Navigate away when it resolves. Direct conversations can't be deleted.
 </ResponseField>
 
-## Notes
+## Error Codes
 
-- For integration guidance, see [Chat: Conversations](/v8/sdk/chat/conversations).
+`update` and `deleteConversation` reject with a [`SublayError`](/v8/hooks/overview#sublayerror). A suspended user gets a `SuspendedError` from `update` (`code` `user/suspended`); suspension doesn't stop a delete.
+
+| Code | Meaning |
+|---|---|
+| `chat/cannot-update-dm`, `chat/cannot-delete-dm` | The conversation is a direct conversation |
+| `chat/forbidden` | The user isn't allowed: not a group admin; in a space chat, not an admin or moderator of the space (update) or not an admin (delete) |
+| `chat/not-a-member` | The user left or was removed from the group |
+| `chat/not-found` | The conversation doesn't exist, or the user can't see it |
+| `chat/invalid-field` | `postingPermission` was sent for a group |
+| `user/suspended` | The user is suspended (update only) |
+
+See [Update Conversation](/v8/api-reference/chat/conversations/update-conversation#error-responses) and [Delete Conversation](/v8/api-reference/chat/conversations/delete-conversation#error-responses) for the full lists.
+
+## See Also
+
+- [Fetch Conversation](/v8/api-reference/chat/conversations/fetch-conversation), [Update Conversation](/v8/api-reference/chat/conversations/update-conversation) and [Delete Conversation](/v8/api-reference/chat/conversations/delete-conversation): the endpoints
+- [Update conversation](/v8/hooks/chat/conversations/use-update-conversation): the update on its own, with every input
+- [Use conversation members](/v8/hooks/chat/conversations/use-conversation-members)
+- [Mute conversation](/v8/hooks/chat/conversations/use-mute-conversation)
+- [Chat: Conversations](/v8/sdk/chat/conversations)

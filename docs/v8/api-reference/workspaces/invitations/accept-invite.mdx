@@ -1,7 +1,7 @@
 ---
 title: "Accept Invite"
 api: "POST /v8/:projectId/workspace-invites/:inviteId/accept"
-description: "Accept an invitation — identity-matched + verified-email, no token"
+description: "Accept a workspace invitation addressed to the acting user, who needs a verified email"
 ---
 
 | Request | `POST /v8/:projectId/workspace-invites/:inviteId/accept` |
@@ -10,22 +10,25 @@ description: "Accept an invitation — identity-matched + verified-email, no tok
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Accepts an invitation. Note the path is **not** `:workspaceId`-scoped — it is addressed by the (non-secret) invitation id.
+Accepts an invitation. The path is **not** `:workspaceId`-scoped: it is addressed by the (non-secret) invitation id, which your app gets from [List My Invites](/v8/api-reference/workspaces/invitations/list-my-invites) or from the `workspaceInviteId` query parameter the invitation email adds to your [`workspaces.inviteAcceptUrl`](/v8/sdk/workspaces/overview#project-settings). No capability is needed.
 
-**Acceptance is identity-matched + verified-email, no token:**
-- The caller must **be** the invite's target (by `userId` or normalized `email`).
-- The caller must have a **verified email** — required to accept **any** invite (userId- or email-addressed). An unverified accept returns `workspace/email-not-verified` so your app can prompt verification.
-- Knowing the `inviteId` does **not** let a non-target accept.
+**Who may accept:**
+- The acting user must **be** the invite's target: the invitation's `userId` is theirs, or its `email` equals their account's email (compared lowercase).
+- They must have a **verified email** (`User.isVerified`), for any invite, by `userId` or by email. Without one: `403 workspace/email-not-verified`, so your app can prompt verification. Email/password accounts verify through [Send Verification Email](/v8/api-reference/auth/send-verification-email), and OAuth accounts are verified when the provider confirms the email; users from external sign-in can't verify (see [Users without a verified email](/v8/data-models/workspace-invitation#users-without-a-verified-email)).
+- Knowing the `inviteId` does **not** let a non-target accept: they get the same `404` as for a missing invitation.
+- The invitation must be `pending` and not past `expiresAt`.
+
+Nothing about the inviter is checked again: an invitation stays acceptable after its inviter loses `invite`, leaves the workspace or is deleted. Account suspension doesn't affect workspaces.
 
 <Warning>
   **A service key does not bypass either gate.** Naming an `actingUserId` means *being* that user, so a backend auto-join flow must satisfy the invitee's own conditions: the invitation must be **actually addressed to** the named user (otherwise `404 workspace/invite-not-found` — accepting Alice's invite while naming Bob does not work), and that user's **email must be verified** (otherwise `403 workspace/email-not-verified`). An acceptance has to land on somebody's membership row, so `actingUserId` is **required** for a key — omitting it is a `400 workspace/missing-user-id`. If your onboarding pre-accepts invites server-side, verify the address first. See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
 </Warning>
 
-On accept, the stored grant is applied and the `WorkspaceMember` is created **transactionally**; the invite is marked `accepted`. Fires **both** `workspace.invite.accepted` **and** `workspace.member.added` (invitation-lifecycle vs roster-sync — intentionally two streams).
+On accept, a [member row](/v8/data-models/workspace-member) is created with the invitation's `capabilities`, `permissions`, `rank` and `title` (empty `metadata`), in the same transaction that marks the invite `accepted`. The user becomes a member, never the owner. Two [webhooks](/v8/sdk/workspaces/webhooks) fire: `workspace.invite.accepted` with `data: { invitationId, workspaceId }`, and `workspace.member.added` with `data: { workspaceId, userId }`. No email or in-app notification is sent.
 
-**Already a member:** if the caller is already a member (or owner), accept makes no membership change — the invite is marked `accepted`, no duplicate row is created, the existing grant is **not** overwritten, and **no** `workspace.member.added` fires.
+**Already a member:** if the caller is already a member (or owner), accept makes no membership change — the invite is marked `accepted`, no duplicate row is created, the existing grant is **not** overwritten, and only `workspace.invite.accepted` fires. A user whose standing here only reaches down from above is not a member, so accepting gives them a member row.
 
-**Accepting again:** accepting an invite you already accepted, while you are still a member (or owner) of the workspace, answers `200` with your standing and changes nothing. Any other invite that is no longer pending — revoked, declined, accepted by someone else, or accepted by you before you left the workspace — answers `409 workspace/not-pending`.
+**Accepting again:** accepting an invite you already accepted, while you are still a member (or owner) of the workspace, answers `200` with your standing, changes nothing and fires no webhook. Any other invite that is no longer pending — revoked, declined, accepted by someone else, or accepted by you before you left the workspace — answers `409 workspace/not-pending`.
 
 ## Path Parameters
 
@@ -39,10 +42,8 @@ On accept, the stored grant is applied and the `WorkspaceMember` is created **tr
   `files` — adds the `user`'s `avatarFile` in the returned standing. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. In the body, as a string or an array; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
-<ParamField body="actingUserId" type="string" required>
-  Service keys only — the accepting user. **Required for a key:** an acceptance has to land on somebody's membership row, so a key that names nobody is refused with `400 workspace/missing-user-id`. Enforced: both gates above run against *that* user.
-
-  A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
+<ParamField body="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as, the one accepting. Without it, a service key gets `400 workspace/missing-user-id`. Both rules above apply to that user: the invitation must be addressed to them and their email must be verified. An id that matches no user gets `404 workspace/user-not-found`. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Accepting an invite on someone's behalf](/v8/sdk/workspaces/overview#consequence-accepting-an-invite-on-someone’s-behalf).
 </ParamField>
 
 ## Response
@@ -56,7 +57,7 @@ Your standing in the workspace after the accept: exactly the record [Fetch My Me
 
 ```json
 {
-  "user": { "id": "u_pat", "foreignId": null, "role": "visitor", "name": "Pat", "username": "pat", "avatar": null, "avatarFileId": null, "reputation": 0, "metadata": {} },
+  "user": { "id": "8c41f2a7-5d0e-4b19-a3c6-7e9f1b2d4a50", "foreignId": null, "role": "visitor", "name": "Pat", "username": "pat", "avatar": null, "avatarFileId": null, "reputation": 0, "metadata": {} },
   "reasons": [{ "type": "member" }],
   "capabilities": ["view", "invite"],
   "permissions": ["deploy"],
@@ -96,6 +97,12 @@ Your standing in the workspace after the accept: exactly the record [Fetch My Me
     ```
     A field this endpoint reads from the body was sent in the query string. `actingUserId` and every body field go in the JSON body.
   </Accordion>
+  <Accordion title="Invalid Body — 400">
+    ```json
+    { "error": "Unrecognized key: \"workspaceId\".", "code": "workspace/invalid-body", "param": "workspaceId" }
+    ```
+    The body has a field other than `include` and `actingUserId`, an `include` value other than `files`, or an `actingUserId` that isn't a UUID.
+  </Accordion>
   <Accordion title="Invalid Path Parameter — 400">
     ```json
     { "error": "Invalid invitation id: expected a UUID.", "code": "workspace/invalid-params", "param": "inviteId" }
@@ -106,6 +113,7 @@ Your standing in the workspace after the accept: exactly the record [Fetch My Me
     ```json
     { "error": "A verified email is required to accept an invitation.", "code": "workspace/email-not-verified" }
     ```
+    The invitation is addressed to the acting user, but their email isn't verified. Checked before the invitation's status.
   </Accordion>
   <Accordion title="Not the Target — 404">
     A caller who is not the invitation's target receives the **same** `404` as a
@@ -133,7 +141,7 @@ Your standing in the workspace after the accept: exactly the record [Fetch My Me
     The user behind the request no longer exists, for example a user token that outlived its user.
   </Accordion>
   <Accordion title="Expired — 409">
-    The invitation is still `pending` but past its `expiresAt`, so it can't be accepted. A [resend](/v8/api-reference/workspaces/invitations/resend-invite) gives it a new expiry.
+    The invitation is still `pending` but past its `expiresAt`, so it can't be accepted. Someone with `invite` on the workspace can [resend](/v8/api-reference/workspaces/invitations/resend-invite) it, which gives it a new expiry; the invitee can't.
     ```json
     { "error": "This invitation has expired.", "code": "workspace/not-pending" }
     ```
@@ -149,3 +157,7 @@ Your standing in the workspace after the accept: exactly the record [Fetch My Me
 ## See Also
 
 - [useAcceptWorkspaceInvite](/v8/hooks/workspaces/use-accept-workspace-invite)
+- [acceptWorkspaceInvite (Node)](/v8/node-sdk/workspaces#acceptworkspaceinvite)
+- [acceptWorkspaceInvite (JS)](/v8/js-sdk/workspaces#acceptworkspaceinvite)
+- [List My Invites](/v8/api-reference/workspaces/invitations/list-my-invites), [Decline Invite](/v8/api-reference/workspaces/invitations/decline-invite)
+- [Fetch My Membership](/v8/api-reference/workspaces/members/fetch-my-membership)

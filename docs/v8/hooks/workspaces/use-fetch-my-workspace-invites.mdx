@@ -1,6 +1,6 @@
 ---
 title: "Fetch my workspace invites"
-description: "The current user's inbox — live pending workspace invitations addressed to them"
+description: "Fetch the live pending workspace invitations addressed to the signed-in user"
 icon: "plug"
 ---
 
@@ -12,9 +12,11 @@ icon: "plug"
 
 ## Overview
 
-`useFetchMyWorkspaceInvites` returns a callable for the signed-in user's **live** pending invites (`status='pending' AND expiresAt > now`), matched by `userId` from the token, across **every** workspace. This is the read that powers a "You've been invited" screen — and unlike every other workspace-invite read, each item embeds `workspace: { id, name }` and a populated `invitedBy` (alongside the bare `invitedById`), since the invitee otherwise has no reach on either (a direct workspace read 404s for a non-member).
+`useFetchMyWorkspaceInvites` returns a function that fetches the signed-in user's **live** pending invitations (`status = 'pending'` and not past `expiresAt`) across **every** workspace, newest first. It powers a "You've been invited" screen. Each item carries `workspace: { id, name }` and the inviter as `invitedBy`, since the invitee can't read the workspace before joining.
 
-**Authorization:** self-service. No capability and no workspace scope — the caller is derived from the token. **Surfacing is not verification-gated**: a user sees invites right after signup; the verified check applies when they act on one — [accept](/v8/hooks/workspaces/use-accept-workspace-invite) *and* [decline](/v8/hooks/workspaces/use-decline-workspace-invite).
+A user must be signed in; no capability is needed. Invitations are matched by `userId`: an invite by email shows once the address belongs to the account (at invite time, or when the user signed up with it by email and password or OAuth). A user who signed up another way, or changed their email, doesn't see earlier email invitations here. **Seeing invitations doesn't need a verified email**; answering one does.
+
+All invitations come in one response: there is no pagination. The function keeps no state, so call it again after accepting or declining, or remove the answered item yourself.
 
 <Warning>
   **Inbox, not outbox.** `useFetchMyWorkspaceInvites` (`GET /workspace-invites`) lists the invites **addressed to the signed-in user**, spanning every workspace, with no capability required.
@@ -26,22 +28,103 @@ icon: "plug"
 
 ## Usage Example
 
+The user's invitations, with accept and decline:
+
 ```tsx
-import { useFetchMyWorkspaceInvites } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import {
+  isSublayError,
+  useAcceptWorkspaceInvite,
+  useDeclineWorkspaceInvite,
+  useFetchMyWorkspaceInvites,
+  useUser,
+  type MyWorkspaceInvitation,
+} from "@sublay/react-js";
 
-function PendingInvites() {
+function MyInvitations() {
+  const { user } = useUser();
   const fetchMyWorkspaceInvites = useFetchMyWorkspaceInvites();
+  const acceptWorkspaceInvite = useAcceptWorkspaceInvite();
+  const declineWorkspaceInvite = useDeclineWorkspaceInvite();
+  const [invites, setInvites] = useState<MyWorkspaceInvitation[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [message, setMessage] = useState("");
 
-  const load = async () => {
-    const { data: invites } = await fetchMyWorkspaceInvites();
-    return invites; // MyWorkspaceInvitation[] — invites addressed to me
+  // Runs again when the user signs in, signs out or switches accounts.
+  useEffect(() => {
+    setInvites(null);
+    setFailed(false);
+    setMessage("");
+    if (!user) return;
+    let cancelled = false;
+    fetchMyWorkspaceInvites()
+      .then(({ data }) => {
+        if (!cancelled) setInvites(data);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchMyWorkspaceInvites, user?.id]);
+
+  if (!user) return <p>Sign in to see your invitations.</p>;
+  if (failed) return <p>Couldn't load your invitations.</p>;
+  if (!invites) return <p>Loading…</p>;
+  if (invites.length === 0) return <p>No invitations.</p>;
+
+  const answer = async (inviteId: string, accept: boolean) => {
+    if (busyId) return;
+    setBusyId(inviteId);
+    setMessage("");
+    try {
+      if (accept) await acceptWorkspaceInvite({ inviteId });
+      else await declineWorkspaceInvite({ inviteId });
+      setInvites((current) => current?.filter((invite) => invite.id !== inviteId) ?? null);
+    } catch (err) {
+      if (isSublayError(err) && err.code === "workspace/email-not-verified") {
+        setMessage("Verify your email address to answer invitations.");
+      } else if (isSublayError(err) && err.code === "workspace/not-pending") {
+        setMessage("That invitation expired or was withdrawn.");
+        setInvites((current) => current?.filter((invite) => invite.id !== inviteId) ?? null);
+      } else {
+        setMessage("Something went wrong. Try again.");
+      }
+    } finally {
+      setBusyId(null);
+    }
   };
+
+  return (
+    <div>
+      {message && <p>{message}</p>}
+      <ul>
+        {invites.map((invite) => (
+          <li key={invite.id}>
+            {invite.invitedBy
+              ? `${invite.invitedBy.name ?? invite.invitedBy.username ?? "Someone"} invited you to `
+              : "You're invited to "}
+            <strong>{invite.workspace.name}</strong>
+            {invite.title && <span> as {invite.title}</span>}
+            <button disabled={busyId !== null} onClick={() => answer(invite.id, true)}>
+              Accept
+            </button>
+            <button disabled={busyId !== null} onClick={() => answer(invite.id, false)}>
+              Decline
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 ```
 
 ## Parameters
 
-None — the user is derived from the token.
+Passed to the returned function, as one optional object.
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the inviter's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
@@ -49,7 +132,10 @@ None — the user is derived from the token.
 
 ## Returns
 
-Returns `{ data: MyWorkspaceInvitation[] }`, the server's response as is: under `data`, each item a [WorkspaceInvitation](/v8/data-models/workspace-invitation) with `workspace` and `invitedBy` embedded (see the note on that page). `invitedBy` is `null` when the inviter's user record no longer exists. Never paginated.
+`Promise<{ data: MyWorkspaceInvitation[] }>`, the server's response as is. Each item is a [WorkspaceInvitation](/v8/data-models/workspace-invitation) plus:
+
+- `workspace`: `{ id, name }` of the workspace.
+- `invitedBy`: the inviter as a [user summary](/v8/data-models/user#user-summary), or `null` when the inviter's account was deleted (the invitation can still be accepted).
 
 ## See Also
 

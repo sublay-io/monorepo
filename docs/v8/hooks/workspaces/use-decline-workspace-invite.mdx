@@ -1,6 +1,6 @@
 ---
 title: "Decline workspace invite"
-description: "Decline a workspace invitation — identity-matched and verification-gated"
+description: "Decline a workspace invitation addressed to the signed-in user"
 icon: "plug"
 ---
 
@@ -12,25 +12,54 @@ icon: "plug"
 
 ## Overview
 
-`useDeclineWorkspaceInvite` returns a callable that declines an [invitation](/v8/data-models/workspace-invitation).
+`useDeclineWorkspaceInvite` returns a function that declines an [invitation](/v8/data-models/workspace-invitation) for the signed-in user.
 
-**Authorization:** self-service. The invite must be addressed to the signed-in user (identity-matched), and a **verified email is required** — the same gate as [accept](/v8/hooks/workspaces/use-accept-workspace-invite). Otherwise a squatter who signed up with someone else's address could burn that person's invite by declining it.
+**Who may decline:** only the invitee, under the same rules as [accept](/v8/hooks/workspaces/use-accept-workspace-invite): the invitation must be addressed to the signed-in user and their email must be **verified**, so someone who signed up with another person's address can't decline that person's invitation. The invitation must be `pending`; one past its expiry can still be declined. Account suspension doesn't affect workspaces.
+
+Declining is final, and fires the `workspace.invite.declined` [webhook](/v8/sdk/workspaces/webhooks). The inviter gets no email or notification. The function doesn't update any list: remove the invitation from your inbox yourself.
 
 ## Usage Example
 
 ```tsx
-import { useDeclineWorkspaceInvite } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useDeclineWorkspaceInvite } from "@sublay/react-js";
 
-function DeclineButton({ inviteId }: { inviteId: string }) {
+function DeclineButton({ inviteId, onDeclined }: { inviteId: string; onDeclined: () => void }) {
   const declineWorkspaceInvite = useDeclineWorkspaceInvite();
+  const [declining, setDeclining] = useState(false);
+
+  const handleDecline = async () => {
+    if (declining) return;
+    setDeclining(true);
+    try {
+      await declineWorkspaceInvite({ inviteId });
+      onDeclined(); // For example, remove it from the inbox.
+    } catch (err) {
+      if (isSublayError(err) && err.code === "workspace/email-not-verified") {
+        alert("Verify your email address to answer this invitation.");
+      } else if (isSublayError(err) && err.code === "workspace/not-pending") {
+        onDeclined(); // Already answered or withdrawn: nothing left to decline.
+      } else {
+        alert("Couldn't decline the invitation.");
+      }
+    } finally {
+      setDeclining(false);
+    }
+  };
 
   return (
-    <button onClick={() => declineWorkspaceInvite({ inviteId })}>Decline</button>
+    <button onClick={handleDecline} disabled={declining}>
+      {declining ? "Declining…" : "Decline"}
+    </button>
   );
 }
 ```
 
+A full inbox with accept and decline is on [`useFetchMyWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-my-workspace-invites).
+
 ## Parameters
+
+Passed to the returned function, as one object.
 
 <ParamField body="inviteId" type="string" required>
   The invitation UUID.
@@ -38,17 +67,20 @@ function DeclineButton({ inviteId }: { inviteId: string }) {
 
 ## Returns
 
-`Promise<void>`: resolves with nothing once the invite is declined.
+`Promise<void>`: resolves with nothing once the invitation is declined.
 
 ## Error Codes
 
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror).
+
 | Code | Status | Meaning |
 |------|--------|---------|
-| `workspace/email-not-verified` | 403 | The declining user's email is not verified. |
-| `workspace/invite-not-found` | 404 | No such invitation, or it is not addressed to you. |
-| `workspace/not-pending` | 409 | Already accepted / declined / revoked. |
+| `workspace/email-not-verified` | 403 | The invitation is the user's, but their email isn't verified. |
+| `workspace/invite-not-found` | 404 | No such invitation, or it isn't addressed to the signed-in user. |
+| `workspace/not-pending` | 409 | Already accepted, declined or revoked. |
 
 ## See Also
 
-- [`useFetchMyWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-my-workspace-invites) — list the invites addressed to you
+- [`useFetchMyWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-my-workspace-invites) — the invites addressed to the user, with accept and decline
+- [`useAcceptWorkspaceInvite`](/v8/hooks/workspaces/use-accept-workspace-invite)
 - [Decline Invite API](/v8/api-reference/workspaces/invitations/decline-invite)

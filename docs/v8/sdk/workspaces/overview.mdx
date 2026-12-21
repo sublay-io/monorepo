@@ -356,9 +356,10 @@ Between the two, on the routes that check the acting user's standing before anyt
 [`acceptWorkspaceInvite`](/v8/api-reference/workspaces/invitations/accept-invite) is bound like everything else, so a backend auto-join flow must satisfy the invitee's own gates:
 
 - the invitation must be **actually addressed to** the named user (by `userId`, or by an email that matches their account) — accepting Alice's invite while naming Bob is a `404 workspace/invite-not-found`;
-- the named user's **email must be verified** — otherwise `403 workspace/email-not-verified`.
+- the named user's **email must be verified** — otherwise `403 workspace/email-not-verified`. Users from external sign-in can't verify, so a backend can't accept for them ([why](/v8/data-models/workspace-invitation#users-without-a-verified-email));
+- the invitation must be `pending` and not past `expiresAt` — otherwise `409 workspace/not-pending`.
 
-The same two gates apply to [`declineWorkspaceInvite`](/v8/api-reference/workspaces/invitations/decline-invite). There is no key bypass for either: ownership and membership have exactly three doors (create, accept an invite, receive a transfer) and all three enforce verification identically.
+The same identity and email gates apply to [`declineWorkspaceInvite`](/v8/api-reference/workspaces/invitations/decline-invite), and [`fetchMyWorkspaceInvites`](/v8/api-reference/workspaces/invitations/list-my-invites) lists the named user's own invitations. A service key has no other way to add a member: a member row comes only from accepting an invitation, or from an [ownership transfer](/v8/api-reference/workspaces/transfer-ownership) that keeps the previous owner as a member. Accepting gives membership only, never ownership.
 
 ### Consequence: a Tier Cannot Grow Itself
 
@@ -842,13 +843,15 @@ Full examples: a members panel with ranks, titles and a remove button on [useFet
 
 | Hook | Purpose | Authorization |
 |------|---------|---------------|
-| [`useCreateWorkspaceInvite`](/v8/hooks/workspaces/use-create-workspace-invite) | Create an invitation | `invite` (or owner), rank + no-escalation |
-| [`useFetchWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-workspace-invites) | **Outbox** — invites *this workspace issued* | `invite` (or owner) |
-| [`useRevokeWorkspaceInvite`](/v8/hooks/workspaces/use-revoke-workspace-invite) | Revoke a pending invitation | `invite` (or owner) |
-| [`useResendWorkspaceInvite`](/v8/hooks/workspaces/use-resend-workspace-invite) | Refresh + resend a pending invitation | `invite` (or owner) |
-| [`useFetchMyWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-my-workspace-invites) | **Inbox** — invites *addressed to me* | Self-service |
-| [`useAcceptWorkspaceInvite`](/v8/hooks/workspaces/use-accept-workspace-invite) | Accept an invitation | Self-service + verified email |
-| [`useDeclineWorkspaceInvite`](/v8/hooks/workspaces/use-decline-workspace-invite) | Decline an invitation | Self-service + verified email |
+| [`useCreateWorkspaceInvite`](/v8/hooks/workspaces/use-create-workspace-invite) | Invite by email, user id or username, or update a live invitation | `invite` (or owner); rank floor and no-escalation for non-owners |
+| [`useFetchWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-workspace-invites) | **Outbox** — the live invitations *this workspace sent* | `invite` (or owner) |
+| [`useRevokeWorkspaceInvite`](/v8/hooks/workspaces/use-revoke-workspace-invite) | Revoke any pending invitation on the workspace | `invite` (or owner), no rank check |
+| [`useResendWorkspaceInvite`](/v8/hooks/workspaces/use-resend-workspace-invite) | Reset a pending invitation's 14-day expiry and email it again | `invite` (or owner), no rank check |
+| [`useFetchMyWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-my-workspace-invites) | **Inbox** — the live invitations *addressed to the user* | Self-service |
+| [`useAcceptWorkspaceInvite`](/v8/hooks/workspaces/use-accept-workspace-invite) | Accept an invitation: become a member with its grant | The invitee, with a verified email |
+| [`useDeclineWorkspaceInvite`](/v8/hooks/workspaces/use-decline-workspace-invite) | Decline an invitation | The invitee, with a verified email |
+
+Full examples: an invite form that offers only what the user may grant on [useCreateWorkspaceInvite](/v8/hooks/workspaces/use-create-workspace-invite), pending invitations with resend and revoke on [useFetchWorkspaceInvites](/v8/hooks/workspaces/use-fetch-workspace-invites), the user's inbox with accept and decline on [useFetchMyWorkspaceInvites](/v8/hooks/workspaces/use-fetch-my-workspace-invites), and the page the invitation email links to on [useAcceptWorkspaceInvite](/v8/hooks/workspaces/use-accept-workspace-invite). For a webhook receiver, see [Webhooks & lifecycle](/v8/sdk/workspaces/webhooks).
 
 <Warning>
   [`useFetchWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-workspace-invites) and [`useFetchMyWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-my-workspace-invites) are the two most confusable hooks in this bundle. The first is the **outbox** of one workspace (`GET /workspaces/:workspaceId/invites`) — who *this team* has invited and not yet heard back from; it powers the "Pending invitations" section of a members panel. The second is the signed-in user's **inbox** (`GET /workspace-invites`) across every workspace — it powers a "You've been invited" list.

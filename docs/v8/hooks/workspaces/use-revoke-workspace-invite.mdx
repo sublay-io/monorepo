@@ -12,42 +12,56 @@ icon: "plug"
 
 ## Overview
 
-`useRevokeWorkspaceInvite` returns a callable that marks a pending [invitation](/v8/data-models/workspace-invitation) `revoked`. Fires `workspace.invite.revoked`.
+`useRevokeWorkspaceInvite` returns a function that marks a pending [invitation](/v8/data-models/workspace-invitation) `revoked`, including one past its expiry. It can't be accepted afterwards; inviting the same person again creates a new invitation.
 
-**Authorization:** capability-gated. Requires the `invite` capability on the workspace (owners hold it implicitly) — the same gate as creating and listing invites.
+**Who may call:** a signed-in user with the `invite` capability on the workspace (an owner of it or of one above it has it), the same rule as creating and listing invitations. There is no rank check, so they may revoke any pending invitation there, whoever created it. Account suspension doesn't affect workspaces.
 
-<Note>
-  The underlying route is a verb-suffixed **`POST /workspaces/:workspaceId/invites/:inviteId/revoke`**, not a `DELETE`. The hook handles this for you; it is worth knowing if you are comparing against the [API reference](/v8/api-reference/workspaces/invitations/revoke-invite).
-</Note>
+Fires the `workspace.invite.revoked` [webhook](/v8/sdk/workspaces/webhooks). The invitee gets no email or notification; the invitation leaves their inbox. The function doesn't update any list: remove the invitation from yours.
 
 ## Usage Example
 
 ```tsx
-import {
-  useFetchWorkspaceInvites,
-  useRevokeWorkspaceInvite,
-} from "@sublay/react-js";
+import { useState } from "react";
+import { useRevokeWorkspaceInvite } from "@sublay/react-js";
 
-function InviteRow({
+function RevokeButton({
   workspaceId,
   inviteId,
+  onRevoked,
 }: {
   workspaceId: string;
   inviteId: string;
+  onRevoked: () => void;
 }) {
   const revokeWorkspaceInvite = useRevokeWorkspaceInvite();
-  const fetchWorkspaceInvites = useFetchWorkspaceInvites();
+  const [revoking, setRevoking] = useState(false);
 
   const handleRevoke = async () => {
-    await revokeWorkspaceInvite({ workspaceId, inviteId });
-    await fetchWorkspaceInvites({ workspaceId }); // refresh the outbox
+    if (revoking) return;
+    setRevoking(true);
+    try {
+      await revokeWorkspaceInvite({ workspaceId, inviteId });
+      onRevoked(); // For example, remove it from the pending list.
+    } catch {
+      alert("Couldn't revoke the invitation.");
+    } finally {
+      setRevoking(false);
+    }
   };
 
-  return <button onClick={handleRevoke}>Revoke</button>;
+  return (
+    <button onClick={handleRevoke} disabled={revoking}>
+      {revoking ? "Revoking…" : "Revoke"}
+    </button>
+  );
 }
 ```
 
+A pending-invitations list with resend and revoke, shown only to users with `invite`, is on [`useFetchWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-workspace-invites).
+
 ## Parameters
+
+Passed to the returned function, as one object.
 
 <ParamField body="workspaceId" type="string" required>
   The workspace UUID.
@@ -59,16 +73,18 @@ function InviteRow({
 
 ## Returns
 
-`Promise<void>`: resolves with nothing once the invite is revoked.
+`Promise<void>`: resolves with nothing once the invitation is revoked.
 
 ## Error Codes
 
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror).
+
 | Code | Status | Meaning |
 |------|--------|---------|
-| `workspace/forbidden` | 403 | You can see the workspace but lack the `invite` capability on it. |
-| `workspace/not-found` | 404 | No such workspace, or you have no relation to it (answered alike). |
+| `workspace/forbidden` | 403 | The user can see the workspace but has no `invite` capability on it. |
+| `workspace/not-found` | 404 | No such workspace, or the user has no relation to it (answered alike). |
 | `workspace/invite-not-found` | 404 | No such invitation on this workspace. |
-| `workspace/not-pending` | 409 | The invitation is already accepted / declined / revoked. |
+| `workspace/not-pending` | 409 | The invitation is already accepted, declined or revoked. |
 
 ## See Also
 

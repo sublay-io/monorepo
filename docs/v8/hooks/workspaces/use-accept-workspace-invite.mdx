@@ -18,6 +18,8 @@ icon: "plug"
 
 Accepting creates the user's member row with the invitation's capabilities, permissions, rank and title, marks the invitation `accepted`, and fires the `workspace.invite.accepted` and `workspace.member.added` [webhooks](/v8/sdk/workspaces/webhooks). Accepting when already a member or the owner changes nothing but the invitation's status (no `member.added`); accepting again an invite they already accepted, while still a member, changes nothing at all. The function doesn't update any list: remove the invitation from your inbox, and reload your workspace list ([`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list)) to show the new workspace.
 
+Neither the link nor the result names the workspace: the result is the user's standing, with no workspace id, and the user can't read the workspace before joining. To show which workspace the link is for, and to open it once they join, look up the invitation by its id in [`useFetchMyWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-my-workspace-invites), whose items carry `workspace: { id, name }` and the inviter. An invitation sent by email to an address the account didn't have at the time may be missing from that list; accepting it still works.
+
 ## Usage Example
 
 The page your `workspaces.inviteAcceptUrl` points to: it reads `workspaceInviteId` from the link in the email and lets the signed-in user join.
@@ -93,7 +95,7 @@ The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror).
 |------|--------|---------|
 | `workspace/email-not-verified` | 403 | The invitation is the user's, but their email isn't verified. |
 | `workspace/invite-not-found` | 404 | No such invitation, or it isn't addressed to the signed-in user. |
-| `workspace/not-pending` | 409 | Declined, revoked, accepted by another user, accepted before the user left the workspace, or expired (`error` says which). Only someone with `invite` on the workspace can [resend](/v8/hooks/workspaces/use-resend-workspace-invite) an expired one. |
+| `workspace/not-pending` | 409 | Declined, revoked, accepted by another user, accepted before the user left the workspace, or expired. `error` is `This invitation has expired.` for an expired one and `This invitation is no longer pending.` for the others. Ask the inviter to invite the user again. |
 
 ## See Also
 

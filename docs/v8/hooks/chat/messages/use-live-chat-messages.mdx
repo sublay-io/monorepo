@@ -14,7 +14,7 @@ icon: "cube"
 
 The live view of a conversation's messages, or of one thread's replies when you pass `parentMessageId`. It loads the latest page on mount, keeps the messages in the SDK's store and shares them with every hook showing the same conversation: [`useSendMessage`](/v8/hooks/chat/messages/use-send-message)'s optimistic copies, [`ConversationProvider`](/v8/sdk/chat/conversations#conversationprovider), [`useConversationData`](/v8/hooks/chat/use-conversation-data) and the reconnect catch-up. `ConversationProvider` and `useConversationData` use it for you; call it directly for a message list of your own, or for a thread.
 
-It loads pages under `SublayProvider` alone. [`ChatProvider`](/v8/sdk/chat/setup) is what makes it live: with it, `ChatProvider` applies the socket events to the stored messages, so new messages, edits, deletions, removals, reactions, reputation grants and reply counts show up without a reload ([Socket Events](/v8/sdk/chat/real-time#socket-events)). A new thread reply goes to its thread, if that thread is loaded, and never to the main stream. The signed-in user must be an active member of the conversation; otherwise the load fails and `error` is set.
+It loads pages under `SublayProvider` alone. [`ChatProvider`](/v8/sdk/chat/setup) is what makes it live: with it, `ChatProvider` applies the socket events to the stored messages, so new messages, edits, deletions, removals, reactions, reputation grants and reply counts show up without a reload ([Socket Events](/v8/sdk/chat/real-time#socket-events)). A new thread reply goes to its thread, if that thread is loaded, and never to the main stream. The signed-in user needs a membership in the conversation: a former member loads the messages sent up to when they left (and gets no live updates), a space chat they haven't opened fails with `403 chat/not-a-member`, and a conversation they can't see fails with `404 chat/not-found`. A failed load sets `error`.
 
 The hook doesn't mark the conversation read and doesn't stop new messages from counting as unread: `ConversationProvider` does both. Without it, call [`useMarkConversationAsRead`](/v8/hooks/chat/use-mark-conversation-as-read) yourself.
 
@@ -113,7 +113,7 @@ export function ConversationMessages({ conversationId }: { conversationId: strin
 
 ## Notes
 
-- Live updates need `ChatProvider` and reach only conversations whose socket room the user is in: every conversation they were an active member of when the socket connected, plus any a `ConversationProvider` joins. A space chat opened for the first time after connecting gets no live messages here until a `ConversationProvider` mounts for it or the socket reconnects.
+- Live updates need `ChatProvider` and reach only conversations whose socket room the user is in: every conversation they were an active member of when the socket connected, any they create or are added to after that, and any a `ConversationProvider` joins. A space chat opened for the first time after connecting gets no live messages here until a `ConversationProvider` mounts for it or the socket reconnects.
 - After the socket reconnects, a thread loads the replies sent while it was offline. The main stream's catch-up is done by `ConversationProvider` ([Missed Messages After a Reconnect](/v8/sdk/chat/real-time#missed-messages-after-a-reconnect)); used on its own, this hook doesn't load the messages missed while offline until `refetch()` is called.
 
 ## See Also

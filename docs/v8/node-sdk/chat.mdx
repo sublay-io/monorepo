@@ -3,7 +3,7 @@ title: "Chat"
 description: "Conversations, messages, members, reactions, and read state from your server"
 ---
 
-The `chat` module is the server-side client for Sublay's messaging: direct and group conversations, messages (with GIFs, mentions, threads, quotes, and file attachments), membership, reactions, read state, and reporting.
+The `chat` module is the server-side client for Sublay's messaging: direct, group and space conversations, messages (with GIFs, mentions, threads, quotes, and file attachments), membership, reactions, read state, and reporting. It needs the [`chat`](/v8/bundles) bundle.
 
 ## Acting on Behalf of a User
 
@@ -104,7 +104,7 @@ const { conversation, created } = await sublay.chat.createDirectConversation({
 
 **Returns:** `Promise<CreateDirectConversationResult>`: `{ conversation: Conversation; created: boolean }`. `created` is `true` when this call created the conversation (HTTP `201`) and `false` when it already existed (HTTP `200`). The conversation has no `currentMember` or `memberCount`.
 
-**Errors:** `chat/invalid-direct-target`, `chat/user-not-found`, `user/suspended`.
+**Errors:** `400 chat/invalid-direct-target`, `404 chat/user-not-found`, `403 user/suspended`.
 
 ---
 
@@ -157,7 +157,7 @@ const group = await sublay.chat.createGroupConversation({
 
 **Returns:** `Promise<Conversation>`, without `currentMember` or `memberCount`.
 
-**Errors:** `chat/invalid-body`, `chat/user-not-found`, `user/suspended`.
+**Errors:** `400 chat/invalid-body`, `404 chat/user-not-found`, `403 user/suspended`.
 
 ---
 
@@ -183,7 +183,7 @@ const conversation = await sublay.chat.fetchConversation({
 
 **Returns:** `Promise<Conversation>`, with `memberCount` (active members) and `currentMember` (the acting user's own [member row](/v8/data-models/conversation-member), `isActive: false` for a former member, or `null` for a member of the space who hasn't opened its chat).
 
-**Errors:** `chat/not-found`.
+**Errors:** `404 chat/not-found`.
 
 ---
 
@@ -236,7 +236,7 @@ Pass `null` to clear a field, with or without a file. With a file, the SDK sends
 
 **Returns:** `Promise<Conversation>`, with `memberCount` (active members) and `currentMember` (the acting user's own [member row](/v8/data-models/conversation-member), or `null` for a space admin or moderator who hasn't opened the chat).
 
-**Errors:** `chat/cannot-update-dm`, `chat/forbidden`, `chat/not-a-member`, `chat/not-found`, `chat/invalid-field`, `user/suspended`.
+**Errors:** `400 chat/cannot-update-dm`, `403 chat/forbidden`, `403 chat/not-a-member`, `404 chat/not-found`, `400 chat/invalid-field`, `403 user/suspended`.
 
 ---
 
@@ -258,7 +258,7 @@ await sublay.chat.deleteConversation({
 
 **Returns:** `Promise<void>`
 
-**Errors:** `chat/cannot-delete-dm`, `chat/forbidden`, `chat/not-a-member`, `chat/not-found`.
+**Errors:** `400 chat/cannot-delete-dm`, `403 chat/forbidden`, `403 chat/not-a-member`, `404 chat/not-found`.
 
 ---
 
@@ -320,7 +320,7 @@ const { data, pagination } = await sublay.chat.fetchConversationMembers({
 
 **Returns:** `Promise<PaginatedResponse<ConversationMember>>`: `{ data, pagination: { page, pageSize, totalPages, totalItems, hasMore } }`, each member with its `user` as a [user summary](/v8/data-models/user#user-summary).
 
-**Errors:** `chat/not-a-member`, `chat/not-found`, `chat/invalid-query`.
+**Errors:** `403 chat/not-a-member`, `404 chat/not-found`, `400 chat/invalid-query`.
 
 ---
 
@@ -348,7 +348,7 @@ await sublay.chat.addMember({
 
 **Returns:** `Promise<ConversationMember>`, with the member's `user` as a [user summary](/v8/data-models/user#user-summary), without their mute state.
 
-**Errors:** `chat/forbidden`, `chat/invalid-type`, `chat/user-not-found`, `user/suspended`.
+**Errors:** `403 chat/forbidden`, `400 chat/invalid-type`, `404 chat/user-not-found`, `403 user/suspended`.
 
 ---
 
@@ -372,7 +372,7 @@ await sublay.chat.removeMember({
 
 **Returns:** `Promise<void>`
 
-**Errors:** `chat/own-member-id`, `chat/forbidden`, `chat/invalid-type`, `chat/member-not-found`, `user/suspended`.
+**Errors:** `400 chat/own-member-id`, `403 chat/forbidden`, `400 chat/invalid-type`, `404 chat/member-not-found`, `403 user/suspended`.
 
 ---
 
@@ -402,7 +402,7 @@ await sublay.chat.changeMemberRole({
 
 **Returns:** `Promise<ConversationMember>`, with the member's `user` as a [user summary](/v8/data-models/user#user-summary), without their mute state.
 
-**Errors:** `chat/own-member-id`, `chat/forbidden`, `chat/invalid-type`, `chat/member-not-found`, `user/suspended`.
+**Errors:** `400 chat/own-member-id`, `403 chat/forbidden`, `400 chat/invalid-type`, `404 chat/member-not-found`, `403 user/suspended`.
 
 ---
 
@@ -450,7 +450,7 @@ await sublay.chat.leaveConversation({
 
 **Returns:** `Promise<void>`. It resolves with no value once the user has left.
 
-**Errors:** `chat/cannot-leave-dm`, `chat/last-admin`, `chat/not-a-member`, `chat/not-found`.
+**Errors:** `400 chat/cannot-leave-dm`, `409 chat/last-admin`, `403 chat/not-a-member`, `404 chat/not-found`.
 
 ---
 
@@ -507,7 +507,7 @@ const withReplies = await sublay.chat.fetchConversationMessages({
 
 **Returns:** `Promise<{ data: ChatMessage[]; pagination: { hasMore: boolean }; notice?: string }>`. Each message carries its `reactionCounts` and the acting user's `userReactions`. `hasMore` says whether more messages exist past this page in the direction of travel: older with `before`, newer with `after`; with neither, older for `"desc"` and newer for `"asc"`. See [List Messages › Paging](/v8/api-reference/chat/messages/list-messages#paging).
 
-**Errors:** `400 chat/invalid-cursor` (`before` or `after` isn't a message of this conversation at the same thread level), `400 chat/invalid-query`, `403 chat/not-a-member` (never a member, or the space chat not opened), `404 chat/not-found` (the conversation doesn't exist or the acting user can't see it), `404 chat/user-not-found` (no user matches `actingUserId`). See [List Messages](/v8/api-reference/chat/messages/list-messages#error-responses) for the full list.
+**Errors:** `400 chat/invalid-cursor` (`before` or `after` isn't a message of this conversation at the same thread level), `400 chat/invalid-query`, `403 chat/not-a-member` (a space chat the acting user hasn't opened), `404 chat/not-found` (the conversation doesn't exist or the acting user can't see it, such as a direct or group conversation they were never in), `404 chat/user-not-found` (no user matches `actingUserId`). See [List Messages](/v8/api-reference/chat/messages/list-messages#error-responses) for the full list.
 
 ---
 
@@ -515,7 +515,7 @@ const withReplies = await sublay.chat.fetchConversationMessages({
 
 Sends a message as the acting user. A message must have content, a GIF, or at least one image or file. When `images` or `files` are attached the request is sent as `multipart/form-data`; otherwise it's a JSON body.
 
-The acting user must be an active member of the conversation, not suspended, and not banned from the chat's space or a space above it. In a direct conversation where one user blocks the other, nobody can send; in a space chat whose `postingPermission` is `"team"`, only the space's admins and moderators (or those of a space above it) can. Sending updates the conversation's `lastMessageAt`, counts as unread for the other members (a thread reply doesn't), sends them a push notification and fires the `message.created` webhooks. Mentions are stored as sent and notify nobody. See [What Sending Does](/v8/api-reference/chat/messages/send-message#what-sending-does).
+The acting user must be an active member of the conversation, not suspended, and not banned from the chat's space or a space above it. In a direct conversation where one user blocks the other, nobody can send; in a space chat whose `postingPermission` is `"team"`, only the space's admins and moderators (or those of a space above it) can. Sending updates the conversation's `lastMessageAt`, counts as unread for the other members (a thread reply doesn't), sends a push notification to those who aren't connected to chat at the time, haven't muted the conversation and haven't turned the `message` type off, and fires the `message.created` webhooks. Mentions are stored as sent and notify nobody. See [What Sending Does](/v8/api-reference/chat/messages/send-message#what-sending-does).
 
 **Endpoint:** [`POST /chat/conversations/:conversationId/messages`](/v8/api-reference/chat/messages/send-message)
 
@@ -829,7 +829,7 @@ await sublay.chat.muteConversation({
 
 **Returns:** `Promise<{ currentMember: ConversationMember }>` — that user's own member row.
 
-**Errors:** `chat/not-a-member`, `chat/not-found`, `chat/invalid-body`.
+**Errors:** `403 chat/not-a-member`, `404 chat/not-found`, `400 chat/invalid-body`.
 
 ```typescript
 interface ConversationMember {
@@ -869,13 +869,13 @@ const conversation = await sublay.spaces.fetchSpaceConversation({
 
 **Returns:** `Promise<Conversation>`, with `memberCount` (the members who have opened the chat) and `currentMember` (the acting user's own member row; its `role` is always `null`, since roles in a space chat come from the space).
 
-**Errors:** `chat/not-a-member`, `chat/membership-pending`, `chat/banned`, `space/not-found`.
+**Errors:** `403 chat/not-a-member` (not an active member of the space), `403 chat/membership-pending`, `403 chat/banned`, `404 chat/user-not-found`, `404 space/not-found`.
 
 ---
 
 ### spaces.moderateSpaceChatMessage
 
-Removes a message in a space conversation.
+Removes a message in a space conversation, whoever sent it; the acting user doesn't have to be in the conversation. Full description: [moderateSpaceChatMessage](/v8/node-sdk/spaces-moderation#moderatespacechatmessage).
 
 <Note>
   On the space moderation routes, `actingUserId` is required: the request has

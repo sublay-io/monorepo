@@ -15,7 +15,7 @@ Removes another user's member row on this workspace. Memberships of workspaces b
 Who may remove:
 
 - **The acting user needs `remove-member`** in their resolved capabilities here: on their own member row, reaching down from above, or from owning this workspace or one above it. Without it, `403 workspace/forbidden`.
-- **The rank rule**: an acting user who has a member row on this workspace, and doesn't own it or a workspace above it, may remove only members ranked strictly below them (a larger `rank` number). An equal or more senior member gets `403 workspace/insufficient-rank`. Owners, owners above, and users whose `remove-member` only reaches down from above have no rank here and skip the rule.
+- **The rank rule**: an acting user who has a member row on this workspace, and doesn't own it or a workspace above it, may remove only members ranked strictly below them (a larger `rank` number). An equal or more senior member gets `403 workspace/insufficient-rank`. Owners, owners above, and users with no member row here (their `remove-member` reaches down from above) skip the rule.
 - **The owner can't be removed** (`409 workspace/sole-owner`): ownership changes only through [Transfer Ownership](/v8/api-reference/workspaces/transfer-ownership).
 
 A successful removal sends the `workspace.member.removed` [webhook](/v8/sdk/workspaces/webhooks), with the remover as `actingUserId` and the removed user as `data.userId`, after the response. The removed user isn't notified. Account suspension doesn't affect workspaces: a suspended user with the capability can still remove members.
@@ -71,7 +71,7 @@ A successful removal sends the `workspace.member.removed` [webhook](/v8/sdk/work
     ```json
     { "error": "Unrecognized key: \"reason\".", "code": "workspace/invalid-query", "param": "reason" }
     ```
-    A query parameter other than `actingUserId`, an `actingUserId` that isn't a UUID (an empty `actingUserId=` included), or a `userId`. `param` names the field. An undeclared parameter or a malformed `actingUserId` is reported after the capability check, so a caller without `remove-member` gets the `403` first. The cache-busters `_` and `_t` are dropped instead. See [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
+    A query parameter other than `actingUserId`, an `actingUserId` that isn't a UUID (an empty `actingUserId=` included), or a `userId`. `param` names the field. An undeclared parameter is reported after the capability check, so a caller without `remove-member` gets the `403` first. An `actingUserId` that isn't UUID-shaped is refused before it, with `"Invalid actingUserId."`. The cache-busters `_` and `_t` are dropped instead. See [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
   </Accordion>
   <Accordion title="Invalid Path Parameter — 400">
     ```json

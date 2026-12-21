@@ -366,7 +366,7 @@ const member = await sublay.workspaces.updateWorkspaceMember({
 });
 ```
 
-Access fields need `edit-member-access`; `title` and `metadata` need `edit-member-profile`. The owner and ancestor owners pass every check. A user with a member row here also needs the target ranked below them, the new rank below them, and every capability and permission they add held themselves ([no escalation](/v8/data-models/workspace-member#no-privilege-escalation)). A profile-only edit has no rank check. The owner is never a target: naming them gets `404 workspace/not-found`.
+Access fields need `edit-member-access`; `title` and `metadata` need `edit-member-profile`. The owner and ancestor owners pass every check. Anyone else may only add capabilities and permissions they hold themselves ([no escalation](/v8/data-models/workspace-member#no-privilege-escalation)), and a user with a member row here also needs the target ranked below them and the new rank below them. A profile-only edit has no rank check. The owner is never a target: naming them gets `404 workspace/not-found`.
 
 <ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
 <ParamField body="targetUserId" type="string" required>The member to edit. The signed-in user's own id is refused with `400 workspace/own-member-id`: use [updateMyWorkspaceMembership](#updatemyworkspacemembership).</ParamField>
@@ -451,12 +451,12 @@ if (skipped.length > 0) {
 }
 ```
 
-Needs `remove-member`, judged on each workspace. An owner of this workspace or one above it clears every workspace below; anyone else's sweep stops where their reach or rank does, and each membership left behind has an entry in `skipped` (with `id` and `name` `null` where the user has no standing). If the target owns this workspace or one below it, nothing is removed and the call fails with `409 workspace/owns-descendants`, listing them in `ownedWorkspaces`.
+Needs `remove-member`, judged on each workspace. An owner of this workspace or one above it clears every workspace below; anyone else's sweep stops where their reach does (an equal or senior row anywhere they share one refuses the whole call with `403 workspace/insufficient-rank`), and each membership left behind has an entry in `skipped` (with `id` and `name` `null` where the user has no standing). If the target owns this workspace or one below it, nothing is removed and the call fails with `409 workspace/owns-descendants`, listing them in `ownedWorkspaces`.
 
 <ParamField body="workspaceId" type="string" required>The workspace to sweep from.</ParamField>
 <ParamField body="targetUserId" type="string" required>The user to remove. The signed-in user's own id is refused with `400 workspace/own-member-id`.</ParamField>
 
-**Returns:** `Promise<RemoveWorkspaceMemberFromSubtreeResponse>`: `{ removed, skipped }`. `removed` has one `{ workspaceId, userId }` per membership removed; `skipped` has one `{ id, name, reason }` per membership left behind. A user with no membership in reach gets both empty. See [Remove From Subtree](/v8/api-reference/workspaces/members/remove-from-subtree#response).
+**Returns:** `Promise<RemoveWorkspaceMemberFromSubtreeResponse>`: `{ removed, skipped }`. `removed` has one `{ workspaceId, userId }` per membership removed; `skipped` has one `{ id, name, reason }` per membership left behind. A user with no membership in reach gets an empty `removed`; `skipped` is empty only when they have none out of reach either. See [Remove From Subtree](/v8/api-reference/workspaces/members/remove-from-subtree#response).
 
 **Errors:** `403 workspace/forbidden`, `403 workspace/insufficient-rank`, `409 workspace/owns-descendants`, `404 workspace/not-found`, `400 workspace/own-member-id`. See [Remove From Subtree](/v8/api-reference/workspaces/members/remove-from-subtree#error-responses).
 

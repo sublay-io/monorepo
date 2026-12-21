@@ -7,6 +7,8 @@ A **WorkspaceMember** record is one user's membership of one [workspace](/v8/dat
 
 The workspace's **owner is never a member** of it: their authority comes from owning it (see [Ownership](/v8/data-models/workspace#ownership)), not from a record of this shape. Membership is per workspace: a member of a workspace isn't a member of the ones below it, though their capabilities can [reach](/v8/data-models/workspace#reach-and-the-wall-door-rule) down.
 
+A member record ends when the member [leaves](/v8/api-reference/workspaces/members/leave-workspace), is [removed](/v8/api-reference/workspaces/members/remove-member) (or [removed from a subtree](/v8/api-reference/workspaces/members/remove-from-subtree)), becomes the owner by a transfer, or when the workspace or the user's account is deleted. Each of these sends `workspace.member.removed`; editing a member sends nothing.
+
 ## Properties
 
 | Property | Type | Description |
@@ -22,11 +24,11 @@ The workspace's **owner is never a member** of it: their authority comes from ow
 | `joinedAt` | `string` | ISO timestamp of when the membership began. |
 | `createdAt` | `string` | ISO timestamp of when the record was created. |
 
-[Update Member](/v8/api-reference/workspaces/members/update-member) and [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership) return this record. The reads return a user's **standing** instead ([Fetch Member Standing](/v8/api-reference/workspaces/members/fetch-member-standing), [Fetch My Membership](/v8/api-reference/workspaces/members/fetch-my-membership), the [roster](/v8/api-reference/workspaces/members/list-members)): the same capabilities, permissions, rank, title and metadata, with the reasons the user has standing, their resolved capabilities, a `relativeRank`, and the access fields hidden from callers who don't manage people.
+[Update Member](/v8/api-reference/workspaces/members/update-member) and [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership) return this record. The reads return a user's **standing** instead ([Fetch Member Standing](/v8/api-reference/workspaces/members/fetch-member-standing), [Fetch My Membership](/v8/api-reference/workspaces/members/fetch-my-membership), the [roster](/v8/api-reference/workspaces/members/list-members)): the same capabilities, permissions, rank, title and metadata, with the reasons the user has standing, a `relativeRank`, and the access fields hidden from callers who don't manage people. The two standing reads return resolved capabilities; a roster `member` reason carries the stored ones.
 
 ### The Owner Profile
 
-The owner can still have a `title` and `metadata`, which only they set, with [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership). They are kept in an **owner profile** record, created the first time the owner sets either one. It has the same properties, but holds the profile only: `rank` is `null` and `capabilities` and `permissions` are empty. The SDKs type it as `WorkspaceOwnerProfile`. It grants nothing and is not a membership: on the roster the owner shows once, with reason `owner`, carrying that `title` and `metadata`. When ownership is [transferred](/v8/api-reference/workspaces/transfer-ownership), titles and metadata stay with the people.
+The owner can still have a `title` and `metadata`, which only they set, with [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership). They are kept in an **owner profile** record, created the first time the owner sets either one. It has the same properties, but holds the profile only: `rank` is `null` and `capabilities` and `permissions` are empty. The SDKs type it as `WorkspaceOwnerProfile`. It grants nothing and is not a membership: on the roster the owner shows once, with reason `owner`, carrying that `title` and `metadata`. When ownership is [transferred](/v8/api-reference/workspaces/transfer-ownership), the new owner's `title` and `metadata` become their owner profile; the previous owner keeps theirs only when demoted to a member, and loses them when removed (the default).
 
 ## The Two Arrays: `capabilities` vs `permissions`
 
@@ -71,7 +73,7 @@ The rules bind an acting user who has a **member row on the workspace** and does
 
 Editing `title` and `metadata` has no rank check, and leaving needs none.
 
-Owners, owners above, and users whose capabilities only reach down from above have no rank on the workspace, so the rules don't apply to them: they may act on any member and set any rank, `0` included. A member's starting rank is set on their [invitation](/v8/data-models/workspace-invitation).
+Owners, owners above, and users with no member row on the workspace (their capabilities reach down from above) are not bound by the rules: they may act on any member and set any rank, `0` included. A member's starting rank is set on their [invitation](/v8/data-models/workspace-invitation).
 
 ### Two Coordinates: `rank` and `relativeRank`
 

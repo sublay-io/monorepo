@@ -261,7 +261,7 @@ Between the two, on the routes that check the acting user's standing before anyt
     }
     ```
 
-    A workspaces `GET` or `DELETE` whose raw query string holds **1,000 or more `&`-separated segments** is refused before its parameters are checked against the route's schema. The most any workspaces request may carry is 999; the largest query vocabulary on the bundle is five parameters, so no real call comes near it.
+    A workspaces `GET` or `DELETE` whose raw query string holds **1,000 or more `&`-separated segments** is refused before its parameters are checked against the route's schema. The most any workspaces request may carry is 999; the largest query vocabulary on the bundle is seven parameters, so no real call comes near it.
 
     **This is a rule about the query string's length, not about which names are in it.** The parser's budget is spent per `&`-separated segment, and a segment that parses to nothing spends it just the same — so 1,000 bare ampersands (`?&&&…`), 1,000 copies of `__proto__=1` (a name the parser discards on sight, leaving no key behind), and 1,000 copies of an ordinary *declared* parameter such as `include=` all reach the limit identically and are all refused identically. Which names you used has nothing to do with it, and neither does whether any of them is reserved.
 
@@ -368,7 +368,7 @@ Rank is strict — you may only act on, and invite at, a rank **strictly below**
 |---|---|
 | a rank-6 member, as a rank-5 manager | that manager (`actingUserId: manager.id`) |
 | **another rank-5 manager** | someone ranked 0–4, or the owner |
-| **a rank-0 member** | the **owner**, an ancestor owner, or a reach-holder with no member row here — no one with a member row clears the floor |
+| **a rank-0 member** | the **owner**, an ancestor owner, or a reach-holder with no member row here. Someone with a member row here can't, except an ancestor owner setting a rank with Update Member |
 
 If your "add a manager" button is server-driven, act as the owner for it. The floor applies only to an actor with a **direct member row** on the workspace, so it is skipped for an owner or ancestor owner, and for a cross-node [reach](/v8/data-models/workspace#reach-and-the-wall-door-rule) holder with no direct row. A key always names its actor on these routes, so it faces exactly that actor's floors.
 
@@ -395,6 +395,8 @@ function RankButtons({
     setSaving(true);
     try {
       await updateWorkspaceMember({ workspaceId, targetUserId, ...rank });
+    } catch {
+      alert("Couldn't change the rank.");
     } finally {
       setSaving(false);
     }
@@ -433,9 +435,9 @@ An offset is measured from **your own rank on this workspace if you hold a membe
 
 Owners, ancestor owners and reach holders normally have no row on the node in question, so they normally anchor at apex — but that is a coincidence of the common case, not the rule. An ancestor owner who *also* sits in this node's roster measures from that row: Alice owns `root` and is rank 3 on `child`, so on `child` her `relativeRank: 1` resolves to rank **4**, and she reads `child`'s rank-0 member back as `-3`. See [rank semantics](/v8/data-models/workspace-member#the-anchor-your-member-row-not-what-kind-of-actor-you-are).
 
-One consequence worth knowing: because an in-ladder anchor is `>= 0` and a write offset is `>= 1`, **a direct member can never mint rank 0 through the relative form** — the arithmetic simply cannot reach it. The absolute form does not need a special case either. Naming `rank: 0` outright is refused by the ordinary **assign rule**, which requires a strictly larger number than your own: an actor with a member row here is at rank `>= 0`, and nothing is strictly below `0`. They get `403 workspace/insufficient-rank` — *"You may only set ranks strictly below your own."* on [Update Member](/v8/api-reference/workspaces/members/update-member), or *"You may only invite at a rank strictly below your own."* on [Create Invite](/v8/api-reference/workspaces/invitations/create-invite).
+One consequence worth knowing: because an in-ladder anchor is `>= 0` and a write offset is `>= 1`, **a direct member can never mint rank 0 through the relative form** — the arithmetic simply cannot reach it. The absolute form does not need a special case either. Naming `rank: 0` outright is refused by the ordinary **assign rule**, which requires a strictly larger number than your own: an actor bound by it (a member row here, and no ownership of this workspace or one above) is at rank `>= 0`, and nothing is strictly below `0`. They get `403 workspace/insufficient-rank` — *"You may only set ranks strictly below your own."* on [Update Member](/v8/api-reference/workspaces/members/update-member), or *"You may only invite at a rank strictly below your own."* on [Create Invite](/v8/api-reference/workspaces/invitations/create-invite).
 
-There is **no separate "only the owner may assign rank 0" check** — owners are the only minters of rank 0 because they skip the rank block entirely, not because a guard names them. So rank 0 is reachable by the owner, and by any actor with **no member row on this workspace** — an ancestor owner or a [reach](/v8/data-models/workspace#reach-and-the-wall-door-rule) holder — who skips or clears the same floor and, from `relativeRank: 1`, anchors at apex and lands on 0.
+There is **no separate "only the owner may assign rank 0" check**. Rank 0 is out of reach only for an actor bound by the assign rule: one with a member row here who doesn't own this workspace or one above it. Everyone else skips the rule: the owner, an ancestor owner (even one with a row here, who can send `rank: 0`), and a [reach](/v8/data-models/workspace#reach-and-the-wall-door-rule) holder with no row here. Without a row they also anchor at apex, so their `relativeRank: 1` lands on 0.
 
 <Warning>
   **A relative offset is a snapshot, not a live link.** It is resolved once, at write time, and frozen as an absolute number. Invite at `relativeRank: 1` while you are rank 1 and they land on rank 2 — get promoted to rank 0 later and they are still 2, now two rungs below you rather than one. Nothing re-derives.
@@ -446,14 +448,14 @@ There is **no separate "only the owner may assign rank 0" check** — owners are
 <Warning>
   **Omitting the rank field is the easiest way in the whole API to mint rank 0.** "One rung below me" is measured from your anchor, and an inviter with **no member row on this workspace** anchors at apex — so for an **owner**, an **ancestor owner** or a **reach holder** with no direct row, the default lands on **rank 0**, the most senior rung there is. Everything else in this bundle gates that rung carefully; the default reaches it by leaving a field off.
 
-  It is semantically correct — one below apex *is* the top rung — and it is not changing. But it inverts the usual instinct that omitting a field is the conservative choice. The case to watch is a **backend invite flow**: a server route that invites people with a service key acting as the owner and no rank field creates a workspace of rank-0 members, each able to manage all the others and none manageable by anyone but the owner. A service-key flow that wants new members at the **bottom** of the ladder has to name a coordinate — an absolute `rank`, or a `relativeRank` anchored on an `actingUserId` who actually sits in the ladder.
+  It is semantically correct — one below apex *is* the top rung — and it is not changing. But it inverts the usual instinct that omitting a field is the conservative choice. The case to watch is a **backend invite flow**: a server route that invites people with a service key acting as the owner and no rank field creates a workspace of rank-0 members: none of them can manage another, and only someone outside the ladder (the owner, an owner above, or a reach-holder with no member row here) can manage any of them. A service-key flow that wants new members at the **bottom** of the ladder has to name a coordinate — an absolute `rank`, or a `relativeRank` anchored on an `actingUserId` who actually sits in the ladder.
 
   **The milder version applies to in-ladder inviters.** A lead at rank 0 who invites six people with no rank field gets six rank-1 members — and equals cannot act on equals, so none of those six can manage each other. Only the lead can manage any of them. That is often exactly right for a flat team. But if your product has tiers, say so on the invite instead of discovering the flat layer later.
 </Warning>
 
 ### When You Want Absolute Instead
 
-`rank` is the escape hatch, and it is the right call whenever the number means something in your product rather than something about the caller. It buys more freedom and costs more care: naming a rank you are not entitled to grant is a `403 workspace/insufficient-rank`, and `rank: 0` is simply the extreme case of that — no one holding a member row on this workspace can name it. A relative offset clears the **rank floor** by construction — but that is the floor specifically, not a blanket exemption from the rank checks.
+`rank` is the escape hatch, and it is the right call whenever the number means something in your product rather than something about the caller. It buys more freedom and costs more care: naming a rank you are not entitled to grant is a `403 workspace/insufficient-rank`, and `rank: 0` is simply the extreme case of that — no one bound by the rank rules can name it. A relative offset clears the **rank floor** by construction — but that is the floor specifically, not a blanket exemption from the rank checks.
 
 One pattern some apps like — **not** the prescribed approach, just one that works — is a set of named tier constants with gaps left for later:
 
@@ -828,7 +830,7 @@ Creating a workspace with the list's [`createWorkspace`](/v8/hooks/workspace-lis
 | [`useFetchWorkspaceMembers`](/v8/hooks/workspaces/use-fetch-workspace-members) | The unified roster read | Visibility |
 | [`useFetchWorkspaceMemberStanding`](/v8/hooks/workspaces/use-fetch-workspace-member-standing) | Another user's resolved standing | Visibility |
 | [`useFetchMyWorkspaceMembership`](/v8/hooks/workspaces/use-fetch-my-workspace-membership) | Your own resolved standing | Self-service |
-| [`useUpdateWorkspaceMember`](/v8/hooks/workspaces/use-update-workspace-member) | Edit another member's access / profile | `edit-member-access` or `edit-member-profile`, rank-bounded |
+| [`useUpdateWorkspaceMember`](/v8/hooks/workspaces/use-update-workspace-member) | Edit another member's access / profile | `edit-member-access` (rank-bounded) for access fields, `edit-member-profile` for `title` and `metadata` |
 | [`useUpdateMyWorkspaceMembership`](/v8/hooks/workspaces/use-update-my-workspace-membership) | Edit your own `title` (the owner: `title` and `metadata`) | Self-service |
 | [`useRemoveWorkspaceMember`](/v8/hooks/workspaces/use-remove-workspace-member) | Remove a member from this node | `remove-member`, rank-bounded |
 | [`useRemoveWorkspaceMemberFromSubtree`](/v8/hooks/workspaces/use-remove-workspace-member-from-subtree) | Offboard a user across the subtree (refused while they own a workspace in it) | `remove-member`, rank-bounded per node |

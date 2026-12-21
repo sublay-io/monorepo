@@ -25,6 +25,7 @@ A membership card with a "Leave" button. The owner can't leave, so it isn't show
 ```tsx
 import { useEffect, useState } from "react";
 import {
+  isSublayError,
   useFetchMyWorkspaceMembership,
   useLeaveWorkspace,
   useUser,
@@ -49,8 +50,11 @@ function MyMembershipCard({ workspaceId }: { workspaceId: string }) {
       .then((result) => {
         if (!cancelled) setMe(result);
       })
-      .catch(() => {
-        if (!cancelled) setNotMember(true); // `workspace/not-found`: no relation to it
+      .catch((err) => {
+        if (cancelled) return;
+        // `workspace/not-found`: no relation to it. Anything else is a failed request.
+        if (isSublayError(err) && err.code === "workspace/not-found") setNotMember(true);
+        else alert("Couldn't load your membership.");
       });
     return () => {
       cancelled = true;

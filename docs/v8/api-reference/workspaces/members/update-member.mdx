@@ -22,9 +22,9 @@ A request with both kinds needs both capabilities. A missing one is `403 workspa
 - the target must rank strictly below them (a larger `rank` number), or `403 workspace/insufficient-rank` ("You may only manage members ranked strictly below you."); and
 - a new rank must be strictly below their own, so they can never set `0` or a rank equal to theirs (`403 workspace/insufficient-rank`, "You may only set ranks strictly below your own.").
 
-Owners, owners above, and users whose `edit-member-access` only reaches down from above have no rank on this workspace, skip both rules, and may set any rank, `0` included. See [rank](/v8/data-models/workspace-member#rank-semantics).
+Owners, owners above, and users with no member row here (their `edit-member-access` reaches down from above) skip both rules, and may set any rank, `0` included. See [rank](/v8/data-models/workspace-member#rank-semantics).
 
-**No escalation.** Except for owners, the acting user may only **add** a capability or permission they hold themselves on this workspace (their resolved set, `view` always included): adding one they lack is `403 workspace/no-escalation`. **Removing** one needs no such check, only the rank rules. Each array replaces the stored one, so compare with the current row to see what is added.
+**No escalation.** Except for an owner of this workspace or of one above it, the acting user may only **add** a capability or permission they hold themselves on this workspace (their resolved set, `view` always included): adding one they lack is `403 workspace/no-escalation`. **Removing** one needs no such check, only the rank rules. Each array replaces the stored one, so compare with the current row to see what is added.
 
 The workspace's **owner** is never a target, for anyone: nobody outranks them, and their `title` and `metadata` are theirs to set with [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership). Naming the owner gets `404 workspace/not-found`. Your own id is refused with `400 workspace/own-member-id`: a member edits their own `title`, with no capability, through Update My Membership.
 

@@ -10,24 +10,26 @@ description: "Change a member's role in a group conversation"
 | **Bundle** | [`chat`](/v8/bundles) |
 | **Rate limit** | 60 requests per 5 minutes per IP |
 
-Updates the role of an active member in a group conversation. Only group conversations have roles — this endpoint returns a 400 for direct and space conversations. A conversation the acting user can't see answers `404 chat/not-found`, exactly like one that doesn't exist, ahead of that and every other check ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
+Sets an active member's role in a group conversation to `admin` or `member`. Only group conversations have roles — this endpoint returns a 400 for direct and space conversations. In a space conversation, roles come from the space ([Update Member Role](/v8/api-reference/spaces/membership/update-member-role) for spaces). A conversation the acting user can't see answers `404 chat/not-found`, exactly like one that doesn't exist, ahead of that and every other check ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
 
-The caller must be an active `admin`.
+The acting user must be an active `admin`, and not suspended (also when a service key acts as them). An admin can demote another admin, the group's creator included, but not themselves, so a group always keeps at least one admin.
+
+No socket event is sent and nobody is notified: other members see the new role the next time they load the [member list](/v8/api-reference/chat/members/list-members).
 
 ## Path Parameters
 
 <ParamField path="conversationId" type="string" required>
-  The ID of the conversation.
+  UUID of the conversation.
 </ParamField>
 
 <ParamField path="userId" type="string" required>
-  The ID of the member whose role is being changed. Your own id is refused (`400 chat/own-member-id`): an admin can't change their own role. Your own membership is [`/chat/conversations/:conversationId/members/me`](/v8/api-reference/chat/members/check-my-membership).
+  UUID of the member whose role is being changed. Your own id is refused (`400 chat/own-member-id`): an admin can't change their own role. Your own membership is [`/chat/conversations/:conversationId/members/me`](/v8/api-reference/chat/members/check-my-membership).
 </ParamField>
 
 ## Body Parameters
 
 <ParamField body="role" type="string" required>
-  The new role. Accepted values: `"admin"`, `"member"`.
+  The new role: `"admin"` or `"member"`. Any other value, or leaving it out, is refused with `400 chat/invalid-body`. Setting the role a member already has changes nothing and still returns `200`.
 </ParamField>
 
 <ParamField body="include" type="string | string[]">
@@ -40,7 +42,7 @@ The caller must be an active `admin`.
 
 ## Response
 
-Returns the updated [ConversationMember](/v8/data-models/conversation-member) record, with its `user` (the same fields as [List Members](/v8/api-reference/chat/members/list-members)).
+Returns the updated [ConversationMember](/v8/data-models/conversation-member) record, with its `user` as a [user summary](/v8/data-models/user#user-summary) (`avatarFile` with `include=files`). The member's mute state isn't included.
 
 ## Error Responses
 
@@ -51,19 +53,26 @@ Returns the updated [ConversationMember](/v8/data-models/conversation-member) re
     { "error": "`PATCH /chat/conversations/:conversationId/members/:userId/role` acts on another member, not on yourself. Your own membership is at `/chat/conversations/:conversationId/members/me`: GET to check it, DELETE to leave.", "code": "chat/own-member-id" }
     ```
   </Accordion>
+  <Accordion title="Invalid Body — 400">
+    `role` is missing or isn't `admin` or `member`, or `actingUserId` isn't a UUID. `param` names the field.
+    ```json
+    { "error": "role: Invalid option: expected one of \"admin\"|\"member\".", "code": "chat/invalid-body", "param": "role" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
   <Accordion title="Invalid Type — 400">
+    The conversation is a direct or space conversation.
     ```json
     { "error": "Roles can only be changed in group conversations.", "code": "chat/invalid-type" }
     ```
@@ -80,8 +89,19 @@ Returns the updated [ConversationMember](/v8/data-models/conversation-member) re
     { "error": "Only group admins can change member roles.", "code": "chat/forbidden" }
     ```
   </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting admin is suspended, also when a service key acts as them. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
@@ -93,8 +113,17 @@ Returns the updated [ConversationMember](/v8/data-models/conversation-member) re
     ```
   </Accordion>
   <Accordion title="Member Not Found — 404">
+    `userId` isn't an active member of the group.
     ```json
     { "error": "Member not found in this conversation.", "code": "chat/member-not-found" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members): the React hook, whose `changeRole` calls this endpoint
+- [`chat.changeMemberRole` in the Node SDK](/v8/node-sdk/chat#changememberrole)
+- [`chat.changeMemberRole` in the JS SDK](/v8/js-sdk/chat#changememberrole)
+- [Leave Conversation](/v8/api-reference/chat/members/leave-conversation): the last admin must make someone else admin first
+- [List Members](/v8/api-reference/chat/members/list-members)

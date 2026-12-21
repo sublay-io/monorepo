@@ -10,16 +10,14 @@ description: "Set or clear the authenticated user's mute on a conversation"
 | **Bundle** | [`chat`](/v8/bundles) |
 | **Rate limit** | 60 requests per 5 minutes per IP |
 
-Sets or clears the acting user's mute on a conversation. Muting suppresses the `message` push for this conversation only — the message is still delivered, socket-emitted, and readable. Timed mutes expire lazily (push resumes once the window passes).
+Sets or clears the acting user's mute on a conversation. Muting stops the `message` [push notifications](/v8/notification-preferences) for this conversation only: messages are still delivered, sent over the socket, counted as unread and readable. A timed mute ends by itself once its time passes; nothing needs to clear it. Each member's mute is their own: other members never see it. A suspended user can mute.
 
 Muting needs an active membership row in the conversation. A conversation the acting user can't see answers `404 chat/not-found`, exactly like one that doesn't exist ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)). In a space conversation, muting also works for someone who holds an active membership row in it and can see the space, even when they aren't an active member of the space (for example, a request to join it still pending). Someone who left the space or was banned from it gets `404 chat/not-found`, as on every other route.
-
-**Acting-user-scoped:** an end-user token (`Authorization: Bearer <accessToken>`) mutes its own membership. A service key acts on behalf of a named user via the body `actingUserId`, which it must send; an end-user token must not send it (both consistent with every other per-user write).
 
 ## Path Parameters
 
 <ParamField path="conversationId" type="string" required>
-  The ID of the conversation to mute or unmute.
+  UUID of the conversation to mute or unmute.
 </ParamField>
 
 ## Body Parameters
@@ -33,7 +31,7 @@ Muting needs an active membership row in the conversation. A conversation the ac
   - `"forever"` — mute indefinitely
   - `null` — clear the mute (unmute)
 
-  The server resolves the window from its own clock, so client clock skew can't distort it.
+  The server resolves the window from its own clock, so client clock skew can't distort it. A new value replaces the current mute. Any other value, or leaving `duration` out, is refused with `400 chat/invalid-body`.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
@@ -42,18 +40,22 @@ Muting needs an active membership row in the conversation. A conversation the ac
 
 ## Response
 
-Returns `200` with the acting user's own (self-serialized) member row under `currentMember`. The `mutedUntil` / `mutedForever` fields reflect the new state.
+Returns `200` with the acting user's own [membership row](/v8/data-models/conversation-member) under `currentMember`. Its `mutedUntil` and `mutedForever` give the new state.
 
 ```json
 {
   "currentMember": {
-    "id": "mbr_abc123",
-    "conversationId": "cnv_abc123",
-    "userId": "usr_abc123",
+    "id": "c4e6a8b0-2d4f-4a6c-8e0a-1b3d5f7a9c21",
+    "conversationId": "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+    "userId": "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
     "role": "member",
-    "mutedForever": true,
+    "lastReadAt": "2026-12-21T09:41:00.000Z",
     "mutedUntil": null,
-    "isActive": true
+    "mutedForever": true,
+    "isActive": true,
+    "leftAt": null,
+    "createdAt": "2026-12-01T08:00:00.000Z",
+    "updatedAt": "2026-12-21T10:02:00.000Z"
   }
 }
 ```
@@ -66,7 +68,7 @@ Returns `200` with the acting user's own (self-serialized) member row under `cur
 
 <AccordionGroup>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
     ```
@@ -95,25 +97,25 @@ Returns `200` with the acting user's own (self-serialized) member row under `cur
     ```
   </Accordion>
   <Accordion title="Missing User ID — 400">
+    A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
-    Returned when a service key omits the required `actingUserId` (it has no implicit session user).
   </Accordion>
   <Accordion title="Invalid Body — 400">
+    `duration` is missing or isn't one of the choices above, or `actingUserId` isn't a UUID. `param` names the field.
     ```json
-    { "error": "...", "code": "chat/invalid-body" }
+    { "error": "duration: Invalid option: expected one of \"8h\"|\"24h\"|\"1w\"|\"forever\".", "code": "chat/invalid-body", "param": "duration" }
     ```
-    Returned when `duration` is not one of the accepted choices (or `null`).
   </Accordion>
   <Accordion title="Not a Member — 403">
-    The acting user can see the conversation but has no active membership row in it: a former member of the group (who left or was removed), or an active member of the space who hasn't opened its chat yet or left it while staying in the space ([Get Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it again).
+    The acting user can see the conversation but has no active membership row in it: a former member of the group (who left or was removed), or an active member of the space who hasn't opened its chat yet or left it while staying in the space ([Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it again).
     ```json
     { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
@@ -128,6 +130,8 @@ Returns `200` with the acting user's own (self-serialized) member row under `cur
 
 ## See Also
 
+- [`useMuteConversation`](/v8/hooks/chat/conversations/use-mute-conversation): the React hook
+- [`chat.muteConversation` in the Node SDK](/v8/node-sdk/chat#muteconversation)
+- [`chat.muteConversation` in the JS SDK](/v8/js-sdk/chat#muteconversation)
 - [Notification Preferences & Mute](/v8/notification-preferences)
-- [`useMuteConversation`](/v8/hooks/chat/conversations/use-mute-conversation)
-- [Node SDK — `chat.muteConversation`](/v8/node-sdk/chat#muteconversation)
+- [Check My Membership](/v8/api-reference/chat/members/check-my-membership): reads the current mute

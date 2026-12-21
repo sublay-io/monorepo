@@ -3,7 +3,7 @@ title: "ConversationMember"
 description: "The shape of a conversation membership record returned by the Chat API and SDK"
 ---
 
-A `ConversationMember` records one user's participation in a conversation. A user has exactly one membership row per conversation. The row persists even after a user leaves — `isActive` tracks whether they are currently a participant.
+A `ConversationMember` records one user's participation in a [conversation](/v8/data-models/conversation), in the [`chat`](/v8/bundles) bundle. A user has at most one membership row per conversation. The row stays after the user leaves or is removed: `isActive` says whether they are in it now. Rows are created when a direct conversation or group is created, when an admin [adds](/v8/api-reference/chat/members/add-member) someone to a group, and when a space member opens the space chat with [Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation). Deleting a user's account deletes their rows.
 
 ## Properties
 
@@ -14,13 +14,13 @@ A `ConversationMember` records one user's participation in a conversation. A use
 | `userId` | `string` | ID of the member user. |
 | `user` | `UserSummary \| null \| undefined` | The member's user as a [`UserSummary`](/v8/data-models/user#user-summary), with `spaceReputation` added when requested and `avatarFile` with `include=files`. Included when listing members (`spaceReputation` only there), in the add-member and role-change responses, and on the `member:joined` socket event (always with `avatarFile` there). `null` when the user no longer exists. |
 | `role` | `"admin" \| "member" \| null` | Member role within the conversation. `null` for direct and space conversations — space conversations derive roles from `SpaceMember`. Only `group` conversations use this field. |
-| `lastReadAt` | `Date \| null` | Timestamp of the user's last read event. Used to compute `unreadCount` on `ConversationPreview`. `null` if the user has never read the conversation. |
-| `mutedUntil` | `Date \| null \| undefined` | When the user's timed mute of the conversation ends. `null` when not muted, or muted with no end (see `mutedForever`). Only on the requesting user's own row; omitted from other members' rows. |
+| `lastReadAt` | `string \| null` | When the user last [marked the conversation as read](/v8/api-reference/chat/messages/mark-as-read) (ISO timestamp). Used to compute `unreadCount` on `ConversationPreview`. `null` if they never have. Set to now when they're added back to a group or reopen a space chat they left. |
+| `mutedUntil` | `string \| null \| undefined` | When the user's timed mute of the conversation ends. `null` when not muted, or muted with no end (see `mutedForever`). Only on the requesting user's own row; omitted from other members' rows. |
 | `mutedForever` | `boolean \| undefined` | `true` when the user muted the conversation with no end. Only on the requesting user's own row; omitted from other members' rows. |
 | `isActive` | `boolean` | Whether the user is currently an active participant. `false` if they left voluntarily or were removed. |
-| `leftAt` | `Date \| null` | Timestamp when the user left the conversation. `null` if still active. |
-| `createdAt` | `Date` | Timestamp when the membership was created (i.e. when the user joined). |
-| `updatedAt` | `Date` | Timestamp of the last update to this record. |
+| `leftAt` | `string \| null` | When the user left or was removed (ISO timestamp). `null` while active. |
+| `createdAt` | `string` | When the row was created, that is when the user first joined (ISO timestamp). Rejoining doesn't change it. |
+| `updatedAt` | `string` | When the row last changed (ISO timestamp). |
 
 ## Roles
 
@@ -28,9 +28,9 @@ Roles only apply to `group` conversations.
 
 | Role | Description |
 |------|-------------|
-| `"admin"` | Can add/remove members, update the conversation, and delete the conversation. |
-| `"member"` | Can send messages and leave the conversation. |
-| `null` | Used for `direct` and `space` conversation members (role is derived from context). |
+| `"admin"` | Adds and removes members, changes members' roles (not their own), updates and deletes the group. The group's creator starts as its only admin. The last active admin can't leave. |
+| `"member"` | Sends messages and can leave. A member who is added back after leaving is always a `member`, whatever role they had. |
+| `null` | Every member of a `direct` or `space` conversation. |
 
 <Note>
   For space conversations, posting permissions are controlled by the conversation's `postingPermission` field and the user's `SpaceMember` role — not by `ConversationMember.role`.
@@ -43,7 +43,7 @@ Every chat route that takes a conversation id (or a message or reaction in one) 
 - A `direct` or `group` conversation is visible to anyone with a membership row in it, active or former. Someone who was never in it gets the `404`.
 - A `space` conversation is visible to an active member of a space they can see ([visibility](/v8/data-models/space#visibility)), whether or not they have opened it yet. See [space conversations](#space-conversations) for everyone else.
 
-Seeing a conversation isn't the same as using it. `403 chat/not-a-member` means the user can see the conversation but this route needs a membership they don't have: a former member of a group (who reads the history up to `leftAt`) sending, reacting, editing, marking as read, listing members, muting, leaving or managing the group; an active member of the space who hasn't opened its chat yet, on the routes that need their own row in it: reading or writing its messages and reactions, marking it as read, listing its members, fetching its preview, muting it and leaving it; or an active member of the space who left its chat ([Leave Conversation](/v8/api-reference/chat/members/leave-conversation)) while staying in the space, who reads the history up to `leftAt` but gets the `403` when sending, editing, reacting, marking as read, listing members, muting or leaving. [Get Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens the space chat, and opens it again after leaving it. Each route's page lists exactly when it answers it.
+Seeing a conversation isn't the same as using it. `403 chat/not-a-member` means the user can see the conversation but this route needs a membership they don't have: a former member of a group (who reads the history up to `leftAt`) sending, reacting, editing, marking as read, listing members, muting, leaving or managing the group; an active member of the space who hasn't opened its chat yet, on the routes that need their own row in it: reading or writing its messages and reactions, marking it as read, listing its members, fetching its preview, muting it and leaving it; or an active member of the space who left its chat ([Leave Conversation](/v8/api-reference/chat/members/leave-conversation)) while staying in the space, who reads the history up to `leftAt` but gets the `403` when sending, editing, reacting, marking as read, listing members, muting or leaving. [Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens the space chat, and opens it again after leaving it. Each route's page lists exactly when it answers it.
 
 ## Space Conversations
 

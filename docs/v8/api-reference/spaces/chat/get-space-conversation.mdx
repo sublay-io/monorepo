@@ -1,7 +1,7 @@
 ---
-title: "Get Space Conversation"
+title: "Fetch Space Conversation"
 api: "GET /v8/:projectId/spaces/:spaceId/conversation"
-description: "Get or create the chat conversation for a space"
+description: "Get or create the chat conversation for a space, and open it for the acting user"
 ---
 
 | Request | `GET /v8/:projectId/spaces/:spaceId/conversation` |
@@ -10,7 +10,9 @@ description: "Get or create the chat conversation for a space"
 | **Bundle** | [`chat`](/v8/bundles), [`spaces`](/v8/bundles) |
 | **Rate limit** | 120 requests per minute per IP |
 
-Returns the chat conversation associated with a space. If no conversation exists yet, one is created automatically. A space that doesn't exist, or that the caller can't see ([visibility](/v8/data-models/space#visibility)), answers `404 space/not-found`. In a space they can see, the caller must be an active member: someone who isn't a member, a request still awaiting approval, a rejected request and a ban are all refused with a `403`. Every chat route that takes the conversation's id follows the same rule: to anyone who isn't an active member of the space, or can't see it, the conversation answers `404 chat/not-found`, as one that doesn't exist does, and it appears in the conversation list and unread count only for active members. Someone whose space membership ends keeps no access to the history. Deleting their own messages, leaving the conversation and muting it are the exception, for someone whose space they can still see: deleting their own messages also works with a former membership row, and leaving and muting with a membership row that is still active. See [who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation).
+Returns a space's chat conversation and opens it for the acting user. Each space has one chat conversation. It doesn't exist until the first active member calls this endpoint: that call creates it, with `postingPermission: "members"` and that member as `createdById`. Every later call returns the same conversation.
+
+Only an active member of the space may call it. A space that doesn't exist, or that the acting user can't see ([visibility](/v8/data-models/space#visibility)), answers `404 space/not-found`. In a space they can see, someone who isn't a member, whose request to join was rejected or is still awaiting approval, or who is banned from the space is refused with a `403`. Power from a space above isn't membership: an admin or moderator of a space above who isn't an active member of this space gets `403 chat/not-a-member`.
 
 ## Path Parameters
 
@@ -28,33 +30,83 @@ Returns the chat conversation associated with a space. If no conversation exists
   Service key only, and required with one: the user this request acts as. Must be an active member of the space. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
 
+## Opening the Chat
+
+The call gives the acting user a membership row in the conversation, which reading and sending messages, marking as read, listing members, muting and leaving need:
+
+- **First call:** a new row, active, with `lastReadAt: null`, so every message already in the chat counts as unread.
+- **After [leaving the chat](/v8/api-reference/chat/members/leave-conversation):** the row becomes active again, `leftAt` is cleared, and `lastReadAt` is set to now, so messages sent while they were away don't count as unread.
+- **Already open:** nothing changes.
+
+Opening sends no socket event and no notification. The space's chat appears in the user's [conversation list](/v8/api-reference/chat/conversations/list-conversations) once it's open.
+
+To everyone who isn't an active member of the space, or can't see it, every chat route that takes the conversation's id answers `404 chat/not-found`, as a conversation that doesn't exist does, and the conversation is left out of their conversation list and unread count. Someone whose space membership ends keeps no access to the history. Deleting their own messages, leaving the conversation and muting it are the exception, for someone whose space they can still see: deleting their own messages also works with a former membership row, and leaving and muting with a membership row that is still active. See [who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation).
+
+The acting user's suspension doesn't stop the call.
+
 ## Response
 
-Returns a [Conversation](/v8/data-models/conversation) object (with `avatarFile` when `include` contains `files`) with two additional fields:
+Returns a [Conversation](/v8/data-models/conversation) with `type: "space"` (with `avatarFile` when `include` contains `files`) and two more fields:
 
-<ResponseField name="currentMember" type="object | null">
-  The caller's `ConversationMember` record for this conversation. Created or re-activated on first call.
+<ResponseField name="currentMember" type="ConversationMember">
+  The acting user's own [membership row](/v8/data-models/conversation-member), open after this call, with their mute state. Its `role` is always `null`: in a space chat, roles come from the space.
 </ResponseField>
 
 <ResponseField name="memberCount" type="number">
-  Number of currently active members in the conversation.
+  Number of active members of the conversation: the space's members who have opened its chat, not every member of the space.
 </ResponseField>
 
-<Note>Each space has at most one associated conversation. This endpoint is idempotent — calling it multiple times returns the same conversation.</Note>
+```json
+{
+  "id": "2c4e6a8b-0d1f-4a3c-9e5b-7d9f1b3c5e86",
+  "type": "space",
+  "name": null,
+  "description": null,
+  "avatarFileId": null,
+  "spaceId": "6b8d0f2a-4c6e-4a8b-9d1f-3e5a7c9b1d42",
+  "directKey": null,
+  "createdById": "8c2e4f6a-1b3d-4a5c-9e7f-0d2b4c6e8a17",
+  "lastMessageAt": "2026-12-21T09:40:12.000Z",
+  "postingPermission": "members",
+  "metadata": {},
+  "createdAt": "2026-12-02T12:00:00.000Z",
+  "updatedAt": "2026-12-02T12:00:00.000Z",
+  "currentMember": {
+    "id": "f7b9d1e3-5a7c-4e9a-8b1d-4c6e8a0b2d53",
+    "conversationId": "2c4e6a8b-0d1f-4a3c-9e5b-7d9f1b3c5e86",
+    "userId": "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
+    "role": null,
+    "lastReadAt": null,
+    "mutedUntil": null,
+    "mutedForever": false,
+    "isActive": true,
+    "leftAt": null,
+    "createdAt": "2026-12-21T10:30:00.000Z",
+    "updatedAt": "2026-12-21T10:30:00.000Z"
+  },
+  "memberCount": 37
+}
+```
 
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+  <Accordion title="Invalid Params — 400">
+    `spaceId` isn't a UUID. Checked before sign-in, permissions and the endpoint's other checks.
     ```json
-    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
+    { "error": "Invalid space id: expected a UUID.", "code": "chat/invalid-params", "param": "spaceId" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+  <Accordion title="Invalid Query — 400">
+    `include` has a value other than `files`, or `actingUserId` isn't a UUID. `param` names the field.
     ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
+    { "error": "include: Unknown include `nope`. Allowed: files.", "code": "chat/invalid-query", "param": "include" }
+    ```
+  </Accordion>
+  <Accordion title="Acting User Not Allowed — 400">
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as.
+    ```json
+    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
@@ -80,43 +132,49 @@ Returns a [Conversation](/v8/data-models/conversation) object (with `avatarFile`
     }
     ```
   </Accordion>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
-  <Accordion title="Invalid Id — 400">
-    Returned when `spaceId` isn't a valid UUID. Checked before sign-in, permissions and the endpoint's other checks.
-    ```json
-    { "error": "Invalid space id: expected a UUID.", "code": "chat/invalid-params", "param": "spaceId" }
-    ```
-  </Accordion>
-  <Accordion title="Space Not Found — 404">
-    The space doesn't exist, or the caller can't see it. Checked before the membership answers below.
-    ```json
-    { "error": "Space not found.", "code": "space/not-found" }
-    ```
-  </Accordion>
   <Accordion title="Not a Member — 403">
-    The caller can see the space but isn't a member of it, or their request to join was rejected.
-
+    The acting user can see the space but isn't a member of it, their request to join was rejected, or their power there comes only from a space above. Also answered when their membership ends while this call is opening the chat; the chat is then left as it was.
     ```json
     { "error": "You are not a member of this space.", "code": "chat/not-a-member" }
     ```
   </Accordion>
   <Accordion title="Awaiting Approval — 403">
+    The acting user's request to join the space is waiting for approval.
     ```json
     { "error": "Your request to join this space is awaiting approval.", "code": "chat/membership-pending" }
     ```
   </Accordion>
   <Accordion title="Banned — 403">
+    The acting user is banned from this space.
     ```json
     { "error": "You are banned from this space.", "code": "chat/banned" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    A service key's `actingUserId` isn't a user in this project.
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Space Not Found — 404">
+    The space doesn't exist, or the acting user can't see it. Checked before the membership answers above.
+    ```json
+    { "error": "Space not found.", "code": "space/not-found" }
     ```
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
-- [useSpaceConversation hook](/v8/hooks/chat/conversations/use-space-conversation)
+- [`useSpaceConversation`](/v8/hooks/chat/conversations/use-space-conversation): the React hook
+- [`spaces.fetchSpaceConversation` in the Node SDK](/v8/node-sdk/spaces#fetchspaceconversation)
+- [`spaces.fetchSpaceConversation` in the JS SDK](/v8/js-sdk/spaces#fetchspaceconversation)
+- [Update Conversation](/v8/api-reference/chat/conversations/update-conversation): name, avatar and `postingPermission` of the space chat
+- [Leave Conversation](/v8/api-reference/chat/members/leave-conversation)
+- [Join Space](/v8/api-reference/spaces/membership/join-space)

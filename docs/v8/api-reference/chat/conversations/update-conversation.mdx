@@ -10,23 +10,22 @@ description: "Update a group or space conversation's name, description, avatar, 
 | **Bundle** | [`chat`](/v8/bundles) |
 | **Rate limit** | 30 requests per 5 minutes per IP |
 
-Updates one or more fields on a conversation. Only `group` and `space` conversations can be updated — direct conversations return a 400. A conversation the acting user can't see answers `404 chat/not-found`, exactly like one that doesn't exist, ahead of that and every other check ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
+Updates one or more fields of a `group` or `space` conversation. Only the fields sent change. Direct conversations can't be updated (`400 chat/cannot-update-dm`). A conversation the acting user can't see answers `404 chat/not-found`, exactly like one that doesn't exist, ahead of that and every other check ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)). A suspended acting user is refused, also when a service key acts as them.
 
-Send a JSON body, or `multipart/form-data` when uploading a new avatar. `removeFileIds` removes the current avatar.
+Who may update it:
 
-**Authorization:**
-- `group` conversations: caller must be an active `admin` member.
-- `space` conversations: caller must be an active member of the parent Space whose role there is `admin` or `moderator`, given in that space or coming from a space above it ([power from above](/v8/data-models/space-member#power-from-above)) (a banned admin or moderator can't).
+- **Group:** an active member whose `role` is `admin`.
+- **Space:** an active member of the space whose role there is `admin` or `moderator`, given in that space or coming from a space above it ([power from above](/v8/data-models/space-member#power-from-above)). Power from above counts only for an active member of the space itself: an admin of a space above who isn't a member of this one can't see its chat and gets `404`. A ban here or above cancels the role. They don't need to have opened the chat.
+
+Send a JSON body, or `multipart/form-data` when uploading a new avatar. `removeFileIds` removes the current avatar. A request with no credentials gets `401` before any uploaded file is read.
 
 ## Path Parameters
 
 <ParamField path="conversationId" type="string" required>
-  The ID of the conversation to update.
+  UUID of the conversation to update.
 </ParamField>
 
 ## Body Parameters
-
-All fields are optional. Only provided fields are updated.
 
 <ParamField body="name" type="string | null">
   New display name for the conversation. Trimmed; up to 100 characters. `null` or an empty string removes it; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
@@ -37,7 +36,7 @@ All fields are optional. Only provided fields are updated.
 </ParamField>
 
 <ParamField body="avatarFile" type="file">
-  New avatar image, maximum 50 MB. Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars, and the previous avatar, if any, is deleted. Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)).
+  New avatar image, maximum 50 MB. Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars, and the previous avatar, if any, is deleted. Requires the `files-images` bundle. Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)).
 </ParamField>
 
 <ParamField body="pathParts" type="string[]">
@@ -45,11 +44,11 @@ All fields are optional. Only provided fields are updated.
 </ParamField>
 
 <ParamField body="removeFileIds" type="string[]">
-  Files to remove from the conversation: its `avatarFileId`, nothing else. Removing it clears the avatar (`avatarFileId` becomes `null` and the file is deleted). Works alone or with a new `avatarFile` in the same request; uploading a new avatar while listing the old one is a plain replace. On a multipart request, send it as a JSON string (`'["<fileId>"]'`). Any other id refuses the whole request with `400 chat/invalid-remove-file-ids`. At most 100 items: more refuses the request with `400 chat/invalid-body`.
+  Files to remove from the conversation: its `avatarFileId`, nothing else. Removing it clears the avatar (`avatarFileId` becomes `null` and the file is deleted). Works alone or with a new `avatarFile` in the same request; uploading a new avatar while listing the old one is a plain replace. On a multipart request, send it as a JSON string (`'["<fileId>"]'`). Any other id refuses the whole request with `400 chat/invalid-remove-file-ids`. At most 100 items: more refuses the request with `400 chat/invalid-body`. Requires the `files-images` bundle.
 </ParamField>
 
 <ParamField body="postingPermission" type="string">
-  Who can post messages. Only valid for `space` conversations. Accepted values: `"members"` (any active member), `"team"` (only the space's admins and moderators, including those of the spaces above it). Any other value, `"admins"` included, is refused with `400 chat/invalid-body`.
+  Who can post messages. Only for `space` conversations: sent for a group, it's refused with `400 chat/invalid-field`. `"members"` (any active member; a space chat starts with this) or `"team"` (only the space's admins and moderators, including those of the spaces above it). Any other value, `"admins"` included, is refused with `400 chat/invalid-body`.
 </ParamField>
 
 <ParamField body="include" type="string | string[]">
@@ -57,41 +56,45 @@ All fields are optional. Only provided fields are updated.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Must be allowed to update the conversation (see **Authorization** above). A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. Must be allowed to update the conversation (see above). A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
+
+## Real-time Event
+
+When the request changes at least one field, every active member of the conversation connected to chat receives a `conversation:updated` socket event. It names the conversation and carries each field the request set, as stored:
+
+```json
+{
+  "conversationId": "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+  "name": "Design team",
+  "avatarFileId": "9b2f4c6e-1a3d-4b5f-8e7a-0c2d4f6b8a19",
+  "avatarFile": { "id": "9b2f4c6e-1a3d-4b5f-8e7a-0c2d4f6b8a19", "originalPath": "https://…?exp=…&sig=…", "linksExpireAt": "…", "image": { "…": "…" } }
+}
+```
+
+`avatarFileId` and `avatarFile` are there only when the avatar changed: `avatarFile` is the new avatar's [File](/v8/data-models/file), or `null` when the avatar was removed or without the `files-images` bundle. The event carries it whatever the request's `include`. Its links are signed and expire like any File's ([File links](/v8/data-models/file#file-links)). The event doesn't carry `currentMember` or `memberCount`. The SDK's `ChatProvider` applies the event for you ([Real-time Features](/v8/sdk/chat/real-time)). Nobody is notified otherwise.
 
 ## Response
 
 Returns the updated [Conversation](/v8/data-models/conversation) object (with `avatarFile` when `include` contains `files`: the File, or `null` when there is none or without the `files-images` bundle), and the same two fields as [Fetch Conversation](/v8/api-reference/chat/conversations/fetch-conversation):
 
 <ResponseField name="currentMember" type="ConversationMember | null">
-  The calling user's membership row for this conversation. `null` if the user has no membership record.
+  The acting user's own membership row for this conversation, with their mute state. `null` when they have none: a space admin or moderator who hasn't opened the space chat.
 </ResponseField>
 
 <ResponseField name="memberCount" type="number">
   Number of currently active members.
 </ResponseField>
 
-The `conversation:updated` event below doesn't carry them.
-
-## Real-time Event
-
-When the request sets at least one field, every active member of the conversation connected to chat receives a `conversation:updated` socket event naming the conversation and carrying each field the request set, as stored:
-
-```json
-{
-  "conversationId": "3f6c…",
-  "name": "Design team",
-  "avatarFileId": "9b2f…",
-  "avatarFile": { "id": "9b2f…", "originalPath": "https://…?exp=…&sig=…", "linksExpireAt": "…", "image": { "…": "…" } }
-}
-```
-
-`avatarFileId` and `avatarFile` are there only when the avatar changed: `avatarFile` is the new avatar's [File](/v8/data-models/file), or `null` when the avatar was removed or without the `files-images` bundle. The event carries it whatever the request's `include`. Its links are signed and expire like any File's ([File links](/v8/data-models/file#file-links)). The SDK's `ChatProvider` applies the event for you ([Real-time Features](/v8/sdk/chat/real-time)).
-
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Body — 400">
+    A field has the wrong shape: `name` over 100 characters, `description` over 500, a `postingPermission` other than `members` or `team`, `removeFileIds` that isn't an array of UUIDs, or an `actingUserId` that isn't a UUID. `param` names the field.
+    ```json
+    { "error": "postingPermission: Invalid option: expected one of \"members\"|\"team\".", "code": "chat/invalid-body", "param": "postingPermission" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
@@ -121,7 +124,7 @@ When the request sets at least one field, every active member of the conversatio
     }
     ```
 
-    With a user token, or with no credentials:
+    With a user token:
 
     ```json
     {
@@ -130,34 +133,47 @@ When the request sets at least one field, every active member of the conversatio
       "param": "userId"
     }
     ```
+
+    The request sent `avatarFile.options`. Uploads take no options: how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not the file itself was sent, and nothing is stored.
+
+    ```json
+    { "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.", "code": "chat/unsupported-param", "param": "avatarFile.options" }
+    ```
   </Accordion>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
   <Accordion title="Cannot Update DM — 400">
+    The conversation is a direct conversation.
     ```json
     { "error": "Direct conversations cannot be updated.", "code": "chat/cannot-update-dm" }
     ```
   </Accordion>
   <Accordion title="Invalid Field — 400">
+    `postingPermission` was sent for a group conversation.
     ```json
     { "error": "'postingPermission' can only be set on space conversations.", "code": "chat/invalid-field" }
     ```
   </Accordion>
-  <Accordion title="Invalid File Ids — 400">
+  <Accordion title="Invalid File IDs — 400">
     `removeFileIds` names a file that isn't this conversation's current avatar. `invalidIds` lists those ids. Checked before anything is uploaded, so nothing is stored or removed.
     ```json
-    { "error": "`removeFileIds` may name only this conversation's own avatar file (its `avatarFileId`).", "code": "chat/invalid-remove-file-ids", "param": "removeFileIds", "invalidIds": ["9b2f…"] }
+    { "error": "`removeFileIds` may name only this conversation's own avatar file (its `avatarFileId`).", "code": "chat/invalid-remove-file-ids", "param": "removeFileIds", "invalidIds": ["9b2f4c6e-1a3d-4b5f-8e7a-0c2d4f6b8a19"] }
     ```
-    A `removeFileIds` that isn't an array of file ids gets `400 chat/invalid-body` instead.
   </Accordion>
-  <Accordion title="Upload Options Sent — 400">
-    The request sent `avatarFile.options`. Uploads take no options: how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not the file itself was sent, and nothing is stored. `param` names the field.
+  <Accordion title="Unsupported File Type — 400">
+    The avatar was sent with a type other than JPEG, PNG, WebP, AVIF or TIFF. `param` names its field. `error` names the accepted formats or, for a GIF or HEIC, says why it isn't one. See [Accepted files](/v8/data-models/file#accepted-files).
     ```json
-    { "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.", "code": "chat/unsupported-param", "param": "avatarFile.options" }
+    { "error": "Unsupported image type: image/bmp. Image fields take JPEG, PNG, WebP, AVIF or TIFF.", "code": "chat/unsupported-file-type", "param": "avatarFile" }
+    ```
+  </Accordion>
+  <Accordion title="Unexpected File Field — 400">
+    A file was sent in a field other than `avatarFile`, or `avatarFile` holds more than one file. `param` names the field. Malformed multipart bodies get the shared `request/*` errors ([Upload errors](/v8/api-reference/getting-started#upload-errors)).
+    ```json
+    { "error": "Unexpected file field `photo`: this endpoint doesn't take a file there, or not that many.", "code": "chat/unexpected-file-field", "param": "photo" }
     ```
   </Accordion>
   <Accordion title="Client Folders Off — 400">
@@ -180,12 +196,6 @@ When the request sets at least one field, every active member of the conversatio
     { "error": "Together with this project's base folder for conversations uploads, pathParts can take at most 500 bytes, joined by '/'.", "code": "chat/invalid-body", "param": "pathParts" }
     ```
   </Accordion>
-  <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `chat/unsupported-file-type` or `chat/unexpected-file-field`, with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 chat/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 chat/invalid-image`. See [Accepted files](/v8/data-models/file#accepted-files). A file over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `conversations` kind gets `413 chat/file-too-large`, naming the limit.
-  </Accordion>
-  <Accordion title="Not signed in — 401 / 403">
-    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired. Checked before any uploaded file is read, so a request with no credentials gets `401` rather than a body or acting-user error.
-  </Accordion>
   <Accordion title="Not a Member — 403">
     The acting user is a former member of the group (they left or were removed). Someone who isn't an active member of a space conversation's space, or can't see it, gets `404 chat/not-found` instead.
     ```json
@@ -199,19 +209,30 @@ When the request sets at least one field, every active member of the conversatio
     ```
   </Accordion>
   <Accordion title="Forbidden (space) — 403">
-    The acting user is an active member of the space without the `admin` or `moderator` role in the space.
+    The acting user is an active member of the space who isn't an admin or moderator of it or of a space above it.
     ```json
     { "error": "Only admins and moderators of the space, or of a space above it, can update the space conversation.", "code": "chat/forbidden" }
     ```
   </Accordion>
   <Accordion title="Bundle Not Installed — 403">
-    Returned when an avatar is uploaded on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
+    Returned when an avatar is uploaded or removed on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
     ```json
     { "error": "Conversation avatar uploads require the files-images bundle. Enable it for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
     ```
   </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting user is suspended, also when a service key acts as them. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
@@ -222,9 +243,13 @@ When the request sets at least one field, every active member of the conversatio
     { "error": "Conversation not found.", "code": "chat/not-found" }
     ```
   </Accordion>
-  <Accordion title="Image Too Large — 413">
+  <Accordion title="File Too Large — 413">
+    The avatar is over 50 MB, or over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `conversations` kind. `error` gives the limit. A whole body over 250 MB gets `413 request/body-too-large` instead.
     ```json
     { "error": "`avatarFile` is over the 50 MB per-file limit.", "code": "chat/file-too-large", "param": "avatarFile" }
+    ```
+    ```json
+    { "error": "`avatarFile` is over this project's 5 MB per-file limit for conversations uploads.", "code": "chat/file-too-large", "param": "avatarFile" }
     ```
   </Accordion>
   <Accordion title="Invalid Image — 422">
@@ -237,4 +262,23 @@ When the request sets at least one field, every active member of the conversatio
     { "error": "Avatar file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "chat/invalid-image", "param": "avatarFile" }
     ```
   </Accordion>
+  <Accordion title="Storage Quota Reached — 429">
+    The new avatar would take the project past its plan's file-storage limit. Nothing is changed or stored.
+    ```json
+    {
+      "error": "Quota reached for storageFileBytes. Current: 1073000000, Action size: 2400000, Limit: 1073741824.",
+      "code": "project/quota-reached",
+      "details": { "current": 1073000000, "actionSize": 2400000, "limit": 1073741824, "metric": "storageFileBytes" }
+    }
+    ```
+  </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useUpdateConversation`](/v8/hooks/chat/conversations/use-update-conversation): the React hook
+- [`chat.updateConversation` in the Node SDK](/v8/node-sdk/chat#updateconversation)
+- [`chat.updateConversation` in the JS SDK](/v8/js-sdk/chat#updateconversation)
+- [Fetch Conversation](/v8/api-reference/chat/conversations/fetch-conversation)
+- [Delete Conversation](/v8/api-reference/chat/conversations/delete-conversation)
+- [Update Member Role](/v8/api-reference/chat/members/update-member-role)

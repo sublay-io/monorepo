@@ -14,12 +14,15 @@ Removes the acting user (the token's user, or the user a service key names in `a
 
 Leaving needs an active membership row in the conversation. A conversation the acting user can't see answers `404 chat/not-found`, exactly like one that doesn't exist, ahead of every other check ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)). In a space conversation, leaving also works for someone who holds an active membership row in it and can see the space, even when they aren't an active member of the space (for example, a request to join it still pending). Someone who left the space or was banned from it gets `404 chat/not-found`, as on every other route.
 
-For group conversations, if the caller is the last `admin`, they must promote another member before leaving. The caller is evicted from the real-time room immediately.
+- **Group:** the last active `admin` can't leave (`409 chat/last-admin`) until they [make another member admin](/v8/api-reference/chat/members/update-member-role). An admin alone in a group can't leave it; they can [delete it](/v8/api-reference/chat/conversations/delete-conversation).
+- **Space:** leaving the chat doesn't leave the space. The user can still see the conversation and read its history up to `leftAt`, and [Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it again. To leave the space, and its chat with it, use [Leave Space](/v8/api-reference/spaces/membership/leave-space).
+
+The membership row stays, inactive (`isActive: false`, `leftAt` set to now): a former group member still reads the history up to `leftAt`, and only an admin can [add them back](/v8/api-reference/chat/members/add-member). A suspended user can leave.
 
 ## Path Parameters
 
 <ParamField path="conversationId" type="string" required>
-  The ID of the conversation to leave.
+  UUID of the conversation to leave.
 </ParamField>
 
 ## Query Parameters
@@ -27,6 +30,10 @@ For group conversations, if the caller is the last `admin`, they must promote an
 <ParamField query="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as. The member who leaves. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
+
+## Real-time Event
+
+The conversation's connected members, the leaver included, receive a `member:left` socket event, `{ "conversationId": "…", "userId": "…" }`, and the leaver's sockets then leave the conversation's room. Nobody is notified otherwise.
 
 ## Response
 
@@ -36,7 +43,7 @@ For group conversations, if the caller is the last `admin`, they must promote an
 
 <AccordionGroup>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
     ```
@@ -64,7 +71,7 @@ For group conversations, if the caller is the last `admin`, they must promote an
     }
     ```
   </Accordion>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
@@ -76,13 +83,13 @@ For group conversations, if the caller is the last `admin`, they must promote an
     ```
   </Accordion>
   <Accordion title="Not a Member — 403">
-    The acting user can see the conversation but has no active membership row in it: a former member of the group (who left or was removed), or an active member of the space who hasn't opened its chat yet or left it while staying in the space ([Get Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it again).
+    The acting user can see the conversation but has no active membership row in it: a former member of the group (who left or was removed), or an active member of the space who hasn't opened its chat yet or left it while staying in the space ([Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it again).
     ```json
     { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
@@ -94,9 +101,18 @@ For group conversations, if the caller is the last `admin`, they must promote an
     ```
   </Accordion>
   <Accordion title="Last Admin — 409">
-    The caller is the group's only admin. Someone has to stay in charge, so another member must be made admin first.
+    The acting user is the group's only active admin. Another member must be made admin first.
     ```json
     { "error": "You are the last admin. Promote another member to admin before leaving.", "code": "chat/last-admin" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members): the React hook, whose `leave` calls this endpoint
+- [`chat.leaveConversation` in the Node SDK](/v8/node-sdk/chat#leaveconversation)
+- [`chat.leaveConversation` in the JS SDK](/v8/js-sdk/chat#leaveconversation)
+- [Check My Membership](/v8/api-reference/chat/members/check-my-membership)
+- [Update Member Role](/v8/api-reference/chat/members/update-member-role)
+- [Leave Space](/v8/api-reference/spaces/membership/leave-space)

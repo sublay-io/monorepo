@@ -10,7 +10,7 @@ description: "Get the acting user's own membership in a conversation"
 | **Bundle** | [`chat`](/v8/bundles) |
 | **Rate limit** | 120 requests per minute per IP |
 
-Returns the acting user's membership in a conversation: the token's user, or the user a service key names in `actingUserId`. `me` in the path always means that user.
+Returns the acting user's membership in a conversation: the token's user, or the user a service key names in `actingUserId`. `me` in the path always means that user. Reading it changes nothing; in a space chat it doesn't open the chat.
 
 Who may ask is exactly who may [read the conversation](/v8/api-reference/chat/conversations/fetch-conversation): anyone who can see it. Anyone else gets the same `404 chat/not-found` that read gives them, exactly like a conversation that doesn't exist ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
 
@@ -21,7 +21,7 @@ Who may ask is exactly who may [read the conversation](/v8/api-reference/chat/co
 ## Path Parameters
 
 <ParamField path="conversationId" type="string" required>
-  The ID of the conversation.
+  UUID of the conversation.
 </ParamField>
 
 ## Query Parameters
@@ -72,7 +72,7 @@ A flat object. `isMember` is always present; a field that describes a membership
 { "isMember": false, "leftAt": "2026-11-08T17:03:10.000Z" }
 ```
 
-```json A user with no membership yet (a space conversation they haven't opened)
+```json A user with no membership yet (an active member of the space who hasn't opened its chat)
 { "isMember": false }
 ```
 
@@ -85,14 +85,14 @@ A flat object. `isMember` is always present; a field that describes a membership
     { "error": "Invalid conversation id: expected a UUID.", "code": "chat/invalid-params", "param": "conversationId" }
     ```
   </Accordion>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
     ```
@@ -110,7 +110,7 @@ A flat object. `isMember` is always present; a field that describes a membership
     }
     ```
 
-    With a user token:
+    With a user token, or with no credentials:
 
     ```json
     {
@@ -120,11 +120,8 @@ A flat object. `isMember` is always present; a field that describes a membership
     }
     ```
   </Accordion>
-  <Accordion title="Missing token — 401">
-    The request had no credentials. The body is `text/plain` (`Unauthorized`), not JSON. An expired or invalid token returns `403` instead — see [Authentication](/v8/api-reference/authentication).
-  </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
@@ -139,5 +136,9 @@ A flat object. `isMember` is always present; a field that describes a membership
 
 ## See Also
 
-- [useCheckMyConversationMembership](/v8/hooks/chat/conversations/use-check-my-conversation-membership)
+- [`useCheckMyConversationMembership`](/v8/hooks/chat/conversations/use-check-my-conversation-membership): the React hook
+- [`chat.checkMyConversationMembership` in the Node SDK](/v8/node-sdk/chat#checkmyconversationmembership)
+- [`chat.checkMyConversationMembership` in the JS SDK](/v8/js-sdk/chat#checkmyconversationmembership)
 - [Leave Conversation](/v8/api-reference/chat/members/leave-conversation)
+- [Fetch Conversation](/v8/api-reference/chat/conversations/fetch-conversation)
+- [Mute Conversation](/v8/api-reference/chat/conversations/mute-conversation)

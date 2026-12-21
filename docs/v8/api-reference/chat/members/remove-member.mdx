@@ -10,18 +10,18 @@ description: "Remove a user from a group conversation"
 | **Bundle** | [`chat`](/v8/bundles) |
 | **Rate limit** | 60 requests per 5 minutes per IP |
 
-Removes an active member from a group conversation. The caller must be an active `admin`. Only group conversations support member removal (`400 chat/invalid-type` otherwise). A conversation the acting user can't see answers `404 chat/not-found`, exactly like one that doesn't exist, ahead of that and every other check ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
+Removes an active member from a group conversation. The acting user must be an active `admin`, and not suspended (also when a service key acts as them). Any member can be removed, another admin included; to remove yourself, [leave](/v8/api-reference/chat/members/leave-conversation). Only group conversations support member removal (`400 chat/invalid-type` otherwise). A conversation the acting user can't see answers `404 chat/not-found`, exactly like one that doesn't exist, ahead of that and every other check ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
 
-The removed user's membership row is soft-deactivated (`isActive: false`, `leftAt` set to now). They are evicted from the real-time room immediately.
+The removed user's membership row stays, inactive (`isActive: false`, `leftAt` set to now). They can still read the conversation's history up to `leftAt`, and an admin can [add them back](/v8/api-reference/chat/members/add-member).
 
 ## Path Parameters
 
 <ParamField path="conversationId" type="string" required>
-  The ID of the conversation.
+  UUID of the conversation.
 </ParamField>
 
 <ParamField path="userId" type="string" required>
-  The ID of the user to remove. Your own id is refused (`400 chat/own-member-id`): to leave, use [`DELETE /chat/conversations/:conversationId/members/me`](/v8/api-reference/chat/members/leave-conversation).
+  UUID of the user to remove. Your own id is refused (`400 chat/own-member-id`): to leave, use [`DELETE /chat/conversations/:conversationId/members/me`](/v8/api-reference/chat/members/leave-conversation).
 </ParamField>
 
 ## Query Parameters
@@ -29,6 +29,10 @@ The removed user's membership row is soft-deactivated (`isActive: false`, `leftA
 <ParamField query="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as. Must be an active `admin` of the conversation. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
+
+## Real-time Event
+
+The group's connected members, the removed user included, receive a `member:left` socket event, `{ "conversationId": "…", "userId": "…" }`, and the removed user's sockets then leave the conversation's room, so they get no more of its live events. Nobody is notified otherwise.
 
 ## Response
 
@@ -44,18 +48,19 @@ The removed user's membership row is soft-deactivated (`isActive: false`, `leftA
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
   <Accordion title="Invalid Type — 400">
+    The conversation is a direct or space conversation.
     ```json
     { "error": "Members can only be removed from group conversations.", "code": "chat/invalid-type" }
     ```
@@ -72,8 +77,19 @@ The removed user's membership row is soft-deactivated (`isActive: false`, `leftA
     { "error": "Only group admins can remove members.", "code": "chat/forbidden" }
     ```
   </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting admin is suspended, also when a service key acts as them. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
@@ -85,8 +101,17 @@ The removed user's membership row is soft-deactivated (`isActive: false`, `leftA
     ```
   </Accordion>
   <Accordion title="Member Not Found — 404">
+    `userId` isn't an active member of the group: never in it, or already gone.
     ```json
     { "error": "Member not found in this conversation.", "code": "chat/member-not-found" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members): the React hook, whose `removeMember` calls this endpoint
+- [`chat.removeMember` in the Node SDK](/v8/node-sdk/chat#removemember)
+- [`chat.removeMember` in the JS SDK](/v8/js-sdk/chat#removemember)
+- [Leave Conversation](/v8/api-reference/chat/members/leave-conversation)
+- [Add Member](/v8/api-reference/chat/members/add-member)

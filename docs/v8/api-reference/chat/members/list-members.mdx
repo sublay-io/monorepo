@@ -10,36 +10,32 @@ description: "List the active members of a conversation"
 | **Bundle** | [`chat`](/v8/bundles) |
 | **Rate limit** | 120 requests per minute per IP |
 
-Returns a paginated list of active [ConversationMember](/v8/data-models/conversation-member) objects, each with the member's user summary included. The caller must be an active member: a former member of a group (who left or was removed), or an active member of the space who hasn't opened its chat yet or left it while staying in the space, gets `403 chat/not-a-member`.
+Returns a page of the conversation's active [members](/v8/data-models/conversation-member), each with its `user`, oldest member first (by when the membership row was created; a member added back keeps their first date). Works for every type: the two people of a direct conversation, a group's members, and the members of a space chat who have opened it, which isn't every member of the space. Each member's mute state appears only on the acting user's own row. The caller must be an active member: a former member of a group (who left or was removed), or an active member of the space who hasn't opened its chat yet or left it while staying in the space, gets `403 chat/not-a-member`.
 
 A conversation the caller can't see answers `404 chat/not-found`, exactly like one that doesn't exist: a direct or group conversation they were never in, or a space chat whose space they aren't an active member of or can't see ([visibility](/v8/data-models/space#visibility)), including a pending, rejected or banned member and someone who left or was removed from the space, even while they still hold a conversation membership. See [who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation).
 
 ## Path Parameters
 
 <ParamField path="conversationId" type="string" required>
-  The ID of the conversation.
+  UUID of the conversation.
 </ParamField>
 
 ## Query Parameters
 
-<ParamField query="page" type="number">
-  Page number (1-indexed): a whole number, `1` or more. Defaults to `1`. Any other value returns `400 chat/invalid-query` with `param: "page"`.
+<ParamField query="page" type="number" default={1}>
+  Page number (1-indexed): a whole number, `1` or more. Any other value returns `400 chat/invalid-query` with `param: "page"`.
 </ParamField>
 
-<ParamField query="limit" type="number">
-  Members per page: a whole number from `1` to `100`. Defaults to `50`. A larger value returns `400 chat/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
+<ParamField query="limit" type="number" default={50}>
+  Members per page: a whole number from `1` to `100`. A larger value returns `400 chat/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
 <ParamField query="role" type="string">
-  Filter by role. Accepted values: `admin`, `member`. If omitted, all roles are returned.
+  Only members with this role: `admin` or `member`. Only group members have a role, so on a direct or space conversation either value returns no one. Any other value returns `400 chat/invalid-query`. Left out, everyone is returned.
 </ParamField>
 
 <ParamField query="include" type="string | string[]">
   `files` — adds each member's `user.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
-</ParamField>
-
-<ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Must be an active member of the conversation. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
 
 ### Space-scoped Reputation
@@ -60,6 +56,10 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
   `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
 </ParamField>
 
+<ParamField query="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as. Must be an active member of the conversation. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
+</ParamField>
+
 ## Response
 
 <ResponseField name="data" type="ConversationMember[]">
@@ -76,11 +76,45 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
   </Expandable>
 </ResponseField>
 
+```json
+{
+  "data": [
+    {
+      "id": "c4e6a8b0-2d4f-4a6c-8e0a-1b3d5f7a9c21",
+      "conversationId": "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+      "userId": "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
+      "role": "admin",
+      "lastReadAt": "2026-12-21T09:41:00.000Z",
+      "mutedUntil": null,
+      "mutedForever": false,
+      "isActive": true,
+      "leftAt": null,
+      "createdAt": "2026-12-01T08:00:00.000Z",
+      "updatedAt": "2026-12-21T09:41:00.000Z",
+      "user": { "id": "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64", "foreignId": null, "role": "visitor", "name": "Dana Levi", "username": "dana", "avatar": null, "avatarFileId": null, "reputation": 40, "metadata": {} }
+    },
+    {
+      "id": "d5f7b9c1-3e5a-4b7d-9f1b-2c4e6a8d0b32",
+      "conversationId": "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+      "userId": "8c2e4f6a-1b3d-4a5c-9e7f-0d2b4c6e8a17",
+      "role": "member",
+      "lastReadAt": null,
+      "isActive": true,
+      "leftAt": null,
+      "createdAt": "2026-12-01T08:00:00.000Z",
+      "updatedAt": "2026-12-01T08:00:00.000Z",
+      "user": { "id": "8c2e4f6a-1b3d-4a5c-9e7f-0d2b4c6e8a17", "foreignId": null, "role": "visitor", "name": "Maya Cohen", "username": "maya", "avatar": null, "avatarFileId": null, "reputation": 12, "metadata": {} }
+    }
+  ],
+  "pagination": { "page": 1, "pageSize": 50, "totalPages": 1, "totalItems": 2, "hasMore": false }
+}
+```
+
 ## Error Responses
 
 <AccordionGroup>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
     ```
@@ -108,20 +142,26 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
     }
     ```
   </Accordion>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Invalid Query — 400">
+    `page`, `limit`, `role`, `include` or a reputation option has a value it doesn't take, or `actingUserId` isn't a UUID. `param` names the field.
+    ```json
+    { "error": "limit: Limit must be at most 100.", "code": "chat/invalid-query", "param": "limit" }
+    ```
+  </Accordion>
+  <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
-  <Accordion title="Forbidden — 403">
-    The acting user can see the conversation but has no active membership row in it: a former member of the group (who left or was removed), or an active member of the space who hasn't opened its chat yet or left it while staying in the space ([Get Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it again).
+  <Accordion title="Not a Member — 403">
+    The acting user can see the conversation but has no active membership row in it: a former member of the group (who left or was removed), or an active member of the space who hasn't opened its chat yet or left it while staying in the space ([Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it again).
     ```json
     { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
@@ -133,3 +173,11 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members): the React hook
+- [`chat.fetchConversationMembers` in the Node SDK](/v8/node-sdk/chat#fetchconversationmembers)
+- [`chat.fetchConversationMembers` in the JS SDK](/v8/js-sdk/chat#fetchconversationmembers)
+- [Add Member](/v8/api-reference/chat/members/add-member)
+- [Check My Membership](/v8/api-reference/chat/members/check-my-membership)

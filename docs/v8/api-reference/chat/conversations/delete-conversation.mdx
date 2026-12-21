@@ -10,25 +10,32 @@ description: "Delete a group or space conversation and all its messages"
 | **Bundle** | [`chat`](/v8/bundles) |
 | **Rate limit** | 10 requests per 5 minutes per IP |
 
-Permanently deletes a conversation and all associated messages, members, reactions, and file attachments. This action is irreversible.
+Permanently deletes a `group` or `space` conversation with everything in it: its messages and their reactions, files and reports, its members, and its avatar. It can't be undone. Direct conversations can't be deleted (`400 chat/cannot-delete-dm`). A conversation the acting user can't see answers `404 chat/not-found`, exactly like one that doesn't exist, ahead of that and every other check ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
 
-Direct conversations (`type: "direct"`) cannot be deleted. A conversation the acting user can't see answers `404 chat/not-found`, exactly like one that doesn't exist, ahead of that and every other check ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
+Who may delete it:
 
-**Authorization:**
-- `group` conversations: caller must be an active `admin` member.
-- `space` conversations: caller must be an active member of the parent Space and of its conversation whose role there is `admin`, given in that space or coming from an admin role in a space above it ([power from above](/v8/data-models/space-member#power-from-above)) (a banned admin is refused).
+- **Group:** an active member whose `role` is `admin`.
+- **Space:** an active member of the space whose role there is `admin`, given in that space or coming from an admin role in a space above it ([power from above](/v8/data-models/space-member#power-from-above)). Moderators can't. Power from above counts only for an active member of the space itself, and a ban here or above cancels it. They don't need to have opened the chat.
+
+Deleting a space conversation doesn't delete the space. The next [Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) call creates a new, empty one.
+
+The acting user's suspension doesn't stop the delete.
 
 ## Path Parameters
 
 <ParamField path="conversationId" type="string" required>
-  The ID of the conversation to delete.
+  UUID of the conversation to delete.
 </ParamField>
 
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Must be allowed to delete the conversation (see **Authorization** above). A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. Must be allowed to delete the conversation (see above). A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
+
+## Real-time Event
+
+Every member connected to chat receives a `conversation:deleted` socket event, `{ "conversationId": "…" }`. The SDK's `ChatProvider` removes the conversation from the list ([Real-time Features](/v8/sdk/chat/real-time)). Nobody is notified otherwise.
 
 ## Response
 
@@ -38,7 +45,7 @@ Direct conversations (`type: "direct"`) cannot be deleted. A conversation the ac
 
 <AccordionGroup>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
     ```
@@ -66,13 +73,14 @@ Direct conversations (`type: "direct"`) cannot be deleted. A conversation the ac
     }
     ```
   </Accordion>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
   <Accordion title="Cannot Delete DM — 400">
+    The conversation is a direct conversation.
     ```json
     { "error": "Direct conversations cannot be deleted.", "code": "chat/cannot-delete-dm" }
     ```
@@ -96,7 +104,7 @@ Direct conversations (`type: "direct"`) cannot be deleted. A conversation the ac
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
@@ -108,3 +116,11 @@ Direct conversations (`type: "direct"`) cannot be deleted. A conversation the ac
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useDeleteConversation`](/v8/hooks/chat/conversations/use-delete-conversation): the React hook
+- [`chat.deleteConversation` in the Node SDK](/v8/node-sdk/chat#deleteconversation)
+- [`chat.deleteConversation` in the JS SDK](/v8/js-sdk/chat#deleteconversation)
+- [Leave Conversation](/v8/api-reference/chat/members/leave-conversation)
+- [Update Conversation](/v8/api-reference/chat/conversations/update-conversation)

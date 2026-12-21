@@ -16,7 +16,7 @@ Decide whether to show the tools with the space's `memberPermissions.canModerate
 [`useModerateSpaceEntity`](/v8/hooks/spaces/use-moderate-space-entity) and [`useModerateSpaceComment`](/v8/hooks/spaces/use-moderate-space-comment) take `action: "remove"` or `"approve"` and an optional `moderationReason` (up to 1,000 characters), which the author can read.
 
 - **Removing** hides the content from everyone but its author, moderators included. A removed entity is left out of lists, search and AI Ask, and a fetch by id returns a [placeholder](/v8/data-models/entity#removed-entities). A removed comment stays in its thread as a [placeholder](/v8/data-models/comment#placeholders), with the replies under it kept.
-- **Approving** marks content `"approved"`, and brings removed content back for everyone.
+- **Approving** marks content `"approved"`, and brings removed content back for everyone. Moderators get removed entities as placeholders too, and no list returns them. To undo a removal, keep the entity's id (a report carries it): a fetch by id returns the placeholder with `moderationStatus: "removed"`, which is enough to show a Restore button. A removed comment stays in its thread, so it can be restored from there.
 - The author isn't notified, no webhook is sent, and nobody's reputation changes. Removing twice changes nothing; content its author deleted takes no moderation.
 
 [`useSetSpaceEntityNsfw`](/v8/hooks/spaces/use-set-space-entity-nsfw) labels an entity NSFW, or clears the label, without hiding it. Readers decide how to show it with `nsfwEffective`, which stays `true` while the space counts as NSFW. See [NSFW flagging](/v8/data-models/entity#nsfw-flagging).
@@ -159,39 +159,50 @@ const reports = await fetchReports({ spaceId });
 
 A space's chat messages can be removed but not approved: they are never held for approval, and a removal can't be undone through the API. A removed message stays as a [placeholder](/v8/data-models/chat-message#deleted-and-removed-messages) for everyone but its sender, with its content and sender hidden, and everyone with the conversation open gets the change in real time. The moderator doesn't have to be in the conversation.
 
-There is no hook for it. A reported message is removed with [`useHandleSpaceReport`](/v8/hooks/reports/use-handle-space-report) and `remove-message`. To remove one directly, send [Moderate Message](/v8/api-reference/spaces/moderation/moderate-message) with the user's access token, which `useAuth` keeps fresh:
+There is no hook for it. A reported message is removed with [`useHandleSpaceReport`](/v8/hooks/reports/use-handle-space-report) and `remove-message`. To remove one directly, send [Moderate Message](/v8/api-reference/spaces/moderation/moderate-message) with the user's access token from `useAuth`. The SDK refreshes the token only for its own requests. If yours gets a `401` or `403` with no `code`, the token has expired: get a new one with `requestNewAccessToken` and send the request once more.
 
 ```tsx
 import { useState } from "react";
 import { useAuth, useProject } from "@sublay/react-js";
 
 function RemoveMessageButton({ spaceId, messageId }: { spaceId: string; messageId: string }) {
-  const { accessToken } = useAuth();
+  const { accessToken, requestNewAccessToken } = useAuth();
   const { projectId } = useProject();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
   if (!accessToken) return null;
 
+  const send = (token: string) =>
+    fetch(
+      `https://api.sublay.io/v8/${projectId}/spaces/${spaceId}/chat/messages/${messageId}/moderation`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action: "remove", moderationReason: "Spam" }),
+      },
+    );
+
   const remove = async () => {
     setBusy(true);
     setMessage("");
     try {
-      const response = await fetch(
-        `https://api.sublay.io/v8/${projectId}/spaces/${spaceId}/chat/messages/${messageId}/moderation`,
-        {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: JSON.stringify({ action: "remove", moderationReason: "Spam" }),
-        },
-      );
+      let response = await send(accessToken);
+      let body = await response.json().catch(() => null);
+      // An expired access token gets a bare 401 or 403 with no `code`:
+      // get a new one and send once more.
+      if ((response.status === 401 || response.status === 403) && !body?.code) {
+        response = await send(await requestNewAccessToken());
+        body = await response.json().catch(() => null);
+      }
       if (!response.ok) {
-        const body = await response.json().catch(() => null);
         setMessage(body?.error ?? "Couldn't remove it. Try again.");
       }
+    } catch {
+      setMessage("Couldn't remove it. Try again.");
     } finally {
       setBusy(false);
     }

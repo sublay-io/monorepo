@@ -11,7 +11,7 @@ A `Conversation` is a chat between users, in the [`chat`](/v8/bundles) bundle. T
 |----------|------|-------------|
 | `id` | `string` | Unique conversation identifier (UUID). |
 | `type` | `"direct" \| "group" \| "space"` | Conversation type. |
-| `name` | `string \| null` | Display name (max 100 characters), set on a group or space conversation by its creator or with [Update Conversation](/v8/api-reference/chat/conversations/update-conversation). Always `null` for direct conversations; `null` for a space conversation until someone sets it. |
+| `name` | `string \| null` | Display name (max 100 characters). Set on a group when it is [created](/v8/api-reference/chat/conversations/create-group) or with [Update Conversation](/v8/api-reference/chat/conversations/update-conversation); a space conversation has none until its space's admins or moderators set one with Update Conversation. Always `null` for direct conversations. |
 | `description` | `string \| null` | Description (max 500 characters), set like `name`. Always `null` for direct conversations. |
 | `spaceId` | `string \| null` | The Space this conversation belongs to. Set only when `type` is `"space"`. |
 | `directKey` | `string \| null` | Identifies the pair of members of a `direct` conversation. Set on direct conversations only; `null` for group and space conversations. |
@@ -37,7 +37,7 @@ When listing conversations (e.g. in an inbox), the API returns `ConversationPrev
 | `mutedUntil` | `string \| null` | When the current user's timed mute of the conversation ends (ISO timestamp). `null` when they haven't muted it, or muted it with no end (see `mutedForever`). |
 | `mutedForever` | `boolean` | `true` when the current user muted the conversation with no end. |
 | `lastMessage` | `ConversationPreviewLastMessage \| null` | The most recent top-level message in the conversation (thread replies are never the last message), as a preview subset — see [ConversationPreviewLastMessage](#conversationpreviewlastmessage). `null` if there is no top-level message. A [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages) last message is shown as its placeholder. |
-| `otherMembers` | `UserSummary[]` | Up to 5 active members other than the current user, as [user summaries](/v8/data-models/user#user-summary) (each with `avatarFile` when `include` contains `"files"`). Populated for `direct` and `group` conversations (a DM/group has no `name`, so the counterparty supplies the title/avatar); capped at 5 (use `memberCount` for the group total); empty for `space` conversations. |
+| `otherMembers` | `UserSummary[]` | Up to 5 active members other than the current user, as [user summaries](/v8/data-models/user#user-summary) (each with `avatarFile` when `include` contains `"files"`). Populated for `direct` and `group` conversations (a direct conversation has no `name` and a group may have none, so the other members supply the title and avatar); capped at 5 (use `memberCount` for the group total); empty for `space` conversations, which have no `name` until one is set: title a space chat from its space (`spaceId`). |
 
 ### ConversationPreviewLastMessage
 

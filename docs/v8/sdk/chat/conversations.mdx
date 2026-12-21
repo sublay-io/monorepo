@@ -164,9 +164,16 @@ Pass `avatarFile: { file }` to upload the group's avatar with it, processed as t
 [`useConversation`](/v8/hooks/chat/conversations/use-conversation) loads one conversation with the user's own membership (`currentMember`) and `memberCount`, and returns `update` and `deleteConversation`. With `ChatProvider` mounted, another member's change is applied to it, and it becomes `null` when the conversation is deleted or the user leaves.
 
 ```tsx
-import { useConversation } from "@sublay/react-js";
+import { useConversation, useUser } from "@sublay/react-js";
 
 export function ConversationHeader({ conversationId }: { conversationId: string }) {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to see this conversation.</p>;
+  // A new key for each account, so the conversation loads again for the user now signed in.
+  return <Header key={user.id} conversationId={conversationId} />;
+}
+
+function Header({ conversationId }: { conversationId: string }) {
   const { conversation, loading } = useConversation({ conversationId });
 
   if (!conversation) return <p>{loading ? "Loading…" : "This conversation isn't available."}</p>;
@@ -192,14 +199,25 @@ Deleting is permanent and removes every message for everyone. [`useDeleteConvers
 [`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members) loads the active members 50 at a time, oldest first, and returns `addMember`, `removeMember`, `changeRole` and `leave`. Member management is for groups only, by an active admin who isn't suspended. An admin can demote any other admin, the creator included, but not themselves, and a group's last admin can't leave (they can delete the group instead). A removed member, or one who left, keeps read access to the history up to that point, and an admin can add them back.
 
 ```tsx
-import { useConversation, useConversationMembers } from "@sublay/react-js";
+import { useConversation, useConversationMembers, useUser } from "@sublay/react-js";
 
-export function MemberList({ conversationId, myId }: { conversationId: string; myId: string }) {
+export function MemberList({ conversationId }: { conversationId: string }) {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to see the members.</p>;
+  // A new key for each account: the members are the hook's own state, not reloaded for a new user.
+  return <Members key={user.id} myId={user.id} conversationId={conversationId} />;
+}
+
+function Members({ conversationId, myId }: { conversationId: string; myId: string }) {
   const { conversation } = useConversation({ conversationId });
   const { members, hasMore, loading, loadMore, removeMember, changeRole } =
     useConversationMembers({ conversationId });
 
-  const iAmAdmin = conversation?.type === "group" && conversation.currentMember?.role === "admin";
+  // A former admin's inactive row keeps `role: "admin"`, so check `isActive` too.
+  const iAmAdmin =
+    conversation?.type === "group" &&
+    conversation.currentMember?.isActive === true &&
+    conversation.currentMember.role === "admin";
 
   return (
     <ul>

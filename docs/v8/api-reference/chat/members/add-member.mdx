@@ -14,7 +14,7 @@ Adds a user to a group conversation. Only group conversations support explicit m
 
 The acting user must be an active `admin` of the group, and not suspended (also when a service key acts as them). The added user must exist in the project, and no block may run either way between them and the admin; blocks with other members don't matter. The added user isn't asked: they become a member at once.
 
-- **New members** join as `member`.
+- **New members** join as `member`, with `lastReadAt: null`, so every message already in the group counts as unread for them.
 - **Former members**, who left or were removed, are added back as `member`: `isActive` is `true` again, `leftAt` is cleared, `lastReadAt` is set to now (so earlier messages don't count as unread), and a role they held before, such as `admin`, isn't restored.
 - **Current members** are returned unchanged with `200`.
 
@@ -64,6 +64,12 @@ Returns the [ConversationMember](/v8/data-models/conversation-member) record for
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Params — 400">
+    `conversationId` isn't a UUID. Checked before sign-in and the endpoint's other checks.
+    ```json
+    { "error": "Invalid conversation id: expected a UUID.", "code": "chat/invalid-params", "param": "conversationId" }
+    ```
+  </Accordion>
   <Accordion title="Invalid Body — 400">
     `userId` is missing or isn't a UUID, or `actingUserId` isn't a UUID. `param` names the field.
     ```json

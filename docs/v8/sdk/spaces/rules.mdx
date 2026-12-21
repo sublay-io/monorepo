@@ -3,7 +3,7 @@ title: "Rules"
 description: "Create and manage a space's rules"
 ---
 
-This guide shows how to build a space's rules screen: the rules for everyone who visits, and an editor where the space's admins add, edit, delete and reorder them. You need the `spaces` [bundle](/v8/bundles). Everything here is exported by `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo`.
+This guide shows how to build a space's rules screen: the rules for everyone who visits, and an editor where the space's admins add, edit, delete and reorder them. You need the `spaces` [bundle](/v8/bundles). Everything here is exported by `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo`. The samples are for the web; in React Native use `View`, `Text`, `TextInput` and `Pressable`, and `Alert.alert` in place of `window.confirm`.
 
 ## How Rules Work
 
@@ -114,10 +114,12 @@ function RulesEditor({ spaceId }: { spaceId: string }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [message, setMessage] = useState("");
+  const [moving, setMoving] = useState(false);
 
   useEffect(() => {
     let current = true;
     setRules(null);
+    setMessage("");
     fetchSpaceRules({ spaceId })
       .then(({ data }) => current && setRules(data))
       .catch(() => current && setMessage("Couldn't load the rules."));
@@ -168,14 +170,20 @@ function RulesEditor({ spaceId }: { spaceId: string }) {
       if (editingId === rule.id) resetForm();
     });
 
+  // One reorder at a time: two overlapping requests can mix their orders.
   const move = (index: number, by: -1 | 1) =>
     run(async () => {
-      if (!rules) return;
+      if (!rules || moving) return;
       const next = [...rules];
       const [moved] = next.splice(index, 1);
       next.splice(index + by, 0, moved);
-      const { data } = await reorderRules({ spaceId, ruleIds: next.map((r) => r.id) });
-      setRules(data);
+      setMoving(true);
+      try {
+        const { data } = await reorderRules({ spaceId, ruleIds: next.map((r) => r.id) });
+        setRules(data);
+      } finally {
+        setMoving(false);
+      }
     });
 
   if (!rules) return <p>{message || "Loading…"}</p>;
@@ -187,8 +195,8 @@ function RulesEditor({ spaceId }: { spaceId: string }) {
           <li key={rule.id}>
             <strong>{rule.title}</strong>
             {rule.description && <p>{rule.description}</p>}
-            <button disabled={i === 0} onClick={() => move(i, -1)}>Up</button>
-            <button disabled={i === rules.length - 1} onClick={() => move(i, 1)}>Down</button>
+            <button disabled={moving || i === 0} onClick={() => move(i, -1)}>Up</button>
+            <button disabled={moving || i === rules.length - 1} onClick={() => move(i, 1)}>Down</button>
             <button
               onClick={() => {
                 setEditingId(rule.id);
@@ -223,7 +231,7 @@ The server checks every request again, so an editor shown by mistake only leads 
 
 ## From Your Server
 
-With a service key, the [Node SDK](/v8/node-sdk/spaces-moderation#rules) has the same six functions. The writes need `actingUserId`: an admin of the space, who is recorded as the rule's `lastApprovedBy`. To set up rules for a new space, create them with that admin in the order they should appear.
+With a service key, the [Node SDK](/v8/node-sdk/spaces-moderation#rules) has the same six functions. The writes need `actingUserId`: an admin of the space, who is recorded as the rule's `lastApprovedBy`. To set up rules for a new space, create them with that admin one after another, awaiting each, in the order they should appear: creates sent at the same time can get the same `order`.
 
 ## See Also
 

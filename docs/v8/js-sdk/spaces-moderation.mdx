@@ -196,7 +196,7 @@ const result = await sublay.spaces.moderateSpaceChatMessage({
 
 ## Rules
 
-A space's rules are its guidelines, each a title and an optional description, in an order its admins choose. Anyone who can see the space reads them, whatever its `readingPermission`. Only its admins, and admins of a space above it, change them; moderators can't. The writes need the signed-in user to be one of those admins. Nobody is notified of a change. See the [Rules guide](/v8/sdk/spaces/rules) and the [Rule data model](/v8/data-models/rule).
+A space's rules are its guidelines, each a title and an optional description, in an order its admins choose. Anyone who can see the space reads them, whatever its `readingPermission`. Only its admins, and admins of a space above it, change them; moderators can't. The reads need no sign-in: with nobody signed in the client sends no token and reads as a visitor, so the rules of a private space answer `404 space/not-found`. The writes need the signed-in user to be one of those admins; with nobody signed in they fail with `401`. Nobody is notified of a change. See the [Rules guide](/v8/sdk/spaces/rules) and the [Rule data model](/v8/data-models/rule).
 
 ### createRule
 
@@ -232,7 +232,7 @@ const rule = await sublay.spaces.createRule({
 
 ### fetchSpaceRules
 
-Fetches every rule of a space, sorted by `order`, as the signed-in user sees them. The list isn't paginated. A space you fetch doesn't include its rules.
+Fetches every rule of a space, sorted by `order`, as the signed-in user sees them, or as a visitor when nobody is signed in. The list isn't paginated. A space you fetch doesn't include its rules.
 
 **Endpoint:** [`GET /spaces/:spaceId/rules`](/v8/api-reference/spaces/rules/list-rules)
 

@@ -24,25 +24,39 @@ The user must be signed in and be an admin of the space, or of a space above it 
 import { useState } from "react";
 import { isSublayError, useReorderRules, type Rule } from "@sublay/react-js";
 
-function ReorderableRules({ spaceId, initialRules }: { spaceId: string; initialRules: Rule[] }) {
+// `rules` is the list the parent loaded with useFetchSpaceRules;
+// `onReordered` replaces it with the server's new order.
+function ReorderableRules({
+  spaceId,
+  rules,
+  onReordered,
+}: {
+  spaceId: string;
+  rules: Rule[];
+  onReordered: (rules: Rule[]) => void;
+}) {
   const reorderRules = useReorderRules();
-  const [rules, setRules] = useState(initialRules);
+  const [moving, setMoving] = useState(false);
   const [message, setMessage] = useState("");
 
   const move = async (index: number, by: -1 | 1) => {
+    if (moving) return; // one reorder at a time: overlapping requests can mix their orders
     const next = [...rules];
     const [moved] = next.splice(index, 1);
     next.splice(index + by, 0, moved);
     setMessage("");
+    setMoving(true);
     try {
       const { data } = await reorderRules({ spaceId, ruleIds: next.map((r) => r.id) });
-      setRules(data);
+      onReordered(data);
     } catch (err) {
       setMessage(
         isSublayError(err) && err.code === "rule/invalid-ids"
           ? "The rules changed. Reload the page and try again."
           : "Couldn't move the rule. Try again.",
       );
+    } finally {
+      setMoving(false);
     }
   };
 
@@ -52,8 +66,8 @@ function ReorderableRules({ spaceId, initialRules }: { spaceId: string; initialR
         {rules.map((rule, i) => (
           <li key={rule.id}>
             {rule.title}
-            <button disabled={i === 0} onClick={() => move(i, -1)}>Up</button>
-            <button disabled={i === rules.length - 1} onClick={() => move(i, 1)}>Down</button>
+            <button disabled={moving || i === 0} onClick={() => move(i, -1)}>Up</button>
+            <button disabled={moving || i === rules.length - 1} onClick={() => move(i, 1)}>Down</button>
           </li>
         ))}
       </ol>

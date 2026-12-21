@@ -10,7 +10,9 @@ description: "Invite a user by email, userId, or username"
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Creates an invitation, addressed by **exactly one** of `email`, `userId`, or `username`. Requires the `invite` capability. Always sends an email (no toggle). Fires `workspace.invite.created`.
+Creates an invitation, addressed by **exactly one** of `email`, `userId`, or `username`. The acting user needs the `invite` capability on this workspace, judged on their resolved capabilities here (their own member row, what reaches down from above, and all seven for an owner of this workspace or one above it). Account suspension doesn't affect workspaces.
+
+After answering, Sublay emails the invitee, with no setting to turn it off: to the invited `email`, or to the account's email for an invite by `userId` or `username` (an account with no email gets no email). The email names the workspace and links to your [`workspaces.inviteAcceptUrl`](/v8/sdk/workspaces/overview#project-settings) with `?workspaceInviteId=<invitation id>` added. It also fires the [`workspace.invite.created`](/v8/sdk/workspaces/webhooks) webhook, with `data: { invitationId, workspaceId }`. No in-app notification is created.
 
 <Warning>
   **Requires `workspaces.inviteAcceptUrl` on the project.** The invitation email's only call to action is a deep-link built from that setting, and it has no default — so an unconfigured project cannot create invitations at all. Without it this endpoint returns `409 workspace/missing-invite-accept-url` and persists nothing (no invitation row, no email, no webhook).
@@ -24,6 +26,8 @@ The invited rank is named in **either coordinate** — `rank` (absolute) or `rel
 
 The inviter is the caller's own token subject, or — for a service key — the `actingUserId` it names, which a key must send. The invitation's `invitedById` records the inviter. Both floors are skipped for an owner or ancestor owner.
 
+The grant is checked only here. An invitation stays acceptable when its inviter later loses `invite`, leaves, or is deleted; [revoke](/v8/api-reference/workspaces/invitations/revoke-invite) it if that should end it. Accepting creates a member row with exactly the stored `capabilities`, `permissions`, `rank` and `title`.
+
 <Note>
   **A tier cannot grow itself.** Because the rank floor is strict, a rank-5 manager with a direct member row can invite rank 6, 7, 8… but **never another rank 5**. Minting a peer needs someone above that tier, and no ranked member at all clears the floor for **rank 0**. If your product has a server-driven "add a manager" action, act as the owner for it.
 
@@ -33,15 +37,15 @@ The inviter is the caller's own token subject, or — for a service key — the 
 <Warning>
   **Omitting the rank field is the easiest way in the whole API to mint rank 0.** The default is `relativeRank: 1` — one rung below the inviter — and *apex* is where an inviter with no member row on this workspace stands. So for an **owner**, an **ancestor owner** or a **reach-holder** with no direct row, one below apex **is rank 0**: the most senior rung on the ladder, handed out by leaving a field off.
 
-  That is semantically right — one below apex *is* the top rung — and it is not changing. But it inverts the intuition that omitting a field is the cautious choice, and it lands squarely on the path this page calls the happy path. The scenario to watch is the **backend invite flow**: a server route that invites people with a service key acting as the owner, sending an address and capabilities and no rank, mints a workspace full of rank-0 members — each one able to manage everyone else, and none of them manageable by anyone but the owner. If a service-key flow wants new members at the **bottom** of the ladder, it must name a coordinate (`rank: 10`, or `relativeRank` against an `actingUserId` who actually sits in the ladder) rather than rely on the default.
+  That is semantically right — one below apex *is* the top rung. But it inverts the intuition that omitting a field is the cautious choice, and it lands squarely on the path this page calls the happy path. The scenario to watch is the **backend invite flow**: a server route that invites people with a service key acting as the owner, sending an address and capabilities and no rank, mints a workspace full of rank-0 members — each one able to manage everyone else, and none of them manageable by anyone but the owner. If a service-key flow wants new members at the **bottom** of the ladder, it must name a coordinate (`rank: 10`, or `relativeRank` against an `actingUserId` who actually sits in the ladder) rather than rely on the default.
 
   **The milder collision applies to in-ladder inviters.** A rank-0 lead who invites six people with no rank field gets six rank-1 members, and equals cannot act on equals — none of those six can manage each other; only the lead can. Often correct for a flat team, and worth deciding on purpose rather than discovering later. If your product has tiers, name one on the invite.
 </Warning>
 
 **Duplicate handling:**
-- Inviting an **existing member** → `409` (change the grant via [Update Member](/v8/api-reference/workspaces/members/update-member)).
+- Inviting an **existing member** of this workspace, or its **owner** → `409 workspace/already-member` (change a member's grant via [Update Member](/v8/api-reference/workspaces/members/update-member)). Someone whose standing here only comes from above (an ancestor owner, or a capability reaching down) is not a member and can be invited; accepting gives them a member row here.
 - A **live** invite (`pending` and not past `expiresAt`) for the same target → the existing invitation is **updated in place**, under the same `id`, and its 14-day expiry restarts. This answers `200` instead of `201`, sends the invitation email again, and fires `workspace.invite.created` again with the same `invitationId`. See [what a re-invite does to the grant](#what-a-re-invite-does-to-the-grant) — it is not a plain replace.
-- A **terminal** (`accepted`/`declined`/`revoked`) or **effectively-expired** invite does **not** block — a fresh `pending` is created. (An `accepted` invite means the user is already a member, so re-inviting them returns `409` instead.)
+- A **terminal** (`accepted`/`declined`/`revoked`) or **effectively-expired** invite does **not** block — a fresh `pending` is created, with a new `id` and a new `201`. (Someone who accepted and is still a member gets the `409` above.)
 
 Two invites for the same person sent at the same time leave one invitation.
 
@@ -54,6 +58,7 @@ This endpoint doubles as an **upsert**, so a second call for a target who alread
 - **Omitted → preserved.** The stored value is kept as-is. It is *not* re-defaulted, and not blanked. This is what makes a bare "Resend invitation" button that sends only the address safe: a deliberate `rank: 10` contractor invite stays at rank 10 no matter who presses it.
 - **Explicitly supplied → overwritten.** Refreshing a grant is a real use of this route, so naming a value still changes it. An explicitly empty array (`capabilities: []`) is a value, not an omission, and does clear the field.
 - **An explicit `relativeRank` re-resolves against the *current* caller.** The offset is anchored on whoever is calling now, not on whoever created the invitation — so `relativeRank: 1` sent by a rank-3 member rewrites the invitation to rank 4, while the same field sent by the owner rewrites it to rank 0. If you mean "leave the rank alone", send neither rank field.
+- **The inviter and the target are rewritten.** `invitedById` becomes the current caller, so the invitee's inbox names them. `userId` and `email` are set from this request's target: a re-invite by `userId` or `username` leaves `email: null`. [Resend Invite](/v8/api-reference/workspaces/invitations/resend-invite) changes neither.
 
 <Note>
   A re-invite may **preserve** a rank the current caller could not have minted themselves — omission is not a write, so no floor is re-applied to it. That is deliberate and matches [Resend Invite](/v8/api-reference/workspaces/invitations/resend-invite), which extends the very same invitation, rank intact, on the same `invite` capability. Values you *do* supply are floored normally.
@@ -94,7 +99,7 @@ This endpoint doubles as an **upsert**, so a second call for a target who alread
 <ParamField body="rank" type="number">
   Initial **absolute** rank to apply on accept, from `0` to `2147483647`. For a direct-member inviter it must be strictly larger (less senior) than their own; a reach-holder inviter (no direct row) may set any rank.
 
-  **No longer required.** Omit it and `relativeRank` both, and the server applies `relativeRank: 1` on a **new** invitation — or, on a [re-invite](#what-a-re-invite-does-to-the-grant), preserves the rank already stored. Mutually exclusive with `relativeRank` — sending both is a `400`.
+  Optional. Omit it and `relativeRank` both, and the server applies `relativeRank: 1` on a **new** invitation — or, on a [re-invite](#what-a-re-invite-does-to-the-grant), preserves the rank already stored. Mutually exclusive with `relativeRank` — sending both is a `400`.
 </ParamField>
 
 <ParamField body="relativeRank" type="number" default={1}>
@@ -111,8 +116,10 @@ This endpoint doubles as an **upsert**, so a second call for a target who alread
   Optional initial cosmetic title: trimmed, up to 100 characters. `null` or an empty string for none. On a [re-invite](#what-a-re-invite-does-to-the-grant), omitting it preserves the stored title; `null` or an empty string clears it. See [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
-<ParamField body="actingUserId" type="string" required>
-  Service keys only — the **inviter** to act as. **Required with a service key:** a key that names nobody is refused with `400 workspace/missing-user-id`. Enforced: the `invite` capability, the no-escalation and rank floors above run against *that* user's resolved standing, so a key naming a rank-5 manager may only invite at rank 6+ and only with capabilities that manager holds, and the invitation's `invitedById` records them. `actingUserId: ""` or `null` is a `400`, an attempt to name someone that names no one. Every top-level body field this endpoint does not declare is a `400` too — `Unrecognized key: "…"`, for every caller — and in the query string, `actingUserId` and every body field are `400 workspace/wrong-location`. The fields this endpoint *does* declare are accepted on their own terms: `username` reaches the server intact and behaves identically to `email` and `userId`. The **body** `userId` is the one declared field on the bundle that names a person and is not the actor, so it carries a carve-out from the bundle-wide `userId` rejection; a query `userId` is refused here as everywhere else. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user) and [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
+<ParamField body="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as, the **inviter**. Without it, a service key gets `400 workspace/missing-user-id`. The `invite` capability, the no-escalation and rank floors above run against *that* user's resolved standing, so a key naming a rank-5 manager may only invite at rank 6+ and only with capabilities that manager holds, and the invitation's `invitedById` records them. An id that matches no user gets `404 workspace/user-not-found`. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
+
+  `actingUserId: ""` or `null` is a `400`. Any other top-level body field is refused with `Unrecognized key: "…"`. In the query string, `actingUserId` and every body field are `400 workspace/wrong-location`. The **body** `userId` is the one field on the workspaces bundle that names a person who is not the actor, so it is exempt from the bundle-wide `userId` refusal; a query `userId` is refused here as everywhere else. See [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
 </ParamField>
 
 ## Response
@@ -128,11 +135,12 @@ Returns a [WorkspaceInvitation](/v8/data-models/workspace-invitation) object, th
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Invalid Email — 400">
-    Neither `userId` nor `username` was sent, and `email` isn't a valid email address.
+  <Accordion title="Invalid Body — 400">
+    A field fails validation, `param` naming it: no target or more than one, an `email` that isn't an email address or is over 255 characters, a `userId` that isn't a UUID, an empty `username`, a capability outside the seven, more than 100 permissions or one over 255 characters, a `rank` or `relativeRank` out of range or not a whole number, a `title` over 100 characters, or an `actingUserId` that isn't a UUID.
     ```json
-    { "error": "A valid invite target (email, userId, or username) is required.", "code": "workspace/invalid-body", "param": "email" }
+    { "error": "email: An invite must target exactly one of email, userId, or username.", "code": "workspace/invalid-body", "param": "email" }
     ```
+    Body fields are checked after the workspace's visibility and the `invite` capability, so a caller without them gets the `404` or `403` first.
   </Accordion>
   <Accordion title="Rank out of range — 400">
     ```json
@@ -258,5 +266,8 @@ Returns a [WorkspaceInvitation](/v8/data-models/workspace-invitation) object, th
 ## See Also
 
 - [useCreateWorkspaceInvite](/v8/hooks/workspaces/use-create-workspace-invite)
-- [createWorkspaceInvite (js-sdk)](/v8/js-sdk/workspaces)
-- [createWorkspaceInvite (node-sdk)](/v8/node-sdk/workspaces)
+- [createWorkspaceInvite (Node)](/v8/node-sdk/workspaces#createworkspaceinvite)
+- [createWorkspaceInvite (JS)](/v8/js-sdk/workspaces#createworkspaceinvite)
+- [List Workspace Invites](/v8/api-reference/workspaces/invitations/list-invites), [Resend Invite](/v8/api-reference/workspaces/invitations/resend-invite), [Revoke Invite](/v8/api-reference/workspaces/invitations/revoke-invite)
+- [Workspace Invitation data model](/v8/data-models/workspace-invitation)
+- [Choosing a rank](/v8/sdk/workspaces/overview#choosing-a-rank)

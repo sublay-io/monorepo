@@ -3,7 +3,7 @@ title: "Reports"
 description: "File content reports on behalf of a user and read the moderated report queue from your server"
 ---
 
-The `reports` module lets a user report an entity, comment, or chat message, and lets moderators read the queue of reports they're responsible for.
+The `reports` module lets a user report an entity, comment or chat message, and lets space moderators read the queue of reports filed in their spaces. It needs the `moderation` bundle, and the queue also needs `spaces`.
 
 <Note>
   Both functions act on behalf of a named user. Pass that user's Sublay ID as
@@ -15,49 +15,43 @@ The `reports` module lets a user report an entity, comment, or chat message, and
 
 ### createReport
 
-Files a report against an entity, comment, or chat message on behalf of a user. A user has at most one open report of a target: reporting it again returns that same report. Only content users posted can be reported: content with no author (the app's own, or a deleted account's) answers `400 report/no-author`, and content its author deleted or a moderator removed answers `404 report/target-not-found`. See [Create Report](/v8/api-reference/reports/create-report).
+Files a report against an entity, comment or chat message on behalf of a user. Users themselves can't be reported, only what they posted. Reports of one target are grouped into one open report, with a count of reporters; a user who already reported the open report gets their existing report back, unchanged (the new `reason` and `details` aren't saved). Anyone who can read the content may report it, except its author (`400 report/self-report`); a suspended user is refused (`403 user/suspended`). Content with no author answers `400 report/no-author`, and content its author deleted, a moderator removed, or the user can't read answers `404 report/target-not-found`. Nobody is notified. Moderators of the content's space see the report with `fetchModeratedReports`; see [Create Report](/v8/api-reference/reports/create-report).
 
 **Endpoint:** [`POST /reports`](/v8/api-reference/reports/create-report)
 
 ```typescript
 const report = await sublay.reports.createReport({
-  actingUserId: "usr_abc123",
+  actingUserId: "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
   targetType: "comment",
-  targetId: "cmt_abc123",
+  targetId: "b2a4c6e8-1d3f-4a5b-8c7d-9e0f1a2b3c4d",
   reason: "spam",
   details: "Posting the same link repeatedly.",
 });
 ```
 
-<ParamField body="actingUserId" type="string" required>
-  The user the service key acts as: the reporter.
-</ParamField>
-
-<ParamField body="targetType" type="string" required>
-  What is being reported: `"entity"`, `"comment"`, or `"message"`.
-</ParamField>
-
 <ParamField body="targetId" type="string" required>
-  The Sublay ID of the entity, comment, or chat message being reported.
+  UUID of the entity, comment or chat message. For a message this is the message id: the conversation is found from the message.
+</ParamField>
+
+<ParamField body="targetType" type='"entity" | "comment" | "message"' required>
+  What is being reported.
 </ParamField>
 
 <ParamField body="reason" type="ReportReason" required>
-  One of `spam`, `inappropriateContent`, `harassment`, `misinformation`,
-  `hateSpeech`, `violence`, `illegalActivity`, `selfHarm`, `other`. The API
-  rejects anything else — use `other` plus `details` for the rest.
+  One of `spam`, `inappropriateContent`, `harassment`, `misinformation`, `hateSpeech`, `violence`, `illegalActivity`, `selfHarm`, `other`. Anything else is refused with `400 report/invalid-body`: use `other` plus `details` for the rest. The labels are in [Report Reasons](/v8/sdk/moderation/overview#report-reasons).
 </ParamField>
 
 <ParamField body="details" type="string | null">
-  Optional free-text details about the report. `null` or an empty string stores none.
+  The reporter's own words. Trimmed; no length limit. `null` or an empty string stores none.
+</ParamField>
+
+<ParamField body="actingUserId" type="string" required>
+  The user the service key acts as: the reporter, held to the same rules as a user reporting with their own token. Without it the call is refused with `400 report/missing-user-id`.
 </ParamField>
 
 <Note>
-  Reporting a chat message uses `targetType: "message"` with the **message id**
-  as `targetId` — the conversation is resolved server-side. Reports on space
-  conversations reach space moderators; reports on DMs and group chats are
-  project-level and appear only in the Sublay dashboard.
+  Reports of messages in space conversations reach that space's moderators. Reports of content in no space, and of messages in direct and group conversations, have no space: your team handles them in the Sublay dashboard, and no API route returns them.
 </Note>
-
 
 **Returns:** `Promise<CreateReportResponse>`
 
@@ -74,17 +68,19 @@ const report = await sublay.reports.createReport({
 
 The user's own report of the target, never the shared report other reporters joined: the same record whether this call filed it or the user had already reported the open report. See [Create Report](/v8/api-reference/reports/create-report).
 
+**Errors:** `400 report/self-report`, `400 report/no-author`, `400 report/invalid-body`, `403 user/suspended`, `403 chat/not-a-member` (a space chat the user hasn't opened), `404 report/target-not-found`, `404 report/user-not-found` (no user matches `actingUserId`). A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`.
+
 ---
 
 ### fetchModeratedReports
 
-Returns a paginated list of reports in the spaces the user moderates. Each report is aggregated across all users who reported the same target, and is populated with the target content and space.
+Fetches one page of the reports filed in the spaces the acting user moderates: where they are an admin or moderator, and every space below those ([power from above](/v8/data-models/space-member#power-from-above)); a ban there takes the space out of the queue. A project `role` gives no access. Each report is one per target, with every user's report in `userReports`, the reported content in `target` and its space in `space`. Reports of content in no space, and of direct and group messages, never come back. Someone who moderates no space gets an empty page.
 
 **Endpoint:** [`GET /reports/moderated`](/v8/api-reference/reports/fetch-moderated-reports)
 
 ```typescript
 const { data, pagination } = await sublay.reports.fetchModeratedReports({
-  actingUserId: "usr_mod123",
+  actingUserId: "2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a",
   status: "pending",
   targetType: "entity",
   sortBy: "createdAt",
@@ -94,38 +90,36 @@ const { data, pagination } = await sublay.reports.fetchModeratedReports({
 });
 ```
 
-<ParamField body="actingUserId" type="string" required>
-  The user the service key acts as: the moderator whose queue to fetch.
-</ParamField>
-
 <ParamField body="spaceId" type="string">
-  Filter to reports within a specific space. The acting user must be an admin or moderator of it or of a space above it.
+  UUID of one space: only its reports, not those of the spaces below it. The acting user must moderate it, or the call is refused with `403 report/forbidden` (the acting user who moderates no space at all gets an empty page instead). Left out, the reports of every space the acting user moderates come back.
 </ParamField>
 
-<ParamField body="targetType" type="string">
-  Filter by target type: `"entity"`, `"comment"`, or `"message"`. Message
-  reports appear in this queue only for space conversations — DM and group
-  reports are project-level and surface in the dashboard.
+<ParamField body="targetType" type='"entity" | "comment" | "message"'>
+  Only reports of this type.
 </ParamField>
 
-<ParamField body="status" type="string">
-  Filter by report status: `"pending"`, `"on-hold"`, `"escalated"`, `"dismissed"`, `"actioned"`, or `"auto-closed"`.
+<ParamField body="status" type='"pending" | "on-hold" | "escalated" | "dismissed" | "actioned" | "auto-closed"'>
+  Only reports with this status. Left out, every status comes back. A new report is `"pending"`; handling sets `"dismissed"` or `"actioned"`, and the system sets `"auto-closed"`. Nothing sets `"on-hold"` or `"escalated"`.
 </ParamField>
 
-<ParamField body="sortBy" type='"createdAt"'>
-  Reports are sorted by when they were created.
+<ParamField body="sortBy" type='"createdAt"' default="createdAt">
+  Reports are sorted by when the report was opened. The only value.
 </ParamField>
 
-<ParamField body="sortDir" type='"asc" | "desc"'>
-  Direction of the `createdAt` sort. Default `"desc"` (newest first).
+<ParamField body="sortDir" type='"asc" | "desc"' default="desc">
+  Direction of the `createdAt` sort. `"desc"` is newest first.
 </ParamField>
 
-<ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
+<ParamField body="page" type="number" default={1}>
+  Page number, from `1`.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  The number of reports to return per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 report/invalid-query`, never lowered to `100`.
+<ParamField body="limit" type="number" default={20}>
+  Reports per page: a whole number from `1` to `100`. A larger value is refused with `400 report/invalid-query`, never lowered to `100`.
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each report target's own `files` and the `avatarFile` of every person and space in the report. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
@@ -135,14 +129,16 @@ const { data, pagination } = await sublay.reports.fetchModeratedReports({
   - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
 </ParamField>
 
-<ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds each report target's own `files` and the `avatarFile` of every person and space in the report. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+<ParamField body="actingUserId" type="string" required>
+  The user the service key acts as: the moderator whose queue to fetch. Without it the call is refused with `400 report/missing-user-id`.
 </ParamField>
 
-**Returns:** `Promise<PaginatedResponse<Report>>`. Each report carries every user's individual report in `userReports` (`{ id, reportId, userId, reason, details, createdAt, updatedAt }`), the moderator's `actionTaken` (or `null`), and:
+**Returns:** `Promise<PaginatedResponse<Report>>`: `data` and `pagination` (`page`, `pageSize`, `totalPages`, `totalItems`, `hasMore`). Each report carries `id`, `spaceId` (always set here), `targetId`, `targetType`, `reporterCount`, `status`, `actionTaken` (the handling moderator's `summary`, the system's note on an auto-closed report, or `null` while pending), `createdAt`, `updatedAt`, every user's report in `userReports` (`{ id, reportId, userId, reason, details, createdAt, updatedAt }`, in no set order), and:
 
-- `target` — the reported content, typed by `targetType`: the stored entity, comment or chat message record with its author as `user` (a [user summary](/v8/data-models/user#user-summary), or `null`), without the computed fields and associations a regular fetch adds. With `include: "files"` it also carries its own `files`. `null` when the content can no longer be found.
-- `space` — the space the report was filed in, as a [space summary](/v8/data-models/space#space-summary), or `null`.
+- `target` — the reported content, typed by `targetType`: the stored entity, comment or chat message record with its author as `user` (a [user summary](/v8/data-models/user#user-summary), or `null`), without the computed fields and associations a regular fetch adds, and with its moderation fields. With `include: "files"` it also carries its own `files`. `null` when the content can't be shown: an entity or comment a moderator removed, a soft-deleted entity, or content that no longer exists. A removed chat message is returned as it is.
+- `space` — the space the report was filed in, as a [space summary](/v8/data-models/space#space-summary).
+
+**Errors:** `403 report/forbidden` (`spaceId` names a space the user doesn't moderate), `400 report/invalid-query`, `404 report/user-not-found` (no user matches `actingUserId`). A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`.
 
 <Note>
   To act on a report (remove content, ban the author, or dismiss it), use

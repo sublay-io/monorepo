@@ -12,33 +12,84 @@ icon: "plug"
 
 ## Overview
 
-`useFetchRule` returns a callable function that fetches a single rule of a space by ID. No sign-in is required. A rule of a space the user can't see (a private space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it) is answered `404 space/not-found`.
+`useFetchRule` returns a function that fetches one rule of a space, such as for a page that links to a single rule. It keeps no state. To show all of a space's rules, use [`useFetchSpaceRules`](/v8/hooks/spaces/rules/use-fetch-space-rules) instead: one request, already in order.
+
+No sign-in is needed. Anyone who can [see the space](/v8/data-models/space#who-sees-a-space) reads its rules, whatever its `readingPermission`. A rule of a space the user can't see, such as a private space they aren't an active member of, is answered `space/not-found`, so fetch again on `user?.id`.
 
 ## Usage Example
 
 ```tsx
-import { useFetchRule } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { isSublayError, useFetchRule, useUser, type Rule } from "@sublay/react-js";
 
 function RuleDetail({ spaceId, ruleId }: { spaceId: string; ruleId: string }) {
+  const { user } = useUser();
   const fetchRule = useFetchRule();
+  const [rule, setRule] = useState<Rule | null>(null);
+  const [message, setMessage] = useState("");
 
-  const loadRule = async () => {
-    const rule = await fetchRule({ spaceId, ruleId });
-    console.log(rule.title, rule.description);
-  };
+  // Runs again when the user signs in, signs out or switches accounts.
+  useEffect(() => {
+    let current = true;
+    setRule(null);
+    setMessage("");
+    fetchRule({ spaceId, ruleId })
+      .then((found) => current && setRule(found))
+      .catch((err) => {
+        if (!current) return;
+        setMessage(
+          isSublayError(err) && err.code === "rule/not-found"
+            ? "This rule was removed."
+            : "Couldn't load the rule.",
+        );
+      });
+    return () => {
+      current = false;
+    };
+  }, [fetchRule, spaceId, ruleId, user?.id]);
+
+  if (message) return <p>{message}</p>;
+  if (!rule) return <p>Loading…</p>;
+
+  return (
+    <article>
+      <h2>{rule.title}</h2>
+      {rule.description && <p>{rule.description}</p>}
+    </article>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="spaceId" type="string" required>
-  UUID of the space.
+  The ID of the space.
 </ParamField>
 
 <ParamField body="ruleId" type="string" required>
-  UUID of the rule to fetch.
+  The ID of the rule. It must be a rule of this space.
 </ParamField>
 
 ## Returns
 
-A single Rule object with `id`, `projectId`, `spaceId`, `title`, `description`, `order`, `lastApprovedBy`, `createdAt`, and `updatedAt`.
+The function resolves to the [`Rule`](/v8/data-models/rule).
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it: no `spaceId` or `ruleId`.
+
+| Code | Meaning |
+|---|---|
+| `rule/not-found` | No rule with this ID belongs to the space: it was deleted, or it is in another space |
+| `space/not-found` | The space doesn't exist, or the user can't see it |
+
+See [Fetch Rule](/v8/api-reference/spaces/rules/fetch-rule#error-responses) for the full list.
+
+## See Also
+
+- [Fetch Rule](/v8/api-reference/spaces/rules/fetch-rule): the endpoint
+- [Fetch space rules](/v8/hooks/spaces/rules/use-fetch-space-rules): every rule at once
+- [Rules guide](/v8/sdk/spaces/rules)
+- [Rule data model](/v8/data-models/rule)

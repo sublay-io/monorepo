@@ -10,12 +10,12 @@ description: "List the workspaces both the caller and another user can open"
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 200 requests per 5 minutes per IP |
 
-Returns a paginated list of the workspaces that both the caller and another user are in — their workspaces in common. Each row carries `reasons`: the **caller's** standing on it.
+Returns a paginated list of the workspaces that both the caller and another user are in: their workspaces in common. Any signed-in user can ask about any other user, but only workspaces the caller can open are ever listed. Each row carries `reasons`: the **caller's** standing on it.
 
 ## Path Parameters
 
 <ParamField path="userId" type="string" required>
-  The other user's Sublay ID. Mutual workspaces are computed between this user and the caller. An ID that matches no user returns an empty page. Your own ID returns your own workspaces, as [List Workspaces](/v8/api-reference/workspaces/fetch-workspaces) would.
+  The other user's Sublay ID. Mutual workspaces are computed between this user and the caller. An ID that matches no user returns an empty page. Your own ID returns your own workspaces, as [Fetch Workspaces](/v8/api-reference/workspaces/fetch-workspaces) would.
 </ParamField>
 
 ## Query Parameters
@@ -42,12 +42,12 @@ Returns a paginated list of the workspaces that both the caller and another user
   Results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value returns `400 workspace/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
-<ParamField query="include" type="string">
-  Include flags, as a comma-separated value or repeated params. The only value is `memberCount`: it adds each workspace's **direct** member count as `memberCount`. Matching ignores case; an unknown value returns `400 workspace/invalid-query`.
+<ParamField query="include" type="string | string[]">
+  Extra data to add to each row. The only value is `memberCount`, in any letter case: each workspace's own member count, not counting its owner, the workspaces below it, or users whose standing comes from above. Send it as a comma-separated value or repeat the parameter. Matching ignores case; an unknown value returns `400 workspace/invalid-query`.
 </ParamField>
 
 <ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as, whose workspaces are compared with the user in the path and whose `reasons` each row carries. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, whose workspaces are compared with the user in the path and whose `reasons` each row carries. Without it, a service key gets `400 workspace/missing-user-id`. An id that matches no user gets `404 workspace/user-not-found`. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -60,6 +60,26 @@ Returns a paginated list of the workspaces that both the caller and another user
   Standard pagination metadata (`page`, `pageSize`, `totalPages`, `totalItems`, `hasMore`).
 </ResponseField>
 
+```json
+{
+  "data": [
+    {
+      "id": "0f1c7a6e-9d4b-4f2a-8c31-5b6e2a7d1c04",
+      "name": "Acme HQ",
+      "metadata": {},
+      "ownerId": "3a9e5c11-72d8-4a6b-9f10-8c2d4e7b5a33",
+      "parentWorkspaceId": null,
+      "depth": 0,
+      "inheritsFromParent": false,
+      "createdAt": "2026-01-14T09:12:44.001Z",
+      "updatedAt": "2026-01-14T09:12:44.001Z",
+      "reasons": [{ "type": "member" }]
+    }
+  ],
+  "pagination": { "page": 1, "pageSize": 20, "totalPages": 1, "totalItems": 1, "hasMore": false }
+}
+```
+
 ## Error Responses
 
 <AccordionGroup>
@@ -69,14 +89,17 @@ Returns a paginated list of the workspaces that both the caller and another user
     { "error": "Invalid user id: expected a UUID.", "code": "workspace/invalid-params", "param": "userId" }
     ```
   </Accordion>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Missing Acting User — 400">
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "workspace/missing-user-id" }
     ```
   </Accordion>
   <Accordion title="Unsupported relation or sortDir value — 400">
-    `null` and `undefined` as the value of `relation` or `sortDir` are rejected with code `workspace/unsupported-param`, naming the values to use instead. To use a default, leave the parameter out.
+    `null` and `undefined` as the value of `relation` or `sortDir` are refused, naming the values to use instead, and `param` names the parameter. To use a default, leave the parameter out.
+    ```json
+    { "error": "`relation=null` isn't supported. Use `relation=direct` for the workspaces you own or are a member of, `relation=reachable` for every workspace you can open, or leave it out (`reachable`).", "code": "workspace/unsupported-param", "param": "relation" }
+    ```
   </Accordion>
   <Accordion title="Invalid query — 400">
     Returned with code `workspace/invalid-query` for an unknown `include`, `relation` or `sortDir` value, or a query parameter this route doesn't declare (`parentWorkspaceId` included).
@@ -102,3 +125,6 @@ Returns a paginated list of the workspaces that both the caller and another user
 ## See Also
 
 - [useFetchMutualWorkspaces](/v8/hooks/workspaces/use-fetch-mutual-workspaces)
+- [fetchMutualWorkspaces (Node)](/v8/node-sdk/workspaces#fetchmutualworkspaces)
+- [fetchMutualWorkspaces (JS)](/v8/js-sdk/workspaces#fetchmutualworkspaces)
+- [Fetch Workspaces](/v8/api-reference/workspaces/fetch-workspaces)

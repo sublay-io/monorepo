@@ -1,7 +1,7 @@
 ---
 title: "Decline Invite"
 api: "POST /v8/:projectId/workspace-invites/:inviteId/decline"
-description: "Decline an invitation — identity-matched and verification-gated"
+description: "Decline a workspace invitation addressed to the acting user, who needs a verified email"
 ---
 
 | Request | `POST /v8/:projectId/workspace-invites/:inviteId/decline` |
@@ -12,7 +12,9 @@ description: "Decline an invitation — identity-matched and verification-gated"
 
 Declines an invitation. Identity-matched (the caller must be the invite's target) **and** verification-gated — a **verified email is required**, exactly as it is to [accept](/v8/api-reference/workspaces/invitations/accept-invite). Without that gate, someone who signed up with another person's address and never verified it could burn the real target's invite by moving it to the terminal `declined` state. This is **not** a key-bypass gate: a service key acting as a named `actingUserId` still requires *that* user to be verified.
 
-Marks the invite `declined` and fires `workspace.invite.declined`.
+The invitation must be `pending`. One past its `expiresAt` can still be declined. Account suspension doesn't affect workspaces.
+
+Marks the invite `declined`, which is final: it can't be accepted afterwards, and inviting the same person again creates a new invitation. Fires the [`workspace.invite.declined`](/v8/sdk/workspaces/webhooks) webhook with `data: { invitationId, workspaceId }`. The inviter gets no email or notification.
 
 ## Path Parameters
 
@@ -22,10 +24,8 @@ Marks the invite `declined` and fires `workspace.invite.declined`.
 
 ## Body Parameters
 
-<ParamField body="actingUserId" type="string" required>
-  Service keys only — the declining user (must be the invite's target). **Required for a key:** a decline is an act by the invitee, so a key that names nobody is refused with `400 workspace/missing-user-id`.
-
-  A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
+<ParamField body="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as, the one declining. Without it, a service key gets `400 workspace/missing-user-id`. The invitation must be addressed to that user and their email must be verified. An id that matches no user gets `404 workspace/user-not-found`. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Accepting an invite on someone's behalf](/v8/sdk/workspaces/overview#consequence-accepting-an-invite-on-someone’s-behalf).
 </ParamField>
 
 ## Response
@@ -53,6 +53,12 @@ Marks the invite `declined` and fires `workspace.invite.declined`.
     ```
     A field this endpoint reads from the body was sent in the query string. `actingUserId` and every body field go in the JSON body.
   </Accordion>
+  <Accordion title="Invalid Body — 400">
+    ```json
+    { "error": "Unrecognized key: \"reason\".", "code": "workspace/invalid-body", "param": "reason" }
+    ```
+    The body has a field other than `actingUserId`, or an `actingUserId` that isn't a UUID.
+  </Accordion>
   <Accordion title="Invalid Path Parameter — 400">
     ```json
     { "error": "Invalid invitation id: expected a UUID.", "code": "workspace/invalid-params", "param": "inviteId" }
@@ -64,9 +70,8 @@ Marks the invite `declined` and fires `workspace.invite.declined`.
     { "error": "A verified email is required to decline an invitation.", "code": "workspace/email-not-verified" }
     ```
   </Accordion>
-  <Accordion title="Not the Target — 404">
-    A caller who is not the invitation's target receives the **same** `404` as a
-    non-existent invitation.
+  <Accordion title="Invite Not Found — 404">
+    No invitation has this id, or it isn't addressed to the acting user: the two answer alike, so an id never confirms to a non-target that the invitation exists.
     ```json
     { "error": "Invitation not found.", "code": "workspace/invite-not-found" }
     ```
@@ -94,3 +99,6 @@ Marks the invite `declined` and fires `workspace.invite.declined`.
 ## See Also
 
 - [useDeclineWorkspaceInvite](/v8/hooks/workspaces/use-decline-workspace-invite)
+- [declineWorkspaceInvite (Node)](/v8/node-sdk/workspaces#declineworkspaceinvite)
+- [declineWorkspaceInvite (JS)](/v8/js-sdk/workspaces#declineworkspaceinvite)
+- [List My Invites](/v8/api-reference/workspaces/invitations/list-my-invites), [Accept Invite](/v8/api-reference/workspaces/invitations/accept-invite)

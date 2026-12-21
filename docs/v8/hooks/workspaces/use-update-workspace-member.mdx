@@ -1,6 +1,6 @@
 ---
 title: "Update workspace member"
-description: "Edit a member's access or profile fields, with two capability tiers"
+description: "Change another member's capabilities, permissions, rank, title or metadata"
 icon: "plug"
 ---
 
@@ -12,99 +12,199 @@ icon: "plug"
 
 ## Overview
 
-`useUpdateWorkspaceMember` returns a callable that edits a direct [member](/v8/data-models/workspace-member) of a workspace.
+`useUpdateWorkspaceMember` returns a function that edits another user's member row on a workspace. Pass only the fields to change. What the signed-in user needs depends on the fields, judged on their capabilities on this workspace ([`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority)):
 
-**Authorization:** capability-gated + rank-bounded, in **two tiers by field sensitivity**:
+- **Access fields** (`capabilities`, `permissions`, `rank` or `relativeRank`) need `edit-member-access`. If the user has a member row here and doesn't own the workspace or one above it, the target must rank strictly below them, and a new rank must be strictly below their own. They may only add capabilities and permissions they hold themselves; removing needs no such check.
+- **Profile fields** (`title`, `metadata`) need `edit-member-profile`, with no rank check.
 
-- **Powerful fields** (`capabilities`, `permissions`, and rank — as either `rank` or `relativeRank`) require **`edit-member-access`**, plus the [rank rule](/v8/data-models/workspace-member#rank-semantics) and the [no-escalation](/v8/data-models/workspace-member#no-privilege-escalation) guard.
-- **Cosmetic fields** (`title`, `metadata`) require only **`edit-member-profile`**.
+The workspace's owner is never a target (`workspace/not-found`): they set their own title and metadata. Your own id is refused (`workspace/own-member-id`): edit your own title with [`useUpdateMyWorkspaceMembership`](/v8/hooks/workspaces/use-update-my-workspace-membership).
 
-It edits **another** member: your own user id as `targetUserId` is refused with `400 workspace/own-member-id`. Edit your **own `title`**, with no capability, with [`useUpdateMyWorkspaceMembership`](/v8/hooks/workspaces/use-update-my-workspace-membership).
-
-The workspace's **owner** is never a target, for anyone, ancestor owners included: the owner's `title` and `metadata` are theirs alone to set, with `useUpdateMyWorkspaceMembership`. Naming the owner as `targetUserId` gets `404 workspace/not-found`.
-
-**Grant vs strip asymmetry:** you may only *add* a capability/permission you hold on the target node (resolved set, including via reach); *stripping* is governed by rank alone.
-
-**Rank moves in either coordinate** — `rank` (absolute) or `relativeRank` (an offset from you), never both. Omitting **both** means **rank unchanged**: unlike the invite hook there is no value default here, so editing someone's capabilities never quietly moves them on the ladder. See [choosing a rank](/v8/sdk/workspaces/overview#choosing-a-rank).
+Leaving out both `rank` and `relativeRank` keeps the member's rank, so changing capabilities never moves them on the ladder. Each array replaces the stored one. Nothing else updates by itself: replace the member in the roster you show with the result, or fetch it again. No webhook is sent. See [choosing a rank](/v8/sdk/workspaces/overview#choosing-a-rank).
 
 ## Usage Example
 
-```tsx
-import { useUpdateWorkspaceMember } from "@sublay/react-js";
+An edit form for one member, shown only to a user who may change that member's access. The form keeps its edits apart from the `member` it was given, so a fresh roster shows through until the user changes something.
 
-function MemberRow({
+```tsx
+import { useState } from "react";
+import {
+  isSublayError,
+  useUpdateWorkspaceMember,
+  type WorkspaceAuthority,
+  type WorkspaceCapability,
+  type WorkspaceMember,
+} from "@sublay/react-js";
+
+const ALL_CAPABILITIES: WorkspaceCapability[] = [
+  "invite",
+  "remove-member",
+  "edit-member-access",
+  "edit-member-profile",
+  "create-sub-workspace",
+  "edit-workspace",
+];
+
+function EditMemberForm({
   workspaceId,
-  targetUserId,
+  member,
+  authority,
+  onSaved,
 }: {
   workspaceId: string;
-  targetUserId: string;
+  member: { userId: string; rank: number; title: string | null; capabilities: WorkspaceCapability[] };
+  authority: WorkspaceAuthority; // the signed-in user's, from useFetchWorkspaceAuthority
+  onSaved: (updated: WorkspaceMember) => void;
 }) {
   const updateWorkspaceMember = useUpdateWorkspaceMember();
+  const [title, setTitle] = useState<string | null>(null); // null: unchanged
+  const [rank, setRank] = useState<number | null>(null);
+  const [capabilities, setCapabilities] = useState<WorkspaceCapability[] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const promote = async () => {
-    const member = await updateWorkspaceMember({
-      workspaceId,
-      targetUserId,
-      capabilities: ["view", "invite"],
-      // Absolute. Use `relativeRank: 1` instead for "one rung below me",
-      // or omit both to change capabilities without touching the ladder.
-      rank: 3,
-    });
-    console.log("Updated:", member.id);
+  const isOwner = authority.reasons.some((r) => r.type === "owner" || r.type === "ancestor-owner");
+  const ranked = !isOwner && authority.reasons.some((r) => r.type === "member");
+  const myRank = authority.rank ?? -1;
+  const canEditAccess =
+    authority.capabilities.includes("edit-member-access") && (!ranked || member.rank > myRank);
+  const canEditProfile = authority.capabilities.includes("edit-member-profile");
+  if (!canEditAccess && !canEditProfile) return null;
+
+  const shownCapabilities = capabilities ?? member.capabilities;
+  // Without ownership, only capabilities the user holds can be added.
+  const grantable = ALL_CAPABILITIES.filter((c) => isOwner || authority.capabilities.includes(c));
+
+  const save = async () => {
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await updateWorkspaceMember({
+        workspaceId,
+        targetUserId: member.userId,
+        ...(canEditProfile && title !== null ? { title } : {}),
+        ...(canEditAccess && rank !== null ? { rank } : {}),
+        ...(canEditAccess && capabilities !== null ? { capabilities } : {}),
+      });
+      setTitle(null);
+      setRank(null);
+      setCapabilities(null);
+      onSaved(updated);
+    } catch (err) {
+      setError(
+        isSublayError(err) && err.code === "workspace/insufficient-rank"
+          ? `Choose a rank below your own (${myRank}).`
+          : "Couldn't save the changes."
+      );
+    } finally {
+      setSaving(false);
+    }
   };
+
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); save(); }}>
+      {canEditProfile && (
+        <input
+          value={title ?? member.title ?? ""}
+          maxLength={100}
+          placeholder="Title"
+          onChange={(e) => setTitle(e.target.value)}
+        />
+      )}
+      {canEditAccess && (
+        <>
+          <input
+            type="number"
+            min={ranked ? myRank + 1 : 0}
+            value={rank ?? member.rank}
+            onChange={(e) => setRank(Number(e.target.value))}
+          />
+          {ALL_CAPABILITIES.map((c) => (
+            <label key={c}>
+              <input
+                type="checkbox"
+                checked={shownCapabilities.includes(c)}
+                disabled={!shownCapabilities.includes(c) && !grantable.includes(c)}
+                onChange={(e) =>
+                  setCapabilities(
+                    e.target.checked
+                      ? [...shownCapabilities, c]
+                      : shownCapabilities.filter((x) => x !== c)
+                  )
+                }
+              />
+              {c}
+            </label>
+          ))}
+        </>
+      )}
+      <button type="submit" disabled={saving}>{saving ? "Saving…" : "Save"}</button>
+      {error && <p>{error}</p>}
+    </form>
+  );
 }
 ```
 
+Feed it a member from [`useFetchWorkspaceMembers`](/v8/hooks/workspaces/use-fetch-workspace-members): the entry's `user.id` with its `"member"` reason's `rank`, `title` and `capabilities`, which a user who may edit access always sees.
+
 ## Parameters
 
+Passed to the returned function, as one object. Pass at least one field besides the two ids.
+
 <ParamField body="workspaceId" type="string" required>
-  The workspace UUID.
+  The workspace's UUID.
 </ParamField>
 
 <ParamField body="targetUserId" type="string" required>
-  The **target** member's user id — a path param, not an acting user.
+  The UUID of the member to edit: someone other than the signed-in user.
 </ParamField>
 
 <ParamField body="capabilities" type="WorkspaceCapability[]">
-  New capability set (powerful — `edit-member-access`).
+  The new capabilities, replacing the old: any of `"view"`, `"invite"`, `"remove-member"`, `"edit-member-access"`, `"edit-member-profile"`, `"create-sub-workspace"`, `"edit-workspace"`. `[]` removes them all. Needs `edit-member-access`.
 </ParamField>
 
 <ParamField body="permissions" type="string[]">
-  New opaque permission set (powerful — `edit-member-access`). Each permission is up to 255 characters.
-
-  At most 100.
+  The new permissions, replacing the old: your own strings, up to 100, each up to 255 characters. Needs `edit-member-access`.
 </ParamField>
 
 <ParamField body="rank" type="number">
-  New **absolute** rank, `0` – `2147483647` (powerful — `edit-member-access` + rank rules). Mutually exclusive with `relativeRank`; omitting both leaves rank unchanged.
+  The new rank, a whole number from `0` to `2147483647`, `0` being the most senior. Not with `relativeRank`. Needs `edit-member-access`.
 </ParamField>
 
 <ParamField body="relativeRank" type="number">
-  New rank as an **offset from you**: `1` = one rung below me. Must be `1` – `2147483647`. Anchored on your own rank if you hold a member row on this workspace, apex otherwise. Resolved to an absolute number at write time and frozen — a **snapshot**, not a link to your rank. The resolved value is bounded too, so an offset that overflows once anchored is a `400`. No default: omitting both rank fields leaves rank unchanged.
+  The new rank as an offset from the signed-in user, from `1` (one rung below them) to `2147483647`. Measured from their member row here, or from one step above rank `0` without one, and stored as an absolute rank. Not with `rank`. Needs `edit-member-access`.
 </ParamField>
 
 <ParamField body="title" type="string | null">
-  New cosmetic title (`edit-member-profile`): trimmed, up to 100 characters. `null` or an empty string clears it; see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set). Edit your own title with [`useUpdateMyWorkspaceMembership`](/v8/hooks/workspaces/use-update-my-workspace-membership).
+  The new title, trimmed, up to 100 characters. `null` or `""` clears it; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set). Needs `edit-member-profile`.
 </ParamField>
 
 <ParamField body="metadata" type="Record<string, any>">
-  New cosmetic metadata (`edit-member-profile`).
+  The new metadata, replacing the old, up to 64 KB. Needs `edit-member-profile`.
 </ParamField>
 
 ## Returns
 
-Returns the updated [WorkspaceMember](/v8/data-models/workspace-member) object.
+The function resolves to the updated [`WorkspaceMember`](/v8/data-models/workspace-member): `id`, `workspaceId`, `userId`, `capabilities`, `permissions`, `rank`, `title`, `metadata`, `joinedAt` and `createdAt`. It has no `relativeRank`.
 
 ## Error Codes
 
-| Code | Status | Meaning |
-|------|--------|---------|
-| `workspace/forbidden` | 403 | You lack the capability tier for a field you touched. |
-| `workspace/not-found` | 404 | No such workspace, or you have no relation to it (answered alike), or the target isn't a direct member of it. |
-| `workspace/insufficient-rank` | 403 | Two rules share this code: you may only **manage** members ranked strictly below you, and you may only **set** ranks strictly below your own. The second is also what refuses `rank: 0` to anyone holding a row on this workspace — there is no separate rank-0 guard. |
-| `workspace/no-escalation` | 403 | You tried to grant a capability/permission you do not hold. |
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as a missing `workspaceId` or `targetUserId`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `workspace/forbidden` | The user lacks `edit-member-access` or `edit-member-profile` for a field they passed |
+| `workspace/insufficient-rank` | The target isn't ranked strictly below the user, or the new rank isn't strictly below theirs (`rank: 0` included) |
+| `workspace/no-escalation` | The edit adds a capability or permission the user doesn't hold; the values are in the message |
+| `workspace/invalid-body` | No field to change, both rank fields, a value out of range, or a field the endpoint doesn't take; `param` names it |
+| `workspace/own-member-id` | `targetUserId` is the signed-in user |
+| `workspace/not-found` | The workspace doesn't exist, the user has no relation to it, or the target isn't a member of it (the owner included) |
+| `workspace/invalid-params` | `workspaceId` or `targetUserId` isn't a UUID |
 
 ## See Also
 
-- [`useRemoveWorkspaceMember`](/v8/hooks/workspaces/use-remove-workspace-member)
-- [Update Member API](/v8/api-reference/workspaces/members/update-member)
+- [Update Member](/v8/api-reference/workspaces/members/update-member): the endpoint
+- [Fetch workspace members](/v8/hooks/workspaces/use-fetch-workspace-members)
+- [Fetch workspace authority](/v8/hooks/workspaces/use-fetch-workspace-authority)
+- [Update my workspace membership](/v8/hooks/workspaces/use-update-my-workspace-membership): your own title
+- [Workspace Member data model](/v8/data-models/workspace-member#rank-semantics): rank and no escalation

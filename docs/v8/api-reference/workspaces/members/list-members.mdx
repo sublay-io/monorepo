@@ -1,7 +1,7 @@
 ---
 title: "List Members"
 api: "GET /v8/:projectId/workspaces/:workspaceId/members"
-description: "The unified roster — one entry per distinct user, each with a reasons array"
+description: "The whole roster of a workspace, one entry per user, each with the reasons they are on it"
 ---
 
 | Request | `GET /v8/:projectId/workspaces/:workspaceId/members` |
@@ -10,15 +10,13 @@ description: "The unified roster — one entry per distinct user, each with a re
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 500 requests per 5 minutes per IP |
 
-Returns the roster as a **single unified array, one entry per distinct user**, each carrying a `reasons` array explaining *why* the user appears. Requires **roster visibility** — **any relation** to the workspace (owner, ancestor-owner, member, or reach-holder). A caller with no relation gets a `404`.
+Returns a workspace's roster: one entry per user, each with a `reasons` array saying why they are on it. By default that is the workspace's owner and its members; `include` adds owners above it, reach-holders and the members of the workspaces below it, to the same array.
 
-**Always returned in full — never paginated.** `include` flags only *add* entries; they never change the shape. `countOnly` is the numbers-only escape hatch.
+Anyone with a relation to the workspace may read it: its owner, an owner above it, a member, or a reach-holder. Anyone else gets `404 workspace/not-found`, the same answer as for a workspace that doesn't exist.
 
-<Warning>
-  **There is no `page` or `limit` on this route, and sending them is a `400`.** This route declares exactly the query parameters listed below, and anything else is refused rather than ignored — `?page=2&limit=10` comes back as `{ "error": "Unrecognized keys: \"page\", \"limit\".", "code": "workspace/invalid-query", "param": "page" }`. A paginating client therefore fails on its first call instead of receiving the **entire** roster every time and mistaking it for page 1.
+**The roster is never paginated.** It comes back whole under `data`, with no `pagination` object, and `page` or `limit` is refused with `400 workspace/invalid-query`, so a paginating client fails on its first call instead of mistaking the whole roster for page 1. For numbers only (a seat count, a badge), send `countOnly=true`. For a windowed UI, slice the array yourself.
 
-  The response carries no `pagination` object precisely because there is none. If you need numbers rather than rows — a seat count, a badge — use [`countOnly=true`](#query-parameters), which returns per-reason counts and a distinct-user total **without ever materializing the roster array**. If you need a windowed UI, slice client-side after the single read.
-</Warning>
+The owner comes first; the other entries are in no set order, so sort them yourself (by `rank`, or by name).
 
 ## Path Parameters
 
@@ -28,104 +26,95 @@ Returns the roster as a **single unified array, one entry per distinct user**, e
 
 ## Query Parameters
 
-<ParamField query="include" type="string">
-  Add-on buckets, as a comma-separated value or repeated params. Default returns `owner` + direct `member`s. Values: `ancestorOwners`, `reachHolders`, `descendants`, and `files`, which adds each entry's `user.avatarFile` (`null` without one or without the `files-images` bundle; see [`include` and files](/v8/api-reference/getting-started#include-and-files)). Matching ignores case; an unknown value returns `400 workspace/invalid-query`.
+<ParamField query="include" type="string | string[]">
+  Entries and fields to add, as a comma-separated value or a repeated parameter. Matching ignores case; any other value is `400 workspace/invalid-query`.
+
+  - `ancestorOwners`: the owner of every workspace above this one, with reason `ancestor-owner`.
+  - `reachHolders`: members of the workspaces above whose capabilities [reach](/v8/data-models/workspace#reach-and-the-wall-door-rule) down to this one (an unbroken open inherit chain, and at least one capability on their row there), with reason `reach-holder`.
+  - `descendants`: the members of every workspace below this one that the acting user can see, with reason `descendant-member`. An owner of this workspace or one above it sees them all; anyone else sees a workspace below only where they have a relation to it.
+  - `files`: each entry's `user.avatarFile`, `null` when there is none or the `files-images` bundle isn't installed. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
-<ParamField query="countOnly" type="boolean">
-  When `true`, returns per-reason counts + a distinct-user total instead of the roster (never materializes it). Honors the same includes.
+<ParamField query="countOnly" type="boolean" default={false}>
+  `true` returns counts instead of the roster, using the same `include`. `true` or `false`; anything else is `400 workspace/invalid-query`.
 </ParamField>
 
-<ParamField query="actingUserId" type="string" required>
-  Service keys only — the user to act as. **Required with a service key:** a key that names nobody is refused with `400 workspace/missing-user-id`. Enforced: roster visibility **and** the authority-field fence below both evaluate against the named user, so a key acting as a plain member receives the fenced view. `actingUserId: ""` or `null` is a `400`, an attempt to name someone that names no one. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user) and [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
+<ParamField query="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as, whose view of the roster is returned. Both the visibility check and the access-field fence use this user. Without it, a service key gets `400 workspace/missing-user-id`. An id that matches no user gets `404 workspace/user-not-found`. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
 </ParamField>
-
-<Note>
-  Those three are the whole query vocabulary of this route. Any other parameter is a `400 workspace/invalid-query` — the two exceptions across the bundle are the cache-busters `_` and `_t`, which are dropped before the request is read. An unknown *value* inside `include` is a `400 workspace/invalid-query` too.
-</Note>
 
 ## Reasons
 
-Each entry's `reasons[]` contains `{ type, ...detail }` objects. A user present for several reasons is **one** entry carrying multiple reasons.
+A user on the roster for several reasons is **one** entry with several reasons.
 
-| `type` | Detail | Counted as a seat? |
-|--------|--------|--------------------|
-| `owner` | `title`, `metadata` (the owner's own, set with [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership); `null` / `{}` when unset) | **Yes** |
-| `member` | `rank`, `relativeRank`, `capabilities`, `permissions`, `title`, `metadata` | **Yes** |
-| `ancestor-owner` | `viaWorkspaceId` | No (informational) |
-| `reach-holder` | `viaWorkspaceId`, `capabilities` | No (informational) |
-| `descendant-member` | `workspaceId`, `rank`, `capabilities` — **no `relativeRank`** | Counted under the `descendants` include |
+| `type` | Fields | Counts as a seat |
+|--------|--------|------------------|
+| `owner` | `title`, `metadata`: the owner's own, set with [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership); `null` and `{}` when unset | Yes |
+| `member` | `rank`, `relativeRank`, `capabilities`, `permissions`, `title`, `metadata` | Yes |
+| `ancestor-owner` | `viaWorkspaceId`: the workspace above that they own | No |
+| `reach-holder` | `viaWorkspaceId`: the workspace above whose membership reaches here; `capabilities`: that membership's capabilities | No |
+| `descendant-member` | `workspaceId`: the workspace below; `rank`, `capabilities` on it | No |
 
-<Note>
-  **`descendant-member` rows carry `rank` but never `relativeRank`.** Rank is **per-workspace**, so an offset measured against your standing on *this* node against a rank on *another* node would be arithmetic across two different ladders — a number that looks authoritative and is wrong. The field is uniformly absent on descendant rows rather than present only where a per-node anchor happens to have been resolved, so its presence never depends on who is asking. Their absolute `rank` is still there.
+A `member` reason's `capabilities` are the ones stored on the row; [Fetch Workspace Authority](/v8/api-reference/workspaces/fetch-authority) and [Fetch Member Standing](/v8/api-reference/workspaces/members/fetch-member-standing) give the full set, with `view` and what reaches down. `relativeRank` is the member's rank as an offset from the acting user (`1` one rung below them, `-3` three above), measured from the acting user's own member row here or, without one, from one step above rank `0`. A `descendant-member` reason never has `relativeRank`: its rank is on another workspace's ladder, so an offset from your rank here would mean nothing.
 
-  **Presence and fencing follow different rules on these rows, deliberately.** `relativeRank` is *uniformly* absent from every `descendant-member` row for every caller, while the fence below is decided **per node**. Do not read the two as one rule. A field that shows up for some callers and not others is awkward to consume; an authority field that is fenced on some nodes and not others is a hole — so the cosmetic inconsistency is accepted and the security one is not.
-</Note>
+## Who Sees the Access Fields
 
-<Warning>
-  **The authority-bearing detail fields are fenced, and the gate is evaluated PER NODE — not once per request.** `capabilities`, `permissions`, `rank` and `relativeRank` are **omitted from a reason** (absent — not `null`) on **other users'** entries unless the caller, judged **on the workspace that reason belongs to**:
+`rank`, `relativeRank`, `capabilities` and `permissions` are **left out of a reason** (absent, not `null`) on other users' entries unless the acting user, on the workspace that reason belongs to:
 
-  - holds one of the four people-operating capabilities there — `invite`, `remove-member`, `edit-member-access`, `edit-member-profile`; **or**
-  - is that workspace's `owner` or an `ancestor-owner`.
+- holds one of the four people capabilities: `invite`, `remove-member`, `edit-member-access` or `edit-member-profile`; or
+- owns it, or owns a workspace above it.
 
-  A service key names the user it reads as and is fenced exactly as that user is — see [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
+For `owner`, `member`, `ancestor-owner` and `reach-holder` reasons, that workspace is the one in the path. A `descendant-member` reason is judged on its own `workspaceId`. Standing there includes capabilities reaching down through an open inherit chain and ownership from above, but not capabilities held above a **sealed** workspace. So `include=descendants` never shows more of a workspace below than that workspace's own roster read would.
 
-  For `owner`, `member`, `ancestor-owner` and `reach-holder` reasons, that workspace **is** the one in the path. For a `descendant-member` reason it is the descendant named by the reason's own `workspaceId`, so the verdict is re-taken there. "Judged on that node" means your **resolved** standing there — which includes capabilities [reaching](/v8/data-models/workspace#reach-and-the-wall-door-rule) in through an unbroken open inherit chain, and ownership from any ancestor. What it does *not* include is authority that stops at a **sealed** boundary.
+The acting user's **own** entry always has every field. Everything else (`user`, the reason `type`s, `title`, `metadata`, `viaWorkspaceId`, `workspaceId`) is returned to any caller with a relation. Type the four access fields as optional. `relativeRank` is hidden with `rank` because it is `rank` minus the caller's own anchor. A service key is fenced exactly as the user it names.
 
-  The caller's **own** entry always carries them in full, on every node, so anyone can discover their own access. Who is on the roster — `user`, the reason `type`s, `title`, `metadata`, `viaWorkspaceId`, `workspaceId` — stays visible to any relation. Treat the four fields as optional in your types.
+For example, workspace `P` has a **sealed** child `C`. Bob holds `invite` on `P` and is a rank-5 member of `C` with no capabilities there; Dana is a rank-2 member of `C`. Bob lists `P` with `include=descendants`: he sees that Dana is on `C` (he has a relation to `C`), but her `descendant-member` reason has only `workspaceId`, since on `C` he holds no people capability and his `invite` on `P` doesn't reach through the seal. His own reason on `C` is complete. Had `C` been open, his `invite` would reach it and Dana's `rank` and `capabilities` would show.
 
-  `relativeRank` is fenced **with** `rank`, not beside it: it is `rank` minus the caller's own anchor, a number the caller already knows, so returning it to a fenced caller would reconstruct the fenced `rank` exactly.
-</Warning>
+## Response
 
-<Note>
-  **Worked example — operating people on the parent is not operating people on the child.** Workspace `P` has a **sealed** child `C` (`inheritsFromParent: false`). Bob holds `invite` on `P`; on `C` he is a plain rank-5 member with no capabilities. Dana is a rank-2 member of `C`.
-
-  Bob calls `GET /workspaces/P/members?include=descendants`:
-
-  - **Dana's `descendant-member` reason (node `C`)** — `workspaceId` only. Bob still learns *that* Dana is on `C`, because he has a relation to `C` and its roster is unsealed to him; but `rank`, `capabilities` and `permissions` are omitted, because on `C` he operates nobody. His `invite` on `P` buys him nothing there — the seal stops it from reaching down.
-  - **Bob's own `descendant-member` reason (node `C`)** — full. A caller always sees their own access.
-  - Had `C` been **open** instead of sealed, Bob's `invite` would reach into `C`, he would clear the fence there, and Dana's authority fields would be present — correctly.
-
-  Sealing ("may I see this roster at all?") and the fence ("may I see its members' authority?") are two different tiers, and clearing the first does not clear the second. On any given node, `include=descendants` hands you exactly the authority fields that node's own roster read (`GET /workspaces/C/members`) would hand you — never more.
-</Note>
-
-## Response (Full Roster)
-
-The roster in full under `data`, one entry per distinct user.
+The roster, under `data`:
 
 ```json
 {
   "data": [
     {
-      "user": { "id": "u_pat" },
+      "user": { "id": "2e7b4c19-6a3d-4f8e-b1c5-9d0a7e3f6b28", "username": "olivia" },
+      "reasons": [{ "type": "owner", "title": "Founder", "metadata": {} }]
+    },
+    {
+      "user": { "id": "8c41f2a7-5d0e-4b19-a3c6-7e9f1b2d4a50", "username": "pat" },
       "reasons": [
-        { "type": "member", "rank": 5, "relativeRank": 2, "capabilities": ["view", "invite"], "permissions": [], "title": "Frontend Lead", "metadata": {} },
-        { "type": "ancestor-owner", "viaWorkspaceId": "ws_root" }
+        { "type": "member", "rank": 5, "relativeRank": 6, "capabilities": ["invite"], "permissions": [], "title": "Frontend Lead", "metadata": {} },
+        { "type": "ancestor-owner", "viaWorkspaceId": "0f1c7a6e-9d4b-4f2a-8c31-5b6e2a7d1c04" }
       ]
     }
   ]
 }
 ```
 
-The same roster read by a caller who cannot manage people here — the `member` reason keeps its identity fields but drops the authority-bearing ones:
+The same roster read by a member who holds no people capability: the `member` reason keeps `title` and `metadata` only.
 
 ```json
 {
   "data": [
     {
-      "user": { "id": "u_pat" },
+      "user": { "id": "2e7b4c19-6a3d-4f8e-b1c5-9d0a7e3f6b28", "username": "olivia" },
+      "reasons": [{ "type": "owner", "title": "Founder", "metadata": {} }]
+    },
+    {
+      "user": { "id": "8c41f2a7-5d0e-4b19-a3c6-7e9f1b2d4a50", "username": "pat" },
       "reasons": [
         { "type": "member", "title": "Frontend Lead", "metadata": {} },
-        { "type": "ancestor-owner", "viaWorkspaceId": "ws_root" }
+        { "type": "ancestor-owner", "viaWorkspaceId": "0f1c7a6e-9d4b-4f2a-8c31-5b6e2a7d1c04" }
       ]
     }
   ]
 }
 ```
 
-Each entry's `user` is a [user summary](/v8/data-models/user#user-summary), or `{ id }` alone when the user record no longer exists; the examples show `{ id }` for brevity.
+Each entry's `user` is a [user summary](/v8/data-models/user#user-summary), with `avatarFile` when `include` has `files`.
 
-## Response (`countOnly=true`)
+With `countOnly=true`:
 
 ```json
 {
@@ -135,29 +124,21 @@ Each entry's `user` is a [user summary](/v8/data-models/user#user-summary), or `
 }
 ```
 
-`total` is the **distinct-user seat number** (owner + direct members), **not** the sum of buckets (buckets overlap). Ancestor-owners and reach-holders are never counted as seats.
+<ResponseField name="counts" type="object">
+  How many users carry each reason. `ancestorOwner`, `reachHolder` and `descendantMember` are `0` unless their `include` value is sent. A user with several reasons is counted under each.
+</ResponseField>
+
+<ResponseField name="total" type="number">
+  The seat count: users who are the owner or a member of this workspace, each counted once.
+</ResponseField>
+
+<ResponseField name="distinctUsers" type="number">
+  Users across every reason included, each counted once.
+</ResponseField>
 
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Invalid Path Parameter — 400">
-    ```json
-    { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
-    ```
-    Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
-  </Accordion>
-  <Accordion title="Undeclared Query Parameter — 400">
-    ```json
-    { "error": "Unrecognized key: \"page\".", "code": "workspace/invalid-query", "param": "page" }
-    ```
-    This route declares `include`, `countOnly` and `actingUserId`, and refuses anything else rather than ignoring it. Two or more at once are named together: `Unrecognized keys: "page", "limit"`. See [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
-  </Accordion>
-  <Accordion title="Unknown Include — 400">
-    ```json
-    { "error": "include: Unknown include `members`. Allowed: ancestorOwners, reachHolders, descendants, files.", "code": "workspace/invalid-query", "param": "include" }
-    ```
-    An `include` value outside `ancestorOwners`, `reachHolders`, `descendants`, `files`. Matching ignores case.
-  </Accordion>
   <Accordion title="Missing Acting User — 400">
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "workspace/missing-user-id" }
@@ -176,6 +157,29 @@ Each entry's `user` is a [user summary](/v8/data-models/user#user-summary), or `
     ```
     A `GET` takes every field, `actingUserId` included, in the query string, so any request body is refused: a JSON object with keys, a non-empty array, or a non-JSON payload such as multipart (then `params` is omitted). An absent body and `{}` pass.
   </Accordion>
+  <Accordion title="Invalid Query — 400">
+    ```json
+    { "error": "Unrecognized keys: \"page\", \"limit\".", "code": "workspace/invalid-query", "param": "page" }
+    ```
+    A query parameter this route doesn't declare (it takes `include`, `countOnly` and `actingUserId`), an `include` value it doesn't list, a `countOnly` other than `true` or `false`, an `actingUserId` that isn't a UUID (an empty `actingUserId=` included), or a `userId`. `param` names the first field. The cache-busters `_` and `_t` are dropped instead. See [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
+
+    An unknown `include` value:
+    ```json
+    { "error": "include: Unknown include `members`. Allowed: ancestorOwners, reachHolders, descendants, files.", "code": "workspace/invalid-query", "param": "include" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Path Parameter — 400">
+    ```json
+    { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
+    ```
+    Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    ```json
+    { "error": "Workspace not found.", "code": "workspace/not-found" }
+    ```
+    No workspace with this id exists in this project, or the acting user has no relation to it: the two answer alike.
+  </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
@@ -187,4 +191,8 @@ Each entry's `user` is a [user summary](/v8/data-models/user#user-summary), or `
 ## See Also
 
 - [useFetchWorkspaceMembers](/v8/hooks/workspaces/use-fetch-workspace-members)
-- [Fetch Member Standing](/v8/api-reference/workspaces/members/fetch-member-standing)
+- [fetchWorkspaceMembers (Node)](/v8/node-sdk/workspaces#fetchworkspacemembers)
+- [fetchWorkspaceMembers (JS)](/v8/js-sdk/workspaces#fetchworkspacemembers)
+- [Fetch Member Standing](/v8/api-reference/workspaces/members/fetch-member-standing): one user's standing
+- [Fetch My Membership](/v8/api-reference/workspaces/members/fetch-my-membership): your own
+- [Workspace Member data model](/v8/data-models/workspace-member)

@@ -10,9 +10,14 @@ description: "Approve or remove an entity within a space"
 | **Bundle** | [`entities`](/v8/bundles), [`spaces`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Takes a direct moderation action on an entity in a space. Requires the caller to be a moderator or admin.
+Approves or removes a published entity in a space. The caller must be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban in this space or above takes that power away. They can act on anyone's entity, an admin's or the space owner's included. A user's project [`role`](/v8/data-models/user) gives no power here.
 
-Removing an entity that's already removed succeeds and changes nothing: the first removal's record (who, when, why) stays. A soft-deleted entity (see [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes)) takes no moderation change at all, and the response carries its existing status. An entity deleted in ghost mode can still be removed, and the response returns it as a [deleted entity](/v8/data-models/entity#deleted-entities).
+- **`remove`** hides the entity. Its author still reads it in full; everyone else, moderators included, gets a placeholder from a fetch by id, and lists, search and AI Ask leave it out. See [Removed entities](/v8/data-models/entity#removed-entities).
+- **`approve`** marks the entity `"approved"`. On a removed entity it brings it back for everyone, in lists and search too.
+
+Each action records `moderationStatus`, `moderatedAt`, `moderatedById` (the acting user), `moderatedByType: "user"` and `moderationReason` on the entity, replacing what an earlier action recorded, and updates `updatedAt`. Nothing else changes: the author isn't notified, no webhook is sent, the author's [reputation](/v8/data-models/reputation) stays as it is, and the entity's comments, reactions and counts are left as they are.
+
+Removing an entity that's already removed succeeds and changes nothing: the first removal's record (who, when, why) stays. A soft-deleted entity (see [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes)) takes no moderation change at all, and the response carries its existing status. An entity deleted in ghost mode can still be moderated; reads keep returning it as a [deleted entity](/v8/data-models/entity#deleted-entities).
 
 ## Path Parameters
 
@@ -31,17 +36,21 @@ Removing an entity that's already removed succeeds and changes nothing: the firs
 </ParamField>
 
 <ParamField body="moderationReason" type="string | null">
-  Optional reason for the moderation action. Up to 1,000 characters. `null` or an empty string means no reason; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set). Stored on the entity as `moderationReason`, which only moderators and the entity's author can see (a service key sees it only when it acts as one of them) — see [Moderation fields](/v8/data-models/entity#moderation-fields).
+  Why the entity was moderated. Trimmed; up to 1,000 characters. `null` or an empty string means no reason; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set). Stored on the entity as `moderationReason`, which only the entity's author, moderators of its space and users whose project `role` is `admin` or `moderator` can see (a service key sees it only when it acts as one of them) — see [Moderation fields](/v8/data-models/entity#moderation-fields).
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are a moderator or admin of the space or of a space above it, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, who must be an admin or moderator of the space, or of a space above it. The action is recorded as theirs. Without it, a service key gets `400 space/missing-user-id`. An id that matches no user gets `404 space/user-not-found`. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-<ResponseField name="moderationStatus" type="string">
-  The entity's status after the request: `"approved"` or `"removed"`, or the existing status (possibly `null`) of an entity its owner deleted.
+```json
+{ "moderationStatus": "removed" }
+```
+
+<ResponseField name="moderationStatus" type="string | null">
+  The entity's status after the request: `"approved"` or `"removed"`. For a soft-deleted entity, its existing status, which is `null` when nobody moderated it.
 </ResponseField>
 
 ## Error Responses
@@ -94,7 +103,7 @@ Removing an entity that's already removed succeeds and changes nothing: the firs
     ```
   </Accordion>
   <Accordion title="Not a Moderator — 403">
-    The caller (or the user named by `actingUserId`) is not a moderator or admin of the space or of a space above it.
+    The caller (or the user named by `actingUserId`) is not an admin or moderator of the space or of a space above it, or a ban in this space or above takes their power away.
     ```json
     { "error": "Moderator access required.", "code": "space/moderator-required" }
     ```
@@ -117,6 +126,12 @@ Removing an entity that's already removed succeeds and changes nothing: the firs
     { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
     ```
   </Accordion>
+  <Accordion title="Space Not Found — 404">
+    The space doesn't exist, or the acting user can't see it (see [Who sees a space](/v8/data-models/space#who-sees-a-space)). The response doesn't say which. Checked before the caller's role.
+    ```json
+    { "error": "Space not found.", "code": "space/not-found" }
+    ```
+  </Accordion>
   <Accordion title="Entity Not Found — 404">
     No published entity with this id is in this space: the id names nothing, names an entity in another space, or names a draft (a draft is its author's private work, so moderators can't act on it). All answer the same way.
     ```json
@@ -128,3 +143,9 @@ Removing an entity that's already removed succeeds and changes nothing: the firs
 ## See Also
 
 - [useModerateSpaceEntity](/v8/hooks/spaces/use-moderate-space-entity)
+- [moderateSpaceEntity (Node)](/v8/node-sdk/spaces-moderation#moderatespaceentity)
+- [moderateSpaceEntity (JS)](/v8/js-sdk/spaces-moderation#moderatespaceentity)
+- [Set Entity NSFW](/v8/api-reference/spaces/moderation/set-entity-nsfw)
+- [Moderate Comment](/v8/api-reference/spaces/moderation/moderate-comment)
+- [Handle Report](/v8/api-reference/spaces/moderation/handle-report)
+- [Entity data model](/v8/data-models/entity#removed-entities)

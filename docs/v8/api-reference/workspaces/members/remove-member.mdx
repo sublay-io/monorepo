@@ -1,7 +1,7 @@
 ---
 title: "Remove Member"
 api: "DELETE /v8/:projectId/workspaces/:workspaceId/members/:userId"
-description: "Remove a member (rank-bounded; sole-owner protected)"
+description: "Remove another member from one workspace"
 ---
 
 | Request | `DELETE /v8/:projectId/workspaces/:workspaceId/members/:userId` |
@@ -10,11 +10,15 @@ description: "Remove a member (rank-bounded; sole-owner protected)"
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Removes a member from a workspace. Requires the `remove-member` capability and is **rank-bounded** (act only on strictly-lower ranks). Fires `workspace.member.removed`.
+Removes another user's member row on this workspace. Memberships of workspaces below it stay: to remove someone from a whole branch, use [Remove From Subtree](/v8/api-reference/workspaces/members/remove-from-subtree).
 
-<Note>
-  The owner is not a member, so removal targets members only. **Sole-owner protection:** the owner cannot be removed while sole owner — they must transfer ownership first.
-</Note>
+Who may remove:
+
+- **The acting user needs `remove-member`** in their resolved capabilities here: on their own member row, reaching down from above, or from owning this workspace or one above it. Without it, `403 workspace/forbidden`.
+- **The rank rule**: an acting user who has a member row on this workspace, and doesn't own it or a workspace above it, may remove only members ranked strictly below them (a larger `rank` number). An equal or more senior member gets `403 workspace/insufficient-rank`. Owners, owners above, and users with no member row here (their `remove-member` reaches down from above) skip the rule.
+- **The owner can't be removed** (`409 workspace/sole-owner`): ownership changes only through [Transfer Ownership](/v8/api-reference/workspaces/transfer-ownership).
+
+A successful removal sends the `workspace.member.removed` [webhook](/v8/sdk/workspaces/webhooks), with the remover as `actingUserId` and the removed user as `data.userId`, after the response. The removed user isn't notified. Account suspension doesn't affect workspaces: a suspended user with the capability can still remove members.
 
 ## Path Parameters
 
@@ -23,20 +27,18 @@ Removes a member from a workspace. Requires the `remove-member` capability and i
 </ParamField>
 
 <ParamField path="userId" type="string" required>
-  The member to remove. Must not be the acting user (`400 workspace/own-member-id`).
+  The UUID of the member to remove. Must not be the acting user (`400 workspace/own-member-id`): to leave, use [Leave Workspace](/v8/api-reference/workspaces/members/leave-workspace).
 </ParamField>
 
 ## Query Parameters
 
-<ParamField query="actingUserId" type="string" required>
-  Service keys only — the **acting** user (the path `:userId` is the target). **Required for a key:** a key that names nobody is refused with `400 workspace/missing-user-id`. The `remove-member` capability and the rank bound are enforced against the named user — act as the **owner** for an unrestricted removal.
-
-  A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
+<ParamField query="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as, the remover. The capability and the rank rule apply to this user; to remove anyone, act as the workspace's owner. Without it, a service key gets `400 workspace/missing-user-id`. An id that matches no user gets `404 workspace/user-not-found`. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
 </ParamField>
 
 ## Response
 
-`204 No Content` on success.
+`204 No Content`, with no body.
 
 ## Error Responses
 
@@ -45,13 +47,13 @@ Removes a member from a workspace. Requires the `remove-member` capability and i
     ```json
     { "error": "`DELETE /workspaces/:workspaceId/members/:userId` acts on another member, not on yourself. Your own membership is at `/workspaces/:workspaceId/members/me`: GET to check it, PATCH to edit your title, DELETE to leave.", "code": "workspace/own-member-id" }
     ```
-    `userId` is the acting user (the token's user, or the user named by `actingUserId`). This route acts on another member. Your own membership is [`GET /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/fetch-my-membership) to read it, [`PATCH /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/update-my-membership) to edit your title, and [`DELETE /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/leave-workspace) to leave.
+    `userId` is the acting user (the token's user, or the user named by `actingUserId`). To leave, use [Leave Workspace](/v8/api-reference/workspaces/members/leave-workspace).
   </Accordion>
   <Accordion title="Missing Acting User — 400">
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "workspace/missing-user-id" }
     ```
-    A service key called this route without naming an `actingUserId`. Removal is rank-bounded against the remover's own standing, so it must be performed *as* somebody — act as the owner for an unrestricted removal.
+    A service key sent no `actingUserId`. The capability and the rank rule are checked against the remover, so the key must name one.
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     ```json
@@ -65,22 +67,39 @@ Removes a member from a workspace. Requires the `remove-member` capability and i
     ```
     A `DELETE` takes every field, `actingUserId` included, in the query string, so any request body is refused: a JSON object with keys, a non-empty array, or a non-JSON payload such as multipart (then `params` is omitted). An absent body and `{}` pass.
   </Accordion>
+  <Accordion title="Invalid Query — 400">
+    ```json
+    { "error": "Unrecognized key: \"reason\".", "code": "workspace/invalid-query", "param": "reason" }
+    ```
+    A query parameter other than `actingUserId`, an `actingUserId` that isn't a UUID (an empty `actingUserId=` included), or a `userId`. `param` names the field. An undeclared parameter is reported after the capability check, so a caller without `remove-member` gets the `403` first. An `actingUserId` that isn't UUID-shaped is refused before it, with `"Invalid actingUserId."`. The cache-busters `_` and `_t` are dropped instead. See [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
+  </Accordion>
   <Accordion title="Invalid Path Parameter — 400">
     ```json
-    { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
+    { "error": "Invalid user id: expected a UUID.", "code": "workspace/invalid-params", "param": "userId" }
     ```
-    Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
-  </Accordion>
-  <Accordion title="Insufficient Rank — 403">
-    ```json
-    { "error": "You may only remove members ranked strictly below you.", "code": "workspace/insufficient-rank" }
-    ```
+    `workspaceId` or `userId` isn't a UUID. Every path id on the workspaces bundle is checked before the route runs.
   </Accordion>
   <Accordion title="Forbidden — 403">
     ```json
     { "error": "Capability 'remove-member' required.", "code": "workspace/forbidden" }
     ```
-    The acting user can see the workspace but has no `remove-member` capability on it.
+    The acting user can see the workspace but doesn't hold `remove-member` on it, including when they stopped owning it while this request was handled.
+  </Accordion>
+  <Accordion title="Insufficient Rank — 403">
+    ```json
+    { "error": "You may only remove members ranked strictly below you.", "code": "workspace/insufficient-rank" }
+    ```
+    The acting user has a member row here and the target's rank is equal to or smaller than theirs.
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    The workspace doesn't exist, or the acting user has no relation to it (not its owner, an owner above it, a member or a reach-holder): the two answer alike, with the body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives. Also returned when the workspace is deleted while this request is handled.
+    ```json
+    { "error": "Workspace not found.", "code": "workspace/not-found" }
+    ```
+    The target has no member row on this workspace (or no user has that id):
+    ```json
+    { "error": "The target user is not a direct member of this workspace.", "code": "workspace/not-found" }
+    ```
   </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
@@ -88,19 +107,19 @@ Removes a member from a workspace. Requires the `remove-member` capability and i
     ```
     Returned when a service key names an `actingUserId` that isn't a user in this project.
   </Accordion>
-  <Accordion title="Not Found — 404">
-    The workspace doesn't exist, or the acting user has no relation to it (not its owner, an ancestor owner, a member or a reach-holder): the two answer alike, with the same body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives. Also returned when the workspace is deleted while this request is being handled:
-    ```json
-    { "error": "Workspace not found.", "code": "workspace/not-found" }
-    ```
-    The target user isn't a direct member of the workspace:
-    ```json
-    { "error": "The target user is not a direct member of this workspace.", "code": "workspace/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="Sole Owner — 409">
+  <Accordion title="Owner Can't Be Removed — 409">
     ```json
     { "error": "The workspace owner cannot be removed. Transfer ownership first.", "code": "workspace/sole-owner" }
     ```
+    The target owns this workspace, including when ownership was transferred to them while this request was handled. Checked before the rank rule.
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [useRemoveWorkspaceMember](/v8/hooks/workspaces/use-remove-workspace-member)
+- [removeWorkspaceMember (Node)](/v8/node-sdk/workspaces#removeworkspacemember)
+- [removeWorkspaceMember (JS)](/v8/js-sdk/workspaces#removeworkspacemember)
+- [Remove From Subtree](/v8/api-reference/workspaces/members/remove-from-subtree): the same across the workspaces below
+- [Leave Workspace](/v8/api-reference/workspaces/members/leave-workspace): remove yourself
+- [Workspace Member data model](/v8/data-models/workspace-member#rank-semantics): rank

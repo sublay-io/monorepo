@@ -10,7 +10,16 @@ description: "Update a space's settings, name, description, or images"
 | **Bundle** | [`spaces`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Updates a space. Only the space's admin can update it. Send `multipart/form-data` to upload a new avatar or banner; without files, use `application/json`. Every other field goes as a form field on a multipart request (objects and arrays as JSON strings).
+Changes a space's name, description, settings or images. The caller, who is the signed-in user or the user a service key names in `actingUserId`, must be an admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)). Moderators can't.
+
+Two kinds of setting reach further than the space itself, at once and at every level below:
+
+- `visibility` and `readingPermission` decide who can see and read the spaces under this one too (see [Visibility](/v8/data-models/space#visibility) and [Who can read content](/v8/data-models/space#who-can-read-content));
+- `nsfw` is folded into `nsfwEffective` of every space and entity below (see [NSFW flagging](/v8/data-models/space#nsfw-flagging)).
+
+A space can't be moved to another parent or given to another owner, so `parentSpaceId` and `userId` aren't fields here.
+
+Projects with a [webhook](/v8/webhooks) can check or refuse the change with the `space.updated` event, and `space.updated.complete` is sent once it's saved.
 
 ## Path Parameters
 
@@ -20,200 +29,313 @@ Updates a space. Only the space's admin can update it. Send `multipart/form-data
 
 ## Body Parameters
 
-All fields are optional. Only provided fields are updated.
+Send `application/json`, or `multipart/form-data` to upload an avatar or a banner (see [File Uploads](#file-uploads)). Every field is optional, and a field you leave out keeps its value.
 
 <ParamField body="name" type="string">
-  Updated display name: 3–100 characters after trimming. Leave it out to keep the current name. It can't be cleared: `null` returns `400 space/invalid-body` with `param: "name"`.
+  The new display name: 3–100 characters, not counting leading and trailing whitespace, which is removed. It can't be cleared: `null` and an empty string are refused with `400 space/invalid-body`.
 </ParamField>
 
 <ParamField body="slug" type="string | null">
-  Updated URL slug, 3–50 characters: Unicode letters, numbers, hyphens and underscores. Stored lowercase. `null` or an empty string clears it; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
+  The new slug, 3–50 characters: letters and numbers of any alphabet, with single hyphens or underscores between them. It is stored in lowercase, and no two spaces in the project can have the same one (`409 space/slug-taken`). See [Slugs and short IDs](/v8/data-models/space#slugs-and-short-ids).
+
+  `null` or an empty string clears it; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 
   <Warning>
-    An empty value clears the slug, and another space can then take it. Leave the field out if you don't mean to change it.
+    Once a slug is cleared or changed, another space can take it. Leave the field out if you don't mean to change it.
   </Warning>
 </ParamField>
 
 <ParamField body="description" type="string | null">
-  Updated description. Up to 1,000 characters. `null` or an empty string clears it.
-</ParamField>
-
-<ParamField body="readingPermission" type="string">
-  `"anyone"` or `"members"`.
-</ParamField>
-
-<ParamField body="postingPermission" type="string">
-  `"anyone"`, `"members"` (active members), or `"team"` (the space's admins and moderators, including those of the spaces above it). Any other value, `"admins"` included, is refused with `400 space/invalid-body`.
+  The new description, up to 1,000 characters. `null` or an empty string clears it.
 </ParamField>
 
 <ParamField body="visibility" type="string">
-  `"public"`, `"unlisted"`, or `"private"`. Controls who can find and see the space (and the spaces under it), independent of `readingPermission`. Changes take effect immediately and are freely reversible. See [Space visibility](/v8/data-models/space#visibility).
+  Who can find and see the space. It is separate from `readingPermission`, which decides who reads its content.
+
+  - `public`: listed in the directory and in search;
+  - `unlisted`: not listed there, but reachable by id, short id or slug;
+  - `private`: seen only by its active members and by the admins and moderators of the spaces above it. Everyone else gets `404`, and can't join it: its admins and moderators [add](/v8/api-reference/spaces/membership/add-member) its members.
+
+  A change takes effect immediately, for this space and the spaces under it, and can be undone. See [Visibility](/v8/data-models/space#visibility).
+</ParamField>
+
+<ParamField body="readingPermission" type="string">
+  Who can read the space's content:
+
+  - `anyone`: everyone who can see the space and read the space above it;
+  - `members`: its active members, and the admins and moderators of the spaces above it.
+
+  A sub-space of a members-only space is members-only too, whatever its own setting. See [Who can read content](/v8/data-models/space#who-can-read-content).
+</ParamField>
+
+<ParamField body="postingPermission" type="string">
+  Who can post entities in the space:
+
+  - `anyone`: everyone who can read it;
+  - `members`: its active members;
+  - `team`: its admins and moderators.
+
+  Admins and moderators of the spaces above can post under any of them. Comments and reactions don't follow this setting. See [Who can post and take part](/v8/data-models/space#who-can-post-and-take-part). Any other value, `admins` included, is refused with `400 space/invalid-body`.
 </ParamField>
 
 <ParamField body="requireJoinApproval" type="boolean">
-  Whether joining the space needs admin approval. Applies to joins from this point on — memberships that are already pending or active are unaffected.
+  Whether [joining](/v8/api-reference/spaces/membership/join-space) makes a request that an admin or moderator must approve. It applies to joins from now on: requests already waiting stay waiting, and members stay members.
+</ParamField>
+
+<ParamField body="nsfw" type="boolean">
+  Flags the space as NSFW, or takes the flag off. The flag reaches every space and entity below it, through their `nsfwEffective`. It labels content and hides nothing. A space under an NSFW space is effectively NSFW even with `nsfw: false`. See [NSFW flagging](/v8/data-models/space#nsfw-flagging).
 </ParamField>
 
 <ParamField body="metadata" type="object">
-  Updated metadata object, up to 64 KB as JSON.
+  Your own data to keep with the space, as a JSON object of up to 64 KB. It replaces the whole object, so send every key you want to keep, or `{}` to empty it. `null` is refused.
 </ParamField>
 
 <ParamField body="avatarFile" type="file">
-  New avatar image, replacing the current one (the old file is deleted). Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)).
+  A new avatar, replacing the current one, whose file is deleted. One image: JPEG, PNG, WebP, AVIF or TIFF, up to 50 MB, or less when the project sets a lower [size limit](/v8/sdk/storage/upload-settings#size-limits) (see [Accepted files](/v8/data-models/file#accepted-files)). It is processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. Needs the `files-images` bundle.
 </ParamField>
 
 <ParamField body="bannerFile" type="file">
-  New banner image, replacing the current one (the old file is deleted). Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for banners. Takes JPEG, PNG, WebP, AVIF or TIFF ([Accepted files](/v8/data-models/file#accepted-files)).
+  A new banner, replacing the current one, whose file is deleted. One image: JPEG, PNG, WebP, AVIF or TIFF, up to 50 MB, or less when the project sets a lower [size limit](/v8/sdk/storage/upload-settings#size-limits) (see [Accepted files](/v8/data-models/file#accepted-files)). It is processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for banners. Needs the `files-images` bundle.
 </ParamField>
 
 <ParamField body="pathParts" type="string[]">
-  Sub-folders for every file this request stores, under the project's base folder for the `spaces` kind (`spaces` unless the project renamed or cleared it) and before the server's own structure ([Folders](/v8/sdk/storage/upload-settings#folders)). In a multipart body, send it as a JSON string (`'["albums", "2026"]'`). Refused with `400 space/client-folders-off` when the project's settings turn client sub-folders off for the `spaces` kind. A request that stores no file doesn't use it, but it's still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules): an empty or blank folder, or one that is, or contains, `.` or `..`, or that contains `?`, `#` or an encoded slash, gets `400 space/invalid-body` with `param` `pathParts`, as do folders that, with the base folder, take more than 500 bytes (UTF-8) joined by `/`.
+  Sub-folders for the images this request stores, such as `["albums", "2026"]`. They go under the project's base folder for the `spaces` kind (`spaces` unless the project changed it) and above the server's own folders (see [Folders](/v8/sdk/storage/upload-settings#folders)).
+
+  Works only while the project allows [client sub-folders](/v8/sdk/storage/upload-settings#client-sub-folders) for `spaces`; otherwise a request that stores a file and sends `pathParts` is refused with `400 space/client-folders-off`. A folder can't be blank, be `.` or `..`, or contain `?`, `#` or an encoded slash. The base folder and `pathParts` together can take at most 500 bytes, joined by `/`. Breaking these [folder rules](/v8/sdk/storage/upload-settings#folder-rules) is refused with `400 space/invalid-body`, also when the request stores no file.
 </ParamField>
 
 <ParamField body="removeFileIds" type="string[]">
-  Files to remove from the space: its `avatarFileId` and/or `bannerFileId`, nothing else. Removing one clears that image (the pointer becomes `null` and the file is deleted). Works alone or with uploads in the same request; uploading a new avatar while listing the old one is a plain replace. On a multipart request, send it as a JSON string (`'["<fileId>"]'`). Any other id, including a file that only carries this space's `spaceId`, refuses the whole request with `400 space/invalid-remove-file-ids`. At most 100 items: more refuses the request with `400 space/invalid-body`.
+  Images to remove: the space's current `avatarFileId`, its `bannerFileId`, or both. The space is left without that image, and the file is deleted. Any other id refuses the whole request with `400 space/invalid-remove-file-ids`, and more than 100 ids with `400 space/invalid-body`.
+
+  It can be sent with an upload. Uploading a new avatar already replaces the old one, so the old id doesn't have to be listed. Needs the `files-images` bundle.
 </ParamField>
 
 <ParamField body="include" type="string | string[]">
-  `files` — adds the space's `avatarFile` and `bannerFile` (`null` when there is none). Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null` and `bannerFile: null`. The only value. In the body, as a string or an array (in a multipart body also a JSON-string array such as `'["files"]'` or a repeated field); matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  Extra data to add to the response. The only value is `files`, in any letter case: the space's `avatarFile` and `bannerFile`, `null` when there is none. Without it those keys aren't returned. Without the `files-images` bundle both are `null`.
+
+  Any other value is refused with `400 space/invalid-body`. In a multipart body, send `files`, a JSON array as text (`["files"]`) or a repeated field. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are an admin of the space or of a space above it, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, who must be an admin of the space or of a space above it. Webhook events name them. Without it, a service key gets `400 space/missing-user-id`. An id that matches no user gets `404 space/user-not-found`. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
+
+## File Uploads
+
+Send the request as `multipart/form-data` to upload an avatar or a banner with it. Every other field is then text: send `metadata`, `pathParts` and `removeFileIds` as JSON strings (`'["albums", "2026"]'`), and the booleans `nsfw` and `requireJoinApproval` as `"true"` or `"false"`.
+
+```ts
+async function changeAvatar(accessToken: string, spaceId: string, avatar: File) {
+  const form = new FormData();
+  form.append("avatarFile", avatar);
+  form.append("include", "files");
+
+  const response = await fetch(`https://api.sublay.io/v8/YOUR_PROJECT_ID/spaces/${spaceId}`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body: form,
+  });
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error);
+  return body; // the space; `avatarFile` holds the stored image
+}
+```
+
+Don't set `Content-Type` yourself: `fetch` adds it with the boundary. The SDKs switch to `multipart/form-data` for you when you pass a file.
 
 ## Response
 
-Returns the updated [Space](/v8/data-models/space) object, with `avatarFile` and `bannerFile` when `include` contains `files` (send it when uploading or removing an image to show the change without fetching the space again), that user's `isMember` and `userStatus`, and `memberPermissions`: what the caller (or the user named by `actingUserId`) may do in the space after the update, as a [SpaceMemberPermissions](/v8/data-models/space#spacememberpermissions) object.
+Returns the updated [Space](/v8/data-models/space), with the caller's `isMember` and `userStatus`, and `memberPermissions`: what they may do in the space after the change, as [SpaceMemberPermissions](/v8/data-models/space#spacememberpermissions). With `include: "files"` it also carries `avatarFile` and `bannerFile`, so a changed image can be shown without fetching the space again.
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Invalid Id — 400">
-    Returned when `spaceId` isn't a valid UUID. Checked before sign-in, permissions and the endpoint's other checks.
+  <Accordion title="Invalid Params — 400">
+    `spaceId` isn't a UUID.
+
     ```json
     { "error": "Invalid space id: expected a UUID.", "code": "space/invalid-params", "param": "spaceId" }
     ```
   </Accordion>
-  <Accordion title="Invalid Name — 400">
-    `name` was sent as `null` (a space can't lose its name) or isn't 3–100 characters after trimming. Nothing is updated.
+  <Accordion title="Invalid Body — 400">
+    A field fails validation. `error` names the field and the problem, and `param` the field:
+
+    - `name` is `null`, or not 3–100 characters long after trimming;
+    - `slug` isn't 3–50 characters, or has spaces, other symbols, or hyphens and underscores doubled or at either end;
+    - `description` is over 1,000 characters;
+    - `visibility`, `readingPermission` or `postingPermission` isn't one of its values;
+    - `requireJoinApproval` or `nsfw` isn't a boolean;
+    - `metadata` isn't an object, or is larger than 64 KB;
+    - `removeFileIds` isn't an array of UUIDs, or has more than 100;
+    - `include` has a value other than `files`;
+    - `pathParts` isn't an array of strings, or breaks the [folder rules](/v8/sdk/storage/upload-settings#folder-rules);
+    - `actingUserId` isn't a UUID.
+
     ```json
     { "error": "name: A space must have a name.", "code": "space/invalid-body", "param": "name" }
     ```
-  </Accordion>
-  <Accordion title="Missing Acting User — 400">
-    A service key sent no `actingUserId`.
+
     ```json
-    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
+    { "error": "pathParts: pathParts can't contain an empty or blank folder.", "code": "space/invalid-body", "param": "pathParts" }
     ```
-  </Accordion>
-  <Accordion title="Invalid Acting User — 400">
-    `actingUserId` is not a user id.
+
+    ```json
+    { "error": "Together with this project's base folder for spaces uploads, pathParts can take at most 500 bytes, joined by '/'.", "code": "space/invalid-body", "param": "pathParts" }
+    ```
+
     ```json
     { "error": "actingUserId must be a user id.", "code": "space/invalid-body", "param": "actingUserId" }
     ```
   </Accordion>
+  <Accordion title="Unsupported Parameter — 400">
+    `avatarFile.options` or `bannerFile.options`: uploads take no options, since how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not a file was sent.
+
+    ```json
+    {
+      "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.",
+      "code": "space/unsupported-param",
+      "param": "avatarFile.options"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Missing User ID — 400">
+    A service key sent no `actingUserId`.
+
+    ```json
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token sent `actingUserId`, even naming its own user.
+
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Wrong Location — 400">
-    `actingUserId` was sent in the query string. On this endpoint every field, `actingUserId` included, goes in the request body.
+  <Accordion title="Invalid File IDs — 400">
+    `removeFileIds` names a file that isn't this space's current avatar or banner. `invalidIds` lists those ids. Nothing is changed, stored or removed.
+
     ```json
-    { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "space/wrong-location", "param": "actingUserId" }
+    {
+      "error": "`removeFileIds` may name only this space's own avatar and banner files (its `avatarFileId` and `bannerFileId`).",
+      "code": "space/invalid-remove-file-ids",
+      "param": "removeFileIds",
+      "invalidIds": ["9b2f4c1e-7a3d-4e58-b6c0-1f2a3b4c5d6e"]
+    }
     ```
   </Accordion>
-  <Accordion title="Invalid File Ids — 400">
-    `removeFileIds` names a file that isn't this space's current avatar or banner. `invalidIds` lists those ids. Checked before anything is uploaded, so nothing is stored or removed.
+  <Accordion title="Unsupported File Type — 400">
+    A file was sent with a type other than JPEG, PNG, WebP, AVIF or TIFF. `param` names its field. `error` names the accepted formats or, for a GIF or HEIC, says why it isn't one:
+
     ```json
-    { "error": "`removeFileIds` may name only this space's own avatar and banner files (its `avatarFileId` and `bannerFileId`).", "code": "space/invalid-remove-file-ids", "param": "removeFileIds", "invalidIds": ["9b2f…"] }
+    { "error": "HEIC images aren't supported; convert to JPEG (most phones and pickers can).", "code": "space/unsupported-file-type", "param": "avatarFile" }
     ```
-    A `removeFileIds` that isn't an array of file ids gets `400 space/invalid-body` instead.
   </Accordion>
-  <Accordion title="Upload Options Sent — 400">
-    The request sent `avatarFile.options` or `bannerFile.options`. Uploads take no options: how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not the file itself was sent, and nothing is stored. `param` names the field.
+  <Accordion title="Unexpected File Field — 400">
+    A file was sent in a field other than `avatarFile` and `bannerFile`, or one of them has more than one file. `param` names the field.
+
     ```json
-    { "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.", "code": "space/unsupported-param", "param": "avatarFile.options" }
+    { "error": "Unexpected file field `photo`: this endpoint doesn't take a file there, or not that many.", "code": "space/unexpected-file-field", "param": "photo" }
     ```
   </Accordion>
   <Accordion title="Client Folders Off — 400">
-    The request stores a file and sent `pathParts`, but the project's settings turn client sub-folders off for the `spaces` kind. Nothing is stored.
+    The request stores a file and sent `pathParts`, but [client sub-folders](/v8/sdk/storage/upload-settings#client-sub-folders) are off for the `spaces` kind, as they are by default. Nothing is stored.
+
     ```json
     { "error": "Custom sub-folders are turned off for spaces uploads in this project's settings.", "code": "space/client-folders-off", "param": "pathParts" }
     ```
   </Accordion>
-  <Accordion title="Invalid Folders — 400">
-    `pathParts` isn't a JSON array of strings, or breaks the [folder rules](/v8/sdk/storage/upload-settings#folder-rules). Nothing is stored.
+  <Accordion title="Rejected by Webhook — 400">
+    Your project's `space.updated` [validation webhook](/v8/webhooks#validation-events-blocking) didn't approve the change, couldn't be reached, or sent a response without a valid signature. Nothing is changed. `error` is the `message` your webhook responded with, when it sent one.
+
     ```json
-    { "error": "pathParts: pathParts can't contain '.' or '..' segments, '?', '#' or encoded slashes.", "code": "space/invalid-body", "param": "pathParts" }
-    ```
-    An empty or blank folder in `pathParts`:
-    ```json
-    { "error": "pathParts: pathParts can't contain an empty or blank folder.", "code": "space/invalid-body", "param": "pathParts" }
-    ```
-    The base folder and `pathParts` take more than 500 bytes together:
-    ```json
-    { "error": "Together with this project's base folder for spaces uploads, pathParts can take at most 500 bytes, joined by '/'.", "code": "space/invalid-body", "param": "pathParts" }
+    { "error": "Spaces need an approved name.", "code": "space/webhook-validation-failed" }
     ```
   </Accordion>
-  <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `space/unsupported-file-type` or `space/unexpected-file-field` (a file in another field, or a second file in `avatarFile` or `bannerFile`), with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 space/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 space/invalid-image`. See [Accepted files](/v8/data-models/file#accepted-files). A file over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `spaces` kind gets `413 space/file-too-large`, naming the limit.
-  </Accordion>
-  <Accordion title="Not signed in — 401 / 403">
-    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired. Checked before any uploaded file is read, so a request with no credentials gets `401` rather than a body or acting-user error.
-  </Accordion>
-  <Accordion title="Not an Admin — 403">
-    The caller (or the user named by `actingUserId`) is not an admin of the space or of a space above it.
+  <Accordion title="Admin Required — 403">
+    The caller can see the space but isn't an admin of it, or of a space above it.
+
     ```json
     { "error": "Admin access required.", "code": "space/admin-required" }
     ```
   </Accordion>
   <Accordion title="Bundle Not Installed — 403">
-    Returned when an avatar or banner is uploaded on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
+    An avatar or banner was uploaded, or `removeFileIds` named one, on a project without the `files-images` bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
+
     ```json
-    { "error": "Space avatar/banner uploads require the files-images bundle. Enable it for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
+    {
+      "error": "Space avatar/banner uploads require the files-images bundle. Enable it for this project.",
+      "code": "database/tables-not-available",
+      "missingTables": ["Files", "Images"],
+      "bundleId": "files-images",
+      "dashboardUrl": "https://…/<projectId>/database"
+    }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
+  <Accordion title="Space Not Found — 404">
+    The space doesn't exist, or the caller can't see it (see [Who sees a space](/v8/data-models/space#who-sees-a-space)). The response doesn't say which. Checked before the caller's role.
+
     ```json
     { "error": "Space not found.", "code": "space/not-found" }
     ```
   </Accordion>
   <Accordion title="Slug Taken — 409">
+    Another space in the project has this slug, compared in lowercase. It can be a space the caller can't see. Nothing changes.
+
     ```json
     { "error": "A space with this slug already exists.", "code": "space/slug-taken", "param": "slug" }
     ```
   </Accordion>
-  <Accordion title="Image Too Large — 413">
-    The image is over 50 MB. `param` names its field: `avatarFile` or `bannerFile`.
+  <Accordion title="File Too Large — 413">
+    An image is over 50 MB, or over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `spaces` kind. `error` gives the limit and `param` the field.
+
     ```json
     { "error": "`avatarFile` is over the 50 MB per-file limit.", "code": "space/file-too-large", "param": "avatarFile" }
     ```
+
+    ```json
+    { "error": "`avatarFile` is over this project's 5 MB per-file limit for spaces uploads.", "code": "space/file-too-large", "param": "avatarFile" }
+    ```
   </Accordion>
   <Accordion title="Invalid Image — 422">
+    A file can't be read as an image in an accepted format, or is over 10000 px on a side. `param` names its field, and `error` starts with `Avatar file` or `Banner file`.
+
     ```json
     { "error": "Avatar file is not a valid image.", "code": "space/invalid-image", "param": "avatarFile" }
     ```
-    The file can't be read as an image. Also returned for the banner, with `param: "bannerFile"`.
-    An image over 10000 px on a side gets the same code. `error` gives its size:
-    ```json
-    { "error": "Avatar file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "space/invalid-image", "param": "avatarFile" }
-    ```
-    For `bannerFile`:
+
     ```json
     { "error": "Banner file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "space/invalid-image", "param": "bannerFile" }
+    ```
+  </Accordion>
+  <Accordion title="Storage Quota Reached — 429">
+    The uploaded images would take the project past its plan's file-storage limit. Nothing is changed or stored.
+
+    ```json
+    {
+      "error": "Quota reached for storageFileBytes. Current: 1073000000, Action size: 2400000, Limit: 1073741824.",
+      "code": "project/quota-reached",
+      "details": { "current": 1073000000, "actionSize": 2400000, "limit": 1073741824, "metric": "storageFileBytes" }
+    }
     ```
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
-- [useUpdateSpace](/v8/hooks/spaces/use-update-space)
+- [`useUpdateSpace`](/v8/hooks/spaces/use-update-space): the React hook
+- [`spaces.updateSpace` in the Node SDK](/v8/node-sdk/spaces#updatespace)
+- [`spaces.updateSpace` in the JS SDK](/v8/js-sdk/spaces#updatespace)
+- [Check Slug Availability](/v8/api-reference/spaces/check-slug)
+- [Update Member Role](/v8/api-reference/spaces/membership/update-member-role)
+- [Update Rule](/v8/api-reference/spaces/rules/update-rule)
+- [Delete Space](/v8/api-reference/spaces/delete-space)

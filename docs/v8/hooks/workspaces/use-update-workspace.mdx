@@ -1,6 +1,6 @@
 ---
 title: "Update workspace"
-description: "Edit a workspace's name and metadata from the client"
+description: "Rename a workspace or change its metadata"
 icon: "plug"
 ---
 
@@ -12,55 +12,100 @@ icon: "plug"
 
 ## Overview
 
-`useUpdateWorkspace` returns a callable that edits a [workspace](/v8/data-models/workspace)'s own `name` and/or `metadata`. The actor is the signed-in user.
+`useUpdateWorkspace` returns a function that changes a [workspace](/v8/data-models/workspace)'s `name`, its `metadata`, or both. Fields you leave out keep their value.
 
-**Authorization:** capability-gated. Requires the `edit-workspace` capability (owners hold it implicitly).
+The user must be signed in and hold the `edit-workspace` capability on the workspace. Owners of the workspace or of a workspace above it always have it; others get it on their membership or from a workspace above. Show the form only when [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) lists `edit-workspace`.
 
-<Note>
-  This does **not** flip `inheritsFromParent` — that is a separate owner-only action, [`useUpdateWorkspaceInheritFlag`](/v8/hooks/workspaces/use-update-workspace-inherit-flag).
-</Note>
+It doesn't change `inheritsFromParent`: that is [`useUpdateWorkspaceInheritFlag`](/v8/hooks/workspaces/use-update-workspace-inherit-flag), for owners only. The hook changes no list on screen: call a list's `refetch` to show the new name there.
 
 ## Usage Example
 
 ```tsx
-import { useUpdateWorkspace } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useUpdateWorkspace, type Workspace } from "@sublay/react-js";
 
-function RenameWorkspace({ workspaceId }: { workspaceId: string }) {
+function RenameWorkspace({
+  workspace,
+  onSaved,
+}: {
+  workspace: Workspace; // render this only when the user holds `edit-workspace`
+  onSaved: (workspace: Workspace) => void;
+}) {
   const updateWorkspace = useUpdateWorkspace();
+  const [draft, setDraft] = useState<string | null>(null); // null: not edited
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const name = draft ?? workspace.name;
 
-  const handleRename = async (name: string) => {
-    const workspace = await updateWorkspace({ workspaceId, name });
-    console.log("Renamed to:", workspace.name);
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setMessage("");
+    try {
+      const updated = await updateWorkspace({ workspaceId: workspace.id, name });
+      setDraft(null);
+      onSaved(updated);
+    } catch (err) {
+      if (isSublayError(err) && err.code === "workspace/forbidden") {
+        setMessage("You can't rename this workspace.");
+      } else if (isSublayError(err) && err.code === "workspace/invalid-body") {
+        setMessage("Use a name of 1 to 100 characters.");
+      } else {
+        setMessage("Couldn't save. Try again.");
+      }
+    } finally {
+      setSaving(false);
+    }
   };
+
+  return (
+    <form onSubmit={handleSubmit}>
+      <input value={name} onChange={(e) => setDraft(e.target.value)} />
+      <button type="submit" disabled={saving || name.trim().length === 0 || name === workspace.name}>
+        {saving ? "Saving…" : "Save"}
+      </button>
+      {message && <p>{message}</p>}
+    </form>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object. Only `workspaceId` is required.
+
 <ParamField body="workspaceId" type="string" required>
-  The workspace UUID.
+  The id of the workspace.
 </ParamField>
 
 <ParamField body="name" type="string">
-  New display name. 1–100 characters.
+  The new display name: 1–100 characters, not counting leading and trailing whitespace, which is removed.
 </ParamField>
 
 <ParamField body="metadata" type="Record<string, any>">
-  New opaque developer metadata.
+  Your own data, up to 64 KB as JSON. It **replaces** the stored object whole, so send every key you want to keep: spread `workspace.metadata` and change what you need. `{}` clears it. Everyone who can open the workspace can read it.
 </ParamField>
 
 ## Returns
 
-Returns the updated [Workspace](/v8/data-models/workspace) object.
+The function resolves to the updated [Workspace](/v8/data-models/workspace). It has no `reasons` and no `memberCount`.
 
 ## Error Codes
 
-| Code | Status | Meaning |
-|------|--------|---------|
-| `workspace/forbidden` | 403 | You can see the workspace but lack the `edit-workspace` capability. |
-| `workspace/not-found` | 404 | No such workspace, or you have no relation to it (answered alike). |
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as a missing `workspaceId`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `workspace/invalid-body` | A field breaks its rules, such as a blank name. `param` names the field |
+| `workspace/forbidden` | The user can see the workspace but lacks `edit-workspace` |
+| `workspace/not-found` | The workspace doesn't exist, the user has no relation to it, or it was deleted while the request ran |
+
+See [Update Workspace](/v8/api-reference/workspaces/update-workspace#error-responses) for the full list.
 
 ## See Also
 
-- [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) — check `edit-workspace` before showing the form
-- [Update Workspace API](/v8/api-reference/workspaces/update-workspace)
+- [Update Workspace](/v8/api-reference/workspaces/update-workspace): the endpoint
+- [Fetch workspace authority](/v8/hooks/workspaces/use-fetch-workspace-authority)
+- [Update workspace inherit flag](/v8/hooks/workspaces/use-update-workspace-inherit-flag)
+- [Delete workspace](/v8/hooks/workspaces/use-delete-workspace)

@@ -1,28 +1,26 @@
 ---
 title: "Workspaces"
-description: "Framework-agnostic client surface for workspaces — the full 22-endpoint bundle"
+description: "Create, manage and read workspaces, members and invitations as the signed-in user"
 ---
 
-The `workspaces` module in `@sublay/js` is the **client-side** surface of the [Workspaces bundle](/v8/data-models/workspace). It covers **all 22 endpoints** — workspace CRUD, membership management, the full invitation lifecycle, and the authority read — so a members-management UI needs no server-side code.
+The `workspaces` module in `@sublay/js` covers all 24 endpoints of the [Workspaces bundle](/v8/data-models/workspace): creating and managing workspaces, members, invitations, and reading the signed-in user's authority. A settings page or a members panel needs no server code.
 
-The actor is always derived from the **bearer token**. **No actor field is ever sent from the client** — the props types simply do not carry one, and a call that hand-writes `actingUserId` past the types, even naming the token's own user, is rejected by the server with `400 workspace/acting-user-not-allowed`. Acting on behalf of a *different* user is the [node SDK](/v8/node-sdk/workspaces) service-key capability, and it is the only difference in reach between the two SDKs for this bundle — **not** a restriction on which operations a client may perform.
+Every call acts as the signed-in user and is checked against that user's own standing on the workspace: owner-only, a capability, a rank limit, a relation to the workspace, or their own data. Each function below says which. With nobody signed in, every call fails with `401`, except `fetchWorkspace`, which answers `404 workspace/not-found`. To act as a different user, use the [Node SDK](/v8/node-sdk/workspaces) with a service key.
 
 <Note>
   **Requires the `workspaces` bundle.** See [Bundles](/v8/bundles) to install it.
 </Note>
 
-Every call is authorized against the **signed-in user's own standing** on the workspace: owner-only, capability-gated, rank-bounded, visibility-gated, or self-service. Each function below states which. (`fetchWorkspace` is the one read that also works without a token, returning the workspace when visibility permits.) Read the concepts first: [capabilities vs permissions](/v8/data-models/workspace-member#the-two-arrays-capabilities-vs-permissions), [rank](/v8/data-models/workspace-member#rank-semantics), [reach & ownership](/v8/data-models/workspace#reach-and-the-wall-door-rule), and the [identity-matched, no-token invite model](/v8/data-models/workspace-invitation#acceptance-model).
-
-<Tip>
-  A `userId` that names a **target** is fully available on the client — the invitee `userId` on `createWorkspaceInvite`, and the `targetUserId` path param on the member functions. Only the *actor* field, `actingUserId`, is node-SDK-only.
-</Tip>
+Read the concepts first: [capabilities vs permissions](/v8/data-models/workspace-member#the-two-arrays-capabilities-vs-permissions), [rank](/v8/data-models/workspace-member#rank-semantics), [reach and ownership](/v8/data-models/workspace#reach-and-the-wall-door-rule), and the [invitation acceptance model](/v8/data-models/workspace-invitation#acceptance-model).
 
 <Warning>
-  **Pass only the documented fields — the props object is sent whole.**
-  `createWorkspace` and its siblings hand your object straight to the request body, and every workspaces endpoint refuses a top-level field it does not declare: `{ "error": "Unrecognized key: \"slug\".", "code": "workspace/invalid-body", "param": "slug" }` (plural `Unrecognized keys: "a", "b"` for two or more). On reads and deletes the fields travel in the query string, where an undeclared one is `workspace/invalid-query`.
+  **Pass only the documented fields: the props object is sent whole.**
+  `createWorkspace` and its siblings send your object as the request body, and every workspaces endpoint refuses a top-level field it doesn't declare: `{ "error": "Unrecognized key: \"slug\".", "code": "workspace/invalid-body", "param": "slug" }` (`Unrecognized keys: "a", "b"` for two or more). On reads and deletes the fields go in the query string, where an undeclared one is `workspace/invalid-query`.
 
   ```typescript
-  // ❌ 400 — `slug` and `plan` are not fields of this endpoint.
+  const orgTemplate = { name: "Acme Inc", slug: "acme", plan: "team" };
+
+  // ❌ 400: `slug` and `plan` are not fields of this endpoint.
   await sublay.workspaces.createWorkspace({ ...orgTemplate });
 
   // ✅ Name the fields; your own data belongs in `metadata`.
@@ -32,7 +30,7 @@ Every call is authorized against the **signed-in user's own standing** on the wo
   });
   ```
 
-  Strictness governs **top-level** keys only, so nothing inside `metadata` is inspected. See [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
+  Only top-level keys are checked, so nothing inside `metadata` is inspected. See [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
 </Warning>
 
 ---
@@ -41,353 +39,448 @@ Every call is authorized against the **signed-in user's own standing** on the wo
 
 ### createWorkspace
 
-The bearer-token user becomes the owner. Root creation requires a **verified email**; child creation requires `create-sub-workspace` on the parent.
+Creates a workspace owned by the signed-in user: a root workspace, or a sub-workspace under `parentWorkspaceId`.
 
 **Endpoint:** [`POST /workspaces`](/v8/api-reference/workspaces/create-workspace)
 
 ```typescript
-const workspace = await sublay.workspaces.createWorkspace({
+import { SublayClient } from "@sublay/js";
+
+const sublay = await SublayClient.init({ projectId: "YOUR_PROJECT_ID" });
+await sublay.auth.signIn({ email: "jane@example.com", password: "correct-horse-battery" });
+
+const org = await sublay.workspaces.createWorkspace({
   name: "Acme Inc",
-  parentWorkspaceId: null,   // omit/null → root; set → child
+  metadata: { plan: "team" },
+});
+
+const team = await sublay.workspaces.createWorkspace({
+  name: "Design",
+  parentWorkspaceId: org.id, // a sub-workspace of Acme Inc
 });
 ```
 
-<ParamField body="name" type="string" required>Display name (1–100 characters).</ParamField>
-<ParamField body="metadata" type="object">Opaque developer data.</ParamField>
-<ParamField body="parentWorkspaceId" type="string | null">Parent for child creation. Set at creation only: leave it out or pass `null` for a root workspace; an empty string is refused (see [Placement and parent ids](/v8/authentication#placement-and-parent-ids)).</ParamField>
+A root workspace needs the user's email to be verified. A sub-workspace needs `create-sub-workspace` on the parent, which the parent's owner and the owners above it always have, and can sit at most 10 levels below its root. The new workspace's `inheritsFromParent` comes from the project's [`inheritsDefault`](/v8/sdk/workspaces/overview#project-settings) setting.
+
+<ParamField body="name" type="string" required>The workspace's name, 1 to 100 characters after trimming.</ParamField>
+<ParamField body="metadata" type="Record<string, any>" default="{}">Your own data for the workspace, any JSON object up to 64 KB.</ParamField>
+<ParamField body="parentWorkspaceId" type="string | null">The workspace to create this one under. Leave it out or pass `null` for a root workspace; an empty string is refused (see [Placement and parent ids](/v8/authentication#placement-and-parent-ids)). Set at creation only: a workspace can't be moved.</ParamField>
+
+**Returns:** `Promise<Workspace>`, the new [workspace](/v8/data-models/workspace), without `reasons`.
+
+**Errors:** `400 workspace/invalid-body` (a field breaks its rules; `param` names it), `403 workspace/email-not-verified` (a root workspace, and the user's email isn't verified), `403 workspace/forbidden` (the user can see the parent but lacks `create-sub-workspace` on it), `404 workspace/not-found` (the parent doesn't exist or the user has no relation to it), `400 workspace/max-depth-exceeded` (the parent is already 10 levels below its root). A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`. See [Create Workspace](/v8/api-reference/workspaces/create-workspace#error-responses) for the full list.
 
 ---
 
 ### fetchWorkspace
 
+Fetches one workspace, with the signed-in user's `reasons`. A user with no relation to it, or nobody signed in, gets `404 workspace/not-found`, the same as for a workspace that doesn't exist.
+
 **Endpoint:** [`GET /workspaces/:workspaceId`](/v8/api-reference/workspaces/fetch-workspace)
 
 ```typescript
 const workspace = await sublay.workspaces.fetchWorkspace({
-  workspaceId: "ws_abc",
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
   include: "memberCount",
 });
 ```
 
-<ParamField body="workspaceId" type="string" required />
-<ParamField body="include" type="WorkspaceIncludeParam">A single value or an array. The only value is `"memberCount"`: it adds the workspace's direct member count; omit it and the field is absent. The server rejects any other value with `400 workspace/invalid-query`.</ParamField>
+<ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
+<ParamField body="include" type='"memberCount" | "memberCount"[]'>`"memberCount"` adds `memberCount`: the workspace's direct members, not counting the owner. Left out, the field is absent. Any other value is refused with `400 workspace/invalid-query`.</ParamField>
+
+**Returns:** `Promise<Workspace>`, the [workspace](/v8/data-models/workspace) with `reasons`: why the signed-in user can open it.
+
+**Errors:** `404 workspace/not-found` (no such workspace, the user has no relation to it, or nobody is signed in), `400 workspace/invalid-params` (`workspaceId` isn't a UUID), `400 workspace/invalid-query`.
 
 ---
 
 ### fetchManyWorkspaces
 
-Lists the bearer-token user's workspaces (paginated): by default every workspace they can open, or with `relation: "direct"` only the ones they own or are a member of. Each row carries `reasons`, why the user can open it. Self-service.
+Fetches one page of the signed-in user's workspaces: by default every workspace they can open, or with `relation: "direct"` only the ones they own or have a member row on. Each row carries `reasons`, why that user can open it.
 
 **Endpoint:** [`GET /workspaces`](/v8/api-reference/workspaces/fetch-workspaces)
 
 ```typescript
 const { data, pagination } = await sublay.workspaces.fetchManyWorkspaces({
-  relation: "direct", // only workspaces the user owns or is a member of
+  relation: "direct", // only workspaces the user owns or has a member row on
   parentWorkspaceId: "any", // every level
   sortDir: "asc", // oldest first: parents before their children
   page: 1,
-  limit: 20,
-  include: "memberCount", // each row gains a `memberCount`
+  limit: 50,
+  include: "memberCount",
 });
 ```
 
-<ParamField body="relation" type='"reachable" | "direct"'>Which workspaces the list holds. `"reachable"` or left out (the default): every workspace the user can open — owned, a member of, under a workspace they own, or reached by a capability held on an ancestor. `"direct"`: only the workspaces they own or have a member row on.</ParamField>
-<ParamField body="parentWorkspaceId" type='string | "none" | "any"'>Narrows the list by where each workspace sits in the tree, within `relation`. `"none"`: top-level workspaces only. A workspace id: the workspaces directly under that workspace; an id that matches no workspace returns an empty page, not a 404. `"any"` or left out: workspaces at every level (the default).</ParamField>
-<ParamField body="sortDir" type='"desc" | "asc"'>Order by creation time. `"desc"` or left out (the default): newest first. `"asc"`: oldest first, which puts every parent before its children — see [Building a workspace switcher](/v8/sdk/workspaces/overview#building-a-workspace-switcher).</ParamField>
-<ParamField body="page" type="number" />
-<ParamField body="limit" type="number">
-  Results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 workspace/invalid-query`, never lowered to `100`.
-</ParamField>
-<ParamField body="include" type="WorkspaceIncludeParam">A single value or an array, sent as a query param. The only value is `"memberCount"`: it adds a `memberCount` to **every row** — the workspace's direct member count, resolved in one grouped query over the returned page rather than one request per row. Omit it and the field is absent from each row.</ParamField>
+<ParamField body="relation" type='"reachable" | "direct"' default="reachable">Which workspaces the list holds. `"reachable"`: every workspace the user can open: owned, a member of, under a workspace they own, or reached by a capability held on a workspace above. `"direct"`: only the workspaces they own or have a member row on.</ParamField>
+<ParamField body="parentWorkspaceId" type='string | "none" | "any"' default="any">Where in the tree, within `relation`. `"none"`: root workspaces only. A workspace ID: the workspaces directly under it; an ID that matches no workspace returns an empty page. `"any"`: every level.</ParamField>
+<ParamField body="sortDir" type='"desc" | "asc"' default="desc">Order by creation time. `"desc"`: newest first. `"asc"`: oldest first, which puts every parent before its children; see [Building a workspace switcher](/v8/sdk/workspaces/overview#building-a-workspace-switcher).</ParamField>
+<ParamField body="page" type="number" default={1}>The page to fetch, from `1`.</ParamField>
+<ParamField body="limit" type="number" default={20}>Workspaces per page, from `1` to `100`. A larger value is refused with `400 workspace/invalid-query`, not lowered.</ParamField>
+<ParamField body="include" type='"memberCount" | "memberCount"[]'>`"memberCount"` adds `memberCount` to every row: the workspace's direct members, not counting the owner. Left out, the field is absent.</ParamField>
+
+**Returns:** `Promise<PaginatedResponse<Workspace>>`: `data`, the page's [workspaces](/v8/data-models/workspace), each with `reasons`, and `pagination` (`page`, `pageSize`, `totalPages`, `totalItems`, `hasMore`).
+
+**Errors:** `400 workspace/invalid-query` (a value outside its rules, such as `limit` over 100; `param` names it), `400 workspace/unsupported-param` (a `"null"` or `"undefined"` string).
 
 ---
 
 ### fetchMutualWorkspaces
 
-Lists the workspaces the bearer-token user and another user have in common (paginated). Each row's `reasons` is the bearer-token user's standing on it. Self-service.
+Fetches one page of the workspaces the signed-in user and another user have in common. Each row's `reasons` is the signed-in user's standing on it.
 
 **Endpoint:** [`GET /workspaces/mutual/:userId`](/v8/api-reference/workspaces/fetch-mutual-workspaces)
 
 ```typescript
 const { data } = await sublay.workspaces.fetchMutualWorkspaces({
-  userId: "usr_other",
+  userId: "c3a9e7d2-1f4b-4e6a-8c5d-2b7f9a0e4d16",
   relation: "direct",
 });
 ```
 
 <ParamField body="userId" type="string" required>The other user, sent in the path. An ID that matches no user returns an empty page.</ParamField>
-<ParamField body="relation" type='"reachable" | "direct"'>`"reachable"` or left out (the default): workspaces each of you can open. `"direct"`: workspaces each of you owns or has a member row on.</ParamField>
-<ParamField body="sortDir" type='"desc" | "asc"'>Order by creation time: `"desc"` (the default) or `"asc"`.</ParamField>
-<ParamField body="page" type="number" />
-<ParamField body="limit" type="number">
-  Results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 workspace/invalid-query`, never lowered to `100`.
-</ParamField>
-<ParamField body="include" type="WorkspaceIncludeParam">The only value is `"memberCount"`.</ParamField>
+<ParamField body="relation" type='"reachable" | "direct"' default="reachable">`"reachable"`: workspaces both users can open. `"direct"`: workspaces both users own or have a member row on.</ParamField>
+<ParamField body="sortDir" type='"desc" | "asc"' default="desc">Order by creation time: `"desc"` newest first, `"asc"` oldest first.</ParamField>
+<ParamField body="page" type="number" default={1}>The page to fetch, from `1`.</ParamField>
+<ParamField body="limit" type="number" default={20}>Workspaces per page, from `1` to `100`. A larger value is refused with `400 workspace/invalid-query`.</ParamField>
+<ParamField body="include" type='"memberCount" | "memberCount"[]'>`"memberCount"` adds `memberCount` to every row.</ParamField>
+
+**Returns:** `Promise<PaginatedResponse<Workspace>>`: `data`, the page's [workspaces](/v8/data-models/workspace) with the signed-in user's `reasons`, and `pagination`.
+
+**Errors:** `400 workspace/invalid-query` (a value outside its rules, or a parameter this list doesn't take, such as `parentWorkspaceId`), `400 workspace/unsupported-param` (a `"null"` or `"undefined"` string).
 
 ---
 
 ### updateWorkspace
 
-Edits `name`/`metadata`. Requires the **`edit-workspace`** capability (or ownership). Does **not** flip the inherit flag.
+Renames a workspace or replaces its `metadata`.
 
 **Endpoint:** [`PATCH /workspaces/:workspaceId`](/v8/api-reference/workspaces/update-workspace)
 
 ```typescript
 const workspace = await sublay.workspaces.updateWorkspace({
-  workspaceId: "ws_abc",
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
   name: "Acme Corp",
 });
 ```
 
-<ParamField body="workspaceId" type="string" required />
-<ParamField body="name" type="string" />
-<ParamField body="metadata" type="object" />
+The signed-in user needs `edit-workspace` on the workspace; its owner and the owners above it always have it. The inherit flag has its own call, [`updateWorkspaceInheritFlag`](#updateworkspaceinheritflag).
+
+<ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
+<ParamField body="name" type="string">The new name, 1 to 100 characters after trimming. Left out, the name stays.</ParamField>
+<ParamField body="metadata" type="Record<string, any>">Replaces the whole `metadata` object (up to 64 KB); nothing is merged. Left out, it stays.</ParamField>
+
+**Returns:** `Promise<Workspace>`, the updated [workspace](/v8/data-models/workspace), without `reasons`.
+
+**Errors:** `403 workspace/forbidden` (the user can see the workspace but lacks `edit-workspace`), `404 workspace/not-found`, `400 workspace/invalid-body`. See [Update Workspace](/v8/api-reference/workspaces/update-workspace#error-responses).
 
 ---
 
 ### updateWorkspaceInheritFlag
 
-Flips whether authority held on an ancestor reaches into this node. **Owner-only** in both directions (own owner or an ancestor owner) — not a capability. Blocked with `403 workspace/inherit-enforced` when the project enforces its default.
+Opens or seals a workspace's `inheritsFromParent` flag: whether capabilities held on the parent [reach](/v8/data-models/workspace#reach-and-the-wall-door-rule) into it.
 
 **Endpoint:** [`PATCH /workspaces/:workspaceId/inherit-flag`](/v8/api-reference/workspaces/update-inherit-flag)
 
 ```typescript
 const workspace = await sublay.workspaces.updateWorkspaceInheritFlag({
-  workspaceId: "ws_child",
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
   inheritsFromParent: true,
 });
 ```
 
-<ParamField body="workspaceId" type="string" required />
-<ParamField body="inheritsFromParent" type="boolean" required>`true` = open/door, `false` = sealed/wall.</ParamField>
+Only the workspace's owner, or the owner of a workspace above it, can change the flag, in either direction. While the project sets [`inheritEnforced`](/v8/sdk/workspaces/overview#project-settings), nobody can.
+
+<ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
+<ParamField body="inheritsFromParent" type="boolean" required>`true` lets capabilities held on the parent reach into this workspace; `false` stops them.</ParamField>
+
+**Returns:** `Promise<Workspace>`, the updated [workspace](/v8/data-models/workspace), without `reasons`.
+
+**Errors:** `403 workspace/forbidden` (the user isn't an owner of this workspace or one above it), `403 workspace/inherit-enforced` (the project locks the flag), `404 workspace/not-found`, `400 workspace/invalid-body`.
 
 ---
 
 ### deleteWorkspace
 
-**Owner-only** (own owner or an ancestor owner). Cascades the whole subtree transactionally and fires `workspace.deleted` per deleted workspace — and **no** `workspace.member.removed` events for the memberships it tears down (see [Webhooks](/v8/sdk/workspaces/webhooks)).
+Deletes a workspace and every workspace below it, with their members and invitations.
 
 **Endpoint:** [`DELETE /workspaces/:workspaceId`](/v8/api-reference/workspaces/delete-workspace)
 
 ```typescript
-await sublay.workspaces.deleteWorkspace({ workspaceId: "ws_abc" });
+await sublay.workspaces.deleteWorkspace({
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
+});
 ```
 
-<ParamField body="workspaceId" type="string" required />
+Only the workspace's owner, or the owner of a workspace above it, can delete it. One `workspace.deleted` webhook is sent for each deleted workspace, and no `workspace.member.removed` for the members that went with them (see [Webhooks](/v8/sdk/workspaces/webhooks)).
+
+<ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
+
+**Returns:** `Promise<void>`.
+
+**Errors:** `403 workspace/forbidden` (the user isn't an owner of this workspace or one above it), `404 workspace/not-found` (no such workspace, or the user has no relation to it), `400 workspace/invalid-params`.
 
 ---
 
 ### transferWorkspaceOwnership
 
-**Owner-only** (own owner or an ancestor owner). `newOwnerId` addresses the **target** — any verified user in the tenant, who need not already be a member.
-
-Titles travel with the people: the new owner keeps the `title` and `metadata` they had as a member, and the previous owner keeps theirs when demoted. A previous owner who is removed loses theirs. See [Transfer Ownership](/v8/api-reference/workspaces/transfer-ownership).
+Makes another user the owner of a workspace. Only this workspace changes owner; the workspaces below it keep theirs.
 
 **Endpoint:** [`POST /workspaces/:workspaceId/transfer-ownership`](/v8/api-reference/workspaces/transfer-ownership)
 
 ```typescript
 const workspace = await sublay.workspaces.transferWorkspaceOwnership({
-  workspaceId: "ws_abc",
-  newOwnerId: "usr_new",
-  previousOwnerDisposition: "demote",
-  previousOwnerRank: 0,
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
+  newOwnerId: "c3a9e7d2-1f4b-4e6a-8c5d-2b7f9a0e4d16", // must have a verified email
+  previousOwnerDisposition: "demote", // the previous owner stays on as a member
+  previousOwnerCapabilities: ["invite", "edit-workspace"],
 });
 ```
 
-<ParamField body="workspaceId" type="string" required />
-<ParamField body="newOwnerId" type="string" required>The new owner (any verified user).</ParamField>
-<ParamField body="previousOwnerDisposition" type="string">`"demote"` or `"remove"`. Defaults to `"remove"` when omitted.</ParamField>
-<ParamField body="previousOwnerRank" type="number">On demote, the ex-owner's rank (absolute only). Defaults to **one rung below the acting user's anchor** — `0` for the usual apex actor, or one below their own row if they sit in this workspace's ladder.</ParamField>
-<ParamField body="previousOwnerCapabilities" type="string[]" />
+The new owner doesn't have to be a member. If they were, their member row keeps only its `title` and `metadata`, and a `workspace.member.removed` webhook is sent for their old membership. The previous owner keeps their `title` and `metadata` when demoted and loses them when removed. Naming the current owner as `newOwnerId` changes nothing. See [Transfer Ownership](/v8/api-reference/workspaces/transfer-ownership).
+
+<ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
+<ParamField body="newOwnerId" type="string" required>The user who becomes the owner. Any user in the project with a verified email.</ParamField>
+<ParamField body="previousOwnerDisposition" type='"demote" | "remove"' default="remove">What happens to the previous owner: `"demote"` keeps them as a member, `"remove"` takes them out of the workspace.</ParamField>
+<ParamField body="previousOwnerRank" type="number">On `"demote"`, the previous owner's rank, a whole number from `0` to `2147483647`; `0` is the highest. Left out, it is one below the signed-in user: `0` when they have no member row on this workspace (the usual case for an owner), or their row's rank plus one.</ParamField>
+<ParamField body="previousOwnerCapabilities" type="WorkspaceCapability[]" default="[]">On `"demote"`, the previous owner's capabilities. Values: `view`, `invite`, `remove-member`, `edit-member-access`, `edit-member-profile`, `create-sub-workspace`, `edit-workspace`. Any other value is refused with `400 workspace/invalid-body`.</ParamField>
+
+**Returns:** `Promise<Workspace>`, the [workspace](/v8/data-models/workspace) with its new `ownerId`, without `reasons`.
+
+**Errors:** `403 workspace/forbidden` (the user isn't an owner of this workspace or one above it), `404 workspace/user-not-found` (no user matches `newOwnerId`), `403 workspace/email-not-verified` (the new owner's email isn't verified), `404 workspace/not-found`, `400 workspace/invalid-body`. See [Transfer Ownership](/v8/api-reference/workspaces/transfer-ownership#error-responses).
 
 ---
 
 ## Membership
 
+Every function here acts as the signed-in user. A refused call rejects with the HTTP client's error, with the code in `error.response.data.code`.
+
 ### fetchWorkspaceMembers
 
-The [unified roster](/v8/api-reference/workspaces/members/list-members) — `WorkspaceRosterResponse` (`{ data: WorkspaceRosterEntry[] }`), or `WorkspaceRosterCountsResponse` with `countOnly`. Never paginated. Requires roster visibility — **any relation** to the workspace.
-
-<Warning>
-  **`rank`, `relativeRank`, `capabilities` and `permissions` are fenced on other users' entries.** They are omitted (absent — not `null`) unless the bearer-token user holds one of the four people-operating capabilities (`invite`, `remove-member`, `edit-member-access`, `edit-member-profile`) or is the `owner` / an `ancestor-owner` — evaluated **per node**, so with `include=descendants` each `descendant-member` reason is judged on its own workspace and authority over the parent does not unfence a **sealed** child. The caller's own entry always carries them. Who is on the roster — `user`, reason `type`s, `title`, `metadata`, `viaWorkspaceId` — stays visible to any relation, so read the fenced fields defensively (`reason.capabilities ?? []`).
-
-  A `member` reason carries **both rank coordinates**: absolute `rank` and `relativeRank`, the member's position as an offset from you (`1` = one rung below you, `-3` = three above). `descendant-member` reasons carry `rank` only. `relativeRank` is fenced *with* `rank` because it is `rank` minus a number you already know.
-</Warning>
+Fetches the workspace's [roster](/v8/api-reference/workspaces/members/list-members) as the signed-in user sees it: one entry per person, each with the `reasons` they are related to the workspace. With `countOnly`, it returns counts instead.
 
 **Endpoint:** [`GET /workspaces/:workspaceId/members`](/v8/api-reference/workspaces/members/list-members)
 
 ```typescript
-const roster = await sublay.workspaces.fetchWorkspaceMembers({ workspaceId: "ws_abc" });
-const counts = await sublay.workspaces.fetchWorkspaceMembers({ workspaceId: "ws_abc", countOnly: true });
+const result = await sublay.workspaces.fetchWorkspaceMembers({
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
+  include: ["ancestorOwners", "files"],
+});
+
+if ("data" in result) {
+  for (const entry of result.data) {
+    const kinds = entry.reasons.map((reason) => reason.type).join(", ");
+    console.log(entry.user.username ?? entry.user.id, kinds);
+  }
+}
+
+const counts = await sublay.workspaces.fetchWorkspaceMembers({
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
+  countOnly: true,
+});
+
+if ("counts" in counts) {
+  console.log(`${counts.total} seats, ${counts.distinctUsers} people`);
+}
 ```
 
-<ParamField body="workspaceId" type="string" required />
-<ParamField body="include" type="WorkspaceMemberIncludeParam">A single value or an array of `"ancestorOwners"`, `"reachHolders"`, `"descendants"` (add-on buckets) and `"files"` (each person's `user.avatarFile`, `null` when there is none or the files-images bundle isn't installed).</ParamField>
-<ParamField body="countOnly" type="boolean" />
+The return type is a union of the two shapes whatever you pass, so narrow it with `"data" in result` or `"counts" in result`, as above.
 
-On each roster entry's `user` field **only `id` is guaranteed** (`WorkspaceStandingUser`): a [user summary](/v8/data-models/user#user-summary) when the user row still exists, `{ id }` alone when it does not. Read the rest defensively (`entry.user.username ?? "Deleted user"`).
+Any relation to the workspace lets the user read the roster. `rank`, `relativeRank`, `capabilities` and `permissions` on other people's reasons are left out unless the user is an owner, an ancestor owner, or holds `invite`, `remove-member`, `edit-member-access` or `edit-member-profile` on the workspace, so read them as `reason.capabilities ?? []`. A `descendant-member` reason is judged on its own workspace. The user's own entry always has them. See [Who sees the access fields](/v8/api-reference/workspaces/members/list-members#who-sees-the-access-fields).
+
+<ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
+<ParamField body="include" type="WorkspaceMemberIncludeParam">A single value or an array. `"ancestorOwners"`, `"reachHolders"` and `"descendants"` add those people to the roster; `"files"` adds each person's `user.avatarFile` (`null` when there is none or the files-images bundle isn't installed). Left out, the roster holds the owner and the direct members.</ParamField>
+<ParamField body="countOnly" type="boolean" default={false}>`true` returns the number of people of each kind instead of the roster.</ParamField>
+
+**Returns:** `Promise<WorkspaceRosterResponse | WorkspaceRosterCountsResponse>`. The roster is `{ data: WorkspaceRosterEntry[] }`, the owner first, never paginated. Each entry's `user` is a [user summary](/v8/data-models/user#user-summary). The counts are `{ counts, total, distinctUsers }`: see [Counts](/v8/api-reference/workspaces/members/list-members#response).
+
+**Errors:** `404 workspace/not-found` (no such workspace, or the user has no relation to it), `400 workspace/invalid-query` (an unknown `include` value or an undeclared field), `400 workspace/invalid-params` (`workspaceId` isn't a UUID).
 
 ---
 
 ### fetchMyWorkspaceMembership
 
-The logged-in user's own resolved standing on a workspace (`GET /workspaces/:workspaceId/members/me`): the same `WorkspaceMemberStanding` record [fetchWorkspaceMemberStanding](#fetchworkspacememberstanding) returns for another user. Your own access is never fenced, so `capabilities`, `permissions`, `rank` and `relativeRank` are always present; `relativeRank` is `0` when you hold a member row on this workspace and `null` when you don't (an owner or ancestor owner without one). A user with no relation to the workspace gets `404 workspace/not-found`, as for a missing workspace. See [Fetch My Membership](/v8/api-reference/workspaces/members/fetch-my-membership).
+Fetches the signed-in user's own standing on a workspace: why they can open it, and their capabilities, permissions and rank.
 
 **Endpoint:** [`GET /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/fetch-my-membership)
 
 ```typescript
 const me = await sublay.workspaces.fetchMyWorkspaceMembership({
-  workspaceId: "ws_abc",
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
 });
+
+const canInvite = me.capabilities?.includes("invite") ?? false;
 ```
 
-<ParamField body="workspaceId" type="string" required />
+A user's own access is never hidden from them, so `capabilities`, `permissions`, `rank` and `relativeRank` are always present here, though typed optional. `relativeRank` is `0` when the user holds a member row on this workspace and `null` when they don't (the owner, an ancestor owner, or a reach-holder).
 
-<ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
-</ParamField>
+<ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
+<ParamField body="include" type="FilesIncludeParam">A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed).</ParamField>
 
-Returns `WorkspaceMemberStanding`.
+**Returns:** `Promise<WorkspaceMemberStanding>`. See [Fetch My Membership](/v8/api-reference/workspaces/members/fetch-my-membership#response).
+
+**Errors:** `404 workspace/not-found` (no such workspace, or the user has no relation to it), `400 workspace/invalid-query`, `400 workspace/invalid-params`.
 
 ---
 
 ### fetchWorkspaceMemberStanding
 
-Another user's resolved standing, addressed by user id — works for any relation, including users with no direct member row. Requires roster visibility — **any relation** to the workspace. Passing your own user id as `targetUserId` is refused with `400 workspace/own-member-id`: read your own with [fetchMyWorkspaceMembership](#fetchmyworkspacemembership).
-
-<Warning>
-  **`capabilities`, `permissions`, `rank` and `relativeRank` are fenced.** They are omitted unless the bearer-token user holds one of the four people-operating capabilities (`invite`, `remove-member`, `edit-member-access`, `edit-member-profile`) or is the `owner` / an `ancestor-owner` — all judged on **this** workspace, a per-node verdict that says nothing about any other node. `user`, `reasons`, `title` and `metadata` are always returned. `relativeRank` is the target's rank as an offset from you (negative = senior to you), `null` exactly when `rank` is.
-</Warning>
+Fetches another user's standing on a workspace, as the signed-in user sees it. It works for anyone related to the workspace, with or without a member row.
 
 **Endpoint:** [`GET /workspaces/:workspaceId/members/:userId`](/v8/api-reference/workspaces/members/fetch-member-standing)
 
 ```typescript
 const standing = await sublay.workspaces.fetchWorkspaceMemberStanding({
-  workspaceId: "ws_abc",
-  targetUserId: "usr_pat",
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
+  targetUserId: "c3a9e7d2-1b4f-4e6a-8d5c-2f7b9a0e1d36",
 });
+
+if (standing.reasons.length === 0) {
+  // The target has no relation to this workspace.
+}
 ```
 
-<ParamField body="workspaceId" type="string" required />
-<ParamField body="targetUserId" type="string" required>The **target** whose standing to read (path param, not an actor).</ParamField>
+A target with no relation to the workspace, or an id that matches no user, gets `reasons: []` and `user: { id }`, not an error. `rank`, `relativeRank`, `capabilities` and `permissions` are left out unless the signed-in user is an owner, an ancestor owner, or holds one of the four people capabilities on this workspace.
 
-<ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
-</ParamField>
+<ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
+<ParamField body="targetUserId" type="string" required>The user whose standing to read. The signed-in user's own id is refused with `400 workspace/own-member-id`: use [fetchMyWorkspaceMembership](#fetchmyworkspacemembership).</ParamField>
+<ParamField body="include" type="FilesIncludeParam">A single value or an array; the only value is `"files"`, which adds the user's `avatarFile`.</ParamField>
 
-Returns `WorkspaceMemberStanding`. On its `user` field **only `id` is guaranteed** (`WorkspaceStandingUser`): the server returns a [user summary](/v8/data-models/user#user-summary) (its `avatarFile` with `include: "files"`) when the user row still exists and falls back to `{ id }` alone when it does not — a deleted user with a lingering membership row is a reachable case. Read the rest defensively (`standing.user.username ?? "Deleted user"`).
+**Returns:** `Promise<WorkspaceMemberStanding>`. See [Fetch Member Standing](/v8/api-reference/workspaces/members/fetch-member-standing#response).
 
-`reasons` is an array of structured `{ type, viaWorkspaceId? }` entries — the same shape a roster entry's `reasons` carries — so you learn which ancestor grants an `ancestor-owner` / `reach-holder` standing.
+**Errors:** `400 workspace/own-member-id`, `404 workspace/not-found` (no such workspace, or the user has no relation to it), `400 workspace/invalid-query`, `400 workspace/invalid-params` (an id isn't a UUID).
 
 ---
 
 ### updateWorkspaceMember
 
-Two capability tiers: **powerful** fields (`capabilities`, `permissions`, and rank as either `rank` or `relativeRank`) need `edit-member-access` plus the rank rule and [no-escalation](/v8/data-models/workspace-member#no-privilege-escalation); **cosmetic** fields (`title`, `metadata`) need only `edit-member-profile`. It edits another member: passing your own user id as `targetUserId` is refused with `400 workspace/own-member-id`. Edit your own `title`, with no capability, with [updateMyWorkspaceMembership](#updatemyworkspacemembership). The workspace's owner is never a target, for anyone: naming them gets `404 workspace/not-found`, and their `title` and `metadata` are theirs alone to set, with updateMyWorkspaceMembership.
-
-Rank moves in **either coordinate**, never both; omitting both means **rank unchanged**. See [choosing a rank](/v8/sdk/workspaces/overview#choosing-a-rank).
+Edits another member's access (capabilities, permissions, rank) or profile (title, metadata).
 
 **Endpoint:** [`PATCH /workspaces/:workspaceId/members/:userId`](/v8/api-reference/workspaces/members/update-member)
 
 ```typescript
 const member = await sublay.workspaces.updateWorkspaceMember({
-  workspaceId: "ws_abc",
-  targetUserId: "usr_pat",
-  capabilities: ["view", "invite"],
-  rank: 3,
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
+  targetUserId: "c3a9e7d2-1b4f-4e6a-8d5c-2f7b9a0e1d36",
+  capabilities: ["invite", "edit-member-profile"],
+  relativeRank: 1,
 });
 ```
 
-<ParamField body="workspaceId" type="string" required />
-<ParamField body="targetUserId" type="string" required>The member being edited (path param, not an actor).</ParamField>
-<ParamField body="capabilities" type="string[]" />
-<ParamField body="permissions" type="string[]">At most 100.</ParamField>
-<ParamField body="rank" type="number">Absolute. Mutually exclusive with `relativeRank`; omit both to leave rank unchanged.</ParamField>
-<ParamField body="relativeRank" type="number">An offset from you — `1` = one rung below me. Must be `>= 1`. Resolved to an absolute rank at write time and frozen. No default.</ParamField>
+Access fields need `edit-member-access`; `title` and `metadata` need `edit-member-profile`. The owner and ancestor owners pass every check. Anyone else may only add capabilities and permissions they hold themselves ([no escalation](/v8/data-models/workspace-member#no-privilege-escalation)), and a user with a member row here also needs the target ranked below them and the new rank below them. A profile-only edit has no rank check. The owner is never a target: naming them gets `404 workspace/not-found`.
+
+<ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
+<ParamField body="targetUserId" type="string" required>The member to edit. The signed-in user's own id is refused with `400 workspace/own-member-id`: use [updateMyWorkspaceMembership](#updatemyworkspacemembership).</ParamField>
+<ParamField body="capabilities" type="WorkspaceCapability[]">Replaces the member's capabilities. Values: `"view"`, `"invite"`, `"remove-member"`, `"edit-member-access"`, `"edit-member-profile"`, `"create-sub-workspace"`, `"edit-workspace"`. Any other value is a `400`.</ParamField>
+<ParamField body="permissions" type="string[]">Replaces the member's permissions: your own strings, at most 100, each up to 255 characters.</ParamField>
+<ParamField body="rank" type="number">The new absolute rank, `0` to `2147483647`; lower is more senior. Not with `relativeRank`. Leave both out to keep the rank.</ParamField>
+<ParamField body="relativeRank" type="number">The new rank as rungs below the signed-in user, from `1`: their rank plus this, or this minus one when they have no member row here (the owner's `1` is rank `0`). Stored as an absolute rank. See [choosing a rank](/v8/sdk/workspaces/overview#choosing-a-rank).</ParamField>
 <ParamField body="title" type="string | null">Trimmed, up to 100 characters. `null` or an empty string clears it (see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
-<ParamField body="metadata" type="object" />
+<ParamField body="metadata" type="Record<string, any>">Replaces the member's metadata, any JSON object up to 64 KB.</ParamField>
+
+**Returns:** `Promise<WorkspaceMember>`, the updated [member](/v8/data-models/workspace-member).
+
+**Errors:** `403 workspace/forbidden` (the user lacks the capability), `403 workspace/insufficient-rank`, `403 workspace/no-escalation`, `404 workspace/not-found` (no such workspace, the user has no relation to it, or the target isn't a direct member), `400 workspace/invalid-body`, `400 workspace/own-member-id`. See [Update Member](/v8/api-reference/workspaces/members/update-member#error-responses).
 
 ---
 
 ### updateMyWorkspaceMembership
 
-The logged-in user edits their own profile on a workspace (`PATCH /workspaces/:workspaceId/members/me`). Needs no capability. A member edits their `title` only; a member's other fields are edited by a member with the capability, through [updateWorkspaceMember](#updateworkspacemember). The workspace's **owner** edits their `title` and `metadata` here, and only here: they are profile only and change nothing about the owner's authority. A user who can see the workspace but is not its owner and holds no member row on it gets `403 workspace/not-member`; one with no relation to it gets `404 workspace/not-found`, as for a missing workspace. See [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership).
+Edits the signed-in user's own profile on a workspace. A member sets their `title`; the owner sets their `title` and `metadata`. Needs no capability.
 
 **Endpoint:** [`PATCH /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/update-my-membership)
 
 ```typescript
 const member = await sublay.workspaces.updateMyWorkspaceMembership({
-  workspaceId: "ws_abc",
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
   title: "Frontend Lead",
 });
 ```
 
-<ParamField body="workspaceId" type="string" required />
-<ParamField body="title" type="string | null">Trimmed, up to 100 characters. `null` or an empty string clears it. Required for a member; the owner sends `title`, `metadata` or both. Leaving it out keeps the current title.</ParamField>
-<ParamField body="metadata" type="object">**The owner only.** Replaces the owner's metadata (up to 64 KB). Anyone else who sends it gets `400 workspace/unsupported-param`, even with no member row here (refused before the row is looked up).</ParamField>
+A member's other fields are changed by someone with the capability, through [updateWorkspaceMember](#updateworkspacemember). The owner's `title` and `metadata` are set only here, and change nothing about the owner's access.
 
-Returns `WorkspaceMember | WorkspaceOwnerProfile`: for a member, the same `WorkspaceMember` record [updateWorkspaceMember](#updateworkspacemember) returns; for the owner, a `WorkspaceOwnerProfile`, the same fields holding the profile only, with `rank: null` and empty `capabilities` / `permissions`, since the owner's access comes from ownership.
+<ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
+<ParamField body="title" type="string | null">Trimmed, up to 100 characters. `null` or an empty string clears it. Required for a member; the owner sends `title`, `metadata` or both.</ParamField>
+<ParamField body="metadata" type="Record<string, any>">The owner only: replaces the owner's metadata, up to 64 KB. Anyone else who sends it gets `400 workspace/unsupported-param`.</ParamField>
+
+**Returns:** `Promise<WorkspaceMember | WorkspaceOwnerProfile>`: the updated member row, or for the owner a [`WorkspaceOwnerProfile`](/v8/data-models/workspace-member#the-owner-profile) with `rank: null` and empty `capabilities` and `permissions`.
+
+**Errors:** `403 workspace/not-member` (the user can see the workspace but is neither its owner nor a member), `404 workspace/not-found`, `400 workspace/unsupported-param`, `400 workspace/invalid-body`. See [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership#error-responses).
 
 ---
 
 ### removeWorkspaceMember
 
-Removes another member from **this node only**. Requires `remove-member` and is **rank-bounded**; sole-owner protected. Passing your own user id as `targetUserId` is refused with `400 workspace/own-member-id`: to leave, use [leaveWorkspace](#leaveworkspace).
+Removes another member from this workspace only. Their memberships on sub-workspaces stay.
 
 **Endpoint:** [`DELETE /workspaces/:workspaceId/members/:userId`](/v8/api-reference/workspaces/members/remove-member)
 
 ```typescript
 await sublay.workspaces.removeWorkspaceMember({
-  workspaceId: "ws_abc",
-  targetUserId: "usr_pat",
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
+  targetUserId: "c3a9e7d2-1b4f-4e6a-8d5c-2f7b9a0e1d36",
 });
 ```
 
-<ParamField body="workspaceId" type="string" required />
-<ParamField body="targetUserId" type="string" required>The member to remove (path param, not an actor).</ParamField>
+Needs `remove-member`. A user with a member row here, who isn't an owner or ancestor owner, can remove only members ranked below them. The owner can't be removed (`409 workspace/sole-owner`).
+
+<ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
+<ParamField body="targetUserId" type="string" required>The member to remove. The signed-in user's own id is refused with `400 workspace/own-member-id`: use [leaveWorkspace](#leaveworkspace).</ParamField>
+
+**Returns:** `Promise<void>`.
+
+**Errors:** `403 workspace/forbidden`, `403 workspace/insufficient-rank`, `409 workspace/sole-owner`, `404 workspace/not-found` (no such workspace, the user has no relation to it, or the target isn't a direct member), `400 workspace/own-member-id`. See [Remove Member](/v8/api-reference/workspaces/members/remove-member#error-responses).
 
 ---
 
 ### removeWorkspaceMemberFromSubtree
 
-Removes the target's direct memberships on this workspace and every descendant you can reach. Passing your own user id as `targetUserId` is refused with `400 workspace/own-member-id`. Requires `remove-member`, rank-bounded **per node**. If the target owns this workspace or a descendant, it is refused with `409 workspace/owns-descendants` and nothing is removed. Owned workspaces you have standing on always count and are named in `ownedWorkspaces`. Ones you have no standing on (for example sealed sub-workspaces) count only when the target holds a membership this call would remove, and are listed as `{ id: null, name: null }` after the named ones. An owner of each workspace (or an ancestor owner) must transfer or delete it before you retry. See [Remove From Subtree](/v8/api-reference/workspaces/members/remove-from-subtree).
+Removes a user's memberships on this workspace and every sub-workspace below it that the signed-in user can reach, in one call.
 
 **Endpoint:** [`POST /workspaces/:workspaceId/members/:userId/remove-from-subtree`](/v8/api-reference/workspaces/members/remove-from-subtree)
 
 ```typescript
 const { removed, skipped } =
   await sublay.workspaces.removeWorkspaceMemberFromSubtree({
-    workspaceId: "ws_root",
-    targetUserId: "usr_pat",
+    workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
+    targetUserId: "c3a9e7d2-1b4f-4e6a-8d5c-2f7b9a0e1d36",
   });
 
 if (skipped.length > 0) {
-  // NOT fully offboarded — memberships survived in branches you cannot reach.
-  // `id`/`name` are null where you have no standing on that workspace.
-  console.warn("Still a member of", skipped.length, "workspace(s):", skipped);
+  // The user still belongs to workspaces you can't reach: ask an owner.
+  console.warn(`Still a member of ${skipped.length} workspace(s)`, skipped);
 }
 ```
 
-<Warning>
-  **A non-owner's sweep may be partial.** It stops at sealed sub-workspaces (`inheritsFromParent = false`), so the target can keep a membership you never saw. Always check `skipped` — `removed` alone does **not** mean the user is gone from the subtree. Every retained membership has an entry in `skipped`, and an owner or ancestor owner always gets it empty. Where you have no standing on a skipped workspace its `id` and `name` come back `null`: you learn *that* a membership survived, not *where* — escalate to an owner of that branch.
-</Warning>
+Needs `remove-member`, judged on each workspace. An owner of this workspace or one above it clears every workspace below; anyone else's sweep stops where their reach does (an equal or senior row anywhere they share one refuses the whole call with `403 workspace/insufficient-rank`), and each membership left behind has an entry in `skipped` (with `id` and `name` `null` where the user has no standing). If the target owns this workspace or one below it, nothing is removed and the call fails with `409 workspace/owns-descendants`, listing them in `ownedWorkspaces`.
 
-<ParamField body="workspaceId" type="string" required />
-<ParamField body="targetUserId" type="string" required>The user to offboard (path param, not an actor).</ParamField>
+<ParamField body="workspaceId" type="string" required>The workspace to sweep from.</ParamField>
+<ParamField body="targetUserId" type="string" required>The user to remove. The signed-in user's own id is refused with `400 workspace/own-member-id`.</ParamField>
+
+**Returns:** `Promise<RemoveWorkspaceMemberFromSubtreeResponse>`: `{ removed, skipped }`. `removed` has one `{ workspaceId, userId }` per membership removed; `skipped` has one `{ id, name, reason }` per membership left behind. A user with no membership in reach gets an empty `removed`; `skipped` is empty only when they have none out of reach either. See [Remove From Subtree](/v8/api-reference/workspaces/members/remove-from-subtree#response).
+
+**Errors:** `403 workspace/forbidden`, `403 workspace/insufficient-rank`, `409 workspace/owns-descendants`, `404 workspace/not-found`, `400 workspace/own-member-id`. See [Remove From Subtree](/v8/api-reference/workspaces/members/remove-from-subtree#error-responses).
 
 ---
 
 ### leaveWorkspace
 
-**Self-service** — removes the bearer-token user's *own* direct membership on this node only. No capability required. An owner cannot leave (`409 workspace/sole-owner`); transfer or delete first. A user who only reaches in, with no direct membership here, gets `403 workspace/not-member`; one who can't see the workspace gets `404 workspace/not-found`, as for a missing one.
+Removes the signed-in user's own membership on this workspace only. Needs no capability.
 
 **Endpoint:** [`DELETE /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/leave-workspace)
 
 ```typescript
-await sublay.workspaces.leaveWorkspace({ workspaceId: "ws_abc" });
+await sublay.workspaces.leaveWorkspace({
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
+});
 ```
 
-<ParamField body="workspaceId" type="string" required />
+The owner can't leave (`409 workspace/sole-owner`): transfer or delete the workspace first.
+
+<ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
+
+**Returns:** `Promise<void>`.
+
+**Errors:** `409 workspace/sole-owner`, `403 workspace/not-member` (the user can see the workspace but holds no member row on it), `404 workspace/not-found`. See [Leave Workspace](/v8/api-reference/workspaces/members/leave-workspace#error-responses).
 
 ---
 
@@ -395,7 +488,7 @@ await sublay.workspaces.leaveWorkspace({ workspaceId: "ws_abc" });
 
 ### createWorkspaceInvite
 
-Requires the **`invite`** capability (or ownership); the inviter is the bearer-token user. Address the invitee by **exactly one** of `email`, `userId`, or `username` — here `userId`/`username` address the invite **target**, not an actor. Email matching against existing accounts is **case-insensitive**.
+Invites someone into a workspace, by **exactly one** of `email`, `userId` or `username` (here `userId` and `username` name the invitee; the inviter is the signed-in user). The user needs the `invite` capability; except for an owner of the workspace or one above it, they may only grant capabilities and permissions they hold here, and, when they have a member row here, only a rank strictly below theirs. Sublay emails the invitee a link to your `workspaces.inviteAcceptUrl`. Inviting someone who already has a live invitation updates it in place and emails them again ([what changes](/v8/api-reference/workspaces/invitations/create-invite#what-a-re-invite-does-to-the-grant)).
 
 <Warning>
   **The project must have `workspaces.inviteAcceptUrl` configured**, or this call fails with `409 workspace/missing-invite-accept-url` and persists nothing — the invitation email would have nowhere to deep-link. It has no default. Applies even when the invitee already has an account. See [Project settings](/v8/sdk/workspaces/overview#project-settings).
@@ -405,39 +498,45 @@ Requires the **`invite`** capability (or ownership); the inviter is the bearer-t
 
 ```typescript
 const invite = await sublay.workspaces.createWorkspaceInvite({
-  workspaceId: "ws_abc",
+  workspaceId: "6b2d9e40-1f3a-4c7e-9a85-2e4f0c1d7b62",
   email: "pat@example.com",
   capabilities: ["view"],
-  // One rung below me. Omitting both rank fields means exactly this.
+  // One rung below me. On a new invitation, omitting both rank fields does the same.
   relativeRank: 1,
 });
 ```
 
-<ParamField body="workspaceId" type="string" required />
-<ParamField body="email" type="string">Up to 255 characters. One of `email`/`userId`/`username`.</ParamField>
-<ParamField body="userId" type="string">Invite **target** user id.</ParamField>
-<ParamField body="username" type="string">Invite **target** username.</ParamField>
-<ParamField body="capabilities" type="string[]" />
-<ParamField body="permissions" type="string[]">At most 100.</ParamField>
-<ParamField body="rank" type="number">Absolute. **Not required** — mutually exclusive with `relativeRank`, and omitting both applies the `relativeRank: 1` default.</ParamField>
+<ParamField body="workspaceId" type="string" required>The workspace UUID.</ParamField>
+<ParamField body="email" type="string">The invitee's email, up to 255 characters, matched case-insensitively against existing accounts. One of `email`, `userId` or `username`.</ParamField>
+<ParamField body="userId" type="string">The invitee's user UUID. Must be an existing user.</ParamField>
+<ParamField body="username" type="string">The invitee's username. Must be an existing user.</ParamField>
+<ParamField body="capabilities" type="WorkspaceCapability[]">Capabilities the member gets on accept: any of `view`, `invite`, `remove-member`, `edit-member-access`, `edit-member-profile`, `create-sub-workspace` and `edit-workspace`; any other value is a `400`. A new invitation without it gets `[]`; re-inviting without it keeps the stored set.</ParamField>
+<ParamField body="permissions" type="string[]">Your own permission strings the member gets on accept: at most 100, each up to 255 characters. A new invitation without it gets `[]`; re-inviting without it keeps the stored set.</ParamField>
+<ParamField body="rank" type="number">The absolute rank on accept, `0` to `2147483647`. Not with `relativeRank`. Leaving out both gives `relativeRank: 1` on a new invitation and keeps the stored rank on a re-invite.</ParamField>
 <ParamField body="relativeRank" type="number" default={1}>An offset from the inviter — `1` = one rung below me. Must be `>= 1`. Anchored on your own rank if you hold a member row here, apex otherwise. A **snapshot**: resolved to an absolute rank at invite time and frozen. Relying on the default puts everyone on the same rung, and equals cannot manage each other. Sharper case: an inviter with **no member row here** (the `owner`, an ancestor owner, a reach holder) anchors at apex, so their default mints **rank 0** — name a coordinate if that is not what you want. See [choosing a rank](/v8/sdk/workspaces/overview#choosing-a-rank).</ParamField>
 <ParamField body="title" type="string | null">Trimmed, up to 100 characters. `null` or an empty string for none. Inviting the same person again: leaving `title` out keeps the stored title, and `null` or an empty string clears it. The SDK sends `title` and the invite target (`email`, `userId`, `username`) as given, `null` included, and leaves other `null` fields out.</ParamField>
 
-Returns a `WorkspaceInvitation`: the new invitation, or the target's live pending invitation updated in place (same `id`, new expiry). It resolves with the same record either way, so inviting someone again is safe. A target who is already a member or owns the workspace → `409 workspace/already-member`.
+**Returns:** `Promise<WorkspaceInvitation>`: the new [invitation](/v8/data-models/workspace-invitation), or the invitee's live pending invitation updated in place (same `id`, new `expiresAt`). It resolves with the same record either way, so inviting someone again is safe.
+
+**Errors:** `409 workspace/already-member` (the invitee is already a member or the owner), `403 workspace/no-escalation`, `403 workspace/insufficient-rank`, `403 workspace/forbidden`, `404 workspace/user-not-found`, `409 workspace/missing-invite-accept-url`. See [Create Invite](/v8/api-reference/workspaces/invitations/create-invite#error-responses).
 
 ---
 
 ### fetchWorkspaceInvites
 
-The workspace's **outbox** — the live pending invites *it has issued* (`status='pending' AND expiresAt > now`). Requires the `invite` capability (or ownership). Always returned in full; deliberately unpaginated.
+The workspace's **outbox**: its live pending invitations, newest first, whoever created them, all in one response. Requires the `invite` capability (or ownership).
 
 **Endpoint:** [`GET /workspaces/:workspaceId/invites`](/v8/api-reference/workspaces/invitations/list-invites)
 
 ```typescript
-const { data } = await sublay.workspaces.fetchWorkspaceInvites({ workspaceId: "ws_abc" });
+const { data } = await sublay.workspaces.fetchWorkspaceInvites({ workspaceId: "6b2d9e40-1f3a-4c7e-9a85-2e4f0c1d7b62" });
 ```
 
-<ParamField body="workspaceId" type="string" required />
+<ParamField body="workspaceId" type="string" required>The workspace UUID.</ParamField>
+
+**Returns:** `Promise<{ data: WorkspaceInvitation[] }>`. Invitations past their expiry, and accepted, declined or revoked ones, aren't listed. An invite by `userId` or `username` has `email: null`.
+
+**Errors:** `403 workspace/forbidden`, `404 workspace/not-found`. See [List Workspace Invites](/v8/api-reference/workspaces/invitations/list-invites#error-responses).
 
 <Warning>
   Do not confuse this with [`fetchMyWorkspaceInvites`](#fetchmyworkspaceinvites). `fetchWorkspaceInvites` is scoped to **one workspace** and lists what **it sent out** (needs `invite`). `fetchMyWorkspaceInvites` is scoped to **the caller**, spans every workspace, and lists what was **addressed to them** (needs nothing).
@@ -447,37 +546,45 @@ const { data } = await sublay.workspaces.fetchWorkspaceInvites({ workspaceId: "w
 
 ### revokeWorkspaceInvite
 
-Marks a pending invitation `revoked`. Requires the `invite` capability (or ownership). Note the verb-suffixed **`POST .../revoke`** route — this is not a `DELETE`.
+Marks a pending invitation `revoked`, including one past its expiry. Requires the `invite` capability (or ownership), with no rank check: any pending invitation on the workspace, whoever created it. A verb-suffixed **`POST .../revoke`** route, not a `DELETE`.
 
 **Endpoint:** [`POST /workspaces/:workspaceId/invites/:inviteId/revoke`](/v8/api-reference/workspaces/invitations/revoke-invite)
 
 ```typescript
-await sublay.workspaces.revokeWorkspaceInvite({ workspaceId: "ws_abc", inviteId: "inv_1" });
+await sublay.workspaces.revokeWorkspaceInvite({ workspaceId: "6b2d9e40-1f3a-4c7e-9a85-2e4f0c1d7b62", inviteId: "3d5e7a91-2c4b-4f6e-8a1d-9b0c2e4f6a83" });
 ```
 
-<ParamField body="workspaceId" type="string" required />
-<ParamField body="inviteId" type="string" required />
+<ParamField body="workspaceId" type="string" required>The workspace UUID.</ParamField>
+<ParamField body="inviteId" type="string" required>The invitation UUID.</ParamField>
+
+**Returns:** `Promise<void>`.
+
+**Errors:** `409 workspace/not-pending` (already accepted, declined or revoked), `404 workspace/invite-not-found`, `403 workspace/forbidden`, `404 workspace/not-found`. See [Revoke Invite](/v8/api-reference/workspaces/invitations/revoke-invite#error-responses).
 
 ---
 
 ### resendWorkspaceInvite
 
-Refreshes a pending invite — resets a 14-day expiry and resends the email — valid even on one already past `expiresAt`. Terminal invites → `409`. Requires the `invite` capability (or ownership). Also a verb-suffixed **`POST .../resend`**. Returns the refreshed `WorkspaceInvitation`, carrying the new `expiresAt`. Like `createWorkspaceInvite`, it requires [`workspaces.inviteAcceptUrl`](/v8/sdk/workspaces/overview#project-settings) on the project → otherwise `409 workspace/missing-invite-accept-url` with `expiresAt` untouched.
+Sets a pending invitation's `expiresAt` to 14 days from now and emails the invitee again, even when it has already expired. The grant doesn't change. Requires the `invite` capability (or ownership), with no rank check. Like `createWorkspaceInvite`, it requires [`workspaces.inviteAcceptUrl`](/v8/sdk/workspaces/overview#project-settings) on the project.
 
 **Endpoint:** [`POST /workspaces/:workspaceId/invites/:inviteId/resend`](/v8/api-reference/workspaces/invitations/resend-invite)
 
 ```typescript
-const invite = await sublay.workspaces.resendWorkspaceInvite({ workspaceId: "ws_abc", inviteId: "inv_1" });
+const invite = await sublay.workspaces.resendWorkspaceInvite({ workspaceId: "6b2d9e40-1f3a-4c7e-9a85-2e4f0c1d7b62", inviteId: "3d5e7a91-2c4b-4f6e-8a1d-9b0c2e4f6a83" });
 ```
 
-<ParamField body="workspaceId" type="string" required />
-<ParamField body="inviteId" type="string" required />
+<ParamField body="workspaceId" type="string" required>The workspace UUID.</ParamField>
+<ParamField body="inviteId" type="string" required>The invitation UUID.</ParamField>
+
+**Returns:** `Promise<WorkspaceInvitation>`: the refreshed invitation, with its new `expiresAt`.
+
+**Errors:** `409 workspace/not-pending` (accepted, declined or revoked: create a new one), `409 workspace/missing-invite-accept-url` (nothing changes), `404 workspace/invite-not-found`, `403 workspace/forbidden`. See [Resend Invite](/v8/api-reference/workspaces/invitations/resend-invite#error-responses).
 
 ---
 
 ### fetchMyWorkspaceInvites
 
-The caller's **inbox** — the bearer-token user's live pending invites across every workspace, matched by `userId` from the token. **Self-service**, and surfacing is not verification-gated — a user sees pending invites right after signup (which nudges them to verify). The verified check applies when they act on one (accept **or** decline).
+The signed-in user's **inbox**: their live pending invitations across every workspace, matched by `userId`, newest first, all in one response. No capability is needed, and a verified email isn't needed to see them, only to answer one.
 
 **Endpoint:** [`GET /workspace-invites`](/v8/api-reference/workspaces/invitations/list-my-invites)
 
@@ -489,39 +596,47 @@ const { data } = await sublay.workspaces.fetchMyWorkspaceInvites();
   A single value or an array; the only value is `"files"`, which adds the inviter's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
+**Returns:** `Promise<{ data: MyWorkspaceInvitation[] }>`: each item a [WorkspaceInvitation](/v8/data-models/workspace-invitation) plus `workspace: { id, name }` and `invitedBy`, the inviter as a [user summary](/v8/data-models/user#user-summary) or `null` when their account was deleted.
+
 ---
 
 ### acceptWorkspaceInvite
 
-**Self-service** — identity-matched to the bearer-token user, and a **verified email is required**. The `inviteId` is non-secret.
+Accepts an invitation addressed to the signed-in user, creating their member row with its grant. Their email must be **verified**. The `inviteId` is non-secret: it comes from `fetchMyWorkspaceInvites` or the `workspaceInviteId` parameter on your accept link.
 
 **Endpoint:** [`POST /workspace-invites/:inviteId/accept`](/v8/api-reference/workspaces/invitations/accept-invite)
 
 ```typescript
-const standing = await sublay.workspaces.acceptWorkspaceInvite({ inviteId: "inv_1" });
+const standing = await sublay.workspaces.acceptWorkspaceInvite({ inviteId: "3d5e7a91-2c4b-4f6e-8a1d-9b0c2e4f6a83" });
 ```
 
-Returns your standing, a `WorkspaceMemberStanding` — the same record [`fetchMyWorkspaceMembership`](#fetchmyworkspacemembership) returns, every field present. It resolves with the same record whether the accept just made you a member or you already were one (or own the workspace), so accepting again an invite you already accepted, while still a member, is safe. An invite declined, revoked, accepted by another user, accepted before you left the workspace, or expired → `409 workspace/not-pending`.
-
-<ParamField body="inviteId" type="string" required />
+<ParamField body="inviteId" type="string" required>The invitation UUID.</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
+**Returns:** `Promise<WorkspaceMemberStanding>`: your standing, the same record [`fetchMyWorkspaceMembership`](#fetchmyworkspacemembership) returns, every field present. It resolves with the same record whether the accept just made you a member or you already were one (or own the workspace), so accepting again an invite you already accepted, while still a member, is safe.
+
+**Errors:** `403 workspace/email-not-verified`, `404 workspace/invite-not-found` (no such invitation, or not addressed to you), `409 workspace/not-pending` (declined, revoked, accepted by another user, accepted before you left, or expired). See [Accept Invite](/v8/api-reference/workspaces/invitations/accept-invite#error-responses).
+
 ---
 
 ### declineWorkspaceInvite
 
-**Self-service** — identity-matched, and a **verified email is required** (the same gate as accept, so an unverified squatter on someone else's address cannot burn their invite). Returns `403 workspace/email-not-verified` otherwise.
+Declines an invitation addressed to the signed-in user. A **verified email is required**, the same gate as accept, so an unverified squatter on someone else's address cannot burn their invite.
 
 **Endpoint:** [`POST /workspace-invites/:inviteId/decline`](/v8/api-reference/workspaces/invitations/decline-invite)
 
 ```typescript
-await sublay.workspaces.declineWorkspaceInvite({ inviteId: "inv_1" });
+await sublay.workspaces.declineWorkspaceInvite({ inviteId: "3d5e7a91-2c4b-4f6e-8a1d-9b0c2e4f6a83" });
 ```
 
-<ParamField body="inviteId" type="string" required />
+<ParamField body="inviteId" type="string" required>The invitation UUID.</ParamField>
+
+**Returns:** `Promise<void>`.
+
+**Errors:** `403 workspace/email-not-verified`, `404 workspace/invite-not-found`, `409 workspace/not-pending`. See [Decline Invite](/v8/api-reference/workspaces/invitations/decline-invite#error-responses).
 
 ---
 
@@ -529,17 +644,28 @@ await sublay.workspaces.declineWorkspaceInvite({ inviteId: "inv_1" });
 
 ### fetchWorkspaceAuthority
 
-The bearer-token user's resolved standing on a workspace — `{ reasons, capabilities, permissions, rank }`. **Self-service**, so nothing is fenced here. (No `relativeRank`: it is an offset from you, and here the subject *is* you, so `rank` is the coordinate this read reports.) Drive your UI off this rather than guessing: a permission check is a one-line `.includes()` on the result.
-
-`reasons` is an array of structured `{ type, viaWorkspaceId? }` entries (`viaWorkspaceId` on `ancestor-owner` / `reach-holder` only). `capabilities` is the fully-resolved set and **`view` is implied by every other capability** — any user with standing carries it, and a user with no relation gets `404 workspace/not-found` instead of a record.
+Reads the signed-in user's standing on a workspace: why they can open it, their capabilities, their permissions and their rank. Use it to show only the controls the user can use.
 
 **Endpoint:** [`GET /workspaces/:workspaceId/authority/me`](/v8/api-reference/workspaces/fetch-authority)
 
 ```typescript
-const authority = await sublay.workspaces.fetchWorkspaceAuthority({ workspaceId: "ws_abc" });
-if (authority.capabilities.includes("invite")) { /* show the invite button */ }
+const authority = await sublay.workspaces.fetchWorkspaceAuthority({
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
+});
+
+const canInvite = authority.capabilities.includes("invite");
+const isOwner = authority.reasons.some((r) => r.type === "owner" || r.type === "ancestor-owner");
 ```
 
-<ParamField body="workspaceId" type="string" required />
+Owner-only actions (deleting, transferring, the inherit flag) aren't capabilities: allow them when `reasons` has an `owner` or `ancestor-owner` entry.
 
-Sublay never consumes your opaque `permissions` — there is deliberately no `?permission=` check or `can()` helper.
+<ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
+
+**Returns:** `Promise<WorkspaceAuthority>`: `{ reasons, capabilities, permissions, rank }`.
+
+- `reasons`: why the user can open the workspace, as `{ type, viaWorkspaceId? }` entries: `owner`, `ancestor-owner`, `member` or `reach-holder`. `viaWorkspaceId` names the workspace above that gives an `ancestor-owner` or `reach-holder` standing.
+- `capabilities`: everything the user can do here, from their member row, from capabilities that [reach](/v8/data-models/workspace#reach-and-the-wall-door-rule) down from above, and every capability for an owner or ancestor owner. `view` is in every list.
+- `permissions`: your own permission strings from the user's member row here; they never reach down from above. Sublay stores them and never checks them.
+- `rank`: the user's rank on their member row here, `0` being the most senior, or `null` without one (an owner, an owner above, or a user with only reach).
+
+**Errors:** `404 workspace/not-found` (no such workspace, or the user has no relation to it: treat it as "no standing"), `400 workspace/invalid-params`.

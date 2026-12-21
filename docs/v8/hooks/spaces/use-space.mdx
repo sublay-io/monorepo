@@ -1,6 +1,6 @@
 ---
 title: "Use space"
-description: "Access space data, permissions, and operations from SpaceProvider context"
+description: "The space held by the nearest SpaceProvider, with the user's powers and actions"
 icon: "cube"
 ---
 
@@ -12,40 +12,65 @@ icon: "cube"
 
 ## Overview
 
-`useSpace` returns the current space state and all operations from the nearest `SpaceProvider`. It is the primary way to interact with a space in your component tree.
+`useSpace` returns the space held by the nearest [`SpaceProvider`](/v8/sdk/spaces/provider-and-hook): the space itself, what the user may do in it, its place in the tree, and actions to join, leave, update and delete it. Every component under the provider shares the same space.
 
-The standing flags (`isMember`, `membershipStatus`, `isPending`, `isBanned`) come from the space's `isMember` and `userStatus`, and the powers (`isAdmin`, `isModerator`, `canPost`, `canRead`, `canModerate`) from its [`memberPermissions`](/v8/data-models/space#spacememberpermissions), which the server always returns. After `joinSpace` or `leaveSpace` the hook fetches the space again to pick up the new ones (a repeat join succeeds with the existing membership and reloads it the same way; a leave by a user shown as an active member that answers `space/membership-required` means an earlier leave already went through, and also reloads it; so does a leave that answers `space/not-found`, which comes back when the space was deleted or the user can no longer see it, such as a private space they have already left; if the reload answers the same, `space` becomes `null`), and an update returns them (keeping the held `isMember` / `userStatus` if the response has none). They are all `false` until the space has loaded.
+Use a sibling instead when you want:
 
-<Note>This hook must be used inside a `SpaceProvider`.</Note>
+- a space in a single component, with no provider: [`useSpaceData`](/v8/hooks/spaces/use-space-data);
+- to fetch a space once and keep it yourself: [`useFetchSpace`](/v8/hooks/spaces/use-fetch-space).
+
+Reading works signed in or signed out. The hook takes no parameters and sends no request of its own.
+
+<Warning>
+  Call it only under a `SpaceProvider`. Outside one it doesn't throw: every value it returns is `undefined`, the actions included.
+</Warning>
+
+### What Updates by Itself
+
+The space is fetched when its identifier changes; the previous space stays until the new one arrives. Going back to an identifier already loaded shows that space as it was, without a request. After that:
+
+- `joinSpace`, `leaveSpace` and `updateSpace` show their result, and so does [`useUpdateSpace`](/v8/hooks/spaces/use-update-space) called under the same `SpaceProvider`;
+- other hooks don't, such as `useJoinSpace`, `useLeaveSpace` or the member hooks, and neither do changes by other users. An approved request or a ban shows at the next load. To load the space again, fetch it with [`useFetchSpace`](/v8/hooks/spaces/use-fetch-space) and pass the result to `setSpace`;
+- **signing in, signing out or switching accounts doesn't load the space again.** It would keep showing what the previous user could see and do. Give `SpaceProvider` a `key` that changes with the user, as the example does.
 
 ## Usage Example
 
 ```tsx
-import { useSpace } from "@sublay/react-js";
+import { SpaceProvider, useSpace, useUser } from "@sublay/react-js";
+
+function SpacePage({ slug }: { slug: string }) {
+  const { user } = useUser();
+
+  return (
+    // The key loads the space again when the user signs in, signs out or switches accounts.
+    <SpaceProvider key={user?.id ?? "signed-out"} slug={slug}>
+      <SpaceHeader />
+    </SpaceProvider>
+  );
+}
 
 function SpaceHeader() {
-  const {
-    space,
-    isMember,
-    isAdmin,
-    canPost,
-    isPending,
-    joinSpace,
-    leaveSpace,
-    loading,
-  } = useSpace();
+  const { user } = useUser();
+  const { space, error, isMember, isPending, isBanned, canRead, joinSpace, leaveSpace } = useSpace();
 
-  if (loading) return <p>Loading...</p>;
-  if (!space) return <p>Space not found.</p>;
+  if (space === undefined) return <p>Loading...</p>;
+  if (space === null) return <p>This space isn't available.</p>;
+
+  const canJoin = user && !isMember && !isPending && !isBanned;
+  const canLeave = isMember && space.userId !== user?.id; // The owner can't leave.
 
   return (
     <div>
       <h1>{space.name}</h1>
-      {!isMember && !isPending && (
-        <button onClick={joinSpace}>Join</button>
+      {canJoin && (
+        <button onClick={() => joinSpace()}>
+          {space.requireJoinApproval ? "Ask to join" : "Join"}
+        </button>
       )}
-      {isPending && <p>Awaiting approval...</p>}
-      {isMember && <button onClick={leaveSpace}>Leave</button>}
+      {isPending && <p>Your request is waiting for approval.</p>}
+      {canLeave && <button onClick={() => leaveSpace()}>Leave</button>}
+      {!canRead && <p>Only members can read this space.</p>}
+      {error && <p>{error.message}</p>}
     </div>
   );
 }
@@ -53,84 +78,133 @@ function SpaceHeader() {
 
 ## Returns
 
+### Space
+
 <ResponseField name="space" type="SpaceDetailed | null | undefined">
-  The loaded space. `undefined` while loading, `null` if not found.
+  The loaded [space](/v8/data-models/space#spacedetailed).
+
+  - `undefined` until the first load ends. Check this, not `loading`, to show a loading state.
+  - `null` when the load failed, with the reason in `error`, or when the user left a space that only its members can see.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` while fetching the space.
+  `true` while a space is being fetched. It is still `false` on the very first render, and stays `false` while an action runs.
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The last failure loading the space or running one of its operations (update, delete, join, leave), with the server's message and `code`. A [`SublayError`](/v8/hooks/overview#sublayerror). A failed operation doesn't reject: it is logged and lands here. A later successful `updateSpace` or `deleteSpace` doesn't clear it. To catch the error, call the single hook, such as [`useJoinSpace`](/v8/hooks/spaces/use-join-space).
+  The last failure, loading the space or running an action, as a [`SublayError`](/v8/hooks/overview#sublayerror). See [Error Codes](#error-codes). Cleared when a load, `joinSpace` or `leaveSpace` starts; a later `updateSpace` or `deleteSpace` that succeeds doesn't clear it. A breadcrumb that fails to load isn't reported here.
 </ResponseField>
+
+<ResponseField name="setSpace" type="React.Dispatch<React.SetStateAction<SpaceDetailed | null | undefined>>">
+  Sets the space on this device only; nothing is sent to the server. Use it to show a space you fetched again with [`useFetchSpace`](/v8/hooks/spaces/use-fetch-space).
+</ResponseField>
+
+### The User's Standing and Powers
+
+All come from the server, as part of the space, and are `false` (or `null`) until it has loaded. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
 
 <ResponseField name="isMember" type="boolean">
-  `true` if the current user has an active membership, with no ban in this space or any space above it: the space's `isMember`. A user banned in a space above is never a member.
+  The user is an active member and isn't banned here or in any space above.
 </ResponseField>
 
-<ResponseField name="isAdmin" type="boolean">
-  `true` if the current user is a space admin.
-</ResponseField>
-
-<ResponseField name="isModerator" type="boolean">
-  `true` if the current user is a space moderator.
-</ResponseField>
-
-<ResponseField name="canPost" type="boolean">
-  `true` if the current user can post entities in this space.
-</ResponseField>
-
-<ResponseField name="canRead" type="boolean">
-  `true` if the current user can read content in this space.
-</ResponseField>
-
-<ResponseField name="canModerate" type="boolean">
-  `true` if the current user can perform moderation actions.
-</ResponseField>
-
-<ResponseField name="membershipStatus" type='"pending" | "active" | "banned" | "rejected" | null'>
-  The space's `userStatus`. `null` if the user has no membership. `"banned"` when the user is banned in this space or any space above it.
+<ResponseField name="membershipStatus" type='"active" | "pending" | "banned" | "rejected" | null'>
+  The space's `userStatus`: the user's membership status, `"banned"` for a ban here or in any space above. `null` with no membership.
 </ResponseField>
 
 <ResponseField name="isPending" type="boolean">
-  `true` if the user's join request is awaiting approval.
+  The user's join request is waiting for approval.
 </ResponseField>
 
 <ResponseField name="isBanned" type="boolean">
-  `true` if the user is banned from this space or from any space above it. `isMember` is then `false` and `membershipStatus` is `"banned"`.
+  The user is banned from this space or from any space above it.
 </ResponseField>
 
+<ResponseField name="isAdmin" type="boolean">
+  The user has an admin's powers here, through their role in this space or [power from above](/v8/data-models/space-member#power-from-above). So it can be `true` while `isMember` is `false`.
+</ResponseField>
+
+<ResponseField name="isModerator" type="boolean">
+  The user has a moderator's powers here, in the same way. `false` for an admin: use `canModerate` to cover both.
+</ResponseField>
+
+<ResponseField name="canRead" type="boolean">
+  The user can read the space's content.
+</ResponseField>
+
+<ResponseField name="canPost" type="boolean">
+  The user can post entities in the space.
+</ResponseField>
+
+<ResponseField name="canModerate" type="boolean">
+  The user can moderate the space: its content, members and reports.
+</ResponseField>
+
+### Hierarchy
+
+The spaces here carry their `avatarFile`, and `space` its `avatarFile` and `bannerFile`, when `SpaceProvider` has `include="files"`.
+
 <ResponseField name="breadcrumb" type="SpaceBreadcrumbEntry[]">
-  The path from the top-level space down to this space, root first. A space above that the user can't see is `{ hidden: true }`. Each visible entry carries its `avatarFile` when the `SpaceProvider`'s `include` has `"files"`. See [useFetchSpaceBreadcrumb](/v8/hooks/spaces/use-fetch-space-breadcrumb).
+  The path from the top-level space down to this one, which is the last entry. A space the user can't see is exactly `{ hidden: true }`. `[]` until it loads, a moment after the space, and when it fails. See [`useFetchSpaceBreadcrumb`](/v8/hooks/spaces/use-fetch-space-breadcrumb).
 </ResponseField>
 
 <ResponseField name="parentSpace" type="SpaceSummary | null">
-  The parent space as a [`SpaceSummary`](/v8/data-models/space#space-summary) (its `avatarFile` when the `SpaceProvider`'s `include` has `"files"`). `null` for root spaces, and when the user can't see the parent.
+  The space above, as a [space summary](/v8/data-models/space#space-summary). `null` for a top-level space, and when the user can't see the parent. `space.parentSpaceId` is set in the second case.
 </ResponseField>
 
 <ResponseField name="childSpaces" type="SpaceSummary[]">
-  Direct child spaces (up to 10) as [space summaries](/v8/data-models/space#space-summary) (each with its `avatarFile` when the `SpaceProvider`'s `include` has `"files"`): the direct sub-spaces the viewer can see that are `public`, that the viewer is an active member of, or that the viewer is an admin or moderator of a space above.
+  Up to 10 direct sub-spaces, A–Z by name, as [space summaries](/v8/data-models/space#space-summary): those that are `public`, that the user is an active member of, or that they have [power from above](/v8/data-models/space-member#power-from-above) in. List all of them with [`useFetchManySpaces`](/v8/hooks/spaces/use-fetch-many-spaces) and `parentSpaceId`.
 </ResponseField>
 
+### Actions
+
+Each needs a signed-in user, and does nothing while no space is loaded. A refused or failed action doesn't reject: it is logged and lands in `error`. To catch the error yourself, call the single hook named with each.
+
 <ResponseField name="joinSpace" type="() => Promise<void>">
-  Join the space. Creates a `pending` membership when approval is required. The space is then fetched again, so its `isMember`, `userStatus` and `memberPermissions` become the server's answer for the new membership.
+  Joins the space, or sends a join request when `requireJoinApproval` is on, then loads the space again: `isMember` or `isPending` turns `true`. Joining twice isn't an error. See [`useJoinSpace`](/v8/hooks/spaces/use-join-space).
 </ResponseField>
 
 <ResponseField name="leaveSpace" type="() => Promise<void>">
-  Leave the space only: memberships in the spaces below it stay (to leave those too, call [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space) with `includeChildSpaces: true`). The space is then fetched again, so its `isMember`, `userStatus` and `memberPermissions` become the server's answer for the user as a non-member. A space the user can no longer see once they have left (a private space) becomes `null`.
+  Ends the user's membership, then loads the space again. `space` becomes `null` when they can no longer see it, as with a private space.
+
+  It leaves this space only. To leave the spaces below too, call [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space) with `includeChildSpaces: true`. The owner, the last admin, and a user whose request is still pending can't leave.
 </ResponseField>
 
 <ResponseField name="updateSpace" type='(changes: Omit<UpdateSpaceProps, "spaceId">) => Promise<SpaceWithPermissions | undefined>'>
-  Update space settings (admin only). Takes the changes alone, e.g. `updateSpace({ name })`: the fields of [`useUpdateSpace`](/v8/hooks/spaces/use-update-space) except `spaceId`, including `avatarFile`, `bannerFile` and `removeFileIds`. Resolves with the updated space and the user's `memberPermissions` after the update; the local space takes both and keeps its `parentSpace` and `childSpaces`.
+  Changes the space and shows the result. Admins only. Takes the changes alone, such as `updateSpace({ name: "New name" })`: the fields of [`useUpdateSpace`](/v8/hooks/spaces/use-update-space) without `spaceId`, images included. `parentSpace` and `childSpaces` stay as they were.
+
+  Resolves to the updated space, or to `undefined` when it failed. The one case that rejects is changes wrapped in an `update` object.
 </ResponseField>
 
 <ResponseField name="deleteSpace" type="() => Promise<void>">
-  Delete the space. Only the space's owner can delete it: its `userId`, which is the top-level space's creator, or whoever inherited the tree when the owner's account was deleted (see [Owner](/v8/data-models/space#owner)).
+  Permanently deletes the space and every space below it. Only its [owner](/v8/data-models/space#owner) can.
+
+  It resolves whether or not the delete worked, and `space` may still hold the deleted space. To know that it worked and then leave the page, call [`useDeleteSpace`](/v8/hooks/spaces/use-delete-space) yourself.
 </ResponseField>
 
-<ResponseField name="setSpace" type="React.Dispatch">
-  Directly update the space state for optimistic UI updates.
-</ResponseField>
+## Error Codes
 
-For integration guidance, see [SpaceProvider & useSpace](/v8/sdk/spaces/provider-and-hook).
+The `code` of `error`, by what failed:
+
+| Code | When |
+|---|---|
+| `space/not-found` | The space doesn't exist, or the user can't see it |
+| `space/banned` | Joining or deleting: the user is banned from the space, or from a space above it |
+| `space/owner-cannot-leave` | Leaving: the user owns the space |
+| `space/last-admin` | Leaving: the user is the space's last admin |
+| `space/membership-required` | Leaving: the user isn't an active member, such as while their request is pending |
+| `space/admin-required` | Updating: the user isn't an admin of the space, or of a space above it |
+| `space/slug-taken` | Updating: another space has the slug |
+| `space/owner-required` | Deleting: the user doesn't own the space |
+| `space/deletion-disabled` | Deleting: the project turned space deletion off |
+| `user/suspended` | Joining: the user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
+
+An action called with nobody signed in fails with `status` `401` and no `code`. The page of each single hook lists the rest.
+
+## See Also
+
+- [SpaceProvider & useSpace](/v8/sdk/spaces/provider-and-hook): the guide, with the provider's props
+- [Use space data](/v8/hooks/spaces/use-space-data)
+- [Fetch space](/v8/hooks/spaces/use-fetch-space)
+- [Join space](/v8/hooks/spaces/use-join-space)
+- [Update space](/v8/hooks/spaces/use-update-space)
+- [Space data model](/v8/data-models/space)

@@ -1,6 +1,6 @@
 ---
 title: "Remove workspace member"
-description: "Remove a member from this workspace node (rank-bounded; sole-owner protected)"
+description: "Remove another member from one workspace"
 icon: "plug"
 ---
 
@@ -12,31 +12,50 @@ icon: "plug"
 
 ## Overview
 
-`useRemoveWorkspaceMember` returns a callable that removes a direct [member](/v8/data-models/workspace-member) from **this workspace node only**. Fires `workspace.member.removed`.
+`useRemoveWorkspaceMember` returns a function that removes another user's member row on one workspace. Memberships of workspaces below stay: to take someone out of a whole branch, use [`useRemoveWorkspaceMemberFromSubtree`](/v8/hooks/workspaces/use-remove-workspace-member-from-subtree). To remove yourself, use [`useLeaveWorkspace`](/v8/hooks/workspaces/use-leave-workspace).
 
-**Authorization:** capability-gated + rank-bounded. Requires the `remove-member` capability, and you may act only on members ranked strictly below you.
+Who may remove:
 
-<Note>
-  The owner is not a member, so removal targets members only. **Sole-owner protection:** the owner cannot be removed while sole owner — [transfer ownership](/v8/hooks/workspaces/use-transfer-workspace-ownership) first.
-</Note>
+- the signed-in user needs `remove-member` on the workspace ([`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) tells you);
+- if they have a member row here and don't own the workspace or one above it, the target must rank strictly below them (a larger `rank` number);
+- the owner can't be removed (`workspace/sole-owner`).
+
+Show the button only when those hold, as the [members panel example](/v8/hooks/workspaces/use-fetch-workspace-members#usage-example) does. Nothing updates by itself after a removal: drop the row from the roster you show, or fetch it again. The removal sends the `workspace.member.removed` [webhook](/v8/sdk/workspaces/webhooks); the removed user isn't notified.
 
 ## Usage Example
 
 ```tsx
+import { useState } from "react";
 import { useRemoveWorkspaceMember } from "@sublay/react-js";
 
-function RemoveButton({
+function RemoveMemberButton({
   workspaceId,
   targetUserId,
+  onRemoved,
 }: {
   workspaceId: string;
   targetUserId: string;
+  onRemoved: () => void;
 }) {
   const removeWorkspaceMember = useRemoveWorkspaceMember();
+  const [removing, setRemoving] = useState(false);
+
+  const remove = async () => {
+    if (removing) return;
+    setRemoving(true);
+    try {
+      await removeWorkspaceMember({ workspaceId, targetUserId });
+      onRemoved();
+    } catch {
+      alert("Couldn't remove this member.");
+    } finally {
+      setRemoving(false);
+    }
+  };
 
   return (
-    <button onClick={() => removeWorkspaceMember({ workspaceId, targetUserId })}>
-      Remove
+    <button disabled={removing} onClick={remove}>
+      {removing ? "Removing…" : "Remove"}
     </button>
   );
 }
@@ -44,29 +63,36 @@ function RemoveButton({
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="workspaceId" type="string" required>
-  The workspace UUID.
+  The workspace's UUID.
 </ParamField>
 
 <ParamField body="targetUserId" type="string" required>
-  The **target** member to remove — a path param, not an acting user.
+  The UUID of the member to remove: someone other than the signed-in user.
 </ParamField>
 
 ## Returns
 
-Resolves to `void` (the endpoint returns `204 No Content`).
+The function resolves to `void` once the member is removed.
 
 ## Error Codes
 
-| Code | Status | Meaning |
-|------|--------|---------|
-| `workspace/forbidden` | 403 | You can see the workspace but lack the `remove-member` capability. |
-| `workspace/insufficient-rank` | 403 | You may only remove members ranked strictly below you. |
-| `workspace/not-found` | 404 | The workspace doesn't exist (or was deleted while the request ran), you have no relation to it (answered alike), or the target isn't a direct member of it. |
-| `workspace/sole-owner` | 409 | The sole owner must transfer ownership first. |
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as a missing `workspaceId` or `targetUserId`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `workspace/forbidden` | The user doesn't hold `remove-member` on this workspace |
+| `workspace/insufficient-rank` | The target isn't ranked strictly below the user |
+| `workspace/sole-owner` | The target owns the workspace |
+| `workspace/own-member-id` | `targetUserId` is the signed-in user; use [`useLeaveWorkspace`](/v8/hooks/workspaces/use-leave-workspace) |
+| `workspace/not-found` | The workspace doesn't exist, the user has no relation to it, or the target isn't a member of it |
+| `workspace/invalid-params` | `workspaceId` or `targetUserId` isn't a UUID |
 
 ## See Also
 
-- [`useRemoveWorkspaceMemberFromSubtree`](/v8/hooks/workspaces/use-remove-workspace-member-from-subtree) — offboard across descendants too
-- [`useLeaveWorkspace`](/v8/hooks/workspaces/use-leave-workspace) — the self-service equivalent
-- [Remove Member API](/v8/api-reference/workspaces/members/remove-member)
+- [Remove Member](/v8/api-reference/workspaces/members/remove-member): the endpoint
+- [Remove workspace member from subtree](/v8/hooks/workspaces/use-remove-workspace-member-from-subtree): the same across the workspaces below
+- [Fetch workspace members](/v8/hooks/workspaces/use-fetch-workspace-members)
+- [Leave workspace](/v8/hooks/workspaces/use-leave-workspace)

@@ -10,7 +10,9 @@ description: "Refresh a lapsed pending invitation and resend the email"
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Refreshes a pending invitation — sets `expiresAt = now + 14 days` and resends the email. **Valid on any `pending` invite, including one past `expiresAt`** (resend = refresh a lapsed invite). An invite that was already answered or revoked (`accepted`/`declined`/`revoked`) → `409 workspace/not-pending`. Requires the `invite` capability (or owner).
+Refreshes a pending invitation: sets `expiresAt` to 14 days from now and emails the invitee again (to the invited `email`, or the account's email for an invite by `userId` or `username`; an account with no email gets none). **Valid on any `pending` invite, including one past `expiresAt`**, which is how a lapsed invite is revived. An invite that was already answered or revoked (`accepted`/`declined`/`revoked`) → `409 workspace/not-pending`.
+
+The acting user needs the `invite` capability here (an owner of this workspace or one above it has it). There is no rank check: anyone with `invite` may resend any pending invitation on the workspace, whoever created it. The grant (`capabilities`, `permissions`, `rank`, `title`) and `invitedById` are left as they are; to change the grant, [create the invite again](/v8/api-reference/workspaces/invitations/create-invite#what-a-re-invite-does-to-the-grant). Nothing limits how often an invitation is resent beyond the rate limit above. Account suspension doesn't affect workspaces.
 
 <Note>
   Resend **emits no webhook** — the status stays `pending`, so there is no lifecycle transition.
@@ -32,13 +34,13 @@ Refreshes a pending invitation — sets `expiresAt = now + 14 days` and resends 
 
 ## Body Parameters
 
-<ParamField body="actingUserId" type="string" required>
-  Service keys only — the user to act as. **Required with a service key:** a key that names nobody is refused with `400 workspace/missing-user-id`. Enforced: the `invite` capability (or ownership) is required *of the named user*. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
+<ParamField body="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as. The `invite` capability is required of that user. Without it, a service key gets `400 workspace/missing-user-id`. An id that matches no user gets `404 workspace/user-not-found`. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
 </ParamField>
 
 ## Response
 
-Returns the refreshed [WorkspaceInvitation](/v8/data-models/workspace-invitation) object.
+`200` with the refreshed [WorkspaceInvitation](/v8/data-models/workspace-invitation), carrying the new `expiresAt`. The email is sent after the answer, so a failed delivery doesn't change it.
 
 ## Error Responses
 
@@ -123,4 +125,7 @@ Returns the refreshed [WorkspaceInvitation](/v8/data-models/workspace-invitation
 ## See Also
 
 - [useResendWorkspaceInvite](/v8/hooks/workspaces/use-resend-workspace-invite)
+- [resendWorkspaceInvite (Node)](/v8/node-sdk/workspaces#resendworkspaceinvite)
+- [resendWorkspaceInvite (JS)](/v8/js-sdk/workspaces#resendworkspaceinvite)
+- [List Workspace Invites](/v8/api-reference/workspaces/invitations/list-invites), [Revoke Invite](/v8/api-reference/workspaces/invitations/revoke-invite)
 - [Project settings](/v8/sdk/workspaces/overview#project-settings)

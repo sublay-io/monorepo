@@ -1,6 +1,6 @@
 ---
 title: "Use space list actions"
-description: "Low-level actions for fetching, creating, and deleting spaces in a list"
+description: "Fetch, create and delete spaces in any list by its ID"
 icon: "cube"
 ---
 
@@ -12,41 +12,112 @@ icon: "cube"
 
 ## Overview
 
-`useSpaceListActions` provides the low-level fetch, create, and delete operations used internally by `useSpaceList`. In most cases you should use [`useSpaceList`](/v8/hooks/space-lists/use-space-list) directly, which wraps these actions with Redux state management.
+`useSpaceListActions` returns the requests behind [`useSpaceList`](/v8/hooks/space-lists/use-space-list): fetch a page into a list, create a space into it, and delete one from it. Each takes the `listId` with the call and rejects when it fails, so one component can act on several lists and report failures itself.
 
-Use this hook only when you need direct control over fetching without the Redux list state layer.
+In most cases use `useSpaceList` instead, also in a component that doesn't show the list: call it there with the same `listId`. Its `fetchSpaces` and `refetch` keep the list's filters and sort; these actions don't know them. After a `fetchSpaces` from this hook, `loadMore` and `refetch` of `useSpaceList` still use the filters, sort and page last set through `useSpaceList`, so page such a list from here too.
 
 ## Usage Example
 
 ```tsx
-import { useSpaceListActions } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useSpaceListActions, useUser } from "@sublay/react-js";
 
-function CustomSpaceLoader({ listId }: { listId: string }) {
-  const actions = useSpaceListActions();
+function QuickCreateSpace() {
+  const { user } = useUser();
+  const { createSpace } = useSpaceListActions();
+  const [name, setName] = useState("");
+  const [message, setMessage] = useState("");
 
-  const loadSpaces = async () => {
-    await actions.fetchSpaces({
-      listId,
-      page: 1,
-      sortBy: "createdAt",
-      limit: 20,
-    });
+  const handleCreate = async () => {
+    setMessage("");
+    try {
+      // Shows at the top of the list that `useSpaceList` renders elsewhere.
+      await createSpace({ listId: "directory", name });
+      setName("");
+    } catch (err) {
+      setMessage(
+        isSublayError(err) && err.code === "user/suspended"
+          ? "Your account is suspended."
+          : "Couldn't create the space. Try again."
+      );
+    }
   };
+
+  if (!user) return <p>Sign in to create a space.</p>;
+
+  return (
+    <>
+      <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+      <button onClick={handleCreate} disabled={name.trim().length < 3}>
+        Create
+      </button>
+      {message && <p>{message}</p>}
+    </>
+  );
 }
 ```
 
-## Methods
+## Returns
 
-<ResponseField name="fetchSpaces" type="({ listId, ...props }: { listId: string } & FetchParams) => Promise<Space[] | null>">
-  Fetch spaces for the given list. Updates Redux state with the results. `params` takes `page`, `limit`, `sortBy` (`"createdAt"`, `"members"` or `"alphabetical"`), an optional `sortDir` (`"asc"` or `"desc"`; left out, the sort's natural direction) and the same filters as [useSpaceList](/v8/hooks/space-lists/use-space-list).
+<ResponseField name="fetchSpaces" type="(props: { listId: string } & FetchSpacesOptions) => Promise<Space[] | null>">
+  Fetches one page into the list and resolves to its spaces. Page `1` replaces the list, a later page is added to it. Nothing about the request is stored with the list. Who sees which spaces is as in [`useSpaceList`](/v8/hooks/space-lists/use-space-list).
+
+  Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the request fails; `error` of `useSpaceList` isn't set. Without a `sortBy` it sends nothing, logs a warning and resolves to `null`.
+
+  <Expandable title="Options">
+    <ResponseField name="listId" type="string" required>
+      The list to fill. It is created when it doesn't exist yet.
+    </ResponseField>
+
+    <ResponseField name="page" type="number" required>
+      The page to fetch, starting at `1`.
+    </ResponseField>
+
+    <ResponseField name="limit" type="number" required>
+      Spaces per page. A whole number from `1` to `100`. A larger one is refused with `space/invalid-query`, never lowered to `100`.
+    </ResponseField>
+
+    <ResponseField name="sortBy" type='"members" | "createdAt" | "alphabetical"' required>
+      What to order by: the number of active members, when the space was created, or the name.
+    </ResponseField>
+
+    <ResponseField name="sortDir" type='"asc" | "desc" | null'>
+      The sort direction. Left out: A–Z for `"alphabetical"`, and newest or most first for the others.
+    </ResponseField>
+
+    <ResponseField name="query" type="string | null">
+      Only spaces whose slug, name or description contains this text, in any letter case.
+    </ResponseField>
+
+    <ResponseField name="searchFields" type='"slug" | "name" | "description" | null'>
+      Match `query` against this one field only. Left out, all three are searched.
+    </ResponseField>
+
+    <ResponseField name="parentSpaceId" type='string | "none" | "any" | null' default="none">
+      `"none"` for top-level spaces, `"any"` for spaces at every level, or a space ID for its direct sub-spaces.
+    </ResponseField>
+  </Expandable>
 </ResponseField>
 
-<ResponseField name="createSpace" type="({ listId, ...props }: { listId: string } & CreateSpaceProps) => Promise<SpaceWithPermissions | undefined>">
-  Create a space and insert it into the given list's state. `props` takes the same fields as [useSpaceList](/v8/hooks/space-lists/use-space-list)'s `createSpace` (`name` required, every other field optional). Resolves with the created space plus `memberPermissions`; a failed request rejects.
+<ResponseField name="createSpace" type="(props: { listId: string } & CreateSpaceOptions) => Promise<SpaceWithPermissions | undefined>">
+  Creates a space, adds it to the list and resolves to it, with the user's [`memberPermissions`](/v8/data-models/space#spacememberpermissions). When no such list is loaded, the space is created all the same and shows the next time the list is fetched, if it matches.
+
+  Takes `listId`; `name` (required), `slug`, `description`, `visibility`, `readingPermission`, `postingPermission`, `requireJoinApproval`, `nsfw`, `metadata` and `parentSpaceId`, as [`useCreateSpace`](/v8/hooks/spaces/use-create-space#parameters) does; and `insertPosition`, `"first"` (the default) or `"last"`. To upload an avatar or a banner, use `useCreateSpace`.
+
+  Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the create is refused or fails.
 </ResponseField>
 
-<ResponseField name="deleteSpace" type="({ listId, spaceId }: { listId: string; spaceId: string }) => Promise<void>">
-  Delete a space and remove it from the given list's state.
+<ResponseField name="deleteSpace" type="(props: { listId: string; spaceId: string }) => Promise<void>">
+  Permanently deletes a space and every space below it, and takes it out of the list. Its sub-spaces, in a list that shows them, and other lists that hold it keep their rows. Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the delete is refused or fails, and the space stays in the list.
 </ResponseField>
 
-<Tip>Prefer `useSpaceList` for most use cases — it handles pagination state, debouncing, and load-more automatically.</Tip>
+The codes to expect are those of [`useFetchManySpaces`](/v8/hooks/spaces/use-fetch-many-spaces#error-codes), [`useCreateSpace`](/v8/hooks/spaces/use-create-space#error-codes) and [`useDeleteSpace`](/v8/hooks/spaces/use-delete-space#error-codes).
+
+## See Also
+
+- [Use space list](/v8/hooks/space-lists/use-space-list)
+- [Space Lists](/v8/sdk/spaces/space-lists): the guide
+- [Fetch many spaces](/v8/hooks/spaces/use-fetch-many-spaces)
+- [Create space](/v8/hooks/spaces/use-create-space)
+- [Delete space](/v8/hooks/spaces/use-delete-space)
+- [Space data model](/v8/data-models/space)

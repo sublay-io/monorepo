@@ -1,6 +1,6 @@
 ---
 title: "Fetch workspace"
-description: "Read a single workspace, visibility-filtered"
+description: "Fetch one workspace the user can open"
 icon: "plug"
 ---
 
@@ -12,37 +12,88 @@ icon: "plug"
 
 ## Overview
 
-`useFetchWorkspace` returns a callable that reads one [workspace](/v8/data-models/workspace), filtered by the caller's reach-visibility.
+`useFetchWorkspace` returns a function that fetches one [workspace](/v8/data-models/workspace), with `reasons`: why the user can open it.
+
+Only a user who can open the workspace gets it: its owner, a member, the owner of a workspace above it, or a user whose capability on a workspace above it reaches down to it. Everyone else, and anyone signed out, gets `workspace/not-found`, the same answer as for a workspace that doesn't exist. Fetch again when the user changes, as the example does.
+
+To know what the user may do in the workspace, fetch [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) too. To list workspaces, use [`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list).
 
 ## Usage Example
 
 ```tsx
-import { useFetchWorkspace } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { isSublayError, useFetchWorkspace, useUser, type Workspace } from "@sublay/react-js";
 
 function WorkspaceHeader({ workspaceId }: { workspaceId: string }) {
+  const { user } = useUser();
   const fetchWorkspace = useFetchWorkspace();
+  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [notFound, setNotFound] = useState(false);
 
-  const load = async () => {
-    const workspace = await fetchWorkspace({ workspaceId, include: "memberCount" });
-    console.log(workspace.name, workspace.memberCount);
-  };
+  // Runs again when the user signs in, signs out or switches accounts.
+  useEffect(() => {
+    setWorkspace(null);
+    setNotFound(false);
+    if (!user) return;
+    let cancelled = false;
+    fetchWorkspace({ workspaceId, include: "memberCount" })
+      .then((result) => {
+        if (!cancelled) setWorkspace(result);
+      })
+      .catch((err) => {
+        // Anything else (network, rate limit) shows the same message here; retry as you prefer.
+        if (!cancelled) setNotFound(true);
+        if (isSublayError(err) && err.code !== "workspace/not-found") console.error(err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchWorkspace, workspaceId, user?.id]);
+
+  if (!user) return <p>Sign in to see this workspace.</p>;
+  if (notFound) return <p>This workspace doesn't exist, or you don't have access to it.</p>;
+  if (!workspace) return <p>Loading…</p>;
+
+  return (
+    <header>
+      <h1>{workspace.name}</h1>
+      <p>{workspace.memberCount} members</p>
+    </header>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="workspaceId" type="string" required>
-  The workspace UUID.
+  The id of the workspace.
 </ParamField>
 
-<ParamField body="include" type="WorkspaceIncludeParam">
-  A single value or an array. The only value is `"memberCount"`: it adds the direct member count.
+<ParamField body="include" type='"memberCount" | "memberCount"[]'>
+  Extra data to add. The only value is `"memberCount"`: the number of members of this workspace itself, not counting its owner, the workspaces below it, or users whose standing comes from above. Without it the workspace has no `memberCount`.
 </ParamField>
 
 ## Returns
 
-Returns the [Workspace](/v8/data-models/workspace) object.
+The function resolves to the [Workspace](/v8/data-models/workspace), with `reasons` (and `memberCount` when asked for).
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as a missing `workspaceId`.
+
+| Code | Meaning |
+|---|---|
+| `workspace/not-found` | The workspace doesn't exist, the user can't open it, or nobody is signed in |
+| `workspace/invalid-params` | `workspaceId` isn't a UUID |
+
+See [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace#error-responses) for the full list.
 
 ## See Also
 
-- [Fetch Workspace API](/v8/api-reference/workspaces/fetch-workspace)
+- [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace): the endpoint
+- [Fetch workspace authority](/v8/hooks/workspaces/use-fetch-workspace-authority)
+- [Use workspace list](/v8/hooks/workspace-lists/use-workspace-list)
+- [Update workspace](/v8/hooks/workspaces/use-update-workspace)
+- [Workspace data model](/v8/data-models/workspace)

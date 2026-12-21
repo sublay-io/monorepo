@@ -1,197 +1,239 @@
 ---
 title: "Spaces"
-description: "Create and manage spaces, navigate hierarchies, and look up spaces by slug or short ID"
+description: "Create, fetch, search, update and delete spaces from your server"
 ---
 
-The `spaces` module covers core space lifecycle management: creating spaces, fetching them by various identifiers, updating settings, navigating parent-child hierarchies, and checking slug availability.
+The `spaces` module creates, fetches, searches, updates and deletes [spaces](/v8/data-models/space) with your service key, and opens a space's chat. It needs the [`spaces`](/v8/bundles) bundle; uploading images also needs [`files-images`](/v8/bundles), and [`fetchSpaceConversation`](#fetchspaceconversation) needs [`chat`](/v8/bundles).
 
-For membership management see [Space Members](/v8/node-sdk/spaces-members), and for moderation and rules see [Space Moderation](/v8/node-sdk/spaces-moderation).
+Every write runs as the user in `actingUserId`, held to that user's own permissions, so your key can't change a space in its own name. Reads take it optionally: without it they return what a signed-out visitor sees, and a private space answers `404`. [`fetchMySpaces`](#fetchmyspaces), [`fetchMutualSpaces`](#fetchmutualspaces) and `fetchSpaceConversation` always need it.
+
+For joining, roles and bans see [Space Members](/v8/node-sdk/spaces-members), and for moderation and rules see [Space Moderation](/v8/node-sdk/spaces-moderation).
 
 ---
 
 ### createSpace
 
-Creates a new space.
+Creates a space: a top-level one, or a sub-space of another with `parentSpaceId`. The user in `actingUserId` becomes its admin and only member.
+
+A top-level space belongs to its creator. A sub-space gets its parent's [owner](/v8/data-models/space#owner) instead, so whoever creates a sub-space can't delete it unless they own the whole tree.
 
 **Endpoint:** [`POST /spaces`](/v8/api-reference/spaces/create-space)
 
 ```typescript
+import { SublayClient } from "@sublay/node";
+
+const sublay = await SublayClient.init({
+  projectId: "YOUR_PROJECT_ID",
+  apiKey: process.env.SUBLAY_API_KEY!,
+});
+
 const space = await sublay.spaces.createSpace({
-  actingUserId: "usr_abc123",
   name: "Photography",
   slug: "photography",
   description: "Photos and gear reviews",
-  postingPermission: "members",
+  requireJoinApproval: false, // people join at once
+  actingUserId: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
 });
 ```
 
-<ParamField body="actingUserId" type="string" required>
-  The user the service key acts as: the user creating the space, who becomes its admin (for a sub-space, its owner is its parent space's [owner](/v8/data-models/space#owner), not this user), held to their own permissions. A space always has a creator: leaving it out returns `400 space/missing-user-id`.
-</ParamField>
-
-<ParamField body="name" type="string" required>
-  Display name for the space: 3–100 characters after trimming. Every space has a name; without one the server returns `400 space/invalid-body`.
-</ParamField>
-
-<ParamField body="slug" type="string | null">
-  URL-friendly identifier. Must be unique within the project. Left out, `null` or an empty string: the space has no slug. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
-</ParamField>
-
-<ParamField body="description" type="string | null">
-  Short description of the space. Left out, `null` or an empty string: the space has no description.
-</ParamField>
-
-<ParamField body="readingPermission" type="string">
-  Who can read content: `"anyone"` (default) or `"members"`.
-</ParamField>
-
-<ParamField body="postingPermission" type="string">
-  Who can post content: `"anyone"`, `"members"` (default), or `"team"` (the space's admins and moderators, including those of the spaces above it).
-</ParamField>
-
-<ParamField body="visibility" type="string">
-  Who can find and see the space: `"public"` (default), `"unlisted"`, or `"private"`. Independent of `readingPermission` (which governs content). `"unlisted"` keeps the space out of the directory and search, and out of sub-space lists for anyone who isn't a member of it or an admin or moderator of a space above it, but reachable by id, short id or slug; `"private"` makes it seen only by its active members and the admins and moderators of the spaces above it (everyone else gets `404`), and it can't be joined by anyone who can't see it (an admin or moderator of a space above can see it, and join it): members are [added](/v8/api-reference/spaces/membership/add-member) by its moderators and admins. See [Space visibility](/v8/data-models/space#visibility).
-</ParamField>
-
-<ParamField body="requireJoinApproval" type="boolean">
-  When `true`, join requests must be manually approved. Defaults to `false`.
-</ParamField>
-
-<ParamField body="nsfw" type="boolean">
-  The space's own NSFW flag. Defaults to `false`. A space created under an NSFW parent is effectively NSFW regardless of this value. See [Space NSFW flagging](/v8/data-models/space#nsfw-flagging).
-</ParamField>
-
-<ParamField body="parentSpaceId" type="string | null">
-  Makes this space a child of the specified parent space. The user the space is created for (`actingUserId`) must be an active admin of the parent space or of a space above it, or the request is refused with `403 space/parent-admin-required`. Set at creation only: left out or `null`, the space is top-level; an empty string is refused. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
-</ParamField>
-
-<ParamField body="metadata" type="object">
-  Arbitrary metadata attached to the space.
-</ParamField>
-
-<ParamField body="avatarFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string }">
-  An avatar image to upload, up to 50 MB. Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png`, `image/webp`, `image/avif` or `image/tiff`; without it the file goes as `application/octet-stream` and is refused with `400 space/unsupported-file-type`); a `Blob` keeps its own type. Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. With an image, the request is sent as `multipart/form-data`.
-</ParamField>
-
-<ParamField body="bannerFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string }">
-  A banner image to upload; same shape as `avatarFile`.
-</ParamField>
-
-<ParamField body="pathParts" type="string[]">
-  Sub-folders for the files this call uploads, under the project's base folder for the `spaces` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 space/client-folders-off` when the project's settings turn client sub-folders off for that kind; a service key follows the setting like any caller. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
-</ParamField>
+With an avatar:
 
 ```typescript
 import { readFile } from "node:fs/promises";
 
 const space = await sublay.spaces.createSpace({
-  actingUserId: "usr_abc123",
   name: "Photography",
   avatarFile: {
-    file: new Uint8Array(await readFile("./avatar.png")),
+    file: await readFile("./avatar.png"),
     filename: "avatar.png",
     mimeType: "image/png",
   },
+  include: "files",
+  actingUserId: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
 });
 ```
 
-<ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Send it with an upload to get the new images back.
+<ParamField body="name" type="string" required>
+  The display name: 3–100 characters, not counting leading and trailing whitespace, which is removed.
 </ParamField>
 
-**Returns:** `Promise<SpaceWithPermissions>`: the created space, with the creator's `isMember` and `userStatus`, plus [`memberPermissions`](/v8/data-models/space#spacememberpermissions), what the creator may do in it.
+<ParamField body="slug" type="string | null">
+  A readable name for the space's URL, 3–50 characters: letters and numbers of any alphabet, with single hyphens or underscores between them. Stored in lowercase, and unique in the project. `null` or a blank string is the same as leaving it out. See [Slugs and Short IDs](/v8/data-models/space#slugs-and-short-ids).
+</ParamField>
+
+<ParamField body="description" type="string | null">
+  Up to 1,000 characters. `null` or a blank string is the same as leaving it out.
+</ParamField>
+
+<ParamField body="visibility" type='"public" | "unlisted" | "private"' default="public">
+  Who can find and see the space. It is separate from `readingPermission`, which decides who reads its content.
+
+  - `"public"`: listed in the directory and in search;
+  - `"unlisted"`: not listed there, but reachable by id, short id or slug;
+  - `"private"`: seen only by its active members and by the admins and moderators of the spaces above it. Everyone else gets `404`, and can't join it: its admins and moderators [add](/v8/node-sdk/spaces-members#addmember) its members.
+
+  See [Visibility](/v8/data-models/space#visibility).
+</ParamField>
+
+<ParamField body="readingPermission" type='"anyone" | "members"' default="anyone">
+  Who can read the space's content: `"anyone"` who can see the space and read the space above it, or only its active `"members"` and the admins and moderators of the spaces above. A sub-space of a members-only space is members-only too. See [Who can read content](/v8/data-models/space#who-can-read-content).
+</ParamField>
+
+<ParamField body="postingPermission" type='"anyone" | "members" | "team"' default="members">
+  Who can post entities in the space: `"anyone"` who can read it, its active `"members"`, or its `"team"` (admins and moderators). Admins and moderators of the spaces above can post under any of them. Comments and reactions don't follow it. See [Who can post and take part](/v8/data-models/space#who-can-post-and-take-part).
+</ParamField>
+
+<ParamField body="requireJoinApproval" type="boolean" default={true}>
+  Whether joining makes a request that an admin or moderator must approve. Pass `false` for a space people can join at once.
+</ParamField>
+
+<ParamField body="nsfw" type="boolean" default={false}>
+  Flags the space as NSFW. The flag reaches every space and entity below it, through their `nsfwEffective`. It labels content and hides nothing. A space under an NSFW space is effectively NSFW even with `nsfw: false`. See [NSFW Flagging](/v8/data-models/space#nsfw-flagging).
+</ParamField>
+
+<ParamField body="parentSpaceId" type="string | null">
+  The ID of the space to create this one under. The user in `actingUserId` must be an admin of that space or of one above it; a moderator can't. Left out or `null`, the space is top-level; an empty string is refused. It can't be changed later. Spaces nest up to 10 levels below the top one. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
+</ParamField>
+
+<ParamField body="metadata" type="Record<string, any>" default="{}">
+  Your own data to keep with the space, up to 64 KB as JSON. Everyone who can see the space can read it.
+</ParamField>
+
+<ParamField body="avatarFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string }">
+  The space's avatar. One image: JPEG, PNG, WebP, AVIF or TIFF, up to 50 MB (or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits)). It is processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. Needs the `files-images` bundle. Pass `mimeType` with a `Uint8Array`; without it the file is sent as `application/octet-stream` and refused with `400 space/unsupported-file-type`. A `Blob` keeps its own type. With an image, the request is sent as `multipart/form-data`.
+</ParamField>
+
+<ParamField body="bannerFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string }">
+  The space's banner. The same shape and limits as `avatarFile`; processed as the upload settings set for banners.
+</ParamField>
+
+<ParamField body="pathParts" type="string[]">
+  Sub-folders for the images this call uploads, such as `["clubs", "2026"]`, under the project's base folder for the `spaces` kind ([Folders](/v8/sdk/storage/upload-settings#folders)). An upload with `pathParts` is refused with `400 space/client-folders-off` unless the project turned [client sub-folders](/v8/sdk/storage/upload-settings#client-sub-folders) on for that kind; they are off by default, and a service key follows the setting like any caller. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  Extra data to add to the returned space, as a single value or an array. The only value is `"files"`: the space's `avatarFile` and `bannerFile`, each `null` when there is none and without the `files-images` bundle. Without it those keys are absent. Pass it with an upload to get the new images back.
+</ParamField>
+
+<ParamField body="actingUserId" type="string" required>
+  The user the service key acts as, who creates the space and becomes its admin, under their own permissions.
+</ParamField>
+
+**Returns:** `Promise<SpaceWithPermissions>`, the new [space](/v8/data-models/space) with the creator's `isMember` (`true`) and `userStatus` (`"active"`), and [`memberPermissions`](/v8/data-models/space#spacememberpermissions): what they may do in it.
+
+**Errors:** `409 space/slug-taken`, `403 space/parent-admin-required` (the creator isn't an admin of the parent space), `404 space/parent-not-found` (it doesn't exist, or the creator can't see it), `400 space/max-depth-exceeded`, `403 user/suspended`, `400 space/webhook-validation-failed` (your validation webhook rejected it), `404 space/user-not-found` (no user matches `actingUserId`). A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`. See [Create Space](/v8/api-reference/spaces/create-space#error-responses) for the full list.
 
 ---
 
 ### fetchSpace
 
-Fetches a space by its Sublay ID, including member counts and permission details.
+Fetches one space by its ID, with its parent, a preview of its sub-spaces, and what the acting user may do in it.
 
 **Endpoint:** [`GET /spaces/:spaceId`](/v8/api-reference/spaces/fetch-space)
 
 ```typescript
-const space = await sublay.spaces.fetchSpace({ spaceId: "spc_abc123" });
+const space = await sublay.spaces.fetchSpace({
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  include: "files",
+  actingUserId: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+});
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
+  The ID of the space, a UUID.
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">
-  A single value or an array. The only value is `"files"`, which adds the space's `avatarFile` and `bannerFile`, and the `avatarFile` of `parentSpace` and each of `childSpaces` (`null` when there is none or the files-images bundle isn't installed).
+  Extra data to add, as a single value or an array. The only value is `"files"`: the space's `avatarFile` and `bannerFile`, and the `avatarFile` of `parentSpace` and of each of `childSpaces`, each `null` when there is none and without the `files-images` bundle.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  The user to read as: exactly what their own access token would get (their role, `memberPermissions` and membership). Omit it for the anonymous view.
+  The user to read as: you get exactly what their own access token would get (their standing, permissions and sub-spaces). Without it you get what a signed-out visitor would, so a private space gets `404`.
 </ParamField>
 
-**Returns:** `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (the space's `isMember` is then `false` and its `userStatus` `null`); without `actingUserId` the service key gets the anonymous view, which describes a viewer, not what your backend may write. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
+**Returns:** `Promise<SpaceDetailed>`, the [space](/v8/data-models/space#spacedetailed) with:
+
+- `isMember` and `userStatus`: the acting user's standing, `false` and `null` when no one is named;
+- [`memberPermissions`](/v8/data-models/space#spacememberpermissions): what the acting user may do there. Always present. Without `actingUserId` it describes a signed-out visitor, not what your backend may write;
+- `parentSpace`: a [space summary](/v8/data-models/space#space-summary), `null` for a top-level space and when the acting user can't see the parent;
+- `childSpaces`: up to 10 direct sub-spaces, A–Z by name. To page through all of them, use [`fetchManySpaces`](#fetchmanyspaces) with `parentSpaceId`.
+
+Seeing a space doesn't mean reading its content: check `memberPermissions.canRead`.
+
+**Errors:** `404 space/not-found` when no such space exists, or when the viewer can't see it (see [Who Sees a Space](/v8/data-models/space#who-sees-a-space)). `404 space/user-not-found` when no user matches `actingUserId`.
 
 ---
 
 ### fetchManySpaces
 
-Fetches a paginated list of public spaces (the space directory), with optional text search. For the spaces a user belongs to, whatever their visibility, use [fetchMySpaces](#fetchmyspaces).
+Fetches one page of spaces: the space directory, or one space's sub-spaces. `parentSpaceId` picks which:
+
+- **The directory** (`parentSpaceId` left out, `"none"` or `"any"`) lists a space only if it and every space above it are `public`, whoever asks.
+- **One space's direct sub-spaces** (a space ID) are the ones the acting user can see that are `public`, that they're an active member of, or that they run as an admin or moderator of a space above. `childSpacesCount` counts the same ones.
+
+For the spaces a user belongs to, whatever their visibility, use [`fetchMySpaces`](#fetchmyspaces).
 
 **Endpoint:** [`GET /spaces`](/v8/api-reference/spaces/fetch-spaces)
 
 ```typescript
 const { data, pagination } = await sublay.spaces.fetchManySpaces({
+  query: "photo",
+  parentSpaceId: "any", // every level; left out, top-level spaces only
+  sortBy: "members",
   page: 1,
   limit: 20,
-  query: "photo",
-  searchFields: "name",
-  sortBy: "members",
 });
 ```
 
-<ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
+<ParamField body="page" type="number" default={1}>
+  Page number, starting at `1`.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  The number of spaces to return per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 space/invalid-query`, never lowered to `100`.
+<ParamField body="limit" type="number" default={20}>
+  Spaces per page: a whole number from `1` to `100`. A larger one is refused with `400 space/invalid-query`, never lowered to `100`.
 </ParamField>
 
-<ParamField body="sortBy" type="string">
-  Sort order: `"createdAt"` (when the space was created), `"alphabetical"` (by name) or `"members"` (by active member count). Defaults to `"members"`.
+<ParamField body="sortBy" type='"members" | "createdAt" | "alphabetical"' default="members">
+  What to sort by: the number of active members, when the space was created, or its name.
 </ParamField>
 
-<ParamField body="sortDir" type="string">
-  Direction, `"asc"` or `"desc"`, for any `sortBy`. Left out: A–Z for `"alphabetical"`, otherwise newest / most first.
+<ParamField body="sortDir" type='"asc" | "desc"'>
+  The sort direction. Left out: A–Z for `"alphabetical"`, and newest or most first for the others.
 </ParamField>
 
 <ParamField body="query" type="string">
-  Free-text search term, matched as a case-insensitive substring. Trimmed; a blank value returns `400 space/invalid-query`.
+  Only spaces whose slug, name or description contains this text, in any letter case. A blank one is refused with `400 space/invalid-query`: leave it out for no text filter.
 </ParamField>
 
 <ParamField body="searchFields" type='"slug" | "name" | "description"'>
-  The one field `query` is matched against. Leave it out to match the slug, the name or the description.
+  Match `query` against this one field. Left out, all three are searched.
 </ParamField>
 
-<ParamField body="parentSpaceId" type='string | "none" | "any"'>
-  Which level of the space tree to return. Left out or `"none"`: top-level spaces only (the default). A space id returns that space's direct sub-spaces the viewer can see that are `public`, that the viewer is an active member of, or that the viewer is an admin or moderator of a space above — the same ones its `childSpaces` preview shows and its `childSpacesCount` counts; this is how to page through a space's sub-spaces (add `sortBy: "alphabetical"` to order them A–Z by name). An id that matches no space returns an empty page, not a 404. `"any"` returns spaces at every level.
+<ParamField body="parentSpaceId" type='string | "none" | "any"' default="none">
+  Which level of the space tree to list: `"none"` for top-level spaces, `"any"` for every level, or a space ID for that space's direct sub-spaces. An ID that matches no space gives an empty page, not a `404`.
 </ParamField>
 
-<ParamField body="nsfwFilter" type='"include-all" | "exclude" | "only"'>
-  Filter by each space's `nsfwEffective` (own flag OR any ancestor). `"include-all"` (default) adds no predicate; `"exclude"` drops effective-NSFW spaces; `"only"` returns only them. `"only"` may return an NSFW child whose safe parent is omitted. See [Space NSFW flagging](/v8/data-models/space#nsfw-flagging).
+<ParamField body="nsfwFilter" type='"include-all" | "exclude" | "only"' default="include-all">
+  Filters by each space's `nsfwEffective`, which is `true` when the space or any space above it is flagged: every space, all but the NSFW ones, or only those. `"only"` can return a sub-space whose parent isn't NSFW and is left out. See [NSFW Flagging](/v8/data-models/space#nsfw-flagging).
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">
-  A single value or an array. The only value is `"files"`, which adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
+  Extra data to add to each space, as a single value or an array. The only value is `"files"`: the space's `avatarFile` and `bannerFile`, each `null` when there is none and without the `files-images` bundle.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  The user to list as: exactly what their own access token would get (their membership on each space). Omit it for the anonymous view.
+  The user to read as: it sets `isMember` and `userStatus` on each space, and which sub-spaces are listed. Without it the key sees what a signed-out visitor would.
 </ParamField>
 
-**Returns:** `Promise<PaginatedResponse<Space>>`
+**Returns:** `Promise<PaginatedResponse<Space>>`: `{ data, pagination: { page, pageSize, totalPages, totalItems, hasMore } }`, where `data` holds [spaces](/v8/data-models/space). They carry no `memberPermissions`: fetch the single space for that.
+
+**Errors:** `404 space/user-not-found` when no user matches `actingUserId`.
 
 ---
 
 ### fetchSpaceBySlug
 
-Fetches a space by its unique slug.
+Fetches one space by its slug. A slug can be changed or cleared, and another space can then take it; for a link that must keep working, use the `shortId`.
 
 **Endpoint:** [`GET /spaces/by-slug`](/v8/api-reference/spaces/fetch-space-by-slug)
 
@@ -200,121 +242,141 @@ const space = await sublay.spaces.fetchSpaceBySlug({ slug: "photography" });
 ```
 
 <ParamField body="slug" type="string" required>
-  The space's URL slug.
+  The space's slug, in lowercase, as it is stored.
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">
-  A single value or an array. The only value is `"files"`, which adds the space's `avatarFile` and `bannerFile`, and the `avatarFile` of `parentSpace` and each of `childSpaces` (`null` when there is none or the files-images bundle isn't installed).
+  Extra data to add, as a single value or an array. The only value is `"files"`: the space's `avatarFile` and `bannerFile`, and the `avatarFile` of `parentSpace` and of each of `childSpaces`, each `null` when there is none and without the `files-images` bundle.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  The user to read as: exactly what their own access token would get (their role, `memberPermissions` and membership). Omit it for the anonymous view.
+  The user to read as: you get exactly what their own access token would get (their standing, permissions and sub-spaces). Without it you get what a signed-out visitor would, so a private space gets `404`.
 </ParamField>
 
-**Returns:** `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (the space's `isMember` is then `false` and its `userStatus` `null`); without `actingUserId` the service key gets the anonymous view, which describes a viewer, not what your backend may write. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
+**Returns:** `Promise<SpaceDetailed>`, the [space](/v8/data-models/space#spacedetailed) with:
+
+- `isMember` and `userStatus`: the acting user's standing, `false` and `null` when no one is named;
+- [`memberPermissions`](/v8/data-models/space#spacememberpermissions): what the acting user may do there. Always present. Without `actingUserId` it describes a signed-out visitor, not what your backend may write;
+- `parentSpace`: a [space summary](/v8/data-models/space#space-summary), `null` for a top-level space and when the acting user can't see the parent;
+- `childSpaces`: up to 10 direct sub-spaces, A–Z by name. To page through all of them, use [`fetchManySpaces`](#fetchmanyspaces) with `parentSpaceId`.
+
+Seeing a space doesn't mean reading its content: check `memberPermissions.canRead`.
+
+**Errors:** `404 space/not-found` when no such space exists, or when the viewer can't see it (see [Who Sees a Space](/v8/data-models/space#who-sees-a-space)). `404 space/user-not-found` when no user matches `actingUserId`.
 
 ---
 
 ### fetchSpaceByShortId
 
-Fetches a space by its short, human-readable ID (used in share URLs).
+Fetches one space by its `shortId`, the short form of its ID for links. It never changes.
 
 **Endpoint:** [`GET /spaces/by-short-id`](/v8/api-reference/spaces/fetch-space-by-short-id)
 
 ```typescript
-const space = await sublay.spaces.fetchSpaceByShortId({ shortId: "ph3x9" });
+const space = await sublay.spaces.fetchSpaceByShortId({ shortId: "cxB43zktgjZ1FecVsHMQUQ" });
 ```
 
 <ParamField body="shortId" type="string" required>
-  The space's short ID.
+  The space's `shortId`, with the same upper and lower case as it was returned.
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">
-  A single value or an array. The only value is `"files"`, which adds the space's `avatarFile` and `bannerFile`, and the `avatarFile` of `parentSpace` and each of `childSpaces` (`null` when there is none or the files-images bundle isn't installed).
+  Extra data to add, as a single value or an array. The only value is `"files"`: the space's `avatarFile` and `bannerFile`, and the `avatarFile` of `parentSpace` and of each of `childSpaces`, each `null` when there is none and without the `files-images` bundle.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  The user to read as: exactly what their own access token would get (their role, `memberPermissions` and membership). Omit it for the anonymous view.
+  The user to read as: you get exactly what their own access token would get (their standing, permissions and sub-spaces). Without it you get what a signed-out visitor would, so a private space gets `404`.
 </ParamField>
 
-**Returns:** `Promise<SpaceDetailed>`. Its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) is always present, also for a user with no membership (the space's `isMember` is then `false` and its `userStatus` `null`); without `actingUserId` the service key gets the anonymous view, which describes a viewer, not what your backend may write. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
+**Returns:** `Promise<SpaceDetailed>`, the [space](/v8/data-models/space#spacedetailed) with:
+
+- `isMember` and `userStatus`: the acting user's standing, `false` and `null` when no one is named;
+- [`memberPermissions`](/v8/data-models/space#spacememberpermissions): what the acting user may do there. Always present. Without `actingUserId` it describes a signed-out visitor, not what your backend may write;
+- `parentSpace`: a [space summary](/v8/data-models/space#space-summary), `null` for a top-level space and when the acting user can't see the parent;
+- `childSpaces`: up to 10 direct sub-spaces, A–Z by name. To page through all of them, use [`fetchManySpaces`](#fetchmanyspaces) with `parentSpaceId`.
+
+Seeing a space doesn't mean reading its content: check `memberPermissions.canRead`.
+
+**Errors:** `404 space/not-found` when no such space exists, or when the viewer can't see it (see [Who Sees a Space](/v8/data-models/space#who-sees-a-space)). `404 space/user-not-found` when no user matches `actingUserId`.
 
 ---
 
 ### fetchMySpaces
 
-Fetches the spaces the user named by `actingUserId` is a member of (`GET /spaces/mine`, acting as that user), with their membership on each. Every space the user is an active member of is listed, whatever its visibility; a `pending`, `banned` or `rejected` membership of a space the user can't see (a private space, or one under it) is left out. It can search within them and sort them.
+Fetches one page of the spaces the user in `actingUserId` has a membership in, each with that membership, for a "My spaces" screen. Active memberships are listed whatever the space's visibility.
+
+Only memberships count: a space the user runs only as an admin or moderator of a space above isn't listed. Browse down to those with [`fetchManySpaces`](#fetchmanyspaces) and `parentSpaceId`.
 
 **Endpoint:** [`GET /spaces/mine`](/v8/api-reference/spaces/fetch-my-spaces)
 
 ```typescript
-const result = await sublay.spaces.fetchMySpaces({
-  actingUserId: "usr_abc123",
+const { data, pagination } = await sublay.spaces.fetchMySpaces({
   query: "design",
   sortBy: "alphabetical",
   page: 1,
   limit: 20,
+  actingUserId: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
 });
 ```
 
-<ParamField body="actingUserId" type="string" required>
-  The user the service key acts as, whose spaces to list.
+<ParamField body="status" type='"active" | "pending" | "banned"' default="active">
+  Which memberships to list: the spaces the user is in, their join requests waiting for approval, or the spaces they're banned from. The last two leave out any space the user can't see, such as a private one.
 </ParamField>
 
-<ParamField body="page" type="number">
-  Page number (1-indexed), `1` or more. Defaults to `1`.
+<ParamField body="page" type="number" default={1}>
+  Page number, starting at `1`.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 space/invalid-query` (`param: "limit"`), never lowered to `100`. See [Pagination](/v8/api-reference/getting-started#pagination).
+<ParamField body="limit" type="number" default={20}>
+  Spaces per page: a whole number from `1` to `100`. A larger one is refused with `400 space/invalid-query`, never lowered to `100`.
 </ParamField>
 
 <ParamField body="query" type="string">
-  Free-text search term within the user's spaces, matched as a case-insensitive substring. Trimmed; a blank value returns `400 space/invalid-query`.
+  Only spaces whose slug, name or description contains this text, in any letter case, among the user's spaces. A blank one is refused with `400 space/invalid-query`: leave it out for no text filter.
 </ParamField>
 
 <ParamField body="searchFields" type='"slug" | "name" | "description"'>
-  The one field `query` is matched against. Leave it out to match the slug, the name or the description.
+  Match `query` against this one field. Left out, all three are searched.
 </ParamField>
 
-<ParamField body="sortBy" type="string">
-  Sort order: `"joinedAt"` (when the user joined), `"createdAt"` (when the space was created), `"alphabetical"` (by name) or `"members"` (by active member count). Defaults to `"joinedAt"`.
+<ParamField body="sortBy" type='"joinedAt" | "createdAt" | "alphabetical" | "members"' default="joinedAt">
+  What to sort by: when the user joined (for a waiting request, when it was made), when the space was created, its name, or the number of active members.
 </ParamField>
 
-<ParamField body="sortDir" type="string">
-  Direction, `"asc"` or `"desc"`, for any `sortBy`. Left out: A–Z for `"alphabetical"`, otherwise newest / most first.
+<ParamField body="sortDir" type='"asc" | "desc"'>
+  The sort direction. Left out: A–Z for `"alphabetical"`, and newest or most first for the others.
 </ParamField>
 
 <ParamField body="role" type="string">
-  Filter by the user's role in the space. A single role or comma-separated list, e.g. `"admin,moderator"`. This is the stored role on each membership: power from a space above isn't counted (see [Stored role and effective role](/v8/data-models/space-member#stored-role-and-effective-role)).
+  Only memberships with this role: `"admin"`, `"moderator"` or `"member"`, or several separated by commas (`"admin,moderator"`). It is the role stored on each membership; power from a space above isn't counted (see [Stored Role and Effective Role](/v8/data-models/space-member#stored-role-and-effective-role)).
 </ParamField>
 
-<ParamField body="status" type="string">
-  Membership status to list: `"active"` (default), `"pending"`, or `"banned"`. Use `"pending"` to find join requests still awaiting approval.
-</ParamField>
-
-<ParamField body="parentSpaceId" type='string | "none" | "any"'>
-  Narrows the list by where each space sits in the tree. `"none"` returns the user's memberships in top-level spaces only. A space id returns their memberships in that space's direct sub-spaces; an id that matches no space returns an empty page, not a 404. `"any"` or left out: memberships at every level (the default).
-
-  A membership in a sub-space whose parent the user isn't a member of is not top-level, so `"none"` leaves it out.
+<ParamField body="parentSpaceId" type='string | "none" | "any"' default="any">
+  Where the spaces sit in the tree: `"any"` for every level, `"none"` for top-level spaces only, or a space ID for that space's direct sub-spaces. `"none"` leaves out a sub-space even when the user isn't a member of its parent. An ID that matches no space gives an empty page, not a `404`.
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">
-  A single value or an array. The only value is `"files"`, which adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
+  Extra data to add to each space, as a single value or an array. The only value is `"files"`: the space's `avatarFile` and `bannerFile`, each `null` when there is none and without the `files-images` bundle.
 </ParamField>
 
-**Returns:** `Promise<MySpacesResponse>`
+<ParamField body="actingUserId" type="string" required>
+  The user the service key acts as, whose spaces are listed.
+</ParamField>
 
-The list is always paged. To load every space the user is in, fetch page after page until `pagination.hasMore` is `false`; add `role: "admin,moderator"` to list only the spaces they moderate:
+**Returns:** `Promise<MySpacesResponse>`: `{ data, pagination }`, where each item of `data` is `{ space, membership }`. `space` is a [space](/v8/data-models/space) and `membership` is `{ membershipId, role, status, joinedAt }`.
+
+**Errors:** `404 space/user-not-found` when no user matches `actingUserId`.
+
+The list is always paged. To load every space the user runs, fetch page after page until `hasMore` is `false`:
 
 ```typescript
 const moderated = [];
 for (let page = 1; ; page++) {
   const result = await sublay.spaces.fetchMySpaces({
-    actingUserId: "usr_abc123",
     role: "admin,moderator",
     limit: 100,
     page,
+    actingUserId: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
   });
   moderated.push(...result.data);
   if (!result.pagination.hasMore) break;
@@ -325,169 +387,201 @@ for (let page = 1; ; page++) {
 
 ### fetchMutualSpaces
 
-Fetches the spaces shared between two users — the spaces both are active members of.
+Fetches one page of the spaces that both the user in `actingUserId` and another user are active members of, private and unlisted ones included. Pending, rejected and banned memberships don't count, and neither does power from a space above.
 
 **Endpoint:** [`GET /spaces/mutual/:userId`](/v8/api-reference/spaces/fetch-mutual-spaces)
 
 ```typescript
-const result = await sublay.spaces.fetchMutualSpaces({
-  userId: "usr_other",       // the other user
-  actingUserId: "usr_self",  // the user to act as (service key required)
+const { data, pagination } = await sublay.spaces.fetchMutualSpaces({
+  userId: "9c1e7b52-0d4f-4a86-b3e7-2f6a8d5c1b90", // the other user
   page: 1,
   limit: 20,
+  actingUserId: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
 });
 ```
 
 <ParamField body="userId" type="string" required>
-  The other user's Sublay ID. Mutual spaces are computed between this user and `actingUserId`.
+  The ID of the other user. One that matches no user gives an empty page, not a `404`.
 </ParamField>
 
-<ParamField body="actingUserId" type="string" required>
-  The user to act as. Because the SDK authenticates with a service key, you must name the acting user explicitly.
+<ParamField body="page" type="number" default={1}>
+  Page number, starting at `1`.
 </ParamField>
 
-<ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
+<ParamField body="limit" type="number" default={20}>
+  Spaces per page: a whole number from `1` to `100`. A larger one is refused with `400 space/invalid-query`, never lowered to `100`.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  The number of spaces to return per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 space/invalid-query`, never lowered to `100`.
+<ParamField body="sortBy" type='"joinedAt" | "createdAt" | "alphabetical" | "members"' default="joinedAt">
+  What to sort by: when the user in `actingUserId` joined, when the space was created, its name, or the number of active members.
 </ParamField>
 
-<ParamField body="sortBy" type="string">
-  Sort order: `"joinedAt"` (when `actingUserId` joined each space), `"createdAt"` (when the space was created), `"alphabetical"` (by name) or `"members"` (by active member count). Defaults to `"joinedAt"`.
-</ParamField>
-
-<ParamField body="sortDir" type="string">
-  Direction, `"asc"` or `"desc"`, for any `sortBy`. Left out: A–Z for `"alphabetical"`, otherwise newest / most first.
+<ParamField body="sortDir" type='"asc" | "desc"'>
+  The sort direction. Left out: A–Z for `"alphabetical"`, and newest or most first for the others.
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">
-  A single value or an array. The only value is `"files"`, which adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
+  Extra data to add to each space, as a single value or an array. The only value is `"files"`: the space's `avatarFile` and `bannerFile`, each `null` when there is none and without the `files-images` bundle.
 </ParamField>
 
-**Returns:** `Promise<PaginatedResponse<Space>>`
+<ParamField body="actingUserId" type="string" required>
+  The user the service key acts as, whose spaces are compared with the other user's.
+</ParamField>
+
+**Returns:** `Promise<PaginatedResponse<Space>>`: `{ data, pagination: { page, pageSize, totalPages, totalItems, hasMore } }`, where `data` holds [spaces](/v8/data-models/space). Their `isMember` and `userStatus` are the acting user's, not the other user's.
+
+**Errors:** `404 space/user-not-found` when no user matches `actingUserId`.
 
 ---
 
 ### updateSpace
 
-Updates settings on an existing space.
+Changes a space's name, description, settings or images. The user in `actingUserId` must be an admin of the space or of a space above it; a moderator can't. Fields you leave out stay as they are.
+
+`visibility` and `readingPermission` also decide who can see and read the spaces below this one, and `nsfw` reaches every space and entity below. A space can't be moved to another parent or given to another owner.
 
 **Endpoint:** [`PATCH /spaces/:spaceId`](/v8/api-reference/spaces/update-space)
 
 ```typescript
 const space = await sublay.spaces.updateSpace({
-  spaceId: "spc_abc123",
-  actingUserId: "usr_admin123",
-  name: "Photography Club",
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  description: null, // clears it
   postingPermission: "team",
   requireJoinApproval: true,
+  actingUserId: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID to update.
-</ParamField>
-
-<ParamField body="actingUserId" type="string" required>
-  The user the request acts as: they must be an admin of the space or of a space above it, and the action is recorded as theirs.
+  The ID of the space, a UUID.
 </ParamField>
 
 <ParamField body="name" type="string">
-  New display name (3–100 characters after trimming). Leave it out to keep the current name; a name can't be cleared.
+  The new display name, 3–100 characters. A space always has a name: `null` and a blank string are refused with `400 space/invalid-body`.
 </ParamField>
 
 <ParamField body="slug" type="string | null">
-  New slug. Must be unique. `null` or an empty string clears it.
+  The new slug, under the same rules as on [`createSpace`](#createspace). `null` or a blank string clears it.
 
   <Warning>
-    An empty value clears the slug, and another space can then take it. Leave the field out if you don't mean to change it.
+    Once a slug is cleared or changed, another space can take it. Leave the field out if you don't mean to change it.
   </Warning>
 </ParamField>
 
 <ParamField body="description" type="string | null">
-  New description. `null` or an empty string clears it.
+  The new description, up to 1,000 characters. `null` or a blank string clears it.
 </ParamField>
 
-<ParamField body="readingPermission" type="string">
-  Updated reading permission: `"anyone"` or `"members"`.
+<ParamField body="visibility" type='"public" | "unlisted" | "private"'>
+  Who can find and see the space. It is separate from `readingPermission`, which decides who reads its content.
+
+  - `"public"`: listed in the directory and in search;
+  - `"unlisted"`: not listed there, but reachable by id, short id or slug;
+  - `"private"`: seen only by its active members and by the admins and moderators of the spaces above it. Everyone else gets `404`, and can't join it: its admins and moderators [add](/v8/node-sdk/spaces-members#addmember) its members.
+
+  A change takes effect at once, for the spaces below too. See [Visibility](/v8/data-models/space#visibility).
 </ParamField>
 
-<ParamField body="postingPermission" type="string">
-  Updated posting permission: `"anyone"`, `"members"`, or `"team"` (the space's admins and moderators, including those of the spaces above it).
+<ParamField body="readingPermission" type='"anyone" | "members"'>
+  Who can read the space's content: `"anyone"` who can see the space and read the space above it, or only its active `"members"` and the admins and moderators of the spaces above. A sub-space of a members-only space is members-only too. See [Who can read content](/v8/data-models/space#who-can-read-content).
 </ParamField>
 
-<ParamField body="visibility" type="string">
-  Updated visibility: `"public"`, `"unlisted"`, or `"private"`. Controls who can find and see the space, independent of `readingPermission`. See [Space visibility](/v8/data-models/space#visibility).
-</ParamField>
-
-<ParamField body="nsfw" type="boolean">
-  Updated NSFW own-flag. Toggling it recomputes this space's effective NSFW and cascades it top-down to every descendant space (and, live, to their entities). See [Space NSFW flagging](/v8/data-models/space#nsfw-flagging).
+<ParamField body="postingPermission" type='"anyone" | "members" | "team"'>
+  Who can post entities in the space: `"anyone"` who can read it, its active `"members"`, or its `"team"` (admins and moderators). Admins and moderators of the spaces above can post under any of them. Comments and reactions don't follow it. See [Who can post and take part](/v8/data-models/space#who-can-post-and-take-part).
 </ParamField>
 
 <ParamField body="requireJoinApproval" type="boolean">
-  Whether joining needs approval. Applies to joins from now on.
+  Whether joining makes a request that an admin or moderator must approve. It applies to joins from now on: requests already waiting stay waiting, and members stay members.
 </ParamField>
 
-<ParamField body="metadata" type="object">
-  Replaces the space's metadata.
+<ParamField body="nsfw" type="boolean">
+  Flags the space as NSFW, or takes the flag off. The flag reaches every space and entity below it, through their `nsfwEffective`. It labels content and hides nothing. A space under an NSFW space is effectively NSFW even with `nsfw: false`. See [NSFW Flagging](/v8/data-models/space#nsfw-flagging).
+</ParamField>
+
+<ParamField body="metadata" type="Record<string, any>">
+  Replaces the whole `metadata` object, so send every key you want to keep, or `{}` to empty it. Up to 64 KB as JSON; `null` is refused.
 </ParamField>
 
 <ParamField body="avatarFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string }">
-  A new avatar image, replacing the current one (up to 50 MB). Raw bytes carry no type, so pass `mimeType` with a `Uint8Array` (`image/jpeg`, `image/png`, `image/webp`, `image/avif` or `image/tiff`; without it the file goes as `application/octet-stream` and is refused with `400 space/unsupported-file-type`); a `Blob` keeps its own type. Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. With an image, the request is sent as `multipart/form-data`. Pass `null` to clear a field, with or without an image: with one, the SDK sends a cleared field as an empty value, with the same result.
+  A new avatar, replacing the current one, whose file is deleted. One image: JPEG, PNG, WebP, AVIF or TIFF, up to 50 MB (or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits)). It is processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. Needs the `files-images` bundle. Pass `mimeType` with a `Uint8Array`; without it the file is sent as `application/octet-stream` and refused with `400 space/unsupported-file-type`. A `Blob` keeps its own type. With an image, the request is sent as `multipart/form-data`.
 </ParamField>
 
 <ParamField body="bannerFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string }">
-  A new banner image, replacing the current one; same shape as `avatarFile`.
+  A new banner, replacing the current one, whose file is deleted. The same shape and limits as `avatarFile`; processed as the upload settings set for banners.
 </ParamField>
 
 <ParamField body="pathParts" type="string[]">
-  Sub-folders for the files this call uploads, under the project's base folder for the `spaces` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 space/client-folders-off` when the project's settings turn client sub-folders off for that kind; a service key follows the setting like any caller. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
+  Sub-folders for the images this call uploads, such as `["clubs", "2026"]`, under the project's base folder for the `spaces` kind ([Folders](/v8/sdk/storage/upload-settings#folders)). An upload with `pathParts` is refused with `400 space/client-folders-off` unless the project turned [client sub-folders](/v8/sdk/storage/upload-settings#client-sub-folders) on for that kind; they are off by default, and a service key follows the setting like any caller. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
 <ParamField body="removeFileIds" type="string[]">
-  Files to remove: the space's `avatarFileId` and/or `bannerFileId`, nothing else. Removing one clears that image. Works alone or with uploads. Any other id throws a `400` (`space/invalid-remove-file-ids`, with `invalidIds`).
-
-  At most 100.
+  Images to remove: the space's current `avatarFileId`, its `bannerFileId`, or both. Works alone or with uploads. Any other ID refuses the whole update with `400 space/invalid-remove-file-ids`, its `invalidIds` listing them. Uploading a new image already replaces the old one, so it doesn't need to be listed.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Send it when you upload or remove an image, so a removed one comes back as `null`.
+  Extra data to add to the returned space, as a single value or an array. The only value is `"files"`: the space's `avatarFile` and `bannerFile`, each `null` when there is none and without the `files-images` bundle. Without it those keys are absent, even after an upload or removal.
 </ParamField>
 
-**Returns:** `Promise<SpaceWithPermissions>`: the updated space, with the acting user's `isMember` and `userStatus`, plus [`memberPermissions`](/v8/data-models/space#spacememberpermissions), what the acting user may do in it after the update (no `parentSpace` or `childSpaces`).
+<ParamField body="actingUserId" type="string" required>
+  The user the service key acts as, who must be an admin of the space or of a space above it.
+</ParamField>
+
+**Returns:** `Promise<SpaceWithPermissions>`, the updated [space](/v8/data-models/space) with the acting user's `isMember` and `userStatus`, and [`memberPermissions`](/v8/data-models/space#spacememberpermissions): what they may do in it after the change. It has no `parentSpace` or `childSpaces`.
+
+**Errors:** `403 space/admin-required`, `404 space/not-found` (missing, or the acting user can't see it), `409 space/slug-taken`, `400 space/webhook-validation-failed` (your validation webhook rejected it), `404 space/user-not-found` (no user matches `actingUserId`). See [Update Space](/v8/api-reference/spaces/update-space#error-responses) for the full list.
+
+To remove the banner:
+
+```typescript
+const current = await sublay.spaces.fetchSpace({
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  actingUserId: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+});
+if (current.bannerFileId) {
+  await sublay.spaces.updateSpace({
+    spaceId: current.id,
+    removeFileIds: [current.bannerFileId],
+    actingUserId: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  });
+}
+```
 
 ---
 
 ### deleteSpace
 
-Permanently deletes a space and all its content. The reputation users earned in the space and its sub-spaces is removed from their totals (see [Reputation](/v8/data-models/reputation#buckets)).
+Permanently deletes a space and every space below it, with their entities, comments, events, memberships, rules, reports, chats and files. The reputation users earned there is taken off their totals. Members aren't notified, no webhook is sent, and a deleted space can't be restored. See [What Is Deleted](/v8/api-reference/spaces/delete-space#what-is-deleted).
+
+Only the space's [owner](/v8/data-models/space#owner) (its `userId`) can delete it: an admin can't, nor whoever created a sub-space of someone else's tree.
 
 **Endpoint:** [`DELETE /spaces/:spaceId`](/v8/api-reference/spaces/delete-space)
 
 ```typescript
 await sublay.spaces.deleteSpace({
-  spaceId: "spc_abc123",
-  actingUserId: "usr_creator123",
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  actingUserId: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID to delete.
+  The ID of the space, a UUID.
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user the request acts as, exactly as their own token would: only the space's [owner](/v8/data-models/space#owner) may delete it (its `userId`: the top-level space's creator, or whoever inherited the tree when the owner's account was deleted), and not while banned from the space or from a space above it (`403 space/owner-required`, `403 space/banned`).
+  The user the service key acts as, who must own the space.
 </ParamField>
 
-**Returns:** `Promise<void>`. It resolves with no value once the space is deleted.
+**Returns:** `Promise<void>`
+
+**Errors:** `403 space/owner-required` (the acting user isn't the owner, or the space has none), `403 space/deletion-disabled` (the project turned space deletion off in the dashboard), `403 space/banned` (the owner is banned from the space or from one above it), `404 space/not-found` (missing, or the acting user can't see it), `404 space/delete-failed` (already deleted), `404 space/user-not-found` (no user matches `actingUserId`).
 
 ---
 
 ### checkSlugAvailability
 
-Checks whether a slug is available for use.
+Checks whether a space in the project already uses a slug, for live feedback in a form. Private spaces count, and so does the space being edited: its own current slug is reported as taken.
+
+It doesn't check that the slug is a valid one, and reserves nothing: creating or updating can still be refused with `400 space/invalid-body` or `409 space/slug-taken`.
 
 **Endpoint:** [`GET /spaces/check-slug`](/v8/api-reference/spaces/check-slug)
 
@@ -498,7 +592,7 @@ const { available } = await sublay.spaces.checkSlugAvailability({
 ```
 
 <ParamField body="slug" type="string" required>
-  The slug to check.
+  The slug to check. It is compared trimmed and in lowercase, as it would be stored. A blank one is refused with `400 space/invalid-query`.
 </ParamField>
 
 **Returns:** `Promise<{ available: boolean }>`
@@ -507,28 +601,70 @@ const { available } = await sublay.spaces.checkSlugAvailability({
 
 ### fetchSpaceBreadcrumb
 
-Returns the path from the top-level space down to and including the specified space, root first, as the viewer may see it. Useful for rendering breadcrumb navigation. A space the viewer can't see is answered `404 space/not-found`. Each entry carries `hidden`: a space above that the viewer can't see (a private space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it) is exactly `{ hidden: true }`, with no other field. Apps can skip those entries, show "…", or start after the last hidden one. See [Fetch Space Breadcrumb](/v8/api-reference/spaces/fetch-breadcrumb).
+Fetches the path from the top-level space down to a space, for breadcrumb navigation.
+
+A space above that the acting user can't see, such as a private one they aren't in, is exactly `{ hidden: true }`. Skip those entries, show "…", or start after the last hidden one.
 
 **Endpoint:** [`GET /spaces/:spaceId/breadcrumb`](/v8/api-reference/spaces/fetch-breadcrumb)
 
 ```typescript
-const { data: breadcrumb } = await sublay.spaces.fetchSpaceBreadcrumb({
-  spaceId: "spc_abc123",
-  actingUserId: "usr_abc123",
+const { data } = await sublay.spaces.fetchSpaceBreadcrumb({
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  actingUserId: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
 });
-// breadcrumb: [{ id: "spc_root", name: "Root", hidden: false, … }, { hidden: true }, { id: "spc_abc123", name: "Photography", hidden: false, … }]
+const path = data.map((entry) => (entry.hidden ? "…" : entry.name)).join(" / ");
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID to get the breadcrumb for.
-</ParamField>
-
-<ParamField body="actingUserId" type="string">
-  Read as this user: exactly what their own access token would get. Omit it for the anonymous view.
+  The ID of the space, a UUID.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds each visible space's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+  Extra data to add, as a single value or an array. The only value is `"files"`: the `avatarFile` of each visible space, `null` when there is none and without the `files-images` bundle.
 </ParamField>
 
-**Returns:** `Promise<SpaceBreadcrumb>`: `{ data }`, where each `data` entry is either a visible space — a [space summary](/v8/data-models/space#space-summary) with `hidden: false` (its `avatarFile` with `include: "files"`) — or `{ hidden: true }`. The requested space is the last entry, so its depth is `data.length - 1`.
+<ParamField body="actingUserId" type="string">
+  The user to read as: the spaces above that they can't see come back hidden. Without it you get the path as a signed-out visitor sees it.
+</ParamField>
+
+**Returns:** `Promise<SpaceBreadcrumb>`: `{ data }`, top-level space first. Each entry is a [space summary](/v8/data-models/space#space-summary) with `hidden: false`, or `{ hidden: true }`. The last one is the space itself, so its depth is `data.length - 1`. The list isn't paged.
+
+**Errors:** `404 space/not-found` when no such space exists, or when the viewer can't see it (see [Who Sees a Space](/v8/data-models/space#who-sees-a-space)). `404 space/user-not-found` when no user matches `actingUserId`.
+
+---
+
+### fetchSpaceConversation
+
+Fetches a space's chat conversation, creating it the first time, and makes the user in `actingUserId` a member of the chat when they aren't one yet or had left it. Each space has one. Pass its `id` to the [chat functions](/v8/node-sdk/chat) to read and send messages.
+
+The user must be an active member of the space itself: an admin or moderator of a space above who isn't a member here is refused. It needs the `chat` bundle as well as `spaces`.
+
+**Endpoint:** [`GET /spaces/:spaceId/conversation`](/v8/api-reference/spaces/chat/get-space-conversation)
+
+```typescript
+const conversation = await sublay.spaces.fetchSpaceConversation({
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  actingUserId: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+});
+await sublay.chat.sendMessage({
+  conversationId: conversation.id,
+  content: "Welcome, everyone!",
+  actingUserId: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+});
+```
+
+<ParamField body="spaceId" type="string" required>
+  The ID of the space, a UUID.
+</ParamField>
+
+<ParamField body="include" type="FilesIncludeParam">
+  Extra data to add, as a single value or an array. The only value is `"files"`: the conversation's `avatarFile`, `null` when there is none and without the `files-images` bundle.
+</ParamField>
+
+<ParamField body="actingUserId" type="string" required>
+  The user the service key acts as: an active member of the space, who joins its chat.
+</ParamField>
+
+**Returns:** `Promise<Conversation>`, the [conversation](/v8/data-models/conversation) (its `type` is `"space"`), with `memberCount`, how many people are in the chat, and `currentMember`, the acting user's own member record in it.
+
+**Errors:** `404 space/not-found` (missing, or the acting user can't see the space), `403 chat/not-a-member` (they aren't in it, or their request was declined), `403 chat/membership-pending` (their request is waiting), `403 chat/banned`, `404 chat/user-not-found` (no user matches `actingUserId`).

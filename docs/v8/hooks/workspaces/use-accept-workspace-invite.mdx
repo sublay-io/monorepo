@@ -1,6 +1,6 @@
 ---
 title: "Accept workspace invite"
-description: "Accept a workspace invitation — identity-matched + verified-email"
+description: "Accept a workspace invitation addressed to the signed-in user"
 icon: "plug"
 ---
 
@@ -12,31 +12,71 @@ icon: "plug"
 
 ## Overview
 
-`useAcceptWorkspaceInvite` returns a callable that accepts an [invitation](/v8/data-models/workspace-invitation). The `inviteId` is non-secret. Accepting when you are already a member or the owner, or accepting again an invite you already accepted while you are still a member, succeeds without changing anything.
+`useAcceptWorkspaceInvite` returns a function that accepts an [invitation](/v8/data-models/workspace-invitation) for the signed-in user. Take the id from [`useFetchMyWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-my-workspace-invites), or from the `workspaceInviteId` query parameter the invitation email adds to your `workspaces.inviteAcceptUrl`.
 
-**Authorization:** self-service. The invite must be addressed to the signed-in user (identity-matched), and a **verified email is required**.
+**Who may accept:** only the invitee. The invitation must be addressed to the signed-in user (its `userId` is theirs, or its email is their account's email), and their email must be **verified**: email/password users verify with [`useSendVerificationEmail`](/v8/hooks/auth/use-send-verification-email), OAuth users are verified when the provider confirms their email, and users from external sign-in start unverified and verify only by [setting a password](/v8/api-reference/auth/set-password) and then confirming the address. The id isn't secret: anyone else gets `404`. No capability is needed, and nothing about the inviter is checked again. Account suspension doesn't affect workspaces.
+
+Accepting creates the user's member row with the invitation's capabilities, permissions, rank and title, marks the invitation `accepted`, and fires the `workspace.invite.accepted` and `workspace.member.added` [webhooks](/v8/sdk/workspaces/webhooks). Accepting when already a member or the owner changes nothing but the invitation's status (no `member.added`); accepting again an invite they already accepted, while still a member, changes nothing at all. The function doesn't update any list: remove the invitation from your inbox, and reload your workspace list ([`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list)) to show the new workspace.
+
+Neither the link nor the result names the workspace: the result is the user's standing, with no workspace id, and the user can't read the workspace before joining. To show which workspace the link is for, and to open it once they join, look up the invitation by its id in [`useFetchMyWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-my-workspace-invites) before accepting (an accepted invitation leaves that list). Its items carry `workspace: { id, name }` and the inviter. An invitation sent by email to an address the account didn't have at the time may be missing from that list; accepting it still works.
 
 ## Usage Example
 
-```tsx
-import { useAcceptWorkspaceInvite } from "@sublay/react-js";
+The page your `workspaces.inviteAcceptUrl` points to: it reads `workspaceInviteId` from the link in the email and lets the signed-in user join.
 
-function AcceptButton({ inviteId }: { inviteId: string }) {
+```tsx
+import { useState } from "react";
+import { isSublayError, useAcceptWorkspaceInvite, useUser } from "@sublay/react-js";
+
+function AcceptInvitePage() {
+  const { user } = useUser();
   const acceptWorkspaceInvite = useAcceptWorkspaceInvite();
+  const inviteId = new URLSearchParams(window.location.search).get("workspaceInviteId");
+  const [joining, setJoining] = useState(false);
+  const [message, setMessage] = useState("");
+
+  if (!inviteId) return <p>This link has no invitation in it.</p>;
+  if (!user) return <p>Sign in with the account the invitation was sent to.</p>;
 
   const handleAccept = async () => {
-    const standing = await acceptWorkspaceInvite({ inviteId });
-    console.log("Joined with capabilities:", standing.capabilities);
+    if (joining) return;
+    setJoining(true);
+    setMessage("");
+    try {
+      const standing = await acceptWorkspaceInvite({ inviteId });
+      setMessage(`You joined with: ${(standing.capabilities ?? []).join(", ") || "view"}.`);
+    } catch (err) {
+      if (isSublayError(err) && err.code === "workspace/email-not-verified") {
+        setMessage("Verify your email address, then try again.");
+      } else if (isSublayError(err) && err.code === "workspace/invite-not-found") {
+        setMessage("This invitation wasn't sent to the account you're signed in with.");
+      } else if (isSublayError(err) && err.code === "workspace/not-pending") {
+        setMessage("This invitation has expired or was withdrawn. Ask the person who invited you to send it again.");
+      } else {
+        setMessage("Couldn't accept the invitation. Try again.");
+      }
+    } finally {
+      setJoining(false);
+    }
   };
 
-  return <button onClick={handleAccept}>Accept</button>;
+  return (
+    <div>
+      <button onClick={handleAccept} disabled={joining}>
+        {joining ? "Joining…" : "Accept invitation"}
+      </button>
+      {message && <p>{message}</p>}
+    </div>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="inviteId" type="string" required>
-  The (non-secret) invitation UUID.
+  The invitation UUID.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
@@ -45,21 +85,20 @@ function AcceptButton({ inviteId }: { inviteId: string }) {
 
 ## Returns
 
-Your standing in the workspace, a `WorkspaceMemberStanding` — the same record [`useFetchMyWorkspaceMembership`](/v8/hooks/workspaces/use-fetch-my-workspace-membership) returns: `{ user, reasons, capabilities, permissions, rank, relativeRank, title, metadata }`, with every field present. It resolves with the same record whether the accept just made you a member or you already were one (or own the workspace).
-
-<Note>
-  An unverified accept fails with `workspace/email-not-verified` — prompt the user to verify their email, then retry.
-</Note>
+`Promise<WorkspaceMemberStanding>`: the user's standing in the workspace, the same record [`useFetchMyWorkspaceMembership`](/v8/hooks/workspaces/use-fetch-my-workspace-membership) returns: `{ user, reasons, capabilities, permissions, rank, relativeRank, title, metadata }`, with every field present. It resolves with the same record whether the accept just made them a member or they already were one (or own the workspace).
 
 ## Error Codes
 
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror).
+
 | Code | Status | Meaning |
 |------|--------|---------|
-| `workspace/email-not-verified` | 403 | The accepting user's email is not verified. |
-| `workspace/invite-not-found` | 404 | No such invitation, or it is not addressed to you. |
-| `workspace/not-pending` | 409 | Declined, revoked, accepted by another user, accepted by you before you left the workspace, or expired. An expired invitation can be [resent](/v8/hooks/workspaces/use-resend-workspace-invite); `error` says which. |
+| `workspace/email-not-verified` | 403 | The invitation is the user's, but their email isn't verified. |
+| `workspace/invite-not-found` | 404 | No such invitation, or it isn't addressed to the signed-in user. |
+| `workspace/not-pending` | 409 | Declined, revoked, accepted by another user, accepted before the user left the workspace, or expired. `error` is `This invitation has expired.` for an expired one and `This invitation is no longer pending.` for the others. Ask the inviter to invite the user again. |
 
 ## See Also
 
-- [`useFetchMyWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-my-workspace-invites) — list the invites addressed to you
+- [`useFetchMyWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-my-workspace-invites) — the invites addressed to the user, with accept and decline
+- [`useDeclineWorkspaceInvite`](/v8/hooks/workspaces/use-decline-workspace-invite)
 - [Accept Invite API](/v8/api-reference/workspaces/invitations/accept-invite)

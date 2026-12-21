@@ -10,13 +10,13 @@ description: "Update a member's role within a space"
 | **Bundle** | [`spaces`](/v8/bundles) |
 | **Rate limit** | 30 requests per 5 minutes per IP |
 
-Changes a member's role in this space. Only space admins can perform this action: an active admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)).
+Changes a member's role in a space. The caller, who is the signed-in user or the user a service key names in `actingUserId`, must be an admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)).
 
-The role is written on the member's row in this space only. Their rows in the child spaces aren't created, raised, lowered or reactivated. An admin or moderator of a space has that power in every space below it, so raising someone's role here also gives them that power in the child spaces, without giving them a membership there. Lowering it removes the power that came from this space; a role they were given directly in a child space stays. Giving someone the role they already have changes nothing.
+- **An admin** can make a member a moderator, and a moderator a member.
+- **Only the space's [owner](/v8/data-models/space#owner)** can make someone an admin, or take the admin role away. An owner whose own admin role was lowered through the v7 API can't change roles until they're an admin again.
+- **Nobody** can lower the owner's role, or change their own.
 
-Raising a member to `"moderator"` or `"admin"` approves their pending join requests in the child spaces: each becomes an active `"member"` membership, with the same effects as [Approve Member](/v8/api-reference/spaces/membership/approve-member). Rejected requests stay rejected.
-
-The space's [owner](/v8/data-models/space#owner) (its `userId`: the top-level space's creator, or whoever inherited the tree when the owner's account was deleted) stays an admin of their space. Only the space's owner can promote or demote admins, and nobody can lower the owner's role (`403 space/target-is-owner`), and the owner can't step down either: this route refuses their own id. An owner whose admin role was lowered through the v7 API can't change roles until they're an admin again.
+Only an active member can be raised. The member isn't notified.
 
 ## Path Parameters
 
@@ -25,126 +25,159 @@ The space's [owner](/v8/data-models/space#owner) (its `userId`: the top-level sp
 </ParamField>
 
 <ParamField path="userId" type="string" required>
-  UUID of the member's user: their user id, not their membership id. Your own id is refused (`400 space/own-member-id`): your own membership is [`/spaces/:spaceId/members/me`](/v8/api-reference/spaces/membership/check-my-membership).
+  UUID of the member whose role to change: their user id, not a membership id. The acting user's own id is refused with `400 space/own-member-id`.
 </ParamField>
 
 ## Body Parameters
 
 <ParamField body="role" type="string" required>
-  New role: `"admin"`, `"moderator"`, or `"member"`.
+  The new role: `admin`, `moderator` or `member`. See [Roles](/v8/data-models/space-member#roles). The role the member already has changes nothing and is not an error.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are an admin of the space or of a space above it, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, who must be an admin of the space or of a space above it. Without it, a service key gets `400 space/missing-user-id`. An id that matches no user gets `404 space/user-not-found`. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
+
+## Effect on the Spaces Below
+
+The role is stored in this space only, but an admin or moderator has that power in every space below it, without being a member there.
+
+- **Raising** someone to moderator or admin gives them that power below. It also approves the join requests they have waiting in the spaces below, as plain members, with the same effects as [Approve Member](/v8/api-reference/spaces/membership/approve-member). Declined requests stay declined.
+- **Lowering** them takes away the power that came from this space. A role they were given in a space below stays.
 
 ## Response
 
-The updated membership record, as a [SpaceMember](/v8/data-models/space-member) object. When the member already has `role`, nothing changes and the record is returned as it is.
-
-<ResponseField name="id" type="string">Membership id.</ResponseField>
-<ResponseField name="spaceId" type="string">The space.</ResponseField>
-<ResponseField name="userId" type="string">The member.</ResponseField>
-<ResponseField name="role" type="'admin' | 'moderator' | 'member'">The new role.</ResponseField>
-<ResponseField name="status" type="'pending' | 'active' | 'banned' | 'rejected'">The member's status, unchanged.</ResponseField>
-<ResponseField name="joinedAt" type="string">When the membership became active (ISO 8601).</ResponseField>
-<ResponseField name="createdAt" type="string">When the membership record was created (ISO 8601).</ResponseField>
+Returns the membership, as a [SpaceMember](/v8/data-models/space-member) with the new `role`. Its `status` is unchanged.
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Invalid Id — 400">
-    Returned when `spaceId` or `userId` isn't a valid UUID. Checked before sign-in, permissions and the endpoint's other checks.
+  <Accordion title="Invalid Params — 400">
+    `spaceId` or `userId` isn't a UUID. `param` names it.
+
     ```json
-    { "error": "Invalid space id: expected a UUID.", "code": "space/invalid-params", "param": "spaceId" }
+    { "error": "Invalid user id: expected a UUID.", "code": "space/invalid-params", "param": "userId" }
     ```
   </Accordion>
-  <Accordion title="Own Member Id — 400">
-    `userId` is the acting user (the token's user, or the user named by `actingUserId`). This route acts on another member; check your own membership with `GET /spaces/:spaceId/members/me` and leave with `DELETE /spaces/:spaceId/members/me`.
+  <Accordion title="Invalid Body — 400">
+    `role` is missing or isn't one of its values, or `actingUserId` isn't a UUID. `param` names the field.
+
     ```json
-    { "error": "`PATCH /spaces/:spaceId/members/:userId/role` acts on another member, not on yourself. Your own membership is at `/spaces/:spaceId/members/me`: GET to check it, DELETE to leave.", "code": "space/own-member-id" }
+    { "error": "role: Invalid option: expected one of \"admin\"|\"moderator\"|\"member\".", "code": "space/invalid-body", "param": "role" }
     ```
-  </Accordion>
-  <Accordion title="Missing Acting User — 400">
-    A service key sent no `actingUserId`.
-    ```json
-    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
-    ```
-  </Accordion>
-  <Accordion title="Invalid Acting User — 400">
-    `actingUserId` is not a user id.
+
     ```json
     { "error": "actingUserId must be a user id.", "code": "space/invalid-body", "param": "actingUserId" }
     ```
   </Accordion>
+  <Accordion title="Missing User ID — 400">
+    A service key sent no `actingUserId`.
+
+    ```json
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Wrong Location — 400">
-    `actingUserId` was sent in the query string. On this endpoint every field, `actingUserId` included, goes in the request body.
+  <Accordion title="Own Member ID — 400">
+    `userId` is the acting user. This endpoint acts on another member. Use [Check My Membership](/v8/api-reference/spaces/membership/check-my-membership) and [Leave Space](/v8/api-reference/spaces/membership/leave-space) for the user's own membership.
+
     ```json
-    { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "space/wrong-location", "param": "actingUserId" }
+    { "error": "`PATCH /spaces/:spaceId/members/:userId/role` acts on another member, not on yourself. Your own membership is at `/spaces/:spaceId/members/me`: GET to check it, DELETE to leave.", "code": "space/own-member-id" }
     ```
   </Accordion>
-  <Accordion title="Not an Admin — 403">
-    The caller (or the user named by `actingUserId`) is not an admin of the space or of a space above it.
+  <Accordion title="Admin Required — 403">
+    The caller can see the space but isn't an admin of it, or of a space above it.
+
     ```json
     { "error": "Admin access required.", "code": "space/admin-required" }
     ```
   </Accordion>
   <Accordion title="Target Is Owner — 403">
-    Lowering the role of the space's owner.
+    The request lowers the role of the space's owner.
+
     ```json
     { "error": "The space's owner's role can't be lowered.", "code": "space/target-is-owner" }
     ```
   </Accordion>
   <Accordion title="Owner Required — 403">
-    Someone other than the space's owner promoting a member to, or demoting them from, `"admin"`.
+    The member is being made an admin, or is one, and the caller isn't the space's owner.
+
     ```json
     { "error": "Only the space's owner can promote or demote admins.", "code": "space/owner-required" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
     ```
   </Accordion>
+  <Accordion title="Space Not Found — 404">
+    The space doesn't exist, or the caller can't see it (see [Who sees a space](/v8/data-models/space#who-sees-a-space)). The response doesn't say which. Checked before the caller's role.
+
+    ```json
+    { "error": "Space not found.", "code": "space/not-found" }
+    ```
+  </Accordion>
   <Accordion title="Membership Not Found — 404">
-    `userId` has no membership in this space.
+    The user has no membership in this space.
+
     ```json
     { "error": "Membership not found.", "code": "space/membership-not-found" }
     ```
   </Accordion>
-  <Accordion title="Last Admin — 409">
-    ```json
-    { "error": "Cannot demote the last admin. Promote another member to admin first.", "code": "space/last-admin" }
-    ```
-    Lowering the last active admin of this space. The child spaces don't need an admin of their own: this space's admins have power there.
-  </Accordion>
   <Accordion title="Member Banned — 409">
-    Raising a member to `"moderator"` or `"admin"` while they are banned in this space or in one of its child spaces (the role gives them power in the child spaces). Lowering a banned member's role is allowed. `bannedSpaceIds` lists where the bans are, so they can be lifted first with [Unban Member](/v8/api-reference/spaces/membership/unban-member).
+    A member who is banned in this space, or in a space below it, can't be raised. `bannedSpaceIds` lists where: [unban](/v8/api-reference/spaces/membership/unban-member) them there first. Lowering a banned member's role is allowed.
+
     ```json
-    { "error": "This member is banned in this space or one of its child spaces. Lift those bans before giving them a role.", "code": "space/member-banned", "bannedSpaceIds": ["…"] }
+    {
+      "error": "This member is banned in this space or one of its child spaces. Lift those bans before giving them a role.",
+      "code": "space/member-banned",
+      "bannedSpaceIds": ["7a1c9e42-6b3d-4f58-a0d2-3e4f5a6b7c8d"]
+    }
     ```
   </Accordion>
   <Accordion title="Member Not Active — 409">
-    Raising a member to `"moderator"` or `"admin"` while their request is pending or was rejected.
+    The member can't be raised: their request is pending or was declined.
+
     ```json
     { "error": "Only an active member can be given a role.", "code": "space/member-not-active" }
     ```
   </Accordion>
-  <Accordion title="Banned in Parent — 409">
-    Raising a member to `"moderator"` or `"admin"` approves their pending requests in the child spaces, and one of those approvals was refused because the member is banned in a space above it. `bannedSpaceIds` lists the spaces above where they're banned. Nothing changes: the role stays as it was, and no request is approved.
+  <Accordion title="Last Admin — 409">
+    The request lowers the last active admin of this space. The spaces below don't need an admin of their own.
+
     ```json
-    { "error": "This member is banned in a parent of this space.", "code": "space/banned-in-parent", "bannedSpaceIds": ["…"] }
+    { "error": "Cannot demote the last admin. Promote another member to admin first.", "code": "space/last-admin" }
+    ```
+  </Accordion>
+  <Accordion title="Banned in a Parent Space — 409">
+    One of the join requests that raising the member would approve was refused, because a space above it banned them. `bannedSpaceIds` lists where. Nothing changes: the role stays as it was, and no request is approved.
+
+    ```json
+    {
+      "error": "This member is banned in a parent of this space.",
+      "code": "space/banned-in-parent",
+      "bannedSpaceIds": ["7a1c9e42-6b3d-4f58-a0d2-3e4f5a6b7c8d"]
+    }
     ```
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
-- [useUpdateMemberRole](/v8/hooks/spaces/use-update-member-role)
+- [`useUpdateMemberRole`](/v8/hooks/spaces/use-update-member-role): the React hook
+- [`spaces.updateMemberRole` in the Node SDK](/v8/node-sdk/spaces-members#updatememberrole)
+- [`spaces.updateMemberRole` in the JS SDK](/v8/js-sdk/spaces-members#updatememberrole)
+- [Roles](/v8/data-models/space-member#roles)
+- [List Space Team](/v8/api-reference/spaces/membership/list-team)
+- [Ban Member](/v8/api-reference/spaces/membership/ban-member)

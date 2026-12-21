@@ -12,52 +12,120 @@ icon: "plug"
 
 ## Overview
 
-Returns a function to submit a content report on behalf of the authenticated user. Pass `targetType: "comment"`, `targetType: "entity"`, or `targetType: "message"` when calling the hook — the returned function is pre-configured for that target type.
+`useCreateReport` returns a function that reports one entity, comment or chat message on behalf of the signed-in user. Pass `targetType` to the hook; the returned function reports content of that type. Users themselves can't be reported, only what they posted.
 
-If the same target already has an **open** report, the user's report is appended to it (reports are deduplicated per user, so reporting the same target twice has no additional effect).
+The user must be signed in: with nobody signed in the function rejects before sending anything. Anyone who can read the content may report it except its author, so show the Report button only to signed-in users who didn't write it. A suspended user is refused (`user/suspended`).
 
-Once a report is resolved — dismissed or actioned by a moderator, or auto-closed by the system — it is closed. A later report of that same target opens a **fresh** report rather than reopening the closed one, so previously-dismissed content can be re-reported and returns to the moderation queue.
-
-Only content users posted can be reported: content with no author (the app's own, or a deleted account's) answers `400 report/no-author`. Content its author deleted, or a moderator removed, can't be reported either (`404 report/target-not-found`). When its author deletes content, or their account is deleted, its open report is closed automatically (`status: "auto-closed"`).
-
-<Note>Requires an authenticated user.</Note>
+- **Grouping.** Reports of one target are grouped into one open report, which moderators see with a count of reporters. A user who already reported the open report gets their existing report back, unchanged: the new `reason` and `details` aren't saved. Once a moderator resolves the report, or the system closes it, a new report of the target opens a fresh one.
+- **Who sees it.** The reporter only ever gets their own submission. Moderators of the content's space, and of the spaces above it, see it with [`useFetchModeratedReports`](/v8/hooks/reports/use-fetch-moderated-reports). Reports of content in no space, and of messages in direct and group conversations, go to your team in the Sublay dashboard. Nobody is notified, and the author isn't told.
+- **What can't be reported.** Content with no author (`report/no-author`), and content its author deleted, a moderator removed, or the user can't read (`report/target-not-found`). When its author deletes the content, or their account is deleted, its open report is closed automatically (`status: "auto-closed"`).
 
 ## Usage Example
 
+One button for every kind of content. It shows a reason picker built from [`reportReasons`](/v8/sdk/moderation/overview#report-reasons) and is hidden from signed-out users and from the author.
+
 ```tsx
-import { useCreateReport } from "@sublay/react-js";
+import { useState } from "react";
+import {
+  isSublayError,
+  reportReasons,
+  useCreateReport,
+  useUser,
+  type ReportReasonKey,
+  type ReportTargetType,
+} from "@sublay/react-js";
 
-function ReportEntityButton({ entityId }: { entityId: string }) {
-  const createEntityReport = useCreateReport({ targetType: "entity" });
+function ReportButton({
+  targetType,
+  targetId,
+  authorId,
+}: {
+  targetType: ReportTargetType;
+  targetId: string;
+  authorId: string | null;
+}) {
+  const { user } = useUser();
+  const createReport = useCreateReport({ targetType });
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState<ReportReasonKey>("spam");
+  const [details, setDetails] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
 
-  const handleReport = async () => {
-    const report = await createEntityReport({
-      targetId: entityId,
-      reason: "spam",
-    });
-    console.log("Report filed:", report.id);
+  // Signed-out users can't report, and nobody reports their own content.
+  if (!user || !authorId || user.id === authorId) return null;
+
+  const submit = async () => {
+    setBusy(true);
+    setMessage("");
+    try {
+      await createReport({ targetId, reason, details });
+      setOpen(false);
+      setMessage("Thanks. The moderators will take a look.");
+    } catch (err) {
+      if (isSublayError(err) && err.code === "report/target-not-found") {
+        setMessage("This is no longer available.");
+      } else if (isSublayError(err) && err.code === "user/suspended") {
+        setMessage("Your account is suspended.");
+      } else {
+        setMessage("Couldn't send the report. Try again.");
+      }
+    } finally {
+      setBusy(false);
+    }
   };
 
-  return <button onClick={handleReport}>Report</button>;
+  if (!open) {
+    return (
+      <>
+        <button onClick={() => setOpen(true)}>Report</button>
+        {message && <p>{message}</p>}
+      </>
+    );
+  }
+
+  return (
+    <div>
+      <select value={reason} onChange={(e) => setReason(e.target.value as ReportReasonKey)}>
+        {(Object.keys(reportReasons) as ReportReasonKey[]).map((key) => (
+          <option key={key} value={key}>
+            {reportReasons[key]}
+          </option>
+        ))}
+      </select>
+      <textarea
+        value={details}
+        placeholder="Anything moderators should know (optional)"
+        onChange={(e) => setDetails(e.target.value)}
+      />
+      <button disabled={busy} onClick={submit}>
+        Send report
+      </button>
+      <button disabled={busy} onClick={() => setOpen(false)}>
+        Cancel
+      </button>
+      {message && <p>{message}</p>}
+    </div>
+  );
 }
 ```
+
+Use it as `<ReportButton targetType="entity" targetId={entity.id} authorId={entity.userId} />`, and the same way with a comment's or a chat message's `id` and `userId`.
 
 ## Parameters
 
 `targetType` is passed to the hook. The rest are passed to the returned function, as one object.
 
 <ParamField body="targetType" type='"comment" | "entity" | "message"' required>
-  What the returned function reports: a comment, an entity or a chat message. The function takes the same inputs for each.
+  What the returned function reports: a comment, an entity or a chat message. Any other value throws `Invalid report type` when the hook runs.
 </ParamField>
 
 <ParamField body="targetId" type="string" required>
-  The ID of the comment, entity, or chat message being reported. For messages
-  this is the message id — the conversation is resolved server-side, so no
-  `conversationId` is needed.
+  UUID of the comment, entity or chat message. For a message this is the message id: the conversation is found from the message.
 </ParamField>
 
 <ParamField body="reason" type="ReportReasonKey" required>
-  The reason for the report. Must be one of the following keys:
+  Why the user reports it. One of these keys, matched exactly; the labels are in the exported `reportReasons` object:
 
   | Key | Label |
   |-----|-------|
@@ -71,18 +139,16 @@ function ReportEntityButton({ entityId }: { entityId: string }) {
   | `selfHarm` | Promotes self-harm or suicide |
   | `other` | Other |
 
-  These are enforced by the API: any other value is rejected with
-  `report/invalid-body`. Use `other` plus `details` for anything the taxonomy
-  doesn't cover.
+  Any other value is rejected with `report/invalid-body`. Use `other` plus `details` for anything the list doesn't cover.
 </ParamField>
 
 <ParamField body="details" type="string | null">
-  Optional free-text elaboration on the reason. An empty string is stored as `null`.
+  The user's own words. Trimmed; no length limit. `null` or an empty string stores none.
 </ParamField>
 
 ## Returns
 
-The returned function returns `Promise<CreateReportResponse>` — the user's own report of the target:
+The returned function resolves to `CreateReportResponse`, the user's own report of the target:
 
 ```ts
 interface CreateReportResponse {
@@ -91,22 +157,35 @@ interface CreateReportResponse {
   targetType: "comment" | "entity" | "message";
   reason: ReportReasonKey;
   details: string | null;
-  createdAt: string;
+  createdAt: string;   // ISO timestamp
 }
 ```
 
 It is never the shared report other reporters joined, and it is the same record whether this call filed it or the user had already reported the open report. See [Create Report](/v8/api-reference/reports/create-report).
 
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it: with nobody signed in (`No user is logged in`) or no project.
+
+| Code | Meaning |
+|---|---|
+| `report/target-not-found` | The content doesn't exist, was deleted or removed, or the user can't read it |
+| `report/self-report` | The user wrote it |
+| `report/no-author` | The content has no author, so it can't be reported |
+| `report/invalid-body` | `targetId` isn't a UUID or `reason` isn't one of the keys |
+| `user/suspended` | The user is [suspended](/v8/sdk/moderation/suspensions) |
+| `chat/not-a-member` | A message in a space chat the user hasn't opened yet |
+
+See [Create Report](/v8/api-reference/reports/create-report#error-responses) for the full list.
+
 ## Notes
 
-- If the target has an open report this user already filed, the function resolves with that existing report instead of filing a second one. After that report is resolved, the same user may report the target again.
-- You cannot report your own content — the API rejects it with `report/self-report`.
-- Reporting a message requires membership of its conversation, current or former. A message in a conversation the user can't see, or one sent after a former member left, answers `report/target-not-found`, like a message that doesn't exist; an active member of a space who hasn't opened its chat yet gets `chat/not-a-member`.
-- Where a message report lands depends on the conversation: reports on **space** conversations reach space moderators via [`useFetchModeratedReports`](/v8/hooks/reports/use-fetch-moderated-reports); reports on **DMs and group chats** have no space, so they are project-level and appear only in the Sublay dashboard.
-- Reports are scoped to the space the content belongs to, enabling space moderators to action them. See [`useFetchModeratedReports`](/v8/hooks/reports/use-fetch-moderated-reports).
+- Reporting a message needs membership of its conversation, current or former. A message in a conversation the user can't see, or one sent after a former member left, answers `report/target-not-found`, like a message that doesn't exist.
+- The hook only sends the report. Nothing in the content you hold changes, so keep a "Reported" state of your own if you show one.
 
 ## See Also
 
 - [Create Report](/v8/api-reference/reports/create-report): the endpoint
 - [Fetch moderated reports](/v8/hooks/reports/use-fetch-moderated-reports)
-- [Moderation](/v8/sdk/moderation/overview)
+- [Handle space report](/v8/hooks/reports/use-handle-space-report)
+- [Moderation overview](/v8/sdk/moderation/overview)

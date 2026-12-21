@@ -12,42 +12,59 @@ icon: "plug"
 
 ## Overview
 
-`useResendWorkspaceInvite` returns a callable that refreshes a pending [invitation](/v8/data-models/workspace-invitation) — it sets `expiresAt = now + 14 days` and resends the email. It is **valid on any `pending` invite, including one already past `expiresAt`** (resend = refresh a lapsed invite). An invite that was already answered or revoked (`accepted`/`declined`/`revoked`) fails with `409 workspace/not-pending`.
+`useResendWorkspaceInvite` returns a function that refreshes a pending [invitation](/v8/data-models/workspace-invitation): it sets `expiresAt` to 14 days from now and emails the invitee again (an account with no email gets none). It works on any `pending` invitation, **including one already past its expiry**, which is how a lapsed invitation is revived. No list returns an expired invitation ([`useFetchWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-workspace-invites) shows live ones only), so reviving one needs the id you got when it was created, or from the `workspace.invite.created` [webhook](/v8/sdk/workspaces/webhooks). Without it, invite the person again with [`useCreateWorkspaceInvite`](/v8/hooks/workspaces/use-create-workspace-invite): an expired invitation doesn't block a new one, which gets a new id. An accepted, declined or revoked one fails with `409 workspace/not-pending`: [create a new invitation](/v8/hooks/workspaces/use-create-workspace-invite) instead.
 
-**Authorization:** capability-gated. Requires the `invite` capability on the workspace (owners hold it implicitly).
+**Who may call:** a signed-in user with the `invite` capability on the workspace (an owner of it or of one above it has it). There is no rank check, so they may resend any pending invitation there, whoever created it. The grant and `invitedById` stay as they are. Account suspension doesn't affect workspaces.
 
-<Note>
-  The underlying route is a verb-suffixed **`POST /workspaces/:workspaceId/invites/:inviteId/resend`**. Resend emits **no webhook** — the status stays `pending`, so there is no lifecycle transition.
-</Note>
+No webhook fires: the status stays `pending`. The function doesn't update any list; use the invitation it resolves with.
 
 <Warning>
-  **Your project must have `workspaces.inviteAcceptUrl` set**, exactly as [`useCreateWorkspaceInvite`](/v8/hooks/workspaces/use-create-workspace-invite) requires — resending an email with nowhere to deep-link is equally pointless. Without it the call fails with `409 workspace/missing-invite-accept-url` and `expiresAt` is left untouched. See [Project settings](/v8/sdk/workspaces/overview#project-settings).
+  **Your project must have `workspaces.inviteAcceptUrl` set**, exactly as [`useCreateWorkspaceInvite`](/v8/hooks/workspaces/use-create-workspace-invite) requires. Without it the call fails with `409 workspace/missing-invite-accept-url` and `expiresAt` is left untouched. See [Project settings](/v8/sdk/workspaces/overview#project-settings).
 </Warning>
 
 ## Usage Example
 
 ```tsx
-import { useResendWorkspaceInvite } from "@sublay/react-js";
+import { useState } from "react";
+import { useResendWorkspaceInvite, type WorkspaceInvitation } from "@sublay/react-js";
 
 function ResendButton({
   workspaceId,
   inviteId,
+  onResent,
 }: {
   workspaceId: string;
   inviteId: string;
+  onResent: (invite: WorkspaceInvitation) => void;
 }) {
   const resendWorkspaceInvite = useResendWorkspaceInvite();
+  const [sending, setSending] = useState(false);
 
   const handleResend = async () => {
-    const invite = await resendWorkspaceInvite({ workspaceId, inviteId });
-    console.log("New expiry:", invite.expiresAt);
+    if (sending) return;
+    setSending(true);
+    try {
+      onResent(await resendWorkspaceInvite({ workspaceId, inviteId })); // new expiresAt
+    } catch {
+      alert("Couldn't resend the invitation.");
+    } finally {
+      setSending(false);
+    }
   };
 
-  return <button onClick={handleResend}>Resend</button>;
+  return (
+    <button onClick={handleResend} disabled={sending}>
+      {sending ? "Sending…" : "Resend"}
+    </button>
+  );
 }
 ```
 
+A pending-invitations list with resend and revoke, shown only to users with `invite`, is on [`useFetchWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-workspace-invites).
+
 ## Parameters
+
+Passed to the returned function, as one object.
 
 <ParamField body="workspaceId" type="string" required>
   The workspace UUID.
@@ -59,17 +76,19 @@ function ResendButton({
 
 ## Returns
 
-Returns the refreshed [WorkspaceInvitation](/v8/data-models/workspace-invitation) object, with a reset `expiresAt`.
+`Promise<WorkspaceInvitation>`: the refreshed [invitation](/v8/data-models/workspace-invitation), with its new `expiresAt`.
 
 ## Error Codes
 
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror).
+
 | Code | Status | Meaning |
 |------|--------|---------|
-| `workspace/forbidden` | 403 | You can see the workspace but lack the `invite` capability on it. |
-| `workspace/not-found` | 404 | No such workspace, or you have no relation to it (answered alike). |
+| `workspace/forbidden` | 403 | The user can see the workspace but has no `invite` capability on it. |
+| `workspace/not-found` | 404 | No such workspace, or the user has no relation to it (answered alike). |
 | `workspace/invite-not-found` | 404 | No such invitation on this workspace. |
-| `workspace/not-pending` | 409 | The invitation is accepted / declined / revoked — create a new one instead. |
-| `workspace/missing-invite-accept-url` | 409 | The **project** has no [`workspaces.inviteAcceptUrl`](/v8/sdk/workspaces/overview#project-settings) configured. The invitation row is not touched. |
+| `workspace/not-pending` | 409 | The invitation was accepted, declined or revoked. Create a new one instead. |
+| `workspace/missing-invite-accept-url` | 409 | The **project** has no [`workspaces.inviteAcceptUrl`](/v8/sdk/workspaces/overview#project-settings). The invitation is not touched. |
 
 ## See Also
 

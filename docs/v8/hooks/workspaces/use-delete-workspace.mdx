@@ -1,6 +1,6 @@
 ---
 title: "Delete workspace"
-description: "Owner-only delete that cascades the whole subtree"
+description: "Delete a workspace and every workspace below it"
 icon: "plug"
 ---
 
@@ -12,48 +12,91 @@ icon: "plug"
 
 ## Overview
 
-`useDeleteWorkspace` returns a callable that deletes a [workspace](/v8/data-models/workspace). Deletion **cascades the entire subtree** in one transaction, bottom-up: invitations → members → workspaces. Each deleted workspace fires `workspace.deleted` — and **no** `workspace.member.removed` events for the memberships it tears down. Treat `workspace.deleted` as removing that workspace's whole roster; see [Webhooks & lifecycle](/v8/sdk/workspaces/webhooks#deleting-a-workspace-does-not-emit-per-member-events).
+`useDeleteWorkspace` returns a function that permanently deletes a [workspace](/v8/data-models/workspace) and every workspace below it, with their members and invitations. Nothing can be restored.
 
-**Authorization:** owner-only. The signed-in user must be this workspace's own owner or an ancestor owner. **There is no `delete-workspace` capability.**
+The user must be signed in and own the workspace or a workspace above it; no capability grants it. Show the button only when [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) returns an `owner` or `ancestor-owner` reason. To keep the workspace but give it away, use [`useTransferWorkspaceOwnership`](/v8/hooks/workspaces/use-transfer-workspace-ownership).
 
-<Warning>
-  Your own data tagged with a workspace id (docs, issues, etc.) is **not** deleted by Sublay. React to the [`workspace.deleted` webhook](/v8/sdk/workspaces/webhooks) to clean up your own workspace-tagged data.
-</Warning>
+Each deleted workspace sends a `workspace.deleted` webhook, and no `workspace.member.removed` for the members it takes away: treat `workspace.deleted` as the end of that workspace's whole roster. Sublay doesn't know about your own data tagged with a workspace id; delete it when the webhook arrives. See [Webhooks](/v8/sdk/workspaces/webhooks#deleting-a-workspace-does-not-emit-per-member-events).
+
+The hook changes no list on screen. To take the row out of a list too, use `deleteWorkspace` from [`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list), or call the list's `refetch` afterwards.
 
 ## Usage Example
 
 ```tsx
-import { useDeleteWorkspace } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useDeleteWorkspace } from "@sublay/react-js";
 
-function DangerZone({ workspaceId }: { workspaceId: string }) {
+function DeleteWorkspaceButton({
+  workspaceId,
+  onDeleted,
+}: {
+  workspaceId: string;
+  onDeleted: () => void;
+}) {
   const deleteWorkspace = useDeleteWorkspace();
+  const [deleting, setDeleting] = useState(false);
+  const [message, setMessage] = useState("");
 
   const handleDelete = async () => {
-    await deleteWorkspace({ workspaceId });
+    if (deleting) return;
+    if (!window.confirm("Delete this workspace and every workspace inside it? This can't be undone.")) return;
+    setDeleting(true);
+    setMessage("");
+    try {
+      await deleteWorkspace({ workspaceId });
+      onDeleted(); // For example, go back to the workspace list.
+    } catch (err) {
+      if (isSublayError(err) && err.code === "workspace/forbidden") {
+        setMessage("Only an owner can delete this workspace.");
+      } else if (isSublayError(err) && err.code === "workspace/not-found") {
+        onDeleted(); // Already gone, or no longer visible to this user.
+      } else {
+        setMessage("Couldn't delete the workspace. Try again.");
+      }
+    } finally {
+      setDeleting(false);
+    }
   };
 
-  return <button onClick={handleDelete}>Delete workspace</button>;
+  // Render it only for an owner: see useFetchWorkspaceAuthority.
+  return (
+    <div>
+      <button onClick={handleDelete} disabled={deleting}>
+        {deleting ? "Deleting…" : "Delete workspace"}
+      </button>
+      {message && <p>{message}</p>}
+    </div>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="workspaceId" type="string" required>
-  The workspace UUID.
+  The id of the workspace to delete.
 </ParamField>
 
 ## Returns
 
-`Promise<void>`: resolves with nothing once the workspace and its subtree are deleted.
+The function resolves with nothing once the workspace and everything below it are deleted.
 
 ## Error Codes
 
-| Code | Status | Meaning |
-|------|--------|---------|
-| `workspace/forbidden` | 403 | You can see the workspace but are not its owner or an ancestor owner. |
-| `workspace/not-found` | 404 | No such workspace, or you have no relation to it (answered alike), or it was deleted while the request ran. |
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as a missing `workspaceId`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `workspace/forbidden` | The user can see the workspace but owns neither it nor a workspace above it |
+| `workspace/not-found` | The workspace doesn't exist, the user has no relation to it, or it was deleted while the request ran |
+| `workspace/invalid-params` | `workspaceId` isn't a UUID |
+
+See [Delete Workspace](/v8/api-reference/workspaces/delete-workspace#error-responses) for the full list.
 
 ## See Also
 
-- [`useTransferWorkspaceOwnership`](/v8/hooks/workspaces/use-transfer-workspace-ownership) — hand it over instead of deleting
-- [Delete Workspace API](/v8/api-reference/workspaces/delete-workspace)
+- [Delete Workspace](/v8/api-reference/workspaces/delete-workspace): the endpoint
+- [Transfer workspace ownership](/v8/hooks/workspaces/use-transfer-workspace-ownership)
+- [Use workspace list](/v8/hooks/workspace-lists/use-workspace-list)
+- [Workspace webhooks](/v8/sdk/workspaces/webhooks)

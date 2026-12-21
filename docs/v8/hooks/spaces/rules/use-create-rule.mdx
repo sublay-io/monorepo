@@ -12,37 +12,93 @@ icon: "plug"
 
 ## Overview
 
-`useCreateRule` returns a callable function for creating a new rule for a space. Only space admins can create rules.
+`useCreateRule` returns a function that adds a rule to a space. The new rule goes last; move it with [`useReorderRules`](/v8/hooks/spaces/rules/use-reorder-rules).
+
+The user must be signed in and be an admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); moderators can't. Show the form only when `isAdmin` from [`useSpace`](/v8/sdk/spaces/provider-and-hook#showing-controls-by-role) is `true`.
+
+The hook only sends the request: a rule list you loaded doesn't change by itself. Add the returned rule to it, or fetch the list again.
 
 ## Usage Example
 
 ```tsx
-import { useCreateRule } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useCreateRule, type Rule } from "@sublay/react-js";
 
-function AddRuleForm({ spaceId }: { spaceId: string }) {
+function AddRuleForm({ spaceId, onCreated }: { spaceId: string; onCreated: (rule: Rule) => void }) {
   const createRule = useCreateRule();
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [message, setMessage] = useState("");
 
-  const handleSubmit = async (title: string, description: string) => {
-    const rule = await createRule({ spaceId, title, description });
-    console.log("Created rule:", rule.id);
+  const handleSubmit = async () => {
+    if (!title.trim()) return;
+    setMessage("");
+    try {
+      const rule = await createRule({ spaceId, title, description });
+      onCreated(rule);
+      setTitle("");
+      setDescription("");
+    } catch (err) {
+      setMessage(
+        isSublayError(err) && err.code === "space/admin-required"
+          ? "Only the space's admins can add rules."
+          : "Couldn't add the rule. Try again.",
+      );
+    }
   };
+
+  return (
+    <>
+      <input value={title} maxLength={200} placeholder="Rule" onChange={(e) => setTitle(e.target.value)} />
+      <textarea
+        value={description}
+        maxLength={2000}
+        placeholder="Explanation (optional)"
+        onChange={(e) => setDescription(e.target.value)}
+      />
+      <button onClick={handleSubmit}>Add rule</button>
+      {message && <p>{message}</p>}
+    </>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="spaceId" type="string" required>
-  UUID of the space.
+  The ID of the space.
 </ParamField>
 
 <ParamField body="title" type="string" required>
-  Short rule title.
+  The rule's short title. Trimmed; 1 to 200 characters. An empty string throws a `SublayError` before anything is sent; only spaces is refused by the server with `rule/invalid-body`.
 </ParamField>
 
-<ParamField body="description" type="string">
-  Optional detailed description for the rule.
+<ParamField body="description" type="string | null">
+  A longer explanation. Trimmed; up to 2,000 characters. `null`, an empty string or only spaces means no description.
 </ParamField>
 
 ## Returns
 
-The created Rule object with all fields including the assigned `order` position.
+The function resolves to the created [`Rule`](/v8/data-models/rule), last in the order, with the signed-in user as `lastApprovedBy`.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it: no `spaceId` or an empty `title`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `space/admin-required` | The user isn't an admin of the space or of a space above it |
+| `rule/invalid-body` | `title` is blank or over 200 characters, or `description` is over 2,000 |
+| `space/not-found` | The space doesn't exist, or the user can't see it |
+
+See [Create Rule](/v8/api-reference/spaces/rules/create-rule#error-responses) for the full list.
+
+## See Also
+
+- [Create Rule](/v8/api-reference/spaces/rules/create-rule): the endpoint
+- [Rules guide](/v8/sdk/spaces/rules): the full rules screen
+- [Reorder rules](/v8/hooks/spaces/rules/use-reorder-rules)
+- [Fetch space rules](/v8/hooks/spaces/rules/use-fetch-space-rules)
+- [Rule data model](/v8/data-models/rule)

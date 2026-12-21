@@ -1,6 +1,6 @@
 ---
 title: "Remove workspace member from subtree"
-description: "Offboarding convenience — remove a user from this workspace and the descendants you can reach"
+description: "Remove a user from a workspace and every workspace below it that you can reach"
 icon: "plug"
 ---
 
@@ -12,113 +12,124 @@ icon: "plug"
 
 ## Overview
 
-`useRemoveWorkspaceMemberFromSubtree` returns a callable that removes a user's **direct** memberships on this workspace and every descendant **you can reach**, in one action. Each deletion fires `workspace.member.removed`.
+`useRemoveWorkspaceMemberFromSubtree` returns a function that offboards a user from a branch in one call: their member rows on this workspace and on every workspace below it that the signed-in user can reach. [`useRemoveWorkspaceMember`](/v8/hooks/workspaces/use-remove-workspace-member) removes them from one workspace only.
 
-**Authorization:** capability-gated + rank-bounded, evaluated **per node**. Requires `remove-member`, and the sweep is refused if you are outranked by the target at any node where you both hold a direct member row. An **owner** (or ancestor owner) reaches the whole subtree via the god-path; a **non-owner** only reaches descendants through an unbroken open inherit chain, so a **sealed** sub-workspace (`inheritsFromParent = false`) is left untouched for a non-owner.
+Who may sweep, and how far:
+
+- the signed-in user needs `remove-member` on this workspace;
+- an owner of this workspace, or of one above it, reaches every workspace below;
+- anyone else reaches a workspace below when they hold `remove-member` there (on their own member row, or reaching down through an open inherit chain) or own it; a **sealed** workspace stops capabilities from above;
+- wherever both have a member row, the target must rank strictly below the signed-in user, or the whole call fails with `workspace/insufficient-rank` and nothing is removed.
+
+A target who isn't a member anywhere in reach isn't an error: `removed` comes back empty. Nothing updates by itself: refresh any roster you show. Each removed row sends a `workspace.member.removed` [webhook](/v8/sdk/workspaces/webhooks).
 
 <Warning>
-  **A non-owner's sweep may be partial — check `skipped` before you call someone offboarded.** If the target still holds a membership in a descendant you cannot reach, it comes back in `skipped` instead of being removed. `removed` alone does **not** mean the user is gone from the subtree. An owner or ancestor owner always gets an empty `skipped`.
+  **Check `skipped` before you treat someone as offboarded.** A non-owner may not reach every workspace below, and the target keeps those memberships: each one is listed in `skipped`. Only an owner of this workspace or one above it always gets `skipped` empty.
 </Warning>
 
-<Warning>
-  **Owned workspaces block, they do not cascade.** Because an owner is not a member of what they own, this sweep cannot offboard the target from a workspace they *own*. If they own this workspace or any descendant the call fails with `409 workspace/owns-descendants` and nothing is removed. A workspace you have standing on always counts. One you have no standing on (for example a sealed sub-workspace) counts only when the target holds a membership this call would remove; it is then listed without an id or name. An owner of each workspace (or an ancestor owner) reassigns it via [`useTransferWorkspaceOwnership`](/v8/hooks/workspaces/use-transfer-workspace-ownership) or deletes it, then retry.
-</Warning>
+**Owned workspaces stop the call.** An owner isn't a member of what they own, so if the target owns this workspace or one below it, the call fails with `workspace/owns-descendants` and nothing is removed. The error's `body.ownedWorkspaces` names each owned workspace the signed-in user has a relation to, and lists the others as `{ id: null, name: null }` (only when the call would remove something). An owner of each one, or an owner above it, [transfers](/v8/hooks/workspaces/use-transfer-workspace-ownership) or [deletes](/v8/hooks/workspaces/use-delete-workspace) it, then you retry.
 
 ## Usage Example
 
 ```tsx
-import { useRemoveWorkspaceMemberFromSubtree } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useRemoveWorkspaceMemberFromSubtree } from "@sublay/react-js";
 
-function OffboardButton({
-  workspaceId,
-  targetUserId,
-}: {
-  workspaceId: string;
-  targetUserId: string;
-}) {
-  const removeWorkspaceMemberFromSubtree =
-    useRemoveWorkspaceMemberFromSubtree();
+type OwnedWorkspace = { id: string | null; name: string | null };
+
+function OffboardButton({ workspaceId, targetUserId }: { workspaceId: string; targetUserId: string }) {
+  const removeWorkspaceMemberFromSubtree = useRemoveWorkspaceMemberFromSubtree();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
 
   const offboard = async () => {
-    const { removed, skipped } =
-      await removeWorkspaceMemberFromSubtree({ workspaceId, targetUserId });
-
-    console.log(`Removed from ${removed.length} workspaces`, removed);
-
-    // Do NOT treat the user as offboarded on `removed` alone.
-    if (skipped.length > 0) {
-      const named = skipped.filter((w) => w.id !== null);
-      console.warn(
-        `Still a member of ${skipped.length} workspace(s) you cannot reach` +
-          (named.length
-            ? `: ${named.map((w) => w.name).join(", ")}`
-            : ` (identities withheld — ask an owner of those branches)`)
-      );
+    if (busy) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const { removed, skipped } = await removeWorkspaceMemberFromSubtree({ workspaceId, targetUserId });
+      if (skipped.length === 0) {
+        setMessage(`Removed from ${removed.length} workspace(s).`);
+      } else {
+        // Still a member somewhere you can't reach. `name` is null where you have no relation.
+        const named = skipped.flatMap((workspace) => (workspace.name ? [workspace.name] : []));
+        setMessage(
+          `Removed from ${removed.length} workspace(s), but still a member of ${skipped.length} you can't reach` +
+            (named.length ? `: ${named.join(", ")}` : "") +
+            ". Ask an owner to finish."
+        );
+      }
+    } catch (err) {
+      if (isSublayError(err) && err.code === "workspace/owns-descendants") {
+        const owned = (err.body?.ownedWorkspaces ?? []) as OwnedWorkspace[];
+        const named = owned.flatMap((workspace) => (workspace.name ? [workspace.name] : []));
+        const hidden = owned.length - named.length;
+        setMessage(
+          "They own workspaces in this branch" +
+            (named.length ? `: ${named.join(", ")}` : "") +
+            (hidden ? ` (and ${hidden} you can't see)` : "") +
+            ". Transfer or delete those first."
+        );
+      } else if (isSublayError(err) && err.code === "workspace/insufficient-rank") {
+        setMessage("They rank the same as or above you somewhere in this branch.");
+      } else {
+        setMessage("Couldn't offboard this member.");
+      }
+    } finally {
+      setBusy(false);
     }
   };
+
+  return (
+    <div>
+      <button disabled={busy} onClick={offboard}>
+        {busy ? "Removing…" : "Remove from this workspace and everything below"}
+      </button>
+      {message && <p>{message}</p>}
+    </div>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="workspaceId" type="string" required>
-  The workspace UUID — the subtree root.
+  The UUID of the workspace at the top of the branch.
 </ParamField>
 
 <ParamField body="targetUserId" type="string" required>
-  The **target** user to offboard — a path param, not an acting user.
+  The UUID of the user to offboard: someone other than the signed-in user.
 </ParamField>
 
 ## Returns
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `removed` | `{ workspaceId: string; userId: string }[]` | One entry per removed membership. |
-| `skipped` | `{ id: string \| null; name: string \| null; reason: "out-of-reach" }[]` | One entry per membership the target **retained** because your authority did not reach it — named, or `{ id: null, name: null }`. Empty for an owner or ancestor owner. |
+The function resolves to a `RemoveWorkspaceMemberFromSubtreeResponse`:
 
-### Reading `skipped`
+<ResponseField name="removed" type="{ workspaceId: string; userId: string }[]">
+  One entry per member row removed.
+</ResponseField>
 
-Each entry names a descendant where the target is **still a member** after this call.
-
-- `id` / `name` are `null` when you have no standing on that workspace. The call tells you a membership survived without disclosing the existence or name of a sealed sub-workspace you have no authority over — the same sealing fence [`useFetchWorkspaceMembers`](/v8/hooks/workspaces/use-fetch-workspace-members) applies to `include=descendants`. Escalate to an owner or ancestor owner of that branch.
-- `reason` is currently always `"out-of-reach"`.
-- Only descendants where the target **actually still holds a direct membership** are listed — unreachable descendants they were never in are never disclosed.
-
-### Reading the Owned-workspaces Block
-
-The 409 body carries `ownedWorkspaces: { id: string | null; name: string | null }[]`, one entry per reported owned workspace. Entries for workspaces you have standing on carry `id` and `name` and are always reported. Owned workspaces you have no standing on are reported as `{ id: null, name: null }`, and only when the target holds a membership this call would remove; otherwise they are left out. Named entries come first, in tree order, then the anonymous ones. Only an owner can transfer ownership, so anonymous entries mean you need an owner of this workspace to resolve them.
-
-```tsx
-try {
-  await removeWorkspaceMemberFromSubtree({ workspaceId, targetUserId });
-} catch (err) {
-  // `SublayError` is exported by @sublay/react-js. The 409's extra fields are
-  // on its `body`.
-  if (err instanceof SublayError && err.code === "workspace/owns-descendants") {
-    const body = err.body as {
-      ownedWorkspaces: { id: string | null; name: string | null }[];
-    };
-    const named = body.ownedWorkspaces.filter((w) => w.id !== null);
-    const hidden = body.ownedWorkspaces.filter((w) => w.id === null).length;
-    console.warn(
-      `Owns ${body.ownedWorkspaces.length} workspace(s)` +
-        (named.length ? `: ${named.map((w) => w.name).join(", ")}` : "") +
-        (hidden ? ` (${hidden} you can't see — ask an owner)` : "")
-    );
-  }
-}
-```
+<ResponseField name="skipped" type="SkippedWorkspace[]">
+  One `{ id, name, reason }` entry per workspace below where the target is still a member because the signed-in user couldn't reach it. `id` and `name` are both `null` when the signed-in user has no relation to that workspace; `reason` is always `"out-of-reach"`. Workspaces the target was never a member of aren't listed.
+</ResponseField>
 
 ## Error Codes
 
-| Code | Status | Meaning |
-|------|--------|---------|
-| `workspace/owns-descendants` | 409 | The target owns this workspace or a descendant (see below for when one you can't see counts). Nothing was removed. See [Reading the owned-workspaces block](#reading-the-owned-workspaces-block). |
-| `workspace/insufficient-rank` | 403 | You are outranked by the target at some node in the sweep. |
-| `workspace/forbidden` | 403 | You can see the workspace but lack the `remove-member` capability. |
-| `workspace/not-found` | 404 | No such workspace, or you have no relation to it (answered alike). |
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as a missing `workspaceId` or `targetUserId`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `workspace/owns-descendants` | The target owns this workspace or one below it; nothing was removed. The owned workspaces are in `body.ownedWorkspaces`, named entries first |
+| `workspace/insufficient-rank` | On some swept workspace the target isn't ranked strictly below the user; nothing was removed |
+| `workspace/forbidden` | The user doesn't hold `remove-member` on this workspace |
+| `workspace/own-member-id` | `targetUserId` is the signed-in user |
+| `workspace/not-found` | The workspace doesn't exist, or the user has no relation to it |
+| `workspace/invalid-params` | `workspaceId` or `targetUserId` isn't a UUID |
 
 ## See Also
 
-- [`useRemoveWorkspaceMember`](/v8/hooks/workspaces/use-remove-workspace-member) — this node only
-- [Remove From Subtree API](/v8/api-reference/workspaces/members/remove-from-subtree)
+- [Remove From Subtree](/v8/api-reference/workspaces/members/remove-from-subtree): the endpoint
+- [Remove workspace member](/v8/hooks/workspaces/use-remove-workspace-member): one workspace only
+- [Transfer workspace ownership](/v8/hooks/workspaces/use-transfer-workspace-ownership)

@@ -19,7 +19,9 @@ What you can edit depends on who you are on the workspace:
 
 Ownership is per workspace. An ancestor owner who holds a member row on a child workspace is a member there, and edits only their `title` on that child.
 
-A user with no relation to the workspace at all gets `404 workspace/not-found`, exactly as for a workspace that doesn't exist. A user who can see the workspace but only reaches in from an ancestor, with no member row here, gets `403 workspace/not-member`, as [leaving](/v8/api-reference/workspaces/members/leave-workspace) does, unless they send `metadata`: that is refused first, with `400 workspace/unsupported-param`, for anyone who is not the owner.
+A user with no relation to the workspace at all gets `404 workspace/not-found`, exactly as for a workspace that doesn't exist. A user who can see the workspace but has no member row here (their capabilities only reach down from above, or they own a workspace above) gets `403 workspace/not-member`, as [leaving](/v8/api-reference/workspaces/members/leave-workspace) does, unless they send `metadata`: that is refused first, with `400 workspace/unsupported-param`, for anyone who is not the owner.
+
+No webhook or notification is sent. Account suspension doesn't affect workspaces.
 
 <Note>
   **Your own membership is `/workspaces/:workspaceId/members/me`**: [`GET`](/v8/api-reference/workspaces/members/fetch-my-membership) to read it, `PATCH` to edit your profile, [`DELETE`](/v8/api-reference/workspaces/members/leave-workspace) to leave. The `/workspaces/:workspaceId/members/:userId` routes act on other members and refuse your own id with `400 workspace/own-member-id`.
@@ -42,7 +44,9 @@ A user with no relation to the workspace at all gets `404 workspace/not-found`, 
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Service keys only, and **required** with one: the user whose own profile is edited. A key that names nobody is refused with `400 workspace/missing-user-id`. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
+  Service key only, and required with one: the user this request acts as, whose own profile is edited. Without it, a service key gets `400 workspace/missing-user-id`. An id that matches no user gets `404 workspace/user-not-found`. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
+
+  `actingUserId: ""` or `null` is a `400`. When a service key names nobody, a body whose `Content-Type` isn't `application/json` is refused too. In the query string, `actingUserId` and every body field are `400 workspace/wrong-location`. See [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
 </ParamField>
 
 ## Response
@@ -52,8 +56,8 @@ Returns the updated [WorkspaceMember](/v8/data-models/workspace-member) object, 
 ```json
 {
   "id": "6f1c2b0e-8d4a-4f7e-9b3a-2c5d1e0f9a87",
-  "workspaceId": "ws_abc",
-  "userId": "u_pat",
+  "workspaceId": "6b2d9e40-1f3a-4c7e-9a85-2e4f0c1d7b62",
+  "userId": "8c41f2a7-5d0e-4b19-a3c6-7e9f1b2d4a50",
   "capabilities": ["view", "invite"],
   "permissions": ["deploy"],
   "rank": 3,
@@ -64,13 +68,13 @@ Returns the updated [WorkspaceMember](/v8/data-models/workspace-member) object, 
 }
 ```
 
-For the owner, it returns their [owner profile](/v8/data-models/workspace-member) record instead (`WorkspaceOwnerProfile` in the SDKs): the same fields, holding the profile only, with `rank` `null` and `capabilities` and `permissions` empty, because the owner's access comes from ownership, not from this record. Read the owner's access with [Fetch My Membership](/v8/api-reference/workspaces/members/fetch-my-membership).
+For the owner, it returns their [owner profile](/v8/data-models/workspace-member#the-owner-profile) record instead (`WorkspaceOwnerProfile` in the SDKs): the same fields, holding the profile only, with `rank` `null` and `capabilities` and `permissions` empty, because the owner's access comes from ownership, not from this record. Read the owner's access with [Fetch My Membership](/v8/api-reference/workspaces/members/fetch-my-membership).
 
 ```json
 {
   "id": "0b9e4d71-3c2a-4e58-a6f1-7d8c9e0a1b23",
-  "workspaceId": "ws_abc",
-  "userId": "u_owner",
+  "workspaceId": "6b2d9e40-1f3a-4c7e-9a85-2e4f0c1d7b62",
+  "userId": "2e7b4c19-6a3d-4f8e-b1c5-9d0a7e3f6b28",
   "capabilities": [],
   "permissions": [],
   "rank": null,
@@ -88,7 +92,7 @@ For the owner, it returns their [owner profile](/v8/data-models/workspace-member
     ```json
     { "error": "`capabilities` can't be edited on your own membership: only your profile can (`title`, and `metadata` if you own the workspace). A member with the capability edits `capabilities` through `PATCH /workspaces/:workspaceId/members/:userId`.", "code": "workspace/unsupported-param", "param": "capabilities" }
     ```
-    Sent for `capabilities`, `permissions`, `rank` or `relativeRank`, whoever sends it, the owner included; `param` names the field. Sent for `metadata` too when the acting user is not the workspace's owner:
+    Sent for `capabilities`, `permissions`, `rank` or `relativeRank`, in the body or the query string, whoever sends it, the owner included, before any other check on the workspace; `param` names the field. Sent for `metadata` too when the acting user is not the workspace's owner:
     ```json
     { "error": "`metadata` can't be edited on your own membership: only `title` can. A member with the capability edits `metadata` through `PATCH /workspaces/:workspaceId/members/:userId`.", "code": "workspace/unsupported-param", "param": "metadata" }
     ```
@@ -103,10 +107,19 @@ For the owner, it returns their [owner profile](/v8/data-models/workspace-member
     ```json
     { "error": "title: Too big: expected string to have <=100 characters.", "code": "workspace/invalid-body", "param": "title" }
     ```
-    Any other unknown key is refused too:
+    Any other unknown key is refused too, as are an `actingUserId` that isn't a UUID and a `userId`:
     ```json
     { "error": "Unrecognized key: \"nickname\".", "code": "workspace/invalid-body", "param": "nickname" }
     ```
+  </Accordion>
+  <Accordion title="Unparsed Body — 400">
+    ```json
+    {
+      "error": "This request carries a body with content-type \"text/plain;charset=UTF-8\", which no parser reads, so any `actingUserId` inside it was discarded and this request names no acting user. Send the body as application/json.",
+      "code": "workspace/invalid-body"
+    }
+    ```
+    A service key sent a body with a `Content-Type` other than `application/json` and no `actingUserId` was read. `fetch()` sends `text/plain;charset=UTF-8` when you pass a stringified body and set no headers.
   </Accordion>
   <Accordion title="Invalid Path Parameter — 400">
     ```json
@@ -154,5 +167,7 @@ For the owner, it returns their [owner profile](/v8/data-models/workspace-member
 ## See Also
 
 - [useUpdateMyWorkspaceMembership](/v8/hooks/workspaces/use-update-my-workspace-membership)
+- [updateMyWorkspaceMembership (Node)](/v8/node-sdk/workspaces#updatemyworkspacemembership)
+- [updateMyWorkspaceMembership (JS)](/v8/js-sdk/workspaces#updatemyworkspacemembership)
 - [Fetch My Membership](/v8/api-reference/workspaces/members/fetch-my-membership)
 - [Update Member](/v8/api-reference/workspaces/members/update-member)

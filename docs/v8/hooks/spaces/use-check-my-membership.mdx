@@ -1,6 +1,6 @@
 ---
 title: "Check my membership"
-description: "Check the current user's membership status in a space"
+description: "Check the signed-in user's membership and permissions in a space"
 icon: "plug"
 ---
 
@@ -12,49 +12,96 @@ icon: "plug"
 
 ## Overview
 
-`useCheckMyMembership` returns a callable function that checks the authenticated user's membership in a specific space without loading the full space object. A user with a membership gets it back whatever its status (a banned user learns they're banned); a user with no membership in a space they can't see gets `404 space/not-found`. It calls `GET /spaces/:spaceId/members/me`.
+`useCheckMyMembership` returns a function that fetches the signed-in user's standing in a space and what they may do there, without the space itself. Use it to decide whether to show admin or moderation tools when you have only the space's ID.
 
-Your own membership is always `…/members/me`: this hook reads it and [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space) leaves it. The member hooks that take a `userId` ([`useUpdateMemberRole`](/v8/hooks/spaces/use-update-member-role), [`useApproveMember`](/v8/hooks/spaces/use-approve-member), [`useDeclineMember`](/v8/hooks/spaces/use-decline-member), [`useBanMember`](/v8/hooks/spaces/use-ban-member), [`useUnbanMember`](/v8/hooks/spaces/use-unban-member)) act on other members and refuse your own id.
+A loaded space already has the same values: use [`useSpace`](/v8/hooks/spaces/use-space) inside a `SpaceProvider`, or the `isMember`, `userStatus` and `memberPermissions` of [`useFetchSpace`](/v8/hooks/spaces/use-fetch-space). To list every space the user is in, use [`useFetchMySpaces`](/v8/hooks/spaces/use-fetch-my-spaces).
+
+The user must be signed in. Someone with a membership record gets it back whatever its status, also for a space they can no longer see, so a banned user learns that they're banned.
 
 ## Usage Example
 
 ```tsx
-import { useCheckMyMembership } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useCheckMyMembership, useUser } from "@sublay/react-js";
+
+type Membership = Awaited<ReturnType<ReturnType<typeof useCheckMyMembership>>>;
 
 function MembershipBadge({ spaceId }: { spaceId: string }) {
-  const checkMembership = useCheckMyMembership();
+  const { user } = useUser();
+  const checkMyMembership = useCheckMyMembership();
+  const [membership, setMembership] = useState<Membership | null>(null);
 
-  const handleCheck = async () => {
-    const result = await checkMembership({ spaceId });
-    console.log(result.isMember, result.role, result.status);
-  };
+  // Runs again when the user signs in, signs out or switches accounts.
+  useEffect(() => {
+    let current = true;
+    setMembership(null);
+    if (!user?.id) return;
+    checkMyMembership({ spaceId })
+      .then((result) => current && setMembership(result))
+      .catch(() => {}); // Show no badge.
+    return () => {
+      current = false;
+    };
+  }, [checkMyMembership, spaceId, user?.id]);
+
+  if (!user) return <p>Sign in to see your membership.</p>;
+  if (!membership) return null;
+  if (membership.permissions.isAdmin) return <span>Admin</span>;
+  if (membership.permissions.isModerator) return <span>Moderator</span>;
+  if (membership.isMember) return <span>Member</span>;
+  if (membership.status === "pending") return <span>Waiting for approval</span>;
+  if (membership.status === "banned") return <span>Banned</span>;
+  return <span>Not a member</span>;
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="spaceId" type="string" required>
-  UUID of the space to check membership for.
+  The ID of the space.
 </ParamField>
 
 ## Returns
 
+The function resolves to an object. Its `isMember` and `permissions` are always present; the other fields are left out when they don't apply.
+
 <ResponseField name="isMember" type="boolean">
-  Whether the user has an active membership, with no ban in this space or in any space above it. The same as the space's `isMember`.
+  Whether the user is an active member, with no ban in this space or in any space above it. The same as the space's `isMember`.
 </ResponseField>
 
 <ResponseField name="role" type='"admin" | "moderator" | "member" | undefined'>
-  The user's effective role: the highest of their role here and any admin or moderator role they hold in a space above ([power from above](/v8/data-models/space-member#power-from-above)). Present only when `isMember` is `true`.
+  The user's [effective role](/v8/data-models/space-member#stored-role-and-effective-role): the highest of their role here and any admin or moderator role they hold in a space above. Present only when `isMember` is `true`.
 </ResponseField>
 
 <ResponseField name="status" type='"pending" | "active" | "banned" | "rejected" | undefined'>
-  The user's standing, the same as the space's `userStatus`: `"banned"` when the user is banned in this space or in any space above it (also with no membership here), otherwise their membership's status. Present only when a membership record exists, whatever its status, or the user is banned in a space above.
+  The same as the space's `userStatus`: `"banned"` when the user is banned here or in any space above, also with no membership here; otherwise their membership's status. Left out when they have neither a membership nor a ban.
 </ResponseField>
 
 <ResponseField name="joinedAt" type="string | undefined">
-  ISO timestamp of when the membership was created. Present only when `isMember` is `true`.
+  When the user became a member. Present only when `isMember` is `true`.
 </ResponseField>
 
-<ResponseField name="permissions" type="object">
-  The user's powers: `canPost`, `canModerate`, `canRead`, `isAdmin`, `isModerator`, as the server works them out (see [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated)). Present for a user with no membership too: an admin or moderator of a space above who isn't a member here gets `isMember: false` with `isAdmin` or `isModerator`, and `canModerate`, `true`. Use these, not a stored `role`, to decide whether to show admin or moderation tools.
+<ResponseField name="permissions" type="SpaceMemberPermissions">
+  What the user may do: `isAdmin`, `isModerator`, `canModerate`, `canRead` and `canPost`, as explained in [SpaceMemberPermissions](/v8/data-models/space#spacememberpermissions). Use these, not `role`, to decide what to show: an admin or moderator of a space above who isn't a member here has `isMember: false`, no `role`, and `canModerate: true`.
 </ResponseField>
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `spaceId`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `space/not-found` | The space doesn't exist, or the user has no membership record in it and can't see it |
+
+See [Check My Membership](/v8/api-reference/spaces/membership/check-my-membership#error-responses) for the full list.
+
+## See Also
+
+- [Check My Membership](/v8/api-reference/spaces/membership/check-my-membership): the endpoint
+- [Use space](/v8/hooks/spaces/use-space)
+- [Fetch my spaces](/v8/hooks/spaces/use-fetch-my-spaces)
+- [Join space](/v8/hooks/spaces/use-join-space)
+- [Leave space](/v8/hooks/spaces/use-leave-space)
+- [Space member data model](/v8/data-models/space-member)

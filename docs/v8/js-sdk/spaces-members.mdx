@@ -1,311 +1,367 @@
 ---
 title: "Space Members"
-description: "Join and leave spaces, and manage roles, approvals, and bans"
+description: "Join and leave spaces, and manage members, roles, requests and bans"
 ---
 
-The space membership functions let the logged-in user join and leave spaces, and let admins and moderators manage a space's membership — roles, pending approvals, and bans. An admin or moderator of a space has that power in every space below it too, without being a member there (see [Power from above](/v8/data-models/space-member#power-from-above)).
+These functions of the `spaces` module let the signed-in user join and leave spaces, and let admins and moderators answer join requests, change roles and ban people. They need the [`spaces`](/v8/bundles) bundle. For the spaces themselves see [Spaces](/v8/js-sdk/spaces).
 
-Members are addressed by their **user id**. Your own membership is checked with [checkMyMembership](#checkmymembership) and left with [leaveSpace](#leavespace) (`GET` / `DELETE /spaces/:spaceId/members/me`); the functions that take a `userId` (`updateMemberRole`, `approveMembership`, `declineMembership`, `banMember`, `unbanMember`) act on **another** member, and passing your own id is refused with `400 space/own-member-id`. The space's [owner](/v8/data-models/space#owner) (its `userId`: the top-level space's creator, or whoever inherited the tree when the owner's account was deleted) stays an admin: they can't step down or leave the space, and they can't be banned in the tree they own.
+`fetchSpaceMembers` and `fetchSpaceTeam` also work signed out, in spaces everyone can read. The rest need a signed-in user.
+
+- **Members are addressed by user ID**, never by the membership's own `id`. [`updateMemberRole`](#updatememberrole), [`approveMembership`](#approvemembership), [`declineMembership`](#declinemembership), [`banMember`](#banmember) and [`unbanMember`](#unbanmember) act on someone else: the signed-in user's own ID is refused with `400 space/own-member-id`. For their own membership, use [`checkMyMembership`](#checkmymembership) and [`leaveSpace`](#leavespace).
+- **An admin or moderator of a space has that power in every space below it**, without being a member there. See [Power from Above](/v8/data-models/space-member#power-from-above).
+- **The space's [owner](/v8/data-models/space#owner)** (its `userId`) always stays: they can't leave, be banned, or have their role lowered. Only they can make or remove admins.
 
 ---
 
 ### joinSpace
 
-Joins a space as the logged-in user, or requests to join if the space requires approval. An admin or moderator of a space above gets in directly, as an active member, even where the space requires approval ([power from above](/v8/data-models/space-member#power-from-above)). A private space can't be joined by anyone who can't see it: joining a space the user can't see answers `404 space/not-found`. Its moderators and admins add members with [addMember](#addmember).
+Makes the signed-in user a member of a space, or asks for it. When the space's `requireJoinApproval` is `true` (the default), the membership waits as `"pending"` until an admin or moderator [approves](#approvemembership) or [declines](#declinemembership) it; nobody is notified of the request. Otherwise the user is a member at once. An admin or moderator of a space above always gets in directly.
+
+A private space can't be joined by anyone who can't see it: its admins and moderators [add](#addmember) its members.
 
 **Endpoint:** [`POST /spaces/:spaceId/join`](/v8/api-reference/spaces/membership/join-space)
 
 ```typescript
-const membership = await sublay.spaces.joinSpace({ spaceId: "spc_abc123" });
+const membership = await sublay.spaces.joinSpace({
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+});
+if (membership.status === "pending") {
+  console.log("Waiting for approval");
+}
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
+  The ID of the space, a UUID.
 </ParamField>
 
-**Returns:** `Promise<SpaceMember>`: the membership record, `{ id, spaceId, userId, role, status, joinedAt, createdAt }` (see [SpaceMember](/v8/data-models/space-member)). `status` is `"pending"` when the space requires approval. A user who is already an active member, or already asked to join, gets their existing membership back unchanged, so a repeat join is safe: it resolves with the same record a fresh join would. The response carries no permissions: fetch the space again to read its [`memberPermissions`](/v8/data-models/space#spacememberpermissions) after joining.
+**Returns:** `Promise<SpaceMember>`, the user's [membership](/v8/data-models/space-member), with `status` `"active"` or `"pending"`. Joining again is safe: a member, or someone already waiting, gets their existing membership back, and someone who was declined makes a new request. To see what the user may do in the space now, [fetch it](/v8/js-sdk/spaces#fetchspace) again.
+
+**Errors:** `403 space/banned` (banned here or in a space above; a private space they can't see answers `404` instead), `403 user/suspended`, `404 space/not-found` (missing, or the user can't see it), `409 space/membership-changed` (another request changed the membership meanwhile: try again). A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`.
 
 ---
 
 ### leaveSpace
 
-Leaves a space as the logged-in user (`DELETE /spaces/:spaceId/members/me`). Only this space is left unless `includeChildSpaces` is `true`. The space's owner can't leave (`409 space/owner-cannot-leave`).
+Ends the signed-in user's membership of a space and of its chat. What they posted stays, and they can join again. Only an active member can leave: a request still waiting can't be taken back.
+
+Leaving a space where the user is an admin or moderator also ends the power they had from it in every space below.
 
 **Endpoint:** [`DELETE /spaces/:spaceId/members/me`](/v8/api-reference/spaces/membership/leave-space)
 
 ```typescript
-await sublay.spaces.leaveSpace({ spaceId: "spc_abc123" });
+await sublay.spaces.leaveSpace({
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+});
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
+  The ID of the space, a UUID.
 </ParamField>
 
-<ParamField body="includeChildSpaces" type="boolean">
-  Also leave every space below this one, at every level: the user's active, pending and rejected memberships there are removed, with their membership of those spaces' chats. Left out or `false`, only this space is left. A ban in a child space stays either way. Sent as a query parameter.
+<ParamField body="includeChildSpaces" type="boolean" default={false}>
+  `true` also leaves every space below this one, at every level: active, pending and declined memberships there are removed. Bans there stay. Otherwise the user keeps their memberships and roles below.
 </ParamField>
 
-**Returns:** `Promise<void>`. It resolves with no value once the user has left. Fetch the space again to read its [`memberPermissions`](/v8/data-models/space#spacememberpermissions), what the user may still do in it as a non-member.
+**Returns:** `Promise<void>`
+
+**Errors:** `409 space/owner-cannot-leave`, `409 space/last-admin` (the user is the space's last admin: the owner has to make someone else one first), `403 space/membership-required` (they aren't an active member), `404 space/not-found` (missing, or the user can't see it).
 
 ---
 
 ### checkMyMembership
 
-Checks the logged-in user's membership status in a space (`GET /spaces/:spaceId/members/me`). A user with a membership gets it back whatever its status (a banned user learns they're banned); a user with no membership in a space they can't see gets `404 space/not-found`.
+Returns the signed-in user's standing in a space and what they may do in it, without loading the space. A user with any membership gets an answer even for a space they can no longer see, so a banned user learns that they're banned.
 
 **Endpoint:** [`GET /spaces/:spaceId/members/me`](/v8/api-reference/spaces/membership/check-my-membership)
 
 ```typescript
-const membership = await sublay.spaces.checkMyMembership({
-  spaceId: "spc_abc123",
+const { isMember, status, permissions } = await sublay.spaces.checkMyMembership({
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
 });
+const showModeratorTools = permissions.canModerate;
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
+  The ID of the space, a UUID.
 </ParamField>
 
-**Returns:** `Promise<CheckMyMembershipResponse>`: `{ isMember, role?, status?, joinedAt?, permissions }`. `isMember` and `status` are the user's standing, the same as the space's `isMember` and `userStatus` (a ban in this space or in any space above it makes `status` `"banned"`). `role` and `joinedAt` are present only when `isMember` is `true`, and `status` only when a membership record exists or the user is banned in a space above; a field that doesn't apply is left out, never `null`. Its `permissions` come from the same calculation as a fetched space's [`memberPermissions`](/v8/data-models/space#spacememberpermissions), and `role` is the effective role, counting [power from above](/v8/data-models/space-member#power-from-above): an admin or moderator of a space above who isn't a member here gets `isMember: false` with `permissions.canModerate` true.
+**Returns:** `Promise<CheckMyMembershipResponse>`: `{ isMember, role?, status?, joinedAt?, permissions }`. A field that doesn't apply is left out, never `null`.
+
+- `isMember`: whether they're an active member, with no ban here or in any space above.
+- `role`: their [effective role](/v8/data-models/space-member#stored-role-and-effective-role), counting power from a space above. Only when `isMember` is `true`.
+- `status`: `"pending"`, `"active"`, `"banned"` (here or in a space above) or `"rejected"`. Left out when they have neither a membership nor a ban.
+- `joinedAt`: when they became a member. Only when `isMember` is `true`.
+- `permissions`: `{ isAdmin, isModerator, canModerate, canPost, canRead }`, the same values as a fetched space's [`memberPermissions`](/v8/data-models/space#spacememberpermissions). Decide by these whether to show moderation tools: someone with power from a space above has them with `isMember: false`.
+
+**Errors:** `404 space/not-found` (missing, or the user has no membership in it and can't see it).
 
 ---
 
 ### fetchSpaceMembers
 
-Fetches a paginated list of a space's members, filterable by role and status.
+Fetches one page of a space's members, each with their user: admins first, then moderators, then members, and within a role whoever joined last first. Open to anyone who can [read the space's content](/v8/data-models/space#who-can-read-content).
+
+Only people with a membership here are listed, with the role stored on it. Admins and moderators of a space above aren't, unless they're members here too.
 
 **Endpoint:** [`GET /spaces/:spaceId/members`](/v8/api-reference/spaces/membership/list-members)
 
 ```typescript
-const members = await sublay.spaces.fetchSpaceMembers({
-  spaceId: "spc_abc123",
-  role: "member",
-  status: "active",
+// The join requests waiting for an answer
+const { data: requests, pagination } = await sublay.spaces.fetchSpaceMembers({
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  status: "pending",
+  page: 1,
+  limit: 20,
 });
 ```
 
-Open to anyone who can read the space. A members-only space, or a space under one, answers `403 space/membership-required` to a user who isn't an active member of that members-only space or of a space between it and this one.
-
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
+  The ID of the space, a UUID.
 </ParamField>
 
-<ParamField body="page" type="number">
-  The page number to fetch.
+<ParamField body="page" type="number" default={1}>
+  Page number, starting at `1`.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  The number of members to return per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 space/invalid-query`, never lowered to `100`.
+<ParamField body="limit" type="number" default={20}>
+  Members per page: a whole number from `1` to `100`. A larger one is refused with `400 space/invalid-query`, never lowered to `100`.
 </ParamField>
 
-<ParamField body="role" type="string">
-  Filter by stored role in this space: `"admin"`, `"moderator"`, or `"member"`. Power from a space above isn't counted.
+<ParamField body="status" type='"pending" | "active" | "banned" | "rejected"'>
+  Only memberships with this status; `"rejected"` lists declined requests. It works for an admin or moderator of the space, or of a space above it. They get every status when it is left out, so pass `"active"` for the members alone. Everyone else always gets active members only, whatever they send.
 </ParamField>
 
-<ParamField body="status" type="string">
-  Filter by membership status: `"pending"`, `"active"`, `"banned"`, or `"rejected"` (declined join requests). Honoured only when the logged-in user is an admin or moderator of the space or of a space above it. Admins and moderators who leave `status` out get members of every status. Anyone else always gets active members only, whatever `status` they send.
-</ParamField>
-
-<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
-  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
-
-  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
-  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+<ParamField body="role" type='"admin" | "moderator" | "member"'>
+  Only memberships with this stored role.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+  Extra data to add, as a single value or an array. The only value is `"files"`: each user's `avatarFile`, `null` when there is none and without the `files-images` bundle.
 </ParamField>
 
-**Returns:** `Promise<SpaceMembersResponse>`
+<ParamField body="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean }">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for this space, or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+**Returns:** `Promise<SpaceMembersResponse>`: `{ data, pagination: { page, pageSize, totalPages, totalItems, hasMore } }`, where each item of `data` is a [`SpaceMemberWithUser`](/v8/data-models/space-member#spacememberwithuser): `{ membershipId, role, status, joinedAt, user }`. Pass `user.id`, not `membershipId`, to the functions below. `user` is `null` when the user record no longer exists.
+
+**Errors:** `403 space/membership-required` (the space is visible, but the user can't read its content: it, or a space above it, is members-only), `404 space/not-found` (missing, or the user can't see it).
 
 ---
 
 ### fetchSpaceTeam
 
-Fetches the team (admins and moderators) of a space.
+Fetches a space's team: every active member whose role here is admin or moderator, admins first. It isn't paged. Open to anyone who can read the space's content. Admins and moderators of a space above are listed only when they hold a role here too.
 
 **Endpoint:** [`GET /spaces/:spaceId/team`](/v8/api-reference/spaces/membership/list-team)
 
 ```typescript
-const team = await sublay.spaces.fetchSpaceTeam({ spaceId: "spc_abc123" });
+const { data: team } = await sublay.spaces.fetchSpaceTeam({
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  include: "files",
+});
 ```
 
-Open to anyone who can read the space. A members-only space, or a space under one, answers `403 space/membership-required` to a user who isn't an active member of that members-only space or of a space between it and this one.
-
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
-</ParamField>
-
-<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
-  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
-
-  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
-  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+  The ID of the space, a UUID.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+  Extra data to add, as a single value or an array. The only value is `"files"`: each user's `avatarFile`, `null` when there is none and without the `files-images` bundle.
 </ParamField>
 
-**Returns:** `Promise<SpaceTeamResponse>`
+<ParamField body="spaceReputation" type="{ spaceId: string; includeDescendants?: boolean }">
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for this space, or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+**Returns:** `Promise<SpaceTeamResponse>`: `{ data }`, a list of [`SpaceMemberWithUser`](/v8/data-models/space-member#spacememberwithuser).
+
+**Errors:** `403 space/membership-required` (the space is visible, but the user can't read its content: it, or a space above it, is members-only), `404 space/not-found` (missing, or the user can't see it).
 
 ---
 
 ### updateMemberRole
 
-Updates another member's role within a space, in that space only. The caller must be an admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)). Raising someone to admin or moderator gives them that power in every space below and approves their pending join requests there as plain members; lowering it leaves roles given directly in the spaces below. Raising someone banned in the space or a space below is refused (`409 space/member-banned`, with `bannedSpaceIds`). Only the space's owner can promote or demote admins, and nobody can lower the owner's role (`403 space/target-is-owner`).
+Changes a member's role in a space. The signed-in user must be an admin of the space or of a space above it. An admin can make a member a moderator and back; only the space's owner can make someone an admin or take that role away. The member isn't notified.
+
+The role is stored in this space, and an admin or moderator has that power in every space below. Raising someone also approves the join requests they have waiting below, as plain members. Lowering them leaves any role they were given directly in a space below.
 
 **Endpoint:** [`PATCH /spaces/:spaceId/members/:userId/role`](/v8/api-reference/spaces/membership/update-member-role)
 
 ```typescript
-const result = await sublay.spaces.updateMemberRole({
-  spaceId: "spc_abc123",
-  userId: "usr_xyz789",
+const membership = await sublay.spaces.updateMemberRole({
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  userId: "9c1e7b52-0d4f-4a86-b3e7-2f6a8d5c1b90",
   role: "moderator",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
+  The ID of the space, a UUID.
 </ParamField>
 
 <ParamField body="userId" type="string" required>
-  The user id of the member to update. Your own id is refused (`400 space/own-member-id`).
+  The ID of the user whose role to change.
 </ParamField>
 
-<ParamField body="role" type="string" required>
-  The new role: `"admin"`, `"moderator"`, or `"member"`.
+<ParamField body="role" type='"admin" | "moderator" | "member"' required>
+  The new role. The role the member already has changes nothing.
 </ParamField>
 
-**Returns:** `Promise<SpaceMember>`: the membership record, `{ id, spaceId, userId, role, status, joinedAt, createdAt }` (see [SpaceMember](/v8/data-models/space-member)).
+**Returns:** `Promise<SpaceMember>`, the [membership](/v8/data-models/space-member) with the new `role`.
+
+**Errors:** `403 space/admin-required`, `403 space/owner-required` (making or removing an admin without being the owner), `403 space/target-is-owner` (lowering the owner), `409 space/last-admin`, `409 space/member-banned` (raising someone banned here or in a space below; `bannedSpaceIds` lists where), `409 space/member-not-active` (raising someone whose request is pending or declined), `404 space/membership-not-found`, `404 space/not-found` (missing, or the user can't see it). See [Update Member Role](/v8/api-reference/spaces/membership/update-member-role#error-responses) for the full list.
 
 ---
 
 ### addMember
 
-Adds a user to a space directly: they become an active member at once, with no request or approval step. The logged-in user must be an active moderator or admin of the space or of a space above it. This is how users get into a private space, which can't be joined by anyone who can't see it (an admin or moderator of a space above can see it, and join it).
+Makes a user an active member of a space at once, with no request to approve. This is how people get into a private space. The signed-in user must be an admin or moderator of the space, or of a space above it.
 
-A user with a `pending` or `rejected` membership becomes active; one who is already an active member is left as they are. A banned user can't be added until unbanned (`409 space/member-banned`), nor can a user banned in a parent space (`409 space/banned-in-parent`). A user can't be added when there is a block between them and the adder, in either direction (`404 space/user-not-found`, the same answer as for a user who doesn't exist), or when they are suspended (`403 space/user-cannot-be-added`). The added user gets a `space-member-added` notification. See [Add Member](/v8/api-reference/spaces/membership/add-member) for every case and error.
+The new member gets the `"member"` role and, with the `notifications` bundle, a `space-member-added` notification. A request that was waiting or declined becomes active. Someone who is already a member keeps their role, and isn't notified again.
 
 **Endpoint:** [`POST /spaces/:spaceId/members`](/v8/api-reference/spaces/membership/add-member)
 
 ```typescript
-const result = await sublay.spaces.addMember({
-  spaceId: "spc_abc123",
-  userId: "usr_xyz789",
+const membership = await sublay.spaces.addMember({
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  userId: "9c1e7b52-0d4f-4a86-b3e7-2f6a8d5c1b90",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
+  The ID of the space, a UUID.
 </ParamField>
 
 <ParamField body="userId" type="string" required>
-  The user to add.
+  The ID of the user to add.
 </ParamField>
 
-**Returns:** `Promise<SpaceMember>`: the membership record, `{ id, spaceId, userId, role, status, joinedAt, createdAt }` (see [SpaceMember](/v8/data-models/space-member)), with `status: "active"`. `role` is `member` for a user just added; one who was already an active member keeps their role. It resolves with the same record whether the user was just added or already was an active member, so a repeat is safe.
+**Returns:** `Promise<SpaceMember>`, the [membership](/v8/data-models/space-member) with `status: "active"`, whether the user was just added or already was a member.
+
+**Errors:** `403 space/moderator-required`, `404 space/user-not-found` (no such user, or there is a block between them and the signed-in user, in either direction), `403 space/user-cannot-be-added` (they are suspended), `409 space/member-banned` ([unban](#unbanmember) them instead), `409 space/banned-in-parent` (`bannedSpaceIds` lists where), `403 user/suspended` (the signed-in user is), `404 space/not-found` (missing, or the user can't see it).
 
 ---
 
 ### approveMembership
 
-Approves a pending membership request.
+Approves a user's request to join: their `"pending"` membership becomes `"active"`, with the `"member"` role. The signed-in user must be an admin or moderator of the space, or of a space above it. With the `notifications` bundle, the user gets a `space-membership-approved` notification.
+
+List the waiting requests with [`fetchSpaceMembers`](#fetchspacemembers) and `status: "pending"`.
 
 **Endpoint:** [`POST /spaces/:spaceId/members/:userId/approve`](/v8/api-reference/spaces/membership/approve-member)
 
 ```typescript
-const result = await sublay.spaces.approveMembership({
-  spaceId: "spc_abc123",
-  userId: "usr_xyz789",
+const membership = await sublay.spaces.approveMembership({
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  userId: "9c1e7b52-0d4f-4a86-b3e7-2f6a8d5c1b90",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
+  The ID of the space, a UUID.
 </ParamField>
 
 <ParamField body="userId" type="string" required>
-  The user id of the pending member. Your own id is refused (`400 space/own-member-id`).
+  The ID of the user whose request to approve.
 </ParamField>
 
-**Returns:** `Promise<SpaceMember>`: the membership record, `{ id, spaceId, userId, role, status, joinedAt, createdAt }` (see [SpaceMember](/v8/data-models/space-member)), with `status: "active"`.
+**Returns:** `Promise<SpaceMember>`, the [membership](/v8/data-models/space-member) with `status: "active"`. Its `joinedAt` is the time of the approval.
+
+**Errors:** `403 space/moderator-required`, `409 space/not-pending` (already answered, or banned), `404 space/membership-not-found` (no request), `409 space/banned-in-parent` (they're banned in a space above; the request stays waiting), `404 space/not-found` (missing, or the user can't see it).
 
 ---
 
 ### declineMembership
 
-Declines a pending membership request.
+Declines a user's request to join: their `"pending"` membership becomes `"rejected"`. The signed-in user must be an admin or moderator of the space, or of a space above it. The user isn't notified, and can ask again; to keep someone out, [ban](#banmember) them.
 
 **Endpoint:** [`POST /spaces/:spaceId/members/:userId/decline`](/v8/api-reference/spaces/membership/decline-member)
 
 ```typescript
-const result = await sublay.spaces.declineMembership({
-  spaceId: "spc_abc123",
-  userId: "usr_xyz789",
+const membership = await sublay.spaces.declineMembership({
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  userId: "9c1e7b52-0d4f-4a86-b3e7-2f6a8d5c1b90",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
+  The ID of the space, a UUID.
 </ParamField>
 
 <ParamField body="userId" type="string" required>
-  The user id of the pending member. Your own id is refused (`400 space/own-member-id`).
+  The ID of the user whose request to decline.
 </ParamField>
 
-**Returns:** `Promise<SpaceMember>`: the membership record, `{ id, spaceId, userId, role, status, joinedAt, createdAt }` (see [SpaceMember](/v8/data-models/space-member)), with `status: "rejected"`.
+**Returns:** `Promise<SpaceMember>`, the [membership](/v8/data-models/space-member) with `status: "rejected"`.
+
+**Errors:** `403 space/moderator-required`, `409 space/not-pending` (already answered, or banned), `404 space/membership-not-found` (no request), `404 space/not-found` (missing, or the user can't see it).
 
 ---
 
 ### banMember
 
-Bans another member from a space, and in the spaces below where they're an active member. A moderator can ban only regular members; only the space's owner can ban an admin. Someone who owns the space or a space below it can't be banned there (`403 space/target-is-owner`). An admin or moderator of a space above can't be banned here (`403 space/target-has-power-above`).
+Bans someone who has a membership in a space, also a request that is waiting or was declined. The ban covers every space below: their active memberships there become `"banned"` too, and they can't join, post, comment, react or use the chats anywhere under it. They still read what a non-member reads, what they posted stays, and they aren't notified.
+
+A moderator can ban members, an admin also moderators, and only the space's owner can ban an admin. See [Who Can Ban Whom](/v8/api-reference/spaces/membership/ban-member#who-can-ban-whom).
 
 **Endpoint:** [`POST /spaces/:spaceId/members/:userId/ban`](/v8/api-reference/spaces/membership/ban-member)
 
 ```typescript
-const result = await sublay.spaces.banMember({
-  spaceId: "spc_abc123",
-  userId: "usr_xyz789",
+const membership = await sublay.spaces.banMember({
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  userId: "9c1e7b52-0d4f-4a86-b3e7-2f6a8d5c1b90",
+  banReason: "Repeated spam",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
+  The ID of the space, a UUID.
 </ParamField>
 
 <ParamField body="userId" type="string" required>
-  The user id of the member to ban. Your own id is refused (`400 space/own-member-id`).
+  The ID of the user to ban.
 </ParamField>
 
 <ParamField body="banReason" type="string | null">
-  Why the member is banned; kept in the space's ban log and never shown to the banned user, up to 1000 characters. `null`, an empty string or whitespace only means no reason, the same as leaving it out.
+  Why they are banned, up to 1,000 characters. It is kept in the space's ban log with who banned them, and never shown to the banned person. `null` or a blank string means no reason.
 </ParamField>
 
-**Returns:** `Promise<SpaceMember>`: the membership record, `{ id, spaceId, userId, role, status, joinedAt, createdAt }` (see [SpaceMember](/v8/data-models/space-member)), with `status: "banned"`.
+**Returns:** `Promise<SpaceMember>`, the [membership](/v8/data-models/space-member) with `status: "banned"`. Its `role` is unchanged.
+
+**Errors:** `403 space/moderator-required`, `403 space/forbidden` (a moderator banning an admin or moderator), `403 space/owner-required` (banning an admin without being the owner), `403 space/target-is-owner` (they own this space or one below it), `403 space/target-has-power-above` (they run a space above: lower their role or ban them there), `409 space/last-admin`, `409 space/already-banned`, `404 space/membership-not-found`, `404 space/not-found` (missing, or the user can't see it).
 
 ---
 
 ### unbanMember
 
-Unbans a previously banned member: lifts this space's ban and the copies it made in the spaces below. A space below that banned the member itself keeps its ban.
+Lifts a space's ban on someone. They become an active member here, even if their request was still waiting when they were banned, and in the spaces below where this ban had reached them. A space below that banned them itself keeps its ban. They aren't notified.
+
+A moderator can unban members, an admin also moderators, and only the space's owner can unban an admin.
 
 **Endpoint:** [`POST /spaces/:spaceId/members/:userId/unban`](/v8/api-reference/spaces/membership/unban-member)
 
 ```typescript
-const result = await sublay.spaces.unbanMember({
-  spaceId: "spc_abc123",
-  userId: "usr_xyz789",
+const membership = await sublay.spaces.unbanMember({
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  userId: "9c1e7b52-0d4f-4a86-b3e7-2f6a8d5c1b90",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
+  The ID of the space, a UUID.
 </ParamField>
 
 <ParamField body="userId" type="string" required>
-  The user id of the member to unban. Your own id is refused (`400 space/own-member-id`).
+  The ID of the banned user.
 </ParamField>
 
-**Returns:** `Promise<SpaceMember>`: the membership record, `{ id, spaceId, userId, role, status, joinedAt, createdAt }` (see [SpaceMember](/v8/data-models/space-member)), with `status: "active"`.
+**Returns:** `Promise<SpaceMember>`, the [membership](/v8/data-models/space-member) with `status: "active"` and the role they had.
+
+**Errors:** `403 space/moderator-required`, `403 space/forbidden` (a moderator unbanning an admin or moderator), `403 space/owner-required` (unbanning an admin without being the owner), `404 space/membership-not-found` (they aren't banned here), `409 space/banned-in-parent` (a space above banned them: lift that ban first), `404 space/not-found` (missing, or the user can't see it).

@@ -10,20 +10,48 @@ description: "Check whether a space slug is available in the project"
 | **Bundle** | [`spaces`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Checks if a slug is available for use in the current project. Useful for real-time validation in space creation forms.
+Tells whether a space in the project already uses a slug, for live feedback in a form that creates or renames a space. It answers for the slug as it would be stored: trimmed and in lowercase, so `Design` and `design` are the same slug. Every space counts, private ones included.
+
+It checks only that the slug is free, not that it's a valid one. [Create Space](/v8/api-reference/spaces/create-space) and [Update Space](/v8/api-reference/spaces/update-space) can still refuse a slug that is `available` here:
+
+- with `400 space/invalid-body`, when it breaks the [slug rules](/v8/data-models/space#slugs-and-short-ids) (3–50 letters and numbers, with single hyphens or underscores between them);
+- with `409 space/slug-taken`, when another space took it in the meantime. Nothing reserves it.
 
 ## Query Parameters
 
 <ParamField query="slug" type="string" required>
-  The slug to check. Must match the slug pattern (letters, numbers, hyphens, underscores).
+  The slug to check. A missing or blank value is refused with `400 space/invalid-query`; any other text is accepted.
 </ParamField>
 
 ## Response
 
+```json
+{ "available": true }
+```
+
 <ResponseField name="available" type="boolean">
-  `true` if the slug is not in use.
+  `true` when no space in the project has this slug, `false` when one does. When a space is being edited, its own current slug is reported as taken.
 </ResponseField>
+
+## Error Responses
+
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
+<AccordionGroup>
+  <Accordion title="Invalid Query — 400">
+    `slug` is missing or blank.
+
+    ```json
+    { "error": "slug: Invalid input: expected string, received undefined.", "code": "space/invalid-query", "param": "slug" }
+    ```
+  </Accordion>
+</AccordionGroup>
 
 ## See Also
 
-- [useCheckSlugAvailability](/v8/hooks/spaces/use-check-slug-availability)
+- [`useCheckSlugAvailability`](/v8/hooks/spaces/use-check-slug-availability): the React hook
+- [`spaces.checkSlugAvailability` in the Node SDK](/v8/node-sdk/spaces#checkslugavailability)
+- [`spaces.checkSlugAvailability` in the JS SDK](/v8/js-sdk/spaces#checkslugavailability)
+- [Create Space](/v8/api-reference/spaces/create-space)
+- [Update Space](/v8/api-reference/spaces/update-space)
+- [Fetch Space by Slug](/v8/api-reference/spaces/fetch-space-by-slug)

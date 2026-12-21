@@ -1,6 +1,6 @@
 ---
 title: "Use space list"
-description: "Paginated, filterable list of spaces backed by Redux state"
+description: "A shared list of spaces with search, sorting and pages"
 icon: "cube"
 ---
 
@@ -12,27 +12,63 @@ icon: "cube"
 
 ## Overview
 
-`useSpaceList` provides a stateful, paginated list of public spaces (the space directory) with support for filtering, sorting, search, and creation. For the spaces the current user is a member of, whatever their visibility, use [`useFetchMySpaces`](/v8/hooks/spaces/use-fetch-my-spaces). Each list is identified by a `listId` and maintains independent Redux state, allowing multiple lists on the same page. Spaces in a list carry no `memberPermissions`; to show what the current user may do in one, load it with [`SpaceProvider`](/v8/sdk/spaces/provider-and-hook) or [`useFetchSpace`](/v8/hooks/spaces/use-fetch-space).
+`useSpaceList` keeps a list of spaces with its filters, sort and pages, under a `listId` you choose. Every component that calls it with the same `listId` shows and controls the same list, and the list is still there when the user leaves the page and comes back.
 
-For full integration guidance, see [Space Lists](/v8/sdk/spaces/space-lists).
+Nothing loads until you call `fetchSpaces`. Its `parentSpaceId` filter picks the spaces, and with it who sees what:
+
+- **The directory** (`"none"`, the default, or `"any"`): a space is listed only when it **and every space above it** are `public`. This is the same for every caller, members included.
+- **One space's sub-spaces** (a space ID): its direct sub-spaces that the user can see and that are `public`, that they are an active member of, or that they have [power from above](/v8/data-models/space-member#power-from-above) in.
+
+Use a sibling instead when you want:
+
+- one page at a time, with space avatars (`include: "files"`) or an NSFW filter, which this hook doesn't have: [`useFetchManySpaces`](/v8/hooks/spaces/use-fetch-many-spaces);
+- the spaces the user is a member of, whatever their visibility: [`useFetchMySpaces`](/v8/hooks/spaces/use-fetch-my-spaces).
+
+It works signed in or signed out. Signing out or switching accounts empties every list, and no change of user reloads one: call `fetchSpaces` again, as the example does.
+
+The only changes a list shows by itself are those of its own `createSpace` and `deleteSpace`. After the user joins, leaves or edits a space, or creates or deletes one with another hook, the list keeps the old values until you call `refetch` or `fetchSpaces`.
 
 ## Usage Example
 
 ```tsx
-import { useSpaceList } from "@sublay/react-js";
 import { useEffect } from "react";
+import { useSpaceList, useUser } from "@sublay/react-js";
 
 function SpaceDirectory() {
-  const { spaces, loading, hasMore, fetchSpaces, loadMore } = useSpaceList({ listId: "directory" });
+  const { user } = useUser();
+  const { spaces, loading, error, hasMore, fetchSpaces, loadMore } = useSpaceList({
+    listId: "directory",
+  });
 
+  // Runs again when the user signs in, signs out or switches accounts.
   useEffect(() => {
-    fetchSpaces({ filters: { sortBy: "createdAt" } });
-  }, []);
+    fetchSpaces({
+      filters: { sortBy: "members" },
+      options: { fetchImmediately: true, resetUnspecified: true }, // drops an earlier search
+    });
+  }, [fetchSpaces, user?.id]);
 
   return (
     <div>
-      {spaces.map((space) => <div key={space.id}>{space.name}</div>)}
-      {hasMore && <button onClick={loadMore} disabled={loading}>Load more</button>}
+      {/* Waits 800 ms after the last keystroke before it fetches. */}
+      <input
+        key={user?.id ?? "signed-out"} // empties the box for another user
+        placeholder="Search spaces"
+        onChange={(e) => fetchSpaces({ filters: { query: e.target.value } })}
+      />
+      <ul>
+        {spaces.map((space) => (
+          <li key={space.id}>
+            {space.name} ({space.membersCount} members)
+          </li>
+        ))}
+      </ul>
+      {error && <p>Couldn't load the list.</p>}
+      {hasMore && (
+        <button onClick={() => loadMore()} disabled={loading}>
+          {error ? "Try again" : "Load more"}
+        </button>
+      )}
     </div>
   );
 }
@@ -41,104 +77,120 @@ function SpaceDirectory() {
 ## Parameters
 
 <ParamField body="listId" type="string" required>
-  Unique identifier for this list's Redux state slice. Use distinct IDs for independent lists.
+  The name of the list, such as `"directory"`. Use a different one for each list, and the same one in every component that shows it.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="spaces" type="Space[]">
-  Currently loaded spaces.
+  The loaded [spaces](/v8/data-models/space). `[]` before the first `fetchSpaces`. They carry no `memberPermissions`: to show what the user may do in one, load it with [`SpaceProvider`](/v8/sdk/spaces/provider-and-hook) or [`useFetchSpace`](/v8/hooks/spaces/use-fetch-space).
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` while fetching.
+  `true` while a page is loading. `false` before the first `fetchSpaces`.
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The last load failure, or `null`. Cleared when the next load starts; `loadMore()` retries it. Shared by every mounted hook on the same `listId`. A [`SublayError`](/v8/hooks/overview#sublayerror).
+  The last failure loading the list, as a [`SublayError`](/v8/hooks/overview#sublayerror). Cleared when the next load starts. Shared by every component on the same `listId`.
 </ResponseField>
 
 <ResponseField name="hasMore" type="boolean">
-  `true` while `loadMore()` has something to fetch: a next page, or a load that failed.
+  `true` when `loadMore` has something to fetch: a next page, or the page that failed. `false` before the first `fetchSpaces`.
 </ResponseField>
 
-<ResponseField name="fetchSpaces" type="({ filters?, config?, options? }) => void">
-  Trigger a new fetch. Resets to page 1. Takes one object: `filters` merge into the list's current filters, `config` is the list's page size, and `options` control this fetch.
+<ResponseField name="fetchSpaces" type="(props?: SpaceListFetchSpacesProps) => void">
+  Loads the first page. Returns nothing: follow `loading` and `error`. The filters you pass are added to the ones the list has. A call with `filters` waits 800 ms before it fetches, and a newer call replaces it, so it can follow a search input; a call without them fetches at once.
 
-  ```ts
-  fetchSpaces({
-    filters?: {
-      sortBy?: "createdAt" | "members" | "alphabetical";
-      sortDir?: "asc" | "desc" | null; // null: the sort's natural direction
-      query?: string | null; // a blank value is left out of the request
-      searchFields?: "slug" | "name" | "description" | null; // null: slug, name or description
-      parentSpaceId?: string | "none" | "any" | null; // "none" (the default; null resets to it): top-level only; "any": every level
-    },
-    config?: { limit?: number },
-    options?: { fetchImmediately?: boolean; resetUnspecified?: boolean; clearImmediately?: boolean };
-  }) => void
-  ```
+  <Expandable title="Options">
+    <ResponseField name="filters.parentSpaceId" type='string | "none" | "any" | null' default="none">
+      `"none"` for top-level spaces, `"any"` for spaces at every level, or a space ID for its direct sub-spaces. `null` goes back to `"none"`.
+    </ResponseField>
+
+    <ResponseField name="filters.sortBy" type='"members" | "createdAt" | "alphabetical"' default="members">
+      What to order by: the number of active members, when the space was created, or the name.
+    </ResponseField>
+
+    <ResponseField name="filters.sortDir" type='"asc" | "desc" | null'>
+      The sort direction. `null` or never set: A–Z for `"alphabetical"`, and newest or most first for the others.
+    </ResponseField>
+
+    <ResponseField name="filters.query" type="string | null">
+      Only spaces whose slug, name or description contains this text, in any letter case. `null` or a blank value clears it.
+    </ResponseField>
+
+    <ResponseField name="filters.searchFields" type='"slug" | "name" | "description" | null'>
+      Match `query` against this one field only. `null` goes back to all three.
+    </ResponseField>
+
+    <ResponseField name="config.limit" type="number" default={20}>
+      Spaces per page, from `1` to `100`. It isn't kept from one `fetchSpaces` to the next: pass it every time, or it goes back to `20`.
+    </ResponseField>
+
+    <ResponseField name="options.fetchImmediately" type="boolean" default={false}>
+      `true` fetches at once, without the 800 ms wait.
+    </ResponseField>
+
+    <ResponseField name="options.resetUnspecified" type="boolean" default={false}>
+      `true` puts every filter you don't pass back to its default, instead of keeping it.
+    </ResponseField>
+
+    <ResponseField name="options.clearImmediately" type="boolean" default={false}>
+      `true` empties `spaces` at once. Otherwise the loaded spaces stay until the new page replaces them.
+    </ResponseField>
+  </Expandable>
 </ResponseField>
 
 <ResponseField name="loadMore" type="() => Promise<void>">
-  Load the next page of spaces and append it, or retry the load that failed (a failed first page is retried as the first page). Does nothing before the first `fetchSpaces`, while a load is running on this list, while a debounced filter change is waiting to be fetched, or when there is nothing more. Never rejects: a failure lands in `error`.
+  Loads the next page and appends it, or retries the page that failed, including a first page. Does nothing before the first `fetchSpaces`, while a page is loading, while a `fetchSpaces` call is waiting, or when `hasMore` is `false`. Never rejects: failures land in `error`.
 </ResponseField>
 
 <ResponseField name="refetch" type="() => Promise<void>">
-  Reload page 1 with the list's stored filters, sort and config; a debounced filter change still waiting runs now instead. The loaded spaces stay until the new first page replaces them. Does nothing before the first `fetchSpaces`. Never rejects: a failure lands in `error`.
+  Reloads from the first page with the list's current filters, sort and page size. A `fetchSpaces` call that is waiting runs now instead. The loaded spaces stay until the new first page replaces them. Does nothing before the first `fetchSpaces`. Never rejects: failures land in `error`.
 </ResponseField>
 
-<ResponseField name="createSpace" type="function">
-  Create a new space and insert it into the list. `name` is required (3–100 characters after trimming); every other field is optional, and `null` is the same as leaving it out. An empty string is the same too, except on `parentSpaceId`, which is set at creation only and refuses it (see [Placement and parent ids](/v8/authentication#placement-and-parent-ids)). Resolves with the created space plus `memberPermissions` (see [SpaceMemberPermissions](/v8/data-models/space#spacememberpermissions)), or `undefined` if the request failed.
+<ResponseField name="createSpace" type="(props: SpaceListCreateSpaceProps) => Promise<SpaceWithPermissions | undefined>">
+  Creates a space and adds it to the list, whatever the list's filters and sort. Call it after the first `fetchSpaces`: before that there is no list to add to, and the space is only created.
 
-  ```ts
-  createSpace(props: {
-    name: string;
-    slug?: string | null;
-    description?: string | null;
-    readingPermission?: "anyone" | "members";
-    postingPermission?: "anyone" | "members" | "team";
-    visibility?: "public" | "unlisted" | "private";
-    requireJoinApproval?: boolean;
-    metadata?: Record<string, any>;
-    nsfw?: boolean;
-    parentSpaceId?: string | null;
-    insertPosition?: "first" | "last";
-  }) => Promise<SpaceWithPermissions | undefined>
-  ```
+  Takes `name` (required), `slug`, `description`, `visibility`, `readingPermission`, `postingPermission`, `requireJoinApproval`, `nsfw`, `metadata` and `parentSpaceId`, as [`useCreateSpace`](/v8/hooks/spaces/use-create-space#parameters) does, and `insertPosition`: `"first"` (the default) or `"last"`. In a list of one space's sub-spaces, pass `parentSpaceId` here too: without it the new space is top-level. To upload an avatar or a banner, use `useCreateSpace`.
 
-  <Note>
-    Space avatars and banners are uploaded as files, not URLs, so they can't be
-    set through this hook. Use [useCreateSpace](/v8/hooks/spaces/use-create-space)
-    or [useUpdateSpace](/v8/hooks/spaces/use-update-space), which send the image as
-    `multipart/form-data`.
-  </Note>
+  Resolves to the new space with the user's [`memberPermissions`](/v8/data-models/space#spacememberpermissions). A refused or failed create doesn't reject: it is logged and the promise resolves to `undefined`. To show the reason, such as a slug that is taken, call `useCreateSpace` yourself.
 </ResponseField>
 
-<ResponseField name="deleteSpace" type="function">
-  Delete a space and remove it from the list. A failed delete doesn't reject: it is logged and the row stays.
+<ResponseField name="deleteSpace" type="(props: { spaceId: string }) => Promise<void>">
+  Permanently deletes a space and every space below it, and takes it out of this list. Only the space's [owner](/v8/data-models/space#owner) can. Its sub-spaces, in a list that shows them, and other lists that hold it keep their rows until they are fetched again.
 
-  ```ts
-  deleteSpace(props: { spaceId: string }) => Promise<void>
-  ```
+  A refused or failed delete doesn't reject: it is logged and the space stays in the list. To show the reason, call [`useDeleteSpace`](/v8/hooks/spaces/use-delete-space) yourself.
 </ResponseField>
 
-<ResponseField name="sortBy" type="string | null">
-  Current sort setting from Redux state. The list sorts by `"members"` (most members first, the same default as [`GET /spaces`](/v8/api-reference/spaces/fetch-spaces)) until you pass another `sortBy`.
+### Current Sort and Filters
+
+What the list is sorted and filtered by now, to show in your controls. Change them with `fetchSpaces`.
+
+<ResponseField name="sortBy" type='"members" | "createdAt" | "alphabetical" | null'>
+  The sort. `null` before the first `fetchSpaces`, then `"members"` until you set one.
 </ResponseField>
 
 <ResponseField name="sortDir" type='"asc" | "desc" | null'>
-  Current sort direction. `null` means the sort's natural direction: A–Z for `"alphabetical"`, otherwise newest / most first.
+  The sort direction. `null` when you set none: A–Z for `"alphabetical"`, and newest or most first for the others.
 </ResponseField>
 
 <ResponseField name="query" type="string | null">
-  Current search term from Redux state.
+  The search text.
 </ResponseField>
 
 <ResponseField name="searchFields" type='"slug" | "name" | "description" | null'>
-  The field the current search term is matched against. `null` matches the slug, the name or the description.
+  The one field `query` is matched against. `null` for all three.
 </ResponseField>
 
 <ResponseField name="parentSpaceId" type='string | "none" | "any"'>
-  The parent filter in use: a space id (its direct sub-spaces the user can see that are public or that they're an active member of), `"none"` (top-level spaces only, the default) or `"any"` (spaces at every level). Every page, including `loadMore` and a re-sort, is fetched with it.
+  Which spaces the list shows: a space ID for its direct sub-spaces, `"none"` for top-level spaces or `"any"` for every level.
 </ResponseField>
+
+## See Also
+
+- [Space Lists](/v8/sdk/spaces/space-lists): the guide
+- [Use space list actions](/v8/hooks/space-lists/use-space-list-actions)
+- [Fetch many spaces](/v8/hooks/spaces/use-fetch-many-spaces)
+- [Fetch my spaces](/v8/hooks/spaces/use-fetch-my-spaces)
+- [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces): the endpoint
+- [Space data model](/v8/data-models/space)

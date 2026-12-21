@@ -10,7 +10,11 @@ description: "Create a new rule for a space"
 | **Bundle** | [`spaces`](/v8/bundles) |
 | **Rate limit** | 30 requests per 5 minutes per IP |
 
-Creates a rule for a space. Only space admins can create rules. The new rule is appended to the end of the existing rule list.
+Adds a rule to a space. The caller must be an admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); moderators can't. A ban in this space or in a space between cancels power from above.
+
+The new rule goes last: its `order` is one more than the highest `order` in the space, or `0` for the first rule. Creates sent at the same time can get the same `order`, so send them one after another. Its `lastApprovedBy` is the caller. Nobody is notified, and no webhook is sent. A space can have any number of rules.
+
+A [suspended](/v8/sdk/moderation/suspensions) admin can still create rules.
 
 ## Path Parameters
 
@@ -21,68 +25,89 @@ Creates a rule for a space. Only space admins can create rules. The new rule is 
 ## Body Parameters
 
 <ParamField body="title" type="string" required>
-  Short rule title.
+  The rule's short title, such as "Be respectful". Trimmed; 1 to 200 characters. A blank title is refused with `400 rule/invalid-body`.
 </ParamField>
 
 <ParamField body="description" type="string | null">
-  Optional detailed description. `null` or an empty string for none; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
+  A longer explanation. Trimmed; up to 2,000 characters. `null`, an empty string or only spaces means no description, stored as `null`; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are an admin of the space or of a space above it, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. They must be an admin of the space or of a space above it, and the rule's `lastApprovedBy` is theirs. Without it, a service key gets `400 space/missing-user-id`. An id that matches no user gets `404 space/user-not-found`. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-The created Rule object with all fields including the assigned `order` value.
+Status `201`. The created [Rule](/v8/data-models/rule), with its `order` set.
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Invalid Id — 400">
-    Returned when `spaceId` isn't a valid UUID. Checked before sign-in, permissions and the endpoint's other checks.
+  <Accordion title="Invalid Params — 400">
+    `spaceId` isn't a UUID. Checked before sign-in and every other check.
+
     ```json
     { "error": "Invalid space id: expected a UUID.", "code": "space/invalid-params", "param": "spaceId" }
     ```
   </Accordion>
-  <Accordion title="Missing Acting User — 400">
-    A service key sent no `actingUserId`.
+  <Accordion title="Invalid Body — 400">
+    `title` is missing, blank or over 200 characters, or `description` is over 2,000 characters or isn't a string or `null`. `param` names the field. Checked after the caller's role.
+
     ```json
-    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
+    { "error": "title: Too big: expected string to have <=200 characters.", "code": "rule/invalid-body", "param": "title" }
     ```
   </Accordion>
   <Accordion title="Invalid Acting User — 400">
-    `actingUserId` is not a user id.
+    `actingUserId` isn't a UUID.
+
     ```json
     { "error": "actingUserId must be a user id.", "code": "space/invalid-body", "param": "actingUserId" }
     ```
   </Accordion>
+  <Accordion title="Missing User ID — 400">
+    A service key sent no `actingUserId`.
+
+    ```json
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Wrong Location — 400">
-    `actingUserId` was sent in the query string. On this endpoint every field, `actingUserId` included, goes in the request body.
-    ```json
-    { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "space/wrong-location", "param": "actingUserId" }
-    ```
-  </Accordion>
-  <Accordion title="Not an Admin — 403">
-    The caller (or the user named by `actingUserId`) is not an admin of the space or of a space above it.
+  <Accordion title="Admin Required — 403">
+    The caller can see the space but isn't an admin of it or of a space above it. Moderators get this too.
+
     ```json
     { "error": "Admin access required.", "code": "space/admin-required" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Space Not Found — 404">
+    The space doesn't exist, or the caller can't see it (see [Who sees a space](/v8/data-models/space#who-sees-a-space)). The response doesn't say which. Checked before the caller's role.
+
+    ```json
+    { "error": "Space not found.", "code": "space/not-found" }
     ```
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
-- [useCreateRule](/v8/hooks/spaces/rules/use-create-rule)
+- [`useCreateRule`](/v8/hooks/spaces/rules/use-create-rule): the React hook
+- [`spaces.createRule` in the Node SDK](/v8/node-sdk/spaces-moderation#createrule)
+- [`spaces.createRule` in the JS SDK](/v8/js-sdk/spaces-moderation#createrule)
+- [Reorder Rules](/v8/api-reference/spaces/rules/reorder-rules): move the new rule from the end
+- [List Rules](/v8/api-reference/spaces/rules/list-rules)
+- [Rule data model](/v8/data-models/rule)

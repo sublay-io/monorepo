@@ -3,96 +3,240 @@ title: "Rules"
 description: "Create and manage a space's rules"
 ---
 
-Spaces can define rules — titled and optionally described guidelines that anyone who can see the space can read. Rules are ordered and can be reordered by admins. They are read-only for regular members.
+This guide shows how to build a space's rules screen: the rules for everyone who visits, and an editor where the space's admins add, edit, delete and reorder them. You need the `spaces` [bundle](/v8/bundles). Everything here is exported by `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo`. The samples are for the web; in React Native use `View`, `Text`, `TextInput` and `Pressable`, and `Alert.alert` in place of `window.confirm`.
 
-## Fetching Rules
+## How Rules Work
 
-Rules are readable without authentication. The rules of a space the user can't see (a private space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it) are answered `404 space/not-found`:
+A [rule](/v8/data-models/rule) has a `title` (up to 200 characters), an optional `description` (up to 2,000) and an `order`. Each space has its own rules; a sub-space doesn't inherit them.
 
-```tsx
-import { useFetchSpaceRules, useFetchRule } from "@sublay/react-js";
+| Who | What they can do |
+|---|---|
+| Anyone who can [see the space](/v8/data-models/space#who-sees-a-space), signed out included | Read its rules, also in a members-only space they haven't joined |
+| Admins of the space, and admins of a space above it ([power from above](/v8/data-models/space-member#power-from-above)) | Create, edit, reorder and delete rules |
+| Moderators | Nothing more than any reader |
 
-// Fetch all rules for a space
-const fetchRules = useFetchSpaceRules();
-const { data: rules } = await fetchRules({ spaceId }); // Rule[]
+Rules are only text to show. Nothing links them to reports or moderation, nobody is notified when they change, and a space you load doesn't include them: fetch them with [`useFetchSpaceRules`](/v8/hooks/spaces/rules/use-fetch-space-rules). The rules of a space the user can't see answer `space/not-found`.
 
-// Fetch a single rule by ID
-const fetchRule = useFetchRule();
-const rule = await fetchRule({ spaceId, ruleId });
-```
+## Showing the Rules
 
-## Creating Rules
-
-Only space admins can create rules:
+`useFetchSpaceRules` returns every rule, already in order. It keeps no state, so hold the list yourself and fetch again when the user changes, since what they can see changes with them:
 
 ```tsx
-import { useCreateRule } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useFetchSpaceRules, useUser, type Rule } from "@sublay/react-js";
 
-const createRule = useCreateRule();
-const newRule = await createRule({
-  spaceId,
-  title: "Be respectful",
-  description: "Treat all members with kindness and respect.",
-});
+export function RulesList({ spaceId }: { spaceId: string }) {
+  const { user } = useUser();
+  const fetchSpaceRules = useFetchSpaceRules();
+  const [rules, setRules] = useState<Rule[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  // Runs again when the user signs in, signs out or switches accounts.
+  useEffect(() => {
+    let current = true;
+    setRules(null);
+    setFailed(false);
+    fetchSpaceRules({ spaceId })
+      .then(({ data }) => current && setRules(data))
+      .catch(() => current && setFailed(true));
+    return () => {
+      current = false;
+    };
+  }, [fetchSpaceRules, spaceId, user?.id]);
+
+  if (failed) return <p>Couldn't load the rules.</p>;
+  if (!rules) return <p>Loading…</p>;
+  if (rules.length === 0) return <p>This space has no rules yet.</p>;
+
+  return (
+    <ol>
+      {rules.map((rule) => (
+        <li key={rule.id}>
+          <strong>{rule.title}</strong>
+          {rule.description && <p>{rule.description}</p>}
+        </li>
+      ))}
+    </ol>
+  );
+}
 ```
 
-## Updating and Deleting Rules
+Number rules by their position in the list, not by `order`: deleting a rule leaves a gap in the `order` values. To show one rule on its own, use [`useFetchRule`](/v8/hooks/spaces/rules/use-fetch-rule).
+
+## The Rules Editor
+
+Show the editor inside a [`SpaceProvider`](/v8/sdk/spaces/provider-and-hook), and only when `isAdmin` from `useSpace` is `true`. An admin of a space above has `isAdmin` without being a member, so don't check membership. Everyone else gets the list above. The provider doesn't reload the space when the user signs in or out; give it a `key` as [Setting Up SpaceProvider](/v8/sdk/spaces/provider-and-hook#setting-up-spaceprovider) shows.
+
+Each change resolves with what the server stored, and the editor puts that into its list:
+
+- **Create** adds the rule last.
+- **Update** changes the title or description; the rule keeps its place.
+- **Delete** removes it for good.
+- **Reorder** takes the IDs of all the rules, first rule first, and resolves with the whole list in its new order. Send every rule: one left out keeps its old `order` and can land anywhere.
 
 ```tsx
-import { useUpdateRule, useDeleteRule } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import {
+  isSublayError,
+  useCreateRule,
+  useDeleteRule,
+  useFetchSpaceRules,
+  useReorderRules,
+  useSpace,
+  useUpdateRule,
+  useUser,
+  type Rule,
+} from "@sublay/react-js";
+import { RulesList } from "./RulesList"; // the component above
 
-const updateRule = useUpdateRule();
-const deleteRule = useDeleteRule();
+const messages: Record<string, string> = {
+  "space/admin-required": "Only the space's admins can change its rules.",
+  "rule/not-found": "Someone else deleted this rule. Reload the page.",
+  "rule/invalid-ids": "The rules changed. Reload the page and try again.",
+};
 
-await updateRule({
-  spaceId,
-  ruleId,
-  title: "Updated Title",
-  description: "Updated description text.",
-});
+export function SpaceRules() {
+  const { space, isAdmin } = useSpace();
+  if (!space) return null;
+  return isAdmin ? <RulesEditor spaceId={space.id} /> : <RulesList spaceId={space.id} />;
+}
 
-await deleteRule({ spaceId, ruleId });
+function RulesEditor({ spaceId }: { spaceId: string }) {
+  const { user } = useUser();
+  const fetchSpaceRules = useFetchSpaceRules();
+  const createRule = useCreateRule();
+  const updateRule = useUpdateRule();
+  const deleteRule = useDeleteRule();
+  const reorderRules = useReorderRules();
+
+  const [rules, setRules] = useState<Rule[] | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [message, setMessage] = useState("");
+  const [moving, setMoving] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    setRules(null);
+    setMessage("");
+    fetchSpaceRules({ spaceId })
+      .then(({ data }) => current && setRules(data))
+      .catch(() => current && setMessage("Couldn't load the rules."));
+    return () => {
+      current = false;
+    };
+  }, [fetchSpaceRules, spaceId, user?.id]);
+
+  const run = async (action: () => Promise<void>) => {
+    setMessage("");
+    try {
+      await action();
+    } catch (err) {
+      const code = isSublayError(err) ? err.code : undefined;
+      setMessage((code && messages[code]) || "Couldn't save. Try again.");
+    }
+  };
+
+  const resetForm = () => {
+    setEditingId(null);
+    setTitle("");
+    setDescription("");
+  };
+
+  const save = () =>
+    run(async () => {
+      if (!title.trim()) return;
+      if (editingId) {
+        const updated = await updateRule({
+          spaceId,
+          ruleId: editingId,
+          title,
+          description: description || null,
+        });
+        setRules((list) => list?.map((r) => (r.id === updated.id ? updated : r)) ?? null);
+      } else {
+        const created = await createRule({ spaceId, title, description });
+        setRules((list) => [...(list ?? []), created]);
+      }
+      resetForm();
+    });
+
+  const remove = (rule: Rule) =>
+    run(async () => {
+      if (!window.confirm(`Delete "${rule.title}"?`)) return;
+      await deleteRule({ spaceId, ruleId: rule.id });
+      setRules((list) => list?.filter((r) => r.id !== rule.id) ?? null);
+      if (editingId === rule.id) resetForm();
+    });
+
+  // One reorder at a time: two overlapping requests can mix their orders.
+  const move = (index: number, by: -1 | 1) =>
+    run(async () => {
+      if (!rules || moving) return;
+      const next = [...rules];
+      const [moved] = next.splice(index, 1);
+      next.splice(index + by, 0, moved);
+      setMoving(true);
+      try {
+        const { data } = await reorderRules({ spaceId, ruleIds: next.map((r) => r.id) });
+        setRules(data);
+      } finally {
+        setMoving(false);
+      }
+    });
+
+  if (!rules) return <p>{message || "Loading…"}</p>;
+
+  return (
+    <section>
+      <ol>
+        {rules.map((rule, i) => (
+          <li key={rule.id}>
+            <strong>{rule.title}</strong>
+            {rule.description && <p>{rule.description}</p>}
+            <button disabled={moving || i === 0} onClick={() => move(i, -1)}>Up</button>
+            <button disabled={moving || i === rules.length - 1} onClick={() => move(i, 1)}>Down</button>
+            <button
+              onClick={() => {
+                setEditingId(rule.id);
+                setTitle(rule.title);
+                setDescription(rule.description ?? "");
+              }}
+            >
+              Edit
+            </button>
+            <button onClick={() => remove(rule)}>Delete</button>
+          </li>
+        ))}
+      </ol>
+
+      <h3>{editingId ? "Edit rule" : "Add a rule"}</h3>
+      <input value={title} maxLength={200} placeholder="Rule" onChange={(e) => setTitle(e.target.value)} />
+      <textarea
+        value={description}
+        maxLength={2000}
+        placeholder="Explanation (optional)"
+        onChange={(e) => setDescription(e.target.value)}
+      />
+      <button onClick={save}>{editingId ? "Save" : "Add rule"}</button>
+      {editingId && <button onClick={resetForm}>Cancel</button>}
+      {message && <p>{message}</p>}
+    </section>
+  );
+}
 ```
 
-## Reordering Rules
+The server checks every request again, so an editor shown by mistake only leads to `space/admin-required`. A [suspended](/v8/sdk/moderation/suspensions) admin can still change rules.
 
-Admins can reorder rules by providing a new ordered array of rule IDs:
+## From Your Server
 
-```tsx
-import { useReorderRules } from "@sublay/react-js";
+With a service key, the [Node SDK](/v8/node-sdk/spaces-moderation#rules) has the same six functions. The writes need `actingUserId`: an admin of the space, who is recorded as the rule's `lastApprovedBy`. To set up rules for a new space, create them with that admin one after another, awaiting each, in the order they should appear: creates sent at the same time can get the same `order`.
 
-const reorderRules = useReorderRules();
-const { data: rules } = await reorderRules({
-  spaceId,
-  ruleIds: ["rule-id-1", "rule-id-3", "rule-id-2"],
-});
-// rules: every rule of the space, in the new order
-```
+## See Also
 
-The `order` field on each rule reflects its position in the list. Rules are typically displayed in ascending order.
-
-## Rule Data Shape
-
-Each rule returned by the API has the following fields:
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `id` | `string` | Unique rule identifier. |
-| `spaceId` | `string` | The space this rule belongs to. |
-| `title` | `string` | Short rule title. |
-| `description` | `string \| null` | Optional detailed description. |
-| `order` | `number` | Sort position within the space's rule list. |
-| `lastApprovedBy` | `string \| null` | ID of the admin who last approved this rule. |
-| `createdAt` | `Date` | Creation timestamp. |
-| `updatedAt` | `Date` | Last update timestamp. |
-
-## Hook Reference
-
-| Hook | Description |
-|------|-------------|
-| [`useFetchSpaceRules`](/v8/hooks/spaces/rules/use-fetch-space-rules) | Fetch all rules for a space |
-| [`useFetchRule`](/v8/hooks/spaces/rules/use-fetch-rule) | Fetch a single rule |
-| [`useCreateRule`](/v8/hooks/spaces/rules/use-create-rule) | Create a new rule (admin only) |
-| [`useUpdateRule`](/v8/hooks/spaces/rules/use-update-rule) | Update a rule (admin only) |
-| [`useDeleteRule`](/v8/hooks/spaces/rules/use-delete-rule) | Delete a rule (admin only) |
-| [`useReorderRules`](/v8/hooks/spaces/rules/use-reorder-rules) | Reorder rules (admin only) |
+- [Rule data model](/v8/data-models/rule)
+- [`useFetchSpaceRules`](/v8/hooks/spaces/rules/use-fetch-space-rules), [`useFetchRule`](/v8/hooks/spaces/rules/use-fetch-rule)
+- [`useCreateRule`](/v8/hooks/spaces/rules/use-create-rule), [`useUpdateRule`](/v8/hooks/spaces/rules/use-update-rule), [`useDeleteRule`](/v8/hooks/spaces/rules/use-delete-rule), [`useReorderRules`](/v8/hooks/spaces/rules/use-reorder-rules)
+- [Space provider and hook](/v8/sdk/spaces/provider-and-hook): `isAdmin` and the other permissions
+- [List Rules](/v8/api-reference/spaces/rules/list-rules)

@@ -10,13 +10,13 @@ description: "Get the current user's membership status and permissions in a spac
 | **Bundle** | [`spaces`](/v8/bundles) |
 | **Rate limit** | 500 requests per 5 minutes per IP |
 
-Returns the acting user's standing and resolved permissions in a space: the token's user, or the user a service key names in `actingUserId`. `me` in the path always means that user. `isMember` and `status` are the user's standing, the same as the space's `isMember` and `userStatus`: a ban in this space or in any space above it counts. A user with a membership gets it whatever its status (`pending`, `banned` or `rejected` included), so a banned user learns they're banned, even in a space they can no longer see. A user with no membership in a space they can't see (a private space, or one under it) gets `404 space/not-found`, like a space that doesn't exist; in a space they can see, the response has no `status` unless they're banned in a space above.
+Returns the acting user's standing in a space, and what they may do in it: the signed-in user, or the one a service key names in `actingUserId`. `me` in the path always means that user.
 
-`role` and `permissions` describe the user's **effective** role: the highest of their role in this space and any admin or moderator role they hold in a space above it, unless a ban cancels it ([power from above](/v8/data-models/space-member#power-from-above)). This is the call to use when deciding whether to show admin or moderation tools in a space. Someone who is an admin or moderator of a space above, and isn't a member here, gets `isMember: false` with `isAdmin` or `isModerator`, and `canModerate`, `true`.
+Use it to decide whether to show admin or moderation tools. Its `role` and `permissions` are the **effective** ones: they count an admin or moderator role the user holds in a space above ([power from above](/v8/data-models/space-member#power-from-above)). A single space read gives the same values, as `isMember`, `userStatus` and `memberPermissions`.
 
-<Note>
-  **Your own membership is `/spaces/:spaceId/members/me`**: `GET` to check it, [`DELETE`](/v8/api-reference/spaces/membership/leave-space) to leave. The `/spaces/:spaceId/members/:userId/…` routes ([role](/v8/api-reference/spaces/membership/update-member-role), [approve](/v8/api-reference/spaces/membership/approve-member), [decline](/v8/api-reference/spaces/membership/decline-member), [ban](/v8/api-reference/spaces/membership/ban-member), [unban](/v8/api-reference/spaces/membership/unban-member)) act on other members, addressed by user id, and refuse your own id with `400 space/own-member-id`. The space's [owner](/v8/data-models/space#owner) (its `userId`: the top-level space's creator, or whoever inherited the tree when the owner's account was deleted) stays an admin: they can't step down or leave the space, and they can't be banned in the tree they own.
-</Note>
+A user with any membership record here gets it back, also for a space they can no longer see, so a banned user learns that they're banned. A user with no record gets `404 space/not-found` for a space they can't see.
+
+To act on other members, use the `/spaces/:spaceId/members/:userId/…` endpoints ([role](/v8/api-reference/spaces/membership/update-member-role), [approve](/v8/api-reference/spaces/membership/approve-member), [decline](/v8/api-reference/spaces/membership/decline-member), [ban](/v8/api-reference/spaces/membership/ban-member), [unban](/v8/api-reference/spaces/membership/unban-member)). They refuse the user's own id.
 
 ## Path Parameters
 
@@ -27,41 +27,26 @@ Returns the acting user's standing and resolved permissions in a space: the toke
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as, whose membership is returned. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, whose membership is returned. Without it, a service key gets `400 space/missing-user-id`. An id that matches no user gets `404 space/user-not-found`. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-A flat object. `isMember` and `permissions` are always present; a field that describes a membership the user doesn't have is left out, not sent as `null`.
+An active member:
 
-<ResponseField name="isMember" type="boolean">
-  Whether the user has an active membership, with no ban in this space or in any space above it. The same as the space's `isMember`.
-</ResponseField>
+```json
+{
+  "isMember": true,
+  "role": "moderator",
+  "status": "active",
+  "joinedAt": "2026-01-15T09:30:00.000Z",
+  "permissions": { "canPost": true, "canModerate": true, "canRead": true, "isAdmin": false, "isModerator": true }
+}
+```
 
-<ResponseField name="role" type="string">
-  `"admin"`, `"moderator"` or `"member"`: the effective role, so a member whose stored role here is `"member"` reads `"admin"` while they're an admin of a space above. Present only when `isMember` is `true`.
-</ResponseField>
+A user whose join request is still waiting:
 
-<ResponseField name="status" type="string">
-  `"pending"`, `"active"`, `"banned"` or `"rejected"`: the same as the space's `userStatus`. `"banned"` when the user is banned in this space or in any space above it, whatever their membership here (a user banned above with no membership here gets `"banned"` too); otherwise their membership's status. Present only when the user has a membership record in the space or a ban above it.
-</ResponseField>
-
-<ResponseField name="joinedAt" type="Date">
-  When the membership was created. Present only when `isMember` is `true`.
-</ResponseField>
-
-<ResponseField name="permissions" type="object">
-  The user's powers in the space, as the server works them out; see [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
-  <Expandable title="properties">
-    <ResponseField name="canPost" type="boolean">Whether the user can post entities: they can read the space, aren't banned in it or in any space above it, and its `postingPermission` lets them post.</ResponseField>
-    <ResponseField name="canModerate" type="boolean">Whether the user can moderate: `isAdmin` or `isModerator`.</ResponseField>
-    <ResponseField name="canRead" type="boolean">Whether the user can read content in the space, following the reading rules of the spaces above it.</ResponseField>
-    <ResponseField name="isAdmin" type="boolean">Whether the user's effective role here is admin: an active admin of this space or of a space above it.</ResponseField>
-    <ResponseField name="isModerator" type="boolean">Whether the user's effective role here is moderator, and not admin: an active moderator of this space or of a space above it. Never `true` together with `isAdmin`.</ResponseField>
-  </Expandable>
-</ResponseField>
-
-```json A user with a pending join request
+```json
 {
   "isMember": false,
   "status": "pending",
@@ -69,38 +54,60 @@ A flat object. `isMember` and `permissions` are always present; a field that des
 }
 ```
 
-```json An admin of a space above who isn't a member here
+An admin of a space above who isn't a member here:
+
+```json
 {
   "isMember": false,
   "permissions": { "canPost": true, "canModerate": true, "canRead": true, "isAdmin": true, "isModerator": false }
 }
 ```
 
+`isMember` and `permissions` are always present. A field that doesn't apply is left out, not sent as `null`.
+
+<ResponseField name="isMember" type="boolean">
+  Whether the user is an active member, with no ban in this space or in any space above it. The same as the space's `isMember`.
+</ResponseField>
+
+<ResponseField name="role" type="'admin' | 'moderator' | 'member'">
+  The [effective role](/v8/data-models/space-member#stored-role-and-effective-role): a member whose stored role here is `"member"` reads `"admin"` while they're an admin of a space above. Present only when `isMember` is `true`.
+</ResponseField>
+
+<ResponseField name="status" type="'pending' | 'active' | 'banned' | 'rejected'">
+  The same as the space's `userStatus`: `"banned"` when the user is banned here or in any space above, also with no membership here; otherwise their membership's status. Left out when they have neither a membership nor a ban.
+</ResponseField>
+
+<ResponseField name="joinedAt" type="string">
+  When the user became a member. Present only when `isMember` is `true`.
+</ResponseField>
+
+<ResponseField name="permissions" type="object">
+  The user's powers in the space, as [SpaceMemberPermissions](/v8/data-models/space#spacememberpermissions): `isAdmin`, `isModerator`, `canModerate`, `canRead` and `canPost`.
+</ResponseField>
+
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Invalid Id — 400">
-    Returned when `spaceId` isn't a valid UUID. Checked before sign-in, permissions and the endpoint's other checks.
+  <Accordion title="Invalid Params — 400">
+    `spaceId` isn't a UUID.
+
     ```json
     { "error": "Invalid space id: expected a UUID.", "code": "space/invalid-params", "param": "spaceId" }
     ```
   </Accordion>
-  <Accordion title="Missing User — 400">
-    A service key sent no `actingUserId`.
+  <Accordion title="Invalid Query — 400">
+    `actingUserId` isn't a UUID.
+
     ```json
-    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
-    ```
-  </Accordion>
-  <Accordion title="Acting User Not Allowed — 400">
-    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
-    ```json
-    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
+    { "error": "actingUserId: Invalid UUID format.", "code": "space/invalid-query", "param": "actingUserId" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
-    The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
+    The request sent a field or value this endpoint doesn't take. `param` names it.
 
-    With a service key:
+    `userId`: the user a service key acts as is `actingUserId`. With a service key:
 
     ```json
     {
@@ -120,17 +127,30 @@ A flat object. `isMember` and `permissions` are always present; a field that des
     }
     ```
   </Accordion>
-  <Accordion title="Missing token — 401">
-    The request had no credentials: no `Authorization` header and no service key. The body is `text/plain` (`Unauthorized`), not JSON. An expired or invalid token returns `403` instead — see [Authentication](/v8/api-reference/authentication).
+  <Accordion title="Missing User ID — 400">
+    A service key sent no `actingUserId`.
+
+    ```json
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
+    ```
+  </Accordion>
+  <Accordion title="Acting User Not Allowed — 400">
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
+    ```json
+    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
+    ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Space Not Found — 404">
-    The space doesn't exist, or the user has no membership in it and can't see it.
+    The space doesn't exist, or the user has no membership record in it and can't see it. The response doesn't say which.
+
     ```json
     { "error": "Space not found.", "code": "space/not-found" }
     ```
@@ -139,4 +159,10 @@ A flat object. `isMember` and `permissions` are always present; a field that des
 
 ## See Also
 
-- [useCheckMyMembership](/v8/hooks/spaces/use-check-my-membership)
+- [`useCheckMyMembership`](/v8/hooks/spaces/use-check-my-membership): the React hook
+- [`spaces.checkMyMembership` in the Node SDK](/v8/node-sdk/spaces-members#checkmymembership)
+- [`spaces.checkMyMembership` in the JS SDK](/v8/js-sdk/spaces-members#checkmymembership)
+- [Fetch Space](/v8/api-reference/spaces/fetch-space)
+- [Join Space](/v8/api-reference/spaces/membership/join-space)
+- [Leave Space](/v8/api-reference/spaces/membership/leave-space)
+- [Fetch My Spaces](/v8/api-reference/spaces/fetch-my-spaces)

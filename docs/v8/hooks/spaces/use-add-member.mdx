@@ -12,36 +12,96 @@ icon: "plug"
 
 ## Overview
 
-`useAddMember` returns a callable function that adds a user to a space directly. The user becomes an active member at once, with no request or approval step. The signed-in user must be an active moderator or admin of the space or of a space above it.
+`useAddMember` returns a function that makes another user an active member of a space at once, with no request and nothing to approve. It is the way into a [private space](/v8/data-models/space#visibility), which nobody outside can join. For the signed-in user to join a space themselves, use [`useJoinSpace`](/v8/hooks/spaces/use-join-space).
 
-This is how users get into a private space, which can't be joined by anyone who can't see it (an admin or moderator of a space above can see it, and join it). A user with a `pending` or `rejected` membership becomes active; a user who is already an active member is left as they are. A banned user can't be added until they are unbanned (`409 space/member-banned`), nor can a user banned in a parent space (`409 space/banned-in-parent`). A user can't be added when there is a block between them and the adder, in either direction (`404 space/user-not-found`, the same answer as for a user who doesn't exist), or when they are suspended (`403 space/user-cannot-be-added`). The added user gets a `space-member-added` notification. See [Add Member](/v8/api-reference/spaces/membership/add-member) for every case and error.
+The user must be signed in, and an admin or moderator of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)): show the button when [`useSpace`](/v8/hooks/spaces/use-space) has `canModerate`.
+
+What happens depends on the membership the added user had before:
+
+- **None, or a pending or declined request:** they become an active member with the `"member"` role, and get a [`space-member-added`](/v8/data-models/app-notification) notification when the `notifications` bundle is installed. To give them another role, call [`useUpdateMemberRole`](/v8/hooks/spaces/use-update-member-role) afterwards.
+- **Already an active member:** nothing changes, they keep their role, and they aren't notified. It isn't an error, so a repeat is safe.
+- **Banned:** refused. [Unban](/v8/hooks/spaces/use-unban-member) them instead: that makes them an active member.
+
+The hook only sends the request. A member list you loaded and the `membersCount` of a loaded space don't change by themselves: fetch them again, as `onAdded` does below.
 
 ## Usage Example
 
 ```tsx
-import { useAddMember } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useAddMember } from "@sublay/react-js";
 
-function AddToSpaceButton({ spaceId, userId }: { spaceId: string; userId: string }) {
+function AddToSpaceButton({
+  spaceId,
+  userId,
+  onAdded,
+}: {
+  spaceId: string;
+  userId: string;
+  onAdded: () => void;
+}) {
   const addMember = useAddMember();
+  const [message, setMessage] = useState("");
+
+  const handleAdd = async () => {
+    setMessage("");
+    try {
+      await addMember({ spaceId, userId });
+      onAdded();
+    } catch (err) {
+      if (isSublayError(err) && err.code === "space/member-banned") {
+        setMessage("They're banned from this space. Unban them first.");
+      } else {
+        setMessage("Couldn't add them.");
+      }
+    }
+  };
 
   return (
-    <button onClick={() => addMember({ spaceId, userId })}>
-      Add to space
-    </button>
+    <>
+      <button onClick={handleAdd}>Add to space</button>
+      {message && <p>{message}</p>}
+    </>
   );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="spaceId" type="string" required>
-  UUID of the space.
+  The ID of the space.
 </ParamField>
 
 <ParamField body="userId" type="string" required>
-  UUID of the user to add.
+  The ID of the user to add. Find one with [`useFetchUserSuggestions`](/v8/hooks/users/use-fetch-user-suggestions) or [`useSearchUsers`](/v8/hooks/search/use-search-users).
 </ParamField>
 
 ## Returns
 
-Resolves with the user's membership record (`status: "active"`), as a [SpaceMember](/v8/data-models/space-member) object: `id`, `spaceId`, `userId`, `role`, `status`, `joinedAt` and `createdAt`. `role` is `member` for a user just added; a user who was already an active member keeps their role. It resolves with the same record whether the user was just added or already was an active member, so a repeat is safe.
+The function resolves to the membership, as a [`SpaceMember`](/v8/data-models/space-member) with `status: "active"`. Its `role` is `"member"` for a user just added; someone who was already a member keeps the role they had.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `spaceId` or `userId`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `space/moderator-required` | The user isn't an admin or moderator of the space, or of a space above it |
+| `space/user-not-found` | No such user, or there is a [block](/v8/sdk/moderation/overview#blocking) between them and the signed-in user, in either direction |
+| `space/user-cannot-be-added` | The user to add is suspended |
+| `space/member-banned` | The user to add is banned from this space |
+| `space/banned-in-parent` | The user to add is banned in a space above. `body.bannedSpaceIds` on the error lists where |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
+| `space/not-found` | The space doesn't exist, or the user can't see it |
+
+See [Add Member](/v8/api-reference/spaces/membership/add-member#error-responses) for the full list.
+
+## See Also
+
+- [Add Member](/v8/api-reference/spaces/membership/add-member): the endpoint
+- [Space membership](/v8/sdk/spaces/membership): the guide
+- [Join space](/v8/hooks/spaces/use-join-space)
+- [Update member role](/v8/hooks/spaces/use-update-member-role)
+- [Fetch space members](/v8/hooks/spaces/use-fetch-space-members)
+- [Space member data model](/v8/data-models/space-member)

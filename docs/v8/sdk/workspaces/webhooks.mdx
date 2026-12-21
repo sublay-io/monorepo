@@ -1,61 +1,137 @@
 ---
 title: "Webhooks & lifecycle"
-description: "The workspace webhook event catalog, the member.* vs invite.* streams, and uninstall behavior"
+description: "The workspace webhook events, their payloads, the member.* vs invite.* streams, and uninstall behavior"
 ---
 
-The Workspaces bundle emits webhooks across the invitation lifecycle, on workspace deletion, and on any roster change — so you can keep your own seat/roster mirror and workspace-tagged data in sync. Events use the existing [webhook mechanism](/v8/sdk/app-notifications/webhook-integration): HMAC-SHA256 signed, subscription-gated by the events you enable in the dashboard, fire-and-forget (no retry).
+The `workspaces` bundle sends webhooks across the invitation lifecycle, on workspace deletion, and on roster changes, so your server can keep its own seat or roster copy and workspace-tagged data in sync. This page lists every event, when it fires and what it carries, then shows a receiver.
+
+Events use the project [webhook](/v8/webhooks) mechanism: set the URL and secret in the dashboard and subscribe to each event you want; nothing is sent for events you don't subscribe to. Every request is signed with HMAC-SHA256 ([Signature verification](/v8/webhooks#signature-verification)). All workspace events are **notifications**, sent after the change is saved: none of them is a validation webhook, your answer changes nothing, and a failed delivery is not retried.
 
 ## Event Catalog
 
 There are exactly **7** events:
 
-| Event | Fires when |
-|-------|-----------|
-| `workspace.invite.created` | An invitation is created, or a live pending invitation is refreshed by inviting the same person again (same `invitationId`). |
-| `workspace.invite.accepted` | An invitation is accepted. |
-| `workspace.invite.declined` | An invitation is declined. |
-| `workspace.invite.revoked` | An invitation is revoked. |
-| `workspace.deleted` | A workspace is deleted (one per workspace actually deleted, including each node in a cascade). |
-| `workspace.member.added` | A membership **row** is created. |
-| `workspace.member.removed` | A membership **row** is removed by a *targeted* action — **not** by a workspace delete (see below). |
+| Event | Fires when | `data` |
+|-------|-----------|--------|
+| `workspace.invite.created` | An invitation is created, or a live pending invitation is updated by [inviting the same person again](/v8/api-reference/workspaces/invitations/create-invite#what-a-re-invite-does-to-the-grant) (same `invitationId`). | `{ invitationId, workspaceId }` |
+| `workspace.invite.accepted` | An invitation is accepted, including when the invitee was already a member. Not on a repeat accept of an invitation already accepted. | `{ invitationId, workspaceId }` |
+| `workspace.invite.declined` | An invitation is declined. | `{ invitationId, workspaceId }` |
+| `workspace.invite.revoked` | An invitation is revoked. | `{ invitationId, workspaceId }` |
+| `workspace.deleted` | A workspace is deleted: once per workspace in the deleted subtree. Also when deleting a user deletes workspaces they owned that had no one to pass to. | `{ workspaceId }` |
+| `workspace.member.added` | Someone becomes a member of a workspace (see below). | `{ workspaceId, userId }` |
+| `workspace.member.removed` | Someone stops being a member of a workspace (see below). `DELETE /workspaces/:workspaceId` sends none for the memberships it removes. | `{ workspaceId, userId }` |
 
-Every event names the user who made the change in `actingUserId`, on the payload next to `type` and `projectId` ([Who acted](/v8/webhooks#who-acted)). On `workspace.member.removed` it tells a leave from a removal: on a leave it's the member themselves (the same id as `data.userId`), on a removal or a remove-from-subtree sweep it's whoever removed them. On the events a user deletion sends, it's the deleted user when they deleted their own account, and `null` when a service key or the dashboard deleted them.
+`data` holds ids only: fetch the invitation's workspace or the user with your service key when you need more. Each request body is the usual envelope:
+
+```json
+{
+  "type": "workspace.member.added",
+  "projectId": "your-project-id",
+  "actingUserId": "f2a9c4d1-7b3e-4e58-a6c0-1d8b5e3f9a24",
+  "data": {
+    "workspaceId": "6b2d9e40-1f3a-4c7e-9a85-2e4f0c1d7b62",
+    "userId": "f2a9c4d1-7b3e-4e58-a6c0-1d8b5e3f9a24"
+  }
+}
+```
+
+`actingUserId` is the user who made the change ([Who acted](/v8/webhooks#who-acted)): the inviter on `invite.created` (on a re-invite, whoever re-invited), whoever revoked on `invite.revoked`, whoever deleted on `workspace.deleted` and whoever transferred on the `member.*` events a transfer sends, and the invitee on `invite.accepted`, `invite.declined` and the `member.added` an accept sends. On `workspace.member.removed` it tells a leave from a removal: on a leave it's the member themselves (the same id as `data.userId`), on a removal or a remove-from-subtree sweep it's whoever removed them. On the events a user deletion sends, it's the deleted user when they deleted their own account, and `null` when a service key or the dashboard deleted them.
 
 <Note>
-  **There is no `workspace.invite.expired` event.** Expiry is lazy — a stale invite simply won't accept; there is no background sweep and thus no moment to fire it. Capability-change events are deliberately deferred, and **resend** emits no event (the status stays `pending` — no lifecycle transition).
+  **There is no `workspace.invite.expired` event.** Expiry is lazy — a stale invite simply won't accept; there is no background sweep and thus no moment to fire it. **Resending** an invitation sends no event (the status stays `pending`), and neither does [updating a member](/v8/api-reference/workspaces/members/update-member)'s capabilities, permissions, rank or title.
 </Note>
 
 ## `member.*` vs `invite.*` — Two Intentionally Distinct Streams
 
-`invite.*` tracks the **invitation lifecycle**; `member.*` tracks **roster sync** — any membership row appearing or disappearing. **They are NOT redundant, and both are kept.**
+`invite.*` tracks the **invitation lifecycle**; `member.*` tracks the **roster**: member rows appearing and disappearing. Both are kept.
 
-- **On accept, BOTH fire:** `workspace.invite.accepted` (lifecycle) **and** `workspace.member.added` (roster). Dedupe on the ids in the payload if you consume both.
-- **`member.*` also covers non-invite roster changes** that have **no** invite event:
-  - `member.removed` fires on exactly five paths: a **leave**, a **remove**, a **remove-from-subtree** sweep, **user-deletion cleanup**, and when a member *becomes owner* by transfer (the owner is never a member).
-  - `member.added` fires on the **transfer-demote** case (a previous owner demoted into a member row).
-  - The owner setting their own `title` or `metadata` fires neither: the owner is not a member.
+- **On accept, both fire:** `workspace.invite.accepted` **and** `workspace.member.added`. Dedupe on the ids if you consume both.
+- **An accept that changes no membership** (the invitee was already a member or the owner) sends `invite.accepted` and no `member.added`.
+- `member.added` fires on two paths: an accepted invitation that creates a member row, and an [ownership transfer](/v8/api-reference/workspaces/transfer-ownership) that keeps the previous owner as a member.
+- `member.removed` fires on these paths, one event per membership:
+  - a [removal](/v8/api-reference/workspaces/members/remove-member) and a [leave](/v8/api-reference/workspaces/members/leave-workspace);
+  - each membership a [remove-from-subtree](/v8/api-reference/workspaces/members/remove-from-subtree) sweep removes;
+  - a member becoming the owner, by a transfer or by inheriting the workspace when its owner's account is deleted (the owner is never a member);
+  - each membership of a deleted user, and each membership in a workspace deleted because its owner's account was deleted.
+- The owner setting their own `title` or `metadata` fires neither: the owner is not a member. A transfer that removes the previous owner fires no `member.removed` either, for the same reason.
 
-So if you dropped `member.*` in favor of `invite.*`, you would lose every targeted removal transition (leaves, removals, offboarding) — which is why `member.*` is the stream to mirror your live seat/roster set.
+So `member.*` is the stream to mirror your live seat or roster set: only it hears about leaves, removals and offboarding.
 
 ## Deleting a Workspace Does NOT Emit Per-member Events
 
 <Warning>
-  **`DELETE /workspaces/:workspaceId` emits `workspace.deleted` once per node in the cascade, and nothing per membership row.** There is no `workspace.member.removed` for the memberships it tears down — not for the deleted workspace, and not for any descendant.
+  **`DELETE /workspaces/:workspaceId` emits `workspace.deleted` once per node in the cascade, and nothing per membership row.** There is no `workspace.member.removed` for the memberships it tears down — not for the deleted workspace, and not for any descendant. Its invitations are deleted with it, without `invite.*` events.
 
   Treat **`workspace.deleted` as removing that workspace's entire roster**: on receiving it, drop every seat you hold for that workspace id wholesale. Because the cascade fires one `workspace.deleted` per node, doing this for each event you receive clears the whole subtree.
 </Warning>
 
-This is deliberate. A workspace delete tears down *every* membership in the subtree at once, so a 500-member tree would fan out 500+ POSTs in a single burst against a delivery layer with **no retry and no batching** — and every one of them would be redundant with the `workspace.deleted` that accompanies it. The five paths that *do* fire `member.removed` are all bounded, targeted removals where the row is the only thing that changed and no other event would tell you about it.
+This is deliberate. A workspace delete tears down every membership in the subtree at once, so per-member events would be a burst of requests, with no retry, each redundant with the `workspace.deleted` that accompanies it.
 
-Note the asymmetry with **user-deletion cleanup**: deleting a *user* does still fire `member.removed` per row, because there is no `workspace.deleted` to stand in for it — the workspaces survive, only that user's seats disappear.
+**User deletion** is different: deleting a user fires `member.removed` for each of their memberships, because the workspaces survive and only their seats disappear. Their pending invitations are deleted without `invite.*` events. A workspace they owned passes to the nearest owner above it or, with none, to its most senior member (that member's `member.removed` fires); one with no member of its own to pass to is deleted with its subtree, with a `workspace.deleted` for each workspace and, unlike a workspace delete, a `member.removed` for each membership in them.
 
-<Note>
-  The **idempotent already-member accept** is a no-op: it marks the invite `accepted` (so `invite.accepted` still fires) but creates no membership row, so **no** `member.added` fires.
-</Note>
+## A Receiver
+
+A handler that keeps a seat table in sync. Verify the signature first, as on the [webhooks page](/v8/webhooks#signature-verification), then answer `2xx` quickly: workspace events don't wait for your answer, so do slow work after responding.
+
+```ts
+import crypto from "crypto";
+
+type WorkspaceEvent =
+  | { type: "workspace.invite.created" | "workspace.invite.accepted" | "workspace.invite.declined" | "workspace.invite.revoked"; projectId: string; actingUserId: string | null; data: { invitationId: string; workspaceId: string } }
+  | { type: "workspace.member.added" | "workspace.member.removed"; projectId: string; actingUserId: string | null; data: { workspaceId: string; userId: string } }
+  | { type: "workspace.deleted"; projectId: string; actingUserId: string | null; data: { workspaceId: string } };
+
+// Your own storage: replace with your database.
+const seats = new Map<string, Set<string>>(); // workspaceId -> userIds
+
+function isSigned(body: unknown, signature: string, timestamp: string, secret: string): boolean {
+  const expected = crypto
+    .createHmac("sha256", secret)
+    .update(`${timestamp}.${JSON.stringify(body)}`)
+    .digest("hex");
+  const expectedBytes = Buffer.from(expected, "hex");
+  const signatureBytes = Buffer.from(signature, "hex");
+  return (
+    expectedBytes.length === signatureBytes.length &&
+    crypto.timingSafeEqual(expectedBytes, signatureBytes)
+  );
+}
+
+export function handleWorkspaceWebhook(
+  body: WorkspaceEvent,
+  headers: { "x-signature"?: string; "x-timestamp"?: string },
+  secret: string
+): number {
+  const signature = headers["x-signature"];
+  const timestamp = headers["x-timestamp"];
+  if (!signature || !timestamp || !isSigned(body, signature, timestamp, secret)) return 401;
+
+  switch (body.type) {
+    case "workspace.member.added": {
+      const set = seats.get(body.data.workspaceId) ?? new Set<string>();
+      set.add(body.data.userId);
+      seats.set(body.data.workspaceId, set);
+      break;
+    }
+    case "workspace.member.removed":
+      seats.get(body.data.workspaceId)?.delete(body.data.userId);
+      break;
+    case "workspace.deleted":
+      seats.delete(body.data.workspaceId); // the whole roster goes with it
+      break;
+    default:
+      // invite.* events: track invitation state if your app shows it.
+      break;
+  }
+  return 200;
+}
+```
+
+The owner is never a member, so a seat table built from `member.*` events leaves owners out; count them from each workspace's `ownerId`.
 
 ## Uninstalling the Bundle
 
-The Workspaces bundle is purely additive — it touches no other bundle's tables, so uninstall has **empty cross-bundle actions**. Uninstalling drops the three workspace tables (invitations → members → workspaces) and the data in them.
+Uninstalling the `workspaces` bundle drops its three tables (workspaces, members and invitations) and the data in them. It touches no other bundle's tables.
 
 <Warning>
   **Uninstall fires NO per-workspace webhook.** Unlike deleting workspaces one at a time (which fires `workspace.deleted` per workspace), tearing the whole bundle out does not emit a `workspace.deleted` for each workspace. Your own data tagged with workspace ids is **your responsibility** — Sublay never touches it and does not notify you per-workspace on uninstall. Back up or reconcile before uninstalling.
@@ -63,6 +139,8 @@ The Workspaces bundle is purely additive — it touches no other bundle's tables
 
 ## See Also
 
+- [Webhooks](/v8/webhooks): configuration, the envelope and signature verification
 - [Webhook integration](/v8/sdk/app-notifications/webhook-integration)
 - [Delete Workspace API](/v8/api-reference/workspaces/delete-workspace)
+- [Transfer Ownership API](/v8/api-reference/workspaces/transfer-ownership)
 - [Workspace Invitation data model](/v8/data-models/workspace-invitation)

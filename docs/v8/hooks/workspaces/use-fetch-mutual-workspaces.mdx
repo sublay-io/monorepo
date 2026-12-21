@@ -1,6 +1,6 @@
 ---
 title: "Fetch mutual workspaces"
-description: "Fetch the workspaces the current user and another user have in common"
+description: "Fetch the workspaces the user and another user have in common"
 icon: "plug"
 ---
 
@@ -12,59 +12,94 @@ icon: "plug"
 
 ## Overview
 
-`useFetchMutualWorkspaces` returns a callable that fetches one page of the workspaces both the current user and another user are in — their workspaces in common. The actor is derived from the bearer token — no `actingUserId` is sent. Each row's `reasons` is the **current user's** standing on it.
+`useFetchMutualWorkspaces` returns a function that fetches one page of the workspaces both the signed-in user and another user are in, such as "Workspaces you share" on a profile page. Each row's `reasons` is the **signed-in user's** standing on it; the other user's isn't returned. The user must be signed in.
+
+An id that matches no user returns an empty page, and the user's own id returns their own workspaces.
 
 ## Usage Example
 
 ```tsx
-import { useFetchMutualWorkspaces } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useFetchMutualWorkspaces, useUser, type Workspace } from "@sublay/react-js";
 
 function SharedWorkspaces({ otherUserId }: { otherUserId: string }) {
+  const { user } = useUser();
   const fetchMutualWorkspaces = useFetchMutualWorkspaces();
+  const [shared, setShared] = useState<Workspace[]>([]);
 
-  const load = async () => {
-    const { data } = await fetchMutualWorkspaces({
-      userId: otherUserId,
-      relation: "direct", // workspaces you're both owners or members of
-      limit: 20,
-    });
-    data.forEach((workspace) => console.log(workspace.name, workspace.reasons));
-  };
+  // Runs again when the user signs in, signs out or switches accounts.
+  useEffect(() => {
+    setShared([]);
+    if (!user || user.id === otherUserId) return;
+    let cancelled = false;
+    fetchMutualWorkspaces({ userId: otherUserId, relation: "direct", limit: 10 })
+      .then(({ data }) => {
+        if (!cancelled) setShared(data);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchMutualWorkspaces, otherUserId, user?.id]);
+
+  if (!user || shared.length === 0) return null;
+
+  return (
+    <section>
+      <h2>Workspaces you share</h2>
+      <ul>
+        {shared.map((workspace) => (
+          <li key={workspace.id}>{workspace.name}</li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 ```
 
 ## Parameters
 
-Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
+Passed to the returned function, as one object. Only `userId` is required. A `null` field is left out of the request, the same as leaving it out.
 
 <ParamField body="userId" type="string" required>
-  The other user's ID. An ID that matches no user returns an empty page; your own ID returns your own workspaces.
+  The other user's id. A value that isn't a UUID is refused with `workspace/invalid-params`.
 </ParamField>
 
-<ParamField body="relation" type='"reachable" | "direct" | null'>
-  `"reachable"` (the default): workspaces each of you can open, by any reason. `"direct"`: workspaces each of you owns or has a member row on. `null` is left out of the request.
+<ParamField body="relation" type='"reachable" | "direct" | null' default="reachable">
+  What "in a workspace" means, for both users: `"reachable"`, each can open it for any reason; `"direct"`, each owns it or has a member row on it.
 </ParamField>
 
-<ParamField body="sortDir" type='"desc" | "asc" | null'>
-  Order by creation time: `"desc"` (the default) newest first, `"asc"` oldest first. `null` is left out of the request.
+<ParamField body="sortDir" type='"desc" | "asc" | null' default="desc">
+  The order, by creation time: `"desc"` newest first, `"asc"` oldest first.
 </ParamField>
 
-<ParamField body="page" type="number">
-  Page number. Defaults to `1`.
+<ParamField body="page" type="number | null" default={1}>
+  The page to fetch, from `1`.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Results per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 workspace/invalid-query`, never lowered to `100`.
+<ParamField body="limit" type="number | null" default={20}>
+  Workspaces per page, from `1` to `100`. A larger value is refused with `workspace/invalid-query`.
 </ParamField>
 
-<ParamField body="include" type="WorkspaceIncludeParam">
-  A single value or an array. The only value is `"memberCount"`: it adds each row's **direct** member count.
+<ParamField body="include" type='"memberCount" | "memberCount"[] | null'>
+  Extra data to add to each row. The only value is `"memberCount"`: the number of members of that workspace itself.
 </ParamField>
 
 ## Returns
 
-Returns a `PaginatedResponse<Workspace>` (`{ data, pagination }`).
+The function resolves to `{ data, pagination }`: `data` holds the page's [workspaces](/v8/data-models/workspace), each with the signed-in user's `reasons`, and `pagination` is `{ page, pageSize, totalPages, totalItems, hasMore }`.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as a missing `userId`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `workspace/invalid-params` | `userId` isn't a UUID |
+| `workspace/invalid-query` | A value is out of range or unknown. `param` names it |
 
 ## See Also
 
-- [Fetch Mutual Workspaces API](/v8/api-reference/workspaces/fetch-mutual-workspaces)
+- [Fetch Mutual Workspaces](/v8/api-reference/workspaces/fetch-mutual-workspaces): the endpoint
+- [Fetch many workspaces](/v8/hooks/workspaces/use-fetch-many-workspaces)
+- [Use workspace list](/v8/hooks/workspace-lists/use-workspace-list)

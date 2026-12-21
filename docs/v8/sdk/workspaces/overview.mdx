@@ -14,13 +14,14 @@ The React/React Native surface is a set of plain hooks re-exported from `@sublay
 ## Key Concepts
 
 - **[capabilities vs permissions](/v8/data-models/workspace-member#the-two-arrays-capabilities-vs-permissions)** — Sublay enforces the closed `capabilities` vocabulary; it is blind to your opaque `permissions`.
-- **[Ownership](/v8/data-models/workspace#ownership)** — one owner per workspace (the creator); ancestor owners are gods over descendants.
-- **[Reach & the wall/door rule](/v8/data-models/workspace#reach-and-the-wall-door-rule)** — strict per-node by default; opt-in downward reach via the child-owned `inheritsFromParent` flag.
+- **[Ownership](/v8/data-models/workspace#ownership)** — one owner per workspace (the creator, until it is transferred, by them or an owner above, or their account is deleted). The owner of a workspace can do everything in every workspace below it, whatever the inherit flags say.
+- **[Reach & the wall/door rule](/v8/data-models/workspace#reach-and-the-wall-door-rule)** — a member's capabilities count only on the workspace they were added to, unless the sub-workspace opens its `inheritsFromParent` flag; then capabilities held on the parent reach down into it. Permissions and rank never reach.
+- **Depth** — a root workspace has `depth` 0, and a workspace can sit at most 10 levels below its root. A workspace can't be moved to another parent.
 - **[Invitations](/v8/data-models/workspace-invitation#acceptance-model)** — identity-matched + verified-email, **no token**.
 
 ## Project Settings
 
-Three project-level settings configure this bundle. They live under `workspaces` in your project's `settings` blob — set them in the dashboard under **Settings → project settings**, or via the update-project-settings endpoint. All three are **absent by default**, and absent means the strict behavior in the table below.
+Three project settings configure this bundle. They live under `workspaces` in your project's settings; set them in the dashboard under **Settings → General → SDK** (the **Workspace Invites** and **Workspace Inheritance** cards). All three are unset by default, and unset means the default in the table below. Client apps can't read them.
 
 ```json Project settings
 {
@@ -36,7 +37,7 @@ Three project-level settings configure this bundle. They live under `workspaces`
 |---------|------|---------|--------------|
 | `workspaces.inviteAcceptUrl` | `string` | *(none)* | The page in **your** app that surfaces workspace invitations. Invitation emails deep-link to it, with a fixed `?workspaceInviteId=<id>` appended (any query string you already have on the URL is preserved). **Required before any invitation can be created** — see the warning below. |
 | `workspaces.inheritsDefault` | `boolean` | `false` | The [`inheritsFromParent`](/v8/data-models/workspace#reach-and-the-wall-door-rule) flag new workspaces are **born with**. `false` (the default) means every workspace starts **sealed** — no downward reach. Set it to `true` if your product wants an org's authority to flow into sub-workspaces by default. This is read at create time only; it is never accepted from client input — sending `inheritsFromParent` on [Create Workspace](/v8/api-reference/workspaces/create-workspace) is a `400`, not a silent override — and changing it does not retroactively alter existing workspaces. |
-| `workspaces.inheritEnforced` | `boolean` | `false` | Locks `inheritsFromParent` to the project default so workspace **owners cannot flip it**. While `true`, [`useUpdateWorkspaceInheritFlag`](/v8/hooks/workspaces/use-update-workspace-inherit-flag) fails with `403 workspace/inherit-enforced`. Use it when the wall/door policy is a product decision rather than a per-team one. |
+| `workspaces.inheritEnforced` | `boolean` | `false` | Freezes `inheritsFromParent` so workspace **owners cannot flip it**: new workspaces are created with `inheritsDefault`, and existing ones keep the value they have, even one that differs from the default. While `true`, [`useUpdateWorkspaceInheritFlag`](/v8/hooks/workspaces/use-update-workspace-inherit-flag) fails with `403 workspace/inherit-enforced`. Use it when the wall/door policy is a product decision rather than a per-team one. |
 
 <Warning>
   **Set `workspaces.inviteAcceptUrl` before you ship invitations.** It has no default, so a freshly added bundle has none — and an invitation is delivered as an email whose only call to action is that deep-link.
@@ -50,9 +51,9 @@ Three project-level settings configure this bundle. They live under `workspaces`
 
 ## What a Client App Can Do
 
-**All 22 workspace endpoints are callable from a browser or mobile app with a normal signed-in user's bearer token** — including every management operation: editing a workspace, deleting it, transferring ownership, flipping the inherit flag, editing a member's capabilities/rank, removing a member, offboarding across a subtree, and the full invite lifecycle (create, list, revoke, resend). Every one of these is exposed as a `@sublay/core` hook and as a `@sublay/js` function. **A members-management panel needs no server-side code and no hand-rolled `fetch`.**
+**All 24 workspace endpoints can be called from a browser or mobile app with a signed-in user's token**, management included: editing a workspace, deleting it, transferring ownership, changing the inherit flag, editing a member's capabilities and rank, removing a member, removing someone from a whole subtree, and every invitation step (create, list, revoke, resend, accept, decline). Each one is a hook in `@sublay/react-js` (and `@sublay/react-native`, `@sublay/expo`) and a function in `@sublay/js`, so a settings page or a members panel needs no server code.
 
-With a client token, every endpoint in the bundle resolves the actor from that token and authorizes the action against **that user's own standing** on the workspace. Most routes enforce this in guard middleware ahead of the controller; the self-scoped ones (create a workspace, list your own, list the ones you share with another user, read your own membership, leave, accept or decline an invite, read your own invites or your own authority) carry no guard middleware and authorize inside the controller instead. The one endpoint that does not require a token at all is the single-workspace read, [`GET /workspaces/:workspaceId`](/v8/api-reference/workspaces/fetch-workspace) — it takes an *optional* token and returns the workspace when visibility permits. Everything else requires a signed-in user, and whether the call then succeeds depends on their standing:
+With a user's token, every endpoint acts as that user and checks **that user's own standing** on the workspace. Every endpoint needs a signed-in user. [`GET /workspaces/:workspaceId`](/v8/api-reference/workspaces/fetch-workspace) accepts a request without one, but answers it with `404 workspace/not-found`, since nobody signed in has a relation to any workspace. Suspension doesn't affect workspaces: a suspended user can still create, edit, delete and transfer workspaces. Whether a signed-in call succeeds depends on the user's standing:
 
 | Rule | Meaning |
 |------|---------|
@@ -112,6 +113,23 @@ Naming an acting user is not a hint or an audit field. It **binds**: if the name
 Backends that need to do something a normal member could not — reset a team, seed an org, repair a bad grant — act **as the workspace owner**:
 
 ```typescript
+import { SublayClient } from "@sublay/node";
+
+const sublay = await SublayClient.init({
+  projectId: "YOUR_PROJECT_ID",
+  apiKey: process.env.SUBLAY_API_KEY!,
+});
+
+const workspaceId = "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94";
+const targetUserId = "c3a9e7d2-1b4f-4e6a-8d5c-2f7b9a0e1d36";
+const supportUserId = "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57"; // anyone related to the workspace
+
+// Read the workspace as someone who can see it, to learn who owns it.
+const workspace = await sublay.workspaces.fetchWorkspace({
+  workspaceId,
+  actingUserId: supportUserId,
+});
+
 // Full authority, carried out under the owner's user id.
 await sublay.workspaces.updateWorkspaceMember({
   workspaceId,
@@ -121,7 +139,7 @@ await sublay.workspaces.updateWorkspaceMember({
 });
 ```
 
-The owner resolves the full capability vocabulary and apex rank, so nothing is out of reach, and the resulting webhooks carry that user id.
+The owner holds every capability and skips the rank checks, so nothing on the workspace is out of reach. Any webhook the call fires carries the owner's id as `actingUserId`. The owner of a workspace above this one has the same reach.
 
 <Warning>
   **This is naming, not authentication.** A service key may name any user in the project. The server checks that the id is a user in this project (`404 workspace/user-not-found` otherwise), so a deleted user can't be named, but nothing more: the user id on a webhook tells you what the caller **claimed**, with the same trust level as the key itself. It is not evidence a person acted.
@@ -243,7 +261,7 @@ Between the two, on the routes that check the acting user's standing before anyt
     }
     ```
 
-    A workspaces `GET` or `DELETE` whose raw query string holds **1,000 or more `&`-separated segments** is refused before its parameters are checked against the route's schema. The most any workspaces request may carry is 999; the largest query vocabulary on the bundle is five parameters, so no real call comes near it.
+    A workspaces `GET` or `DELETE` whose raw query string holds **1,000 or more `&`-separated segments** is refused before its parameters are checked against the route's schema. The most any workspaces request may carry is 999; the largest query vocabulary on the bundle is seven parameters, so no real call comes near it.
 
     **This is a rule about the query string's length, not about which names are in it.** The parser's budget is spent per `&`-separated segment, and a segment that parses to nothing spends it just the same — so 1,000 bare ampersands (`?&&&…`), 1,000 copies of `__proto__=1` (a name the parser discards on sight, leaving no key behind), and 1,000 copies of an ordinary *declared* parameter such as `include=` all reach the limit identically and are all refused identically. Which names you used has nothing to do with it, and neither does whether any of them is reserved.
 
@@ -338,9 +356,10 @@ Between the two, on the routes that check the acting user's standing before anyt
 [`acceptWorkspaceInvite`](/v8/api-reference/workspaces/invitations/accept-invite) is bound like everything else, so a backend auto-join flow must satisfy the invitee's own gates:
 
 - the invitation must be **actually addressed to** the named user (by `userId`, or by an email that matches their account) — accepting Alice's invite while naming Bob is a `404 workspace/invite-not-found`;
-- the named user's **email must be verified** — otherwise `403 workspace/email-not-verified`.
+- the named user's **email must be verified** — otherwise `403 workspace/email-not-verified`. Users from external sign-in start unverified, and only they can change that (by setting a password and confirming the address), so until then a backend can't accept for them ([why](/v8/data-models/workspace-invitation#users-without-a-verified-email));
+- the invitation must be `pending` and not past `expiresAt` — otherwise `409 workspace/not-pending`.
 
-The same two gates apply to [`declineWorkspaceInvite`](/v8/api-reference/workspaces/invitations/decline-invite). There is no key bypass for either: ownership and membership have exactly three doors (create, accept an invite, receive a transfer) and all three enforce verification identically.
+The same identity and email gates apply to [`declineWorkspaceInvite`](/v8/api-reference/workspaces/invitations/decline-invite), and [`fetchMyWorkspaceInvites`](/v8/api-reference/workspaces/invitations/list-my-invites) lists the named user's own invitations. A service key has no other way to add a member: a member row comes only from accepting an invitation, or from an [ownership transfer](/v8/api-reference/workspaces/transfer-ownership) that keeps the previous owner as a member. Accepting gives membership only, never ownership.
 
 ### Consequence: a Tier Cannot Grow Itself
 
@@ -350,29 +369,62 @@ Rank is strict — you may only act on, and invite at, a rank **strictly below**
 |---|---|
 | a rank-6 member, as a rank-5 manager | that manager (`actingUserId: manager.id`) |
 | **another rank-5 manager** | someone ranked 0–4, or the owner |
-| **a rank-0 member** | the **owner** — no ranked member clears the floor |
+| **a rank-0 member** | the **owner**, an ancestor owner, or a reach-holder with no member row here. Someone with a member row here can't, except an ancestor owner setting a rank with Update Member |
 
 If your "add a manager" button is server-driven, act as the owner for it. The floor applies only to an actor with a **direct member row** on the workspace, so it is skipped for an owner or ancestor owner, and for a cross-node [reach](/v8/data-models/workspace#reach-and-the-wall-door-rule) holder with no direct row. A key always names its actor on these routes, so it faces exactly that actor's floors.
 
 ## Choosing a Rank
 
-Almost every rule the ladder enforces is **relative** — act only on someone strictly below you, assign only strictly below yourself (minting rank 0 is the one absolute exception, below) — so rank can be named in either coordinate, on [Create Invite](/v8/api-reference/workspaces/invitations/create-invite) and [Update Member](/v8/api-reference/workspaces/members/update-member) alike:
+Every rule the ladder enforces is **relative** — act only on someone strictly below you, assign only strictly below yourself — so rank can be named in either coordinate, on [Create Invite](/v8/api-reference/workspaces/invitations/create-invite) and [Update Member](/v8/api-reference/workspaces/members/update-member) alike:
 
 ```tsx
-const createWorkspaceInvite = useCreateWorkspaceInvite();
+import { useState } from "react";
+import { useUpdateWorkspaceMember } from "@sublay/react-js";
 
-// Relative — "one rung below me". Usually what you mean.
-await createWorkspaceInvite({ workspaceId, email, relativeRank: 1 });
+function RankButtons({
+  workspaceId,
+  targetUserId,
+}: {
+  workspaceId: string;
+  targetUserId: string;
+}) {
+  const updateWorkspaceMember = useUpdateWorkspaceMember();
+  const [saving, setSaving] = useState(false);
 
-// Absolute — a specific position on the ladder.
-await createWorkspaceInvite({ workspaceId, email, rank: 10 });
+  async function setRank(rank: { relativeRank: number } | { rank: number }) {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await updateWorkspaceMember({ workspaceId, targetUserId, ...rank });
+    } catch {
+      alert("Couldn't change the rank.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      {/* Relative: "one rung below me". Usually what you mean. */}
+      <button disabled={saving} onClick={() => setRank({ relativeRank: 1 })}>
+        Just below me
+      </button>
+      {/* Absolute: a specific position on the ladder. */}
+      <button disabled={saving} onClick={() => setRank({ rank: 10 })}>
+        Rank 10
+      </button>
+    </>
+  );
+}
 ```
+
+Show these buttons only to a user with `edit-member-access` who outranks the target: read both from [useFetchWorkspaceAuthority](/v8/hooks/workspaces/use-fetch-workspace-authority) and the [roster](/v8/hooks/workspaces/use-fetch-workspace-members).
 
 The same two fields exist on the `@sublay/js` and `@sublay/node` equivalents — this is a server-side rule, not a hook convenience.
 
 The two are **mutually exclusive**: sending both is a `400`. Storage stays absolute — a relative offset is resolved to a number at write time and the member row holds that number.
 
-Reads return **both**. The roster and member-standing reads each carry `rank` (absolute) alongside `relativeRank` (that member's position as an offset from *you*, where `-3` means "three rungs above you"). So there is no "write 2, read 5" asymmetry to reconcile — you can read back in the same coordinate you wrote in. The authority read carries `rank` only: its subject is *you*, so an offset from yourself could only ever be `0`.
+Reads return **both**. The roster and member-standing reads each carry `rank` (absolute) alongside `relativeRank` (that member's position as an offset from *you*, where `-3` means "three rungs above you"). On other people's entries both are left out unless you can manage people on the workspace; your own are always there. So there is no "write 2, read 5" asymmetry to reconcile — you can read back in the same coordinate you wrote in. The authority read carries `rank` only: its subject is *you*, so an offset from yourself could only ever be `0`.
 
 <Info>
   **`relativeRank: 1` is the happy path, and the invite default.** Omit *both* rank fields on an invite and the server applies `relativeRank: 1` — one rung below the inviter. That is well defined for every actor (an inviter with no member row here anchors at apex, so their default lands on rank 0) and, by construction, it can never fail the rank floor. There is no equivalent default on [Update Member](/v8/api-reference/workspaces/members/update-member): omitting both there means **rank unchanged**, so editing someone's capabilities never quietly moves them on the ladder.
@@ -384,9 +436,9 @@ An offset is measured from **your own rank on this workspace if you hold a membe
 
 Owners, ancestor owners and reach holders normally have no row on the node in question, so they normally anchor at apex — but that is a coincidence of the common case, not the rule. An ancestor owner who *also* sits in this node's roster measures from that row: Alice owns `root` and is rank 3 on `child`, so on `child` her `relativeRank: 1` resolves to rank **4**, and she reads `child`'s rank-0 member back as `-3`. See [rank semantics](/v8/data-models/workspace-member#the-anchor-your-member-row-not-what-kind-of-actor-you-are).
 
-One consequence worth knowing: because an in-ladder anchor is `>= 0` and a write offset is `>= 1`, **a direct member can never mint rank 0 through the relative form** — the arithmetic simply cannot reach it. The absolute form does not need a special case either. Naming `rank: 0` outright is refused by the ordinary **assign rule**, which requires a strictly larger number than your own: an actor with a member row here is at rank `>= 0`, and nothing is strictly below `0`. They get `403 workspace/insufficient-rank` — *"You may only set ranks strictly below your own."* on [Update Member](/v8/api-reference/workspaces/members/update-member), or *"You may only invite at a rank strictly below your own."* on [Create Invite](/v8/api-reference/workspaces/invitations/create-invite).
+One consequence worth knowing: because an in-ladder anchor is `>= 0` and a write offset is `>= 1`, **a direct member can never mint rank 0 through the relative form** — the arithmetic simply cannot reach it. The absolute form does not need a special case either. Naming `rank: 0` outright is refused by the ordinary **assign rule**, which requires a strictly larger number than your own: an actor bound by it (a member row here, and no ownership of this workspace or one above) is at rank `>= 0`, and nothing is strictly below `0`. They get `403 workspace/insufficient-rank` — *"You may only set ranks strictly below your own."* on [Update Member](/v8/api-reference/workspaces/members/update-member), or *"You may only invite at a rank strictly below your own."* on [Create Invite](/v8/api-reference/workspaces/invitations/create-invite).
 
-There is **no separate "only the owner may assign rank 0" check** — owners are the only minters of rank 0 because they skip the rank block entirely, not because a guard names them. So rank 0 is reachable by the owner, and by any actor with **no member row on this workspace** — an ancestor owner or a [reach](/v8/data-models/workspace#reach-and-the-wall-door-rule) holder — who skips or clears the same floor and, from `relativeRank: 1`, anchors at apex and lands on 0.
+There is **no separate "only the owner may assign rank 0" check**. Rank 0 is out of reach only for an actor bound by the assign rule: one with a member row here who doesn't own this workspace or one above it. Everyone else skips the rule: the owner, an ancestor owner (even one with a row here, who can send `rank: 0`), and a [reach](/v8/data-models/workspace#reach-and-the-wall-door-rule) holder with no row here. Without a row they also anchor at apex, so their `relativeRank: 1` lands on 0.
 
 <Warning>
   **A relative offset is a snapshot, not a live link.** It is resolved once, at write time, and frozen as an absolute number. Invite at `relativeRank: 1` while you are rank 1 and they land on rank 2 — get promoted to rank 0 later and they are still 2, now two rungs below you rather than one. Nothing re-derives.
@@ -397,50 +449,242 @@ There is **no separate "only the owner may assign rank 0" check** — owners are
 <Warning>
   **Omitting the rank field is the easiest way in the whole API to mint rank 0.** "One rung below me" is measured from your anchor, and an inviter with **no member row on this workspace** anchors at apex — so for an **owner**, an **ancestor owner** or a **reach holder** with no direct row, the default lands on **rank 0**, the most senior rung there is. Everything else in this bundle gates that rung carefully; the default reaches it by leaving a field off.
 
-  It is semantically correct — one below apex *is* the top rung — and it is not changing. But it inverts the usual instinct that omitting a field is the conservative choice. The case to watch is a **backend invite flow**: a server route that invites people with a service key acting as the owner and no rank field creates a workspace of rank-0 members, each able to manage all the others and none manageable by anyone but the owner. A service-key flow that wants new members at the **bottom** of the ladder has to name a coordinate — an absolute `rank`, or a `relativeRank` anchored on an `actingUserId` who actually sits in the ladder.
+  It is semantically correct — one below apex *is* the top rung — and it is not changing. But it inverts the usual instinct that omitting a field is the conservative choice. The case to watch is a **backend invite flow**: a server route that invites people with a service key acting as the owner and no rank field creates a workspace of rank-0 members: none of them can manage another, and only someone outside the ladder (the owner, an owner above, or a reach-holder with no member row here) can manage any of them. A service-key flow that wants new members at the **bottom** of the ladder has to name a coordinate — an absolute `rank`, or a `relativeRank` anchored on an `actingUserId` who actually sits in the ladder.
 
   **The milder version applies to in-ladder inviters.** A lead at rank 0 who invites six people with no rank field gets six rank-1 members — and equals cannot act on equals, so none of those six can manage each other. Only the lead can manage any of them. That is often exactly right for a flat team. But if your product has tiers, say so on the invite instead of discovering the flat layer later.
 </Warning>
 
 ### When You Want Absolute Instead
 
-`rank` is the escape hatch, and it is the right call whenever the number means something in your product rather than something about the caller. It buys more freedom and costs more care: naming a rank you are not entitled to grant is a `403 workspace/insufficient-rank`, and `rank: 0` is simply the extreme case of that — no one holding a row on this workspace can name it. A relative offset clears the **rank floor** by construction — but that is the floor specifically, not a blanket exemption from the rank checks.
+`rank` is the escape hatch, and it is the right call whenever the number means something in your product rather than something about the caller. It buys more freedom and costs more care: naming a rank you are not entitled to grant is a `403 workspace/insufficient-rank`, and `rank: 0` is simply the extreme case of that — no one bound by the rank rules can name it. A relative offset clears the **rank floor** by construction — but that is the floor specifically, not a blanket exemption from the rank checks.
 
 One pattern some apps like — **not** the prescribed approach, just one that works — is a set of named tier constants with gaps left for later:
 
-```tsx
+```typescript
+import { SublayClient } from "@sublay/node";
+
+const sublay = await SublayClient.init({
+  projectId: "YOUR_PROJECT_ID",
+  apiKey: process.env.SUBLAY_API_KEY!,
+});
+
 const TIER = { ADMIN: 0, MANAGER: 10, STAFF: 20 } as const;
 
-await createWorkspaceInvite({ workspaceId, email, rank: TIER.MANAGER });
+// Acting as the owner, who may set any rank.
+await sublay.workspaces.updateWorkspaceMember({
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
+  targetUserId: "c3a9e7d2-1b4f-4e6a-8d5c-2f7b9a0e1d36",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
+  rank: TIER.MANAGER,
+});
 ```
 
 Apps built this way will naturally prefer absolute input — they already know the number they want, and computing `TIER.MANAGER - myRank` just to send it relatively would be a detour. That is precisely why absolute stays. Apps whose hierarchy is a real chain of command, where "under me" is the actual intent, are better served by `relativeRank`. Neither is deprecated.
 
 ## Quick Start
 
+Four pieces cover most apps: a form that creates a workspace or a sub-workspace, a settings panel that shows only the actions the user may take, a [workspace switcher](#building-a-workspace-switcher), and a members panel (see [Membership](#membership) and [Invitations](#invitations)).
+
+**Create a workspace or a sub-workspace.** The user who creates a workspace owns it. A root workspace needs a verified email; a sub-workspace needs `create-sub-workspace` on the parent, which its owner always has.
+
 ```tsx
-import {
-  useCreateWorkspace,
-  useCreateWorkspaceInvite,
-  useFetchMyWorkspaceInvites,
-  useAcceptWorkspaceInvite,
-} from "@sublay/react-js";
+import { useState, type FormEvent } from "react";
+import { isSublayError, useCreateWorkspace, useUser, type Workspace } from "@sublay/react-js";
 
-function CreateTeam() {
+function CreateWorkspaceForm({
+  parentWorkspaceId = null, // a workspace id for a sub-workspace
+  onCreated,
+}: {
+  parentWorkspaceId?: string | null;
+  onCreated: (workspace: Workspace) => void;
+}) {
+  const { user } = useUser();
   const createWorkspace = useCreateWorkspace();
+  const [name, setName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
 
-  async function onCreate() {
-    const workspace = await createWorkspace({ name: "Acme Inc" });
-    console.log("owner:", workspace.ownerId);
-  }
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (saving || !name.trim()) return;
+    setSaving(true);
+    setMessage("");
+    try {
+      const workspace = await createWorkspace({ name: name.trim(), parentWorkspaceId });
+      setName("");
+      onCreated(workspace);
+    } catch (err) {
+      if (isSublayError(err) && err.code === "workspace/email-not-verified") {
+        setMessage("Verify your email to create a workspace.");
+      } else if (isSublayError(err) && err.code === "workspace/max-depth-exceeded") {
+        setMessage("Workspaces can't be nested any deeper.");
+      } else {
+        setMessage("Couldn't create the workspace. Try again.");
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
 
-  return <button onClick={onCreate}>Create workspace</button>;
+  if (!user) return <p>Sign in to create a workspace.</p>;
+
+  return (
+    <form onSubmit={handleSubmit}>
+      <input
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        maxLength={100}
+        placeholder="Workspace name"
+      />
+      <button type="submit" disabled={saving || !name.trim()}>
+        {saving ? "Creating..." : parentWorkspaceId ? "Create sub-workspace" : "Create workspace"}
+      </button>
+      {message && <p>{message}</p>}
+    </form>
+  );
 }
 ```
 
+Show the sub-workspace form only where the user's [authority](#authority) includes `create-sub-workspace`.
+
+**A settings panel.** Fetch the user's authority on the workspace and show each control only to someone who can use it: renaming needs `edit-workspace`, and deleting or transferring needs the owner of the workspace or of one above it (a `reasons` entry of type `owner` or `ancestor-owner`). Deleting a workspace deletes every workspace below it.
+
+```tsx
+import { useEffect, useState } from "react";
+import {
+  useDeleteWorkspace,
+  useFetchWorkspace,
+  useFetchWorkspaceAuthority,
+  useTransferWorkspaceOwnership,
+  useUpdateWorkspace,
+  useUser,
+  type Workspace,
+  type WorkspaceAuthority,
+} from "@sublay/react-js";
+
+function WorkspaceSettings({ workspaceId, onGone }: { workspaceId: string; onGone: () => void }) {
+  const { user } = useUser();
+  const fetchWorkspace = useFetchWorkspace();
+  const fetchWorkspaceAuthority = useFetchWorkspaceAuthority();
+  const updateWorkspace = useUpdateWorkspace();
+  const deleteWorkspace = useDeleteWorkspace();
+  const transferWorkspaceOwnership = useTransferWorkspaceOwnership();
+
+  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [authority, setAuthority] = useState<WorkspaceAuthority | null>(null);
+  const [name, setName] = useState("");
+  const [newOwnerId, setNewOwnerId] = useState(""); // a user id, e.g. picked from the members list
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  // Runs again when the user signs in, signs out or switches accounts.
+  useEffect(() => {
+    setWorkspace(null);
+    setAuthority(null);
+    setMessage("");
+    if (!user) return;
+    let cancelled = false;
+    Promise.all([fetchWorkspace({ workspaceId }), fetchWorkspaceAuthority({ workspaceId })])
+      .then(([loaded, standing]) => {
+        if (cancelled) return;
+        setWorkspace(loaded);
+        setName(loaded.name);
+        setAuthority(standing);
+      })
+      .catch(() => {
+        if (!cancelled) setMessage("This workspace doesn't exist or you can't open it.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchWorkspace, fetchWorkspaceAuthority, workspaceId, user?.id]);
+
+  if (!user) return <p>Sign in to manage this workspace.</p>;
+  if (!workspace || !authority) return message ? <p>{message}</p> : null;
+
+  const canRename = authority.capabilities.includes("edit-workspace");
+  const isOwner = authority.reasons.some((r) => r.type === "owner" || r.type === "ancestor-owner");
+
+  // One action at a time: every button is disabled while one runs.
+  const run = async (action: () => Promise<void>, failure: string) => {
+    if (busy) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      await action();
+    } catch {
+      setMessage(failure);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section>
+      <h2>{workspace.name}</h2>
+
+      {canRename && (
+        <div>
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
+          <button
+            disabled={busy || !name.trim() || name.trim() === workspace.name}
+            onClick={() =>
+              run(async () => {
+                setWorkspace(await updateWorkspace({ workspaceId, name: name.trim() }));
+              }, "Couldn't rename the workspace.")
+            }
+          >
+            Rename
+          </button>
+        </div>
+      )}
+
+      {isOwner && (
+        <div>
+          <input
+            value={newOwnerId}
+            onChange={(e) => setNewOwnerId(e.target.value)}
+            placeholder="New owner's user id"
+          />
+          <button
+            disabled={busy || !newOwnerId}
+            onClick={() =>
+              run(async () => {
+                await transferWorkspaceOwnership({ workspaceId, newOwnerId, previousOwnerDisposition: "demote" });
+                setNewOwnerId("");
+                setAuthority(await fetchWorkspaceAuthority({ workspaceId }));
+              }, "Couldn't transfer the workspace. The new owner needs a verified email.")
+            }
+          >
+            Transfer ownership
+          </button>
+
+          <button
+            disabled={busy}
+            onClick={() => {
+              if (!window.confirm(`Delete ${workspace.name} and every workspace inside it?`)) return;
+              run(async () => {
+                await deleteWorkspace({ workspaceId });
+                onGone();
+              }, "Couldn't delete the workspace.");
+            }}
+          >
+            Delete workspace
+          </button>
+        </div>
+      )}
+
+      {message && <p>{message}</p>}
+    </section>
+  );
+}
+```
+
+With `previousOwnerDisposition: "demote"` the previous owner stays on as a member, with the `previousOwnerCapabilities` and `previousOwnerRank` you pass. The sample passes neither, so they keep no capabilities beyond `view`, at one rung below the user (rank 0 when the user has no member row here). With `"remove"`, the default, they leave the workspace. Reading the authority again after the transfer updates which controls show. Someone who owns a workspace above keeps `ancestor-owner`, and every control, whoever owns this one.
+
 ## Workspace Lists
 
-[`GET /workspaces`](/v8/api-reference/workspaces/fetch-workspaces) lists the caller's workspaces, and [`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list) keeps such a list in the Redux store with load-more. Three filters shape it:
+[`GET /workspaces`](/v8/api-reference/workspaces/fetch-workspaces) lists the signed-in user's workspaces, and [`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list) keeps such a list, with "load more". Three filters shape it:
 
 - **`relation`** — which workspaces. `reachable` (the default) is every workspace the user can open: one they own, one they are a member of, one under a workspace they own, and one a capability they hold on an ancestor [reaches](/v8/data-models/workspace#reach-and-the-wall-door-rule). `direct` is only the workspaces they own or have a member row on.
 - **`parentWorkspaceId`** — where in the tree, within that relation: `none` (top-level only), a workspace id (the workspaces directly under it) or `any` (every level, the default).
@@ -453,16 +697,21 @@ Every row carries `reasons`, the user's standing on it: `owner`, `member`, `ance
 The defaults — `relation: "reachable"`, every level, newest first — list every workspace the user can open. Use `reasons` to group or label the rows: a workspace whose only reason is `ancestor-owner` is one the user oversees from above but was never added to, and one whose only reason is `reach-holder` is one they work in through a capability granted on a parent.
 
 ```tsx
-import { useWorkspaceList } from "@sublay/react-js";
 import { useEffect } from "react";
+import { useUser, useWorkspaceList } from "@sublay/react-js";
 
 function AllWorkspaces() {
-  const { workspaces, hasMore, loading, fetchWorkspaces, loadMore } =
+  const { user } = useUser();
+  const { workspaces, hasMore, loading, error, fetchWorkspaces, loadMore } =
     useWorkspaceList({ listId: "all-workspaces" });
 
+  // Runs again when the user signs in or switches accounts.
   useEffect(() => {
-    fetchWorkspaces();
-  }, []);
+    if (!user) return;
+    fetchWorkspaces({ options: { clearImmediately: true } });
+  }, [fetchWorkspaces, user?.id]);
+
+  if (!user) return <p>Sign in to see your workspaces.</p>;
 
   return (
     <ul>
@@ -475,7 +724,12 @@ function AllWorkspaces() {
           </li>
         );
       })}
-      {hasMore && <button onClick={loadMore} disabled={loading}>Load more</button>}
+      {error && <li>Couldn't load your workspaces.</li>}
+      {hasMore && !loading && (
+        <li>
+          <button onClick={loadMore}>{error ? "Try again" : "Load more"}</button>
+        </li>
+      )}
     </ul>
   );
 }
@@ -490,18 +744,25 @@ To show those workspaces as a tree, fetch them **oldest first** (`sortDir: "asc"
 Under `direct`, a row's parent may not be in the list at all (the user is in the sub-workspace but not in its parent). Treat a row whose parent you haven't seen as a root of its own.
 
 ```tsx
-import { useWorkspaceList, type Workspace } from "@sublay/react-js";
 import { useEffect, useMemo } from "react";
+import { useUser, useWorkspaceList, type Workspace } from "@sublay/react-js";
 
 type Node = { workspace: Workspace; children: Node[] };
 
-function WorkspaceSwitcher() {
-  const { workspaces, hasMore, loading, fetchWorkspaces, loadMore } =
-    useWorkspaceList({ listId: "switcher" });
+function WorkspaceSwitcher({ onSelect }: { onSelect: (workspaceId: string) => void }) {
+  const { user } = useUser();
+  const { workspaces, hasMore, loading, error, fetchWorkspaces, loadMore } =
+    useWorkspaceList({ listId: "workspace-switcher" });
 
+  // Runs again when the user signs in or switches accounts.
   useEffect(() => {
-    fetchWorkspaces({ filters: { relation: "direct", parentWorkspaceId: "any", sortDir: "asc" }, config: { limit: 50 }, options: { fetchImmediately: true } });
-  }, []);
+    if (!user) return;
+    fetchWorkspaces({
+      filters: { relation: "direct", parentWorkspaceId: "any", sortDir: "asc" },
+      config: { limit: 50 },
+      options: { fetchImmediately: true, clearImmediately: true },
+    });
+  }, [fetchWorkspaces, user?.id]);
 
   // One pass: oldest first means a parent's node exists before its children arrive.
   const roots = useMemo(() => {
@@ -521,27 +782,30 @@ function WorkspaceSwitcher() {
     <ul>
       {nodes.map((n) => (
         <li key={n.workspace.id}>
-          {n.workspace.name}
+          <button onClick={() => onSelect(n.workspace.id)}>{n.workspace.name}</button>
           {n.children.length > 0 && render(n.children)}
         </li>
       ))}
     </ul>
   );
 
+  if (!user) return <p>Sign in to see your workspaces.</p>;
+
   return (
     <nav>
       {render(roots)}
-      {hasMore && <button onClick={loadMore} disabled={loading}>Load more</button>}
+      {error && <p>Couldn't load your workspaces.</p>}
+      {hasMore && !loading && <button onClick={loadMore}>{error ? "Try again" : "Load more"}</button>}
     </nav>
   );
 }
 ```
 
-Creating a workspace from the switcher with the list's [`createWorkspace`](/v8/hooks/workspace-lists/use-workspace-list) adds it in the right place: last under oldest first (once every page is loaded), first under newest first.
+Creating a workspace with the list's [`createWorkspace`](/v8/hooks/workspace-lists/use-workspace-list), or with [`useWorkspaceListActions`](/v8/hooks/workspace-lists/use-workspace-list-actions) and the same `listId`, adds it in the right place: last under oldest first (once every page is loaded), first under newest first. Deleting one removes only that row; call `refetch()` to drop the sub-workspaces that went with it.
 
 ### Workspaces in Common
 
-[`useFetchMutualWorkspaces`](/v8/hooks/workspaces/use-fetch-mutual-workspaces) lists the workspaces the current user shares with another user, under the same `relation` and `sortDir` — for example, on a profile page, "Workspaces you share". Each row's `reasons` is the current user's standing.
+[`useFetchMutualWorkspaces`](/v8/hooks/workspaces/use-fetch-mutual-workspaces) lists the workspaces the signed-in user shares with another user, under the same `relation` and `sortDir` (there is no `parentWorkspaceId` filter): for example "Workspaces you share" on a profile page. Each row's `reasons` is the signed-in user's standing. A user id that matches nobody returns an empty page.
 
 ## Hooks
 
@@ -549,13 +813,14 @@ Creating a workspace from the switcher with the list's [`createWorkspace`](/v8/h
 
 | Hook | Purpose | Authorization |
 |------|---------|---------------|
-| [`useCreateWorkspace`](/v8/hooks/workspaces/use-create-workspace) | Create a root or child workspace | Verified email (root) / `create-sub-workspace` on the parent (child) |
+| [`useCreateWorkspace`](/v8/hooks/workspaces/use-create-workspace) | Create a root workspace or a sub-workspace | Verified email (root) / `create-sub-workspace` on the parent (sub-workspace) |
 | [`useFetchWorkspace`](/v8/hooks/workspaces/use-fetch-workspace) | Read a single workspace | Visibility |
-| [`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list) | Paginated, filterable list with load-more, kept in Redux | Self-service |
+| [`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list) | A kept list of the user's workspaces, with filters and "load more" | Self-service |
+| [`useWorkspaceListActions`](/v8/hooks/workspace-lists/use-workspace-list-actions) | Fetch, create and delete into a `useWorkspaceList` list, throwing on failure | As for the endpoint |
 | [`useFetchManyWorkspaces`](/v8/hooks/workspaces/use-fetch-many-workspaces) | Fetch one page of the caller's workspaces | Self-service |
 | [`useFetchMutualWorkspaces`](/v8/hooks/workspaces/use-fetch-mutual-workspaces) | Workspaces the caller shares with another user | Self-service |
 | [`useUpdateWorkspace`](/v8/hooks/workspaces/use-update-workspace) | Edit name / metadata | `edit-workspace` (or owner) |
-| [`useUpdateWorkspaceInheritFlag`](/v8/hooks/workspaces/use-update-workspace-inherit-flag) | Flip `inheritsFromParent` | Owner-only |
+| [`useUpdateWorkspaceInheritFlag`](/v8/hooks/workspaces/use-update-workspace-inherit-flag) | Open or seal `inheritsFromParent` | Owner-only; refused while the project sets `inheritEnforced` |
 | [`useDeleteWorkspace`](/v8/hooks/workspaces/use-delete-workspace) | Delete a workspace (cascades the subtree) | Owner-only |
 | [`useTransferWorkspaceOwnership`](/v8/hooks/workspaces/use-transfer-workspace-ownership) | Hand the workspace to a new owner | Owner-only |
 
@@ -566,23 +831,27 @@ Creating a workspace from the switcher with the list's [`createWorkspace`](/v8/h
 | [`useFetchWorkspaceMembers`](/v8/hooks/workspaces/use-fetch-workspace-members) | The unified roster read | Visibility |
 | [`useFetchWorkspaceMemberStanding`](/v8/hooks/workspaces/use-fetch-workspace-member-standing) | Another user's resolved standing | Visibility |
 | [`useFetchMyWorkspaceMembership`](/v8/hooks/workspaces/use-fetch-my-workspace-membership) | Your own resolved standing | Self-service |
-| [`useUpdateWorkspaceMember`](/v8/hooks/workspaces/use-update-workspace-member) | Edit another member's access / profile | `edit-member-access` or `edit-member-profile`, rank-bounded |
+| [`useUpdateWorkspaceMember`](/v8/hooks/workspaces/use-update-workspace-member) | Edit another member's access / profile | `edit-member-access` (rank-bounded) for access fields, `edit-member-profile` for `title` and `metadata` |
 | [`useUpdateMyWorkspaceMembership`](/v8/hooks/workspaces/use-update-my-workspace-membership) | Edit your own `title` (the owner: `title` and `metadata`) | Self-service |
 | [`useRemoveWorkspaceMember`](/v8/hooks/workspaces/use-remove-workspace-member) | Remove a member from this node | `remove-member`, rank-bounded |
 | [`useRemoveWorkspaceMemberFromSubtree`](/v8/hooks/workspaces/use-remove-workspace-member-from-subtree) | Offboard a user across the subtree (refused while they own a workspace in it) | `remove-member`, rank-bounded per node |
 | [`useLeaveWorkspace`](/v8/hooks/workspaces/use-leave-workspace) | Leave a workspace yourself | Self-service |
 
+Full examples: a members panel with ranks, titles and a remove button on [useFetchWorkspaceMembers](/v8/hooks/workspaces/use-fetch-workspace-members), an edit form on [useUpdateWorkspaceMember](/v8/hooks/workspaces/use-update-workspace-member), the user's own membership card with leave on [useFetchMyWorkspaceMembership](/v8/hooks/workspaces/use-fetch-my-workspace-membership), and offboarding from a whole branch on [useRemoveWorkspaceMemberFromSubtree](/v8/hooks/workspaces/use-remove-workspace-member-from-subtree).
+
 ### Invitations
 
 | Hook | Purpose | Authorization |
 |------|---------|---------------|
-| [`useCreateWorkspaceInvite`](/v8/hooks/workspaces/use-create-workspace-invite) | Create an invitation | `invite` (or owner), rank + no-escalation |
-| [`useFetchWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-workspace-invites) | **Outbox** — invites *this workspace issued* | `invite` (or owner) |
-| [`useRevokeWorkspaceInvite`](/v8/hooks/workspaces/use-revoke-workspace-invite) | Revoke a pending invitation | `invite` (or owner) |
-| [`useResendWorkspaceInvite`](/v8/hooks/workspaces/use-resend-workspace-invite) | Refresh + resend a pending invitation | `invite` (or owner) |
-| [`useFetchMyWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-my-workspace-invites) | **Inbox** — invites *addressed to me* | Self-service |
-| [`useAcceptWorkspaceInvite`](/v8/hooks/workspaces/use-accept-workspace-invite) | Accept an invitation | Self-service + verified email |
-| [`useDeclineWorkspaceInvite`](/v8/hooks/workspaces/use-decline-workspace-invite) | Decline an invitation | Self-service + verified email |
+| [`useCreateWorkspaceInvite`](/v8/hooks/workspaces/use-create-workspace-invite) | Invite by email, user id or username, or update a live invitation | `invite` (or owner); rank floor and no-escalation for non-owners |
+| [`useFetchWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-workspace-invites) | **Outbox** — the live invitations *this workspace sent* | `invite` (or owner) |
+| [`useRevokeWorkspaceInvite`](/v8/hooks/workspaces/use-revoke-workspace-invite) | Revoke any pending invitation on the workspace | `invite` (or owner), no rank check |
+| [`useResendWorkspaceInvite`](/v8/hooks/workspaces/use-resend-workspace-invite) | Reset a pending invitation's 14-day expiry and email it again | `invite` (or owner), no rank check |
+| [`useFetchMyWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-my-workspace-invites) | **Inbox** — the live invitations *addressed to the user* | Self-service |
+| [`useAcceptWorkspaceInvite`](/v8/hooks/workspaces/use-accept-workspace-invite) | Accept an invitation: become a member with its grant | The invitee, with a verified email |
+| [`useDeclineWorkspaceInvite`](/v8/hooks/workspaces/use-decline-workspace-invite) | Decline an invitation | The invitee, with a verified email |
+
+Full examples: an invite form that offers only what the user may grant on [useCreateWorkspaceInvite](/v8/hooks/workspaces/use-create-workspace-invite), pending invitations with resend and revoke on [useFetchWorkspaceInvites](/v8/hooks/workspaces/use-fetch-workspace-invites), the user's inbox with accept and decline on [useFetchMyWorkspaceInvites](/v8/hooks/workspaces/use-fetch-my-workspace-invites), and the page the invitation email links to on [useAcceptWorkspaceInvite](/v8/hooks/workspaces/use-accept-workspace-invite). For a webhook receiver, see [Webhooks & lifecycle](/v8/sdk/workspaces/webhooks).
 
 <Warning>
   [`useFetchWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-workspace-invites) and [`useFetchMyWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-my-workspace-invites) are the two most confusable hooks in this bundle. The first is the **outbox** of one workspace (`GET /workspaces/:workspaceId/invites`) — who *this team* has invited and not yet heard back from; it powers the "Pending invitations" section of a members panel. The second is the signed-in user's **inbox** (`GET /workspace-invites`) across every workspace — it powers a "You've been invited" list.
@@ -592,8 +861,16 @@ Creating a workspace from the switcher with the list's [`createWorkspace`](/v8/h
 
 | Hook | Purpose | Authorization |
 |------|---------|---------------|
-| [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) | Resolve the current user's standing | Self-service |
+| [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) | The signed-in user's reasons, capabilities, permissions and rank on one workspace | Visibility |
 
 <Tip>
-  Drive your UI off [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) rather than guessing: it returns `{ reasons, capabilities, permissions, rank }`, so showing the "Remove member" button is `authority.capabilities.includes("remove-member")`. `reasons` are structured `{ type, viaWorkspaceId? }` entries — the same shape a roster entry carries — so you can also show *which* ancestor grants an inherited standing. A user with no standing on the workspace at all gets `404 workspace/not-found` instead of a record, so treat that `404` as "no standing here".
+  Drive your UI off [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) rather than guessing: it returns `{ reasons, capabilities, permissions, rank }`, so showing the "Remove member" button is `authority.capabilities.includes("remove-member")`. Owner-only actions (delete, transfer, the inherit flag) aren't capabilities: show them when `reasons` has an `owner` or `ancestor-owner` entry. `reasons` are `{ type, viaWorkspaceId? }` entries, the same shape a roster entry carries, so you can also show which workspace above grants an inherited standing. A user with no standing on the workspace at all gets `404 workspace/not-found` instead of a record, so treat that `404` as "no standing here".
 </Tip>
+
+## See Also
+
+- [Workspace](/v8/data-models/workspace): the fields, ownership and reach
+- [Workspace member](/v8/data-models/workspace-member): capabilities, permissions and rank
+- [Workspace invitation](/v8/data-models/workspace-invitation): the acceptance model
+- [Node SDK: workspaces](/v8/node-sdk/workspaces): the same operations with a service key
+- [JS SDK: workspaces](/v8/js-sdk/workspaces): the same operations without React

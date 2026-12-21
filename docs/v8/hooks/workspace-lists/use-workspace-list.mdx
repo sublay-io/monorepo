@@ -12,38 +12,78 @@ icon: "cube"
 
 ## Overview
 
-`useWorkspaceList` provides a stateful, paginated list of the current user's workspaces, with filters, load-more, and creating and deleting workspaces in place. By default the list holds **every workspace the user can open**, newest first, at every level of the tree; each row's [`reasons`](/v8/data-models/workspace) says why it is there.
+`useWorkspaceList` keeps a paginated list of the signed-in user's workspaces, with filters, "load more", and creating and deleting workspaces in place. By default the list holds **every workspace the user can open**, newest first, at every level of the tree; each row's [`reasons`](/v8/data-models/workspace) says why it is there. The user must be signed in: signed out, a load fails with a 401 in `error`.
 
-Each list is identified by a `listId` and keeps its own Redux state, so several lists can sit on the same page, and two components that use the same `listId` share one list.
+Each list is identified by a `listId` and keeps its own state, so several lists can sit on the same page, and two components that use the same `listId` share one list. Every list is emptied when the user signs out or switches accounts; fetch again for the new user.
 
-For the common setups — a workspace switcher, and the full list — see [Workspace lists](/v8/sdk/workspaces/overview#workspace-lists).
+For the common setups, a workspace switcher and the full list, see [Workspace lists](/v8/sdk/workspaces/overview#workspace-lists).
 
 ## Usage Example
 
+A workspace switcher: the user's own workspaces, oldest first, with a form to create a new root workspace. Rows come in creation order, so a sub-workspace can come after workspaces that aren't its parent; to show them as a tree, build it from `parentWorkspaceId` as in [Building a workspace switcher](/v8/sdk/workspaces/overview#building-a-workspace-switcher).
+
 ```tsx
-import { useWorkspaceList } from "@sublay/react-js";
-import { useEffect } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { useUser, useWorkspaceList } from "@sublay/react-js";
 
-function WorkspaceSwitcher() {
-  const { workspaces, loading, hasMore, fetchWorkspaces, loadMore } =
-    useWorkspaceList({ listId: "switcher" });
+function WorkspaceSwitcher({ onSelect }: { onSelect: (workspaceId: string) => void }) {
+  const { user } = useUser();
+  const { workspaces, loading, error, hasMore, fetchWorkspaces, loadMore, createWorkspace } =
+    useWorkspaceList({ listId: "workspace-switcher" });
+  const [name, setName] = useState("");
+  const [creating, setCreating] = useState(false);
 
+  // Runs again when the user signs in or switches accounts.
   useEffect(() => {
-    fetchWorkspaces({ filters: { relation: "direct", parentWorkspaceId: "any", sortDir: "asc", include: ["memberCount"] }, config: { limit: 50 }, options: { fetchImmediately: true } });
-  }, []);
+    if (!user) return;
+    fetchWorkspaces({
+      filters: { relation: "direct", parentWorkspaceId: "any", sortDir: "asc", include: ["memberCount"] },
+      config: { limit: 50 },
+      options: { fetchImmediately: true, clearImmediately: true },
+    });
+  }, [fetchWorkspaces, user?.id]);
+
+  const handleCreate = async (event: FormEvent) => {
+    event.preventDefault();
+    if (creating || !name.trim()) return;
+    setCreating(true);
+    const workspace = await createWorkspace({ name: name.trim() });
+    setCreating(false);
+    if (workspace) {
+      setName("");
+      onSelect(workspace.id);
+    }
+  };
+
+  if (!user) return <p>Sign in to see your workspaces.</p>;
 
   return (
     <div>
-      {workspaces.map((w) => (
-        <div key={w.id} style={{ paddingInlineStart: w.depth * 16 }}>
-          {w.name} — {w.memberCount} members
-        </div>
+      {workspaces.map((workspace) => (
+        <button
+          key={workspace.id}
+          onClick={() => onSelect(workspace.id)}
+        >
+          {workspace.name} ({workspace.memberCount} members)
+        </button>
       ))}
-      {hasMore && <button onClick={loadMore} disabled={loading}>Load more</button>}
+      {error && <p>Couldn't load your workspaces.</p>}
+      {hasMore && !loading && <button onClick={loadMore}>{error ? "Try again" : "Load more"}</button>}
+
+      {user.isVerified && (
+        <form onSubmit={handleCreate}>
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
+          <button type="submit" disabled={creating || !name.trim()}>
+            New workspace
+          </button>
+        </form>
+      )}
     </div>
   );
 }
 ```
+
+Only a user with a verified email can create a root workspace, so the form shows only for them. `createWorkspace` resolves to `undefined` when the create fails; to show why, create through [`useWorkspaceListActions`](/v8/hooks/workspace-lists/use-workspace-list-actions) with the same `listId`: it adds the workspace to this list the same way and throws on failure.
 
 ## Parameters
 
@@ -54,7 +94,7 @@ function WorkspaceSwitcher() {
 ## Returns
 
 <ResponseField name="workspaces" type="Workspace[]">
-  Currently loaded workspaces, each with `reasons` (and `memberCount` when the list includes it).
+  The loaded workspaces, each with `reasons` (and `memberCount` when the list includes it).
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
@@ -70,7 +110,7 @@ function WorkspaceSwitcher() {
 </ResponseField>
 
 <ResponseField name="fetchWorkspaces" type="({ filters?, config?, options? }) => void">
-  Fetch page 1 with new filters. It takes one object with up to three groups: `filters` merge into the list's current filters, `config` is the list's page size, and `options` control this fetch. A filter you leave out (`undefined`) keeps its current value; `null` puts it back to its default. The fetch runs right away when `filters` is empty or `fetchImmediately` is set, and after an 800 ms pause otherwise, so typing into a filter fires one request.
+  Fetch page 1 with new filters. It takes one object with up to three groups: `filters` merge into the list's current filters, `config` sets the page size, and `options` control this fetch. The page size isn't kept between calls: a call without `config.limit` puts it back to 20. A filter you leave out (`undefined`) keeps its current value; `null` puts it back to its default. The fetch runs right away when `filters` is empty or `fetchImmediately` is set, and after an 800 ms pause otherwise, so typing into a filter fires one request.
 
   ```ts
   fetchWorkspaces({
@@ -80,7 +120,7 @@ function WorkspaceSwitcher() {
       sortDir?: "desc" | "asc" | null;                    // default "desc": newest first
       include?: "memberCount" | "memberCount"[] | null;   // default none
     },
-    config?: { limit?: number }, // page size, default 20
+    config?: { limit?: number }, // page size, 1 to 100, default 20
     options?: {
       fetchImmediately?: boolean; // skip the 800 ms pause
       resetUnspecified?: boolean; // put every filter you leave out back to its default
@@ -113,11 +153,11 @@ function WorkspaceSwitcher() {
 
   The hook reads the new workspace back after creating it, so its row carries `reasons` (and `memberCount` when the list includes it) like every other row; that is a second request. The new workspace is the newest one, so it goes first when the list is newest first (`sortDir: "desc"`), and last when it is oldest first (`"asc"`) — under `"asc"` only once every page is loaded, since until then its place is on a page not fetched yet. A workspace outside the list's `parentWorkspaceId` filter is created but not added. The creator owns it, so it belongs under both `relation` values.
 
-  Resolves to the new workspace, or `undefined` if the create failed (the error is logged).
+  Resolves to the new workspace, or `undefined` if the create failed: the error is logged, not thrown, so the caller can't tell why. The same rules as [`POST /workspaces`](/v8/api-reference/workspaces/create-workspace) apply: a root workspace needs a verified email, and a sub-workspace needs `create-sub-workspace` on the parent.
 </ResponseField>
 
 <ResponseField name="deleteWorkspace" type="function">
-  Delete a workspace and remove it from the list. Deleting a workspace deletes its whole subtree; sub-workspaces already in the list stay there until the next fetch. A failed delete doesn't reject: it is logged and the row stays.
+  Delete a workspace and remove it from the list. Only the owner of the workspace, or of a workspace above it, can delete it. Deleting a workspace deletes its whole subtree, but only the deleted row leaves the list: sub-workspaces already loaded stay until the next fetch, so call `refetch()` after deleting one that has children. A failed delete doesn't reject: it is logged and the row stays.
 
   ```ts
   deleteWorkspace(props: { workspaceId: string }) => Promise<void>
@@ -142,5 +182,8 @@ function WorkspaceSwitcher() {
 
 ## See Also
 
-- [useWorkspaceListActions](/v8/hooks/workspace-lists/use-workspace-list-actions)
-- [List Workspaces API](/v8/api-reference/workspaces/fetch-workspaces)
+- [Workspaces overview](/v8/sdk/workspaces/overview#workspace-lists): the switcher and the full list
+- [useFetchManyWorkspaces](/v8/hooks/workspaces/use-fetch-many-workspaces): one page, kept by you
+- [useWorkspaceListActions](/v8/hooks/workspace-lists/use-workspace-list-actions): the actions this hook is built on
+- [Workspace](/v8/data-models/workspace): the fields of each row
+- [Fetch Workspaces API](/v8/api-reference/workspaces/fetch-workspaces)

@@ -1,6 +1,6 @@
 ---
 title: "Create workspace invite"
-description: "Create a workspace invitation by email, userId, or username"
+description: "Invite someone into a workspace by email, user id or username"
 icon: "plug"
 ---
 
@@ -12,11 +12,16 @@ icon: "plug"
 
 ## Overview
 
-`useCreateWorkspaceInvite` returns a callable that creates an [invitation](/v8/data-models/workspace-invitation). Address the invitee by **exactly one** of `email`, `userId`, or `username` (here `userId`/`username` is the invite **target**, not the actor — the inviter is the signed-in user).
+`useCreateWorkspaceInvite` returns a function that invites someone into a workspace. Address the invitee by **exactly one** of `email`, `userId` or `username` (here `userId` and `username` name the invitee, never the inviter: the inviter is the signed-in user). A user must be signed in.
 
-**Authorization:** capability-gated + rank-bounded. Requires the `invite` capability (or ownership). The invited `capabilities`/`permissions` are subject to [no-escalation](/v8/data-models/workspace-member#no-privilege-escalation), and if the inviter holds a direct member row the invited rank must be strictly larger (less senior) than their own.
+**Who may invite:** the signed-in user needs the `invite` capability on the workspace, judged on their resolved capabilities there (an owner of the workspace or of one above it has all seven). Then:
 
-**Rank comes in either coordinate.** Pass `relativeRank` (an offset from the inviter — `1` = one rung below me) or `rank` (absolute), never both. Pass **neither** and the server applies `relativeRank: 1`, which is well defined for every inviter and can never fail the rank floor. See [choosing a rank](/v8/sdk/workspaces/overview#choosing-a-rank).
+- **No escalation.** Except for an owner, they may only grant `capabilities` they hold here (`view` always included) and `permissions` on their own member row here. A user whose `invite` reaches down from above holds no permissions here, so they can't grant any.
+- **The rank floor**, only for a user with a member row here who doesn't own the workspace or one above it: the invited rank must be strictly below theirs (a larger number). Others may invite at any rank.
+
+Use [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) to show the form only to people with `invite`, and to offer only what they may grant, as the example does. Account suspension doesn't affect workspaces.
+
+Sublay emails the invitee a link to your project's `workspaces.inviteAcceptUrl` with `?workspaceInviteId=<id>` added (an account with no email gets no email), and fires the `workspace.invite.created` [webhook](/v8/sdk/workspaces/webhooks). Inviting someone who already has a live invitation updates that invitation and sends the email again ([what changes](/v8/api-reference/workspaces/invitations/create-invite#what-a-re-invite-does-to-the-grant)). The function doesn't update any list: call [`useFetchWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-workspace-invites) again to show the new invitation.
 
 <Warning>
   **Your project must have `workspaces.inviteAcceptUrl` set before this hook can succeed.** The invitation email deep-links to that URL, and it has **no default** — so a freshly added `workspaces` bundle has none and every call fails with `409 workspace/missing-invite-accept-url` until you configure it. This holds **even when the invitee already has an account**. See [Project settings](/v8/sdk/workspaces/overview#project-settings).
@@ -24,55 +29,171 @@ icon: "plug"
 
 ## Usage Example
 
+An invite form by email, offering only the capabilities and ranks the signed-in user may give:
+
 ```tsx
-import { useCreateWorkspaceInvite } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import {
+  isSublayError,
+  useCreateWorkspaceInvite,
+  useFetchWorkspaceAuthority,
+  useUser,
+  type WorkspaceAuthority,
+  type WorkspaceCapability,
+} from "@sublay/react-js";
+
+const ALL_CAPABILITIES: WorkspaceCapability[] = [
+  "view",
+  "invite",
+  "remove-member",
+  "edit-member-access",
+  "edit-member-profile",
+  "create-sub-workspace",
+  "edit-workspace",
+];
 
 function InviteForm({ workspaceId }: { workspaceId: string }) {
+  const { user } = useUser();
+  const fetchWorkspaceAuthority = useFetchWorkspaceAuthority();
   const createWorkspaceInvite = useCreateWorkspaceInvite();
+  const [authority, setAuthority] = useState<WorkspaceAuthority | null>(null);
+  const [email, setEmail] = useState("");
+  const [capabilities, setCapabilities] = useState<WorkspaceCapability[]>([]);
+  const [rank, setRank] = useState(0);
+  const [sending, setSending] = useState(false);
+  const [message, setMessage] = useState("");
 
-  const handleInvite = async (email: string) => {
-    const invite = await createWorkspaceInvite({
-      workspaceId,
-      email,
-      capabilities: ["view"],
-      permissions: ["deploy"],
-      // One rung below me — the happy path. Omitting both rank fields
-      // entirely means exactly this.
-      relativeRank: 1,
-    });
-    console.log("Invited:", invite.id);
+  // Runs again when the user signs in, signs out or switches accounts.
+  useEffect(() => {
+    setAuthority(null);
+    if (!user) return;
+    let cancelled = false;
+    fetchWorkspaceAuthority({ workspaceId })
+      .then((standing) => {
+        if (!cancelled) setAuthority(standing);
+      })
+      .catch(() => {}); // `workspace/not-found`: no standing here, so no form
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchWorkspaceAuthority, workspaceId, user?.id]);
+
+  // The lowest rank number this user may give: one below their own when they
+  // have a member row here and don't own the workspace or one above it.
+  const isOwner = !!authority?.reasons.some(
+    (reason) => reason.type === "owner" || reason.type === "ancestor-owner"
+  );
+  const hasRow = !!authority?.reasons.some((reason) => reason.type === "member");
+  const minRank = !isOwner && hasRow && authority?.rank != null ? authority.rank + 1 : 0;
+
+  useEffect(() => {
+    setRank((current) => Math.max(current, minRank));
+  }, [minRank]);
+
+  if (!user) return <p>Sign in to invite people.</p>;
+  if (!authority?.capabilities.includes("invite")) return null;
+
+  const grantable = isOwner ? ALL_CAPABILITIES : authority.capabilities;
+
+  const toggle = (capability: WorkspaceCapability) =>
+    setCapabilities((current) =>
+      current.includes(capability)
+        ? current.filter((c) => c !== capability)
+        : [...current, capability]
+    );
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (sending) return;
+    setSending(true);
+    setMessage("");
+    try {
+      await createWorkspaceInvite({ workspaceId, email, capabilities, rank });
+      setEmail("");
+      setMessage(`Invitation sent to ${email}.`);
+    } catch (err) {
+      if (isSublayError(err) && err.code === "workspace/already-member") {
+        setMessage("That person is already in this workspace.");
+      } else if (isSublayError(err) && err.code === "workspace/invalid-body") {
+        setMessage("Enter a valid email address.");
+      } else {
+        setMessage("Couldn't send the invitation. Try again.");
+      }
+    } finally {
+      setSending(false);
+    }
   };
+
+  return (
+    <form onSubmit={handleSubmit}>
+      <input
+        type="email"
+        placeholder="name@example.com"
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+      />
+      {grantable.map((capability) => (
+        <label key={capability}>
+          <input
+            type="checkbox"
+            checked={capabilities.includes(capability)}
+            onChange={() => toggle(capability)}
+          />
+          {capability}
+        </label>
+      ))}
+      <label>
+        Rank (0 is the most senior)
+        <input
+          type="number"
+          min={minRank}
+          value={rank}
+          onChange={(e) => setRank(Math.max(minRank, Number(e.target.value) || 0))}
+        />
+      </label>
+      <button type="submit" disabled={sending || email.trim().length === 0}>
+        {sending ? "Sending…" : "Invite"}
+      </button>
+      {message && <p>{message}</p>}
+    </form>
+  );
 }
 ```
 
+The example sends an absolute `rank`. Leaving both rank fields out sends the invitee one rung below the inviter, which for an owner is rank `0`: see the warning below.
+
 ## Parameters
 
+Passed to the returned function, as one object. `workspaceId` and one of `email`, `userId` or `username` are required.
+
 <ParamField body="workspaceId" type="string" required>The workspace UUID.</ParamField>
-<ParamField body="email" type="string">Invitee email, up to 255 characters. One of `email`/`userId`/`username`. Trimmed + lowercased server-side, and matched **case-insensitively** against existing accounts (emails are stored lowercase), so inviting `Jane@Example.com` binds the account `jane@example.com`.</ParamField>
-<ParamField body="userId" type="string">Invitee user id (existing users only) — the invite **target**.</ParamField>
-<ParamField body="username" type="string">Invitee username (existing users only).</ParamField>
-<ParamField body="capabilities" type="WorkspaceCapability[]">Capabilities to apply on accept. Subject to no-escalation.</ParamField>
-<ParamField body="permissions" type="string[]">Opaque permissions to apply on accept, each up to 255 characters. At most 100.</ParamField>
-<ParamField body="rank" type="number">Initial **absolute** rank. For a direct-member inviter it must be strictly larger (less senior) than their own; a reach-holder inviter (no direct row) may set any rank. Optional, and mutually exclusive with `relativeRank`; leaving both out applies the default below.</ParamField>
-<ParamField body="relativeRank" type="number" default={1}>Initial rank as an **offset from the inviter**: `1` = one rung below me. Must be `>= 1`. Anchored on the inviter's own rank if they hold a member row on this workspace, apex (one step above rank 0) otherwise. A **snapshot** — resolved to an absolute number at invite time and frozen; it does not track the inviter's later rank changes.</ParamField>
-<ParamField body="title" type="string | null">Optional cosmetic title: trimmed, up to 100 characters. `null` or an empty string for none. Inviting the same person again: leaving `title` out keeps the stored title, and `null` or an empty string clears it. The SDK sends `title` and the invite target (`email`, `userId`, `username`) as given, `null` included, and leaves other `null` fields out. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).</ParamField>
+<ParamField body="email" type="string">The invitee's email, up to 255 characters. Trimmed and lowercased by the server, so inviting `Jane@Example.com` reaches the account `jane@example.com`. When the address belongs to an account, the invitation gets its `userId`. One of `email`, `userId` or `username`.</ParamField>
+<ParamField body="userId" type="string">The invitee's user UUID. Must be an existing user (`404 workspace/user-not-found`).</ParamField>
+<ParamField body="username" type="string">The invitee's username, any capitalization. Must be an existing user (`404 workspace/user-not-found`).</ParamField>
+<ParamField body="capabilities" type="WorkspaceCapability[]">Capabilities the member gets on accept: any of `view`, `invite`, `remove-member`, `edit-member-access`, `edit-member-profile`, `create-sub-workspace` and `edit-workspace`. Duplicates are stored once. Only ones the inviter holds, unless they own the workspace or one above it (`403 workspace/no-escalation`). A new invitation without it gets `[]`; re-inviting without it keeps the stored set.</ParamField>
+<ParamField body="permissions" type="string[]">Your own permission strings the member gets on accept: at most 100, each up to 255 characters. Only ones on the inviter's own member row here, unless they own the workspace or one above it (`403 workspace/no-escalation`). A new invitation without it gets `[]`; re-inviting without it keeps the stored set.</ParamField>
+<ParamField body="rank" type="number">The member's absolute rank on accept, `0` to `2147483647`, `0` being the most senior. Not with `relativeRank`. For an inviter with the rank floor it must be strictly below theirs (`403 workspace/insufficient-rank`). Leaving out both rank fields gives `relativeRank: 1` on a new invitation, and keeps the stored rank on a re-invite.</ParamField>
+<ParamField body="relativeRank" type="number" default={1}>The member's rank as an offset from the inviter: `1` is one rung below them, up to `2147483647`; `0` and negatives are refused. Not with `rank`. Measured from the inviter's member row here, or from one step above rank `0` without one, so `1` from an owner is rank `0`. Stored as an absolute rank, which doesn't follow the inviter's rank later.</ParamField>
+<ParamField body="title" type="string | null">The member's title on accept: trimmed, up to 100 characters. `null` or an empty string for none. Inviting the same person again: leaving `title` out keeps the stored title, and `null` or an empty string clears it. The SDK sends `title` and the invite target (`email`, `userId`, `username`) as given, `null` included, and leaves other `null` fields out. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).</ParamField>
 
 ## Returns
 
-Returns a [WorkspaceInvitation](/v8/data-models/workspace-invitation) object: the new invitation, or the target's live pending invitation updated in place (same `id`, new expiry). It resolves with the same record either way, so inviting someone again is safe.
+`Promise<WorkspaceInvitation>`: the new [invitation](/v8/data-models/workspace-invitation), or the invitee's live pending invitation updated in place (same `id`, new `expiresAt`). It resolves with the same record either way, so inviting someone again is safe.
 
 ## Error Codes
 
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror).
+
 | Code | Status | Meaning |
 |------|--------|---------|
-| `workspace/already-member` | 409 | The target is already a member — edit their grant instead. |
-| `workspace/no-escalation` | 403 | You tried to grant a capability/permission you do not hold. |
-| `workspace/insufficient-rank` | 403 | The invited rank is not strictly below your own. Checked on the resolved absolute value, so `relativeRank` clears it by construction. |
-| `workspace/forbidden` | 403 | You can see the workspace but lack the `invite` capability on it. |
-| `workspace/not-found` | 404 | No such workspace, or you have no relation to it (answered alike). |
+| `workspace/invalid-body` | 400 | A field is invalid, `param` naming it: no target or more than one, an invalid email, both rank fields, a value out of range. |
+| `workspace/forbidden` | 403 | The user can see the workspace but has no `invite` capability on it. |
+| `workspace/no-escalation` | 403 | A capability or permission the user doesn't hold here. |
+| `workspace/insufficient-rank` | 403 | The invited rank isn't strictly below the user's own. `relativeRank` never trips it. |
+| `workspace/not-found` | 404 | No such workspace, or the user has no relation to it (answered alike). |
 | `workspace/user-not-found` | 404 | The `userId` or `username` names no user in this project. |
-| `workspace/invalid-body` | 400 | `email` isn't a valid email address (`param: "email"`), among other body errors. |
-| `workspace/missing-invite-accept-url` | 409 | The **project** has no [`workspaces.inviteAcceptUrl`](/v8/sdk/workspaces/overview#project-settings) configured, so the invite email would have nowhere to link. Nothing is persisted. A misconfiguration to fix in project settings, not something the end user can act on — surface it to yourself, not to them. |
+| `workspace/already-member` | 409 | The invitee is already a member or the owner. Edit a member's access with [`useUpdateWorkspaceMember`](/v8/hooks/workspaces/use-update-workspace-member). |
+| `workspace/missing-invite-accept-url` | 409 | The **project** has no [`workspaces.inviteAcceptUrl`](/v8/sdk/workspaces/overview#project-settings). Nothing is saved. Fix it in project settings; it isn't something the user can act on. |
 
 <Warning>
   **Omitting the rank field is the easiest way to mint rank 0.** The default is "one rung below me", and a signed-in user with **no member row on this workspace** — the workspace's `owner`, an ancestor owner, or a reach holder — anchors at apex, so their default lands on **rank 0**, the most senior rung. That is correct (one below apex *is* the top rung), but it is the opposite of what "I left the field off" usually implies. If a caller with no row here should be inviting people to the *bottom* of the ladder, name a coordinate instead.
@@ -85,4 +206,6 @@ Returns a [WorkspaceInvitation](/v8/data-models/workspace-invitation) object: th
 - [`useFetchWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-workspace-invites) — the invites this workspace has issued
 - [`useRevokeWorkspaceInvite`](/v8/hooks/workspaces/use-revoke-workspace-invite) · [`useResendWorkspaceInvite`](/v8/hooks/workspaces/use-resend-workspace-invite)
 - [Project settings](/v8/sdk/workspaces/overview#project-settings) — the required `workspaces.inviteAcceptUrl`
+- [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) — what the signed-in user may grant
+- [Choosing a rank](/v8/sdk/workspaces/overview#choosing-a-rank)
 - [Create Invite API](/v8/api-reference/workspaces/invitations/create-invite)

@@ -10,7 +10,7 @@ description: "Resolve a report filed in a space: an entity, comment or chat mess
 | **Bundle** | [`moderation`](/v8/bundles), [`spaces`](/v8/bundles) |
 | **Rate limit** | 30 requests per 5 minutes per IP |
 
-Resolves a report filed in a space, whatever was reported: an entity, a comment, or a message in the space's conversation. Requires the caller to be a moderator or admin of that space.
+Resolves a report filed in a space, whatever was reported: an entity, a comment, or a message in the space's conversation. The caller must be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban in this space or above takes that power away. A user's project `role` gives no power here. Reports come from [Fetch Moderated Reports](/v8/api-reference/reports/fetch-moderated-reports), which gives each report's `id` and `spaceId`.
 
 The request names only the report. The server reads what was reported from the report itself and acts on that content; `ban-user` bans that content's author. Which actions a report takes depends on what was reported:
 
@@ -19,6 +19,12 @@ The request names only the report. The server reads what was reported from the r
 | An entity | `remove-entity`, `ban-user`, `dismiss` |
 | A comment | `remove-comment`, `ban-user`, `dismiss` |
 | A chat message | `remove-message`, `ban-user`, `dismiss` |
+
+`dismiss` sets the report's `status` to `"dismissed"`; any other set of actions sets it to `"actioned"`. Either way the request's `summary` is stored as the report's `actionTaken`. Everything in one request is applied together or not at all: when any part is refused, nothing changes and the report keeps its status.
+
+The server doesn't check the report's current status: a report that's already dismissed, actioned or auto-closed can be handled again, and the new status and `summary` replace the old ones. To show only reports waiting on a moderator, fetch with `status=pending`.
+
+Removing content here records the same fields as [Moderate Entity](/v8/api-reference/spaces/moderation/moderate-entity), [Moderate Comment](/v8/api-reference/spaces/moderation/moderate-comment) and [Moderate Message](/v8/api-reference/spaces/moderation/moderate-message) (`moderationStatus: "removed"`, `moderatedAt`, `moderatedById` set to the acting user, `moderatedByType: "user"`, `moderationReason`), and the content is hidden the same way. A removed chat message turns into its placeholder live for everyone with the conversation open. Nobody is notified, no webhook is sent, and nobody's reputation changes. Other reports are left as they are.
 
 <Note>
   **Requires the `moderation` bundle**, which holds reports: without it the request returns `403 database/tables-not-available`. A chat message report also needs the `chat` bundle, and `remove-entity` needs the `entities` bundle. See [Bundles](/v8/bundles).
@@ -52,11 +58,11 @@ The request names only the report. The server reads what was reported from the r
 </ParamField>
 
 <ParamField body="moderationReason" type="string | null">
-  Why the content is removed, up to 1000 characters. Stored as the removed content's `moderationReason`, which its author and the space's moderators can see; without one, the removed content's `moderationReason` is `null`. Accepted only with the report's removal action (`remove-entity`, `remove-comment` or `remove-message`): sent without it, it's refused (`400 report/invalid-body`). `null` or an empty string means no reason and counts as not sent.
+  Why the content is removed, up to 1000 characters. Stored as the removed content's `moderationReason`, which only the content's author, moderators of its space and users whose project `role` is `admin` or `moderator` can see (a service key sees it only when it acts as one of them); without one, the removed content's `moderationReason` is `null`. Accepted only with the report's removal action (`remove-entity`, `remove-comment` or `remove-message`): sent without it, it's refused (`400 report/invalid-body`). `null` or an empty string means no reason and counts as not sent.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are a moderator or admin of the space or of a space above it, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, who must be an admin or moderator of the space, or of a space above it. The request has exactly that user's permissions, and the removal and ban are recorded as theirs. Without it, a service key gets `400 space/missing-user-id`. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -180,11 +186,8 @@ A remove action on content that's already removed, or that its owner deleted, su
     { "error": "`ban-user` would ban you: you're the author of the reported content. Dismiss the report or remove the content instead.", "code": "report/cannot-ban-self" }
     ```
   </Accordion>
-  <Accordion title="Missing token — 401">
-    No `Authorization` header was sent. The body is `text/plain` (`Unauthorized`), not JSON. An expired or invalid token returns `403` instead — see [Authentication](/v8/api-reference/authentication).
-  </Accordion>
   <Accordion title="Not a Moderator — 403">
-    The caller (or the user named by `actingUserId`) is not a moderator or admin of the space or of a space above it.
+    The caller (or the user named by `actingUserId`) is not an admin or moderator of the space or of a space above it, or a ban in this space or above takes their power away.
     ```json
     { "error": "Moderator access required.", "code": "space/moderator-required" }
     ```
@@ -211,22 +214,28 @@ A remove action on content that's already removed, or that its owner deleted, su
     }
     ```
   </Accordion>
-  <Accordion title="Ban Refused — 403 / 409">
-    `ban-user` broke one of the [Ban Member](/v8/api-reference/spaces/membership/ban-member) rules, in this space or in a child space the ban reaches. `spaceId` names that space, except on `space/target-is-owner` and `space/target-has-power-above`.
+  <Accordion title="Target Is Owner — 403">
+    `ban-user`: the author owns this space or a space below it. The [Ban Member](/v8/api-reference/spaces/membership/ban-member) rules apply to every `ban-user`.
     ```json
     { "error": "The space's owner can't be banned.", "code": "space/target-is-owner" }
     ```
+  </Accordion>
+  <Accordion title="Target Has Power Above — 403">
+    `ban-user`: the author is an admin or moderator of a space above this one. Lower their role, or ban them, in that space.
     ```json
     { "error": "This person is an admin or moderator of a space above this one. Lower their role or ban them there.", "code": "space/target-has-power-above" }
     ```
+  </Accordion>
+  <Accordion title="Ban Forbidden — 403">
+    `ban-user`: a moderator tried to ban an admin or moderator, in this space or in a child space the ban reaches. `spaceId` names that space.
     ```json
-    { "error": "Moderators can only ban regular members.", "code": "space/forbidden", "spaceId": "…" }
+    { "error": "Moderators can only ban regular members.", "code": "space/forbidden", "spaceId": "3f2a9c1e-8b4d-4e6f-9a1b-2c3d4e5f6a7b" }
     ```
+  </Accordion>
+  <Accordion title="Owner Required — 403">
+    `ban-user`: the author is an admin, in this space or in a child space the ban reaches, and the caller isn't the space's owner. `spaceId` names that space.
     ```json
-    { "error": "Only the space's owner can ban admins.", "code": "space/owner-required", "spaceId": "…" }
-    ```
-    ```json
-    { "error": "Cannot ban the last admin. Promote another member to admin first.", "code": "space/last-admin", "spaceId": "…" }
+    { "error": "Only the space's owner can ban admins.", "code": "space/owner-required", "spaceId": "3f2a9c1e-8b4d-4e6f-9a1b-2c3d4e5f6a7b" }
     ```
   </Accordion>
   <Accordion title="Acting User Not Found — 404">
@@ -236,7 +245,7 @@ A remove action on content that's already removed, or that its owner deleted, su
     ```
   </Accordion>
   <Accordion title="Space Not Found — 404">
-    No space with this id exists in the project.
+    The space doesn't exist, or the acting user can't see it (see [Who sees a space](/v8/data-models/space#who-sees-a-space)). The response doesn't say which. Checked before the caller's role.
     ```json
     { "error": "Space not found.", "code": "space/not-found" }
     ```
@@ -271,9 +280,22 @@ A remove action on content that's already removed, or that its owner deleted, su
     { "error": "User not found in this project.", "code": "report/user-not-found" }
     ```
   </Accordion>
+  <Accordion title="Last Admin — 409">
+    `ban-user`: the author is the last active admin of this space. Only this space keeps its last admin; an admin of a child space the ban reaches is banned there too. `spaceId` names this space.
+    ```json
+    { "error": "Cannot ban the last admin. Promote another member to admin first.", "code": "space/last-admin", "spaceId": "3f2a9c1e-8b4d-4e6f-9a1b-2c3d4e5f6a7b" }
+    ```
+  </Accordion>
 </AccordionGroup>
 
 ## See Also
 
 - [useHandleSpaceReport](/v8/hooks/reports/use-handle-space-report)
+- [handleSpaceReport (Node)](/v8/node-sdk/spaces-moderation#handlespacereport)
+- [handleSpaceReport (JS)](/v8/js-sdk/spaces-moderation#handlespacereport)
 - [Fetch Moderated Reports](/v8/api-reference/reports/fetch-moderated-reports)
+- [Create Report](/v8/api-reference/reports/create-report)
+- [Moderate Entity](/v8/api-reference/spaces/moderation/moderate-entity)
+- [Moderate Comment](/v8/api-reference/spaces/moderation/moderate-comment)
+- [Moderate Message](/v8/api-reference/spaces/moderation/moderate-message)
+- [Ban Member](/v8/api-reference/spaces/membership/ban-member)

@@ -1,6 +1,6 @@
 ---
 title: "Transfer workspace ownership"
-description: "Owner-only ownership transfer; titles and metadata stay with the people"
+description: "Make another user the owner of a workspace"
 icon: "plug"
 ---
 
@@ -12,70 +12,118 @@ icon: "plug"
 
 ## Overview
 
-`useTransferWorkspaceOwnership` returns a callable that reassigns a [workspace](/v8/data-models/workspace)'s `ownerId`.
+`useTransferWorkspaceOwnership` returns a function that makes another user the owner of a [workspace](/v8/data-models/workspace).
 
-**Authorization:** owner-only. The signed-in user must be this workspace's own owner **or any ancestor owner** — never a capability or reach. (Ancestor-owner transfer is what makes offboarding resolvable: a manager can reassign a departing member's owned sub-workspace without that member's cooperation.)
+The user must be signed in and own the workspace or a workspace above it; no capability grants it. An owner above can take back a workspace from someone who is leaving, without their help.
 
-- The new owner must be a **verified** user in the tenant — they need not already be a member.
-- The new owner stops being a member, if they were one: their rank, capabilities and permissions here are dropped, while their `title` and `metadata` stay, as the owner's profile.
-- The previous owner is **demoted** into a member row, keeping the `title` and `metadata` they had as owner, or **removed**, losing them. It defaults to `remove` whenever the field is omitted — on a voluntary self-transfer as much as on an ancestor-owner reassign; pass `"demote"` to keep them on the roster. On demote, rank defaults to **one rung below you** — `0` when you are apex (the usual case), or one below your own row if you are an ancestor owner who also sits in this workspace's ladder.
+- **The new owner** must be a user with a verified email. They don't need to be a member; if they were one, they stop being one, keeping their `title` and `metadata` as the owner's profile.
+- **The previous owner** is removed by default, losing their `title` and `metadata` too. With `previousOwnerDisposition: "demote"` they stay as a member with the rank and capabilities you give. When the user hands over their own workspace and wants to stay, pass `"demote"`.
+- Only this workspace changes hands: the workspaces below it keep their owners.
+
+After a transfer the user's own standing has changed: fetch [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) again before showing owner controls, and `refetch` lists that show the workspace.
 
 ## Usage Example
 
 ```tsx
-import { useTransferWorkspaceOwnership } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useTransferWorkspaceOwnership, type Workspace } from "@sublay/react-js";
 
-function TransferOwnership({ workspaceId }: { workspaceId: string }) {
+function HandOverWorkspace({
+  workspaceId,
+  newOwnerId, // picked from the workspace's members
+  onTransferred,
+}: {
+  workspaceId: string;
+  newOwnerId: string;
+  onTransferred: (workspace: Workspace) => void;
+}) {
+  // Render this only for an owner: see useFetchWorkspaceAuthority.
   const transferWorkspaceOwnership = useTransferWorkspaceOwnership();
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
 
-  const handleTransfer = async (newOwnerId: string) => {
-    const workspace = await transferWorkspaceOwnership({
-      workspaceId,
-      newOwnerId,
-      previousOwnerDisposition: "demote",
-      previousOwnerRank: 0,
-      previousOwnerCapabilities: ["view"],
-    });
-    console.log("New owner:", workspace.ownerId);
+  const handleTransfer = async () => {
+    if (saving) return;
+    setSaving(true);
+    setMessage("");
+    try {
+      const workspace = await transferWorkspaceOwnership({
+        workspaceId,
+        newOwnerId,
+        previousOwnerDisposition: "demote", // the previous owner stays on as a member
+        previousOwnerCapabilities: ["invite", "edit-workspace"],
+      });
+      onTransferred(workspace);
+    } catch (err) {
+      if (isSublayError(err) && err.code === "workspace/email-not-verified") {
+        setMessage("The new owner has to verify their email first.");
+      } else if (isSublayError(err) && err.code === "workspace/forbidden") {
+        setMessage("Only an owner can hand this workspace over.");
+      } else {
+        setMessage("Couldn't transfer the workspace. Try again.");
+      }
+    } finally {
+      setSaving(false);
+    }
   };
+
+  return (
+    <div>
+      <button onClick={handleTransfer} disabled={saving}>
+        {saving ? "Transferring…" : "Make them the owner"}
+      </button>
+      {message && <p>{message}</p>}
+    </div>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="workspaceId" type="string" required>
-  The workspace UUID.
+  The id of the workspace.
 </ParamField>
 
 <ParamField body="newOwnerId" type="string" required>
-  The new owner — any **verified** user in the tenant. This is the transfer **target**, not an acting user.
+  The id of the new owner: a user with a verified email. Naming the current owner changes nothing.
 </ParamField>
 
-<ParamField body="previousOwnerDisposition" type='"demote" | "remove"'>
-  What happens to the outgoing owner. Defaults to `remove` when omitted, on every path.
+<ParamField body="previousOwnerDisposition" type='"demote" | "remove"' default="remove">
+  What happens to the previous owner: `"remove"` takes them out of the workspace, `"demote"` keeps them as a member with `previousOwnerRank` and `previousOwnerCapabilities` and no `permissions`. The default is `"remove"`, also when the user hands over their own workspace.
 </ParamField>
 
 <ParamField body="previousOwnerRank" type="number">
-  On demote, the ex-owner's rank. **Absolute only** — no relative form. Defaults to **one rung below your own anchor**: `0` when you are apex (an owner or ancestor owner with no member row here), or `yourRank + 1` when you do hold a row here, so the default never seats the outgoing owner above you. An explicit value is honored verbatim.
+  With `"demote"`, the previous owner's rank: a whole number from `0` (most senior) to `2147483647`. Left out, it is one rung below the user: `0` when the user has no member row on this workspace (the usual case for an owner), and the user's rank plus one when they also hold a member row here. Ignored with `"remove"`. See [Rank](/v8/data-models/workspace-member#rank-semantics).
 </ParamField>
 
-<ParamField body="previousOwnerCapabilities" type="WorkspaceCapability[]">
-  On demote, the ex-owner's capabilities.
+<ParamField body="previousOwnerCapabilities" type="WorkspaceCapability[]" default="[]">
+  With `"demote"`, the previous owner's capabilities: any of `"view"`, `"invite"`, `"remove-member"`, `"edit-member-access"`, `"edit-member-profile"`, `"create-sub-workspace"` and `"edit-workspace"`. Ignored with `"remove"`. See [Capabilities](/v8/data-models/workspace-member#capabilities-the-closed-vocabulary).
 </ParamField>
 
 ## Returns
 
-Returns the updated [Workspace](/v8/data-models/workspace) object with the new `ownerId`.
+The function resolves to the updated [Workspace](/v8/data-models/workspace), with the new `ownerId`. It has no `reasons` and no `memberCount`.
 
 ## Error Codes
 
-| Code | Status | Meaning |
-|------|--------|---------|
-| `workspace/forbidden` | 403 | You can see the workspace but are not its owner or an ancestor owner. |
-| `workspace/not-found` | 404 | No such workspace, or you have no relation to it (answered alike), or it was deleted while the request ran. |
-| `workspace/email-not-verified` | 403 | The new owner has no verified email. |
-| `workspace/user-not-found` | 404 | The target user does not exist, or their account was deleted while the transfer was in progress. |
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as a missing `newOwnerId`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `workspace/invalid-body` | A field breaks its rules, such as an unknown capability. `param` names the field |
+| `workspace/forbidden` | The user can see the workspace but owns neither it nor a workspace above it |
+| `workspace/email-not-verified` | The new owner's email isn't verified |
+| `workspace/user-not-found` | No user has the `newOwnerId`, or their account was deleted during the transfer |
+| `workspace/not-found` | The workspace doesn't exist, the user has no relation to it, or it was deleted first |
+
+See [Transfer Ownership](/v8/api-reference/workspaces/transfer-ownership#error-responses) for the full list.
 
 ## See Also
 
-- [Transfer Ownership API](/v8/api-reference/workspaces/transfer-ownership)
+- [Transfer Ownership](/v8/api-reference/workspaces/transfer-ownership): the endpoint
+- [Fetch workspace members](/v8/hooks/workspaces/use-fetch-workspace-members): to pick the new owner
+- [Fetch workspace authority](/v8/hooks/workspaces/use-fetch-workspace-authority)
+- [Delete workspace](/v8/hooks/workspaces/use-delete-workspace)
+- [Ownership](/v8/data-models/workspace#ownership)

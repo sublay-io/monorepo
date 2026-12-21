@@ -1,6 +1,6 @@
 ---
 title: "Fetch workspace invites"
-description: "A workspace's outbox — the live pending invitations it has issued"
+description: "Fetch the live pending invitations a workspace has sent"
 icon: "plug"
 ---
 
@@ -12,11 +12,13 @@ icon: "plug"
 
 ## Overview
 
-`useFetchWorkspaceInvites` returns a callable that lists the **live** pending invitations **one workspace has issued** (`status = 'pending' AND expiresAt > now` — effectively-expired rows are excluded). This is the read that powers the "Pending invitations" section of a members panel: who this team has invited and not yet heard back from.
+`useFetchWorkspaceInvites` returns a function that fetches the **live** pending invitations of one workspace (`status = 'pending'` and not past `expiresAt`), newest first, whoever created them. It powers the "Pending invitations" section of a members panel.
 
-**Authorization:** capability-gated. Requires the `invite` capability on the workspace (owners hold it implicitly).
+**Who may call:** a signed-in user with the `invite` capability on the workspace (an owner of it or of one above it has it). Use [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) to show the section only to them.
 
-The list is **always returned in full** — it is deliberately unpaginated, so there is no `page`/`limit` and no `*Wrapper` hook.
+All invitations come in one response: there is no pagination and no filter. Invitations past their expiry aren't listed, and nor are accepted, declined or revoked ones. To reach someone whose invitation expired, invite them again: a new invitation is created. The function keeps no state, so call it again after creating, resending or revoking one.
+
+Each item names the invitee by `email` for an invite by email, or by `userId` (with `email: null`) for one by user id or username: fetch those users with [`useFetchUser`](/v8/hooks/users/use-fetch-user) to show their names. The inviter is only `invitedById`.
 
 <Warning>
   **Outbox, not inbox.** `useFetchWorkspaceInvites` (`GET /workspaces/:workspaceId/invites`) lists the invites **this workspace sent out** — it is scoped to one workspace and needs the `invite` capability there.
@@ -28,38 +30,129 @@ The list is **always returned in full** — it is deliberately unpaginated, so t
 
 ## Usage Example
 
+Pending invitations with "Resend" and "Revoke", shown only to users with `invite`:
+
 ```tsx
-import { useFetchWorkspaceInvites } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import {
+  useFetchWorkspaceAuthority,
+  useFetchWorkspaceInvites,
+  useResendWorkspaceInvite,
+  useRevokeWorkspaceInvite,
+  useUser,
+  type WorkspaceInvitation,
+} from "@sublay/react-js";
 
 function PendingInvitations({ workspaceId }: { workspaceId: string }) {
+  const { user } = useUser();
+  const fetchWorkspaceAuthority = useFetchWorkspaceAuthority();
   const fetchWorkspaceInvites = useFetchWorkspaceInvites();
+  const resendWorkspaceInvite = useResendWorkspaceInvite();
+  const revokeWorkspaceInvite = useRevokeWorkspaceInvite();
+  const [invites, setInvites] = useState<WorkspaceInvitation[] | null>(null);
+  const [canInvite, setCanInvite] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [message, setMessage] = useState("");
 
-  const load = async () => {
-    const { data: invites } = await fetchWorkspaceInvites({ workspaceId });
-    // WorkspaceInvitation[] — everyone this workspace has invited
-    return invites;
+  // Runs again when the user signs in, signs out or switches accounts.
+  useEffect(() => {
+    setInvites(null);
+    setCanInvite(false);
+    setMessage("");
+    if (!user) return;
+    let cancelled = false;
+    fetchWorkspaceAuthority({ workspaceId })
+      .then(async (authority) => {
+        if (cancelled || !authority.capabilities.includes("invite")) return;
+        const { data } = await fetchWorkspaceInvites({ workspaceId });
+        if (cancelled) return;
+        setCanInvite(true);
+        setInvites(data);
+      })
+      .catch(() => {}); // `workspace/not-found`: no standing here
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchWorkspaceAuthority, fetchWorkspaceInvites, workspaceId, user?.id]);
+
+  if (!user || !canInvite) return null;
+  if (!invites) return <p>Loading…</p>;
+  if (invites.length === 0) return <p>No pending invitations.</p>;
+
+  const resend = async (inviteId: string) => {
+    if (busyId) return;
+    setBusyId(inviteId);
+    setMessage("");
+    try {
+      const refreshed = await resendWorkspaceInvite({ workspaceId, inviteId });
+      setInvites((current) =>
+        current?.map((invite) => (invite.id === inviteId ? refreshed : invite)) ?? null
+      );
+      setMessage("Invitation sent again.");
+    } catch {
+      setMessage("Couldn't resend the invitation.");
+    } finally {
+      setBusyId(null);
+    }
   };
+
+  const revoke = async (inviteId: string) => {
+    if (busyId) return;
+    setBusyId(inviteId);
+    setMessage("");
+    try {
+      await revokeWorkspaceInvite({ workspaceId, inviteId });
+      setInvites((current) => current?.filter((invite) => invite.id !== inviteId) ?? null);
+    } catch {
+      setMessage("Couldn't revoke the invitation.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div>
+      {message && <p>{message}</p>}
+      <ul>
+        {invites.map((invite) => (
+          <li key={invite.id}>
+            {invite.email ?? "Invited user"} · rank {invite.rank}
+            {invite.title && <span> · {invite.title}</span>} · expires{" "}
+            {new Date(invite.expiresAt).toLocaleDateString()}
+            <button disabled={busyId !== null} onClick={() => resend(invite.id)}>
+              Resend
+            </button>
+            <button disabled={busyId !== null} onClick={() => revoke(invite.id)}>
+              Revoke
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 ```
 
-Paired with [`useRevokeWorkspaceInvite`](/v8/hooks/workspaces/use-revoke-workspace-invite) and [`useResendWorkspaceInvite`](/v8/hooks/workspaces/use-resend-workspace-invite), this completes a members panel entirely on the client — no server-side code and no hand-rolled `fetch`.
-
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="workspaceId" type="string" required>
-  The workspace UUID whose issued invitations to list.
+  The workspace UUID whose invitations to list.
 </ParamField>
 
 ## Returns
 
-Returns `{ data: WorkspaceInvitation[] }`, the server's response as is: under `data`, each item a [WorkspaceInvitation](/v8/data-models/workspace-invitation) object. Never paginated.
+`Promise<{ data: WorkspaceInvitation[] }>`, the server's response as is: under `data`, each item a [WorkspaceInvitation](/v8/data-models/workspace-invitation).
 
 ## Error Codes
 
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror).
+
 | Code | Status | Meaning |
 |------|--------|---------|
-| `workspace/forbidden` | 403 | You can see the workspace but lack the `invite` capability on it. |
-| `workspace/not-found` | 404 | No such workspace, or you have no relation to it (answered alike). |
+| `workspace/forbidden` | 403 | The user can see the workspace but has no `invite` capability on it. |
+| `workspace/not-found` | 404 | No such workspace, or the user has no relation to it (answered alike). |
 
 ## See Also
 

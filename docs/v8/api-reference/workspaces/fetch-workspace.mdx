@@ -10,7 +10,7 @@ description: "Read a single workspace, visibility-filtered"
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 1000 requests per 5 minutes per IP |
 
-Returns a single [Workspace](/v8/data-models/workspace), filtered by the caller's reach-visibility — a caller never sees a node their authority doesn't reach. A caller with no user — anonymous, or a service key that names nobody — always gets `404`.
+Returns one [Workspace](/v8/data-models/workspace) to a user who can open it: its owner, a member, the owner of a workspace above it, or a user whose capability on a workspace above it [reaches](/v8/data-models/workspace#reach-and-the-wall-door-rule) down to it. Everyone else gets `404`, the same answer as for a workspace that doesn't exist, so the response never confirms that one exists. A request with no user, signed out or a service key that names nobody, always gets `404`.
 
 ## Path Parameters
 
@@ -20,12 +20,12 @@ Returns a single [Workspace](/v8/data-models/workspace), filtered by the caller'
 
 ## Query Parameters
 
-<ParamField query="include" type="string">
-  Include flags, as a comma-separated value or repeated params. The only value is `memberCount`: it adds the workspace's **direct** member count as `memberCount` on the object. Matching ignores case; an unknown value returns `400 workspace/invalid-query`.
+<ParamField query="include" type="string | string[]">
+  Extra data to add to the response. The only value is `memberCount`, in any letter case: the number of members of this workspace itself, not counting the owner, members of the workspaces below it, or users whose standing comes from above. Without it the field isn't returned. Send it as a comma-separated value or repeat the parameter. Any other value is refused with `400 workspace/invalid-query`.
 </ParamField>
 
 <ParamField query="actingUserId" type="string">
-  Service keys only — the user to act as. Enforced: visibility resolves against the named user, so a key acting as someone with no relation to this workspace gets the same `404` that user would. Omit it and the key gets exactly the anonymous view: `404`. `actingUserId: ""` or `null` is a `400`, an attempt to name someone that names no one. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
+  Service key only: the user this request acts as. Without it, a service key gets the signed-out answer, always `404`. The workspace is returned only if that user can open it, with their `reasons`. `actingUserId=` with an empty value is a `400`. An id that matches no user gets `404 workspace/user-not-found`. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
 </ParamField>
 
 ## Response
@@ -33,7 +33,7 @@ Returns a single [Workspace](/v8/data-models/workspace), filtered by the caller'
 Returns the [Workspace](/v8/data-models/workspace) object, with `reasons`.
 
 <ResponseField name="reasons" type="{ type, viaWorkspaceId? }[]">
-  The caller's full standing on the workspace, one entry per grant: `owner`, `member`, `ancestor-owner` (with the ancestor they own as `viaWorkspaceId`) and `reach-holder` (with the ancestor whose capability reaches here). The same entries, in the same order, as the [authority read](/v8/api-reference/workspaces/fetch-authority). A workspace is returned only when the caller has at least one, so it is never empty.
+  The caller's full standing on the workspace, one entry per grant: `owner`, `member`, `ancestor-owner` (with the ancestor they own as `viaWorkspaceId`) and `reach-holder` (with the ancestor whose capability reaches here). The same entries, in the same order, as the [authority read](/v8/api-reference/workspaces/fetch-authority). A workspace is returned only when the caller has at least one, so it is never empty. To see what the caller may do in it (`capabilities`, `rank`), use the [authority read](/v8/api-reference/workspaces/fetch-authority).
 </ResponseField>
 
 ```json
@@ -68,6 +68,12 @@ Returns the [Workspace](/v8/data-models/workspace) object, with `reasons`.
     ```
     An `include` value outside `memberCount`. Matching ignores case.
   </Accordion>
+  <Accordion title="Invalid Query — 400">
+    ```json
+    { "error": "Unrecognized key: \"sort\".", "code": "workspace/invalid-query", "param": "sort" }
+    ```
+    A query parameter this route doesn't declare (it takes `include` and `actingUserId`), an `actingUserId` that isn't a UUID (an empty `actingUserId=` included), or a `userId`. `param` names the field. The cache-busters `_` and `_t` are dropped instead. See [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "workspace/acting-user-not-allowed" }
@@ -97,3 +103,8 @@ Returns the [Workspace](/v8/data-models/workspace) object, with `reasons`.
 ## See Also
 
 - [useFetchWorkspace](/v8/hooks/workspaces/use-fetch-workspace)
+- [fetchWorkspace (Node)](/v8/node-sdk/workspaces#fetchworkspace)
+- [fetchWorkspace (JS)](/v8/js-sdk/workspaces#fetchworkspace)
+- [Fetch Workspace Authority](/v8/api-reference/workspaces/fetch-authority): what the user may do in it
+- [Fetch Workspaces](/v8/api-reference/workspaces/fetch-workspaces)
+- [Workspace data model](/v8/data-models/workspace)

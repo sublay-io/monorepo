@@ -10,7 +10,9 @@ description: "Get a single rule of a space by its ID"
 | **Bundle** | [`spaces`](/v8/bundles) |
 | **Rate limit** | 1000 requests per 5 minutes per IP |
 
-Fetches a single rule by ID. A rule of a space the viewer (the signed-in user, or the user a service key names in `actingUserId`) can't see answers `404 space/not-found`, like a space that doesn't exist. `readingPermission` doesn't apply: anyone who can see the space reads its rules, including a non-member of a members-only space.
+Returns one rule of a space. Anyone who can [see the space](/v8/data-models/space#who-sees-a-space) reads its rules, signed out included: `readingPermission` doesn't apply, so a non-member of a members-only space, or someone banned from a space they can still see, reads them too. A rule of a space the viewer can't see answers `404 space/not-found`, like a space that doesn't exist.
+
+The viewer is the signed-in user, or the user a service key names in `actingUserId`.
 
 ## Path Parameters
 
@@ -19,59 +21,72 @@ Fetches a single rule by ID. A rule of a space the viewer (the signed-in user, o
 </ParamField>
 
 <ParamField path="ruleId" type="string" required>
-  UUID of the rule.
+  UUID of the rule. It must be a rule of this space.
 </ParamField>
 
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Service key only: the user to read as. The response is exactly what that user's own access token would get. Leave it out for the anonymous view. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 space/acting-user-not-allowed`).
+  Service key only: the user this request acts as. Without it, a service key gets the signed-out view, so a rule of a private space answers `404 space/not-found`. With it, the response is what that user's own token would get. An id that matches no user gets `404 space/user-not-found`. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-A single Rule object with all fields.
+The [Rule](/v8/data-models/rule).
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Invalid Id — 400">
-    Returned when `spaceId` or `ruleId` isn't a valid UUID. Checked before sign-in, permissions and the endpoint's other checks.
+  <Accordion title="Invalid Params — 400">
+    `spaceId` or `ruleId` isn't a UUID. `param` names it. Checked before sign-in and every other check.
+
     ```json
-    { "error": "Invalid space id: expected a UUID.", "code": "space/invalid-params", "param": "spaceId" }
+    { "error": "Invalid rule id: expected a UUID.", "code": "space/invalid-params", "param": "ruleId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Query — 400">
+    `actingUserId` isn't a UUID.
+
+    ```json
+    { "error": "actingUserId: Invalid UUID format.", "code": "rule/invalid-query", "param": "actingUserId" }
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token, or a request with no credentials, sent `actingUserId`. Only a service key names the user it acts as.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Invalid Query — 400">
-    `actingUserId` is not a user id.
+  <Accordion title="User Not Found — 404">
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
-    { "error": "…", "code": "rule/invalid-query" }
-    ```
-  </Accordion>
-  <Accordion title="Not Found — 404">
-    ```json
-    { "error": "Rule not found.", "code": "rule/not-found" }
+    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Space Not Found — 404">
-    The space doesn't exist, or the viewer can't see it (see [Space visibility](/v8/data-models/space#visibility)).
+    The space doesn't exist, or the viewer can't see it (see [Who sees a space](/v8/data-models/space#who-sees-a-space)). The response doesn't say which. Checked before the rule.
+
     ```json
     { "error": "Space not found.", "code": "space/not-found" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    A service key names an `actingUserId` that isn't a user in this project.
+  <Accordion title="Rule Not Found — 404">
+    No rule with this id belongs to this space: it was deleted, or it is a rule of another space.
+
     ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
+    { "error": "Rule not found.", "code": "rule/not-found" }
     ```
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
-- [useFetchRule](/v8/hooks/spaces/rules/use-fetch-rule)
+- [`useFetchRule`](/v8/hooks/spaces/rules/use-fetch-rule): the React hook
+- [`spaces.fetchRule` in the Node SDK](/v8/node-sdk/spaces-moderation#fetchrule)
+- [`spaces.fetchRule` in the JS SDK](/v8/js-sdk/spaces-moderation#fetchrule)
+- [List Rules](/v8/api-reference/spaces/rules/list-rules): every rule of the space at once
+- [Rule data model](/v8/data-models/rule)

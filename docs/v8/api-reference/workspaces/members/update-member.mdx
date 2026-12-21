@@ -1,7 +1,7 @@
 ---
 title: "Update Member"
 api: "PATCH /v8/:projectId/workspaces/:workspaceId/members/:userId"
-description: "Edit a member's access or profile fields, with two capability tiers"
+description: "Edit another member's capabilities, permissions, rank, title or metadata"
 ---
 
 | Request | `PATCH /v8/:projectId/workspaces/:workspaceId/members/:userId` |
@@ -10,18 +10,25 @@ description: "Edit a member's access or profile fields, with two capability tier
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Edits a member, with **two capability tiers by field sensitivity**:
+Edits another user's member row on this workspace. Send only the fields to change; at least one is required. What the acting user needs depends on the fields sent, judged on their resolved capabilities here (their own member row, what reaches down from above, and all seven for an owner of this workspace or one above it):
 
-- **Powerful fields** (`capabilities`, `permissions`, and rank — as either `rank` or `relativeRank`) require **`edit-member-access`**, plus the [rank rule](/v8/data-models/workspace-member#rank-semantics) and the [no-escalation](/v8/data-models/workspace-member#no-privilege-escalation) guard.
-- **Cosmetic fields** (`title`, `metadata`) require only **`edit-member-profile`**.
+- **Access fields** (`capabilities`, `permissions`, and rank as `rank` or `relativeRank`) need `edit-member-access`, plus the rank rules and no-escalation below.
+- **Profile fields** (`title`, `metadata`) need `edit-member-profile`, and nothing else: no rank check.
 
-This route edits **another** member. A member edits their **own `title`**, with no capability, through [`PATCH /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/update-my-membership).
+A request with both kinds needs both capabilities. A missing one is `403 workspace/forbidden`.
 
-The workspace's **owner** is never a target here, for anyone, ancestor owners included: nobody outranks the owner, and the owner's `title` and `metadata` are theirs alone to set, through `PATCH /workspaces/:workspaceId/members/me`. Naming the owner as `:userId` gets `404 workspace/not-found`, whether or not they have set a title or metadata.
+**The rank rules** apply to access fields when the acting user has a member row on this workspace and doesn't own it or a workspace above it:
 
-Rank moves in **either coordinate** — `rank` (absolute) or `relativeRank` (an offset from the actor) — and they are **mutually exclusive**; sending both is a `400`. Omitting **both** means **rank unchanged**: unlike [Create Invite](/v8/api-reference/workspaces/invitations/create-invite), this endpoint has no value default, so editing someone's capabilities never moves them on the ladder. See [choosing a rank](/v8/sdk/workspaces/overview#choosing-a-rank).
+- the target must rank strictly below them (a larger `rank` number), or `403 workspace/insufficient-rank` ("You may only manage members ranked strictly below you."); and
+- a new rank must be strictly below their own, so they can never set `0` or a rank equal to theirs (`403 workspace/insufficient-rank`, "You may only set ranks strictly below your own.").
 
-**Grant vs strip asymmetry:** you may only *add* a capability/permission you hold on the target node (resolved set, including via reach); *stripping* is governed by **rank alone**. **Cross-node rank is not compared** — the rank guard runs only when actor and target share a member row on the same workspace.
+Owners, owners above, and users with no member row here (their `edit-member-access` reaches down from above) skip both rules, and may set any rank, `0` included. See [rank](/v8/data-models/workspace-member#rank-semantics).
+
+**No escalation.** Except for an owner of this workspace or of one above it, the acting user may only **add** a capability or permission they hold themselves on this workspace (their resolved set, `view` always included): adding one they lack is `403 workspace/no-escalation`. **Removing** one needs no such check, only the rank rules. Each array replaces the stored one, so compare with the current row to see what is added.
+
+The workspace's **owner** is never a target, for anyone: nobody outranks them, and their `title` and `metadata` are theirs to set with [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership). Naming the owner gets `404 workspace/not-found`. Your own id is refused with `400 workspace/own-member-id`: a member edits their own `title`, with no capability, through Update My Membership.
+
+No webhook or notification is sent. Account suspension doesn't affect workspaces.
 
 ## Path Parameters
 
@@ -30,52 +37,63 @@ Rank moves in **either coordinate** — `rank` (absolute) or `relativeRank` (an 
 </ParamField>
 
 <ParamField path="userId" type="string" required>
-  The target member's user id. Must not be the acting user (`400 workspace/own-member-id`).
+  The UUID of the member to edit. Must not be the acting user (`400 workspace/own-member-id`).
 </ParamField>
 
 ## Body Parameters
 
-All optional; the controller enforces which tier each touched field belongs to. At least one must be provided.
-
 <ParamField body="capabilities" type="string[]">
-  New capability set (powerful — `edit-member-access`). Duplicates are stored once.
+  The member's new capabilities, replacing the old: any of `view`, `invite`, `remove-member`, `edit-member-access`, `edit-member-profile`, `create-sub-workspace` and `edit-workspace` (see [Capabilities](/v8/data-models/workspace-member#capabilities-the-closed-vocabulary)). `[]` removes them all. Any other value is refused with `400 workspace/invalid-body`. Duplicates are stored once. Needs `edit-member-access`.
 </ParamField>
 
 <ParamField body="permissions" type="string[]">
-  New permission set (powerful — `edit-member-access`). Each permission is up to 255 characters. At most 100 items: more refuses the request with `400 workspace/invalid-body`.
+  The member's new permissions, replacing the old: your own strings, which Sublay stores but never checks. Up to 100, each up to 255 characters; more is `400 workspace/invalid-body`. `[]` removes them all. Needs `edit-member-access`.
 </ParamField>
 
 <ParamField body="rank" type="number">
-  New **absolute** rank, `0` – `2147483647` (powerful — `edit-member-access` + rank rules). Mutually exclusive with `relativeRank`. Omitting both leaves rank unchanged.
+  The member's new rank: a whole number from `0` to `2147483647`, `0` being the most senior. Not with `relativeRank` (`400 workspace/invalid-body`). Leaving out both keeps the current rank. Needs `edit-member-access`.
 </ParamField>
 
 <ParamField body="relativeRank" type="number">
-  New rank expressed as an **offset from the acting user**: `1` = one rung below me. Must be `1` – `2147483647` — `0` (a peer) and negatives are a `400`. The **resolved** value is bounded too, so an in-range offset that overflows once anchored is a `400`, not a `500`. Mutually exclusive with `rank`, and with **no default**: omitting both leaves rank unchanged.
+  The member's new rank as an offset from the acting user: `1` is one rung below them. A whole number from `1` to `2147483647`; `0` and negatives are `400 workspace/invalid-body`. Not with `rank`. Leaving out both keeps the current rank. Needs `edit-member-access`.
 
-  Anchored on the actor's **own rank if they hold a member row on this workspace**, apex (one step above rank 0) otherwise — the anchor turns on the row, not on what kind of actor they are. Resolved to an absolute number at write time and stored absolute; it is a **snapshot** and does not follow the actor's own rank afterwards.
-
-  Because an in-ladder anchor is `>= 0` and the offset is `>= 1`, a direct-member actor can never reach rank `0` this way — and neither can they by naming absolute `rank: 0`, which the assign rule below refuses for exactly the same reason (nothing is strictly below `0`). There is no separate rank-0 guard: rank `0` is effectively owner-only because the owner skips the rank block, not because a check names them. An actor with **no** member row here — an ancestor owner, or a cross-node reach holder — also skips it.
-
-  A service key is **not** on that list. `actingUserId` is required, so a key is always *somebody*, and it faces exactly the floors that somebody faces. A key that names nobody gets a `400 workspace/missing-user-id`.
+  It is measured from the acting user's member row on this workspace, or from one step above rank `0` without one, so `relativeRank: 1` from an owner is rank `0`. The result is stored as an absolute rank, and doesn't follow the acting user's rank later. A result above `2147483647` is `400 workspace/invalid-body`.
 </ParamField>
 
 <ParamField body="title" type="string | null">
-  New cosmetic title (`edit-member-profile`): trimmed, up to 100 characters. `null` or an empty string clears it; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set). Your own title is edited with [`PATCH /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/update-my-membership).
+  The member's title: trimmed, up to 100 characters. `null` or an empty string clears it; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set). A label with no authority. Needs `edit-member-profile`.
 </ParamField>
 
 <ParamField body="metadata" type="object">
-  New cosmetic metadata (`edit-member-profile`), up to 64 KB as JSON.
+  The member's metadata: any JSON object, up to 64 KB, replacing the old. Needs `edit-member-profile`.
 </ParamField>
 
-<ParamField body="actingUserId" type="string" required>
-  Service keys only — the **acting** user (sent in the body; the path `:userId` is the target). **Required for a key:** a key that names nobody is refused with `400 workspace/missing-user-id`. Every check below — the two capability tiers, the rank guard, the assign rule and no-escalation — runs against the named user. Act as the **owner** for an unrestricted edit.
+<ParamField body="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as. The capabilities, rank rules and no-escalation apply to this user; for an edit nobody else could make, act as the workspace's owner. Without it, a service key gets `400 workspace/missing-user-id`. An id that matches no user gets `404 workspace/user-not-found`. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
 
-  A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
+  `actingUserId: ""` or `null` is a `400`. Any other top-level body field is refused with `Unrecognized key: "…"`. When a service key names nobody, a body whose `Content-Type` isn't `application/json` is refused too. In the query string, `actingUserId` and every body field are `400 workspace/wrong-location`. See [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
 </ParamField>
 
 ## Response
 
-Returns the updated [WorkspaceMember](/v8/data-models/workspace-member) object.
+The updated [member record](/v8/data-models/workspace-member):
+
+```json
+{
+  "id": "6f1c2b0e-8d4a-4f7e-9b3a-2c5d1e0f9a87",
+  "workspaceId": "6b2d9e40-1f3a-4c7e-9a85-2e4f0c1d7b62",
+  "userId": "8c41f2a7-5d0e-4b19-a3c6-7e9f1b2d4a50",
+  "capabilities": ["view", "invite"],
+  "permissions": ["deploy"],
+  "rank": 3,
+  "title": "Frontend Lead",
+  "metadata": {},
+  "joinedAt": "2026-11-01T09:00:00.000Z",
+  "createdAt": "2026-11-01T09:00:00.000Z"
+}
+```
+
+It has no `relativeRank`; read it from [Fetch Member Standing](/v8/api-reference/workspaces/members/fetch-member-standing) or the [roster](/v8/api-reference/workspaces/members/list-members).
 
 ## Error Responses
 
@@ -84,25 +102,41 @@ Returns the updated [WorkspaceMember](/v8/data-models/workspace-member) object.
     ```json
     { "error": "`PATCH /workspaces/:workspaceId/members/:userId` acts on another member, not on yourself. Your own membership is at `/workspaces/:workspaceId/members/me`: GET to check it, PATCH to edit your title, DELETE to leave.", "code": "workspace/own-member-id" }
     ```
-    `userId` is the acting user (the token's user, or the user named by `actingUserId`). This route acts on another member. Your own membership is [`GET /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/fetch-my-membership) to read it, [`PATCH /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/update-my-membership) to edit your title, and [`DELETE /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/leave-workspace) to leave.
+    `userId` is the acting user (the token's user, or the user named by `actingUserId`). Edit your own title with [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership).
   </Accordion>
-  <Accordion title="Rank out of range — 400">
+  <Accordion title="Invalid Body — 400">
+    A field fails validation, `param` naming it: a capability outside the seven, more than 100 permissions or one over 255 characters, a `rank` or `relativeRank` out of range or not a whole number, a `title` over 100 characters, `metadata` that isn't an object or is over 64 KB, an `actingUserId` that isn't a UUID, a `userId`, or a field this endpoint doesn't take.
     ```json
-    { "error": "The resolved rank (2147483648) is out of range — ranks are integers from 0 to 2147483647.", "code": "workspace/invalid-body" }
+    { "error": "Unrecognized key: \"role\".", "code": "workspace/invalid-body", "param": "role" }
     ```
-    Checked after the offset is resolved. Out-of-range `rank` / `relativeRank` input is refused earlier by the schema, with the same code.
-  </Accordion>
-  <Accordion title="Both rank coordinates supplied — 400">
+    No field was sent:
+    ```json
+    { "error": "At least one field must be provided.", "code": "workspace/invalid-body" }
+    ```
+    Both rank fields were sent:
     ```json
     { "error": "relativeRank: Provide either rank (absolute) or relativeRank (offset from you), not both.", "code": "workspace/invalid-body", "param": "relativeRank" }
     ```
-    A schema rejection, so the message is prefixed with the field it was reported against.
+    A `relativeRank` that lands above `2147483647` once measured from the acting user. Checked after the capabilities:
+    ```json
+    { "error": "The resolved rank (2147483648) is out of range — ranks are integers from 0 to 2147483647.", "code": "workspace/invalid-body", "param": "relativeRank" }
+    ```
+    Body fields are checked after the workspace's visibility, so a caller with no relation to it gets the `404` first.
+  </Accordion>
+  <Accordion title="Unparsed Body — 400">
+    ```json
+    {
+      "error": "This request carries a body with content-type \"text/plain;charset=UTF-8\", which no parser reads, so any `actingUserId` inside it was discarded and this request names no acting user. Send the body as application/json.",
+      "code": "workspace/invalid-body"
+    }
+    ```
+    A service key sent a body with a `Content-Type` other than `application/json` and no `actingUserId` was read. `fetch()` sends `text/plain;charset=UTF-8` when you pass a stringified body and set no headers.
   </Accordion>
   <Accordion title="Missing Acting User — 400">
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "workspace/missing-user-id" }
     ```
-    A service key called this route without naming an `actingUserId`. Every gate on this route is measured against the editor's own standing, so the edit must be performed *as* somebody — act as the owner for an unrestricted edit.
+    A service key sent no `actingUserId`. Every check here is against the editor, so the key must name one.
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     ```json
@@ -118,50 +152,46 @@ Returns the updated [WorkspaceMember](/v8/data-models/workspace-member) object.
   </Accordion>
   <Accordion title="Invalid Path Parameter — 400">
     ```json
-    { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
+    { "error": "Invalid user id: expected a UUID.", "code": "workspace/invalid-params", "param": "userId" }
     ```
-    Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
+    `workspaceId` or `userId` isn't a UUID. Every path id on the workspaces bundle is checked before the route runs.
   </Accordion>
   <Accordion title="Forbidden — 403">
-    One message per tier, depending on which fields the request touched. Powerful fields (`capabilities`, `permissions`, `rank`, `relativeRank`):
-
+    The acting user lacks the capability for a field they sent. Access fields are checked first:
     ```json
     { "error": "The 'edit-member-access' capability is required to edit access fields.", "code": "workspace/forbidden" }
     ```
-
-    Cosmetic fields (`title`, `metadata`):
-
+    Profile fields:
     ```json
     { "error": "The 'edit-member-profile' capability is required to edit profile fields.", "code": "workspace/forbidden" }
     ```
   </Accordion>
   <Accordion title="Insufficient Rank — 403">
-    Two distinct messages share this code. The **act** rule, on the target:
-
+    The target isn't ranked strictly below the acting user:
     ```json
     { "error": "You may only manage members ranked strictly below you.", "code": "workspace/insufficient-rank" }
     ```
-
-    …and the **assign** rule, on the rank you asked for — checked against the resolved absolute value, so `rank` and `relativeRank` face it identically. This is also what refuses `rank: 0` to anyone holding a row on this workspace:
-
+    The new rank isn't strictly below the acting user's, `rank: 0` included:
     ```json
     { "error": "You may only set ranks strictly below your own.", "code": "workspace/insufficient-rank" }
     ```
+    Only for access fields, and only when the acting user has a member row here and doesn't own this workspace or one above it.
   </Accordion>
   <Accordion title="No Escalation — 403">
-    The offending values are named. Capabilities:
-
     ```json
     { "error": "Cannot grant capabilities you do not hold on this workspace: edit-member-access.", "code": "workspace/no-escalation" }
     ```
-
-    …and permissions:
-
+    The request adds a capability, or a permission (`Cannot grant permissions you do not hold on this workspace: deploy.`), that the acting user doesn't hold here. The values are named. Owners are never refused this way.
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    The workspace doesn't exist, or the acting user has no relation to it (the two answer alike). Also returned when the workspace is deleted while this request is handled:
     ```json
-    { "error": "Cannot grant permissions you do not hold on this workspace: deploy.", "code": "workspace/no-escalation" }
+    { "error": "Workspace not found.", "code": "workspace/not-found" }
     ```
-
-    Only **added** values are checked — removing a capability or permission is governed by rank alone.
+    The target has no member row on this workspace (or no user has that id), was removed while this request was handled, or is the workspace's owner:
+    ```json
+    { "error": "The target user is not a direct member of this workspace.", "code": "workspace/not-found" }
+    ```
   </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
@@ -169,15 +199,13 @@ Returns the updated [WorkspaceMember](/v8/data-models/workspace-member) object.
     ```
     Returned when a service key names an `actingUserId` that isn't a user in this project.
   </Accordion>
-  <Accordion title="Not Found — 404">
-    The workspace doesn't exist, or the acting user has no relation to it (the two answer alike):
-    ```json
-    { "error": "Workspace not found.", "code": "workspace/not-found" }
-    ```
-    The target user isn't a direct member of the workspace, including when they were removed (or the workspace was deleted) while this request was being handled. The workspace's owner always gets this, since the owner is never a member:
-    ```json
-    { "error": "The target user is not a direct member of this workspace.", "code": "workspace/not-found" }
-    ```
-    A successful response always carries the member.
-  </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [useUpdateWorkspaceMember](/v8/hooks/workspaces/use-update-workspace-member)
+- [updateWorkspaceMember (Node)](/v8/node-sdk/workspaces#updateworkspacemember)
+- [updateWorkspaceMember (JS)](/v8/js-sdk/workspaces#updateworkspacemember)
+- [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership): your own title
+- [Choosing a rank](/v8/sdk/workspaces/overview#choosing-a-rank)
+- [Workspace Member data model](/v8/data-models/workspace-member)

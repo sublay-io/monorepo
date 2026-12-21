@@ -3,23 +3,37 @@ title: "Rule"
 description: "The Rule interface shape for the rules of a space"
 ---
 
-A rule represents a single guideline for a space. Rules are ordered and displayed to members. They are managed by the space's admins, including admins of the spaces above it.
+A rule is one of a space's guidelines, such as "Be respectful", shown in the order the space's admins choose. Rules are part of the `spaces` [bundle](/v8/bundles) and exported as `Rule` by every SDK.
+
+Anyone who can see the space reads its rules, signed out included, whatever its `readingPermission`. Only its admins, including admins of the spaces above it, create, edit, reorder and delete them; moderators can't. A space read doesn't include its rules: fetch them with [List Rules](/v8/api-reference/spaces/rules/list-rules). Rules aren't linked to reports or moderation. Deleting a space deletes its rules.
 
 ## Properties
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `id` | `string` | Unique rule identifier (UUID). |
-| `spaceId` | `string` | The space this rule belongs to. |
-| `title` | `string` | The rule's short title (e.g. "Be respectful"). |
-| `description` | `string \| null` | Optional longer explanation of the rule. |
-| `order` | `number` | Display order among the space's rules. Lower values appear first. |
-| `lastApprovedBy` | `string \| null` | ID of the user who last reviewed or approved this rule. |
-| `createdAt` | `Date` | When the rule was created. |
-| `updatedAt` | `Date` | When the rule was last updated. |
+| `id` | `string` | The rule's id (UUID). |
+| `spaceId` | `string` | The space it belongs to. |
+| `title` | `string` | Its short title, 1 to 200 characters. |
+| `description` | `string \| null` | A longer explanation, up to 2,000 characters. `null` when it has none. |
+| `order` | `number` | Its place among the space's rules: lower comes first. See [Order](#order). |
+| `lastApprovedBy` | `string \| null` | The id of the admin who created the rule or last edited it. Reordering doesn't change it. `null` once that user is deleted. |
+| `createdAt` | `string` | When the rule was created (ISO 8601). |
+| `updatedAt` | `string` | When the rule was last edited or reordered (ISO 8601). |
+
+## Order
+
+`order` is a whole number from `0`. List Rules sorts by it, and by `createdAt` where two are equal.
+
+- A new rule goes last: one more than the highest `order` in the space.
+- [Reorder Rules](/v8/api-reference/spaces/rules/reorder-rules) gives the rules it is sent `0`, `1`, `2` and so on.
+- Deleting a rule leaves the others' numbers as they are, so there can be gaps.
+
+Show rules in the order the list comes back in, and number them by position, not by `order`.
 
 ## See Also
 
 - [List Rules](/v8/api-reference/spaces/rules/list-rules)
 - [Create Rule](/v8/api-reference/spaces/rules/create-rule)
-- [useFetchSpaceRules hook](/v8/hooks/spaces/rules/use-fetch-space-rules)
+- [Reorder Rules](/v8/api-reference/spaces/rules/reorder-rules)
+- [Rules guide](/v8/sdk/spaces/rules)
+- [`useFetchSpaceRules`](/v8/hooks/spaces/rules/use-fetch-space-rules)

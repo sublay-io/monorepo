@@ -12,42 +12,84 @@ icon: "cube"
 
 ## Overview
 
-`useWorkspaceListActions` provides the low-level fetch, create, and delete operations used internally by `useWorkspaceList`. In most cases you should use [`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list) directly, which wraps these actions with filter state, debouncing and load-more.
+`useWorkspaceListActions` returns the fetch, create and delete actions [`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list) is built on. Each takes the `listId` of the list it writes to. Unlike `useWorkspaceList`'s own `createWorkspace` and `deleteWorkspace`, these throw a [`SublayError`](/v8/hooks/overview#sublayerror) when the request fails, so you can tell the user why.
 
-Use this hook only when you need direct control over fetching a list's pages.
+The usual reason to reach for it: a form that adds to a list another component shows with `useWorkspaceList`, and shows the error when the create is refused. For loading pages, use `useWorkspaceList`: it keeps the page number, filters and debounce that these actions don't.
 
 ## Usage Example
 
+A form that creates a sub-workspace and adds it to the switcher's list (`listId: "workspace-switcher"`, from the [`useWorkspaceList` example](/v8/hooks/workspace-lists/use-workspace-list#usage-example)). Show it only to users whose [authority](/v8/hooks/workspaces/use-fetch-workspace-authority) on the parent includes `create-sub-workspace`.
+
 ```tsx
-import { useWorkspaceListActions } from "@sublay/react-js";
+import { useState, type FormEvent } from "react";
+import { isSublayError, useUser, useWorkspaceListActions } from "@sublay/react-js";
 
-function CustomWorkspaceLoader({ listId }: { listId: string }) {
-  const actions = useWorkspaceListActions();
+function NewSubWorkspaceForm({ parentWorkspaceId }: { parentWorkspaceId: string }) {
+  const { user } = useUser();
+  const { createWorkspace } = useWorkspaceListActions();
+  const [name, setName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
 
-  const loadWorkspaces = async () => {
-    await actions.fetchWorkspaces({
-      listId,
-      page: 1,
-      limit: 20,
-      relation: "direct",
-      sortDir: "asc",
-    });
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (saving || !name.trim()) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      await createWorkspace({
+        listId: "workspace-switcher",
+        name: name.trim(),
+        parentWorkspaceId,
+        include: ["memberCount"], // match the list's own include
+      });
+      setName("");
+    } catch (err) {
+      if (isSublayError(err) && err.code === "workspace/forbidden") {
+        setMessage("You can't create workspaces here.");
+      } else if (isSublayError(err) && err.code === "workspace/max-depth-exceeded") {
+        setMessage("Workspaces can't be nested any deeper.");
+      } else {
+        setMessage("Couldn't create the workspace. Try again.");
+      }
+    } finally {
+      setSaving(false);
+    }
   };
+
+  if (!user) return <p>Sign in to create a workspace.</p>;
+
+  return (
+    <form onSubmit={handleSubmit}>
+      <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
+      <button type="submit" disabled={saving || !name.trim()}>
+        {saving ? "Creating..." : "Create sub-workspace"}
+      </button>
+      {message && <p>{message}</p>}
+    </form>
+  );
 }
 ```
 
-## Methods
+## Returns
 
-<ResponseField name="fetchWorkspaces" type="({ listId, ...props }: { listId: string } & FetchWorkspacesOptions) => Promise<Workspace[] | null>">
-  Fetch one page for the given list and store it in Redux state: page 1 replaces the list, a later page is appended. `params` takes `page` and `limit` (both required) and the optional filters `relation`, `parentWorkspaceId`, `sortDir` and `include` (an array). A filter that is `null` or left out isn't sent, so the server's default applies. Throws on a failed request, after recording the error on the list.
+An object with three functions. Each takes one object with the `listId` of the list to write to. `createWorkspace` and `deleteWorkspace` still make their request when no `useWorkspaceList` with that `listId` has fetched yet, but change no list.
+
+<ResponseField name="fetchWorkspaces" type="(props: { listId: string } & FetchWorkspacesOptions) => Promise<Workspace[] | null>">
+  Fetch one page from [`GET /workspaces`](/v8/api-reference/workspaces/fetch-workspaces) and store it on the list: page 1 replaces the list's workspaces, a later page is appended. Takes `page` and `limit` (both required: `limit` from 1 to 100) and the optional filters `relation`, `parentWorkspaceId`, `sortDir` and `include` (an array). A filter that is `null` or left out isn't sent, so the server's default applies. It doesn't change the list's stored filters or page number, so a `loadMore()` on the list afterwards continues from the list's own page. Resolves to the page's workspaces. Throws on a failed request, after logging it.
 </ResponseField>
 
-<ResponseField name="createWorkspace" type="({ listId, ...props }: { listId: string } & CreateWorkspaceOptions) => Promise<Workspace | undefined>">
-  Create a workspace (`name`, optional `metadata` and `parentWorkspaceId`), read it back with the optional `include` flags so it carries `reasons`, and add it to the given list where the server would list it — see [`createWorkspace`](/v8/hooks/workspace-lists/use-workspace-list) on `useWorkspaceList`. If the read-back fails, the workspace the create returned is added, without `reasons`. Throws if the create fails.
+<ResponseField name="createWorkspace" type="(props: { listId: string } & CreateWorkspaceOptions) => Promise<Workspace | undefined>">
+  Create a workspace owned by the current user (`name`, optional `metadata` and `parentWorkspaceId`), read it back with the optional `include` flags so it carries `reasons`, and add it to the list where the server would list it; see [`createWorkspace`](/v8/hooks/workspace-lists/use-workspace-list) on `useWorkspaceList`. If the read-back fails, the workspace the create returned is added, without `reasons`. Resolves to the new workspace. Throws if the create fails; the error codes are those of [`useCreateWorkspace`](/v8/hooks/workspaces/use-create-workspace#error-codes).
 </ResponseField>
 
-<ResponseField name="deleteWorkspace" type="({ listId, workspaceId }: { listId: string; workspaceId: string }) => Promise<void>">
-  Delete a workspace and remove it from the given list's state. Throws on a failed request, leaving the list as it was.
+<ResponseField name="deleteWorkspace" type="(props: { listId: string; workspaceId: string }) => Promise<void>">
+  Delete a workspace and its whole subtree, and remove that one row from the list (loaded sub-workspaces stay until the next fetch). Only the owner of the workspace, or of a workspace above it, can delete it. Throws on a failed request, leaving the list as it was; the error codes are those of [`useDeleteWorkspace`](/v8/hooks/workspaces/use-delete-workspace#error-codes).
 </ResponseField>
 
-<Tip>Prefer `useWorkspaceList` for most use cases — it handles filter state, pagination, debouncing and load-more.</Tip>
+## See Also
+
+- [useWorkspaceList](/v8/hooks/workspace-lists/use-workspace-list): the list these actions write to
+- [useCreateWorkspace](/v8/hooks/workspaces/use-create-workspace): create without touching a list
+- [useDeleteWorkspace](/v8/hooks/workspaces/use-delete-workspace): delete without touching a list
+- [Workspaces overview](/v8/sdk/workspaces/overview)

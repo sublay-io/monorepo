@@ -10,13 +10,16 @@ description: "Join a space or submit a membership request"
 | **Bundle** | [`spaces`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Joins a space. If the space has `requireJoinApproval: true`, the membership is created with `status: "pending"` until approved. Otherwise it is immediately `active`. Joining always gives the `"member"` role.
+Makes the acting user a member of a space, or asks for it:
 
-An active admin or moderator of a space above this one ([power from above](/v8/data-models/space-member#power-from-above)) gets in directly, as an active member, even when the space needs approval: a fresh join, a request of theirs that is still pending, and a join after a declined request all answer with an `active` membership. A ban in this space or between it and the space their role is in cancels this, as it cancels their other power here.
+- **When the space's `requireJoinApproval` is `true`**, the membership is created with `status: "pending"`. An admin or moderator then [approves](/v8/api-reference/spaces/membership/approve-member) or [declines](/v8/api-reference/spaces/membership/decline-member) it. They aren't notified of it: list what is waiting with [List Space Members](/v8/api-reference/spaces/membership/list-members) and `status=pending`.
+- **When it is `false`**, the membership is `active` at once.
 
-Joining again is not an error. A user who is already an active member, or already has a request awaiting approval, gets `200` with that membership, unchanged (unless the request becomes active as described above). A user whose earlier request was declined joins again as if for the first time: a new request, or an active membership when the space needs no approval.
+Joining always gives the `"member"` role.
 
-A private space can't be joined by anyone who can't see it, and takes no join requests from them: joining a space the user can't see answers `404 space/not-found`, like a space that doesn't exist. A private space's moderators and admins [add](/v8/api-reference/spaces/membership/add-member) its members instead. The admins and moderators of the spaces above a private space can see it, so they can join it. See [Space visibility](/v8/data-models/space#visibility).
+An active admin or moderator of a space above this one ([power from above](/v8/data-models/space-member#power-from-above)) gets in directly, as an active member, even when the space needs approval. A ban in this space, or in any space above it, cancels that.
+
+A private space can't be joined by anyone who can't see it: it answers `404 space/not-found`, like a space that doesn't exist. Its admins and moderators [add](/v8/api-reference/spaces/membership/add-member) its members instead.
 
 ## Path Parameters
 
@@ -27,61 +30,45 @@ A private space can't be joined by anyone who can't see it, and takes no join re
 ## Body Parameters
 
 <ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as, who joins the space. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, who joins the space. Without it, a service key gets `400 space/missing-user-id`. An id that matches no user gets `404 space/user-not-found`. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-The user's membership record, as a [SpaceMember](/v8/data-models/space-member) object. The body is the same whether the status is `201` or `200`:
+Returns the user's membership, as a [SpaceMember](/v8/data-models/space-member). The status code tells whether it's new. Joining again is not an error:
 
 | The user's membership before | Result | Status |
 |---|---|---|
-| None, or a declined request (`rejected`) | A new membership: `active`, or `pending` when the space requires approval (`active` for an admin or moderator of a space above) | `201` |
-| `pending`, for an admin or moderator of a space above | Becomes `active` | `200` |
-| `active` or `pending` | Nothing changes; the existing membership is returned | `200` |
-| `banned` (here or in a parent space) | Refused | `403 space/banned` |
+| None, or a declined request (`rejected`) | `active`, or `pending` when the space needs approval (`active` for an admin or moderator of a space above) | `201` |
+| `pending` | Nothing changes, and the request is returned. For an admin or moderator of a space above, it becomes `active` | `200` |
+| `active` | Nothing changes, and the membership is returned with the role it has | `200` |
+| `banned`, here or in a space above | Refused | `403 space/banned`, or `404 space/not-found` when they can't see the space |
 
-To read the user's standing and what they may do in the space now, fetch the space again ([Fetch Space](/v8/api-reference/spaces/fetch-space)): its `isMember` and `userStatus` give the standing and its `memberPermissions` the powers. A request awaiting approval has `status: "pending"`, and the space then reports `userStatus: "pending"` and `isMember: false`.
-
-<ResponseField name="id" type="string">Membership id.</ResponseField>
-<ResponseField name="spaceId" type="string">The space.</ResponseField>
-<ResponseField name="userId" type="string">The member.</ResponseField>
-<ResponseField name="role" type="'admin' | 'moderator' | 'member'">`member` for a new membership; on a repeat join, the role the user already holds.</ResponseField>
-<ResponseField name="status" type="'pending' | 'active' | 'banned' | 'rejected'">`active`, or `pending` for a request awaiting approval.</ResponseField>
-<ResponseField name="joinedAt" type="string">When the membership became active; on a request still awaiting approval, when the request was made (ISO 8601).</ResponseField>
-<ResponseField name="createdAt" type="string">When the membership record was created (ISO 8601).</ResponseField>
+To read what the user may do in the space after joining, [fetch the space](/v8/api-reference/spaces/fetch-space) again: its `isMember`, `userStatus` and `memberPermissions` say.
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Invalid Id — 400">
-    Returned when `spaceId` isn't a valid UUID. Checked before sign-in, permissions and the endpoint's other checks.
+  <Accordion title="Invalid Params — 400">
+    `spaceId` isn't a UUID.
+
     ```json
     { "error": "Invalid space id: expected a UUID.", "code": "space/invalid-params", "param": "spaceId" }
     ```
   </Accordion>
-  <Accordion title="Missing User — 400">
-    A service key sent no `actingUserId`.
+  <Accordion title="Invalid Body — 400">
+    `actingUserId` isn't a UUID.
+
     ```json
-    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
-    ```
-  </Accordion>
-  <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
-    ```json
-    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
-    ```
-  </Accordion>
-  <Accordion title="Wrong Location — 400">
-    `actingUserId` was sent in the query string. On this endpoint every field, `actingUserId` included, goes in the request body.
-    ```json
-    { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "space/wrong-location", "param": "actingUserId" }
+    { "error": "actingUserId: Invalid UUID format.", "code": "space/invalid-body", "param": "actingUserId" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
-    The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
+    The request sent a field or value this endpoint doesn't take. `param` names it.
 
-    With a service key:
+    `userId`: the user a service key acts as is `actingUserId`. With a service key:
 
     ```json
     {
@@ -101,36 +88,78 @@ To read the user's standing and what they may do in the space now, fetch the spa
     }
     ```
   </Accordion>
+  <Accordion title="Missing User ID — 400">
+    A service key sent no `actingUserId`.
+
+    ```json
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
+    ```
+  </Accordion>
+  <Accordion title="Acting User Not Allowed — 400">
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
+    ```json
+    { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The user is suspended, also when a service key acts as them. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
   <Accordion title="Banned — 403">
+    The user is banned from this space:
+
     ```json
     { "error": "You are banned from this space.", "code": "space/banned" }
     ```
-    Also returned when the user is banned in a parent of this space; `bannedSpaceIds` lists those spaces:
+
+    Or from a space above it. `bannedSpaceIds` lists those spaces:
+
     ```json
-    { "error": "You are banned from a parent of this space.", "code": "space/banned", "bannedSpaceIds": ["…"] }
+    {
+      "error": "You are banned from a parent of this space.",
+      "code": "space/banned",
+      "bannedSpaceIds": ["7a1c9e42-6b3d-4f58-a0d2-3e4f5a6b7c8d"]
+    }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Space Not Found — 404">
-    The space doesn't exist, or the viewer can't see it (a private space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it). Both answer the same way, before any permission check. See [Space visibility](/v8/data-models/space#visibility).
+    The space doesn't exist, or the user can't see it (see [Who sees a space](/v8/data-models/space#who-sees-a-space)). The response doesn't say which.
+
     ```json
     { "error": "Space not found.", "code": "space/not-found" }
     ```
   </Accordion>
   <Accordion title="Membership Changed — 409">
-    The user's membership was changed by another request while this one ran, and is now neither active, pending nor banned. Try again.
+    Another request changed the user's membership while this one was being handled, and left them without one. Try again.
+
     ```json
     { "error": "Your membership changed meanwhile. Try again.", "code": "space/membership-changed" }
     ```
-    A membership written meanwhile that is active or pending (a parallel join, or a moderator adding them) answers `200` with it; a ban that lands meanwhile answers `403 space/banned`.
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
-- [useJoinSpace](/v8/hooks/spaces/use-join-space)
+- [`useJoinSpace`](/v8/hooks/spaces/use-join-space): the React hook
+- [`spaces.joinSpace` in the Node SDK](/v8/node-sdk/spaces-members#joinspace)
+- [`spaces.joinSpace` in the JS SDK](/v8/js-sdk/spaces-members#joinspace)
+- [Space membership](/v8/sdk/spaces/membership): the React guide
+- [Approve Member](/v8/api-reference/spaces/membership/approve-member)
+- [Check My Membership](/v8/api-reference/spaces/membership/check-my-membership)
+- [Leave Space](/v8/api-reference/spaces/membership/leave-space)

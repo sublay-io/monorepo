@@ -11,32 +11,28 @@ This page covers the moderation and administrative functions on the `spaces` mod
 
 ### handleSpaceReport
 
-Handles a report filed in a space, whatever was reported: an entity, a comment or a chat message in the space's conversation (`PATCH /spaces/:spaceId/reports/:reportId`). The server reads the reported content and its author from the report, so the call names neither. See [Handle Report](/v8/api-reference/spaces/moderation/handle-report) for every rule and error.
+Handles a report filed in a space, whatever was reported: an entity, a comment or a chat message in the space's conversation (`PATCH /spaces/:spaceId/reports/:reportId`). The server reads the reported content and its author from the report, so the call names neither. The acting user must be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban there takes that power away, and a project `role` gives none. `"dismiss"` sets the report's `status` to `"dismissed"`, any other actions to `"actioned"`, and `summary` becomes its `actionTaken`. Everything in the call is applied together, or nothing is when any part is refused. The server doesn't check whether the report is still pending: handling a resolved report again replaces its status and `summary`. A removal works as `moderateSpaceEntity` does: nobody is notified, no webhook is sent and nobody's reputation changes. See [Handle Report](/v8/api-reference/spaces/moderation/handle-report) for every rule and error.
 
 **Endpoint:** [`PATCH /spaces/:spaceId/reports/:reportId`](/v8/api-reference/spaces/moderation/handle-report)
 
 ```typescript
 await sublay.spaces.handleSpaceReport({
-  spaceId: "spc_abc123",
-  actingUserId: "usr_mod123",
-  reportId: "rpt_xyz789",
+  spaceId: "3f2a9c1e-8b4d-4e6f-9a1b-2c3d4e5f6a7b",
+  reportId: "0b7e4d2a-9c1f-4e3b-8a6d-5f2c1e9b7a40",
   actions: ["remove-entity", "ban-user"],
   summary: "Removed and banned for spam",
   moderationReason: "Spam links",
   banReason: "Repeated spam",
+  actingUserId: "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID where the report was filed.
-</ParamField>
-
-<ParamField body="actingUserId" type="string" required>
-  The user the request acts as: they must be a moderator or admin of the space or of a space above it, and the action is recorded as theirs.
+  UUID of the space the report was filed in: the report's `spaceId`.
 </ParamField>
 
 <ParamField body="reportId" type="string" required>
-  The Sublay report ID.
+  UUID of the report, from `fetchModeratedReports`. A report in another space answers `404 report/not-found`.
 </ParamField>
 
 <ParamField body="actions" type="SpaceReportAction[]" required>
@@ -58,16 +54,21 @@ await sublay.spaces.handleSpaceReport({
 </ParamField>
 
 <ParamField body="moderationReason" type="string | null">
-  Why the content is removed, up to 1000 characters. Stored as the removed content's `moderationReason`, which its author and the space's moderators can see; without one, it's `null`. Accepted only with the report's removal action (`"remove-entity"`, `"remove-comment"` or `"remove-message"`): without it the request is refused with `400 report/invalid-body`. `null` or an empty string counts as not sent. When the content is already removed (or deleted), the removal is skipped and the first removal's record, including its `moderationReason`, is kept.
+  Why the content is removed, up to 1000 characters. Stored as the removed content's `moderationReason`, which its author, the space's moderators and project-role admins and moderators can see; without one, it's `null`. Accepted only with the report's removal action (`"remove-entity"`, `"remove-comment"` or `"remove-message"`): without it the request is refused with `400 report/invalid-body`. `null` or an empty string counts as not sent. When the content is already removed (or deleted), the removal is skipped and the first removal's record, including its `moderationReason`, is kept.
+</ParamField>
+
+<ParamField body="actingUserId" type="string" required>
+  The user the request acts as, who must be an admin or moderator of the space, or of a space above it. The request has exactly that user's permissions, and the removal and ban are recorded as theirs. Without it the call is refused with `400 space/missing-user-id`: a service key never moderates as itself.
 </ParamField>
 
 **Returns:** `Promise<void>`. It resolves with no value once the actions are applied.
 
 `SpaceReportAction` is `"remove-entity" | "remove-comment" | "remove-message" | "ban-user" | "dismiss"`.
 
+**Errors:** `403 space/moderator-required`, `404 report/not-found`, `400 report/missing-fields` (no `summary`, or `ban-user` without `banReason`), `400 report/invalid-actions`, `400 report/invalid-body`, `400 report/cannot-ban-self`, `404 space/user-not-found` (no user matches `actingUserId`), and the ban rules' `403 space/target-is-owner`, `space/target-has-power-above`, `space/forbidden`, `space/owner-required` and `409 space/last-admin`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`.
+
 <Note>
-  Reports on DM and group conversations are project-level and are resolved in the Sublay
-  dashboard, not through this SDK.
+  Reports of content in no space, and of messages in direct and group conversations, have no space: your team handles them in the Sublay dashboard, not through this SDK.
 </Note>
 
 ---
@@ -76,302 +77,367 @@ await sublay.spaces.handleSpaceReport({
 
 ### moderateSpaceEntity
 
-Approves or removes an entity within a space. A draft can't be moderated: it answers `404 moderation/entity-not-found`, like a missing entity.
+Approves or removes a published entity in a space, whoever wrote it. A removed entity is returned in full only to its author: everyone else gets a placeholder from a fetch by id, and lists, search and AI Ask leave it out ([Removed entities](/v8/data-models/entity#removed-entities)). Approving brings a removed entity back. The author isn't notified, no webhook is sent and their reputation doesn't change. Removing an entity that's already removed changes nothing, and a soft-deleted entity takes no moderation change.
 
 **Endpoint:** [`PATCH /spaces/:spaceId/entities/:entityId/moderation`](/v8/api-reference/spaces/moderation/moderate-entity)
 
 ```typescript
 const result = await sublay.spaces.moderateSpaceEntity({
-  spaceId: "spc_abc123",
-  actingUserId: "usr_mod123",
-  entityId: "ent_xyz789",
+  spaceId: "3f2a9c1e-8b4d-4e6f-9a1b-2c3d4e5f6a7b",
+  entityId: "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
   action: "remove",
-  moderationReason: "Violates community guidelines",
+  moderationReason: "Violates the space rules",
+  actingUserId: "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
-</ParamField>
-
-<ParamField body="actingUserId" type="string" required>
-  The user the request acts as: they must be a moderator or admin of the space or of a space above it, and the action is recorded as theirs.
+  UUID of the space the entity is in.
 </ParamField>
 
 <ParamField body="entityId" type="string" required>
-  The Sublay entity ID to moderate.
+  UUID of the entity. A draft, an entity in another space, or an id that names nothing answers `404 moderation/entity-not-found`.
 </ParamField>
 
-<ParamField body="action" type="string" required>
-  `"approve"` — makes the entity visible, or `"remove"` — hides/removes it from the space.
+<ParamField body="action" type='"approve" | "remove"' required>
+  `"remove"` hides the entity; `"approve"` marks it approved and brings back a removed one.
 </ParamField>
 
 <ParamField body="moderationReason" type="string | null">
-  Why it was moderated, up to 1,000 characters; stored as the content's `moderationReason`, which its author and the space's moderators can see. `null` or an empty string for no reason.
+  Why it was moderated. Trimmed; up to 1,000 characters. Stored as the entity's `moderationReason`, which its author, the space's moderators and project-role admins and moderators can see. `null` or an empty string for no reason.
 </ParamField>
 
-**Returns:** `Promise<{ moderationStatus: "approved" | "removed" | null }>`: the status after the request. Content its owner deleted takes no moderation change and answers with its existing status, which can be `null`.
+<ParamField body="actingUserId" type="string" required>
+  The user the request acts as, who must be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban there takes that power away. The request has exactly that user's permissions, and the action is recorded as theirs (`moderatedById`). Without it the call is refused with `400 space/missing-user-id`: a service key never moderates as itself.
+</ParamField>
+
+**Returns:** `Promise<{ moderationStatus: "approved" | "removed" | null }>`: the status after the request. A soft-deleted entity answers with its existing status, which can be `null`.
+
+**Errors:** `403 space/moderator-required` (the acting user can't moderate the space), `404 space/not-found` (missing, or the acting user can't see it), `404 moderation/entity-not-found`, `404 space/user-not-found` (no user matches `actingUserId`), `400 space/missing-user-id`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`.
 
 ---
 
 ### setSpaceEntityNsfw
 
-Sets the NSFW own-flag on an entity within a space — including other users' entities. This is a separate axis from `moderateSpaceEntity`: it **labels** the entity (`nsfw`), it does not approve/remove it. Requires the acting user to be an admin or moderator of the space or of a space above it. A draft can't be flagged: it answers `404 moderation/entity-not-found`, like a missing entity.
+Sets or clears the `nsfw` flag of a published entity in a space, whoever wrote it. The flag labels the entity and doesn't hide it; it never changes `moderationStatus`. Readers use `nsfwEffective`, which stays `true` while the entity's space counts as NSFW. Who set the flag isn't recorded, and the author can change it again. See [NSFW flagging](/v8/data-models/entity#nsfw-flagging).
 
 **Endpoint:** [`PATCH /spaces/:spaceId/entities/:entityId/nsfw`](/v8/api-reference/spaces/moderation/set-entity-nsfw)
 
 ```typescript
 const result = await sublay.spaces.setSpaceEntityNsfw({
-  spaceId: "spc_abc123",
-  actingUserId: "usr_mod123",
-  entityId: "ent_xyz789",
+  spaceId: "3f2a9c1e-8b4d-4e6f-9a1b-2c3d4e5f6a7b",
+  entityId: "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
   nsfw: true,
+  actingUserId: "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID containing the entity.
-</ParamField>
-
-<ParamField body="actingUserId" type="string" required>
-  The user the request acts as: they must be a moderator or admin of the space or of a space above it, and the action is recorded as theirs.
+  UUID of the space the entity is in.
 </ParamField>
 
 <ParamField body="entityId" type="string" required>
-  The Sublay entity ID to flag or unflag.
+  UUID of the entity. A draft, a soft-deleted entity, an entity in another space, or an id that names nothing answers `404 moderation/entity-not-found`.
 </ParamField>
 
 <ParamField body="nsfw" type="boolean" required>
-  The NSFW own-flag to set on the entity.
+  `true` to flag the entity as NSFW, `false` to clear its own flag.
 </ParamField>
 
-**Returns:** `Promise<{ nsfw: boolean }>`
+<ParamField body="actingUserId" type="string" required>
+  The user the request acts as, who must be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban there takes that power away. The request has exactly that user's permissions. Without it the call is refused with `400 space/missing-user-id`: a service key never moderates as itself.
+</ParamField>
+
+**Returns:** `Promise<{ nsfw: boolean }>`: the entity's own flag as it now stands.
+
+**Errors:** `403 space/moderator-required` (the acting user can't moderate the space), `404 space/not-found` (missing, or the acting user can't see it), `404 moderation/entity-not-found`, `404 space/user-not-found` (no user matches `actingUserId`), `400 space/missing-user-id`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`.
 
 ---
 
 ### moderateSpaceComment
 
-Approves or removes a comment within a space.
+Approves or removes a comment in a space (a comment is in its entity's space), whoever wrote it. A removed comment stays in its thread as a [placeholder](/v8/data-models/comment#placeholders) for everyone but its author, with the replies under it kept; approving brings it back. The author isn't notified, no webhook is sent and their reputation doesn't change. Removing a comment that's already removed changes nothing, and a comment its author deleted takes no moderation change.
 
 **Endpoint:** [`PATCH /spaces/:spaceId/comments/:commentId/moderation`](/v8/api-reference/spaces/moderation/moderate-comment)
 
 ```typescript
 const result = await sublay.spaces.moderateSpaceComment({
-  spaceId: "spc_abc123",
-  actingUserId: "usr_mod123",
-  commentId: "cmt_abc123",
-  action: "approve",
+  spaceId: "3f2a9c1e-8b4d-4e6f-9a1b-2c3d4e5f6a7b",
+  commentId: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+  action: "remove",
+  moderationReason: "Harassment",
+  actingUserId: "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
-</ParamField>
-
-<ParamField body="actingUserId" type="string" required>
-  The user the request acts as: they must be a moderator or admin of the space or of a space above it, and the action is recorded as theirs.
+  UUID of the space the comment's entity is in.
 </ParamField>
 
 <ParamField body="commentId" type="string" required>
-  The Sublay comment ID to moderate.
+  UUID of the comment. A comment in another space, or an id that names nothing, answers `404 moderation/comment-not-found`.
 </ParamField>
 
-<ParamField body="action" type="string" required>
-  `"approve"` or `"remove"`.
+<ParamField body="action" type='"approve" | "remove"' required>
+  `"remove"` turns the comment into a placeholder; `"approve"` marks it approved and brings back a removed one.
 </ParamField>
 
 <ParamField body="moderationReason" type="string | null">
-  Why it was moderated, up to 1,000 characters; stored as the content's `moderationReason`, which its author and the space's moderators can see. `null` or an empty string for no reason.
+  Why it was moderated. Trimmed; up to 1,000 characters. Stored as the comment's `moderationReason`, which its author, the space's moderators and project-role admins and moderators can see. `null` or an empty string for no reason.
 </ParamField>
 
-**Returns:** `Promise<{ moderationStatus: "approved" | "removed" | null }>`: the status after the request. Content its owner deleted takes no moderation change and answers with its existing status, which can be `null`.
+<ParamField body="actingUserId" type="string" required>
+  The user the request acts as, who must be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban there takes that power away. The request has exactly that user's permissions, and the action is recorded as theirs (`moderatedById`). Without it the call is refused with `400 space/missing-user-id`: a service key never moderates as itself.
+</ParamField>
+
+**Returns:** `Promise<{ moderationStatus: "approved" | "removed" | null }>`: the status after the request. A comment its author deleted answers with its existing status, which can be `null`.
+
+**Errors:** `403 space/moderator-required` (the acting user can't moderate the space), `404 space/not-found` (missing, or the acting user can't see it), `404 moderation/comment-not-found`, `404 space/user-not-found` (no user matches `actingUserId`), `400 space/missing-user-id`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`.
+
+---
+
+### moderateSpaceChatMessage
+
+Removes a message from a space's chat, whoever sent it. The acting user doesn't have to be in the conversation. The message stays as a [placeholder](/v8/data-models/chat-message#deleted-and-removed-messages) for everyone but its sender, with its content and sender hidden, and everyone who has the conversation open gets the `message:removed` real-time event. A removal can't be undone through the API. Removing a message that's already removed, or that its author deleted, changes nothing.
+
+**Endpoint:** [`PATCH /spaces/:spaceId/chat/messages/:messageId/moderation`](/v8/api-reference/spaces/moderation/moderate-message)
+
+```typescript
+const result = await sublay.spaces.moderateSpaceChatMessage({
+  spaceId: "3f2a9c1e-8b4d-4e6f-9a1b-2c3d4e5f6a7b",
+  messageId: "5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a",
+  action: "remove",
+  moderationReason: "Spam",
+  actingUserId: "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+});
+```
+
+<ParamField body="spaceId" type="string" required>
+  UUID of the space.
+</ParamField>
+
+<ParamField body="messageId" type="string" required>
+  UUID of the message. A message that isn't in this space's conversation answers `404 moderation/message-not-found`.
+</ParamField>
+
+<ParamField body="action" type='"remove"' required>
+  Always `"remove"`: chat messages are never held for approval. `"approve"` is refused with `400 moderation/invalid-body`.
+</ParamField>
+
+<ParamField body="moderationReason" type="string | null">
+  Why the message was removed. Trimmed; up to 1,000 characters. Stored as its `moderationReason`, which its sender, the space's moderators and project-role admins and moderators can see. `null` or an empty string for no reason.
+</ParamField>
+
+<ParamField body="actingUserId" type="string" required>
+  The user the request acts as, who must be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban there takes that power away. The request has exactly that user's permissions, and the removal is recorded as theirs (`moderatedById`). Without it the call is refused with `400 space/missing-user-id`: a service key never moderates as itself.
+</ParamField>
+
+**Returns:** `Promise<{ moderationStatus: "removed" | null }>`: `"removed"`, or `null` for a message its author deleted and nobody removed, which is left as it was.
+
+**Errors:** `403 space/moderator-required` (the acting user can't moderate the space), `404 space/not-found` (missing, or the acting user can't see it), `404 moderation/message-not-found`, `404 space/user-not-found` (no user matches `actingUserId`), `400 space/missing-user-id`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`.
 
 ---
 
 ## Rules
 
-Rules are a space's guidelines, displayed to its members. They are ordered and each consists of a title and optional description.
-
-### fetchSpaceRules
-
-Fetches all rules for a space. The rules of a space the viewer can't see are answered `404 space/not-found`.
-
-**Endpoint:** [`GET /spaces/:spaceId/rules`](/v8/api-reference/spaces/rules/list-rules)
-
-```typescript
-const { data: rules } = await sublay.spaces.fetchSpaceRules({ spaceId: "spc_abc123" });
-```
-
-<ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
-</ParamField>
-
-<ParamField body="actingUserId" type="string">
-  Read as this user: exactly what their own access token would get. Omit it for the anonymous view.
-</ParamField>
-
-**Returns:** `Promise<FetchSpaceRulesResponse>`: `{ data: Rule[] }`, every rule of the space ordered by `order`. Not paginated.
-
----
-
-### fetchRule
-
-Fetches a single rule by its ID. A rule of a space the viewer can't see is answered `404 space/not-found`.
-
-**Endpoint:** [`GET /spaces/:spaceId/rules/:ruleId`](/v8/api-reference/spaces/rules/fetch-rule)
-
-```typescript
-const rule = await sublay.spaces.fetchRule({
-  spaceId: "spc_abc123",
-  ruleId: "rul_xyz789",
-});
-```
-
-<ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
-</ParamField>
-
-<ParamField body="ruleId" type="string" required>
-  The Sublay rule ID.
-</ParamField>
-
-<ParamField body="actingUserId" type="string">
-  Read as this user: exactly what their own access token would get. Omit it for the anonymous view.
-</ParamField>
-
-**Returns:** `Promise<Rule>`
-
----
+A space's rules are its guidelines, each a title and an optional description, in an order its admins choose. Anyone who can see the space reads them, whatever its `readingPermission`. Only its admins, and admins of a space above it, change them; moderators can't. The writes need `actingUserId`: without it the server answers `400 space/missing-user-id`. Nobody is notified of a change. See the [Rules guide](/v8/sdk/spaces/rules) and the [Rule data model](/v8/data-models/rule).
 
 ### createRule
 
-Creates a new rule for a space.
+Adds a rule to a space, last in the order. The acting user becomes its `lastApprovedBy`.
 
 **Endpoint:** [`POST /spaces/:spaceId/rules`](/v8/api-reference/spaces/rules/create-rule)
 
 ```typescript
 const rule = await sublay.spaces.createRule({
-  spaceId: "spc_abc123",
-  actingUserId: "usr_admin123",
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
   title: "Be respectful",
-  description: "Treat all members with respect and courtesy.",
+  description: "No insults, harassment or hate speech.",
+  actingUserId: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
-</ParamField>
-
-<ParamField body="actingUserId" type="string" required>
-  The user the request acts as: they must be an admin of the space or of a space above it, and the action is recorded as theirs.
+  The ID of the space, a UUID.
 </ParamField>
 
 <ParamField body="title" type="string" required>
-  Short title for the rule.
+  The rule's short title. Trimmed; 1 to 200 characters.
 </ParamField>
 
 <ParamField body="description" type="string | null">
-  Extended explanation of the rule.
+  A longer explanation. Trimmed; up to 2,000 characters. `null`, an empty string or only spaces means none.
+</ParamField>
+
+<ParamField body="actingUserId" type="string" required>
+  The user the service key acts as, who must be an admin of the space or of a space above it.
+</ParamField>
+
+**Returns:** `Promise<Rule>`, the created [rule](/v8/data-models/rule).
+
+**Errors:** `400 rule/invalid-body` (a blank or too long `title`, or a too long `description`), `403 space/admin-required`, `404 space/not-found` (missing, or the acting user can't see it), `404 space/user-not-found` (no user matches `actingUserId`). See [Create Rule](/v8/api-reference/spaces/rules/create-rule#error-responses) for the full list.
+
+---
+
+### fetchSpaceRules
+
+Fetches every rule of a space, sorted by `order`. The list isn't paginated. A space you fetch doesn't include its rules.
+
+**Endpoint:** [`GET /spaces/:spaceId/rules`](/v8/api-reference/spaces/rules/list-rules)
+
+```typescript
+const { data: rules } = await sublay.spaces.fetchSpaceRules({
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+});
+```
+
+<ParamField body="spaceId" type="string" required>
+  The ID of the space, a UUID.
+</ParamField>
+
+<ParamField body="actingUserId" type="string">
+  Read as this user: what their own token would get. Without it the call reads as a signed-out visitor, so the rules of a private space answer `404 space/not-found`.
+</ParamField>
+
+**Returns:** `Promise<FetchSpaceRulesResponse>`: `{ data: Rule[] }`, every [rule](/v8/data-models/rule) of the space; an empty array when it has none.
+
+**Errors:** `404 space/not-found` (missing, or the reader can't see it), `404 space/user-not-found` (no user matches `actingUserId`).
+
+---
+
+### fetchRule
+
+Fetches one rule of a space.
+
+**Endpoint:** [`GET /spaces/:spaceId/rules/:ruleId`](/v8/api-reference/spaces/rules/fetch-rule)
+
+```typescript
+const rule = await sublay.spaces.fetchRule({
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  ruleId: "8b0f3c2e-6a1d-4f7b-9c5e-2d4a6b8c0e13",
+});
+```
+
+<ParamField body="spaceId" type="string" required>
+  The ID of the space, a UUID.
+</ParamField>
+
+<ParamField body="ruleId" type="string" required>
+  The ID of the rule. It must be a rule of this space.
+</ParamField>
+
+<ParamField body="actingUserId" type="string">
+  Read as this user: what their own token would get. Without it the call reads as a signed-out visitor, so a rule of a private space answers `404 space/not-found`.
 </ParamField>
 
 **Returns:** `Promise<Rule>`
+
+**Errors:** `404 rule/not-found` (no such rule in this space), `404 space/not-found` (missing, or the reader can't see it), `404 space/user-not-found` (no user matches `actingUserId`).
 
 ---
 
 ### updateRule
 
-Updates an existing rule's title or description.
+Changes a rule's title or description; fields left out keep their value, and the rule keeps its place. The acting user becomes its `lastApprovedBy`.
 
 **Endpoint:** [`PATCH /spaces/:spaceId/rules/:ruleId`](/v8/api-reference/spaces/rules/update-rule)
 
 ```typescript
 const rule = await sublay.spaces.updateRule({
-  spaceId: "spc_abc123",
-  actingUserId: "usr_admin123",
-  ruleId: "rul_xyz789",
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  ruleId: "8b0f3c2e-6a1d-4f7b-9c5e-2d4a6b8c0e13",
   title: "Be respectful and kind",
-  description: "Updated description.",
+  actingUserId: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
-</ParamField>
-
-<ParamField body="actingUserId" type="string" required>
-  The user the request acts as: they must be an admin of the space or of a space above it, and the action is recorded as theirs.
+  The ID of the space, a UUID.
 </ParamField>
 
 <ParamField body="ruleId" type="string" required>
-  The Sublay rule ID to update.
+  The ID of the rule. It must be a rule of this space.
 </ParamField>
 
 <ParamField body="title" type="string">
-  New title.
+  The new title. Trimmed; 1 to 200 characters. A blank title is refused.
 </ParamField>
 
 <ParamField body="description" type="string | null">
-  New description. `null` clears it.
+  The new description. Trimmed; up to 2,000 characters. `null`, an empty string or only spaces clears it.
 </ParamField>
 
-**Returns:** `Promise<Rule>`
+<ParamField body="actingUserId" type="string" required>
+  The user the service key acts as, who must be an admin of the space or of a space above it.
+</ParamField>
+
+**Returns:** `Promise<Rule>`, the updated [rule](/v8/data-models/rule).
+
+**Errors:** `400 rule/invalid-body`, `403 space/admin-required`, `404 rule/not-found` (no such rule in this space), `404 space/not-found` (missing, or the acting user can't see it), `404 space/user-not-found` (no user matches `actingUserId`). See [Update Rule](/v8/api-reference/spaces/rules/update-rule#error-responses) for the full list.
 
 ---
 
 ### deleteRule
 
-Deletes a rule from a space.
+Deletes a rule for good. The other rules keep their `order` values, so there can be gaps.
 
 **Endpoint:** [`DELETE /spaces/:spaceId/rules/:ruleId`](/v8/api-reference/spaces/rules/delete-rule)
 
 ```typescript
 await sublay.spaces.deleteRule({
-  spaceId: "spc_abc123",
-  actingUserId: "usr_admin123",
-  ruleId: "rul_xyz789",
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  ruleId: "8b0f3c2e-6a1d-4f7b-9c5e-2d4a6b8c0e13",
+  actingUserId: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
-</ParamField>
-
-<ParamField body="actingUserId" type="string" required>
-  The user the request acts as: they must be an admin of the space or of a space above it, and the action is recorded as theirs.
+  The ID of the space, a UUID.
 </ParamField>
 
 <ParamField body="ruleId" type="string" required>
-  The Sublay rule ID to delete.
+  The ID of the rule. It must be a rule of this space.
+</ParamField>
+
+<ParamField body="actingUserId" type="string" required>
+  The user the service key acts as, who must be an admin of the space or of a space above it.
 </ParamField>
 
 **Returns:** `Promise<void>`. It resolves with no value once the rule is deleted.
+
+**Errors:** `403 space/admin-required`, `404 rule/not-found` (no such rule in this space, such as one already deleted), `404 space/not-found` (missing, or the acting user can't see it), `404 space/user-not-found` (no user matches `actingUserId`).
 
 ---
 
 ### reorderRules
 
-Sets the display order of all rules for a space by providing an ordered array of rule IDs.
+Sets the display order: the rules in `ruleIds` get `order` `0`, `1`, `2` and so on. Send the IDs of all the space's rules; one left out keeps its old `order` and can land anywhere.
 
 **Endpoint:** [`POST /spaces/:spaceId/rules/reorder`](/v8/api-reference/spaces/rules/reorder-rules)
 
 ```typescript
 const { data: rules } = await sublay.spaces.reorderRules({
-  spaceId: "spc_abc123",
-  actingUserId: "usr_admin123",
-  ruleIds: ["rul_first", "rul_second", "rul_third"],
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  ruleIds: [
+    "c41d7e90-2b5a-4f3c-8d61-7a9e0b2c4f58",
+    "8b0f3c2e-6a1d-4f7b-9c5e-2d4a6b8c0e13",
+  ],
+  actingUserId: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
-</ParamField>
-
-<ParamField body="actingUserId" type="string" required>
-  The user the request acts as: they must be an admin of the space or of a space above it, and the action is recorded as theirs.
+  The ID of the space, a UUID.
 </ParamField>
 
 <ParamField body="ruleIds" type="string[]" required>
-  Complete ordered array of all rule IDs for the space.
+  The IDs of all the space's rules, first rule first, each once. At least one.
 </ParamField>
 
-**Returns:** `Promise<ReorderRulesResponse>`: `{ data: Rule[] }`, every rule of the space in its new order.
+<ParamField body="actingUserId" type="string" required>
+  The user the service key acts as, who must be an admin of the space or of a space above it.
+</ParamField>
+
+**Returns:** `Promise<ReorderRulesResponse>`: `{ data: Rule[] }`, every [rule](/v8/data-models/rule) of the space in its new order.
+
+**Errors:** `400 rule/invalid-ids` (an ID isn't a rule of this space or appears twice; `missingIds` in the response body lists the unknown ones), `400 rule/invalid-body` (an empty list or an ID that isn't a UUID), `403 space/admin-required`, `404 space/not-found` (missing, or the acting user can't see it), `404 space/user-not-found` (no user matches `actingUserId`). See [Reorder Rules](/v8/api-reference/spaces/rules/reorder-rules#error-responses) for the full list.

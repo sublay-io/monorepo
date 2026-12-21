@@ -1,134 +1,118 @@
 ---
 title: "Workspace Member"
-description: "The shape of a WorkspaceMember object, plus the capability vocabulary, permissions, and rank semantics"
+description: "A user's membership of one workspace: capabilities, permissions, rank, title and metadata"
 ---
 
-A **WorkspaceMember** record represents a user's membership in a specific [workspace](/v8/data-models/workspace). One row exists per user per workspace, and it exists **only once an invite is accepted** — there is **no `status` column** (the "pending" state lives entirely on the [invitation](/v8/data-models/workspace-invitation)). A member row always means "this user actually works here."
+A **WorkspaceMember** record is one user's membership of one [workspace](/v8/data-models/workspace), in the `workspaces` bundle. A user has at most one per workspace. It is created when the user accepts an [invitation](/v8/data-models/workspace-invitation), or when a previous owner is kept on as a member by a [transfer](/v8/api-reference/workspaces/transfer-ownership). There is no pending state: a pending invitation is not a member.
 
-The workspace's **owner is never a member** of it: their authority comes from owning the workspace (see [Workspace → Ownership](/v8/data-models/workspace#ownership)), never from a record of this shape.
+The workspace's **owner is never a member** of it: their authority comes from owning it (see [Ownership](/v8/data-models/workspace#ownership)), not from a record of this shape. Membership is per workspace: a member of a workspace isn't a member of the ones below it, though their capabilities can [reach](/v8/data-models/workspace#reach-and-the-wall-door-rule) down.
 
-The owner can still have a `title` and `metadata`, which they set themselves with [`PATCH /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/update-my-membership) (nobody else can set them). They are kept in an **owner profile** record, created the first time the owner sets either one. It has the same fields as a member record but holds the profile only: `rank` is `null` and `capabilities` and `permissions` are empty. The SDKs type it as `WorkspaceOwnerProfile`. It is not a membership: it grants nothing, adds no `member` reason and no seat of its own, and the owner shows on the roster once, as reason `owner`, carrying that `title` and `metadata`.
+A member record ends when the member [leaves](/v8/api-reference/workspaces/members/leave-workspace), is [removed](/v8/api-reference/workspaces/members/remove-member) (or [removed from a subtree](/v8/api-reference/workspaces/members/remove-from-subtree)), becomes the owner by a transfer, or when the workspace or the user's account is deleted. Each of these sends `workspace.member.removed`, except a [workspace delete](/v8/api-reference/workspaces/delete-workspace), which sends only `workspace.deleted` for it and each workspace below it. Editing a member sends nothing.
 
 ## Properties
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `id` | `string` | Unique membership record identifier (UUID). |
-| `workspaceId` | `string` | ID of the workspace this membership is for. |
-| `userId` | `string` | ID of the member user. |
-| `capabilities` | `string[]` | The member's [capabilities](#capabilities-the-closed-vocabulary) — a **closed, Sublay-enforced vocabulary** governing workspace plumbing. |
-| `permissions` | `string[]` | The member's [permissions](#permissions-opaque) — **free-form, developer-defined, opaque** strings. Sublay stores and returns them but never consumes them. |
-| `rank` | `number` | The member's management [rank](#rank-semantics) (smaller = more senior). |
-| `title` | `string \| null` | Optional cosmetic label (e.g. "Frontend Team Leader"). **No authority.** |
-| `metadata` | `Record<string, any>` | Arbitrary developer-defined data (opaque JSON). |
-| `joinedAt` | `string` | ISO timestamp when the membership was created. |
-| `createdAt` | `string` | Record creation timestamp. |
+| `id` | `string` | The record's UUID. |
+| `workspaceId` | `string` | The workspace's UUID. |
+| `userId` | `string` | The member's user UUID. |
+| `capabilities` | `string[]` | What Sublay lets the member do on this workspace: values from the [closed list](#capabilities-the-closed-vocabulary). May be empty. |
+| `permissions` | `string[]` | Your own strings, which Sublay [stores but never checks](#permissions-opaque). Up to 100, each up to 255 characters. May be empty. |
+| `rank` | `number` | The member's [rank](#rank-semantics) on this workspace: `0` to `2147483647`, smaller is more senior. |
+| `title` | `string \| null` | A label such as "Frontend Lead", up to 100 characters. Grants nothing. `null` when unset. |
+| `metadata` | `Record<string, any>` | Your own JSON, up to 64 KB. `{}` when unset. |
+| `joinedAt` | `string` | ISO timestamp of when the membership began. |
+| `createdAt` | `string` | ISO timestamp of when the record was created. |
+
+[Update Member](/v8/api-reference/workspaces/members/update-member) and [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership) return this record. The reads return a user's **standing** instead ([Fetch Member Standing](/v8/api-reference/workspaces/members/fetch-member-standing), [Fetch My Membership](/v8/api-reference/workspaces/members/fetch-my-membership), the [roster](/v8/api-reference/workspaces/members/list-members)): the same capabilities, permissions, rank, title and metadata, with the reasons the user has standing, a `relativeRank`, and the access fields hidden from callers who don't manage people. The two standing reads return resolved capabilities; a roster `member` reason carries the stored ones.
+
+### The Owner Profile
+
+The owner can still have a `title` and `metadata`, which only they set, with [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership). They are kept in an **owner profile** record, created the first time the owner sets either one. It has the same properties, but holds the profile only: `rank` is `null` and `capabilities` and `permissions` are empty. The SDKs type it as `WorkspaceOwnerProfile`. It grants nothing and is not a membership: on the roster the owner shows once, with reason `owner`, carrying that `title` and `metadata`. When ownership is [transferred](/v8/api-reference/workspaces/transfer-ownership), the new owner's `title` and `metadata` become their owner profile; the previous owner keeps theirs only when demoted to a member, and loses them when removed (the default).
 
 ## The Two Arrays: `capabilities` vs `permissions`
 
-The single most important sentence for developers:
+**Sublay enforces `capabilities`; it never looks at `permissions`.**
 
-> **Sublay understands and enforces `capabilities`; Sublay is blind to `permissions`.**
-
-They never mix. `capabilities` is a fixed set Sublay uses to gate its own workspace plumbing (who can invite, who can remove members, etc.). `permissions` is whatever *your* app means by "can deploy," "can edit," etc. — Sublay stores, grants, revokes, and returns them, but never validates or interprets which strings you use.
+`capabilities` is a fixed list Sublay uses to decide who may run its own workspace operations (invite people, remove members, and so on). `permissions` is whatever your app means by "can deploy" or "can edit invoices": Sublay stores, grants, removes and returns them, and you check them yourself.
 
 ### `capabilities` (the Closed Vocabulary)
 
-There are exactly **7** capabilities. Sublay ships **no** built-in `owner`/`admin`/`member` role presets — you compose your own role concepts from these keys (the "keyring" model).
+There are exactly **7** capabilities, and no built-in roles: build your own roles from them.
 
-| Capability | Grants |
-|------------|--------|
-| `view` | See the workspace's existence + name/metadata. The auditor floor — **implied by every other capability** (you cannot manage what you cannot see), and by standing itself: the resolver adds `view` to anyone with any relation to the workspace, including a member whose stored `capabilities` array is empty. You never need to grant it explicitly. |
-| `invite` | The **whole** invitation lifecycle on this workspace: send, revoke, resend, and list pending invites. |
-| `remove-member` | Remove an existing member (subject to the [rank rule](#rank-semantics)). |
-| `edit-member-access` | Edit a member's **powerful** fields: `capabilities`, `permissions`, and rank — in either coordinate, `rank` or `relativeRank` (fenced by no-escalation + rank). |
-| `edit-member-profile` | Edit a member's **cosmetic** fields: `title` and `metadata`. Carries no authority. |
-| `create-sub-workspace` | Create a child workspace (the creator becomes its owner). |
-| `edit-workspace` | Edit this workspace's own name and metadata. Does **not** include the inherit flag. |
+| Capability | Lets the member |
+|------------|-----------------|
+| `view` | See the workspace. Anyone with a relation to a workspace has it, even a member whose stored `capabilities` is empty, so you never need to grant it. |
+| `invite` | Create, list, revoke and resend invitations to this workspace. |
+| `remove-member` | [Remove members](/v8/api-reference/workspaces/members/remove-member), within the [rank rules](#rank-semantics), here and, with [Remove From Subtree](/v8/api-reference/workspaces/members/remove-from-subtree), below. |
+| `edit-member-access` | Change another member's `capabilities`, `permissions` and `rank`, within the rank rules and [no escalation](#no-privilege-escalation). |
+| `edit-member-profile` | Change another member's `title` and `metadata`. No rank check. |
+| `create-sub-workspace` | Create a workspace below this one, which the creator owns. |
+| `edit-workspace` | Change this workspace's `name` and `metadata`. Not its inherit flag. |
 
-The four **people-operating** capabilities (`invite`, `remove-member`, `edit-member-access`, `edit-member-profile`) additionally grant visibility of **other members' authority**.
+The four **people capabilities** (`invite`, `remove-member`, `edit-member-access`, `edit-member-profile`) also let the member see other members' `capabilities`, `permissions`, `rank` and `relativeRank` on the roster and member reads. Without one of them, or ownership, a caller sees who is on the roster with their `title` and `metadata`, and those four fields are left out. Everyone always sees their own.
 
-<Note>
-  **Two tiers, not one.** Reading the roster at all — [`GET /workspaces/:workspaceId/members`](/v8/api-reference/workspaces/members/list-members) and [`GET /workspaces/:workspaceId/members/:userId`](/v8/api-reference/workspaces/members/fetch-member-standing) — needs only **some relation** to the workspace (owner, ancestor-owner, member, or reach-holder); that tier shows *who* is there, plus each member's `title` and `metadata`.
+That is decided per workspace, on the caller's standing there: capabilities [reaching](/v8/data-models/workspace#reach-and-the-wall-door-rule) down through an open inherit chain count, capabilities held above a **sealed** workspace don't. So with `include=descendants`, each `descendant-member` row is judged on its own workspace.
 
-  The authority-bearing fields — **`capabilities`, `permissions`, `rank`, `relativeRank`** — are **omitted** from other users' entries unless the caller holds one of the four people-operating capabilities above, or is the `owner` / an `ancestor-owner` (a service key names an [`actingUserId`](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user) to read these and is fenced exactly as that user is). A caller always sees their **own** — their own roster row, their own standing, and the [authority read](/v8/api-reference/workspaces/fetch-authority) — so no one is ever blind to their own access.
+**Owner-only, and not capabilities:** deleting a workspace, transferring ownership and changing the inherit flag. **Needs nothing:** answering your own invitations, reading your own membership, editing your own `title`, and leaving.
 
-  **That gate is per node, not per request.** It is answered separately for every workspace whose members a response describes, against your **resolved** standing on *that* workspace — which includes capabilities [reaching](/v8/data-models/workspace#reach-and-the-wall-door-rule) in through an unbroken open inherit chain and ownership from any ancestor, but not authority that stops at a **sealed** boundary. So on [`GET /workspaces/:workspaceId/members?include=descendants`](/v8/api-reference/workspaces/members/list-members), each `descendant-member` row is judged on the descendant it belongs to: operating people on the parent does not unfence a sealed child, and the roster never shows you more of a node than that node's own roster read would.
-
-  `relativeRank` is fenced *with* `rank` rather than beside it, because it is `rank` minus a number the caller already knows — handing it to a fenced caller would hand them `rank` itself. Note that fencing and *presence* are different questions on descendant rows: `relativeRank` is uniformly absent there for everyone (ranks from two ladders cannot be subtracted), while the fence above is decided node by node.
-</Note>
-
-**Owner-only, deliberately NOT capabilities:** deleting a workspace, transferring ownership, and flipping the inherit flag. **Self-service, no capability needed:** accepting/declining your own invite, reading your own membership, editing your own `title` ([`PATCH /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/update-my-membership); the owner edits their `metadata` there too), and leaving.
-
-Capabilities are **resolved across the tree** — a member's effective set includes their direct capabilities, plus any reaching in from ancestors via an open inherit-chain, plus the full vocabulary if they are an owner/ancestor-owner. See [reach](/v8/data-models/workspace#reach-and-the-wall-door-rule) and the [authority read](/v8/api-reference/workspaces/fetch-authority).
+A user's **resolved** capabilities on a workspace are those on their member row there, plus those reaching down from member rows above through an open inherit chain, plus all seven if they own it or a workspace above it. Those decide what they may do. See [Fetch Workspace Authority](/v8/api-reference/workspaces/fetch-authority).
 
 ### `permissions` (Opaque)
 
-A free-form array of developer-defined strings, opaque to Sublay. Unlike capabilities, **permissions do NOT cascade** down the tree — they are strictly per-node. A read of a user's standing returns the `permissions` stored on their **direct** membership on the target workspace only; an ancestor membership's permissions never appear. If you want a parent permission to imply a child one, that is your app logic to add.
+Your own strings, up to 100 per member and 255 characters each. Unlike capabilities they **don't pass down**: a user's permissions on a workspace are the ones on their member row there, and owners and reach-holders have none. If a permission on a parent should imply one on a child, that is your app's logic.
 
 ## Rank Semantics
 
-`rank` is a **per-workspace integer where a smaller number = more senior.** The **owner is the apex, above rank 0** (not a numbered rank).
+`rank` is a number on each workspace's own ladder: **smaller is more senior**, `0` is the top rung, and the ladder runs down to `2147483647`. The **owner sits above rank `0`** and has no rank. Ranks on different workspaces are never compared.
 
-- The owner mints rank **0** (only an owner can mint rank 0); each level appointed below gets the next number up (1, 2, 3, …). The top is anchored at 0 and the ladder extends downward without a ceiling.
-- **Act rule:** a member may only strip capabilities from, remove, or re-rank members who are **strictly less senior** (a strictly larger rank number). Equals cannot act on equals.
-- **Assign rule:** you may only set another member's rank to a number **strictly larger than your own**.
-- **Initial rank** is chosen on the [invitation](/v8/data-models/workspace-invitation).
+The rules bind an acting user who has a **member row on the workspace** and doesn't own it or a workspace above it:
 
-**Cross-node rank is not compared.** When authority reaches into a *descendant* via an open chain, the actor and target sit in different, non-comparable rosters — so cross-node actions are **not** rank-checked; they are authorized by capability + open chain + ownership. The rank guard runs **only** when actor and target share a member row on the **same** workspace. A cross-node reacher may therefore set any rank in the descendant. The owner (god path) is always the backstop able to re-rank or remove any member.
+- **Act rule:** they may remove a member, or change a member's `capabilities`, `permissions` or rank, only when that member ranks strictly below them (a larger number). Equals can't act on each other.
+- **Assign rule:** they may set a rank, or invite at a rank, only strictly below their own. So they can never create rank `0` or a peer.
+
+Editing `title` and `metadata` has no rank check, and leaving needs none.
+
+Owners, owners above, and users with no member row on the workspace (their capabilities reach down from above) are not bound by the rules: they may act on any member and set any rank, `0` included. A member's starting rank is set on their [invitation](/v8/data-models/workspace-invitation).
 
 ### Two Coordinates: `rank` and `relativeRank`
 
-Both governance rules above are **relative** — act only on someone strictly below you, assign only strictly below yourself — so the API lets you name a rank in either coordinate:
+Writes take a rank in either of two forms, never both in one request (`400`):
 
-| Field | Means | Domain |
+| Field | Means | Values |
 |---|---|---|
-| `rank` | An **absolute** position on this workspace's ladder. | `0` – `2147483647` on a write |
-| `relativeRank` | An **offset from you**. `1` = one rung below me, `2` = two rungs below. | `1` – `2147483647` on a write, **any integer** on a read |
+| `rank` | A position on this workspace's ladder. | `0` to `2147483647` |
+| `relativeRank` | An offset from the acting user: `1` is one rung below them. | `1` to `2147483647` when you send it; any whole number when you read it |
 
-The ceiling is the ladder's storage type (`int4`). Both the value you send **and** the resolved sum are bounded, so an offset that is legal on its own but overflows once anchored — `relativeRank: 1` from a rank-`2147483647` actor — is a `400 workspace/invalid-body` at the edge rather than a `500` from the database.
+A `relativeRank` is turned into an absolute rank when it is written, and that is what is stored. A result above `2147483647` is `400 workspace/invalid-body`.
 
-They are **mutually exclusive** — sending both on the same write is a `400`. Storage is always absolute: a relative offset is resolved to an absolute number at write time and that is what the member row holds.
-
-On reads, the same field runs the other way: the roster and member-standing reads return `relativeRank` alongside `rank`, expressing that member's position **as an offset from you**. (The [authority read](/v8/api-reference/workspaces/fetch-authority) carries `rank` only — its subject is *you*, so an offset from yourself could only ever be `0`.) The read domain is wider than the write domain — `-3` means "three rungs *above* you", `0` means "your peer". That asymmetry is one validation rule, not two concepts.
+Reads run the other way: the roster and member standing return `relativeRank` next to `rank`, the member's position as an offset from the caller, where `-3` is three rungs above them and `0` their peer. It is worked out for each request, so two callers see different values for the same member. [Fetch Workspace Authority](/v8/api-reference/workspaces/fetch-authority) has no `relativeRank`: it describes yourself.
 
 #### The Anchor: Your Member Row, Not What Kind of Actor You Are
 
-A relative offset is measured from the caller's **own row on this workspace** if they hold one, and from **apex** (one step above rank 0) if they do not.
+An offset is measured from the caller's **member row on this workspace** if they have one, and from **one step above rank `0`** if not. Owners and reach-holders usually have no row, so `relativeRank: 1` from them is rank `0`.
 
-<Warning>
-  **Phrase this on the row, not on the actor.** It is tempting to say "owners, ancestor owners, reach holders and service keys anchor at apex" — that is usually true and it is *wrong in general*. An ancestor owner may **also** hold a member row on the node they are acting on, and then they measure from that row.
+An owner of a workspace above can also have a member row on a workspace below. Alice owns `root` and is rank `3` on `child`: on `child`, her `relativeRank: 1` is rank `4`, and she reads a rank-`0` member as `relativeRank: -3`. As an owner above she still skips the rank rules there, so she can send `rank: 0`.
 
-  Alice owns `root` and is **rank 3** on `child`. On `child`:
-
-  - her `relativeRank: 1` resolves to rank **4** — not 0;
-  - she reads `child`'s rank-0 member back as `relativeRank: -3`.
-
-  Write and read stay mutually consistent, and this is the correct behavior: on `child` she stands *in* the ladder, so she measures from where she stands.
-</Warning>
-
-This makes "only the owner mints rank 0" fall out of the rules instead of being a separate guard — there is no rank-0 check anywhere in the bundle. Through the **relative** form the arithmetic settles it: an in-ladder anchor is `>= 0` and a write offset is `>= 1`, so **a direct member can never produce rank 0**. Through the **absolute** form the assign rule settles it: `0` is not strictly larger than any rank `>= 0`, so an actor with a row here is refused (`403 workspace/insufficient-rank`). Rank 0 is therefore reachable by the owner — who skips the rank rules entirely — and by any other actor with **no row on this node**, who skips them too and anchors at apex.
+An acting user bound by the rules can't reach rank `0` either way: their rank is at least `0`, so `relativeRank: 1` lands at least on `1`, and `rank: 0` breaks the assign rule (`403 workspace/insufficient-rank`).
 
 #### A Relative Offset is a Snapshot, Not a Live Link
 
-<Warning>
-  **`relativeRank` is resolved once, at write time, and frozen.** It does not track the actor's later rank changes.
-
-  Invite someone at `relativeRank: 1` while you are rank 1 and they land on rank **2**. If you are later promoted to rank 0, they stay at 2 — now two rungs below you, not one. Nothing re-derives.
-
-  If your product wants a relationship that survives re-ranking, model it in your own data; the ladder stores plain numbers.
-</Warning>
-
-`relativeRank` on a **read** is the opposite: computed fresh on every request against whoever is asking, so two callers reading the same roster see different `relativeRank` values for the same member. Only `rank` is stable across callers.
+`relativeRank` is resolved once, when written. Invite someone at `relativeRank: 1` while you are rank `1` and they get rank `2`. If you are later moved to rank `0`, they stay at `2`. To keep a relationship that follows re-ranking, store it in your own data.
 
 ## No Privilege Escalation
 
-- **Granting** a capability or permission string requires the actor to already hold it **on the target node** (their resolved set there, including via reach).
-- **Stripping/removing** a capability or permission is governed by **rank alone** (strip anything from a lower-ranked member; you need not hold it yourself).
+When anyone but an owner of the workspace (or of one above it) edits a member:
+
+- **Adding** a capability or permission needs the acting user to hold it on that workspace (their resolved capabilities, `view` always included; their own permissions there). A user whose access only reaches down from above holds no permissions there, so they can't add any.
+- **Removing** one needs only the act rule above.
+
+The same applies to the capabilities and permissions on an [invitation](/v8/data-models/workspace-invitation).
 
 ## See Also
 
-- [Workspace data model](/v8/data-models/workspace)
-- [Workspace Invitation data model](/v8/data-models/workspace-invitation)
-- [Update Member API](/v8/api-reference/workspaces/members/update-member)
-- [List Members API](/v8/api-reference/workspaces/members/list-members)
+- [Workspace](/v8/data-models/workspace)
+- [Workspace Invitation](/v8/data-models/workspace-invitation)
+- [List Members](/v8/api-reference/workspaces/members/list-members)
+- [Update Member](/v8/api-reference/workspaces/members/update-member)
+- [Choosing a rank](/v8/sdk/workspaces/overview#choosing-a-rank)

@@ -10,65 +10,73 @@ description: "Get a single space by its short identifier"
 | **Bundle** | [`spaces`](/v8/bundles) |
 | **Rate limit** | 1000 requests per 5 minutes per IP |
 
-Fetches a space using its `shortId`. Returns the same `SpaceDetailed` shape as the UUID fetch endpoint.
+Fetches one space by its `shortId`, the short form of its id that suits links. The response is the same as [Fetch Space](/v8/api-reference/spaces/fetch-space)'s.
 
-A space the viewer can't see — a private space they aren't an active member of, or a space under one, unless they're an admin or moderator of a space above it — answers `404 space/not-found`, exactly like one that doesn't exist. `parentSpace` is `null` when the viewer can't see the parent, `childSpaces` lists the direct sub-spaces the viewer can see that are `public`, that the viewer is an active member of, or that the viewer is an admin or moderator of a space above, and `childSpacesCount` counts exactly those. See [Space visibility](/v8/data-models/space#visibility).
-
-`memberPermissions` is always present and reports what the viewer may do there, also for a user with no membership, a signed-out caller and a service key naming nobody (the last two get the anonymous view): `canRead` follows the reading rules of the spaces above it, and `canPost` also needs no ban in the space or above it and a `postingPermission` that lets them post. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
+The viewer is the signed-in user, or the user a service key names in `actingUserId`. A space they can't see answers `404 space/not-found`, like one that doesn't exist: a `private` space is seen only by its active members and by the admins and moderators of the spaces above it, and it hides the spaces under it too. See [Who sees a space](/v8/data-models/space#who-sees-a-space). Being able to see a space doesn't mean being able to read its content: check `memberPermissions.canRead`.
 
 ## Query Parameters
 
 <ParamField query="shortId" type="string" required>
-  The short identifier of the space.
+  The space's `shortId`, with the same upper and lower case as it was returned (`cxB43zktgjZ1FecVsHMQUQ`).
 </ParamField>
 
 <ParamField query="include" type="string">
-  Associations to include, as a comma-separated value or repeated params. The only value is:
-  - `files` — the space's `avatarFile` and `bannerFile`, and the `avatarFile` of `parentSpace` and each of `childSpaces` (`null` when there is none or without the `files-images` bundle)
-
-  Matching ignores case. An unknown value returns `400 space/invalid-query`.
+  Extra data to add to the response. The only value is `files`, in any letter case: the space's `avatarFile` and `bannerFile`, and the `avatarFile` of `parentSpace` and of each of `childSpaces`, each `null` when there is none or the project doesn't have the `files-images` bundle. Any other value is refused with `400 space/invalid-query`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 <ParamField query="actingUserId" type="string">
-  Service key only: the user to read as. The response is exactly what that user's own access token would get (their role, `memberPermissions` and membership). Leave it out for the anonymous view. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 space/acting-user-not-allowed`).
+  Service key only: the user this request acts as. Without it, the space is read as a signed-out caller sees it. An id that matches no user gets `404 space/user-not-found`. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns a [SpaceDetailed](/v8/data-models/space) object.
+Returns a [SpaceDetailed](/v8/data-models/space#spacedetailed): the space, plus
+
+- the viewer's standing, `isMember` and `userStatus`;
+- `memberPermissions`, what the viewer may do there. It is always present: a signed-out caller, and a service key naming nobody, get the [anonymous view](/v8/data-models/space#how-permissions-are-calculated);
+- `parentSpace`, a [space summary](/v8/data-models/space#space-summary), `null` for a top-level space and when the viewer can't see the parent (`parentSpaceId` still names it);
+- `childSpaces`, up to 10 direct sub-spaces as space summaries, A–Z by name. They are the ones the viewer would get from [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces) with `parentSpaceId`, which pages through all of them; `childSpacesCount` is how many there are.
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Invalid query — 400">
-    Returned with code `space/invalid-query` for an unknown `include` value.
+  <Accordion title="Invalid Query — 400">
+    `shortId` is missing or blank, `include` has a value other than `files`, or `actingUserId` isn't a UUID. `param` names the field.
 
     ```json
     { "error": "include: Unknown include `members`. Allowed: files.", "code": "space/invalid-query", "param": "include" }
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
 
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
-    The space doesn't exist, or the viewer can't see it.
-    ```json
-    { "error": "Space not found.", "code": "space/not-found" }
-    ```
-  </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
 
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Space Not Found — 404">
+    The space doesn't exist, or the viewer can't see it (see [Who sees a space](/v8/data-models/space#who-sees-a-space)). The response doesn't say which.
+
+    ```json
+    { "error": "Space not found.", "code": "space/not-found" }
     ```
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
-- [useFetchSpaceByShortId](/v8/hooks/spaces/use-fetch-space-by-short-id)
+- [`useFetchSpaceByShortId`](/v8/hooks/spaces/use-fetch-space-by-short-id): the React hook
+- [`spaces.fetchSpaceByShortId` in the Node SDK](/v8/node-sdk/spaces#fetchspacebyshortid)
+- [`spaces.fetchSpaceByShortId` in the JS SDK](/v8/js-sdk/spaces#fetchspacebyshortid)
+- [Fetch Space](/v8/api-reference/spaces/fetch-space)
+- [Fetch Space by Slug](/v8/api-reference/spaces/fetch-space-by-slug)
+- [Space data model](/v8/data-models/space)

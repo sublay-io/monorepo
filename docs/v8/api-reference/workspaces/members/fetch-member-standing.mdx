@@ -1,7 +1,7 @@
 ---
 title: "Fetch Member Standing"
 api: "GET /v8/:projectId/workspaces/:workspaceId/members/:userId"
-description: "A user's full resolved standing on a workspace, addressed by userId"
+description: "Another user's standing on a workspace: why they have it, and their access when you may see it"
 ---
 
 | Request | `GET /v8/:projectId/workspaces/:workspaceId/members/:userId` |
@@ -10,28 +10,13 @@ description: "A user's full resolved standing on a workspace, addressed by userI
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 500 requests per 5 minutes per IP |
 
-Returns another user's full standing on a workspace, addressed by **`userId`** (not a membership-row id, so it works for users with no direct row). Returns the same unified shape as one roster row, computed on demand for **any** relation — direct `member`, this workspace's `owner`, an `ancestor-owner`, or a `reach-holder`. Returns empty/none **only** if the user has no relation at all.
+Returns another user's standing on a workspace, addressed by their **user id** (not a member record id), so it works for any relation: a member, the workspace's owner, an owner of a workspace above it, or a user whose capabilities reach down from above. The response has the same fields as one [roster](/v8/api-reference/workspaces/members/list-members) entry, worked out when you ask.
 
-Requires **roster visibility** — any relation to the workspace (owner, ancestor-owner, member, or reach-holder).
+Anyone with a relation to the workspace may call it: its owner, an owner above it, a member, or a reach-holder. Anyone else gets `404 workspace/not-found`, the same answer as for a workspace that doesn't exist.
 
-This route reads **another** member. Your own id is refused with `400 workspace/own-member-id`: read your own standing with [`GET /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/fetch-my-membership), which returns the same record, never fenced.
+This route reads **another** user. Your own id is refused with `400 workspace/own-member-id`: read your own standing with [Fetch My Membership](/v8/api-reference/workspaces/members/fetch-my-membership), which returns the same record, never fenced.
 
-`reasons` is an array of **structured entries** — `{ type, viaWorkspaceId? }` — the same object shape a [roster](/v8/api-reference/workspaces/members/list-members) entry's `reasons` carries. `viaWorkspaceId` names the granting ancestor and appears on `ancestor-owner` / `reach-holder` only.
-
-<Warning>
-  **The authority-bearing fields are fenced, and the gate is scoped to THIS workspace.** `capabilities`, `permissions`, `rank` and `relativeRank` are **omitted from the response** (absent — not `null`) unless the caller:
-
-  - holds one of the four people-operating capabilities on this workspace — `invite`, `remove-member`, `edit-member-access`, `edit-member-profile`; **or**
-  - is this workspace's `owner` or an `ancestor-owner`.
-
-  A service key names the user it reads as and is fenced exactly as that user is — see [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
-
-  The gate is a **per-node** verdict, not a global one: clearing it here says nothing about any other node, and clearing it elsewhere says nothing about here. "On this workspace" means your **resolved** standing on it — including capabilities [reaching](/v8/data-models/workspace#reach-and-the-wall-door-rule) in from an ancestor through an unbroken open inherit chain, and ownership from any ancestor — but not authority that stops at a **sealed** boundary. The [roster read](/v8/api-reference/workspaces/members/list-members) takes the same verdict independently for each `descendant-member` row it returns, so the two reads agree node for node.
-
-  Everything else — `user`, `reasons`, `title`, `metadata` — is visible to any relation. Treat these four fields as optional in your types.
-
-  `relativeRank` is fenced **with** `rank`, not beside it: it is `rank` minus the caller's own anchor, a number the caller already knows, so returning it to a fenced caller would reconstruct the fenced `rank` exactly.
-</Warning>
+A user id with no relation to the workspace, or that matches no user, is not an error: it returns `reasons: []`, `title: null`, `metadata: {}` and `user` as `{ id }` alone when no user has that id.
 
 ## Path Parameters
 
@@ -40,31 +25,42 @@ This route reads **another** member. Your own id is refused with `400 workspace/
 </ParamField>
 
 <ParamField path="userId" type="string" required>
-  The target user whose standing to read. Must not be the acting user (`400 workspace/own-member-id`).
+  The UUID of the user whose standing to read. Must not be the acting user (`400 workspace/own-member-id`).
 </ParamField>
 
 ## Query Parameters
 
 <ParamField query="include" type="string | string[]">
-  `files` — adds the `user`'s `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  `files` adds the `user`'s `avatarFile`, `null` when they have none or the `files-images` bundle isn't installed. Without it there is no `avatarFile` key. The only value. A comma-separated value or a repeated parameter; matching ignores case. Any other value is `400 workspace/invalid-query`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
-<ParamField query="actingUserId" type="string" required>
-  Service keys only — the user to act as. **Required with a service key:** a key that names nobody is refused with `400 workspace/missing-user-id`. Enforced: roster visibility **and** the authority-field fence above both evaluate against the named user, so a key acting as a plain member receives the fenced standing. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
+<ParamField query="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as, whose view of the standing is returned. Both the visibility check and the access-field fence use this user. Without it, a service key gets `400 workspace/missing-user-id`. An id that matches no user gets `404 workspace/user-not-found`. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
 </ParamField>
+
+## Who Sees the Access Fields
+
+`capabilities`, `permissions`, `rank` and `relativeRank` are **left out of the response** (absent, not `null`) unless the acting user, on this workspace:
+
+- holds one of the four people capabilities: `invite`, `remove-member`, `edit-member-access` or `edit-member-profile`; or
+- owns it, or owns a workspace above it.
+
+"On this workspace" means the acting user's resolved standing here: capabilities on their own member row, capabilities [reaching](/v8/data-models/workspace#reach-and-the-wall-door-rule) down from above through an open inherit chain, and ownership from above. Capabilities held above a **sealed** workspace don't count. The [roster](/v8/api-reference/workspaces/members/list-members) decides the same way, node by node, for each `descendant-member` it returns.
+
+`user`, `reasons`, `title` and `metadata` are returned to any caller with a relation. Type the four access fields as optional. `relativeRank` is hidden with `rank` because it is `rank` minus the caller's own anchor, so it would give `rank` away. A service key is fenced exactly as the user it names.
 
 ## Response
 
-Caller who may see authority fields (a people-operator or an owner):
+For a caller who may see the access fields:
 
 ```json
 {
-  "user": { "id": "u_pat" },
+  "user": { "id": "8c41f2a7-5d0e-4b19-a3c6-7e9f1b2d4a50", "username": "pat" },
   "reasons": [
     { "type": "member" },
-    { "type": "ancestor-owner", "viaWorkspaceId": "ws_root" }
+    { "type": "ancestor-owner", "viaWorkspaceId": "0f1c7a6e-9d4b-4f2a-8c31-5b6e2a7d1c04" }
   ],
-  "capabilities": ["view", "invite", "remove-member"],
+  "capabilities": ["view", "invite", "remove-member", "edit-member-access", "edit-member-profile", "create-sub-workspace", "edit-workspace"],
   "permissions": ["deploy"],
   "rank": 5,
   "relativeRank": 2,
@@ -73,48 +69,66 @@ Caller who may see authority fields (a people-operator or an owner):
 }
 ```
 
-Caller with a plain relation, reading **someone else's** standing — the four authority fields are simply absent:
+For a caller with only a relation, the four access fields are absent:
 
 ```json
 {
-  "user": { "id": "u_pat" },
+  "user": { "id": "8c41f2a7-5d0e-4b19-a3c6-7e9f1b2d4a50", "username": "pat" },
   "reasons": [
     { "type": "member" },
-    { "type": "ancestor-owner", "viaWorkspaceId": "ws_root" }
+    { "type": "ancestor-owner", "viaWorkspaceId": "0f1c7a6e-9d4b-4f2a-8c31-5b6e2a7d1c04" }
   ],
   "title": "Frontend Lead",
   "metadata": {}
 }
 ```
 
-- `reasons` is always present; `viaWorkspaceId` appears on `ancestor-owner` / `reach-holder` entries only.
-- `capabilities` is the **resolved** set (direct + reach + ownership). **`view` is implied by every other capability** — anyone with standing resolves with `view`, including a member whose stored `capabilities` array is empty. A user with no relation at all returns `reasons: []` and an empty capability set.
-- `permissions` is **per-node** (the direct membership on this workspace only; may be empty).
-- `rank` is the direct-membership rank, or `null` for owners / ancestor-owners / reach-only holders (they sit outside the numbered ladder).
-- `title` / `metadata` come from the target's direct member row on this workspace. For the workspace's owner they are the title and metadata the owner set with [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership); `null` / `{}` when there are none.
-- `relativeRank` is that same position expressed as an **offset from the caller** — `2` above means the target sits two rungs below you; a negative value means they are *senior* to you, and `0` means they are your peer. `null` exactly when `rank` is `null`. The caller's own anchor is their member row on this workspace if they hold one, and apex (one step above rank 0) otherwise — so an owner reads a rank-0 member back as `1`. See [rank semantics](/v8/data-models/workspace-member#two-coordinates-rank-and-relativerank).
-- `user` — the user as a [user summary](/v8/data-models/user#user-summary) (its `avatarFile` with `include=files`), or `{ id }` alone when the user record no longer exists. The examples show `{ id }` for brevity.
+<ResponseField name="user" type="object">
+  The user as a [user summary](/v8/data-models/user#user-summary), with `avatarFile` when `include` has `files`, or `{ id }` alone when no user has this id.
+</ResponseField>
+
+<ResponseField name="reasons" type="{ type, viaWorkspaceId? }[]">
+  Why the user has standing, one entry per grant: `owner`, `member`, `ancestor-owner` or `reach-holder`. `viaWorkspaceId` names the workspace above that grants an `ancestor-owner` or `reach-holder` entry. Empty when the user has no relation. The same entries as on [Fetch Workspace Authority](/v8/api-reference/workspaces/fetch-authority).
+</ResponseField>
+
+<ResponseField name="capabilities" type="string[]">
+  Fenced. Everything Sublay lets the user do here: their member row's capabilities, those reaching down from above, and all seven for an owner of this workspace or one above it. `view` is included whenever the user has any relation, even with an empty member row. `[]` for a user with no relation.
+</ResponseField>
+
+<ResponseField name="permissions" type="string[]">
+  Fenced. Your own permission strings from the user's member row on this workspace. They don't pass down from workspaces above, so an owner or a reach-holder has `[]`.
+</ResponseField>
+
+<ResponseField name="rank" type="number | null">
+  Fenced. The rank on the user's member row here, `0` being the most senior, or `null` without a member row (an owner, an owner above, or a reach-holder).
+</ResponseField>
+
+<ResponseField name="relativeRank" type="number | null">
+  Fenced. The same position as an offset from the acting user: `2` is two rungs below them, `0` their peer, `-3` three rungs above them. `null` when `rank` is. The acting user is measured from their own member row here, or from one step above rank `0` without one, so an owner reads a rank-`0` member as `1`. See [rank](/v8/data-models/workspace-member#two-coordinates-rank-and-relativerank).
+</ResponseField>
+
+<ResponseField name="title" type="string | null">
+  The user's title on this workspace, from their member row. For the workspace's owner, the title they set with [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership). `null` when there is none.
+</ResponseField>
+
+<ResponseField name="metadata" type="object">
+  The member row's `metadata`, or the owner's own metadata; `{}` when there is none.
+</ResponseField>
 
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Invalid Path Parameter — 400">
+  <Accordion title="Own Member Id — 400">
     ```json
-    { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
+    { "error": "`GET /workspaces/:workspaceId/members/:userId` acts on another member, not on yourself. Your own membership is at `/workspaces/:workspaceId/members/me`: GET to check it, PATCH to edit your title, DELETE to leave.", "code": "workspace/own-member-id" }
     ```
-    Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
+    `userId` is the acting user (the token's user, or the user named by `actingUserId`). Read your own standing with [Fetch My Membership](/v8/api-reference/workspaces/members/fetch-my-membership).
   </Accordion>
   <Accordion title="Missing Acting User — 400">
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "workspace/missing-user-id" }
     ```
     A service key sent no `actingUserId`. This read needs a user: the key names the user whose view it gets.
-  </Accordion>
-  <Accordion title="Own Member Id — 400">
-    ```json
-    { "error": "`GET /workspaces/:workspaceId/members/:userId` acts on another member, not on yourself. Your own membership is at `/workspaces/:workspaceId/members/me`: GET to check it, PATCH to edit your title, DELETE to leave.", "code": "workspace/own-member-id" }
-    ```
-    `userId` is the acting user (the token's user, or the user named by `actingUserId`). Read your own standing with [`GET /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/fetch-my-membership).
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     ```json
@@ -128,6 +142,24 @@ Caller with a plain relation, reading **someone else's** standing — the four a
     ```
     A `GET` takes every field, `actingUserId` included, in the query string, so any request body is refused: a JSON object with keys, a non-empty array, or a non-JSON payload such as multipart (then `params` is omitted). An absent body and `{}` pass.
   </Accordion>
+  <Accordion title="Invalid Query — 400">
+    ```json
+    { "error": "Unrecognized key: \"sort\".", "code": "workspace/invalid-query", "param": "sort" }
+    ```
+    A query parameter this route doesn't declare (it takes `include` and `actingUserId`), an `include` value other than `files`, an `actingUserId` that isn't a UUID (an empty `actingUserId=` included), or a `userId`. `param` names the field. The cache-busters `_` and `_t` are dropped instead. See [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
+  </Accordion>
+  <Accordion title="Invalid Path Parameter — 400">
+    ```json
+    { "error": "Invalid user id: expected a UUID.", "code": "workspace/invalid-params", "param": "userId" }
+    ```
+    `workspaceId` or `userId` isn't a UUID. Every path id on the workspaces bundle is checked before the route runs.
+  </Accordion>
+  <Accordion title="Not Found — 404">
+    ```json
+    { "error": "Workspace not found.", "code": "workspace/not-found" }
+    ```
+    No workspace with this id exists in this project, or the acting user has no relation to it (not its owner, an owner above it, a member or a reach-holder): the two answer alike.
+  </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
@@ -139,5 +171,8 @@ Caller with a plain relation, reading **someone else's** standing — the four a
 ## See Also
 
 - [useFetchWorkspaceMemberStanding](/v8/hooks/workspaces/use-fetch-workspace-member-standing)
-- [List Members](/v8/api-reference/workspaces/members/list-members)
-- [Read Authority](/v8/api-reference/workspaces/fetch-authority)
+- [fetchWorkspaceMemberStanding (Node)](/v8/node-sdk/workspaces#fetchworkspacememberstanding)
+- [fetchWorkspaceMemberStanding (JS)](/v8/js-sdk/workspaces#fetchworkspacememberstanding)
+- [Fetch My Membership](/v8/api-reference/workspaces/members/fetch-my-membership): your own standing
+- [List Members](/v8/api-reference/workspaces/members/list-members): everyone at once
+- [Workspace Member data model](/v8/data-models/workspace-member)

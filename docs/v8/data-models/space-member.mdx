@@ -1,52 +1,66 @@
 ---
 title: "Space Member"
-description: "The shape of a SpaceMember object returned by the Spaces membership API"
+description: "A user's membership of a space: its statuses, roles and bans, and how they reach the spaces below"
 ---
 
-A SpaceMember record represents a user's membership in a specific space. It tracks their role (admin, moderator, or member), membership status (pending, active, banned, or rejected), and join timestamp.
+A space member is one user's record in one [space](/v8/data-models/space): their role there and whether they are waiting, active, declined or banned. A user has at most one per space, and none in a space they never joined or have left. It needs the `spaces` [bundle](/v8/bundles).
 
-The member actions return this record as their response body: [Join Space](/v8/api-reference/spaces/membership/join-space), [Add Member](/v8/api-reference/spaces/membership/add-member), [Approve Member](/v8/api-reference/spaces/membership/approve-member), [Decline Member](/v8/api-reference/spaces/membership/decline-member), [Ban Member](/v8/api-reference/spaces/membership/ban-member), [Unban Member](/v8/api-reference/spaces/membership/unban-member) and [Update Member Role](/v8/api-reference/spaces/membership/update-member-role).
+The React SDKs export this type as `SpaceMember`. These endpoints return it: [Join Space](/v8/api-reference/spaces/membership/join-space), [Add Member](/v8/api-reference/spaces/membership/add-member), [Approve Member](/v8/api-reference/spaces/membership/approve-member), [Decline Member](/v8/api-reference/spaces/membership/decline-member), [Ban Member](/v8/api-reference/spaces/membership/ban-member), [Unban Member](/v8/api-reference/spaces/membership/unban-member) and [Update Member Role](/v8/api-reference/spaces/membership/update-member-role). The member lists return a form with the user in it, [SpaceMemberWithUser](#spacememberwithuser). Dates are ISO 8601 strings, for example `"2026-03-14T09:26:53.589Z"`.
 
 ## Properties
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `id` | `string` | Unique membership record identifier (UUID). |
-| `spaceId` | `string` | ID of the space this membership is for. |
-| `userId` | `string` | ID of the user who is a member. |
-| `role` | `"admin" \| "moderator" \| "member"` | The role stored on this membership: the one given in this space. It doesn't include power from a space above; see [Stored role and effective role](#stored-role-and-effective-role). |
-| `status` | `"pending" \| "active" \| "banned" \| "rejected"` | The user's membership status. |
-| `joinedAt` | `Date` | When the membership became active. On a request still awaiting approval, or a declined one, when the request was made. |
-| `createdAt` | `Date` | Record creation timestamp. |
+| `id` | `string` | The membership's id (UUID). No endpoint takes it: members are addressed by user id. |
+| `spaceId` | `string` | The space. |
+| `userId` | `string` | The user. |
+| `role` | `"admin" \| "moderator" \| "member"` | The role given in this space. It doesn't include power from a space above; see [Stored role and effective role](#stored-role-and-effective-role). |
+| `status` | `"pending" \| "active" \| "banned" \| "rejected"` | See [Membership statuses](#membership-statuses). |
+| `joinedAt` | `string` | When the user became a member. For a request that is waiting or was declined, when it was made. Banning and unbanning don't change it. |
+| `createdAt` | `string` | When the record was created. |
 
 ## Membership Statuses
 
-| Status | Description |
-|--------|-------------|
-| `pending` | Join request submitted but awaiting moderator/admin approval. Only applies when the space has `requireJoinApproval: true`. |
-| `active` | Full membership granted — user can read and post according to space permissions. |
-| `banned` | User has been banned from the space, or from a space above it (a ban is copied to the spaces under it where they were active; see [Bans in a space tree](#bans-in-a-space-tree)). They can't post, comment, react or use the space chat there, and they read only what a non-member reads: an `"anyone"` space they can see, not a `"members"` one (see [Who can read content](/v8/data-models/space#who-can-read-content)). |
-| `rejected` | Join request was declined by a moderator or admin. |
+| Status | Meaning | How it comes about |
+|--------|---------|--------------------|
+| `pending` | Asked to join, waiting for an admin or moderator. Reads only what a non-member reads. | [Joining](/v8/api-reference/spaces/membership/join-space) a space with `requireJoinApproval: true` |
+| `active` | A member: reads the space, and posts and takes part as its settings allow. | Joining a space that needs no approval, being [approved](/v8/api-reference/spaces/membership/approve-member), [added](/v8/api-reference/spaces/membership/add-member) or [unbanned](/v8/api-reference/spaces/membership/unban-member), or creating the space |
+| `rejected` | The request was declined. The user can ask again. | [Decline Member](/v8/api-reference/spaces/membership/decline-member) |
+| `banned` | Can't post, comment, react or use the space's chat, and reads only what a non-member reads: an `"anyone"` space they can see, not a `"members"` one (see [Who can read content](/v8/data-models/space#who-can-read-content)). | [Ban Member](/v8/api-reference/spaces/membership/ban-member), here or in a space above (see [Bans in a space tree](#bans-in-a-space-tree)) |
+
+[Leaving](/v8/api-reference/spaces/membership/leave-space) a space deletes the record.
 
 ## Roles
 
-| Role | Description |
-|------|-------------|
-| `admin` | Full control, here and in every space below (see [Power from above](#power-from-above)): can update the space, manage all members and roles, create rules, and moderate all content. Deleting the space is reserved for its [owner](/v8/data-models/space#owner) (the space's `userId`: the top-level space's creator, or whoever inherited the tree when the owner's account was deleted), who stays an admin: the owner can't step down or leave, their role can't be lowered, and they can't be banned in the tree they own. |
-| `moderator` | Here and in every space below: can approve/decline/ban members, moderate content and reports, but cannot change space settings or manage admin accounts. |
-| `member` | Regular participant. Can read and post according to the space's `postingPermission` setting: a `"team"` space lets only its admins and moderators post. |
+Every role holds in the space it was given in. `admin` and `moderator` also hold in every space below it, except for its chat, which is for the space's own members (see [Power from above](#power-from-above)).
+
+| What they can do | `admin` | `moderator` | `member` |
+|---|---|---|---|
+| Read the space, comment, react and use its chat | Yes | Yes | Yes |
+| Post entities | Yes | Yes | Unless `postingPermission` is `"team"` |
+| [Add](/v8/api-reference/spaces/membership/add-member) members, [approve](/v8/api-reference/spaces/membership/approve-member) and [decline](/v8/api-reference/spaces/membership/decline-member) requests | Yes | Yes | No |
+| [Moderate](/v8/sdk/spaces/moderation) content and handle reports | Yes | Yes | No |
+| [Ban](/v8/api-reference/spaces/membership/ban-member) and [unban](/v8/api-reference/spaces/membership/unban-member) members | Yes | Yes | No |
+| Ban and unban moderators | Yes | No | No |
+| [Update](/v8/api-reference/spaces/update-space) the space, and create [rules](/v8/api-reference/spaces/rules/create-rule) | Yes | No | No |
+| [Create a sub-space](/v8/api-reference/spaces/create-space) under it | Yes | No | No |
+| Make members moderators, and moderators members | Yes | No | No |
+
+The space's [owner](/v8/data-models/space#owner) (its `userId`) is an admin with more: only the owner can make or lower admins, ban or unban them, and [delete](/v8/api-reference/spaces/delete-space) the space. The owner can't leave, be banned in the tree they own, or have their role lowered.
+
+The last active admin of a space can't leave it, be banned in it or be lowered until another is made. Being the last admin of a space below doesn't count when someone leaves, or is banned in, the space above: that space's admins run the ones below anyway.
 
 ## Power from Above
 
 Spaces nest, and an active **admin** or **moderator** of a space has that power in every space below it, at every level. Take the tree Design ⊃ Notes ⊃ Sub: an admin of Design acts as an admin in Notes and in Sub, and a moderator of Design as a moderator there, whether or not they're a member of those spaces. This power covers everything the role allows in the space below:
 
-- **Seeing and reading** — they see the space even when it's `private` or under a private space, and read its content even when it's members-only. Lists under a parent show them its `unlisted` and `private` sub-spaces (see [Space visibility](/v8/data-models/space#visibility)).
-- **Admin and moderator actions** — updating the space and its rules, managing members, roles and bans, handling reports and moderating content, creating sub-spaces under it, and the [moderation queue](/v8/api-reference/reports/fetch-moderated-reports).
-- **Posting** — wherever members, or only the team, may post.
-- **Events** — creating an event in the space and using host powers on it.
-- **Joining** — an approval-required space lets them in directly as an active member, with no request to approve.
+- **Seeing and reading**: they see the space even when it's `private` or under a private space, and read its content even when it's members-only. Lists under a parent show them its `unlisted` and `private` sub-spaces (see [Space visibility](/v8/data-models/space#visibility)).
+- **Admin and moderator actions**: updating the space and its rules, managing members, roles and bans, handling reports and moderating content, creating sub-spaces under it, and the [moderation queue](/v8/api-reference/reports/fetch-moderated-reports).
+- **Posting**: wherever members, or only the team, may post.
+- **Events**: creating an event in the space and using host powers on it.
+- **Joining**: an approval-required space lets them in directly as an active member, with no request to approve.
 
-It doesn't make them a member: they aren't in the space's member list, its team list, its chat, or their own [My Spaces](/v8/api-reference/spaces/fetch-my-spaces). To list the spaces under one they run, browse down the tree with [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces) and `parentSpaceId`. Owner-only rules don't change: a sub-space's owner is its root space's owner.
+It doesn't make them a member: they aren't in the space's member list, its team list, its chat, or their own [My Spaces](/v8/api-reference/spaces/fetch-my-spaces). To list the spaces under one they run, browse down the tree with [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces) and `parentSpaceId`. Owner-only rules don't change: a sub-space's owner is normally its top-level space's owner.
 
 **A ban cancels it.** A ban in a space, or in a space between it and the space the power comes from, cancels that person's power from above there and in every space below it: they can't see the space if it's private, can't use any power there, and can't lift their own ban.
 
@@ -73,25 +87,31 @@ To decide what a user can do in a space, for example whether to show moderation 
 
 ### Bans in a Space Tree
 
-- A ban in a space is copied to the person's active memberships in every space below it, and someone banned in a space above can't take part below it, member or not.
+- A ban in a space covers every space below it, member or not: the person can't join, be added, post or take part there, and has no power there from above. Their active memberships below become `banned` too; a request that was waiting or declined there keeps its status.
+- A ban reaches down only. Someone banned in a sub-space keeps their membership of the spaces above it.
+- Only someone with a membership record in a space can be banned there.
 - [Unban Member](/v8/api-reference/spaces/membership/unban-member) lifts the ban given in that space and the copies it made below. A space below that banned the person itself keeps its ban, and so do the spaces under it.
 
 ## SpaceMemberWithUser
 
-Returned by the list members and list team endpoints. Includes each member as a [user summary](/v8/data-models/user#user-summary).
+A membership with its user, returned by [List Space Members](/v8/api-reference/spaces/membership/list-members) and [List Space Team](/v8/api-reference/spaces/membership/list-team).
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `membershipId` | `string` | The membership record ID. Member routes don't take it: they address a member by user id (`user.id`). |
-| `role` | `"admin" \| "moderator" \| "member"` | Member's stored role in this space. Power from a space above isn't shown. |
-| `status` | `"pending" \| "active" \| "banned" \| "rejected"` | Member's status. |
-| `joinedAt` | `Date` | When the user joined. |
+| `membershipId` | `string` | The membership's id. No endpoint takes it: use `user.id` to act on the member. |
+| `role` | `"admin" \| "moderator" \| "member"` | The role stored in this space. Power from a space above isn't shown. |
+| `status` | `"pending" \| "active" \| "banned" \| "rejected"` | See [Membership statuses](#membership-statuses). |
+| `joinedAt` | `string` | When the user became a member, or made the request, as [above](#properties). |
 | `user` | [`UserSummary`](/v8/data-models/user#user-summary) \| `null` | The member as a user summary (with `spaceReputation` when requested, and `avatarFile` with `include=files`). `null` when the user record no longer exists. |
 
 <Note>Sensitive user fields (email, password hash, `secureMetadata`) are excluded from `SpaceMemberWithUser` responses.</Note>
 
 ## See Also
 
-- [Space data model](/v8/data-models/space)
-- [List Members API](/v8/api-reference/spaces/membership/list-members)
-- [useSpace hook](/v8/hooks/spaces/use-space)
+- [Space](/v8/data-models/space): visibility, reading and posting rules, and the owner
+- [Space membership](/v8/sdk/spaces/membership): the React guide
+- [List Space Members](/v8/api-reference/spaces/membership/list-members)
+- [Check My Membership](/v8/api-reference/spaces/membership/check-my-membership)
+- [`useSpace`](/v8/hooks/spaces/use-space): the React context hook
+- [Node SDK: Space members](/v8/node-sdk/spaces-members)
+- [JS SDK: Space members](/v8/js-sdk/spaces-members)

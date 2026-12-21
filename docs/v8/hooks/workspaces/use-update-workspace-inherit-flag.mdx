@@ -1,6 +1,6 @@
 ---
 title: "Update workspace inherit flag"
-description: "Owner-only flip of the reach/inherit flag"
+description: "Open or seal a workspace to authority from the workspaces above it"
 icon: "plug"
 ---
 
@@ -12,51 +12,86 @@ icon: "plug"
 
 ## Overview
 
-`useUpdateWorkspaceInheritFlag` returns a callable that flips a workspace's `inheritsFromParent` flag — the switch controlling whether authority held on an ancestor reaches into this node. See [Reach & the wall/door rule](/v8/data-models/workspace#reach-and-the-wall-door-rule).
+`useUpdateWorkspaceInheritFlag` returns a function that sets a workspace's `inheritsFromParent` flag. `true` lets capabilities held on the workspaces above reach into it; `false` seals it, and everything below it, from them. Owners above keep their authority either way. See [Reach and the wall-door rule](/v8/data-models/workspace#reach-and-the-wall-door-rule).
 
-**Authorization:** owner-only, in both directions. The signed-in user must be this workspace's own owner or an ancestor owner. **No capability grants this.** It is additionally blocked when the project sets [`workspaces.inheritEnforced`](/v8/sdk/workspaces/overview#project-settings).
+The user must be signed in and own the workspace or a workspace above it, in both directions; no capability grants it. When the project sets [`workspaces.inheritEnforced`](/v8/sdk/workspaces/overview#project-settings), nobody can change it (`workspace/inherit-enforced`). If your project sets it, leave the control out. Show it only on a sub-workspace (`parentWorkspaceId` isn't `null`): a root workspace has nothing above it, so the flag does nothing there.
 
 ## Usage Example
 
 ```tsx
-import { useUpdateWorkspaceInheritFlag } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useUpdateWorkspaceInheritFlag, type Workspace } from "@sublay/react-js";
 
-function InheritToggle({ workspaceId }: { workspaceId: string }) {
+function InheritToggle({ workspace }: { workspace: Workspace }) {
+  // Render this only for an owner: see useFetchWorkspaceAuthority.
   const updateWorkspaceInheritFlag = useUpdateWorkspaceInheritFlag();
+  const [changed, setChanged] = useState<boolean | null>(null); // null: not changed here
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const inherits = changed ?? workspace.inheritsFromParent;
 
-  const seal = async () => {
-    // false = sealed (a wall); true = open (a door)
-    await updateWorkspaceInheritFlag({
-      workspaceId,
-      inheritsFromParent: false,
-    });
+  const toggle = async () => {
+    if (saving) return;
+    setSaving(true);
+    setMessage("");
+    try {
+      const updated = await updateWorkspaceInheritFlag({
+        workspaceId: workspace.id,
+        inheritsFromParent: !inherits,
+      });
+      setChanged(updated.inheritsFromParent);
+    } catch (err) {
+      if (isSublayError(err) && err.code === "workspace/inherit-enforced") {
+        setMessage("This setting is fixed for every workspace in the app.");
+      } else {
+        setMessage("Couldn't change the setting. Try again.");
+      }
+    } finally {
+      setSaving(false);
+    }
   };
+
+  return (
+    <label>
+      <input type="checkbox" checked={inherits} disabled={saving} onChange={toggle} />
+      Let capabilities granted on the parent workspace apply here
+      {message && <p>{message}</p>}
+    </label>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="workspaceId" type="string" required>
-  The workspace UUID.
+  The id of the workspace.
 </ParamField>
 
 <ParamField body="inheritsFromParent" type="boolean" required>
-  The new flag value — `true` = open/door, `false` = sealed/wall.
+  `true` to open the workspace to capabilities from above, `false` to seal it. A value that isn't a boolean is refused before anything is sent.
 </ParamField>
 
 ## Returns
 
-Returns the updated [Workspace](/v8/data-models/workspace) object.
+The function resolves to the updated [Workspace](/v8/data-models/workspace). It has no `reasons` and no `memberCount`.
 
 ## Error Codes
 
-| Code | Status | Meaning |
-|------|--------|---------|
-| `workspace/forbidden` | 403 | You can see the workspace but are not its owner or an ancestor owner. |
-| `workspace/not-found` | 404 | No such workspace, or you have no relation to it (answered alike). |
-| `workspace/inherit-enforced` | 403 | The project enforces its inherit default; the flag cannot be changed. |
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `workspace/forbidden` | The user can see the workspace but owns neither it nor a workspace above it |
+| `workspace/inherit-enforced` | The project locks the flag |
+| `workspace/not-found` | The workspace doesn't exist, the user has no relation to it, or it was deleted while the request ran |
+
+See [Update Inherit Flag](/v8/api-reference/workspaces/update-inherit-flag#error-responses) for the full list.
 
 ## See Also
 
-- [`useUpdateWorkspace`](/v8/hooks/workspaces/use-update-workspace) — for name/metadata
-- [Flip Inherit Flag API](/v8/api-reference/workspaces/update-inherit-flag)
+- [Update Inherit Flag](/v8/api-reference/workspaces/update-inherit-flag): the endpoint
+- [Update workspace](/v8/hooks/workspaces/use-update-workspace)
+- [Fetch workspace authority](/v8/hooks/workspaces/use-fetch-workspace-authority)
+- [Workspace data model](/v8/data-models/workspace)

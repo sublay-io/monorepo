@@ -12,40 +12,89 @@ icon: "plug"
 
 ## Overview
 
-`useFetchSpace` returns a callable function that fetches a single space by its UUID. The response includes full space details, hierarchy info, and the current user's membership permissions.
+`useFetchSpace` returns a function that fetches one space by its ID and leaves keeping it to you. Fetch by another identifier with [`useFetchSpaceBySlug`](/v8/hooks/spaces/use-fetch-space-by-slug) or [`useFetchSpaceByShortId`](/v8/hooks/spaces/use-fetch-space-by-short-id).
+
+To share a space with the components of a page, and to join, leave or update it there, use [`SpaceProvider`](/v8/sdk/spaces/provider-and-hook) with [`useSpace`](/v8/hooks/spaces/use-space) instead.
+
+It works signed in or signed out. A signed-in user also sees the private spaces they are an active member of, or have [power from above](/v8/data-models/space-member#power-from-above) in. The hook keeps nothing: each call sends a request, and the result doesn't change when the user joins or leaves.
 
 ## Usage Example
 
 ```tsx
-import { useFetchSpace } from "@sublay/react-js";
 import { useEffect, useState } from "react";
+import { useFetchSpace, useUser, type SpaceDetailed } from "@sublay/react-js";
 
-function SpacePage({ spaceId }: { spaceId: string }) {
+function SpacePreview({ spaceId }: { spaceId: string }) {
+  const { user } = useUser();
   const fetchSpace = useFetchSpace();
-  const [space, setSpace] = useState(null);
+  const [space, setSpace] = useState<SpaceDetailed | null>(null);
+  const [failed, setFailed] = useState(false);
 
+  // Runs again when the user signs in, signs out or switches accounts.
   useEffect(() => {
-    fetchSpace({ spaceId }).then(setSpace);
-  }, [spaceId]);
+    let current = true;
+    setSpace(null);
+    setFailed(false);
+    fetchSpace({ spaceId })
+      .then((result) => current && setSpace(result))
+      .catch(() => current && setFailed(true));
+    return () => {
+      current = false;
+    };
+  }, [fetchSpace, spaceId, user?.id]);
 
-  return space ? <h1>{space.name}</h1> : <p>Loading...</p>;
+  if (failed) return <p>This space isn't available.</p>;
+  if (!space) return <p>Loading...</p>;
+
+  return (
+    <div>
+      <h2>{space.name}</h2>
+      <p>{space.membersCount} members</p>
+      {!space.memberPermissions.canRead && <p>Only members can read this space.</p>}
+    </div>
+  );
 }
 ```
 
 ## Parameters
 
-The hook returns a function. That function accepts:
+Passed to the returned function, as one object.
 
 <ParamField body="spaceId" type="string" required>
-  UUID of the space to fetch.
+  The ID of the space to fetch.
 </ParamField>
 
 <ParamField body="include" type="SpaceIncludeParam">
-  Optional. A single value or an array; the only value is `"files"`. It adds the space's `avatarFile` and `bannerFile`, and the `avatarFile` of `parentSpace` and of each of `childSpaces` (`null` when there is none or the files-images bundle isn't installed). Without it those keys are absent.
+  Extra data to add, as a single value or an array. The only value is `"files"`: the space's `avatarFile` and `bannerFile`, and the `avatarFile` of `parentSpace` and of each of `childSpaces`. Each is `null` when there is none, or without the `files-images` bundle. Left out, those keys are absent.
 </ParamField>
 
 ## Returns
 
-Returns a [SpaceDetailed](/v8/data-models/space) object, which includes `memberPermissions`, `parentSpace`, and `childSpaces` in addition to all base space fields. `memberPermissions` is always present and reports what the current user may do in the space, also when they have no membership; the user's standing is the space's `isMember` and `userStatus` (`false` and `null` with no membership, `"banned"` for a ban here or in any space above); a signed-out user gets the anonymous view. See [How permissions are calculated](/v8/data-models/space#how-permissions-are-calculated).
+The function resolves to a [`SpaceDetailed`](/v8/data-models/space#spacedetailed): every field of the space, with
 
-For most use cases, prefer [`SpaceProvider`](/v8/sdk/spaces/provider-and-hook) over calling this hook directly.
+- `isMember` and `userStatus`, the user's standing: `false` and `null` with no membership, `"banned"` for a ban here or in any space above;
+- `memberPermissions`, what the user may do there, always present. Signed out, it is what an [anonymous visitor](/v8/data-models/space#how-permissions-are-calculated) may do;
+- `parentSpace`, a [space summary](/v8/data-models/space#space-summary). `null` for a top-level space, and when the user can't see the parent;
+- `childSpaces`, up to 10 direct sub-spaces as space summaries, A–Z by name. List all of them with [`useFetchManySpaces`](/v8/hooks/spaces/use-fetch-many-spaces) and `parentSpaceId`.
+
+Being able to see a space doesn't mean being able to read its content: check `memberPermissions.canRead` before you list its entities.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `spaceId`.
+
+| Code | Meaning |
+|---|---|
+| `space/not-found` | The space doesn't exist, or the user can't see it |
+| `space/invalid-params` | `spaceId` isn't a UUID |
+
+See [Fetch Space](/v8/api-reference/spaces/fetch-space#error-responses) for the full list.
+
+## See Also
+
+- [Fetch Space](/v8/api-reference/spaces/fetch-space): the endpoint
+- [Use space](/v8/hooks/spaces/use-space)
+- [Fetch space by slug](/v8/hooks/spaces/use-fetch-space-by-slug)
+- [Fetch space by short ID](/v8/hooks/spaces/use-fetch-space-by-short-id)
+- [Fetch many spaces](/v8/hooks/spaces/use-fetch-many-spaces)
+- [Space data model](/v8/data-models/space)

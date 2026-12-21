@@ -1,7 +1,7 @@
 ---
 title: "List My Invites"
 api: "GET /v8/:projectId/workspace-invites"
-description: "The authenticated user's live pending invites"
+description: "List the live pending workspace invitations addressed to the acting user"
 ---
 
 | Request | `GET /v8/:projectId/workspace-invites` |
@@ -10,7 +10,9 @@ description: "The authenticated user's live pending invites"
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 200 requests per 5 minutes per IP |
 
-Returns the authenticated user's **live** pending invites (`status = 'pending' AND expiresAt > now`), matched by **`userId`** (no email-string matching at query time — invitations bind to `userId` at invite time or via the signup-attach step).
+Returns the acting user's **live** pending invites (`status = 'pending' AND expiresAt > now`) across every workspace, newest first, all in one response: there is no pagination and no filter. No capability is needed. Account suspension doesn't affect workspaces.
+
+Invitations are matched by **`userId`**, not by email. An invite by email gets the `userId` when the address belongs to an account at invite time, or when someone later signs up with it through email and password or OAuth. An account created another way (external sign-in, or [by foreign id](/v8/api-reference/users/fetch-or-create-user-by-foreign-id)), or one whose email changes later, doesn't pick up earlier email invites, so they don't show here; [Accept Invite](/v8/api-reference/workspaces/invitations/accept-invite) still matches them by email if you have the id.
 
 <Note>
   **Surfacing is NOT verification-gated** — a user sees pending invites right after signup (which nudges them to verify). The verified-email check applies when the user **acts** on an invite — [accept](/v8/api-reference/workspaces/invitations/accept-invite) *and* [decline](/v8/api-reference/workspaces/invitations/decline-invite).
@@ -22,19 +24,52 @@ Returns the authenticated user's **live** pending invites (`status = 'pending' A
   `files` — adds each inviter's `invitedBy.avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
-<ParamField query="actingUserId" type="string" required>
-  Service keys only — the user to act as, whose invites are read. **Required for a key:** this is an *inbox* read, so a key that names nobody is refused with `400 workspace/missing-user-id`.
-
-  A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
+<ParamField query="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as, whose invites are listed. Without it, a service key gets `400 workspace/missing-user-id`. An id that matches no user gets `404 workspace/user-not-found`. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
 </ParamField>
 
 ## Response
 
 ```json
-{ "data": [ /* MyWorkspaceInvitation[] — see below */ ] }
+{
+  "data": [
+    {
+      "id": "3d5e7a91-2c4b-4f6e-8a1d-9b0c2e4f6a83",
+      "workspaceId": "6b2d9e40-1f3a-4c7e-9a85-2e4f0c1d7b62",
+      "userId": "f2a9c4d1-7b3e-4e58-a6c0-1d8b5e3f9a24",
+      "email": "pat@example.com",
+      "capabilities": ["view"],
+      "permissions": [],
+      "rank": 4,
+      "title": null,
+      "status": "pending",
+      "expiresAt": "2026-12-15T09:00:00.000Z",
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "updatedAt": "2026-12-01T09:00:00.000Z",
+      "workspace": { "id": "6b2d9e40-1f3a-4c7e-9a85-2e4f0c1d7b62", "name": "Acme Design" },
+      "invitedById": "8c41f2a7-5d0e-4b19-a3c6-7e9f1b2d4a50",
+      "invitedBy": {
+        "id": "8c41f2a7-5d0e-4b19-a3c6-7e9f1b2d4a50",
+        "foreignId": null,
+        "role": "visitor",
+        "name": "Jane Cooper",
+        "username": "jane",
+        "avatar": null,
+        "avatarFileId": null,
+        "reputation": 0,
+        "metadata": {}
+      }
+    }
+  ]
+}
 ```
 
-Each item is a `MyWorkspaceInvitation`: a [WorkspaceInvitation](/v8/data-models/workspace-invitation) object with two additions no other invite read has: `invitedBy`, the inviter as a [user summary](/v8/data-models/user#user-summary) (its `avatarFile` with `include=files`), or `null` when the inviter's user record no longer exists (alongside the bare `invitedById`), and a sibling `workspace: { id, name }`. The invitee has no other reach on the workspace they're invited to or on the inviter, so both are embedded here to make this endpoint self-sufficient for rendering an invite — see the [note on the data model page](/v8/data-models/workspace-invitation#properties) for the full enriched shape.
+Each item is a [WorkspaceInvitation](/v8/data-models/workspace-invitation) with two additions no other invite read has, so you can show "Jane invited you to Acme Design" without reading the workspace (which the invitee can't see yet):
+
+- `workspace`: `{ id, name }` of the workspace.
+- `invitedBy`: the inviter as a [user summary](/v8/data-models/user#user-summary) (its `avatarFile` with `include=files`), or `null` when the inviter's account was deleted. The invitation can still be accepted then.
+
+`email` is the invited address for an invite by email and `null` for one by `userId` or `username`.
 
 ## Error Responses
 
@@ -51,6 +86,12 @@ Each item is a `MyWorkspaceInvitation`: a [WorkspaceInvitation](/v8/data-models/
     ```
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
   </Accordion>
+  <Accordion title="Invalid Query — 400">
+    ```json
+    { "error": "include: Unknown include `avatar`. Allowed: files.", "code": "workspace/invalid-query", "param": "include" }
+    ```
+    An `include` value other than `files`, any query parameter other than `include` and `actingUserId` (such as `page`), or an `actingUserId` that isn't a UUID.
+  </Accordion>
   <Accordion title="Body Not Allowed — 400">
     ```json
     { "error": "A GET request takes no body: send its fields in the query string. Received: `actingUserId`.", "code": "workspace/body-not-allowed", "params": ["actingUserId"] }
@@ -61,7 +102,7 @@ Each item is a `MyWorkspaceInvitation`: a [WorkspaceInvitation](/v8/data-models/
     ```json
     { "error": "`GET /me/workspace-invites` isn't supported in v8. List your invites with `GET /workspace-invites`.", "code": "workspace/unsupported-route" }
     ```
-    `GET /me/workspace-invites` is not a v8 route. It answers with a pointer to this endpoint.
+    Sent to `GET /me/workspace-invites`, which is not a v8 route. It answers with a pointer to this endpoint.
   </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
@@ -74,3 +115,7 @@ Each item is a `MyWorkspaceInvitation`: a [WorkspaceInvitation](/v8/data-models/
 ## See Also
 
 - [useFetchMyWorkspaceInvites](/v8/hooks/workspaces/use-fetch-my-workspace-invites)
+- [fetchMyWorkspaceInvites (Node)](/v8/node-sdk/workspaces#fetchmyworkspaceinvites)
+- [fetchMyWorkspaceInvites (JS)](/v8/js-sdk/workspaces#fetchmyworkspaceinvites)
+- [Accept Invite](/v8/api-reference/workspaces/invitations/accept-invite), [Decline Invite](/v8/api-reference/workspaces/invitations/decline-invite)
+- [List Workspace Invites](/v8/api-reference/workspaces/invitations/list-invites): the invitations one workspace has sent

@@ -10,9 +10,15 @@ description: "Leave a space"
 | **Bundle** | [`spaces`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Removes the acting user's membership (the token's user, or the user a service key names in `actingUserId`) from a space, and ends their membership of its chat. By default only this space is left: memberships in its child spaces, and the roles that come with them, stay. With `includeChildSpaces=true` the user also leaves every space below it, at every level: their active, pending and rejected memberships there are removed, along with their membership of those spaces' chats. A ban in a child space is kept either way: leaving does not clear it.
+Ends the acting user's membership of a space, and of its chat. The membership record is deleted. What they posted stays, and they can [join](/v8/api-reference/spaces/membership/join-space) again.
 
-Leaving a space doesn't take away power the user has there from a space above ([power from above](/v8/data-models/space-member#power-from-above)): only lowering their role in that space does. Leaving a space they're an admin or moderator of removes that power from the spaces below, together with the membership. The space's [owner](/v8/data-models/space#owner) (its `userId`: the top-level space's creator, or whoever inherited the tree when the owner's account was deleted) can't leave: they stay an admin of the space for as long as it exists.
+Only an active member can leave. A request that is still waiting for approval can't be taken back with this endpoint.
+
+- **The spaces below** are left only with `includeChildSpaces=true`. Otherwise the user keeps their memberships and roles there.
+- **Power**: leaving a space where the user is an admin or moderator also ends the power they had from it in every space below. Power they have here from a space above stays, until their role there is lowered.
+- **The space's [owner](/v8/data-models/space#owner) can't leave**, and neither can its last admin.
+
+Nobody is notified.
 
 ## Path Parameters
 
@@ -23,69 +29,85 @@ Leaving a space doesn't take away power the user has there from a space above ([
 ## Query Parameters
 
 <ParamField query="includeChildSpaces" type="boolean" default={false}>
-  Also leave every space below this one. `true` or `false`; any other value returns `400 space/invalid-query` with `param: "includeChildSpaces"`.
+  `true` also leaves every space below this one, at every level: active, pending and rejected memberships there are removed, with the spaces' chats. Bans there are kept. Any value but `true` and `false` is refused with `400 space/invalid-query`.
 </ParamField>
 
 <ParamField query="actingUserId" type="string">
-  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are an active member of the space, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, who leaves the space. Without it, a service key gets `400 space/missing-user-id`. An id that matches no user gets `404 space/user-not-found`. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-`204 No Content` on success, with no body. To read the user's standing and permissions in the space now, as a non-member, fetch the space again ([Fetch Space](/v8/api-reference/spaces/fetch-space)): its `isMember` and `userStatus` give the standing and its `memberPermissions` the powers, for as long as the user can still see the space.
+Returns HTTP `204` with no body.
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Invalid Id — 400">
-    Returned when `spaceId` isn't a valid UUID. Checked before sign-in, permissions and the endpoint's other checks.
+  <Accordion title="Invalid Params — 400">
+    `spaceId` isn't a UUID.
+
     ```json
     { "error": "Invalid space id: expected a UUID.", "code": "space/invalid-params", "param": "spaceId" }
     ```
   </Accordion>
-  <Accordion title="Missing Acting User — 400">
-    A service key sent no `actingUserId`.
+  <Accordion title="Invalid Query — 400">
+    `includeChildSpaces` isn't `true` or `false`, or `actingUserId` isn't a UUID. `param` names the field.
+
     ```json
-    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
+    { "error": "includeChildSpaces: Invalid input.", "code": "space/invalid-query", "param": "includeChildSpaces" }
     ```
-  </Accordion>
-  <Accordion title="Invalid Acting User — 400">
-    `actingUserId` is not a user id.
+
     ```json
     { "error": "actingUserId must be a user id.", "code": "space/invalid-query", "param": "actingUserId" }
     ```
   </Accordion>
+  <Accordion title="Missing User ID — 400">
+    A service key sent no `actingUserId`.
+
+    ```json
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Body Not Allowed — 400">
-    The request carried a body. A DELETE takes no body: send `actingUserId` in the query string.
-    ```json
-    { "error": "A DELETE request takes no body: send its fields in the query string. Received: `actingUserId`.", "code": "space/body-not-allowed", "params": ["actingUserId"] }
-    ```
-  </Accordion>
-  <Accordion title="Not a Member — 403">
-    The user is not an active member of the space (no membership, or one that is pending, banned or rejected), including when a service key acts for them.
+  <Accordion title="Membership Required — 403">
+    The user can see the space but isn't an active member of it: they have no membership, or a pending, rejected or banned one. Having power from a space above isn't membership.
+
     ```json
     { "error": "Space membership required.", "code": "space/membership-required" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
     ```
   </Accordion>
+  <Accordion title="Space Not Found — 404">
+    The space doesn't exist, or the user can't see it (see [Who sees a space](/v8/data-models/space#who-sees-a-space)). The response doesn't say which.
+
+    ```json
+    { "error": "Space not found.", "code": "space/not-found" }
+    ```
+  </Accordion>
   <Accordion title="Owner Cannot Leave — 409">
+    The user is the space's owner.
+
     ```json
     { "error": "The space's owner cannot leave the space. Delete the space instead.", "code": "space/owner-cannot-leave" }
     ```
   </Accordion>
   <Accordion title="Last Admin — 409">
-    The user is the last active admin of this space. Being the last admin of a child space doesn't block leaving, with or without `includeChildSpaces`: the child spaces are run by this space's admins.
+    The user is the last active admin of this space. They can leave once the space's owner [makes another member an admin](/v8/api-reference/spaces/membership/update-member-role); only the owner can. Being the last admin of a space below doesn't stop anyone from leaving, with or without `includeChildSpaces`.
+
     ```json
     { "error": "You are the last admin of this space. Promote another member to admin before leaving, or delete the space.", "code": "space/last-admin" }
     ```
@@ -94,4 +116,9 @@ Leaving a space doesn't take away power the user has there from a space above ([
 
 ## See Also
 
-- [useLeaveSpace](/v8/hooks/spaces/use-leave-space)
+- [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space): the React hook
+- [`spaces.leaveSpace` in the Node SDK](/v8/node-sdk/spaces-members#leavespace)
+- [`spaces.leaveSpace` in the JS SDK](/v8/js-sdk/spaces-members#leavespace)
+- [Join Space](/v8/api-reference/spaces/membership/join-space)
+- [Update Member Role](/v8/api-reference/spaces/membership/update-member-role)
+- [Delete Space](/v8/api-reference/spaces/delete-space)

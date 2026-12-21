@@ -10,15 +10,12 @@ description: "Owner-only ownership transfer; titles and metadata stay with the p
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 20 requests per 5 minutes per IP |
 
-Reassigns a workspace's `ownerId`. Doable by the workspace's **own owner OR any ancestor owner** (owners only — never a capability or reach). Runs in one transaction with a row lock to serialize concurrent transfers.
+Makes another user the owner of a workspace. Only the workspace's owner, or the owner of a workspace above it, can: no capability grants it. Owners above use it to take back a workspace from someone who is leaving, without their help.
 
-- The new owner must be a **verified** user (any verified user in the tenant — need not already be a member).
-- The new owner stops being a member, if they were one: their rank, capabilities and permissions on this workspace are dropped (fires `workspace.member.removed`). Their `title` and `metadata` stay, as the owner's profile.
-- The previous owner is either **demoted** into a member row (fires `workspace.member.added`), keeping the `title` and `metadata` they had as owner, or **removed**, and then their title and metadata go with them (no webhook: they were not a member). It **defaults to `remove`** whenever the field is omitted — on a voluntary self-transfer as much as on an ancestor-owner reassign. Send `previousOwnerDisposition: "demote"` to keep the outgoing owner on the roster. On demote, rank defaults to **one rung below the acting user** — rank `0` for the usual apex actor, but one below their own row when the acting ancestor owner also sits in this workspace's ladder.
-
-<Note>
-  Ancestor-owner transfer is what makes offboarding resolvable — a manager can reassign a fired member's owned sub-workspace without that member's access.
-</Note>
+- **The new owner** must be a user in this project with a verified email. They don't need to be a member. If they were one, they stop being one: their rank, capabilities and permissions on this workspace are dropped (`workspace.member.removed` is sent), and their `title` and `metadata` stay, as the owner's profile.
+- **The previous owner** is removed (the default) or, with `previousOwnerDisposition: "demote"`, made a member with the rank and capabilities you give, keeping their `title` and `metadata` (`workspace.member.added` is sent). Removed, they lose their profile too, and no webhook is sent, since they weren't a member.
+- **Only this workspace changes hands.** Workspaces below it keep their owners. A previous owner who is removed keeps the workspaces they own below it, but loses the authority over the rest of the subtree that ownership gave them.
+- Naming the current owner as the new owner changes nothing and returns the workspace.
 
 ## Path Parameters
 
@@ -29,32 +26,37 @@ Reassigns a workspace's `ownerId`. Doable by the workspace's **own owner OR any 
 ## Body Parameters
 
 <ParamField body="newOwnerId" type="string" required>
-  The new owner — any **verified** user in the tenant.
+  The id of the new owner: a user in this project with a verified email (`403 workspace/email-not-verified`). An id that matches no user gets `404 workspace/user-not-found`.
 </ParamField>
 
-<ParamField body="previousOwnerDisposition" type="string">
-  `"demote"` or `"remove"`. Defaults to `"remove"` when omitted, on every path — including a voluntary self-transfer.
+<ParamField body="previousOwnerDisposition" type="string" default="remove">
+  What happens to the previous owner:
+
+  - `remove`: they leave the workspace, and their `title` and `metadata` are deleted;
+  - `demote`: they become a member with `previousOwnerRank` and `previousOwnerCapabilities`, keeping their `title` and `metadata`, and no `permissions`.
+
+  The default is `remove` whoever makes the transfer, the previous owner included.
 </ParamField>
 
 <ParamField body="previousOwnerRank" type="number">
-  On demote, the ex-owner's rank. **Absolute only** — there is no relative form here.
+  With `demote`, the previous owner's rank: a whole number from `0` to `2147483647`, where `0` is the most senior. Absolute only; `previousOwnerRelativeRank` is refused. Any value in range is accepted, even one above the caller's own rank. Ignored with `remove`.
 
-  Defaults to **one rung below the acting user's own anchor**: rank `0` when the actor is apex (an owner or ancestor owner with no member row on this workspace, which is the usual case), and `actorRank + 1` when the acting ancestor owner *does* hold a row here — so the default never seats the outgoing owner above the person doing the transfer. An explicit value is honored verbatim and is deliberately unbounded, matching the other ownership carve-outs.
+  Left out, it is one rung below the caller: `0` when the caller has no member row on this workspace (the usual case for an owner), and the caller's rank plus one when they are an owner above who also holds a member row here. See [Rank](/v8/data-models/workspace-member#rank-semantics).
 </ParamField>
 
-<ParamField body="previousOwnerCapabilities" type="string[]">
-  On demote, the ex-owner's capabilities. Duplicates are stored once.
+<ParamField body="previousOwnerCapabilities" type="string[]" default="[]">
+  With `demote`, the previous owner's capabilities: any of `view`, `invite`, `remove-member`, `edit-member-access`, `edit-member-profile`, `create-sub-workspace` and `edit-workspace` (see [Capabilities](/v8/data-models/workspace-member#capabilities-the-closed-vocabulary)). Any other value is refused with `400 workspace/invalid-body`. Duplicates are stored once. Ignored with `remove`.
 </ParamField>
 
-<ParamField body="actingUserId" type="string" required>
-  Service keys only — the user to act as. **Required with a service key:** a key that names nobody is refused with `400 workspace/missing-user-id`. **Enforced:** the owner-only guard runs against the named user, so a key naming a non-owner is refused exactly as that user would be. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
+<ParamField body="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as, who must own this workspace or a workspace above it. Without it, a service key gets `400 workspace/missing-user-id`. An id that matches no user gets `404 workspace/user-not-found`. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
 
-  Several shapes are refused rather than ignored on this path. `actingUserId: ""` or `null` is a `400` — it reads as an *attempt* to name someone, not as "nobody". So is **every top-level body field this endpoint does not declare**, for every caller: `onBehalfOf`, `acting_user_id` and `impersonate` all come back as `Unrecognized key: "…"` rather than being quietly dropped. A key that differs from `actingUserId` only in capitalization — `actingUserID`, `actinguserid` — is refused too, but with a "did you mean `actingUserId`?" message instead of the generic one. And when the request names nobody, so is any body whose `Content-Type` is not `application/json` — an unparsed body discards the `actingUserId` inside it just as surely as a misspelling would. In the query string, `actingUserId` and every body field are `400 workspace/wrong-location`. See [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
+  `actingUserId: ""` or `null` is a `400`: it is an attempt to name someone, not "nobody". Every top-level body field this endpoint doesn't declare is refused with `Unrecognized key: "…"` rather than ignored, and a re-cased spelling such as `actingUserID` gets a "did you mean `actingUserId`?" message. When a service key names nobody, a body whose `Content-Type` isn't `application/json` is refused too. In the query string, `actingUserId` and every body field are `400 workspace/wrong-location`. See [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
 </ParamField>
 
 ## Response
 
-Returns the updated [Workspace](/v8/data-models/workspace) object with the new `ownerId`.
+Returns the updated [Workspace](/v8/data-models/workspace) with the new `ownerId`. It has no `reasons` and no `memberCount`. The webhooks are sent after the response.
 
 ## Error Responses
 
@@ -67,6 +69,16 @@ Returns the updated [Workspace](/v8/data-models/workspace) object with the new `
     }
     ```
     `previousOwnerRelativeRank` is declared purely so it can be refused with an *explanation*. An undeclared field is already refused, but generically (`Unrecognized key: "…"`); declaring this one buys the message that names what to send instead — and the default this route already applies *is* one rung below the actor.
+  </Accordion>
+  <Accordion title="Invalid Body — 400">
+    A field fails validation: `newOwnerId` missing or not a UUID, `previousOwnerDisposition` not `demote` or `remove`, `previousOwnerRank` not a whole number from `0` to `2147483647`, or a value in `previousOwnerCapabilities` that isn't a capability. `param` names the field.
+    ```json
+    { "error": "newOwnerId: Invalid UUID format.", "code": "workspace/invalid-body", "param": "newOwnerId" }
+    ```
+    With `demote` and no `previousOwnerRank`, a caller whose own rank is `2147483647` leaves no rung below them:
+    ```json
+    { "error": "Cannot derive a rank for the previous owner: one rung below your own is 2147483648, which is out of range (ranks are integers from 0 to 2147483647). Pass previousOwnerRank explicitly.", "code": "workspace/invalid-body", "param": "previousOwnerRank" }
+    ```
   </Accordion>
   <Accordion title="Invalid Path Parameter — 400">
     ```json
@@ -114,6 +126,7 @@ Returns the updated [Workspace](/v8/data-models/workspace) object with the new `
     The acting user can see the workspace but is neither its owner nor an owner of a workspace above it.
   </Accordion>
   <Accordion title="New Owner Not Verified — 403">
+    The new owner has no verified email. Creating a root workspace and accepting or declining an invitation check it too.
     ```json
     { "error": "The new owner must have a verified email.", "code": "workspace/email-not-verified" }
     ```
@@ -137,3 +150,12 @@ Returns the updated [Workspace](/v8/data-models/workspace) object with the new `
     Returned when a service key names an `actingUserId` that isn't a user in this project.
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [useTransferWorkspaceOwnership](/v8/hooks/workspaces/use-transfer-workspace-ownership)
+- [transferWorkspaceOwnership (Node)](/v8/node-sdk/workspaces#transferworkspaceownership)
+- [transferWorkspaceOwnership (JS)](/v8/js-sdk/workspaces#transferworkspaceownership)
+- [Delete Workspace](/v8/api-reference/workspaces/delete-workspace)
+- [Ownership](/v8/data-models/workspace#ownership)
+- [Workspace webhooks](/v8/sdk/workspaces/webhooks)

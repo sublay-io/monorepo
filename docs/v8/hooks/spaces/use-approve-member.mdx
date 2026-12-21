@@ -12,34 +12,87 @@ icon: "plug"
 
 ## Overview
 
-`useApproveMember` returns a callable function for approving a pending join request. Sets the membership status from `"pending"` to `"active"`. Requires the caller to be a moderator or admin.
+`useApproveMember` returns a function that approves a user's request to join a space: their `pending` membership becomes `active`, with the `"member"` role.
+
+The user must be signed in, and an admin or moderator of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)). Requests come from joining a space with `requireJoinApproval: true`. Nobody is notified of one, so list what is waiting with [`useFetchSpaceMembers`](/v8/hooks/spaces/use-fetch-space-members) and `status: "pending"`.
+
+The approved user gets a [`space-membership-approved`](/v8/data-models/app-notification) notification when the `notifications` bundle is installed.
+
+The hook only sends the request: the list of requests you loaded and the `membersCount` of a loaded space don't change by themselves.
 
 ## Usage Example
 
 ```tsx
+import { useState } from "react";
 import { useApproveMember } from "@sublay/react-js";
 
-function PendingMemberRow({ spaceId, userId }: { spaceId: string; userId: string }) {
-  const approve = useApproveMember();
+function ApproveButton({
+  spaceId,
+  userId,
+  onApproved,
+}: {
+  spaceId: string;
+  userId: string;
+  onApproved: () => void;
+}) {
+  const approveMember = useApproveMember();
+  const [failed, setFailed] = useState(false);
+
+  const handleApprove = async () => {
+    setFailed(false);
+    try {
+      await approveMember({ spaceId, userId });
+      onApproved(); // Take the request out of the list you show.
+    } catch {
+      setFailed(true);
+    }
+  };
 
   return (
-    <button onClick={() => approve({ spaceId, userId })}>
-      Approve
-    </button>
+    <>
+      <button onClick={handleApprove}>Approve</button>
+      {failed && <p>Couldn't approve it. Try again.</p>}
+    </>
   );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="spaceId" type="string" required>
-  UUID of the space.
+  The ID of the space.
 </ParamField>
 
 <ParamField body="userId" type="string" required>
-  UUID of the user whose pending request to approve — their user id, not a membership id. Must be another member: your own id is refused (`400 space/own-member-id`). Your own membership is [`useCheckMyMembership`](/v8/hooks/spaces/use-check-my-membership) / [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space).
+  The user whose request to approve: `user.id` of an item in the member list. Their user ID, not a membership ID. The signed-in user's own ID is refused: they read their own membership with [`useCheckMyMembership`](/v8/hooks/spaces/use-check-my-membership) and end it with [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space).
 </ParamField>
 
 ## Returns
 
-Resolves with the approved membership record (`status: "active"`), as a [SpaceMember](/v8/data-models/space-member) object: `id`, `spaceId`, `userId`, `role`, `status`, `joinedAt` and `createdAt`.
+The function resolves to the membership, as a [`SpaceMember`](/v8/data-models/space-member) with `status: "active"`. Its `joinedAt` is the time of the approval.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `spaceId` or `userId`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `space/moderator-required` | The user isn't an admin or moderator of the space, or of a space above it |
+| `space/not-pending` | The membership isn't waiting for approval: someone already approved, declined or banned it. Fetch the list again |
+| `space/membership-not-found` | The user has no membership or request in this space |
+| `space/banned-in-parent` | The user is banned in a space above. `body.bannedSpaceIds` on the error lists where. The request stays pending |
+| `space/own-member-id` | `userId` is the signed-in user: the hook acts on other members only |
+| `space/not-found` | The space doesn't exist, or the user can't see it |
+
+See [Approve Member](/v8/api-reference/spaces/membership/approve-member#error-responses) for the full list.
+
+## See Also
+
+- [Approve Member](/v8/api-reference/spaces/membership/approve-member): the endpoint
+- [Decline member](/v8/hooks/spaces/use-decline-member)
+- [Fetch space members](/v8/hooks/spaces/use-fetch-space-members)
+- [Add member](/v8/hooks/spaces/use-add-member): without a request
+- [Space membership](/v8/sdk/spaces/membership): the guide
+- [Space member data model](/v8/data-models/space-member)

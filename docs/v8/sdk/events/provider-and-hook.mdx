@@ -3,118 +3,192 @@ title: "EventProvider & useEvent"
 description: "Load a single event into React context with bound RSVP and management actions"
 ---
 
-`EventProvider` loads one event and exposes it — plus bound actions — to descendants via `useEvent`. It's the simplest way to build an event detail page: the provider fetches the event (or accepts a pre-fetched one), and `useEvent` gives you the event state and callbacks that keep it in sync.
+`EventProvider` loads one event and gives it, with actions bound to it, to every component inside it through [`useEvent`](/v8/hooks/events/use-event). It is the simplest way to build an event page: the provider fetches the event (or takes one you already have), and the actions (`setRsvp`, `withdrawRsvp`, `updateEvent`, `cancelEvent`, `deleteEvent`) update it from each response.
 
-There is no Redux store behind this — state is local to the provider. For lists, use [`useFetchManyEventsWrapper`](/v8/hooks/events/use-fetch-many-events-wrapper) instead.
+There is no shared store behind it: the state lives in the provider. For lists, use [`useFetchManyEventsWrapper`](/v8/hooks/events/use-fetch-many-events-wrapper). Requires the `events` bundle.
 
 ## EventProvider
 
-Identify the event by `eventId`, or pass a pre-fetched `event` object to skip the initial fetch.
+Identify the event by `eventId`, or pass an `event` you already fetched to skip the fetch. Give it `key={user?.id}`: the provider loads the event once and doesn't fetch it again when the signed-in user changes, so without the key the next user would see the last user's `userRsvp`, and an event the new user can't see.
 
 ```tsx
-import { EventProvider } from "@sublay/react-js";
+import type { ReactNode } from "react";
+import { EventProvider, useUser, type Event } from "@sublay/react-js";
 
-// By ID (fetches the event)
-<EventProvider eventId="evt_abc123" include={["user", "files", "userRsvp"]}>
-  <EventDetail />
-</EventProvider>
+// By id: the provider fetches the event.
+export function EventById({ eventId, children }: { eventId: string; children: ReactNode }) {
+  const { user } = useUser();
+  return (
+    <EventProvider key={user?.id ?? "signed-out"} eventId={eventId} include={["user", "files", "userRsvp"]}>
+      {children}
+    </EventProvider>
+  );
+}
 
-// Pre-fetched object (no fetch — useful for SSR or when already loaded)
-<EventProvider event={myEvent}>
-  <EventDetail />
-</EventProvider>
+// An event you already have, for example from a list: no fetch.
+export function EventFromList({ event, children }: { event: Event; children: ReactNode }) {
+  const { user } = useUser();
+  return (
+    <EventProvider key={user?.id ?? "signed-out"} event={event}>
+      {children}
+    </EventProvider>
+  );
+}
 ```
+
+An event passed in carries what its request fetched: `userRsvp` is `null` unless that request asked for it, and an event fetched on your server carries the visibility of whoever fetched it.
 
 ### Props
 
 <ParamField body="eventId" type="string">
-  UUID of the event to load. Use this or `event`.
+  The UUID of the event to load. Use this or `event`. Changing it shows that event, from memory if it was loaded before.
 </ParamField>
 
 <ParamField body="event" type="Event">
-  A pre-fetched event object. Skips the initial fetch. Use this or `eventId`.
+  An event you already have. Skips the fetch. Use this or `eventId`. A different object passed later (by content, not reference) replaces the held event.
 </ParamField>
 
 <ParamField body="include" type="EventIncludeParam">
   Associations to expand on the fetch, as a single value or an array: `"user"`, `"space"`, `"files"`, `"userRsvp"`. Only used with `eventId`.
 </ParamField>
 
-<Note>`EventProvider` renders `null` if neither `eventId` nor a valid `event` is provided.</Note>
+<ParamField body="children" type="ReactNode" required>
+  The components that read the event with `useEvent`.
+</ParamField>
 
-## useEvent
+<Note>`EventProvider` renders nothing when it has neither an `eventId` nor an `event` with an `id`.</Note>
 
-Call `useEvent` inside a descendant of `EventProvider`.
+## An Event Page
+
+The page below shows the event, RSVP buttons, and cancel and delete buttons only to the users who may use them: the owner, a host of an event whose owner's account was deleted, and the admins and moderators of its space. Their space role isn't on the event; pass `canModerateSpace` from the space's `memberPermissions.canModerate` ([`useFetchSpace`](/v8/hooks/spaces/use-fetch-space)) for an event in a space.
+
+The provider's actions never reject: they resolve to `undefined` when they fail, and a failed load leaves `event` `undefined`, as while loading. So for an event that doesn't exist or that the user can't see, the page shows "Loading…" for good; to tell those apart, fetch with [`useFetchEvent`](/v8/hooks/events/use-fetch-event). Delete uses [`useDeleteEvent`](/v8/hooks/events/use-delete-event) for its error and leaves the page when it succeeds.
 
 ```tsx
-import { useEvent } from "@sublay/react-js";
+import { useState } from "react";
+import { EventProvider, isSublayError, useDeleteEvent, useEvent, useUser, type Event } from "@sublay/react-js";
 
-function EventDetail() {
-  const {
-    event,
-    setEvent,
-    updateEvent,
-    deleteEvent,
-    cancelEvent,
-    setRsvp,
-    withdrawRsvp,
-  } = useEvent();
+const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+function when(e: Event): string {
+  if (e.startTime && e.endTime) {
+    return `${new Date(e.startTime).toLocaleString()} – ${new Date(e.endTime).toLocaleString()}`;
+  }
+  return e.startDate === e.endDate ? `${e.startDate} (all day)` : `${e.startDate} – ${e.endDate} (all day)`;
+}
+
+function EventDetails({ canModerateSpace, onDeleted }: { canModerateSpace: boolean; onDeleted: () => void }) {
+  const { user } = useUser();
+  const { event, setRsvp, withdrawRsvp, cancelEvent } = useEvent();
+  const deleteEvent = useDeleteEvent();
+  const [message, setMessage] = useState<string>("");
 
   if (event === undefined) return <p>Loading…</p>;
-  if (event === null) return <p>Event not found.</p>;
+  if (event === null) return <p>This event is no longer available.</p>;
+
+  const cancelled = event.status === "cancelled";
+  const canTakeDown =
+    !!user &&
+    (event.userId === user.id || (event.userId === null && event.hostIds.includes(user.id)) || canModerateSpace);
+
+  const rsvp = async (status: "going" | "maybe" | "not-going") => {
+    setMessage("");
+    const updated = await setRsvp?.(status, timezone);
+    if (!updated) setMessage("Your RSVP wasn't saved: the event may be full, or RSVPs have closed.");
+  };
+
+  const cancel = async () => {
+    if (!window.confirm("Cancel this event? People who RSVP'd will be told. This can't be undone.")) return;
+    setMessage("");
+    const result = await cancelEvent?.();
+    if (!result) setMessage("The event wasn't cancelled. Reload the page and try again.");
+  };
+
+  const remove = async () => {
+    if (!window.confirm("Delete this event for good? Nobody is told.")) return;
+    setMessage("");
+    try {
+      await deleteEvent({ eventId: event.id });
+      onDeleted();
+    } catch (err) {
+      const code = isSublayError(err) ? err.code : undefined;
+      if (code === "event/not-found") onDeleted();
+      else if (code === "event/not-space-member") setMessage("Rejoin the event's space to delete it.");
+      else setMessage("The event wasn't deleted. Check your connection and try again.");
+    }
+  };
 
   return (
-    <div>
+    <article>
       <h1>{event.title}</h1>
-      <p>{event.rsvpCounts.going} going · your RSVP: {event.userRsvp ?? "none"}</p>
-      <button onClick={() => setRsvp("going")}>Going</button>
-      <button onClick={() => withdrawRsvp()}>Withdraw</button>
-      <button onClick={() => cancelEvent()}>Cancel event</button>
-    </div>
+      {cancelled && <p>This event was cancelled.</p>}
+      <p>{when(event)}</p>
+      {event.venueName && <p>{event.venueName}</p>}
+      {event.address && <p>{event.address}</p>}
+      {event.url && <a href={event.url}>Join online</a>}
+      <p>
+        {event.rsvpCounts.going} going
+        {event.capacity !== null && ` of ${event.capacity}`}
+      </p>
+
+      {!user && <p>Sign in to RSVP.</p>}
+      {user && !cancelled && (
+        <div>
+          <button onClick={() => rsvp("going")}>Going</button>
+          {event.allowMaybe && <button onClick={() => rsvp("maybe")}>Maybe</button>}
+          <button onClick={() => rsvp("not-going")}>Can't go</button>
+          {event.userRsvp && <button onClick={() => withdrawRsvp?.()}>Withdraw ({event.userRsvp})</button>}
+        </div>
+      )}
+
+      {canTakeDown && (
+        <div>
+          {!cancelled && <button onClick={cancel}>Cancel event</button>}
+          <button onClick={remove}>Delete event</button>
+        </div>
+      )}
+      {message && <p role="alert">{message}</p>}
+    </article>
+  );
+}
+
+export function EventPage({
+  eventId,
+  canModerateSpace = false,
+  onDeleted,
+}: {
+  eventId: string;
+  canModerateSpace?: boolean;
+  onDeleted: () => void;
+}) {
+  const { user } = useUser();
+  return (
+    <EventProvider key={user?.id ?? "signed-out"} eventId={eventId} include={["user", "userRsvp"]}>
+      <EventDetails canModerateSpace={canModerateSpace} onDeleted={onDeleted} />
+    </EventProvider>
   );
 }
 ```
 
-## Return Values
+A timed event's times are shown in the viewer's own timezone here; `event.timezone` names the place the event happens in, for showing "6:00 PM in New York" with `toLocaleString(undefined, { timeZone: event.timezone })`. Events written by other API versions can hold a `timezone` that isn't a valid name, which makes `toLocaleString` throw, so catch that and fall back to the viewer's time. An all-day event's dates are shown as stored: they are the same days for everyone (in the event's `timezone`, or each viewer's own when it has none).
 
-<ResponseField name="event" type="Event | null | undefined">
-  The loaded event. `undefined` while loading, `null` if not found or inaccessible — also after the event is deleted, and after a cancel or withdraw answers with a short body because the user can no longer see it. Such an event stays `null` for that `eventId`: the provider doesn't fetch it again.
-</ResponseField>
+To let hosts edit the event, render an edit form (as in [Update event](/v8/hooks/events/use-update-event#usage-example)) for users in `event.hostIds`, and save with the provider's `updateEvent(changes)`, which merges the result into the page.
 
-<ResponseField name="setEvent" type="React.Dispatch<SetStateAction<Event | null | undefined>>">
-  Directly set the event state. Useful for optimistic local updates.
-</ResponseField>
+## What Each Action Does
 
-<ResponseField name="updateEvent" type='(changes: Omit<UpdateEventProps, "eventId">) => Promise<Event | undefined>'>
-  Update the event's mutable fields. Takes the changes alone, e.g. `updateEvent({ capacity: 150 })`: the fields of [`useUpdateEvent`](/v8/hooks/events/use-update-event) without `eventId`, including `coverFile`, `images`, `files` and `removeFileIds`. Hosts only, and on an event in a space only while they are active members of it. The response is merged onto the local event on success.
-</ResponseField>
+The full list, with types, is on [Use event](/v8/hooks/events/use-event#returns).
 
-<ResponseField name="deleteEvent" type="() => Promise<void>">
-  Delete the event. Allowed for its [owner](/v8/data-models/event#owner-and-hosts) and the admins and moderators of its space or of a space above it (and, on an event whose owner's account was deleted, its hosts). Sets `event` to `null` on success.
-</ResponseField>
+- **`setRsvp(status, timezone?)`** and **`withdrawRsvp()`** update `rsvpCounts` and `userRsvp`. Pass the user's `timezone` to `setRsvp` so RSVPs to a floating all-day event stay open until their own day begins.
+- **`updateEvent(changes)`**: hosts only, with standing in the event's space. The response is merged into the held event.
+- **`cancelEvent()`**: sets `status: "cancelled"` on the held event. When the user can't see the event after cancelling, it resolves with `{ id, status: "cancelled" }` and `event` becomes `null`.
+- **`deleteEvent()`**: sets `event` to `null` on success and leaves it unchanged on failure. It resolves to `undefined` either way, so the example uses `useDeleteEvent` to know which.
+- **`setEvent(value)`**: replaces the held event, for applying the result of a single hook.
 
-<ResponseField name="cancelEvent" type="() => Promise<CancelEventResponse | undefined>">
-  Cancel the event (`status: "cancelled"`). Allowed for the same users as delete. Resolves with the event (merged onto the local one), or with `{ id, status: "cancelled" }` when the user can't see the event, which sets `event` to `null`.
-</ResponseField>
-
-<ResponseField name="setRsvp" type="(status: RsvpStatus, timezone?: string | null) => Promise<Event | undefined>">
-  Set/change the caller's RSVP (`"going" | "maybe" | "not-going"`). Capacity-checked for `going`. Pass the caller's `timezone` (`Intl.DateTimeFormat().resolvedOptions().timeZone`) so RSVPs to a floating all-day event stay open until the caller's own day begins; see [useSetRsvp](/v8/hooks/events/use-set-rsvp).
-</ResponseField>
-
-<ResponseField name="withdrawRsvp" type="() => Promise<WithdrawRsvpResponse | undefined>">
-  Withdraw the caller's RSVP. Resolves with the event (merged onto the local one), or with `{ id, userRsvp: null }` when the user can no longer see the event, which sets `event` to `null`.
-</ResponseField>
-
-Every full-event response (update, cancel, RSVP, withdraw) is merged onto the loaded event, so the `space` and `files` it was fetched with stay, and the result is kept for when the hook comes back to the same `eventId`.
-
-<Note>
-  These bound actions wrap the standalone hooks and handle errors internally
-  (logging and returning `undefined`). For host/invite management
-  (`useAddHost`, `useAddInvite`, …) and guest-list reads, use the standalone
-  hooks alongside the provider.
-</Note>
+Every full-event response is merged into the held event: the `space` and `files` it was loaded with stay. Each action resolves to `undefined` on failure, logged to the console. For hosts, invites and the guest list, use the single hooks ([`useAddHost`](/v8/hooks/events/use-add-host), [`useAddInvite`](/v8/hooks/events/use-add-invite), [`useFetchEventRsvps`](/v8/hooks/events/use-fetch-event-rsvps)) next to the provider; they don't update it, so remount it (a new `key`) or call `setEvent` with their result.
 
 ## See Also
 
+- [Use event](/v8/hooks/events/use-event)
 - [Events Overview](/v8/sdk/events/overview)
 - [Event data model](/v8/data-models/event)
-- [useEvent hook reference](/v8/hooks/events/use-event)
+- [Cancel event](/v8/hooks/events/use-cancel-event)

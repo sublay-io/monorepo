@@ -1,5 +1,5 @@
 ---
-title: "useCreateEvent"
+title: "Create event"
 description: "Create an event, optionally with an inline cover image, images and files"
 icon: "plug"
 ---
@@ -12,44 +12,107 @@ icon: "plug"
 
 ## Overview
 
-`useCreateEvent` returns a callable that creates an event. The logged-in user becomes the event's [owner](/v8/data-models/event#owner-and-hosts) (`userId`) and is auto-added to `hostIds`. For an event in a space, the request is refused when the user isn't an active member of the space or an admin or moderator of a space above it, or is banned in it (`403 event/not-space-member`), when they are banned in a space above it or the space's `postingPermission` is `"team"` and they aren't one of its admins or moderators (`403 space/posting-not-allowed`), or when a user in `hostIds` isn't an active member of the space or an admin or moderator of a space above it (`409 event/host-not-member`). Pass `coverFile`, `images` and/or `files` to upload them inline — the hook sends `multipart/form-data` automatically (requires the `files-images` bundle).
+`useCreateEvent` returns a function that creates an event as the signed-in user, who becomes its [owner](/v8/data-models/event#owner-and-hosts) (`userId`) and is auto-added to `hostIds`. Nobody signed in: the request is refused, so show the form only to signed-in users. A suspended user is refused with `user/suspended`.
+
+For an event in a space, the request is refused when the user isn't an active member of the space or an admin or moderator of a space above it, or is banned in it (`403 event/not-space-member`), when they are banned in a space above it or the space's `postingPermission` is `"team"` and they aren't one of its admins or moderators (`403 space/posting-not-allowed`), or when a user in `hostIds` isn't an active member of the space or an admin or moderator of a space above it (`409 event/host-not-member`). Pass `coverFile`, `images` and/or `files` to upload them inline: the hook sends `multipart/form-data` automatically (requires the `files-images` bundle).
+
+**What it updates locally:** nothing. A list from [`useFetchManyEventsWrapper`](/v8/hooks/events/use-fetch-many-events-wrapper) doesn't show the new event until you call its `refetch`. Creating an event notifies no one; to bring people to an `invite` event, invite them with [`useAddInvite`](/v8/hooks/events/use-add-invite).
 
 ## Usage Example
 
+A form for a timed or an all-day event. The times are read in the device's timezone (an `<input type="datetime-local">` value has no zone, and `new Date(value)` reads it as local time), so that timezone is sent as the event's `timezone`. An all-day event takes plain dates; "Days follow my timezone" anchors it to the device's timezone, and leaving it unticked makes it floating, so each viewer sees the same dates in their own day.
+
 ```tsx
-import { useCreateEvent } from "@sublay/react-js";
+import { useState, type FormEvent } from "react";
+import { isSublayError, useCreateEvent, useUser, type Event } from "@sublay/react-js";
 
-function CreateEvent() {
+const deviceTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+export function NewEventForm({ onCreated }: { onCreated: (event: Event) => void }) {
+  const { user } = useUser();
   const createEvent = useCreateEvent();
+  const [title, setTitle] = useState<string>("");
+  const [allDay, setAllDay] = useState<boolean>(false);
+  const [start, setStart] = useState<string>(""); // "2026-09-01T18:00" or "2026-09-01"
+  const [end, setEnd] = useState<string>("");
+  const [anchored, setAnchored] = useState<boolean>(false);
+  const [address, setAddress] = useState<string>("");
+  const [saving, setSaving] = useState<boolean>(false);
+  const [error, setError] = useState<string>("");
 
-  const handleCreate = async () => {
-    const event = await createEvent({
-      title: "Launch Party",
-      type: "physical",
-      startTime: "2026-09-01T18:00:00.000Z",
-      endTime: "2026-09-01T22:00:00.000Z",
-      timezone: "America/New_York",
-      venueName: "The Loft",
-      address: "123 Main St, New York, NY",
-      capacity: 100,
-      visibility: "public",
-    });
-    console.log("Created:", event.id);
+  if (!user) return <p>Sign in to create an event.</p>;
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || !start || !end || !address.trim()) {
+      setError("Fill in the title, the start, the end and the address.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      const base = { title, type: "physical" as const, address };
+      const event = allDay
+        ? await createEvent({
+            ...base,
+            startDate: start,
+            endDate: end,
+            timezone: anchored ? deviceTimezone : null,
+          })
+        : await createEvent({
+            ...base,
+            startTime: new Date(start),
+            endTime: new Date(end),
+            timezone: deviceTimezone,
+          });
+      onCreated(event);
+    } catch (err) {
+      const code = isSublayError(err) ? err.code : undefined;
+      if (code === "event/end-before-start") setError("The end must be after the start.");
+      else if (code === "event/invalid-timezone")
+        setError("This device's timezone isn't supported. Set your device to a named timezone and try again.");
+      else if (code === "user/suspended") setError("Your account is suspended, so you can't create events.");
+      else if (code === "event/invalid-body" && isSublayError(err)) setError(`Check the ${err.param ?? "form"} field.`);
+      else setError("The event wasn't created. Check your connection and try again.");
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleCreateHoliday = async () => {
-    // An all-day event: December 20 and 21. Without a timezone it is
-    // floating: the days are each viewer's own.
-    await createEvent({
-      title: "Holiday Market",
-      type: "physical",
-      startDate: "2026-12-20",
-      endDate: "2026-12-21",
-      address: "Town Square",
-    });
-  };
+  return (
+    <form onSubmit={handleSubmit}>
+      <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} placeholder="Title" />
+      <label>
+        <input
+          type="checkbox"
+          checked={allDay}
+          onChange={(e) => {
+            setAllDay(e.target.checked);
+            setStart("");
+            setEnd("");
+          }}
+        />
+        All day
+      </label>
+      <input type={allDay ? "date" : "datetime-local"} value={start} onChange={(e) => setStart(e.target.value)} />
+      <input type={allDay ? "date" : "datetime-local"} value={end} onChange={(e) => setEnd(e.target.value)} />
+      {allDay ? (
+        <label>
+          <input type="checkbox" checked={anchored} onChange={(e) => setAnchored(e.target.checked)} />
+          Days follow my timezone ({deviceTimezone})
+        </label>
+      ) : (
+        <p>Times are in {deviceTimezone}.</p>
+      )}
+      <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Address" />
+      <button type="submit" disabled={saving}>Create event</button>
+      {error && <p role="alert">{error}</p>}
+    </form>
+  );
 }
 ```
+
+For an all-day event, `endDate` is the last day: a one-day event sends the same date twice.
 
 ## Parameters
 
@@ -96,9 +159,32 @@ The parameters are typed as one of two kinds: a **timed** event (`startTime`, `e
 
 ## Returns
 
-Returns a `Promise<Event>` — the created [Event](/v8/data-models/event) with inline `rsvpCounts`. With `include: "files"` (sent automatically on an upload) it carries `files` (the cover first; `[]` for none or without the `files-images` bundle) and its owner's `avatarFile`; otherwise there is no `files` key.
+The function resolves to the created [Event](/v8/data-models/event), as a `Promise<Event>` — the created [Event](/v8/data-models/event) with inline `rsvpCounts`. With `include: "files"` (sent automatically on an upload) it carries `files` (the cover first; `[]` for none or without the `files-images` bundle) and its owner's `avatarFile`; otherwise there is no `files` key.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it (no project) or when nobody is signed in (`401`).
+
+| Code | Meaning |
+|---|---|
+| `event/invalid-body` | A field is invalid: `param` names it. Includes a missing `url` or `address` for the `type`, `"members"` visibility without a `spaceId`, a datetime that isn't in UTC, or more than 20 `hostIds` |
+| `event/end-before-start` | The end isn't after the start (timed), or `endDate` is before `startDate` |
+| `event/invalid-timezone` | `timezone` isn't a supported IANA name |
+| `user/suspended` | The user is suspended |
+| `event/not-space-member` | The user isn't an active member of the space, or an admin or moderator of a space above it |
+| `space/posting-not-allowed` | Banned in a space above, or a `"team"` space and the user isn't on its team |
+| `event/space-not-found` | The space doesn't exist, or the user can't see it |
+| `event/host-not-member` | A user in `hostIds` has no standing in the space |
+| `database/tables-not-available` | Uploads without the `files-images` bundle, or a `spaceId` without the `spaces` bundle |
+| `event/unsupported-file-type`, `event/file-too-large`, `event/too-many-files`, `event/invalid-image` | An upload was refused; see [the endpoint](/v8/api-reference/events/create-event#error-responses) |
+| `event/client-folders-off` | `pathParts` sent while client sub-folders are off for event uploads |
+| `project/quota-reached` | The project's file storage is full |
+| `event/timezone-check-unavailable` | The timezone couldn't be checked at that moment: try again shortly |
 
 ## See Also
 
+- [Create Event](/v8/api-reference/events/create-event): the endpoint
+- [Update event](/v8/hooks/events/use-update-event)
+- [Add invite](/v8/hooks/events/use-add-invite)
 - [Events Overview](/v8/sdk/events/overview)
-- [Create Event API](/v8/api-reference/events/create-event)
+- [Event data model](/v8/data-models/event)

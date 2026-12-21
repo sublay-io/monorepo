@@ -1,5 +1,5 @@
 ---
-title: "useDeleteEvent"
+title: "Delete event"
 description: "Delete an event and clean up its RSVPs and invites (owner or the admins and moderators of the space or a space above it)"
 icon: "plug"
 ---
@@ -12,16 +12,64 @@ icon: "plug"
 
 ## Overview
 
-`useDeleteEvent` returns a callable that deletes an event. Allowed for the same users as [cancelling](/v8/hooks/events/use-cancel-event): the event's [owner](/v8/data-models/event#owner-and-hosts) (also when they are no longer an active member of its space) and the active admins and moderators of its space and of the spaces above it; when the owner's account was deleted, any of its hosts while an active member of the event's space and not banned in it or a space above it (`403 event/not-space-member` otherwise). Other hosts of an event that has an owner get `403 event/forbidden`. The delete is permanent: the event's RSVPs, invites and files, its cover included, go with it.
+`useDeleteEvent` returns a function that permanently deletes an event as the signed-in user. Allowed for the same users as [cancelling](/v8/hooks/events/use-cancel-event): the event's [owner](/v8/data-models/event#owner-and-hosts) (also when they are no longer an active member of its space) and the active admins and moderators of its space and of the spaces above it; when the owner's account was deleted, any of its hosts while an active member of the event's space and not banned in it or a space above it (`403 event/not-space-member` otherwise). Other hosts of an event that has an owner get `403 event/forbidden`. A suspended user gets `user/suspended`.
+
+The event's RSVPs, invites and files, its cover included, go with it, and it can't be restored. Deleting notifies no one: to tell the people who RSVP'd, [cancel](/v8/hooks/events/use-cancel-event) the event instead.
+
+**What it updates locally:** nothing. Under [`EventProvider`](/v8/sdk/events/provider-and-hook), use its `deleteEvent`, which sets the provider's event to `null`; otherwise leave the event's page yourself and `refetch` any list.
 
 ## Usage Example
 
-```tsx
-import { useDeleteEvent } from "@sublay/react-js";
+Shown only to users who may delete, as in the [cancel example](/v8/hooks/events/use-cancel-event#usage-example). Pass `canModerateSpace` from the space's `memberPermissions.canModerate` when the event is in a space.
 
-function DeleteButton({ eventId }: { eventId: string }) {
+```tsx
+import { useState } from "react";
+import { isSublayError, useDeleteEvent, useUser, type Event } from "@sublay/react-js";
+
+export function DeleteEventButton({
+  event,
+  canModerateSpace = false,
+  onDeleted,
+}: {
+  event: Event;
+  canModerateSpace?: boolean;
+  onDeleted: () => void;
+}) {
+  const { user } = useUser();
   const deleteEvent = useDeleteEvent();
-  return <button onClick={() => deleteEvent({ eventId })}>Delete</button>;
+  const [busy, setBusy] = useState<boolean>(false);
+  const [error, setError] = useState<string>("");
+
+  if (!user) return null;
+  const isOwner = event.userId === user.id;
+  const isHostOfOwnerless = event.userId === null && event.hostIds.includes(user.id);
+  if (!isOwner && !isHostOfOwnerless && !canModerateSpace) return null;
+
+  const handleDelete = async () => {
+    if (!window.confirm(`Delete "${event.title}" for good? Nobody is told; cancel it instead to notify guests.`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await deleteEvent({ eventId: event.id });
+      onDeleted();
+    } catch (err) {
+      const code = isSublayError(err) ? err.code : undefined;
+      if (code === "event/not-found" || code === "event/delete-failed") onDeleted(); // already gone
+      else if (code === "event/not-space-member") setError("Rejoin the event's space to delete it.");
+      else if (code === "event/forbidden") setError("Only the event's owner or the space's admins and moderators can delete it.");
+      else if (code === "user/suspended") setError("Your account is suspended, so you can't delete events.");
+      else setError("The event wasn't deleted. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <button onClick={handleDelete} disabled={busy}>Delete event</button>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
 }
 ```
 
@@ -31,8 +79,23 @@ function DeleteButton({ eventId }: { eventId: string }) {
 
 ## Returns
 
-Returns a `Promise<void>`.
+The function resolves with nothing (`Promise<void>`) once the event is deleted.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it (no project or no `eventId`) or when nobody is signed in (`401`).
+
+| Code | Meaning |
+|---|---|
+| `event/invalid-params` | `eventId` isn't a UUID |
+| `user/suspended` | The user is suspended |
+| `event/forbidden` | The user isn't the owner or on the space's team, and the event has an owner (or, with no owner, isn't a host) |
+| `event/not-space-member` | On an event with no owner: a host without standing in its space |
+| `event/not-found` | The event doesn't exist, or the user can't see it and isn't a host |
+| `event/delete-failed` | Another request deleted it at the same moment |
 
 ## See Also
 
-- [Delete Event API](/v8/api-reference/events/delete-event)
+- [Delete Event](/v8/api-reference/events/delete-event): the endpoint
+- [Cancel event](/v8/hooks/events/use-cancel-event)
+- [EventProvider & useEvent](/v8/sdk/events/provider-and-hook)

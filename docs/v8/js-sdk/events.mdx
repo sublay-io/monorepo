@@ -5,7 +5,9 @@ description: "Create and manage events, RSVPs, hosts, and invites from the brows
 
 The `events` module covers the full events surface: creating and editing events (with inline cover, image and file upload), the RSVP lifecycle, host and invite management, and the guest list. It maps directly to the [Events API](/v8/api-reference/events/create-event).
 
-Because the JS SDK authenticates as an **end user** (bearer token), you never send `actingUserId` — the server derives who is acting from the token. The only `userId` arguments are **targets**: the host or invitee on the host/invite functions.
+The JS SDK authenticates as an **end user** (bearer token): every call acts as the signed-in user, held to that user's own rules (space membership, bans; a suspended user gets `403 user/suspended` on every write). The reads also work signed out and then return what a signed-out visitor sees. The only `userId` arguments are **targets**: the host or invitee on the host/invite functions.
+
+Times are sent and returned in UTC: a datetime string must end in `Z` (an offset such as `+02:00` is refused with `400 event/invalid-body` or `event/invalid-query`), or pass a `Date`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`.
 
 Requires the `events` bundle. Space-scoping needs the `spaces` bundle; images need `files-images`; notifications need `notifications`.
 
@@ -18,24 +20,26 @@ Creates an event. The logged-in user becomes the event's [owner](/v8/data-models
 **Endpoint:** [`POST /events`](/v8/api-reference/events/create-event)
 
 ```typescript
+// The cover from a file input: <input id="cover" type="file" accept="image/*" />
+const cover = (document.getElementById("cover") as HTMLInputElement).files?.[0];
+
 const event = await sublay.events.createEvent({
   title: "Launch Party",
   type: "physical",
-  startTime: "2026-09-01T18:00:00.000Z",
-  endTime: "2026-09-01T22:00:00.000Z",
+  startTime: "2026-09-01T22:00:00.000Z", // 6 pm in New York
+  endTime: "2026-09-02T02:00:00.000Z",
   timezone: "America/New_York",
   venueName: "The Loft",
   address: "123 Main St, New York, NY",
   capacity: 100,
-  coverFile: {
-    file: coverBlob,
-  },
+  coverFile: cover ? { file: cover } : undefined,
+  include: "files",
 });
 ```
 
 The parameters are typed as one of two kinds: a **timed** event (`startTime`, `endTime`, `timezone`) or an **all-day** event (`startDate`, `endDate`, optional `timezone`). Passing fields of both kinds, or half of one, is a type error. See [Event times](/v8/data-models/event#event-times).
 
-<ParamField body="title" type="string" required>Event title. 1–300 characters.</ParamField>
+<ParamField body="title" type="string" required>Event title. 1–300 characters after trimming; a blank title is refused.</ParamField>
 <ParamField body="type" type='"online" | "physical" | "hybrid"' required>
   `online` requires `url`; `physical` requires `address` or `location`; `hybrid` requires both.
 </ParamField>
@@ -50,17 +54,17 @@ The parameters are typed as one of two kinds: a **timed** event (`startTime`, `e
 <ParamField body="address" type="string | null">Street address. `null` or an empty string for none.</ParamField>
 <ParamField body="location" type="{ latitude: number; longitude: number } | null">Coordinates for proximity search. `null` for none.</ParamField>
 <ParamField body="spaceId" type="string | null">Scope to a space. Required when `visibility` is `"members"`. Set at creation only: leave it out or pass `null` for no space; an empty string is refused. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).</ParamField>
-<ParamField body="visibility" type='"public" | "members" | "invite"'>Defaults to `"public"`.</ParamField>
-<ParamField body="capacity" type="number | null">Max `going` RSVPs. Leave it out or pass `null` for no limit.</ParamField>
+<ParamField body="visibility" type='"public" | "members" | "invite"'>Who can see the event: `"public"`, anyone who can read its space (everyone, for an event in no space); `"members"`, the space's members; `"invite"`, its hosts and invitees. The admins and moderators of its space and the spaces above it see every event in it. Defaults to `"public"`. `"members"` without a `spaceId` is refused with `400 event/invalid-body`. See [Event visibility](/v8/data-models/event#visibility).</ParamField>
+<ParamField body="capacity" type="number | null">Max `going` RSVPs, a whole number of at least 1. Leave it out or pass `null` for no limit.</ParamField>
 <ParamField body="allowMaybe" type="boolean">Allow `"maybe"` RSVPs. Defaults to `true`.</ParamField>
 <ParamField body="guestListVisible" type="boolean">Expose the named guest list. Defaults to `true`.</ParamField>
-<ParamField body="hostIds" type="string[]">Additional host user IDs (the logged-in user is auto-added). For an event in a space, each must be an active member of it or an admin or moderator of a space above it. At most 20 at creation; more hosts can be added afterwards, one at a time.</ParamField>
+<ParamField body="hostIds" type="string[]">Additional host user IDs (the logged-in user is auto-added). Duplicates are dropped. For an event in a space, each must be an active member of it or an admin or moderator of a space above it; for an event in no space the ids aren't checked, so check them yourself. At most 20 at creation; more hosts can be added afterwards, one at a time.</ParamField>
 <ParamField body="metadata" type="object">Arbitrary key-value data. Up to 64 KB.</ParamField>
 <ParamField body="coverFile" type="{ file: Blob | File }">
-  The cover image plus its processing options (`mode` is required). It is returned in the event's `files`, and `coverImageId` points at it. Requires the `files-images` bundle.
+  The cover image, as a `File` or `Blob`, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for event covers. It is returned in the event's `files`, and `coverImageId` points at it. Requires the `files-images` bundle.
 </ParamField>
 <ParamField body="images" type="{ files: (Blob | File)[] }">
-  Images in the event's files, plus the processing options applied to every one (`mode` is required). A request takes at most 20 files in all. Requires the `files-images` bundle.
+  Images in the event's files, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for event images. A request takes at most 20 files in all. Requires the `files-images` bundle.
 </ParamField>
 <ParamField body="files" type="{ files: (Blob | File)[] }">
   Files in the event's files, stored as uploaded. Each file's `type` comes from its MIME type as checked against its contents ([File type](/v8/data-models/file#file-type)); an image sent here isn't processed, so it has no `image` data. Requires the `files-images` bundle.
@@ -74,6 +78,10 @@ The parameters are typed as one of two kinds: a **timed** event (`startTime`, `e
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent. Send `"files"` with an upload to get the uploaded files back.
 </ParamField>
 
+Creating an event notifies no one, hosts included; invite users with [`addInvite`](#addinvite) to notify them.
+
+**Errors:** `400 event/invalid-body` (a field broke a rule; `param` names it), `400 event/invalid-timezone`, `403 event/not-space-member`, `403 space/posting-not-allowed`, `409 event/host-not-member`, `404 event/space-not-found`, `403 user/suspended`, and the upload errors. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`. See [Create Event](/v8/api-reference/events/create-event#error-responses) for the full list.
+
 **Returns:** `Promise<Event>`: the created event. With `include: "files"` it carries `files` (the cover first; `[]` for none or without the files-images bundle) and its owner's `user.avatarFile`; without it, no `files` key.
 
 ---
@@ -86,13 +94,17 @@ Fetches a single event by ID. Visibility and `userRsvp` are resolved from the lo
 
 ```typescript
 const event = await sublay.events.fetchEvent({
-  eventId: "evt_abc123",
+  eventId: "3c9e2a71-5b4d-4e8f-a1c2-d3e4f5a6b7c8",
   include: ["user", "space", "files", "userRsvp"],
 });
 ```
 
 <ParamField body="eventId" type="string" required>The event ID.</ParamField>
 <ParamField body="include" type="EventIncludeParam">Associations to expand, as a single value or an array: `"user"`, `"space"`, `"files"`, `"userRsvp"`.</ParamField>
+
+A cancelled event is returned like any other, with `status: "cancelled"`.
+
+**Errors:** `400 event/invalid-params` (`eventId` isn't a UUID), `404 event/not-found` when no such event exists or the viewer can't see it.
 
 **Returns:** `Promise<Event>`
 
@@ -129,20 +141,22 @@ const { data, pagination } = await sublay.events.fetchManyEvents({
 <ParamField body="spaceId" type='string | "none"'>Only this space's events, or `"none"` for events not in any space. Left out: not filtered by space.</ParamField>
 <ParamField body="hostId" type="string">Only events this user hosts: events whose `hostIds` contain them, and events they own.</ParamField>
 <ParamField body="type" type='"online" | "physical" | "hybrid"'>Filter by type.</ParamField>
-<ParamField body="status" type='"active" | "cancelled"'>Defaults to `"active"`.</ParamField>
+<ParamField body="status" type='"active" | "cancelled"'>Defaults to `"active"`, so cancelled events stay out of a list unless you ask for them; one call can't return both.</ParamField>
 <ParamField body="myRsvp" type='RsvpStatus | RsvpStatus[]'>Statuses the logged-in user RSVP'd with: `"going"`, `"maybe"` or `"not-going"`, e.g. `["going", "maybe"]`. Sent as one comma-separated value; values match exactly. Without a signed-in user the request is refused with `400 event/viewer-required`.</ParamField>
-<ParamField body="locationFilters" type="{ latitude: string; longitude: string; radius: string }">Proximity filter (radius in meters).</ParamField>
+<ParamField body="locationFilters" type="{ latitude: string; longitude: string; radius: string }">Only events whose `location` is within `radius` meters of the point. All three are needed, each a number written as a string (`{ latitude: "40.7128", longitude: "-74.006", radius: "5000" }`). Events with no `location` are left out.</ParamField>
 <ParamField body="titleFilters" type="{ hasTitle?: boolean; includes?: string | string[]; doesNotInclude?: string | string[] }">Free-text filter on `title`. `hasTitle: true` keeps only events with a title, `false` only those without. An `includes` or `doesNotInclude` array holds at most 100 values.</ParamField>
 <ParamField body="descriptionFilters" type="{ hasDescription?: boolean; includes?: string | string[]; doesNotInclude?: string | string[] }">Free-text filter on `description`. `hasDescription: true` keeps only events with a description, `false` only those without. An `includes` or `doesNotInclude` array holds at most 100 values.</ParamField>
 <ParamField body="include" type="EventIncludeParam">Associations to expand, as a single value or an array: `"user"`, `"space"`, `"files"`, `"userRsvp"`.</ParamField>
 
-**Returns:** `Promise<PaginatedResponse<Event>>`
+**Errors:** `400 event/invalid-query` (a filter broke a rule; `param` names it), `400 event/invalid-timezone`.
+
+**Returns:** `Promise<PaginatedResponse<Event>>`: `data` and `pagination` (`page`, `pageSize`, `totalPages`, `totalItems`, `hasMore`).
 
 ---
 
 ### updateEvent
 
-Edits an event's mutable fields. Host-only (`403 event/forbidden`): the logged-in user must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member`). The space's admins and moderators can't edit events they don't host. `hostIds`, `status`, and `spaceId` are not editable here.
+Edits an event's mutable fields. Host-only (`403 event/forbidden`): the logged-in user must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member`). The space's admins and moderators can't edit events they don't host. `hostIds`, `status`, and `spaceId` are not editable here. A cancelled event can still be edited. When the times, the timezone or the location fields change, users with a `going` or `maybe` RSVP who can still see the event get an [`event-updated`](/v8/data-models/app-notification#event-updated) notification (the caller excluded); other changes notify no one.
 
 Pass `coverFile` to **replace** the cover, `images` and `files` to **append** to the event's files, and `removeFileIds` to remove the event's files. Uploads send `multipart/form-data`; any file operation requires the `files-images` bundle.
 
@@ -150,14 +164,14 @@ Pass `coverFile` to **replace** the cover, `images` and `files` to **append** to
 
 ```typescript
 const event = await sublay.events.updateEvent({
-  eventId: "evt_abc123",
+  eventId: "3c9e2a71-5b4d-4e8f-a1c2-d3e4f5a6b7c8",
   capacity: 150,
   description: "Now with more space!",
 });
 ```
 
 <ParamField body="eventId" type="string" required>The event ID.</ParamField>
-<ParamField body="title" type="string">New title. 1–300 characters.</ParamField>
+<ParamField body="title" type="string">New title. 1–300 characters after trimming; a blank title is refused.</ParamField>
 <ParamField body="description" type="string | null">New description. `null` or an empty string clears it (see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
 <ParamField body="startTime" type="string | Date | null">A timed event's new start: an ISO 8601 datetime in UTC, or a `Date`. On an all-day event, sent with `endTime` to switch it to timed. `null` only when switching to all-day.</ParamField>
 <ParamField body="endTime" type="string | Date | null">A timed event's new end, after its start: an ISO 8601 datetime in UTC, or a `Date`. `null` only when switching to all-day.</ParamField>
@@ -169,16 +183,16 @@ const event = await sublay.events.updateEvent({
 <ParamField body="venueName" type="string | null">New venue name. `null` or an empty string clears it.</ParamField>
 <ParamField body="address" type="string | null">New address. `null` or an empty string clears it. A physical or hybrid event needs an `address` or a `location`.</ParamField>
 <ParamField body="location" type="{ latitude: number; longitude: number } | null">New coordinates. `null` clears them.</ParamField>
-<ParamField body="visibility" type='"public" | "members" | "invite"'>New visibility.</ParamField>
-<ParamField body="capacity" type="number | null">New capacity. `null` clears it, leaving no limit.</ParamField>
+<ParamField body="visibility" type='"public" | "members" | "invite"'>New visibility. `"members"` is accepted on an event in no space, which then only its hosts can see.</ParamField>
+<ParamField body="capacity" type="number | null">New capacity, at least 1. `null` clears it, leaving no limit. Lowering it below the current `going` count keeps those RSVPs and only refuses new `going` ones.</ParamField>
 <ParamField body="allowMaybe" type="boolean">Allow `"maybe"` RSVPs.</ParamField>
 <ParamField body="guestListVisible" type="boolean">Expose the guest list.</ParamField>
-<ParamField body="metadata" type="object">New metadata.</ParamField>
+<ParamField body="metadata" type="object">New metadata, replacing the old object whole. Up to 64 KB.</ParamField>
 <ParamField body="coverFile" type="{ file: Blob | File }">
-  New cover image plus its processing options — replaces the current cover, whose file is deleted.
+  New cover image, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for event covers. It replaces the current cover, whose file is deleted.
 </ParamField>
 <ParamField body="images" type="{ files: (Blob | File)[] }">
-  Images to append after the event's existing files, plus their processing options (`mode` is required).
+  Images to append after the event's existing files, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for event images. A request takes at most 20 files in all.
 </ParamField>
 <ParamField body="files" type="{ files: (Blob | File)[] }">
   Files to append after the event's existing files, stored as uploaded.
@@ -198,18 +212,20 @@ const event = await sublay.events.updateEvent({
 
 Pass `null` to clear a field, with or without a file. With a file, the SDK sends a cleared field as an empty value; the result is the same.
 
+**Errors:** `403 event/forbidden` (the caller isn't a host), `403 event/not-space-member`, `400 event/invalid-body`, `400 event/end-before-start`, `400 event/invalid-timezone`, `404 event/not-found`, `403 user/suspended`, and the upload errors. See [Update Event](/v8/api-reference/events/update-event#error-responses) for the full list.
+
 **Returns:** `Promise<Event>`
 
 ---
 
 ### cancelEvent
 
-Cancels an event (sets `status: "cancelled"`). The event stays fetchable but rejects new RSVPs. Allowed for the event's [owner](/v8/data-models/event#owner-and-hosts) (also when they are no longer an active member of its space) and for the active admins and moderators of its space and of the spaces above it; other hosts of an event that has an owner get `403 event/forbidden`. When the owner's account was deleted (`userId` is `null`), any of its hosts may cancel it — for an event in a space, only while an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member` otherwise).
+Cancels an event (sets `status: "cancelled"`) for good: there is no way to undo it. The event stays fetchable with its RSVPs and invites, refuses new RSVPs (`409 event/cancelled`; withdrawing still works), and drops out of [`fetchManyEvents`](#fetchmanyevents) unless it asks for `status: "cancelled"`. Its hosts can still edit it. Users with a `going` or `maybe` RSVP who can still see it get an [`event-cancelled`](/v8/data-models/app-notification#event-cancelled) notification, the caller excluded. Cancelling an event that is already cancelled is accepted and sends the notifications again, so check `status` first. Allowed for the event's [owner](/v8/data-models/event#owner-and-hosts) (also when they are no longer an active member of its space) and for the active admins and moderators of its space and of the spaces above it; other hosts of an event that has an owner get `403 event/forbidden`. When the owner's account was deleted (`userId` is `null`), any of its hosts may cancel it — for an event in a space, only while an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member` otherwise).
 
 **Endpoint:** [`POST /events/:eventId/cancel`](/v8/api-reference/events/cancel-event)
 
 ```typescript
-const event = await sublay.events.cancelEvent({ eventId: "evt_abc123" });
+const event = await sublay.events.cancelEvent({ eventId: "3c9e2a71-5b4d-4e8f-a1c2-d3e4f5a6b7c8" });
 ```
 
 <ParamField body="eventId" type="string" required>The event ID.</ParamField>
@@ -218,21 +234,25 @@ const event = await sublay.events.cancelEvent({ eventId: "evt_abc123" });
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
+**Errors:** `403 event/forbidden`, `403 event/not-space-member`, `404 event/not-found`, `403 user/suspended`.
+
 **Returns:** `Promise<Event | { id: string; status: "cancelled" }>`: the cancelled event, or only `{ id, status }` when the logged-in user can't see the event (for example its owner who is no longer an active member of its space).
 
 ---
 
 ### deleteEvent
 
-Permanently deletes an event, with its RSVPs, invites and files. Allowed for the same users as [cancelEvent](#cancelevent): the event's owner and the active admins and moderators of its space and of the spaces above it, and, when the owner's account was deleted, its hosts.
+Permanently deletes an event, with its RSVPs, invites and files; fetching it afterwards answers `404`. No one is notified: to tell the guests, [cancel](#cancelevent) the event instead. Allowed for the same users as [cancelEvent](#cancelevent): the event's owner and the active admins and moderators of its space and of the spaces above it, and, when the owner's account was deleted, its hosts.
 
 **Endpoint:** [`DELETE /events/:eventId`](/v8/api-reference/events/delete-event)
 
 ```typescript
-await sublay.events.deleteEvent({ eventId: "evt_abc123" });
+await sublay.events.deleteEvent({ eventId: "3c9e2a71-5b4d-4e8f-a1c2-d3e4f5a6b7c8" });
 ```
 
 <ParamField body="eventId" type="string" required>The event ID.</ParamField>
+
+**Errors:** `403 event/forbidden`, `403 event/not-space-member`, `404 event/not-found` (also for an event already deleted), `403 user/suspended`.
 
 **Returns:** `Promise<void>`
 

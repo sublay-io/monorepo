@@ -1,5 +1,5 @@
 ---
-title: "useFetchManyEvents"
+title: "Fetch many events"
 description: "Low-level one-shot query for a page of events"
 icon: "plug"
 ---
@@ -12,25 +12,56 @@ icon: "plug"
 
 ## Overview
 
-`useFetchManyEvents` returns a callable that fetches a single page of events with all filters, sorting, geo, and free-text search. Visibility is enforced server-side, on the rows and the totals alike. The space's active admins and moderators, and those of the spaces above it, see every event in their space, `invite` events included; a host who isn't an active member of the event's space sees only what a regular viewer would. See [Event visibility](/v8/data-models/event#visibility). This is the low-level query — for a stateful list with sort state and load-more, use [`useFetchManyEventsWrapper`](/v8/hooks/events/use-fetch-many-events-wrapper).
+`useFetchManyEvents` returns a function that fetches one page of events, with every filter, sort, geo and free-text search of [Fetch Many Events](/v8/api-reference/events/fetch-many-events), as the signed-in user or, when nobody is, as a signed-out viewer. Visibility is enforced server-side, on the rows and the totals alike. The space's active admins and moderators, and those of the spaces above it, see every event in their space, `invite` events included; a host who isn't an active member of the event's space sees only what a regular viewer would. See [Event visibility](/v8/data-models/event#visibility).
+
+By default a page holds only `active` events that haven't ended. Cancelled events need `status: "cancelled"`, and finished ones `timeWindow: "past"` or `"any"`.
+
+This is the low-level query: it keeps nothing. For a list with load-more that reloads when its filters or the user change, use [`useFetchManyEventsWrapper`](/v8/hooks/events/use-fetch-many-events-wrapper).
 
 ## Usage Example
 
-```tsx
-import { useFetchManyEvents } from "@sublay/react-js";
+The next five events of a space, fetched again when the user changes.
 
-function useUpcoming() {
+```tsx
+import { useEffect, useState } from "react";
+import { useFetchManyEvents, useUser, type Event } from "@sublay/react-js";
+
+const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+export function NextEvents({ spaceId }: { spaceId: string }) {
+  const { user } = useUser();
   const fetchManyEvents = useFetchManyEvents();
-  return () =>
-    fetchManyEvents({
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      timeWindow: "upcoming",
-      sortBy: "startTime",
-      type: "physical",
-      page: 1,
-      limit: 20,
-      include: ["userRsvp"],
-    });
+  const [events, setEvents] = useState<Event[] | null>(null);
+  const [failed, setFailed] = useState<boolean>(false);
+
+  useEffect(() => {
+    setEvents(null);
+    setFailed(false);
+    let cancelled = false;
+    fetchManyEvents({ timezone, spaceId, timeWindow: "upcoming", limit: 5 })
+      .then((page) => {
+        if (!cancelled) setEvents(page.data);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchManyEvents, spaceId, user?.id]);
+
+  if (failed) return <p>Events couldn't be loaded. Check your connection and reload.</p>;
+  if (!events) return <p>Loading…</p>;
+  if (events.length === 0) return <p>No upcoming events.</p>;
+  return (
+    <ul>
+      {events.map((e) => (
+        <li key={e.id}>
+          {e.title}: {e.startTime ? new Date(e.startTime).toLocaleString() : e.startDate}
+        </li>
+      ))}
+    </ul>
+  );
 }
 ```
 
@@ -39,30 +70,42 @@ function useUpcoming() {
 Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
 
 <ParamField body="timezone" type="string" required>The viewer's IANA timezone name: `Intl.DateTimeFormat().resolvedOptions().timeZone` (see [Timezone names](/v8/data-models/event#timezone-names)). Required. The time windows, `startsAfter` / `startsBefore` and the sorts use [when each event starts and ends for this viewer](/v8/data-models/event#when-an-event-starts-and-ends-for-a-viewer): an all-day event covers whole days, in its own timezone or, when floating, the viewer's. An unsupported name is refused with `400 event/invalid-timezone`.</ParamField>
-<ParamField body="page" type="number">Page number (1-indexed). Defaults to `1`.</ParamField>
+<ParamField body="page" type="number">Page number (1-indexed): a whole number, `1` or more. Defaults to `1`.</ParamField>
 <ParamField body="limit" type="number">
   Results per page: a whole number from `1` to `100`. Defaults to `10`. A larger value is rejected with `400 event/invalid-query`, never lowered to `100`.
 </ParamField>
 <ParamField body="sortBy" type='"startTime" | "going"'>Sort field. `"startTime"` orders by when each event starts for the viewer (an all-day event at its first midnight), so timed and all-day events mix. Defaults to `"startTime"`.</ParamField>
 <ParamField body="sortDir" type='"asc" | "desc"'>Sort direction. Left out, the sort's natural direction: soonest first for `"startTime"`, most going first for `"going"`.</ParamField>
 <ParamField body="timeWindow" type='"upcoming" | "ongoing" | "past" | "any"'>Derived time window: `"upcoming"`, `"ongoing"`, `"past"`, or `"any"` (every event, past ones included). Left out, only events that haven't ended (upcoming and ongoing). A `startsAfter` / `startsBefore` range narrows the window; it never brings back finished events, which need `"past"` or `"any"`.</ParamField>
-<ParamField body="startsAfter" type="string | Date">Only events starting after this (an all-day event starts at its first midnight): an ISO 8601 datetime in UTC, or a `Date`.</ParamField>
-<ParamField body="startsBefore" type="string | Date">Only events starting before this (an all-day event starts at its first midnight): an ISO 8601 datetime in UTC, or a `Date`.</ParamField>
+<ParamField body="startsAfter" type="string | Date">Only events starting after this (an all-day event starts at its first midnight): an ISO 8601 datetime in UTC ending in `Z`, or a `Date` (sent as its ISO string). A string with an offset is refused with `event/invalid-query`.</ParamField>
+<ParamField body="startsBefore" type="string | Date">Only events starting before this (an all-day event starts at its first midnight): an ISO 8601 datetime in UTC ending in `Z`, or a `Date`.</ParamField>
 <ParamField body="spaceId" type='string | "none"'>Only this space's events, or `"none"` for events not in any space. Left out: not filtered by space.</ParamField>
-<ParamField body="hostId" type="string">Only events this user hosts: events whose `hostIds` contain them, and events they own.</ParamField>
+<ParamField body="hostId" type="string">A user id. Only events this user hosts: events whose `hostIds` contain them, and events they own.</ParamField>
 <ParamField body="type" type='"online" | "physical" | "hybrid"'>Filter by type.</ParamField>
-<ParamField body="status" type='"active" | "cancelled"'>Defaults to `"active"`.</ParamField>
-<ParamField body="myRsvp" type="RsvpStatus | RsvpStatus[]">Statuses the logged-in user RSVP'd with, e.g. `["going","maybe"]`. With no signed-in user the request fails with `400 event/viewer-required`.</ParamField>
-<ParamField body="locationFilters" type="{ latitude; longitude; radius }">Proximity filter (radius in meters).</ParamField>
+<ParamField body="status" type='"active" | "cancelled"'>Defaults to `"active"`, so cancelled events are left out unless you ask for `"cancelled"`. One request can't return both.</ParamField>
+<ParamField body="myRsvp" type="RsvpStatus | RsvpStatus[]">Only events the signed-in user RSVP'd to with one of these statuses: `"going"`, `"maybe"`, `"not-going"`, e.g. `["going", "maybe"]`. With no signed-in user the request fails with `event/viewer-required`, so send it only when someone is signed in.</ParamField>
+<ParamField body="locationFilters" type="{ latitude: string | number; longitude: string | number; radius: string | number }">Only events whose `location` is within `radius` meters of the point; events with no `location` are left out. All three are required. `radius` is greater than `0` and at most `20000000`.</ParamField>
 <ParamField body="titleFilters" type="{ hasTitle?: boolean; includes?: string | string[]; doesNotInclude?: string | string[] }">Free-text filter on `title`. `hasTitle: true` keeps only events with a title, `false` only those without. An `includes` or `doesNotInclude` array holds at most 100 values.</ParamField>
 <ParamField body="descriptionFilters" type="{ hasDescription?: boolean; includes?: string | string[]; doesNotInclude?: string | string[] }">Free-text filter on `description`. `hasDescription: true` keeps only events with a description, `false` only those without. An `includes` or `doesNotInclude` array holds at most 100 values.</ParamField>
 <ParamField body="include" type="EventIncludeParam">Associations to expand, as a single value or an array: `"user"`, `"space"`, `"files"`, `"userRsvp"`.</ParamField>
 
 ## Returns
 
-Returns a `Promise<PaginatedResponse<Event>>` — `{ data, pagination }`.
+The function resolves to `{ data, pagination }` (`PaginatedResponse<Event>`): `data` is the page of [Event](/v8/data-models/event) objects, and `pagination` is `{ page, pageSize, totalPages, totalItems, hasMore }`.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it (no project).
+
+| Code | Meaning |
+|---|---|
+| `event/invalid-query` | A parameter is invalid (`param` names it): no `timezone`, a `limit` over 100, a `spaceId` or `hostId` that isn't a UUID, a date that isn't in UTC, a bad radius |
+| `event/invalid-timezone` | `timezone` isn't a supported IANA name; retry with `"UTC"` |
+| `event/viewer-required` | `myRsvp` with nobody signed in |
+| `event/timezone-check-unavailable` | The timezone couldn't be checked at that moment: try again shortly |
 
 ## See Also
 
-- [useFetchManyEventsWrapper](/v8/hooks/events/use-fetch-many-events-wrapper)
-- [Fetch Many Events API](/v8/api-reference/events/fetch-many-events)
+- [Fetch Many Events](/v8/api-reference/events/fetch-many-events): the endpoint
+- [Fetch many events wrapper](/v8/hooks/events/use-fetch-many-events-wrapper)
+- [Event data model](/v8/data-models/event)

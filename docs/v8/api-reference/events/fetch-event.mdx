@@ -14,12 +14,14 @@ Returns a single event by UUID. The [server-side visibility predicate](/v8/data-
 
 Who sees an event: anyone for `public`, the space's active members for `members`, invited users for `invite` — and in every case only if they can read the event's space. The space's active admins and moderators, and those of the spaces above it, see every event in it, `invite` events included. Hosts see their events while they are active members of the event's space (or admins or moderators of a space above it); a host who isn't sees the event only as a regular viewer would. An event whose `spaceId` points at no space is never returned.
 
-The response always includes inline `rsvpCounts`. Authentication is optional; pass the `userRsvp` include with an authenticated caller to populate `userRsvp`.
+A cancelled event is still returned, with `status: "cancelled"`. A deleted one answers `404`. Fetching has no side effect: nothing is counted or recorded.
+
+The response always includes inline `rsvpCounts`. Sign-in is optional; to get the viewer's own `userRsvp`, send `include=userRsvp` with a user token, or with a service key and `actingUserId`.
 
 ## Path Parameters
 
 <ParamField path="eventId" type="string" required>
-  UUID of the event.
+  UUID of the event. Anything else returns `400 event/invalid-params`.
 </ParamField>
 
 ## Query Parameters
@@ -35,7 +37,7 @@ The response always includes inline `rsvpCounts`. Authentication is optional; pa
 </ParamField>
 
 <ParamField query="actingUserId" type="string">
-  Service key only: the user to read as. The response is exactly what that user's own access token would get (visibility, `userRsvp`). Leave it out for the anonymous view: only a `public` event in no space or in a space anyone can read is returned, and any other answers `404`. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 event/acting-user-not-allowed`).
+  Service key only: the user this request acts as. Without it, the key reads as a signed-out caller: only a `public` event in no space or in a space anyone can read is returned, and any other answers `404`. With it, the response is exactly what that user's own access token would get (visibility, `userRsvp`). A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 event/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -74,8 +76,14 @@ Returns the [Event](/v8/data-models/event) object. A timed event has `startTime`
     }
     ```
   </Accordion>
+  <Accordion title="Invalid Event Id — 400">
+    `eventId` isn't a UUID.
+    ```json
+    { "error": "Invalid event id: expected a UUID.", "code": "event/invalid-params", "param": "eventId" }
+    ```
+  </Accordion>
   <Accordion title="Invalid Query — 400">
-    Returned for an unknown `include` value.
+    Returned for an unknown `include` value, or an `actingUserId` that isn't a UUID.
     ```json
     { "error": "include: Unknown include `rsvps`. Allowed: user, space, files, userRsvp.", "code": "event/invalid-query", "param": "include" }
     ```
@@ -87,6 +95,7 @@ Returns the [Event](/v8/data-models/event) object. A timed event has `startTime`
     ```
   </Accordion>
   <Accordion title="Not Found / No Access — 404">
+    The event doesn't exist, or the viewer can't see it. The two answers are the same.
     ```json
     { "error": "Event not found.", "code": "event/not-found" }
     ```
@@ -96,4 +105,8 @@ Returns the [Event](/v8/data-models/event) object. A timed event has `startTime`
 ## See Also
 
 - [useFetchEvent](/v8/hooks/events/use-fetch-event)
+- [Node SDK: fetchEvent](/v8/node-sdk/events#fetchevent)
+- [JS SDK: fetchEvent](/v8/js-sdk/events#fetchevent)
 - [EventProvider & useEvent](/v8/sdk/events/provider-and-hook)
+- [Fetch Many Events](/v8/api-reference/events/fetch-many-events)
+- [Event data model](/v8/data-models/event)

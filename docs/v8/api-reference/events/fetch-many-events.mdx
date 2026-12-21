@@ -12,9 +12,9 @@ description: "List events with visibility enforcement, filtering, sorting, geo, 
 
 Returns a paginated list of events. The [server-side visibility predicate](/v8/data-models/event#visibility) is always applied, to the rows and to `totalItems` alike: anonymous callers see only `public` events; authenticated callers additionally see `members` events of spaces they belong to, `invite` events they were invited to, the events they host while they are active members of the event's space (a host who isn't sees only what a regular viewer would), and, as an active admin or moderator of a space, every event in that space and in the spaces below it (`invite` events included). Events in a space the caller can't read are left out, and so are events kept after the `spaces` bundle was uninstalled. A service key sees exactly what the user it names in `actingUserId` sees, and only what an anonymous caller sees when it names nobody.
 
-Each event includes inline `rsvpCounts`, and—with the `userRsvp` include and an authenticated caller—the caller's own `userRsvp`.
+By default the list holds only `active` events that haven't ended: cancelled events need `status=cancelled`, and finished ones `timeWindow=past` or `timeWindow=any`.
 
-Authentication is optional (`optionalUserAuth`). Several filters interact with the caller's identity (`myRsvp`, `userRsvp`).
+Each event includes inline `rsvpCounts`, and, with `include=userRsvp` and a viewer, the viewer's own `userRsvp`. Sign-in is optional; the `myRsvp` filter needs a viewer.
 
 Every request sends the viewer's `timezone`. An all-day event covers whole days, and a [floating](/v8/data-models/event#event-times) one's days are the viewer's own, so the list places each event in time for that viewer: the time windows, `startsAfter` / `startsBefore` and the sorts all use [when each event starts and ends for the viewer](/v8/data-models/event#when-an-event-starts-and-ends-for-a-viewer). A backend listing for a user sends that user's timezone.
 
@@ -47,19 +47,19 @@ Every request sends the viewer's `timezone`. An all-day event covers whole days,
 </ParamField>
 
 <ParamField query="startsAfter" type="string">
-  ISO datetime. Only events starting after this (an all-day event starts at its first midnight, as above). ANDed with `timeWindow`.
+  An ISO datetime in UTC ending in `Z`, such as `2026-09-01T00:00:00.000Z` (an offset or no zone returns `400 event/invalid-query`). Only events starting after this (an all-day event starts at its first midnight, as above). ANDed with `timeWindow`.
 </ParamField>
 
 <ParamField query="startsBefore" type="string">
-  ISO datetime. Only events starting before this (an all-day event starts at its first midnight, as above). ANDed with `timeWindow`.
+  An ISO datetime in UTC ending in `Z`, like `startsAfter`. Only events starting before this (an all-day event starts at its first midnight, as above). ANDed with `timeWindow`.
 </ParamField>
 
 <ParamField query="spaceId" type="string">
-  Only this space's events. `none` returns events not in any space. Left out, or sent empty, events are not filtered by space. `null` and `undefined` are refused with `400 event/unsupported-param` (see [Saying "no value"](/v8/authentication#saying-no-value)).
+  Only this space's events: a space UUID (anything else returns `400 event/invalid-query`). `none` returns events not in any space. Left out, or sent empty, events are not filtered by space. `null` and `undefined` are refused with `400 event/unsupported-param` (see [Saying "no value"](/v8/authentication#saying-no-value)).
 </ParamField>
 
 <ParamField query="hostId" type="string">
-  Only events hosted by this user: events whose `hostIds` contain them, and events they own (`userId`). It filters by who hosts, not by what that user may do; visibility still applies to the caller.
+  A user UUID. Only events hosted by this user: events whose `hostIds` contain them, and events they own (`userId`). It filters by who hosts, not by what that user may do; visibility still applies to the caller.
 </ParamField>
 
 <ParamField query="type" type="string">
@@ -67,7 +67,7 @@ Every request sends the viewer's `timezone`. An all-day event covers whole days,
 </ParamField>
 
 <ParamField query="status" type="string">
-  `"active"` or `"cancelled"`. Defaults to `"active"`.
+  `"active"` or `"cancelled"`. Defaults to `"active"`, so cancelled events are left out unless you ask for them; one request can't return both.
 </ParamField>
 
 <ParamField query="myRsvp" type="string">
@@ -75,15 +75,15 @@ Every request sends the viewer's `timezone`. An all-day event covers whole days,
 </ParamField>
 
 <ParamField query="locationFilters" type="object">
-  Proximity filter `{ latitude, longitude, radius }`. Uses `ST_DWithin`. `radius` is in meters: a number greater than `0` and at most `20000000` (20,000 km, about half the Earth's circumference, which reaches any point). A value outside that range, or one that isn't a finite number (`Infinity`, `1e999`), returns `400 event/invalid-query`.
+  Proximity filter `{ latitude, longitude, radius }`, all three required: events whose `location` is within `radius` of the point (events with no `location` are left out). Send it as bracket params (`locationFilters[latitude]=40.71&locationFilters[longitude]=-74.0&locationFilters[radius]=5000`), or as a JSON string whose values are strings (`{"latitude":"40.71",…}`; JSON numbers are refused with `400 event/invalid-query`). `latitude` is from `-90` to `90`, `longitude` from `-180` to `180`. `radius` is in meters: a number greater than `0` and at most `20000000` (20,000 km, about half the Earth's circumference, which reaches any point). A value outside that range, or one that isn't a finite number (`Infinity`, `1e999`), returns `400 event/invalid-query`.
 </ParamField>
 
 <ParamField query="titleFilters" type="object">
-  Free-text filter on `title`: `{ hasTitle?, includes?, doesNotInclude? }`. `includes`/`doesNotInclude` accept a string or an array of at most 100 values (more returns `400 event/invalid-query`).
+  Free-text filter on `title`, as bracket params (`titleFilters[includes]=launch`) or a JSON string: `{ hasTitle?, includes?, doesNotInclude? }`. `includes` keeps events whose title contains any of the values, `doesNotInclude` drops those containing any of them; both ignore case and match anywhere in the text. Each takes a string or an array of at most 100 values (more returns `400 event/invalid-query`). `hasTitle` is `"true"` or `"false"`; every event has a title, so `"false"` returns none.
 </ParamField>
 
 <ParamField query="descriptionFilters" type="object">
-  Free-text filter on `description`: `{ hasDescription?, includes?, doesNotInclude? }`. Same 100-value limit on each array.
+  Free-text filter on `description`: `{ hasDescription?, includes?, doesNotInclude? }`, sent and matched like `titleFilters`. `hasDescription` is `"true"` (only events with a description) or `"false"` (only events without one). Same 100-value limit on each array.
 </ParamField>
 
 <ParamField query="include" type="string">
@@ -97,12 +97,50 @@ Every request sends the viewer's `timezone`. An all-day event covers whole days,
 </ParamField>
 
 <ParamField query="actingUserId" type="string">
-  Service key only: the user to list as. The page is exactly what that user's own access token would get (visibility, `userRsvp`, the `myRsvp` filter). Leave it out for the anonymous view: `public` events in no space or in a space anyone can read. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 event/acting-user-not-allowed`).
+  Service key only: the user this request acts as. Without it, the key lists as a signed-out caller: `public` events in no space or in a space anyone can read, and `myRsvp` is refused. With it, the page is exactly what that user's own access token would get (visibility, `userRsvp`, the `myRsvp` filter). A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 event/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns a paginated response: `{ data: Event[], pagination: { page, pageSize, totalPages, totalItems, hasMore } }`. See [Event](/v8/data-models/event).
+A page of [Event](/v8/data-models/event) objects. Ask for the next page with `page + 1` while `hasMore` is `true`.
+
+```json
+{
+  "data": [
+    {
+      "id": "6f1c2a7e-3b9d-4c55-8e21-0a4b7d9e5f13",
+      "shortId": "eQx7Lr2mNb8VtK4pGh9sZc",
+      "userId": "2b8e4f1a-9c3d-4e7b-a6f5-1d0c8b7e3a92",
+      "title": "Launch Party",
+      "description": null,
+      "startTime": "2026-09-01T22:00:00.000Z",
+      "endTime": "2026-09-02T02:00:00.000Z",
+      "startDate": null,
+      "endDate": null,
+      "timezone": "America/New_York",
+      "type": "physical",
+      "url": null,
+      "venueName": "The Loft",
+      "address": "123 Main St, New York, NY",
+      "location": null,
+      "spaceId": null,
+      "visibility": "public",
+      "status": "active",
+      "allowMaybe": true,
+      "guestListVisible": true,
+      "capacity": 100,
+      "hostIds": ["2b8e4f1a-9c3d-4e7b-a6f5-1d0c8b7e3a92"],
+      "coverImageId": null,
+      "rsvpCounts": { "going": 12, "maybe": 3, "not-going": 1 },
+      "userRsvp": "going",
+      "metadata": {},
+      "createdAt": "2026-08-01T10:00:00.000Z",
+      "updatedAt": "2026-08-01T10:00:00.000Z"
+    }
+  ],
+  "pagination": { "page": 1, "pageSize": 10, "totalPages": 1, "totalItems": 1, "hasMore": false }
+}
+```
 
 ## Error Responses
 
@@ -191,6 +229,10 @@ Returns a paginated response: `{ data: Event[], pagination: { page, pageSize, to
     ```json
     { "error": "include: Unknown include `rsvps`. Allowed: user, space, files, userRsvp.", "code": "event/invalid-query", "param": "include" }
     ```
+    And for a `spaceId` or `hostId` that isn't a UUID, a `startsAfter` or `startsBefore` that isn't an ISO datetime in UTC, an `actingUserId` that isn't a UUID, or an unknown `sortBy`, `sortDir`, `timeWindow`, `type` or `status`, with `param` naming it:
+    ```json
+    { "error": "startsAfter: Invalid ISO datetime.", "code": "event/invalid-query", "param": "startsAfter" }
+    ```
     And for a `locationFilters.radius` that isn't a number greater than `0` and at most `20000000`:
     ```json
     { "error": "locationFilters.radius: Radius must be a number greater than 0 and at most 20000000 (meters).", "code": "event/invalid-query", "param": "locationFilters.radius" }
@@ -212,5 +254,9 @@ Returns a paginated response: `{ data: Event[], pagination: { page, pageSize, to
 
 ## See Also
 
-- [useFetchManyEvents](/v8/hooks/events/use-fetch-many-events)
 - [useFetchManyEventsWrapper](/v8/hooks/events/use-fetch-many-events-wrapper)
+- [useFetchManyEvents](/v8/hooks/events/use-fetch-many-events)
+- [Node SDK: fetchManyEvents](/v8/node-sdk/events#fetchmanyevents)
+- [JS SDK: fetchManyEvents](/v8/js-sdk/events#fetchmanyevents)
+- [Fetch Event](/v8/api-reference/events/fetch-event)
+- [Event data model](/v8/data-models/event)

@@ -41,7 +41,9 @@ function WorkspaceHeader({ workspaceId }: { workspaceId: string }) {
         if (!cancelled) setWorkspace(result);
       })
       .catch((err) => {
-        if (!cancelled && isSublayError(err) && err.code === "workspace/not-found") setNotFound(true);
+        // Anything else (network, rate limit) shows the same message here; retry as you prefer.
+        if (!cancelled) setNotFound(true);
+        if (isSublayError(err) && err.code !== "workspace/not-found") console.error(err);
       });
     return () => {
       cancelled = true;

@@ -14,7 +14,7 @@ icon: "plug"
 
 `useUpdateWorkspaceInheritFlag` returns a function that sets a workspace's `inheritsFromParent` flag. `true` lets capabilities held on the workspaces above reach into it; `false` seals it, and everything below it, from them. Owners above keep their authority either way. See [Reach and the wall-door rule](/v8/data-models/workspace#reach-and-the-wall-door-rule).
 
-The user must be signed in and own the workspace or a workspace above it, in both directions; no capability grants it. When the project sets [`workspaces.inheritEnforced`](/v8/sdk/workspaces/overview#project-settings), nobody can change it (`workspace/inherit-enforced`). If your project sets it, leave the control out.
+The user must be signed in and own the workspace or a workspace above it, in both directions; no capability grants it. When the project sets [`workspaces.inheritEnforced`](/v8/sdk/workspaces/overview#project-settings), nobody can change it (`workspace/inherit-enforced`). If your project sets it, leave the control out. Show it only on a sub-workspace (`parentWorkspaceId` isn't `null`): a root workspace has nothing above it, so the flag does nothing there.
 
 ## Usage Example
 
@@ -54,7 +54,7 @@ function InheritToggle({ workspace }: { workspace: Workspace }) {
   return (
     <label>
       <input type="checkbox" checked={inherits} disabled={saving} onChange={toggle} />
-      Let people with access to the parent workspace work here
+      Let capabilities granted on the parent workspace apply here
       {message && <p>{message}</p>}
     </label>
   );

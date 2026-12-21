@@ -14,7 +14,7 @@ The React/React Native surface is a set of plain hooks re-exported from `@sublay
 ## Key Concepts
 
 - **[capabilities vs permissions](/v8/data-models/workspace-member#the-two-arrays-capabilities-vs-permissions)** — Sublay enforces the closed `capabilities` vocabulary; it is blind to your opaque `permissions`.
-- **[Ownership](/v8/data-models/workspace#ownership)** — one owner per workspace (the creator, until they transfer it). The owner of a workspace can do everything in every workspace below it, whatever the inherit flags say.
+- **[Ownership](/v8/data-models/workspace#ownership)** — one owner per workspace (the creator, until it is transferred, by them or an owner above, or their account is deleted). The owner of a workspace can do everything in every workspace below it, whatever the inherit flags say.
 - **[Reach & the wall/door rule](/v8/data-models/workspace#reach-and-the-wall-door-rule)** — a member's capabilities count only on the workspace they were added to, unless the sub-workspace opens its `inheritsFromParent` flag; then capabilities held on the parent reach down into it. Permissions and rank never reach.
 - **Depth** — a root workspace has `depth` 0, and a workspace can sit at most 10 levels below its root. A workspace can't be moved to another parent.
 - **[Invitations](/v8/data-models/workspace-invitation#acceptance-model)** — identity-matched + verified-email, **no token**.
@@ -37,7 +37,7 @@ Three project settings configure this bundle. They live under `workspaces` in yo
 |---------|------|---------|--------------|
 | `workspaces.inviteAcceptUrl` | `string` | *(none)* | The page in **your** app that surfaces workspace invitations. Invitation emails deep-link to it, with a fixed `?workspaceInviteId=<id>` appended (any query string you already have on the URL is preserved). **Required before any invitation can be created** — see the warning below. |
 | `workspaces.inheritsDefault` | `boolean` | `false` | The [`inheritsFromParent`](/v8/data-models/workspace#reach-and-the-wall-door-rule) flag new workspaces are **born with**. `false` (the default) means every workspace starts **sealed** — no downward reach. Set it to `true` if your product wants an org's authority to flow into sub-workspaces by default. This is read at create time only; it is never accepted from client input — sending `inheritsFromParent` on [Create Workspace](/v8/api-reference/workspaces/create-workspace) is a `400`, not a silent override — and changing it does not retroactively alter existing workspaces. |
-| `workspaces.inheritEnforced` | `boolean` | `false` | Locks `inheritsFromParent` to the project default so workspace **owners cannot flip it**. While `true`, [`useUpdateWorkspaceInheritFlag`](/v8/hooks/workspaces/use-update-workspace-inherit-flag) fails with `403 workspace/inherit-enforced`. Use it when the wall/door policy is a product decision rather than a per-team one. |
+| `workspaces.inheritEnforced` | `boolean` | `false` | Freezes `inheritsFromParent` so workspace **owners cannot flip it**: new workspaces are created with `inheritsDefault`, and existing ones keep the value they have, even one that differs from the default. While `true`, [`useUpdateWorkspaceInheritFlag`](/v8/hooks/workspaces/use-update-workspace-inherit-flag) fails with `403 workspace/inherit-enforced`. Use it when the wall/door policy is a product decision rather than a per-team one. |
 
 <Warning>
   **Set `workspaces.inviteAcceptUrl` before you ship invitations.** It has no default, so a freshly added bundle has none — and an invitation is delivered as an email whose only call to action is that deep-link.
@@ -53,7 +53,7 @@ Three project settings configure this bundle. They live under `workspaces` in yo
 
 **All 24 workspace endpoints can be called from a browser or mobile app with a signed-in user's token**, management included: editing a workspace, deleting it, transferring ownership, changing the inherit flag, editing a member's capabilities and rank, removing a member, removing someone from a whole subtree, and every invitation step (create, list, revoke, resend, accept, decline). Each one is a hook in `@sublay/react-js` (and `@sublay/react-native`, `@sublay/expo`) and a function in `@sublay/js`, so a settings page or a members panel needs no server code.
 
-With a user's token, every endpoint acts as that user and checks **that user's own standing** on the workspace. Every endpoint needs a signed-in user. [`GET /workspaces/:workspaceId`](/v8/api-reference/workspaces/fetch-workspace) accepts a request without one, but answers it with `404 workspace/not-found`, since nobody signed in has a relation to any workspace. Whether a signed-in call succeeds depends on the user's standing:
+With a user's token, every endpoint acts as that user and checks **that user's own standing** on the workspace. Every endpoint needs a signed-in user. [`GET /workspaces/:workspaceId`](/v8/api-reference/workspaces/fetch-workspace) accepts a request without one, but answers it with `404 workspace/not-found`, since nobody signed in has a relation to any workspace. Suspension doesn't affect workspaces: a suspended user can still create, edit, delete and transfer workspaces. Whether a signed-in call succeeds depends on the user's standing:
 
 | Rule | Meaning |
 |------|---------|

@@ -1,7 +1,7 @@
 ---
 title: "Remove From Subtree"
 api: "POST /v8/:projectId/workspaces/:workspaceId/members/:userId/remove-from-subtree"
-description: "Offboarding convenience — remove a user from this workspace and the descendants you can reach"
+description: "Remove a user from a workspace and every workspace below it that you can reach"
 ---
 
 | Request | `POST /v8/:projectId/workspaces/:workspaceId/members/:userId/remove-from-subtree` |
@@ -10,69 +10,79 @@ description: "Offboarding convenience — remove a user from this workspace and 
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Removes the target user's **direct** memberships on this workspace and every descendant **you can reach**, in one action. An **owner** (or ancestor owner) reaches the whole subtree via the god-path; a **non-owner** reaches a descendant when they hold `remove-member` there — which they may hold either by reaching in through an unbroken open inherit chain, or by holding a direct member row on that node. So sealing (`inheritsFromParent = false`) stops authority reaching in **from above**; it does not stop authority held **locally**. A non-owner who is a direct member of a sealed child with `remove-member` there does sweep it. **The credential does not widen this** — `actingUserId` is *required* here, so a service key always sweeps as the user it names, with that user's reach; act as the owner for a full sweep. Reach-based access auto-revokes with the relevant ancestor membership. Each membership-row deletion fires `workspace.member.removed`. Rank rules apply **per node** — the sweep is refused (`403 workspace/insufficient-rank`) if you are outranked by the target at any node where you both hold a direct member row.
+Offboards a user from a branch in one call: removes their member rows on this workspace and on every workspace below it that the acting user can reach. Use it when someone leaves a team; [Remove Member](/v8/api-reference/workspaces/members/remove-member) removes them from one workspace only.
 
-**Owned workspaces — block + report.** Because an owner is not a member of what they own, this sweep cannot offboard a user from a workspace they *own*. The check covers the **whole** subtree, including sealed descendants outside your reach, and runs after the rank check:
+Who may sweep, and how far:
 
-- An owned workspace **you have standing on** always refuses the sweep with `409 workspace/owns-descendants`, named in `ownedWorkspaces`.
-- An owned workspace **you have no standing on** refuses the sweep only when the target holds a membership this call would remove. It is listed as `{ id: null, name: null }`. When the call would remove nothing (the target is not a member of any workspace you reach), it does not count: you get a `200` with an empty `removed`, and any memberships you can't reach still show in `skipped`.
+- **On this workspace** the acting user needs `remove-member` in their resolved capabilities (`403 workspace/forbidden` otherwise).
+- **An owner** of this workspace, or of a workspace above it, reaches every workspace below.
+- **Anyone else** reaches a workspace below when they hold `remove-member` there, from their own member row on it or reaching down from above through an open inherit chain, or when they own it or a workspace between it and this one. A **sealed** workspace (`inheritsFromParent: false`) stops capabilities from above, not capabilities held on its own rows.
+- **The rank rule, per workspace.** Wherever the acting user and the target both have a member row among the workspaces swept, the target must rank strictly below the acting user (a larger `rank` number). One equal or more senior row refuses the whole call with `403 workspace/insufficient-rank`, and nothing is removed. Owners skip the rule.
 
-Nothing is removed when the sweep is refused. An owner of each workspace, or an ancestor owner, then reassigns it via [transfer-ownership](/v8/api-reference/workspaces/transfer-ownership) or deletes it, and the sweep can be retried. **No silent ownership change.**
+A target with no member row anywhere in reach is not an error: the call returns `200` with an empty `removed`.
 
-<Warning>
-  **A non-owner's sweep may be partial — check `skipped` before you call someone offboarded.** If the target still holds a membership in a descendant you cannot reach, the `200` reports it in `skipped`. `removed` alone does **not** mean the user is gone from the subtree: treat a non-empty `skipped` as "still a member somewhere" and escalate to an owner or ancestor owner of that node. Only an **owner or ancestor owner** is guaranteed an empty `skipped`. A service key is **not** — it must name an `actingUserId` on this route, and inherits that user's reach, so a key acting as a mid-level admin can absolutely come back with entries in `skipped`. See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
-</Warning>
+Each removed row sends a `workspace.member.removed` [webhook](/v8/sdk/workspaces/webhooks), with the acting user as `actingUserId`, after the response. Capabilities that reached down from a removed membership stop reaching. Account suspension doesn't affect workspaces.
 
 ## Path Parameters
 
 <ParamField path="workspaceId" type="string" required>
-  The workspace UUID (subtree root).
+  The UUID of the workspace at the top of the branch.
 </ParamField>
 
 <ParamField path="userId" type="string" required>
-  The user to offboard. Must not be the acting user (`400 workspace/own-member-id`).
+  The UUID of the user to offboard. Must not be the acting user (`400 workspace/own-member-id`).
 </ParamField>
 
 ## Body Parameters
 
-<ParamField body="actingUserId" type="string" required>
-  Service keys only — the **acting** user (must hold `remove-member`, rank-bounded per node). **Required** for a key: the sweep's reach is always that user's — a key that names nobody is refused with `400 workspace/missing-user-id`. Name the **owner** for a full-subtree sweep.
+<ParamField body="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as. Their capabilities, reach and rank decide what is swept; to sweep the whole branch, act as the owner of this workspace or of one above it. Without it, a service key gets `400 workspace/missing-user-id`. An id that matches no user gets `404 workspace/user-not-found`. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
 
-  A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
+  `actingUserId: ""` or `null` is a `400`. Any other top-level body field is refused with `Unrecognized key: "…"`. When a service key names nobody, a body whose `Content-Type` isn't `application/json` is refused too. In the query string, `actingUserId` is `400 workspace/wrong-location`. See [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
 </ParamField>
+
+## Owned Workspaces
+
+An owner isn't a member of what they own, so this call can't take a user out of a workspace they **own**. If the target owns this workspace or any workspace below it, the call is refused with `409 workspace/owns-descendants` and nothing is removed:
+
+- An owned workspace the acting user has a relation to always refuses, and is named in `ownedWorkspaces`.
+- An owned workspace the acting user has no relation to (for example, a sealed one) refuses only when the call would remove at least one membership, and is listed as `{ id: null, name: null }`. When nothing would be removed, it is ignored, so the call never reveals what a user owns out of sight.
+
+An owner of each workspace, or an owner above it, then [transfers](/v8/api-reference/workspaces/transfer-ownership) or [deletes](/v8/api-reference/workspaces/delete-workspace) it, and the call can be retried. The rank rule runs first, so a target who outranks the acting user gets the `403`, which says nothing about what they own.
+
+## Partial Sweeps
+
+<Warning>
+  **Check `skipped` before you treat someone as offboarded.** A non-owner can't reach every workspace below, and the target keeps any membership there. Each one is listed in `skipped`, so `removed` alone doesn't mean the user is gone from the branch. Only an owner of this workspace or one above it always gets an empty `skipped`. A service key gets what the user it names gets.
+</Warning>
 
 ## Response
 
 ```json
 {
   "removed": [
-    { "workspaceId": "ws_a", "userId": "u_pat" },
-    { "workspaceId": "ws_b", "userId": "u_pat" },
-    { "workspaceId": "ws_c", "userId": "u_pat" }
+    { "workspaceId": "6b2d9e40-1f3a-4c7e-9a85-2e4f0c1d7b62", "userId": "8c41f2a7-5d0e-4b19-a3c6-7e9f1b2d4a50" },
+    { "workspaceId": "a4d8f1c3-7e2b-4a69-8d05-3c1f9b7e2a46", "userId": "8c41f2a7-5d0e-4b19-a3c6-7e9f1b2d4a50" }
   ],
   "skipped": [
-    { "id": "ws_d", "name": "Finance", "reason": "out-of-reach" },
+    { "id": "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94", "name": "Finance", "reason": "out-of-reach" },
     { "id": null, "name": null, "reason": "out-of-reach" }
   ]
 }
 ```
 
-<ResponseField name="removed" type="object[]">
-  One `{ workspaceId, userId }` entry per removed membership.
+<ResponseField name="removed" type="{ workspaceId, userId }[]">
+  One entry per member row removed.
 </ResponseField>
 
-<ResponseField name="skipped" type="object[]">
-  One entry per membership the target **retained** because the sweep could not reach it — the descendants where the target is *still* a member after this call. Every retained membership has an entry, named or `{ id: null, name: null }`, so `skipped.length` is how many survived. Empty for an owner or ancestor owner. A service key gets whatever its **acting user** gets — the credential grants no extra reach here.
+<ResponseField name="skipped" type="{ id, name, reason }[]">
+  One entry per workspace below where the target is **still a member** because the acting user couldn't reach it, so `skipped.length` is how many memberships survived. Workspaces the target was never a member of aren't listed.
 
-  - `id` / `name` — the workspace, mirroring the `ownedWorkspaces` shape on the 409. **Both are `null` when you have no standing on that workspace**: the sweep tells you a membership survived, but does not disclose the existence or name of a sealed sub-workspace you have no authority over. This is the same sealing fence the [roster read](/v8/api-reference/workspaces/members/list-members) applies to `include=descendants`. Get an owner or ancestor owner of that branch to finish the offboarding.
-  - `reason` — currently always `"out-of-reach"`: your authority does not extend to removing members there.
+  - `id`, `name`: the workspace, or both `null` when the acting user has no relation to it. You learn that a membership survived without learning a sealed workspace's name. Ask an owner of that branch to finish.
+  - `reason`: always `"out-of-reach"`.
 
-  Only descendants where the target **actually still holds a direct membership** appear. Unreachable descendants the target was never a member of are never listed — the report is scoped to what actually survived the offboarding, not to the shape of the tree.
+  Workspaces the target owns never appear here: they refuse the call instead.
 </ResponseField>
-
-<Note>
-  `skipped` covers surviving **memberships** only. Workspaces the target *owns* never appear in the `200`; they block the sweep with `409 workspace/owns-descendants` under the rules above.
-</Note>
 
 ## Error Responses
 
@@ -81,13 +91,28 @@ Nothing is removed when the sweep is refused. An owner of each workspace, or an 
     ```json
     { "error": "`POST /workspaces/:workspaceId/members/:userId/remove-from-subtree` acts on another member, not on yourself. Your own membership is at `/workspaces/:workspaceId/members/me`: GET to check it, PATCH to edit your title, DELETE to leave.", "code": "workspace/own-member-id" }
     ```
-    `userId` is the acting user (the token's user, or the user named by `actingUserId`). This route acts on another member. Your own membership is [`GET /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/fetch-my-membership) to read it, [`PATCH /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/update-my-membership) to edit your title, and [`DELETE /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/leave-workspace) to leave.
+    `userId` is the acting user (the token's user, or the user named by `actingUserId`). There is no call to leave a whole branch: [leave](/v8/api-reference/workspaces/members/leave-workspace) each workspace.
+  </Accordion>
+  <Accordion title="Invalid Body — 400">
+    ```json
+    { "error": "Unrecognized key: \"reason\".", "code": "workspace/invalid-body", "param": "reason" }
+    ```
+    A body field other than `actingUserId`, an `actingUserId` that isn't a UUID (`""` and `null` included), or a `userId`. `param` names the field. An undeclared field is reported after the capability check.
+  </Accordion>
+  <Accordion title="Unparsed Body — 400">
+    ```json
+    {
+      "error": "This request carries a body with content-type \"text/plain;charset=UTF-8\", which no parser reads, so any `actingUserId` inside it was discarded and this request names no acting user. Send the body as application/json.",
+      "code": "workspace/invalid-body"
+    }
+    ```
+    A service key sent a body with a `Content-Type` other than `application/json` and no `actingUserId` was read. `fetch()` sends `text/plain;charset=UTF-8` when you pass a stringified body and set no headers.
   </Accordion>
   <Accordion title="Missing Acting User — 400">
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "workspace/missing-user-id" }
     ```
-    A service key called this route without naming an `actingUserId`. The sweep's reach is defined by the acting user's standing per node, so it must be performed *as* somebody.
+    A service key sent no `actingUserId`. What is swept depends on the acting user, so the key must name one.
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     ```json
@@ -99,30 +124,31 @@ Nothing is removed when the sweep is refused. An owner of each workspace, or an 
     ```json
     { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "workspace/wrong-location", "param": "actingUserId" }
     ```
-    A field this endpoint reads from the body was sent in the query string. `actingUserId` and every body field go in the JSON body.
+    `actingUserId` was sent in the query string. It goes in the JSON body.
   </Accordion>
   <Accordion title="Invalid Path Parameter — 400">
     ```json
-    { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
+    { "error": "Invalid user id: expected a UUID.", "code": "workspace/invalid-params", "param": "userId" }
     ```
-    Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
+    `workspaceId` or `userId` isn't a UUID. Every path id on the workspaces bundle is checked before the route runs.
   </Accordion>
   <Accordion title="Forbidden — 403">
     ```json
     { "error": "Capability 'remove-member' required.", "code": "workspace/forbidden" }
     ```
-    The acting user can see the workspace but has no `remove-member` capability on it.
+    The acting user can see the workspace but doesn't hold `remove-member` on it, including when they stopped owning it while this request was handled.
   </Accordion>
   <Accordion title="Insufficient Rank — 403">
     ```json
     { "error": "You may only remove members ranked strictly below you.", "code": "workspace/insufficient-rank" }
     ```
+    On some swept workspace, both have a member row and the target's rank is equal to or smaller than the acting user's. Nothing was removed.
   </Accordion>
   <Accordion title="Not Found — 404">
-    The workspace doesn't exist, or the acting user has no relation to it (not its owner, an ancestor owner, a member or a reach-holder): the two answer alike, with the same body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives.
     ```json
     { "error": "Workspace not found.", "code": "workspace/not-found" }
     ```
+    The workspace doesn't exist, or the acting user has no relation to it (not its owner, an owner above it, a member or a reach-holder): the two answer alike, with the body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives.
   </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
@@ -136,15 +162,22 @@ Nothing is removed when the sweep is refused. An owner of each workspace, or an 
       "error": "The user owns workspaces in this subtree, including some you can't see. Ask an owner of this workspace to transfer or delete them first.",
       "code": "workspace/owns-descendants",
       "ownedWorkspaces": [
-        { "id": "ws_d", "name": "Client X" },
+        { "id": "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94", "name": "Client X" },
         { "id": null, "name": null }
       ]
     }
     ```
-    The target owns this workspace or one or more of its descendants. Nothing was removed.
+    The target owns this workspace or a workspace below it (see [Owned Workspaces](#owned-workspaces)). Nothing was removed.
 
-    `ownedWorkspaces` has one entry per reported owned workspace. Workspaces you have standing on carry `id` and `name` and are always reported. Workspaces you have no standing on come back as `{ id: null, name: null }` and are reported only when the target holds a membership this sweep would remove. Named entries come first, in tree order (this workspace, then its descendants level by level); the anonymous ones follow.
-
-    When every entry is named, `error` reads `"The user owns workspaces in this subtree. Transfer or delete them first."` Only an owner of a workspace (or an ancestor owner) can transfer it, so anonymous entries mean you need an owner of this workspace to resolve them.
+    `ownedWorkspaces` has one entry per owned workspace that refuses the call. Named entries come first, in tree order (this workspace, then the workspaces below, level by level); the `null` ones follow. When every entry is named, `error` reads `"The user owns workspaces in this subtree. Transfer or delete them first."`.
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [useRemoveWorkspaceMemberFromSubtree](/v8/hooks/workspaces/use-remove-workspace-member-from-subtree)
+- [removeWorkspaceMemberFromSubtree (Node)](/v8/node-sdk/workspaces#removeworkspacememberfromsubtree)
+- [removeWorkspaceMemberFromSubtree (JS)](/v8/js-sdk/workspaces#removeworkspacememberfromsubtree)
+- [Remove Member](/v8/api-reference/workspaces/members/remove-member): one workspace only
+- [Transfer Ownership](/v8/api-reference/workspaces/transfer-ownership)
+- [Workspace webhooks](/v8/sdk/workspaces/webhooks)

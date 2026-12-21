@@ -12,72 +12,103 @@ icon: "plug"
 
 ## Overview
 
-`useUpdateMyWorkspaceMembership` returns a callable that edits the **signed-in user's own** profile on a workspace.
+`useUpdateMyWorkspaceMembership` returns a function that edits the signed-in user's own profile on a workspace. No capability is needed.
 
-**Authorization:** self-service, no capability needed.
+- **A member** edits their own `title` only. Their capabilities, permissions, rank and metadata are changed by someone with the capability, through [`useUpdateWorkspaceMember`](/v8/hooks/workspaces/use-update-workspace-member); passing `metadata` here is refused (`workspace/unsupported-param`).
+- **The workspace's owner** edits their own `title` and `metadata`, either or both. Nobody else can set them. They are a profile only, and change nothing about the owner's authority.
 
-- **A member** edits their own `title` only. A member's other fields (`metadata`, `capabilities`, `permissions`, rank) are edited by a member with the capability, through [`useUpdateWorkspaceMember`](/v8/hooks/workspaces/use-update-workspace-member).
-- **The workspace's owner** edits their own `title` and `metadata`, either or both. Only the owner can set them: `useUpdateWorkspaceMember` refuses the owner as a target. They are profile only, and change nothing about the owner's authority, which comes from owning the workspace.
+Ownership is per workspace: an owner of a workspace above who has a member row here is a member here, and edits only their title. A user who can see the workspace but has no member row on it and doesn't own it gets `workspace/not-member`.
 
-A user who only reaches in from an ancestor workspace and holds no member row here gets `404 workspace/not-found`, unless they pass `metadata`: anyone who is not the owner gets `400 workspace/unsupported-param` for that first.
-
-Your own membership is `/workspaces/:workspaceId/members/me`: [`useFetchMyWorkspaceMembership`](/v8/hooks/workspaces/use-fetch-my-workspace-membership) reads it, this hook edits your profile, and [`useLeaveWorkspace`](/v8/hooks/workspaces/use-leave-workspace) leaves it.
+Nothing else updates by itself: refresh the roster or membership card you show. No webhook is sent.
 
 ## Usage Example
 
 ```tsx
-import { useUpdateMyWorkspaceMembership } from "@sublay/react-js";
+import { useState } from "react";
+import { useUpdateMyWorkspaceMembership, useUser } from "@sublay/react-js";
 
-function MyTitle({ workspaceId }: { workspaceId: string }) {
+function MyTitleForm({
+  workspaceId,
+  currentTitle,
+  onSaved,
+}: {
+  workspaceId: string;
+  currentTitle: string | null; // from useFetchMyWorkspaceMembership
+  onSaved: (title: string | null) => void;
+}) {
+  const { user } = useUser();
   const updateMyWorkspaceMembership = useUpdateMyWorkspaceMembership();
+  const [draft, setDraft] = useState<string | null>(null); // null: not edited
+  const [saving, setSaving] = useState(false);
 
-  const save = async (title: string) => {
-    const member = await updateMyWorkspaceMembership({ workspaceId, title });
-    console.log("Title is now:", member.title);
+  if (!user) return <p>Sign in to edit your title.</p>;
+
+  const save = async () => {
+    if (saving || draft === null) return;
+    setSaving(true);
+    try {
+      const updated = await updateMyWorkspaceMembership({ workspaceId, title: draft });
+      setDraft(null);
+      onSaved(updated.title); // "" was stored as null
+    } catch {
+      alert("Couldn't save your title.");
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const clear = () => updateMyWorkspaceMembership({ workspaceId, title: null });
-
-  // The workspace's owner only:
-  const setOwnerProfile = () =>
-    updateMyWorkspaceMembership({
-      workspaceId,
-      title: "Founder",
-      metadata: { timezone: "UTC" },
-    });
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <input
+        value={draft ?? currentTitle ?? ""}
+        maxLength={100}
+        placeholder="Your title"
+        onChange={(e) => setDraft(e.target.value)}
+      />
+      <button type="submit" disabled={saving || draft === null}>
+        {saving ? "Saving…" : "Save"}
+      </button>
+    </form>
+  );
 }
 ```
 
+The owner can also pass `metadata`: `updateMyWorkspaceMembership({ workspaceId, title: "Founder", metadata: { timezone: "UTC" } })`.
+
 ## Parameters
 
+Passed to the returned function, as one object. Pass `title`, `metadata` or both.
+
 <ParamField body="workspaceId" type="string" required>
-  The workspace UUID.
+  The workspace's UUID.
 </ParamField>
 
 <ParamField body="title" type="string | null">
-  Your new title: trimmed, up to 100 characters. `null` or an empty string clears it; see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set). Required for a member; the owner passes `title`, `metadata` or both. Leaving it out keeps the current title.
+  The new title, trimmed, up to 100 characters. `null` or `""` clears it; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set). Left out, the title stays. A member must pass it.
 </ParamField>
 
 <ParamField body="metadata" type="Record<string, any>">
-  **The owner only.** Arbitrary JSON (up to 64 KB) that replaces your current metadata. Leaving it out keeps it. Anyone else who passes it gets `400 workspace/unsupported-param`, before any member row is looked up.
+  **The owner only.** The new metadata, replacing the old, up to 64 KB. Left out, it stays. Anyone else gets `workspace/unsupported-param`, before any other check of their membership.
 </ParamField>
 
 ## Returns
 
-`Promise<WorkspaceMember | WorkspaceOwnerProfile>` — for a member, your updated [WorkspaceMember](/v8/data-models/workspace-member) record, the same type [`useUpdateWorkspaceMember`](/v8/hooks/workspaces/use-update-workspace-member) resolves to. For the owner, a `WorkspaceOwnerProfile`: the same fields, holding the profile only, with `rank: null` and empty `capabilities` / `permissions`, since the owner's access comes from ownership (read it with [`useFetchMyWorkspaceMembership`](/v8/hooks/workspaces/use-fetch-my-workspace-membership)).
+The function resolves to `WorkspaceMember | WorkspaceOwnerProfile`. For a member, the updated [`WorkspaceMember`](/v8/data-models/workspace-member), the same type [`useUpdateWorkspaceMember`](/v8/hooks/workspaces/use-update-workspace-member) resolves to. For the owner, a [`WorkspaceOwnerProfile`](/v8/data-models/workspace-member#the-owner-profile): the same fields, with `rank: null` and empty `capabilities` and `permissions`, since the owner's access comes from ownership (read it with [`useFetchMyWorkspaceMembership`](/v8/hooks/workspaces/use-fetch-my-workspace-membership)).
 
 ## Error Codes
 
-| Code | Status | Meaning |
-|------|--------|---------|
-| `workspace/invalid-body` | 400 | Neither `title` nor `metadata` was passed, `title` is not a string or `null` or is longer than 100 characters, or `metadata` is not an object or is over 64 KB. |
-| `workspace/unsupported-param` | 400 | You are not the workspace's owner and passed `metadata`. |
-| `workspace/invalid-params` | 400 | `workspaceId` isn't a UUID. |
-| `workspace/not-member` | 403 | You can see the workspace but are not its owner and hold no member row on it (and did not pass `metadata`, which is refused first). |
-| `workspace/not-found` | 404 | No such workspace, or you have no relation to it (answered alike). |
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as a missing `workspaceId`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `workspace/invalid-body` | Neither `title` nor `metadata` passed, a `title` over 100 characters, or `metadata` that isn't an object or is over 64 KB |
+| `workspace/unsupported-param` | `metadata` from someone who isn't the workspace's owner |
+| `workspace/not-member` | The user can see the workspace but has no member row on it and doesn't own it |
+| `workspace/not-found` | The workspace doesn't exist, or the user has no relation to it |
+| `workspace/invalid-params` | `workspaceId` isn't a UUID |
 
 ## See Also
 
-- [`useFetchMyWorkspaceMembership`](/v8/hooks/workspaces/use-fetch-my-workspace-membership) — read your own standing
-- [`useUpdateWorkspaceMember`](/v8/hooks/workspaces/use-update-workspace-member) — edit another member
-- [Update My Membership API](/v8/api-reference/workspaces/members/update-my-membership)
+- [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership): the endpoint
+- [Fetch my workspace membership](/v8/hooks/workspaces/use-fetch-my-workspace-membership): read your own standing
+- [Update workspace member](/v8/hooks/workspaces/use-update-workspace-member): edit another member

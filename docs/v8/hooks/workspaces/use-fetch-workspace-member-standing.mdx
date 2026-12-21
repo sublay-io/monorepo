@@ -1,6 +1,6 @@
 ---
 title: "Fetch workspace member standing"
-description: "One user's full resolved standing on a workspace, addressed by userId"
+description: "Fetch another user's standing on a workspace, addressed by their user id"
 icon: "plug"
 ---
 
@@ -12,82 +12,132 @@ icon: "plug"
 
 ## Overview
 
-`useFetchWorkspaceMemberStanding` returns a callable that reads another user's full standing on a workspace, addressed by **user id** (not a membership-row id, so it works even for users with no direct row). It returns the same unified shape as one roster row, computed on demand for **any** relation — direct `member`, this workspace's `owner`, an `ancestor-owner`, or a `reach-holder`.
+`useFetchWorkspaceMemberStanding` returns a function that fetches another user's standing on a workspace, by their user id: why they have it, their `title` and `metadata`, and their capabilities, permissions and rank when the signed-in user may see them. It works for any relation, not just members, so use it for a member's detail page. For your own standing use [`useFetchMyWorkspaceMembership`](/v8/hooks/workspaces/use-fetch-my-workspace-membership): your own id is refused here (`workspace/own-member-id`).
 
-**Authorization:** requires roster visibility on the workspace — **any relation** (owner, ancestor-owner, member, reach-holder), the same gate as [`useFetchWorkspaceMembers`](/v8/hooks/workspaces/use-fetch-workspace-members). The signed-in user is the actor; `targetUserId` names **who is being read**, not who is asking. For your own standing use [`useFetchMyWorkspaceMembership`](/v8/hooks/workspaces/use-fetch-my-workspace-membership): your own id is refused here (`400 workspace/own-member-id`).
+The user must be signed in and have a relation to the workspace (its owner, an owner above it, a member, or a reach-holder); anyone else gets `workspace/not-found`. A target with no relation, or an id that matches no user, isn't an error: `reasons` comes back empty.
 
-<Warning>
-  **`capabilities`, `permissions`, `rank` and `relativeRank` are fenced.** They are **omitted from the response** (absent — not `null`) unless the signed-in user holds one of the four people-operating capabilities on this workspace (`invite`, `remove-member`, `edit-member-access`, `edit-member-profile`) or is the `owner` / an `ancestor-owner`. The gate is scoped to **this** workspace — it is a per-node verdict, and your resolved standing here includes what reaches in from an open inherit chain but not what a **sealed** boundary blocks. The four fields are optional in the SDK type — read them defensively (`standing.capabilities ?? []`). Everything else (`user`, `reasons`, `title`, `metadata`) is visible to any relation. `relativeRank` is fenced *with* `rank`, not beside it: it is `rank` minus your own anchor, a number you already know, so leaking it would leak `rank` exactly.
-</Warning>
+`capabilities`, `permissions`, `rank` and `relativeRank` are left out (absent, not `null`) unless the signed-in user, on this workspace, holds a people capability (`invite`, `remove-member`, `edit-member-access`, `edit-member-profile`) or owns it or a workspace above it. Capabilities reaching down through an open inherit chain count; those held above a sealed workspace don't. Read them as optional.
+
+Nothing is kept between calls, so fetch again after an edit, and when the user changes, as the example does.
 
 ## Usage Example
 
 ```tsx
-import { useFetchWorkspaceMemberStanding } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import {
+  useFetchWorkspaceMemberStanding,
+  useUser,
+  type WorkspaceMemberStanding,
+} from "@sublay/react-js";
 
-function MemberDetail({
-  workspaceId,
-  targetUserId,
-}: {
-  workspaceId: string;
-  targetUserId: string;
-}) {
+function MemberDetail({ workspaceId, targetUserId }: { workspaceId: string; targetUserId: string }) {
+  const { user } = useUser();
   const fetchWorkspaceMemberStanding = useFetchWorkspaceMemberStanding();
+  const [standing, setStanding] = useState<WorkspaceMemberStanding | null>(null);
+  const [failed, setFailed] = useState(false);
 
-  const load = async () => {
-    const standing = await fetchWorkspaceMemberStanding({
-      workspaceId,
-      targetUserId,
-    });
-    // { user, reasons, title, metadata } — plus capabilities/permissions/rank/relativeRank
-    // when you may see them (see the fencing warning above).
-  };
+  // Runs again when the user signs in, signs out or switches accounts.
+  useEffect(() => {
+    setStanding(null);
+    setFailed(false);
+    if (!user || user.id === targetUserId) return;
+    let cancelled = false;
+    fetchWorkspaceMemberStanding({ workspaceId, targetUserId })
+      .then((result) => {
+        if (!cancelled) setStanding(result);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true); // `workspace/not-found`: no relation to the workspace
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchWorkspaceMemberStanding, workspaceId, targetUserId, user?.id]);
+
+  if (!user) return <p>Sign in to see this member.</p>;
+  if (user.id === targetUserId) return <p>This is you.</p>;
+  if (failed) return <p>This workspace doesn't exist, or you don't have access to it.</p>;
+  if (!standing) return <p>Loading…</p>;
+  if (standing.reasons.length === 0) return <p>Not part of this workspace.</p>;
+
+  return (
+    <section>
+      <h2>{standing.user.name ?? standing.user.username ?? "Member"}</h2>
+      {standing.title && <p>{standing.title}</p>}
+      <p>{standing.reasons.map((reason) => reason.type).join(", ")}</p>
+      {/* Present only when you may see other members' access. */}
+      {standing.rank !== undefined && standing.rank !== null && <p>Rank {standing.rank}</p>}
+      {standing.capabilities && <p>Can: {standing.capabilities.join(", ")}</p>}
+    </section>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="workspaceId" type="string" required>
-  The workspace UUID.
+  The workspace's UUID.
 </ParamField>
 
 <ParamField body="targetUserId" type="string" required>
-  The **target** user whose standing to read — a path param, not an acting user. Must be another user, not you.
+  The UUID of the user to read: someone other than the signed-in user.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+  `"files"`, alone or in an array, adds `user.avatarFile`, `null` when there is none or the `files-images` bundle isn't installed. Without it there is no `avatarFile` key.
 </ParamField>
 
 ## Returns
 
-`WorkspaceMemberStanding`:
+The function resolves to a `WorkspaceMemberStanding`:
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `user` | `WorkspaceStandingUser` | The target user. Normally a [user summary](/v8/data-models/user#user-summary) (its `avatarFile` with `include: "files"`), but **only `id` is guaranteed** — see the note below. |
-| `reasons` | `WorkspaceAuthorityReasonDetail[]` | Why the user has standing — structured `{ type, viaWorkspaceId? }` entries. `viaWorkspaceId` names the granting ancestor and appears on `ancestor-owner` / `reach-holder` only. |
-| `capabilities` | `string[]?` | The **resolved** capability set (direct + reach + ownership). **Fenced** — see the warning above. **`view` is implied by every other capability**, so anyone with standing carries it. |
-| `permissions` | `string[]?` | **Per-node** permissions (direct membership on this workspace only; may be empty). **Fenced.** |
-| `rank` | `number \| null` (optional) | Direct-membership rank, or `null` for owners / ancestor-owners / reach-only holders. **Fenced.** |
-| `relativeRank` | `number \| null` (optional) | The target's position as an **offset from you**: `2` = two rungs below you, `-3` = three rungs *above* you, `0` = your peer. `null` exactly when `rank` is. Your own anchor is your member row here if you hold one, apex otherwise. **Fenced** with `rank`. |
-| `title` | `string \| null` | Cosmetic title. |
-| `metadata` | `Record<string, any>` | Opaque member metadata. |
+<ResponseField name="user" type="WorkspaceStandingUser">
+  The target as a [user summary](/v8/data-models/user#user-summary), or `{ id }` alone when no user has that id. The type guarantees only `id`.
+</ResponseField>
 
-<Note>
-  **Only `user.id` is guaranteed.** The server returns a user summary when the user row still exists, and falls back to `{ id }` alone when it does not — a deleted user with a lingering membership row is a reachable case. The SDK type reflects this: `id` is required and every other field is optional, so read the rest defensively (`standing.user.username ?? "Deleted user"`).
-</Note>
+<ResponseField name="reasons" type="WorkspaceAuthorityReasonDetail[]">
+  Why the target has standing, one `{ type, viaWorkspaceId? }` entry per grant: `"owner"`, `"member"`, `"ancestor-owner"` or `"reach-holder"`, with `viaWorkspaceId` naming the workspace above for the last two. Empty when they have no relation.
+</ResponseField>
+
+<ResponseField name="capabilities" type="WorkspaceCapability[] | undefined">
+  Fenced. Everything Sublay lets them do here: their member row's capabilities, those reaching down from above, and all seven for an owner of this workspace or one above. Includes `"view"` whenever they have a relation.
+</ResponseField>
+
+<ResponseField name="permissions" type="string[] | undefined">
+  Fenced. Your own permission strings from their member row here; `[]` for an owner or a reach-holder.
+</ResponseField>
+
+<ResponseField name="rank" type="number | null | undefined">
+  Fenced. Their rank on their member row here, `0` being the most senior, or `null` without a member row.
+</ResponseField>
+
+<ResponseField name="relativeRank" type="number | null | undefined">
+  Fenced. Their rank as an offset from the signed-in user: `2` is two rungs below, `0` a peer, `-3` three above. `null` when `rank` is. The signed-in user is measured from their own member row here, or from one step above rank `0` without one.
+</ResponseField>
+
+<ResponseField name="title" type="string | null">
+  Their title on this workspace, or for the owner the title they set themselves; `null` when there is none.
+</ResponseField>
+
+<ResponseField name="metadata" type="Record<string, any>">
+  Their member row's metadata, or the owner's own; `{}` when there is none.
+</ResponseField>
 
 ## Error Codes
 
-| Code | Status | Meaning |
-|------|--------|---------|
-| `workspace/own-member-id` | 400 | `targetUserId` is your own id. Use [`useFetchMyWorkspaceMembership`](/v8/hooks/workspaces/use-fetch-my-workspace-membership). |
-| `workspace/not-found` | 404 | No such workspace, or you have no relation to it (answered alike). |
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as a missing `workspaceId` or `targetUserId`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `workspace/own-member-id` | `targetUserId` is the signed-in user; use [`useFetchMyWorkspaceMembership`](/v8/hooks/workspaces/use-fetch-my-workspace-membership) |
+| `workspace/not-found` | The workspace doesn't exist, or the user has no relation to it |
+| `workspace/invalid-params` | `workspaceId` or `targetUserId` isn't a UUID |
 
 ## See Also
 
-- [`useFetchWorkspaceMembers`](/v8/hooks/workspaces/use-fetch-workspace-members) — the whole roster
-- [`useFetchMyWorkspaceMembership`](/v8/hooks/workspaces/use-fetch-my-workspace-membership) — the same record, for yourself
-- [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) — your own resolved authority
-- [Fetch Member Standing API](/v8/api-reference/workspaces/members/fetch-member-standing)
+- [Fetch Member Standing](/v8/api-reference/workspaces/members/fetch-member-standing): the endpoint
+- [Fetch workspace members](/v8/hooks/workspaces/use-fetch-workspace-members): the whole roster
+- [Update workspace member](/v8/hooks/workspaces/use-update-workspace-member)
+- [Fetch my workspace membership](/v8/hooks/workspaces/use-fetch-my-workspace-membership): your own

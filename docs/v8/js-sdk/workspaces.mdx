@@ -252,190 +252,235 @@ The new owner doesn't have to be a member. If they were, their member row keeps 
 
 ## Membership
 
+Every function here acts as the signed-in user. A refused call rejects with the HTTP client's error, with the code in `error.response.data.code`.
+
 ### fetchWorkspaceMembers
 
-The [unified roster](/v8/api-reference/workspaces/members/list-members) — `WorkspaceRosterResponse` (`{ data: WorkspaceRosterEntry[] }`), or `WorkspaceRosterCountsResponse` with `countOnly`. Never paginated. Requires roster visibility — **any relation** to the workspace.
-
-<Warning>
-  **`rank`, `relativeRank`, `capabilities` and `permissions` are fenced on other users' entries.** They are omitted (absent — not `null`) unless the bearer-token user holds one of the four people-operating capabilities (`invite`, `remove-member`, `edit-member-access`, `edit-member-profile`) or is the `owner` / an `ancestor-owner` — evaluated **per node**, so with `include=descendants` each `descendant-member` reason is judged on its own workspace and authority over the parent does not unfence a **sealed** child. The caller's own entry always carries them. Who is on the roster — `user`, reason `type`s, `title`, `metadata`, `viaWorkspaceId` — stays visible to any relation, so read the fenced fields defensively (`reason.capabilities ?? []`).
-
-  A `member` reason carries **both rank coordinates**: absolute `rank` and `relativeRank`, the member's position as an offset from you (`1` = one rung below you, `-3` = three above). `descendant-member` reasons carry `rank` only. `relativeRank` is fenced *with* `rank` because it is `rank` minus a number you already know.
-</Warning>
+Fetches the workspace's [roster](/v8/api-reference/workspaces/members/list-members) as the signed-in user sees it: one entry per person, each with the `reasons` they are related to the workspace. With `countOnly`, it returns counts instead.
 
 **Endpoint:** [`GET /workspaces/:workspaceId/members`](/v8/api-reference/workspaces/members/list-members)
 
 ```typescript
-const roster = await sublay.workspaces.fetchWorkspaceMembers({ workspaceId: "ws_abc" });
-const counts = await sublay.workspaces.fetchWorkspaceMembers({ workspaceId: "ws_abc", countOnly: true });
+const result = await sublay.workspaces.fetchWorkspaceMembers({
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
+  include: ["ancestorOwners", "files"],
+});
+
+if ("data" in result) {
+  for (const entry of result.data) {
+    const kinds = entry.reasons.map((reason) => reason.type).join(", ");
+    console.log(entry.user.username ?? entry.user.id, kinds);
+  }
+}
+
+const counts = await sublay.workspaces.fetchWorkspaceMembers({
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
+  countOnly: true,
+});
+
+if ("counts" in counts) {
+  console.log(`${counts.total} seats, ${counts.distinctUsers} people`);
+}
 ```
 
-<ParamField body="workspaceId" type="string" required />
-<ParamField body="include" type="WorkspaceMemberIncludeParam">A single value or an array of `"ancestorOwners"`, `"reachHolders"`, `"descendants"` (add-on buckets) and `"files"` (each person's `user.avatarFile`, `null` when there is none or the files-images bundle isn't installed).</ParamField>
-<ParamField body="countOnly" type="boolean" />
+The return type is a union of the two shapes whatever you pass, so narrow it with `"data" in result` or `"counts" in result`, as above.
 
-On each roster entry's `user` field **only `id` is guaranteed** (`WorkspaceStandingUser`): a [user summary](/v8/data-models/user#user-summary) when the user row still exists, `{ id }` alone when it does not. Read the rest defensively (`entry.user.username ?? "Deleted user"`).
+Any relation to the workspace lets the user read the roster. `rank`, `relativeRank`, `capabilities` and `permissions` on other people's reasons are left out unless the user is an owner, an ancestor owner, or holds `invite`, `remove-member`, `edit-member-access` or `edit-member-profile` on the workspace, so read them as `reason.capabilities ?? []`. A `descendant-member` reason is judged on its own workspace. The user's own entry always has them. See [Who sees the access fields](/v8/api-reference/workspaces/members/list-members#who-sees-the-access-fields).
+
+<ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
+<ParamField body="include" type="WorkspaceMemberIncludeParam">A single value or an array. `"ancestorOwners"`, `"reachHolders"` and `"descendants"` add those people to the roster; `"files"` adds each person's `user.avatarFile` (`null` when there is none or the files-images bundle isn't installed). Left out, the roster holds the owner and the direct members.</ParamField>
+<ParamField body="countOnly" type="boolean" default={false}>`true` returns the number of people of each kind instead of the roster.</ParamField>
+
+**Returns:** `Promise<WorkspaceRosterResponse | WorkspaceRosterCountsResponse>`. The roster is `{ data: WorkspaceRosterEntry[] }`, the owner first, never paginated. Each entry's `user` is a [user summary](/v8/data-models/user#user-summary). The counts are `{ counts, total, distinctUsers }`: see [Counts](/v8/api-reference/workspaces/members/list-members#response).
+
+**Errors:** `404 workspace/not-found` (no such workspace, or the user has no relation to it), `400 workspace/invalid-query` (an unknown `include` value or an undeclared field), `400 workspace/invalid-params` (`workspaceId` isn't a UUID).
 
 ---
 
 ### fetchMyWorkspaceMembership
 
-The logged-in user's own resolved standing on a workspace (`GET /workspaces/:workspaceId/members/me`): the same `WorkspaceMemberStanding` record [fetchWorkspaceMemberStanding](#fetchworkspacememberstanding) returns for another user. Your own access is never fenced, so `capabilities`, `permissions`, `rank` and `relativeRank` are always present; `relativeRank` is `0` when you hold a member row on this workspace and `null` when you don't (an owner or ancestor owner without one). A user with no relation to the workspace gets `404 workspace/not-found`, as for a missing workspace. See [Fetch My Membership](/v8/api-reference/workspaces/members/fetch-my-membership).
+Fetches the signed-in user's own standing on a workspace: why they can open it, and their capabilities, permissions and rank.
 
 **Endpoint:** [`GET /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/fetch-my-membership)
 
 ```typescript
 const me = await sublay.workspaces.fetchMyWorkspaceMembership({
-  workspaceId: "ws_abc",
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
 });
+
+const canInvite = me.capabilities?.includes("invite") ?? false;
 ```
 
-<ParamField body="workspaceId" type="string" required />
+A user's own access is never hidden from them, so `capabilities`, `permissions`, `rank` and `relativeRank` are always present here, though typed optional. `relativeRank` is `0` when the user holds a member row on this workspace and `null` when they don't (the owner, an ancestor owner, or a reach-holder).
 
-<ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
-</ParamField>
+<ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
+<ParamField body="include" type="FilesIncludeParam">A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed).</ParamField>
 
-Returns `WorkspaceMemberStanding`.
+**Returns:** `Promise<WorkspaceMemberStanding>`. See [Fetch My Membership](/v8/api-reference/workspaces/members/fetch-my-membership#response).
+
+**Errors:** `404 workspace/not-found` (no such workspace, or the user has no relation to it), `400 workspace/invalid-query`, `400 workspace/invalid-params`.
 
 ---
 
 ### fetchWorkspaceMemberStanding
 
-Another user's resolved standing, addressed by user id — works for any relation, including users with no direct member row. Requires roster visibility — **any relation** to the workspace. Passing your own user id as `targetUserId` is refused with `400 workspace/own-member-id`: read your own with [fetchMyWorkspaceMembership](#fetchmyworkspacemembership).
-
-<Warning>
-  **`capabilities`, `permissions`, `rank` and `relativeRank` are fenced.** They are omitted unless the bearer-token user holds one of the four people-operating capabilities (`invite`, `remove-member`, `edit-member-access`, `edit-member-profile`) or is the `owner` / an `ancestor-owner` — all judged on **this** workspace, a per-node verdict that says nothing about any other node. `user`, `reasons`, `title` and `metadata` are always returned. `relativeRank` is the target's rank as an offset from you (negative = senior to you), `null` exactly when `rank` is.
-</Warning>
+Fetches another user's standing on a workspace, as the signed-in user sees it. It works for anyone related to the workspace, with or without a member row.
 
 **Endpoint:** [`GET /workspaces/:workspaceId/members/:userId`](/v8/api-reference/workspaces/members/fetch-member-standing)
 
 ```typescript
 const standing = await sublay.workspaces.fetchWorkspaceMemberStanding({
-  workspaceId: "ws_abc",
-  targetUserId: "usr_pat",
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
+  targetUserId: "c3a9e7d2-1b4f-4e6a-8d5c-2f7b9a0e1d36",
 });
+
+if (standing.reasons.length === 0) {
+  // The target has no relation to this workspace.
+}
 ```
 
-<ParamField body="workspaceId" type="string" required />
-<ParamField body="targetUserId" type="string" required>The **target** whose standing to read (path param, not an actor).</ParamField>
+A target with no relation to the workspace, or an id that matches no user, gets `reasons: []` and `user: { id }`, not an error. `rank`, `relativeRank`, `capabilities` and `permissions` are left out unless the signed-in user is an owner, an ancestor owner, or holds one of the four people capabilities on this workspace.
 
-<ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
-</ParamField>
+<ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
+<ParamField body="targetUserId" type="string" required>The user whose standing to read. The signed-in user's own id is refused with `400 workspace/own-member-id`: use [fetchMyWorkspaceMembership](#fetchmyworkspacemembership).</ParamField>
+<ParamField body="include" type="FilesIncludeParam">A single value or an array; the only value is `"files"`, which adds the user's `avatarFile`.</ParamField>
 
-Returns `WorkspaceMemberStanding`. On its `user` field **only `id` is guaranteed** (`WorkspaceStandingUser`): the server returns a [user summary](/v8/data-models/user#user-summary) (its `avatarFile` with `include: "files"`) when the user row still exists and falls back to `{ id }` alone when it does not — a deleted user with a lingering membership row is a reachable case. Read the rest defensively (`standing.user.username ?? "Deleted user"`).
+**Returns:** `Promise<WorkspaceMemberStanding>`. See [Fetch Member Standing](/v8/api-reference/workspaces/members/fetch-member-standing#response).
 
-`reasons` is an array of structured `{ type, viaWorkspaceId? }` entries — the same shape a roster entry's `reasons` carries — so you learn which ancestor grants an `ancestor-owner` / `reach-holder` standing.
+**Errors:** `400 workspace/own-member-id`, `404 workspace/not-found` (no such workspace, or the user has no relation to it), `400 workspace/invalid-query`, `400 workspace/invalid-params` (an id isn't a UUID).
 
 ---
 
 ### updateWorkspaceMember
 
-Two capability tiers: **powerful** fields (`capabilities`, `permissions`, and rank as either `rank` or `relativeRank`) need `edit-member-access` plus the rank rule and [no-escalation](/v8/data-models/workspace-member#no-privilege-escalation); **cosmetic** fields (`title`, `metadata`) need only `edit-member-profile`. It edits another member: passing your own user id as `targetUserId` is refused with `400 workspace/own-member-id`. Edit your own `title`, with no capability, with [updateMyWorkspaceMembership](#updatemyworkspacemembership). The workspace's owner is never a target, for anyone: naming them gets `404 workspace/not-found`, and their `title` and `metadata` are theirs alone to set, with updateMyWorkspaceMembership.
-
-Rank moves in **either coordinate**, never both; omitting both means **rank unchanged**. See [choosing a rank](/v8/sdk/workspaces/overview#choosing-a-rank).
+Edits another member's access (capabilities, permissions, rank) or profile (title, metadata).
 
 **Endpoint:** [`PATCH /workspaces/:workspaceId/members/:userId`](/v8/api-reference/workspaces/members/update-member)
 
 ```typescript
 const member = await sublay.workspaces.updateWorkspaceMember({
-  workspaceId: "ws_abc",
-  targetUserId: "usr_pat",
-  capabilities: ["view", "invite"],
-  rank: 3,
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
+  targetUserId: "c3a9e7d2-1b4f-4e6a-8d5c-2f7b9a0e1d36",
+  capabilities: ["invite", "edit-member-profile"],
+  relativeRank: 1,
 });
 ```
 
-<ParamField body="workspaceId" type="string" required />
-<ParamField body="targetUserId" type="string" required>The member being edited (path param, not an actor).</ParamField>
-<ParamField body="capabilities" type="string[]" />
-<ParamField body="permissions" type="string[]">At most 100.</ParamField>
-<ParamField body="rank" type="number">Absolute. Mutually exclusive with `relativeRank`; omit both to leave rank unchanged.</ParamField>
-<ParamField body="relativeRank" type="number">An offset from you — `1` = one rung below me. Must be `>= 1`. Resolved to an absolute rank at write time and frozen. No default.</ParamField>
+Access fields need `edit-member-access`; `title` and `metadata` need `edit-member-profile`. The owner and ancestor owners pass every check. A user with a member row here also needs the target ranked below them, the new rank below them, and every capability and permission they add held themselves ([no escalation](/v8/data-models/workspace-member#no-privilege-escalation)). A profile-only edit has no rank check. The owner is never a target: naming them gets `404 workspace/not-found`.
+
+<ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
+<ParamField body="targetUserId" type="string" required>The member to edit. The signed-in user's own id is refused with `400 workspace/own-member-id`: use [updateMyWorkspaceMembership](#updatemyworkspacemembership).</ParamField>
+<ParamField body="capabilities" type="WorkspaceCapability[]">Replaces the member's capabilities. Values: `"view"`, `"invite"`, `"remove-member"`, `"edit-member-access"`, `"edit-member-profile"`, `"create-sub-workspace"`, `"edit-workspace"`. Any other value is a `400`.</ParamField>
+<ParamField body="permissions" type="string[]">Replaces the member's permissions: your own strings, at most 100, each up to 255 characters.</ParamField>
+<ParamField body="rank" type="number">The new absolute rank, `0` to `2147483647`; lower is more senior. Not with `relativeRank`. Leave both out to keep the rank.</ParamField>
+<ParamField body="relativeRank" type="number">The new rank as rungs below the signed-in user, from `1`: their rank plus this, or this minus one when they have no member row here (the owner's `1` is rank `0`). Stored as an absolute rank. See [choosing a rank](/v8/sdk/workspaces/overview#choosing-a-rank).</ParamField>
 <ParamField body="title" type="string | null">Trimmed, up to 100 characters. `null` or an empty string clears it (see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set)).</ParamField>
-<ParamField body="metadata" type="object" />
+<ParamField body="metadata" type="Record<string, any>">Replaces the member's metadata, any JSON object up to 64 KB.</ParamField>
+
+**Returns:** `Promise<WorkspaceMember>`, the updated [member](/v8/data-models/workspace-member).
+
+**Errors:** `403 workspace/forbidden` (the user lacks the capability), `403 workspace/insufficient-rank`, `403 workspace/no-escalation`, `404 workspace/not-found` (no such workspace, the user has no relation to it, or the target isn't a direct member), `400 workspace/invalid-body`, `400 workspace/own-member-id`. See [Update Member](/v8/api-reference/workspaces/members/update-member#error-responses).
 
 ---
 
 ### updateMyWorkspaceMembership
 
-The logged-in user edits their own profile on a workspace (`PATCH /workspaces/:workspaceId/members/me`). Needs no capability. A member edits their `title` only; a member's other fields are edited by a member with the capability, through [updateWorkspaceMember](#updateworkspacemember). The workspace's **owner** edits their `title` and `metadata` here, and only here: they are profile only and change nothing about the owner's authority. A user who can see the workspace but is not its owner and holds no member row on it gets `403 workspace/not-member`; one with no relation to it gets `404 workspace/not-found`, as for a missing workspace. See [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership).
+Edits the signed-in user's own profile on a workspace. A member sets their `title`; the owner sets their `title` and `metadata`. Needs no capability.
 
 **Endpoint:** [`PATCH /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/update-my-membership)
 
 ```typescript
 const member = await sublay.workspaces.updateMyWorkspaceMembership({
-  workspaceId: "ws_abc",
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
   title: "Frontend Lead",
 });
 ```
 
-<ParamField body="workspaceId" type="string" required />
-<ParamField body="title" type="string | null">Trimmed, up to 100 characters. `null` or an empty string clears it. Required for a member; the owner sends `title`, `metadata` or both. Leaving it out keeps the current title.</ParamField>
-<ParamField body="metadata" type="object">**The owner only.** Replaces the owner's metadata (up to 64 KB). Anyone else who sends it gets `400 workspace/unsupported-param`, even with no member row here (refused before the row is looked up).</ParamField>
+A member's other fields are changed by someone with the capability, through [updateWorkspaceMember](#updateworkspacemember). The owner's `title` and `metadata` are set only here, and change nothing about the owner's access.
 
-Returns `WorkspaceMember | WorkspaceOwnerProfile`: for a member, the same `WorkspaceMember` record [updateWorkspaceMember](#updateworkspacemember) returns; for the owner, a `WorkspaceOwnerProfile`, the same fields holding the profile only, with `rank: null` and empty `capabilities` / `permissions`, since the owner's access comes from ownership.
+<ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
+<ParamField body="title" type="string | null">Trimmed, up to 100 characters. `null` or an empty string clears it. Required for a member; the owner sends `title`, `metadata` or both.</ParamField>
+<ParamField body="metadata" type="Record<string, any>">The owner only: replaces the owner's metadata, up to 64 KB. Anyone else who sends it gets `400 workspace/unsupported-param`.</ParamField>
+
+**Returns:** `Promise<WorkspaceMember | WorkspaceOwnerProfile>`: the updated member row, or for the owner a [`WorkspaceOwnerProfile`](/v8/data-models/workspace-member#the-owner-profile) with `rank: null` and empty `capabilities` and `permissions`.
+
+**Errors:** `403 workspace/not-member` (the user can see the workspace but is neither its owner nor a member), `404 workspace/not-found`, `400 workspace/unsupported-param`, `400 workspace/invalid-body`. See [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership#error-responses).
 
 ---
 
 ### removeWorkspaceMember
 
-Removes another member from **this node only**. Requires `remove-member` and is **rank-bounded**; sole-owner protected. Passing your own user id as `targetUserId` is refused with `400 workspace/own-member-id`: to leave, use [leaveWorkspace](#leaveworkspace).
+Removes another member from this workspace only. Their memberships on sub-workspaces stay.
 
 **Endpoint:** [`DELETE /workspaces/:workspaceId/members/:userId`](/v8/api-reference/workspaces/members/remove-member)
 
 ```typescript
 await sublay.workspaces.removeWorkspaceMember({
-  workspaceId: "ws_abc",
-  targetUserId: "usr_pat",
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
+  targetUserId: "c3a9e7d2-1b4f-4e6a-8d5c-2f7b9a0e1d36",
 });
 ```
 
-<ParamField body="workspaceId" type="string" required />
-<ParamField body="targetUserId" type="string" required>The member to remove (path param, not an actor).</ParamField>
+Needs `remove-member`. A user with a member row here, who isn't an owner or ancestor owner, can remove only members ranked below them. The owner can't be removed (`409 workspace/sole-owner`).
+
+<ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
+<ParamField body="targetUserId" type="string" required>The member to remove. The signed-in user's own id is refused with `400 workspace/own-member-id`: use [leaveWorkspace](#leaveworkspace).</ParamField>
+
+**Returns:** `Promise<void>`.
+
+**Errors:** `403 workspace/forbidden`, `403 workspace/insufficient-rank`, `409 workspace/sole-owner`, `404 workspace/not-found` (no such workspace, the user has no relation to it, or the target isn't a direct member), `400 workspace/own-member-id`. See [Remove Member](/v8/api-reference/workspaces/members/remove-member#error-responses).
 
 ---
 
 ### removeWorkspaceMemberFromSubtree
 
-Removes the target's direct memberships on this workspace and every descendant you can reach. Passing your own user id as `targetUserId` is refused with `400 workspace/own-member-id`. Requires `remove-member`, rank-bounded **per node**. If the target owns this workspace or a descendant, it is refused with `409 workspace/owns-descendants` and nothing is removed. Owned workspaces you have standing on always count and are named in `ownedWorkspaces`. Ones you have no standing on (for example sealed sub-workspaces) count only when the target holds a membership this call would remove, and are listed as `{ id: null, name: null }` after the named ones. An owner of each workspace (or an ancestor owner) must transfer or delete it before you retry. See [Remove From Subtree](/v8/api-reference/workspaces/members/remove-from-subtree).
+Removes a user's memberships on this workspace and every sub-workspace below it that the signed-in user can reach, in one call.
 
 **Endpoint:** [`POST /workspaces/:workspaceId/members/:userId/remove-from-subtree`](/v8/api-reference/workspaces/members/remove-from-subtree)
 
 ```typescript
 const { removed, skipped } =
   await sublay.workspaces.removeWorkspaceMemberFromSubtree({
-    workspaceId: "ws_root",
-    targetUserId: "usr_pat",
+    workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
+    targetUserId: "c3a9e7d2-1b4f-4e6a-8d5c-2f7b9a0e1d36",
   });
 
 if (skipped.length > 0) {
-  // NOT fully offboarded — memberships survived in branches you cannot reach.
-  // `id`/`name` are null where you have no standing on that workspace.
-  console.warn("Still a member of", skipped.length, "workspace(s):", skipped);
+  // The user still belongs to workspaces you can't reach: ask an owner.
+  console.warn(`Still a member of ${skipped.length} workspace(s)`, skipped);
 }
 ```
 
-<Warning>
-  **A non-owner's sweep may be partial.** It stops at sealed sub-workspaces (`inheritsFromParent = false`), so the target can keep a membership you never saw. Always check `skipped` — `removed` alone does **not** mean the user is gone from the subtree. Every retained membership has an entry in `skipped`, and an owner or ancestor owner always gets it empty. Where you have no standing on a skipped workspace its `id` and `name` come back `null`: you learn *that* a membership survived, not *where* — escalate to an owner of that branch.
-</Warning>
+Needs `remove-member`, judged on each workspace. An owner of this workspace or one above it clears every workspace below; anyone else's sweep stops where their reach or rank does, and each membership left behind has an entry in `skipped` (with `id` and `name` `null` where the user has no standing). If the target owns this workspace or one below it, nothing is removed and the call fails with `409 workspace/owns-descendants`, listing them in `ownedWorkspaces`.
 
-<ParamField body="workspaceId" type="string" required />
-<ParamField body="targetUserId" type="string" required>The user to offboard (path param, not an actor).</ParamField>
+<ParamField body="workspaceId" type="string" required>The workspace to sweep from.</ParamField>
+<ParamField body="targetUserId" type="string" required>The user to remove. The signed-in user's own id is refused with `400 workspace/own-member-id`.</ParamField>
+
+**Returns:** `Promise<RemoveWorkspaceMemberFromSubtreeResponse>`: `{ removed, skipped }`. `removed` has one `{ workspaceId, userId }` per membership removed; `skipped` has one `{ id, name, reason }` per membership left behind. A user with no membership in reach gets both empty. See [Remove From Subtree](/v8/api-reference/workspaces/members/remove-from-subtree#response).
+
+**Errors:** `403 workspace/forbidden`, `403 workspace/insufficient-rank`, `409 workspace/owns-descendants`, `404 workspace/not-found`, `400 workspace/own-member-id`. See [Remove From Subtree](/v8/api-reference/workspaces/members/remove-from-subtree#error-responses).
 
 ---
 
 ### leaveWorkspace
 
-**Self-service** — removes the bearer-token user's *own* direct membership on this node only. No capability required. An owner cannot leave (`409 workspace/sole-owner`); transfer or delete first. A user who only reaches in, with no direct membership here, gets `403 workspace/not-member`; one who can't see the workspace gets `404 workspace/not-found`, as for a missing one.
+Removes the signed-in user's own membership on this workspace only. Needs no capability.
 
 **Endpoint:** [`DELETE /workspaces/:workspaceId/members/me`](/v8/api-reference/workspaces/members/leave-workspace)
 
 ```typescript
-await sublay.workspaces.leaveWorkspace({ workspaceId: "ws_abc" });
+await sublay.workspaces.leaveWorkspace({
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
+});
 ```
 
-<ParamField body="workspaceId" type="string" required />
+The owner can't leave (`409 workspace/sole-owner`): transfer or delete the workspace first.
+
+<ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
+
+**Returns:** `Promise<void>`.
+
+**Errors:** `409 workspace/sole-owner`, `403 workspace/not-member` (the user can see the workspace but holds no member row on it), `404 workspace/not-found`. See [Leave Workspace](/v8/api-reference/workspaces/members/leave-workspace#error-responses).
 
 ---
 

@@ -1,7 +1,7 @@
 ---
 title: "Fetch My Membership"
 api: "GET /v8/:projectId/workspaces/:workspaceId/members/me"
-description: "The acting user's own full standing on a workspace"
+description: "The acting user's own standing on a workspace, with title and metadata"
 ---
 
 | Request | `GET /v8/:projectId/workspaces/:workspaceId/members/me` |
@@ -10,9 +10,11 @@ description: "The acting user's own full standing on a workspace"
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 500 requests per 5 minutes per IP |
 
-Returns the acting user's own standing on a workspace: the token's user, or the user a service key names in `actingUserId`. `me` in the path always means that user. The response is the same record [Fetch Member Standing](/v8/api-reference/workspaces/members/fetch-member-standing) returns for another user, and the same shape as one roster row.
+Returns the acting user's own standing on a workspace: the token's user, or the user a service key names in `actingUserId`. `me` in the path always means that user. The response is the record [Fetch Member Standing](/v8/api-reference/workspaces/members/fetch-member-standing) returns for another user, and nothing in it is hidden: `capabilities`, `permissions`, `rank` and `relativeRank` are always present.
 
-A user with no relation to the workspace (not its owner, an ancestor owner, a member or a reach-holder) can't see it, so they get `404 workspace/not-found`, exactly as for a workspace that doesn't exist. Your own access is **never fenced** — `capabilities`, `permissions`, `rank` and `relativeRank` are always present.
+It is [Fetch Workspace Authority](/v8/api-reference/workspaces/fetch-authority) plus the user's `title`, `metadata` and `user` summary, so use it for a "your membership" card.
+
+A user with no relation to the workspace (not its owner, an owner above it, a member or a reach-holder) gets `404 workspace/not-found`, exactly as for a workspace that doesn't exist. Treat that `404` as "no standing here".
 
 <Note>
   **Your own membership is `/workspaces/:workspaceId/members/me`**: `GET` to read it, [`PATCH`](/v8/api-reference/workspaces/members/update-my-membership) to edit your title (and, as the owner, your metadata), [`DELETE`](/v8/api-reference/workspaces/members/leave-workspace) to leave. The `/workspaces/:workspaceId/members/:userId` routes ([read](/v8/api-reference/workspaces/members/fetch-member-standing), [edit](/v8/api-reference/workspaces/members/update-member), [remove](/v8/api-reference/workspaces/members/remove-member), [remove from subtree](/v8/api-reference/workspaces/members/remove-from-subtree)) act on other members and refuse your own id with `400 workspace/own-member-id`.
@@ -27,20 +29,20 @@ A user with no relation to the workspace (not its owner, an ancestor owner, a me
 ## Query Parameters
 
 <ParamField query="include" type="string | string[]">
-  `files` — adds the `user`'s `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  `files` adds the `user`'s `avatarFile`, `null` when they have none or the `files-images` bundle isn't installed. Without it there is no `avatarFile` key. The only value. A comma-separated value or a repeated parameter; matching ignores case. Any other value is `400 workspace/invalid-query`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 <ParamField query="actingUserId" type="string">
-  Service keys only, and **required** with one: the user whose standing is returned. A key that names nobody is refused with `400 workspace/missing-user-id`. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
+  Service key only, and required with one: the user this request acts as, whose standing is returned. Without it, a service key gets `400 workspace/missing-user-id`. An id that matches no user gets `404 workspace/user-not-found`. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
 </ParamField>
 
 ## Response
 
 ```json
 {
-  "user": { "id": "u_pat" },
+  "user": { "id": "8c41f2a7-5d0e-4b19-a3c6-7e9f1b2d4a50", "username": "pat" },
   "reasons": [{ "type": "member" }],
-  "capabilities": ["view", "invite"],
+  "capabilities": ["invite", "view"],
   "permissions": ["deploy"],
   "rank": 3,
   "relativeRank": 0,
@@ -49,22 +51,41 @@ A user with no relation to the workspace (not its owner, an ancestor owner, a me
 }
 ```
 
-- `reasons` — structured `{ type, viaWorkspaceId? }` entries; `viaWorkspaceId` appears on `ancestor-owner` / `reach-holder` entries only.
-- `capabilities` — the **resolved** set (direct + reach + ownership). **`view` is implied by every other capability.**
-- `permissions` — **per-node** (the direct membership on this workspace only; may be empty).
-- `rank` — the direct-membership rank, or `null` when the user is not a member here (the owner, an ancestor-owner or a reach-only holder).
-- `relativeRank` — `0` when the user holds a member row here (they are measured from themselves), `null` when they don't.
-- `title` / `metadata` — from the direct member row, or for the workspace's owner the title and metadata they set with [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership); `null` / `{}` when there are none.
-- `user` — the user as a [user summary](/v8/data-models/user#user-summary) (its `avatarFile` with `include=files`), or `{ id }` alone when the user record no longer exists. The examples show `{ id }` for brevity.
+<ResponseField name="user" type="object">
+  The acting user as a [user summary](/v8/data-models/user#user-summary), with `avatarFile` when `include` has `files`.
+</ResponseField>
+
+<ResponseField name="reasons" type="{ type, viaWorkspaceId? }[]">
+  Why the user has standing, one entry per grant, never empty: `owner`, `member`, `ancestor-owner` or `reach-holder`. `viaWorkspaceId` names the workspace above that grants an `ancestor-owner` or `reach-holder` entry.
+</ResponseField>
+
+<ResponseField name="capabilities" type="string[]">
+  Everything Sublay lets them do here: their member row's capabilities, those reaching down from above, and all seven for an owner of this workspace or one above it. Always includes `view`.
+</ResponseField>
+
+<ResponseField name="permissions" type="string[]">
+  Your own permission strings from their member row on this workspace. They don't pass down from workspaces above, so an owner or a reach-holder has `[]`.
+</ResponseField>
+
+<ResponseField name="rank" type="number | null">
+  The rank on their member row here, `0` being the most senior, or `null` without a member row (an owner, an owner above, or a reach-holder).
+</ResponseField>
+
+<ResponseField name="relativeRank" type="number | null">
+  `0` when they have a member row here (they are measured from themselves), `null` when they don't.
+</ResponseField>
+
+<ResponseField name="title" type="string | null">
+  Their title: from their member row, or for the workspace's owner the title they set with [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership). `null` when there is none.
+</ResponseField>
+
+<ResponseField name="metadata" type="object">
+  Their member row's `metadata`, or the owner's own metadata; `{}` when there is none.
+</ResponseField>
 
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Invalid Path Parameter — 400">
-    ```json
-    { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
-    ```
-  </Accordion>
   <Accordion title="Missing Acting User — 400">
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "workspace/missing-user-id" }
@@ -81,13 +102,19 @@ A user with no relation to the workspace (not its owner, an ancestor owner, a me
     ```json
     { "error": "A GET request takes no body: send its fields in the query string. Received: `actingUserId`.", "code": "workspace/body-not-allowed", "params": ["actingUserId"] }
     ```
-    A `GET` takes every field, `actingUserId` included, in the query string.
+    A `GET` takes every field, `actingUserId` included, in the query string, so any request body is refused: a JSON object with keys, a non-empty array, or a non-JSON payload such as multipart (then `params` is omitted). An absent body and `{}` pass.
   </Accordion>
-  <Accordion title="User Not Found — 404">
+  <Accordion title="Invalid Query — 400">
     ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
+    { "error": "Unrecognized key: \"sort\".", "code": "workspace/invalid-query", "param": "sort" }
     ```
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A query parameter this route doesn't declare (it takes `include` and `actingUserId`), an `include` value other than `files`, an `actingUserId` that isn't a UUID (an empty `actingUserId=` included), or a `userId`. `param` names the field. The cache-busters `_` and `_t` are dropped instead. See [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
+  </Accordion>
+  <Accordion title="Invalid Path Parameter — 400">
+    ```json
+    { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
+    ```
+    Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
   </Accordion>
   <Accordion title="Not Found — 404">
     ```json
@@ -95,10 +122,19 @@ A user with no relation to the workspace (not its owner, an ancestor owner, a me
     ```
     No workspace with this id exists in this project, or the acting user has no relation to it: the two answer alike.
   </Accordion>
+  <Accordion title="User Not Found — 404">
+    ```json
+    { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
+    ```
+    Returned when a service key names an `actingUserId` that isn't a user in this project.
+  </Accordion>
 </AccordionGroup>
 
 ## See Also
 
 - [useFetchMyWorkspaceMembership](/v8/hooks/workspaces/use-fetch-my-workspace-membership)
-- [Fetch Member Standing](/v8/api-reference/workspaces/members/fetch-member-standing)
-- [Read Authority](/v8/api-reference/workspaces/fetch-authority)
+- [fetchMyWorkspaceMembership (Node)](/v8/node-sdk/workspaces#fetchmyworkspacemembership)
+- [fetchMyWorkspaceMembership (JS)](/v8/js-sdk/workspaces#fetchmyworkspacemembership)
+- [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership)
+- [Leave Workspace](/v8/api-reference/workspaces/members/leave-workspace)
+- [Fetch Workspace Authority](/v8/api-reference/workspaces/fetch-authority)

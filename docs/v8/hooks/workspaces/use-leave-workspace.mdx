@@ -1,6 +1,6 @@
 ---
 title: "Leave workspace"
-description: "Self-service departure — remove your own membership on this node"
+description: "Remove the signed-in user's own membership of one workspace"
 icon: "plug"
 ---
 
@@ -12,49 +12,75 @@ icon: "plug"
 
 ## Overview
 
-`useLeaveWorkspace` returns a callable that removes the **signed-in user's own** direct membership on **this workspace node only**. Descendant memberships are untouched, and leaving a parent while still owning a child is fine — ownership is independent of membership. Fires `workspace.member.removed`.
+`useLeaveWorkspace` returns a function that removes the signed-in user's own member row on one workspace. Any member may leave; no capability or rank is needed. Memberships of workspaces below stay. To remove someone else, use [`useRemoveWorkspaceMember`](/v8/hooks/workspaces/use-remove-workspace-member).
 
-**Authorization:** self-service. No capability is required; the actor is always the signed-in user, so this hook cannot remove anyone else (use [`useRemoveWorkspaceMember`](/v8/hooks/workspaces/use-remove-workspace-member) for that).
+- **The owner can't leave** (`workspace/sole-owner`): they [transfer ownership](/v8/hooks/workspaces/use-transfer-workspace-ownership) or [delete the workspace](/v8/hooks/workspaces/use-delete-workspace). Leaving a workspace while owning one below it is fine.
+- **A user with no member row here** (their capabilities only reach down from above, or they own a workspace above) gets `workspace/not-member`.
 
-<Note>
-  An **owner** is not a member and cannot leave this way — an owner exits by [transferring ownership](/v8/hooks/workspaces/use-transfer-workspace-ownership) or [deleting](/v8/hooks/workspaces/use-delete-workspace) the workspace. If you have no direct member row here (you only reach in from an ancestor), leaving is a no-op / `404`.
-</Note>
+Show the button only when [`useFetchMyWorkspaceMembership`](/v8/hooks/workspaces/use-fetch-my-workspace-membership) has a `"member"` reason and no `"owner"` one. Nothing updates by itself after leaving: refresh any roster or workspace list you show. Leaving sends the `workspace.member.removed` [webhook](/v8/sdk/workspaces/webhooks).
 
 ## Usage Example
 
 ```tsx
-import { useLeaveWorkspace } from "@sublay/react-js";
+import { useState } from "react";
+import { useLeaveWorkspace, useUser } from "@sublay/react-js";
 
-function LeaveButton({ workspaceId }: { workspaceId: string }) {
+function LeaveButton({ workspaceId, onLeft }: { workspaceId: string; onLeft: () => void }) {
+  const { user } = useUser();
   const leaveWorkspace = useLeaveWorkspace();
+  const [leaving, setLeaving] = useState(false);
+
+  if (!user) return null;
+
+  const leave = async () => {
+    if (leaving || !confirm("Leave this workspace?")) return;
+    setLeaving(true);
+    try {
+      await leaveWorkspace({ workspaceId });
+      onLeft();
+    } catch {
+      alert("Couldn't leave this workspace.");
+    } finally {
+      setLeaving(false);
+    }
+  };
 
   return (
-    <button onClick={() => leaveWorkspace({ workspaceId })}>
-      Leave workspace
+    <button disabled={leaving} onClick={leave}>
+      {leaving ? "Leaving…" : "Leave workspace"}
     </button>
   );
 }
 ```
 
+For a full membership card that shows this button only to members, see [`useFetchMyWorkspaceMembership`](/v8/hooks/workspaces/use-fetch-my-workspace-membership#usage-example).
+
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="workspaceId" type="string" required>
-  The workspace UUID.
+  The workspace's UUID.
 </ParamField>
 
 ## Returns
 
-Resolves to `void` (the endpoint returns `204 No Content`).
+The function resolves to `void` once the membership is removed.
 
 ## Error Codes
 
-| Code | Status | Meaning |
-|------|--------|---------|
-| `workspace/not-found` | 404 | The workspace doesn't exist (or was deleted while the request ran), or you can't see it: one you have no relation to answers exactly like a missing one. |
-| `workspace/not-member` | 403 | You can see the workspace but have no direct membership on it (you only reach in from an ancestor), so there is nothing to leave. |
-| `workspace/sole-owner` | 409 | The sole owner must transfer ownership before leaving. |
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as a missing `workspaceId`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `workspace/sole-owner` | The user owns this workspace and can't leave it |
+| `workspace/not-member` | The user can see the workspace but has no member row on it |
+| `workspace/not-found` | The workspace doesn't exist, or the user has no relation to it |
+| `workspace/invalid-params` | `workspaceId` isn't a UUID |
 
 ## See Also
 
-- [`useRemoveWorkspaceMember`](/v8/hooks/workspaces/use-remove-workspace-member) — remove someone else
-- [Leave Workspace API](/v8/api-reference/workspaces/members/leave-workspace)
+- [Leave Workspace](/v8/api-reference/workspaces/members/leave-workspace): the endpoint
+- [Fetch my workspace membership](/v8/hooks/workspaces/use-fetch-my-workspace-membership)
+- [Remove workspace member](/v8/hooks/workspaces/use-remove-workspace-member): remove someone else
+- [Transfer workspace ownership](/v8/hooks/workspaces/use-transfer-workspace-ownership)

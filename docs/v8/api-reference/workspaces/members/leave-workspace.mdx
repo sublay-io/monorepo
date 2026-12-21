@@ -1,7 +1,7 @@
 ---
 title: "Leave Workspace"
 api: "DELETE /v8/:projectId/workspaces/:workspaceId/members/me"
-description: "Remove your own membership on this node"
+description: "Remove your own membership of one workspace"
 ---
 
 | Request | `DELETE /v8/:projectId/workspaces/:workspaceId/members/me` |
@@ -10,11 +10,14 @@ description: "Remove your own membership on this node"
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Removes the caller's own membership on **this node only** (self-service, no capability). Leaving a parent while still owning a child is fine — ownership is independent of membership. Fires `workspace.member.removed`.
+Removes the acting user's own member row on this workspace: the token's user, or the user a service key names in `actingUserId`. Any member may leave, whatever their rank or capabilities; no capability is needed.
 
-<Note>
-  An **owner** is not a member and cannot leave via this path — an owner exits by transferring ownership or deleting the workspace. Sole-owner protection blocks a sole owner from leaving without transferring first. If the caller has **no direct member row here** (only reaches in from an ancestor), leave is a no-op / 404.
-</Note>
+- **This workspace only.** Memberships of workspaces below it stay. Capabilities that reached down from this membership stop reaching.
+- **The owner can't leave** (`409 workspace/sole-owner`): they hand the workspace on with [Transfer Ownership](/v8/api-reference/workspaces/transfer-ownership) or [delete it](/v8/api-reference/workspaces/delete-workspace). Leaving a workspace while owning one below it is fine: ownership doesn't depend on membership.
+- **An owner of a workspace above** who also has a member row here can leave it; they keep the authority their ownership above gives them.
+- **No member row here** (for example, someone whose capabilities only reach down from above): `403 workspace/not-member`.
+
+A successful leave sends the `workspace.member.removed` [webhook](/v8/sdk/workspaces/webhooks) with the leaving user as both `actingUserId` and `data.userId`, after the response. Account suspension doesn't affect workspaces: a suspended user can leave.
 
 ## Path Parameters
 
@@ -24,15 +27,15 @@ Removes the caller's own membership on **this node only** (self-service, no capa
 
 ## Query Parameters
 
-<ParamField query="actingUserId" type="string" required>
-  Service keys only — the user to act as, whose membership is removed. **Required for a key:** leaving is inherently self-service, so a key that names nobody is refused with `400 workspace/missing-user-id`.
+<ParamField query="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as, who leaves. Without it, a service key gets `400 workspace/missing-user-id`. An id that matches no user gets `404 workspace/user-not-found`. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
 
-  A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
+  To remove someone else, use [Remove Member](/v8/api-reference/workspaces/members/remove-member).
 </ParamField>
 
 ## Response
 
-`204 No Content` on success.
+`204 No Content`, with no body.
 
 ## Error Responses
 
@@ -41,7 +44,7 @@ Removes the caller's own membership on **this node only** (self-service, no capa
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "workspace/missing-user-id" }
     ```
-    A service key called this route without naming an `actingUserId`. Leaving removes *your own* membership row; there is none for the app itself. To remove somebody else, use [Remove Member](/v8/api-reference/workspaces/members/remove-member).
+    A service key sent no `actingUserId`. Leaving removes the acting user's own membership, so the key must name who leaves.
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     ```json
@@ -55,6 +58,12 @@ Removes the caller's own membership on **this node only** (self-service, no capa
     ```
     A `DELETE` takes every field, `actingUserId` included, in the query string, so any request body is refused: a JSON object with keys, a non-empty array, or a non-JSON payload such as multipart (then `params` is omitted). An absent body and `{}` pass.
   </Accordion>
+  <Accordion title="Invalid Query — 400">
+    ```json
+    { "error": "Unrecognized key: \"reason\".", "code": "workspace/invalid-query", "param": "reason" }
+    ```
+    A query parameter other than `actingUserId`, an `actingUserId` that isn't a UUID (an empty `actingUserId=` included), or a `userId`. `param` names the field. The cache-busters `_` and `_t` are dropped instead. See [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
+  </Accordion>
   <Accordion title="Invalid Path Parameter — 400">
     ```json
     { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
@@ -62,16 +71,16 @@ Removes the caller's own membership on **this node only** (self-service, no capa
     Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
   </Accordion>
   <Accordion title="Not a Member — 403">
-    The acting user can see the workspace but has no direct member row on it (for example, they only reach in from an ancestor), so there is nothing to leave.
     ```json
     { "error": "You are not a direct member of this workspace.", "code": "workspace/not-member" }
     ```
+    The acting user can see the workspace but has no member row on it (for example, their capabilities only reach down from above, or they own a workspace above), so there is nothing to leave.
   </Accordion>
   <Accordion title="Not Found — 404">
-    The workspace doesn't exist, or the acting user can't see it (no relation to it at all: not a member, not an owner, no reach from an ancestor), including when it was deleted while this request was being handled. A workspace you can't see answers exactly like one that doesn't exist.
     ```json
     { "error": "Workspace not found.", "code": "workspace/not-found" }
     ```
+    The workspace doesn't exist, or the acting user has no relation to it (not its owner, an owner above it, a member or a reach-holder): the two answer alike. Also returned when the workspace is deleted while this request is handled.
   </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
@@ -79,9 +88,19 @@ Removes the caller's own membership on **this node only** (self-service, no capa
     ```
     Returned when a service key names an `actingUserId` that isn't a user in this project.
   </Accordion>
-  <Accordion title="Sole Owner — 409">
+  <Accordion title="Owner Can't Leave — 409">
     ```json
     { "error": "The workspace owner cannot leave. Transfer ownership or delete the workspace first.", "code": "workspace/sole-owner" }
     ```
+    The acting user owns this workspace, including when ownership was transferred to them while this request was handled.
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [useLeaveWorkspace](/v8/hooks/workspaces/use-leave-workspace)
+- [leaveWorkspace (Node)](/v8/node-sdk/workspaces#leaveworkspace)
+- [leaveWorkspace (JS)](/v8/js-sdk/workspaces#leaveworkspace)
+- [Remove Member](/v8/api-reference/workspaces/members/remove-member): remove someone else
+- [Transfer Ownership](/v8/api-reference/workspaces/transfer-ownership)
+- [Workspace webhooks](/v8/sdk/workspaces/webhooks)

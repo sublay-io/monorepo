@@ -113,6 +113,23 @@ Naming an acting user is not a hint or an audit field. It **binds**: if the name
 Backends that need to do something a normal member could not — reset a team, seed an org, repair a bad grant — act **as the workspace owner**:
 
 ```typescript
+import { SublayClient } from "@sublay/node";
+
+const sublay = await SublayClient.init({
+  projectId: "YOUR_PROJECT_ID",
+  apiKey: process.env.SUBLAY_API_KEY!,
+});
+
+const workspaceId = "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94";
+const targetUserId = "c3a9e7d2-1b4f-4e6a-8d5c-2f7b9a0e1d36";
+const supportUserId = "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57"; // anyone related to the workspace
+
+// Read the workspace as someone who can see it, to learn who owns it.
+const workspace = await sublay.workspaces.fetchWorkspace({
+  workspaceId,
+  actingUserId: supportUserId,
+});
+
 // Full authority, carried out under the owner's user id.
 await sublay.workspaces.updateWorkspaceMember({
   workspaceId,
@@ -122,7 +139,7 @@ await sublay.workspaces.updateWorkspaceMember({
 });
 ```
 
-The owner resolves the full capability vocabulary and apex rank, so nothing is out of reach, and the resulting webhooks carry that user id.
+The owner holds every capability and skips the rank checks, so nothing on the workspace is out of reach. Any webhook the call fires carries the owner's id as `actingUserId`. The owner of a workspace above this one has the same reach.
 
 <Warning>
   **This is naming, not authentication.** A service key may name any user in the project. The server checks that the id is a user in this project (`404 workspace/user-not-found` otherwise), so a deleted user can't be named, but nothing more: the user id on a webhook tells you what the caller **claimed**, with the same trust level as the key itself. It is not evidence a person acted.
@@ -351,29 +368,60 @@ Rank is strict — you may only act on, and invite at, a rank **strictly below**
 |---|---|
 | a rank-6 member, as a rank-5 manager | that manager (`actingUserId: manager.id`) |
 | **another rank-5 manager** | someone ranked 0–4, or the owner |
-| **a rank-0 member** | the **owner** — no ranked member clears the floor |
+| **a rank-0 member** | the **owner**, an ancestor owner, or a reach-holder with no member row here — no one with a member row clears the floor |
 
 If your "add a manager" button is server-driven, act as the owner for it. The floor applies only to an actor with a **direct member row** on the workspace, so it is skipped for an owner or ancestor owner, and for a cross-node [reach](/v8/data-models/workspace#reach-and-the-wall-door-rule) holder with no direct row. A key always names its actor on these routes, so it faces exactly that actor's floors.
 
 ## Choosing a Rank
 
-Almost every rule the ladder enforces is **relative** — act only on someone strictly below you, assign only strictly below yourself (minting rank 0 is the one absolute exception, below) — so rank can be named in either coordinate, on [Create Invite](/v8/api-reference/workspaces/invitations/create-invite) and [Update Member](/v8/api-reference/workspaces/members/update-member) alike:
+Every rule the ladder enforces is **relative** — act only on someone strictly below you, assign only strictly below yourself — so rank can be named in either coordinate, on [Create Invite](/v8/api-reference/workspaces/invitations/create-invite) and [Update Member](/v8/api-reference/workspaces/members/update-member) alike:
 
 ```tsx
-const createWorkspaceInvite = useCreateWorkspaceInvite();
+import { useState } from "react";
+import { useUpdateWorkspaceMember } from "@sublay/react-js";
 
-// Relative — "one rung below me". Usually what you mean.
-await createWorkspaceInvite({ workspaceId, email, relativeRank: 1 });
+function RankButtons({
+  workspaceId,
+  targetUserId,
+}: {
+  workspaceId: string;
+  targetUserId: string;
+}) {
+  const updateWorkspaceMember = useUpdateWorkspaceMember();
+  const [saving, setSaving] = useState(false);
 
-// Absolute — a specific position on the ladder.
-await createWorkspaceInvite({ workspaceId, email, rank: 10 });
+  async function setRank(rank: { relativeRank: number } | { rank: number }) {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await updateWorkspaceMember({ workspaceId, targetUserId, ...rank });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      {/* Relative: "one rung below me". Usually what you mean. */}
+      <button disabled={saving} onClick={() => setRank({ relativeRank: 1 })}>
+        Just below me
+      </button>
+      {/* Absolute: a specific position on the ladder. */}
+      <button disabled={saving} onClick={() => setRank({ rank: 10 })}>
+        Rank 10
+      </button>
+    </>
+  );
+}
 ```
+
+Show these buttons only to a user with `edit-member-access` who outranks the target: read both from [useFetchWorkspaceAuthority](/v8/hooks/workspaces/use-fetch-workspace-authority) and the [roster](/v8/hooks/workspaces/use-fetch-workspace-members).
 
 The same two fields exist on the `@sublay/js` and `@sublay/node` equivalents — this is a server-side rule, not a hook convenience.
 
 The two are **mutually exclusive**: sending both is a `400`. Storage stays absolute — a relative offset is resolved to a number at write time and the member row holds that number.
 
-Reads return **both**. The roster and member-standing reads each carry `rank` (absolute) alongside `relativeRank` (that member's position as an offset from *you*, where `-3` means "three rungs above you"). So there is no "write 2, read 5" asymmetry to reconcile — you can read back in the same coordinate you wrote in. The authority read carries `rank` only: its subject is *you*, so an offset from yourself could only ever be `0`.
+Reads return **both**. The roster and member-standing reads each carry `rank` (absolute) alongside `relativeRank` (that member's position as an offset from *you*, where `-3` means "three rungs above you"). On other people's entries both are left out unless you can manage people on the workspace; your own are always there. So there is no "write 2, read 5" asymmetry to reconcile — you can read back in the same coordinate you wrote in. The authority read carries `rank` only: its subject is *you*, so an offset from yourself could only ever be `0`.
 
 <Info>
   **`relativeRank: 1` is the happy path, and the invite default.** Omit *both* rank fields on an invite and the server applies `relativeRank: 1` — one rung below the inviter. That is well defined for every actor (an inviter with no member row here anchors at apex, so their default lands on rank 0) and, by construction, it can never fail the rank floor. There is no equivalent default on [Update Member](/v8/api-reference/workspaces/members/update-member): omitting both there means **rank unchanged**, so editing someone's capabilities never quietly moves them on the ladder.
@@ -405,14 +453,27 @@ There is **no separate "only the owner may assign rank 0" check** — owners are
 
 ### When You Want Absolute Instead
 
-`rank` is the escape hatch, and it is the right call whenever the number means something in your product rather than something about the caller. It buys more freedom and costs more care: naming a rank you are not entitled to grant is a `403 workspace/insufficient-rank`, and `rank: 0` is simply the extreme case of that — no one holding a row on this workspace can name it. A relative offset clears the **rank floor** by construction — but that is the floor specifically, not a blanket exemption from the rank checks.
+`rank` is the escape hatch, and it is the right call whenever the number means something in your product rather than something about the caller. It buys more freedom and costs more care: naming a rank you are not entitled to grant is a `403 workspace/insufficient-rank`, and `rank: 0` is simply the extreme case of that — no one holding a member row on this workspace can name it. A relative offset clears the **rank floor** by construction — but that is the floor specifically, not a blanket exemption from the rank checks.
 
 One pattern some apps like — **not** the prescribed approach, just one that works — is a set of named tier constants with gaps left for later:
 
-```tsx
+```typescript
+import { SublayClient } from "@sublay/node";
+
+const sublay = await SublayClient.init({
+  projectId: "YOUR_PROJECT_ID",
+  apiKey: process.env.SUBLAY_API_KEY!,
+});
+
 const TIER = { ADMIN: 0, MANAGER: 10, STAFF: 20 } as const;
 
-await createWorkspaceInvite({ workspaceId, email, rank: TIER.MANAGER });
+// Acting as the owner, who may set any rank.
+await sublay.workspaces.updateWorkspaceMember({
+  workspaceId: "8d1f3a6b-2c4e-4f8a-9b0d-7e5c3a1f2b94",
+  targetUserId: "c3a9e7d2-1b4f-4e6a-8d5c-2f7b9a0e1d36",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
+  rank: TIER.MANAGER,
+});
 ```
 
 Apps built this way will naturally prefer absolute input — they already know the number they want, and computing `TIER.MANAGER - myRank` just to send it relatively would be a detour. That is precisely why absolute stays. Apps whose hierarchy is a real chain of command, where "under me" is the actual intent, are better served by `relativeRank`. Neither is deprecated.
@@ -772,6 +833,8 @@ Creating a workspace with the list's [`createWorkspace`](/v8/hooks/workspace-lis
 | [`useRemoveWorkspaceMember`](/v8/hooks/workspaces/use-remove-workspace-member) | Remove a member from this node | `remove-member`, rank-bounded |
 | [`useRemoveWorkspaceMemberFromSubtree`](/v8/hooks/workspaces/use-remove-workspace-member-from-subtree) | Offboard a user across the subtree (refused while they own a workspace in it) | `remove-member`, rank-bounded per node |
 | [`useLeaveWorkspace`](/v8/hooks/workspaces/use-leave-workspace) | Leave a workspace yourself | Self-service |
+
+Full examples: a members panel with ranks, titles and a remove button on [useFetchWorkspaceMembers](/v8/hooks/workspaces/use-fetch-workspace-members), an edit form on [useUpdateWorkspaceMember](/v8/hooks/workspaces/use-update-workspace-member), the user's own membership card with leave on [useFetchMyWorkspaceMembership](/v8/hooks/workspaces/use-fetch-my-workspace-membership), and offboarding from a whole branch on [useRemoveWorkspaceMemberFromSubtree](/v8/hooks/workspaces/use-remove-workspace-member-from-subtree).
 
 ### Invitations
 

@@ -12,7 +12,7 @@ icon: "plug"
 
 ## Overview
 
-`useHandleSpaceReport` returns a function that lets a space moderator act on a report filed in their space, whatever was reported: an entity, a comment, or a message in the space's conversation.
+`useHandleSpaceReport` returns a function that resolves a report filed in a space, whatever was reported: an entity, a comment, or a message in the space's conversation. In one call it can remove the content, ban its author from the space, or dismiss the report.
 
 You name only the report. The server reads what was reported from the report itself and acts on that content, and `ban-user` bans that content's author. Which actions a report takes depends on what was reported:
 
@@ -22,46 +22,110 @@ You name only the report. The server reads what was reported from the report its
 | A comment | `remove-comment`, `ban-user`, `dismiss` |
 | A chat message | `remove-message`, `ban-user`, `dismiss` |
 
-An action that doesn't fit the report is refused (`400 report/invalid-actions`). Several actions can be combined in one call (for example, remove the content and ban its author); `dismiss` can't be combined with any other.
+An action that doesn't fit the report is refused (`report/invalid-actions`). A removal and a ban can go together; `dismiss` can't be combined with any other. `dismiss` sets the report's `status` to `"dismissed"`, anything else to `"actioned"`, and `summary` is stored as its `actionTaken`. Either everything in the call is applied or, when any part is refused, nothing is.
 
-<Note>Requires the signed-in user to have the `admin` or `moderator` role in the space. Reports need the `moderation` bundle; a chat message report also needs the `chat` bundle.</Note>
+The user must be signed in and be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban there takes that power away. Show the controls only when the space's `memberPermissions.canModerate` is `true`. A user's project `role` gives no power here. Reports need the `moderation` bundle; a chat message report also needs `chat`, and `remove-entity` needs `entities`.
 
-<Info>
-  `ban-user` here is **space-scoped**: it bans the author from the space and the child spaces where they are an active member, and ends their membership of those spaces' chats. Project-wide suspension is a separate, dashboard-only action; a space moderator cannot suspend a user across the whole project. You can't ban yourself: when you are the author of the reported content, the call is refused (`400 report/cannot-ban-self`) and nothing changes.
-</Info>
+`ban-user` is **space-scoped**: it bans the author from the space and the child spaces where they are an active member, and ends their membership of those spaces' chats. Suspending someone across the whole project is done by your team in the Sublay dashboard; space moderators can't. Removing content works as [`useModerateSpaceEntity`](/v8/hooks/spaces/use-moderate-space-entity) does: the author isn't notified, no webhook is sent and nobody's reputation changes.
+
+The server doesn't check whether the report is still pending: handling a resolved report again replaces its status and `summary`. Fetch the queue with `status: "pending"` and drop a report from it once handled.
 
 ## Usage Example
 
+Controls for one report in a space's queue, such as the one on [`useFetchModeratedReports`](/v8/hooks/reports/use-fetch-moderated-reports). `onHandled` removes the report from that list.
+
 ```tsx
-import { useHandleSpaceReport } from "@sublay/react-js";
+import { useState } from "react";
+import {
+  isSublayError,
+  useHandleSpaceReport,
+  type Report,
+  type SpaceDetailed,
+  type SpaceReportAction,
+} from "@sublay/react-js";
 
-function ReportActions({ report }) {
+const REMOVE_ACTION = {
+  entity: "remove-entity",
+  comment: "remove-comment",
+  message: "remove-message",
+} as const;
+
+function ReportActions({
+  space,
+  report,
+  onHandled,
+}: {
+  space: SpaceDetailed;
+  report: Report;
+  onHandled: (reportId: string) => void;
+}) {
   const handleSpaceReport = useHandleSpaceReport();
+  const [summary, setSummary] = useState("");
+  const [moderationReason, setModerationReason] = useState("");
+  const [banReason, setBanReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
 
-  const removeAndBan = async () => {
-    await handleSpaceReport({
-      spaceId: report.spaceId,
-      reportId: report.id,
-      actions: ["remove-entity", "ban-user"],
-      summary: "Removed spam content and banned the author from the space",
-      moderationReason: "Spam links",
-      banReason: "Repeated spam after a warning",
-    });
+  // Only admins and moderators of the space (or of a space above) can handle reports.
+  if (!space.memberPermissions.canModerate || report.status !== "pending") return null;
+
+  const run = async (actions: SpaceReportAction[]) => {
+    if (!summary.trim()) {
+      setMessage("Write a short note on what you did.");
+      return;
+    }
+    const removes = actions.some((a) => a.startsWith("remove-"));
+    const bans = actions.includes("ban-user");
+    if (bans && !banReason.trim()) {
+      setMessage("Give a reason for the ban.");
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    try {
+      await handleSpaceReport({
+        spaceId: space.id,
+        reportId: report.id,
+        actions,
+        summary,
+        // Each reason is sent only with its action.
+        moderationReason: removes ? moderationReason : null,
+        banReason: bans ? banReason : null,
+      });
+      onHandled(report.id);
+    } catch (err) {
+      setMessage(isSublayError(err) && err.code ? err.message : "Couldn't handle the report. Try again.");
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const dismiss = async () => {
-    await handleSpaceReport({
-      spaceId: report.spaceId,
-      reportId: report.id,
-      actions: ["dismiss"],
-      summary: "Content reviewed — no violation found",
-    });
-  };
+  const remove = REMOVE_ACTION[report.targetType];
 
   return (
     <div>
-      <button onClick={removeAndBan}>Remove & Ban</button>
-      <button onClick={dismiss}>Dismiss</button>
+      <input
+        value={summary}
+        maxLength={255}
+        placeholder="What you did (moderators only)"
+        onChange={(e) => setSummary(e.target.value)}
+      />
+      <input
+        value={moderationReason}
+        maxLength={1000}
+        placeholder="Removal reason (the author sees it)"
+        onChange={(e) => setModerationReason(e.target.value)}
+      />
+      <input
+        value={banReason}
+        maxLength={1000}
+        placeholder="Ban reason (kept in the ban log)"
+        onChange={(e) => setBanReason(e.target.value)}
+      />
+      <button disabled={busy} onClick={() => run([remove])}>Remove</button>
+      <button disabled={busy} onClick={() => run([remove, "ban-user"])}>Remove and ban</button>
+      <button disabled={busy} onClick={() => run(["dismiss"])}>Dismiss</button>
+      {message && <p>{message}</p>}
     </div>
   );
 }
@@ -69,12 +133,14 @@ function ReportActions({ report }) {
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="spaceId" type="string" required>
-  The ID of the space the report belongs to.
+  UUID of the space the report was filed in: the report's `spaceId`.
 </ParamField>
 
 <ParamField body="reportId" type="string" required>
-  The ID of the report to act on.
+  UUID of the report: its `id` from [`useFetchModeratedReports`](/v8/hooks/reports/use-fetch-moderated-reports). A report in another space answers `report/not-found`.
 </ParamField>
 
 <ParamField body="actions" type="SpaceReportAction[]" required>
@@ -82,7 +148,7 @@ function ReportActions({ report }) {
 
   - `remove-entity`, `remove-comment`, `remove-message` — removes the reported content.
   - `ban-user` — bans the author of the reported content from the space and the child spaces where they are an active member, and ends their membership of those spaces' chats (requires `banReason`). The same rules as [`useBanMember`](/v8/hooks/spaces/use-ban-member) apply. Someone who owns this space or a space below it can't be banned here (`403 space/target-is-owner`). An admin or moderator of a space above this one can't be banned here (`403 space/target-has-power-above`): lower their role, or ban them, in that space.
-  - `dismiss` — marks the report as dismissed without acting on the content.
+  - `dismiss` — marks the report as dismissed without acting on the content. Can't be combined with any other action.
 </ParamField>
 
 <ParamField body="summary" type="string" required>
@@ -94,15 +160,35 @@ function ReportActions({ report }) {
 </ParamField>
 
 <ParamField body="moderationReason" type="string | null">
-  Why the content is removed, up to 1000 characters. Stored as the removed content's `moderationReason`, which its author and the space's moderators can see; without one, it's `null`. Accepted only with the report's removal action (`remove-entity`, `remove-comment` or `remove-message`): without it the call is refused (`400 report/invalid-body`). `null` or an empty string counts as not sent. When the content is already removed (or deleted), the removal is skipped and the first removal's record, including its `moderationReason`, is kept.
+  Why the content is removed, up to 1000 characters. Stored as the removed content's `moderationReason`, which only its author, the space's moderators and project-role admins and moderators can see; without one, it's `null`. Accepted only with the report's removal action (`remove-entity`, `remove-comment` or `remove-message`): without it the call is refused (`400 report/invalid-body`). `null` or an empty string counts as not sent. When the content is already removed (or deleted), the removal is skipped and the first removal's record, including its `moderationReason`, is kept.
 </ParamField>
 
 ## Returns
 
-Returns `Promise<void>`. It resolves with no value once the actions are applied.
+The function resolves with no value once the actions are applied. Nothing you hold changes: drop the report from your list or fetch the queue again, and fetch the content again to show it as removed.
 
-## Notes
+## Error Codes
 
-- Reports are created with [`useCreateReport`](/v8/hooks/reports/use-create-report). To fetch the reports waiting in a space, use [`useFetchModeratedReports`](/v8/hooks/reports/use-fetch-moderated-reports).
-- To moderate content directly, without a report, see [`useModerateSpaceEntity`](/v8/hooks/spaces/use-moderate-space-entity) and [`useModerateSpaceComment`](/v8/hooks/spaces/use-moderate-space-comment).
-- Every error the call can return is listed on [Handle Report](/v8/api-reference/spaces/moderation/handle-report).
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `spaceId` or `reportId`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `space/moderator-required` | The user isn't an admin or moderator of the space or of a space above it |
+| `report/not-found` | No report with this id is in this space |
+| `report/missing-fields` | No `summary`, or `ban-user` without `banReason` |
+| `report/invalid-actions` | An action the report's type doesn't take, or `dismiss` with another action |
+| `report/invalid-body` | A reason sent without its action, a field over its limit, or an empty `actions` |
+| `report/cannot-ban-self` | `ban-user` would ban the user, who wrote the reported content |
+| `space/target-is-owner`, `space/target-has-power-above`, `space/forbidden`, `space/owner-required`, `space/last-admin` | `ban-user` broke a [ban rule](/v8/hooks/spaces/use-ban-member) |
+
+See [Handle Report](/v8/api-reference/spaces/moderation/handle-report#error-responses) for the full list.
+
+## See Also
+
+- [Handle Report](/v8/api-reference/spaces/moderation/handle-report): the endpoint
+- [Fetch moderated reports](/v8/hooks/reports/use-fetch-moderated-reports)
+- [Create report](/v8/hooks/reports/use-create-report)
+- [Moderate space entity](/v8/hooks/spaces/use-moderate-space-entity)
+- [Moderate space comment](/v8/hooks/spaces/use-moderate-space-comment)
+- [Ban member](/v8/hooks/spaces/use-ban-member)
+- [Moderation guide](/v8/sdk/spaces/moderation)

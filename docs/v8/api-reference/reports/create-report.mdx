@@ -10,42 +10,51 @@ description: "Submit a content report for an entity, comment, or chat message"
 | **Bundle** | [`moderation`](/v8/bundles) |
 | **Rate limit** | 25 requests per 5 minutes per IP |
 
-Submits a report on an entity, comment, or chat message. If an **open** report already exists for the target, the authenticated user's report is added to it (increments `reporterCount`). If the same user already reported that open report, nothing new is created and their existing report comes back with `200`.
+Reports an entity, comment or chat message on behalf of the signed-in user (or the user a service key names). Users themselves can't be reported, only what they posted. Anyone who can read the content may report it, except its author (`400 report/self-report`); a ban doesn't stop a user reporting content they can still read. A [suspended](/v8/sdk/moderation/suspensions) user is refused with `403 user/suspended`, also when a service key acts as them.
 
-Resolved reports (`dismissed` and `actioned`, a moderator's decisions, and `auto-closed`, closed by the system) are closed: a later report of the same target creates a **new** report rather than reopening the old one. A target therefore has at most one open report at a time, alongside any number of resolved ones.
+Reports of one target are grouped. The first report opens a shared report with `status: "pending"`; each further user's report joins it and adds one to its `reporterCount`. If the same user already reported the open report, nothing new is recorded and their existing report comes back with `200`, unchanged: the `reason` and `details` of the repeat aren't saved, and the call still counts against the rate limit.
 
-An entity, or a comment, in a space the reporter can't read (see [who can read content](/v8/data-models/space#who-can-read-content); a comment goes by its entity's space) answers `404 report/target-not-found`, exactly like a target that doesn't exist. So does a chat message in a conversation the reporter can't see ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)): a direct or group conversation they were never in, or a space chat whose space they aren't an active member of or can't see. A message sent after a former member of its conversation left answers the same to them: they read the conversation only up to when they left. A ban doesn't stop a user reporting content they can still read.
-
-Only content users posted can be reported. An entity or comment with no author — the app's own (created with a service key naming nobody), or content left behind by a deleted account that isn't marked deleted — answers `400 report/no-author`. (A deleted account's chat messages are deleted messages, which answer `404 report/target-not-found`, below.)
-
-Content its author deleted (a comment, a chat message, or an entity deleted in ghost mode — a [deleted entity](/v8/data-models/entity#deleted-entities), which is also what a deleted account's published entities become), and content a moderator removed, can't be reported: `404 report/target-not-found`. A soft-deleted entity, and the comments on it, answer the same until the entity is [restored](/v8/api-reference/entities/restore-entity). When its author deletes content, its open report is closed automatically: `status` becomes `"auto-closed"` and `actionTaken` is `"Deleted by its author."`. When the author's account is deleted, the open reports on everything they wrote close the same way, with `actionTaken` `"Its author's account was deleted."`. The report stays, as history.
+Resolved reports (`dismissed` and `actioned`, a moderator's decisions, and `auto-closed`, closed by the system) are closed: a later report of the same target opens a **new** report rather than reopening the old one. A target therefore has at most one open report at a time, alongside any number of resolved ones.
 
 ## Body Parameters
 
 <ParamField body="targetId" type="string" required>
-  The UUID of the entity, comment, or chat message being reported. For a
-  message this is the message id — the conversation is resolved server-side,
-  so no `conversationId` is needed.
+  UUID of the entity, comment or chat message being reported. For a message this is the message id: the conversation is found from the message, so no `conversationId` is needed.
 </ParamField>
 
 <ParamField body="targetType" type="string" required>
-  The type of content being reported. One of: `entity`, `comment`, `message`. Values match exactly: another case (`"Entity"`) returns `400 report/invalid-body`.
+  What is being reported: `"entity"`, `"comment"` or `"message"`. Values match exactly: another case (`"Entity"`) returns `400 report/invalid-body`.
 </ParamField>
 
 <ParamField body="reason" type="string" required>
-  The reason for the report. Must be one of: `spam`, `inappropriateContent`,
-  `harassment`, `misinformation`, `hateSpeech`, `violence`, `illegalActivity`,
-  `selfHarm`, `other`. Any other value is rejected with `report/invalid-body` —
-  use `other` plus `details` for anything the taxonomy doesn't cover.
+  Why the user reports it: `spam`, `inappropriateContent`, `harassment`, `misinformation`, `hateSpeech`, `violence`, `illegalActivity`, `selfHarm` or `other`, matched exactly. Any other value returns `400 report/invalid-body`: use `other` plus `details` for anything the list doesn't cover. The labels for a reason picker are in [Report Reasons](/v8/sdk/moderation/overview#report-reasons).
 </ParamField>
 
 <ParamField body="details" type="string | null">
-  Optional additional context or description provided by the reporter. `null` or an empty string stores none.
+  The reporter's own words. Trimmed; no length limit. `null` or an empty string stores none.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. This user is the reporter. A user token always acts as its own user and must not send it (`400 report/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. This user is the reporter, held to the same rules as a user reporting with their own token. A user token always acts as its own user and must not send it (`400 report/acting-user-not-allowed`).
 </ParamField>
+
+## Who Sees a Report
+
+The reporter gets back only their own submission (below), never the shared report, how many users reported the target, or what a moderator decided. Nobody is notified and no webhook is sent; the author isn't told.
+
+The report is filed in the space of the content: an entity's space, a comment's entity's space, or the space of a space conversation. Admins and moderators of that space, and of the spaces above it, read it with [Fetch Moderated Reports](/v8/api-reference/reports/fetch-moderated-reports) and act on it with [Handle Report](/v8/api-reference/spaces/moderation/handle-report). A user's project `role` gives no access to reports. Reports of content in no space, and of messages in direct and group conversations, have no space: your team handles them in the Sublay dashboard, and no API route returns them.
+
+## What Can Be Reported
+
+An entity, or a comment, in a space the reporter can't read (see [who can read content](/v8/data-models/space#who-can-read-content); a comment goes by its entity's space) answers `404 report/target-not-found`, exactly like a target that doesn't exist. So does a chat message in a conversation the reporter can't see ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)): a direct or group conversation they were never in, or a space chat whose space they aren't an active member of or can't see. A message sent after a former member of its conversation left answers the same to them: they read the conversation only up to when they left. An active member of a space who hasn't opened its chat yet gets `403 chat/not-a-member`.
+
+Only content users posted can be reported. An entity or comment with no author — the app's own (created with a service key naming nobody), or content left behind by a deleted account that isn't marked deleted — answers `400 report/no-author`. (A deleted account's chat messages are deleted messages, which answer `404 report/target-not-found`, below.)
+
+Content its author deleted (a comment, a chat message, or an entity deleted in ghost mode — a [deleted entity](/v8/data-models/entity#deleted-entities), which is also what a deleted account's published entities become), content a moderator removed, and drafts can't be reported: `404 report/target-not-found`. A soft-deleted entity, and the comments on it, answer the same until the entity is [restored](/v8/api-reference/entities/restore-entity).
+
+## When Content Is Deleted
+
+When its author deletes content, its open report is closed automatically: `status` becomes `"auto-closed"` and `actionTaken` is `"Deleted by its author."`. When the author's account is deleted, the open reports on everything they wrote close the same way, with `actionTaken` `"Its author's account was deleted."`. A soft-deleted entity's open report closes the same way. The report stays, as history. A hard-deleted entity's own reports are deleted with it, and deleting a space deletes the reports filed in it and in the spaces below it.
 
 ## Response
 
@@ -94,41 +103,24 @@ The response never shows how many users reported the target or the report's mode
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="No Author — 400">
-    ```json
-    { "error": "This <targetType> has no author: only content users posted can be reported.", "code": "report/no-author" }
-    ```
-    The content has no author: it's the app's own (created with a service key naming nobody).
-  </Accordion>
-
-  <Accordion title="Self Report — 400">
-    ```json
-    { "error": "You cannot report your own <targetType>.", "code": "report/self-report" }
-    ```
-    A user cannot report content they authored.
-  </Accordion>
   <Accordion title="Invalid Body — 400">
+    `targetId` isn't a UUID, `targetType` isn't exactly `entity`, `comment` or `message` (another case, such as `"Entity"`, included), or `reason` isn't one of the accepted keys. `error` describes the problem and `param` names the field.
     ```json
-    { "error": "...", "code": "report/invalid-body" }
+    { "error": "...", "code": "report/invalid-body", "param": "reason" }
     ```
-    Returned for a malformed `targetId`, an unknown `targetType` (including one
-    in another case, such as `"Entity"`), or a `reason` outside the accepted set.
   </Accordion>
-
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "report/missing-user-id" }
     ```
   </Accordion>
-
   <Accordion title="Acting User Not Allowed — 400">
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "report/acting-user-not-allowed" }
     ```
   </Accordion>
-
   <Accordion title="Unsupported Parameter — 400">
     The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
 
@@ -152,27 +144,66 @@ The response never shows how many users reported the target or the report's mode
     }
     ```
   </Accordion>
-
+  <Accordion title="No Author — 400">
+    The content has no author: it's the app's own (created with a service key naming nobody), or a deleted account left it unmarked. `<targetType>` is `entity` or `comment`.
+    ```json
+    { "error": "This <targetType> has no author: only content users posted can be reported.", "code": "report/no-author" }
+    ```
+  </Accordion>
+  <Accordion title="Self Report — 400">
+    The reporter is the content's author.
+    ```json
+    { "error": "You cannot report your own <targetType>.", "code": "report/self-report" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The reporter is suspended, also when a service key acts as them. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
   <Accordion title="Not a Conversation Member — 403">
+    `targetType: "message"` only. The reporter can see the message's space chat but has no membership in it: an active member of the space who hasn't opened its chat yet. Only people in a conversation, current or former, report its messages.
     ```json
     { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
     ```
-    The reporter can see the message's space chat but has no membership row in it:
-    an active member of the space who hasn't opened its chat yet. Only people in a
-    conversation, current or former, report its messages. Applies to
-    `targetType: "message"` only.
+  </Accordion>
+  <Accordion title="Bundle Not Installed — 403">
+    The bundle that holds the reported type isn't installed: `entities` for an entity, `comments` for a comment, `chat` for a message. `missingTables` lists the tables, and `bundleId` names the bundle. While it is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
+    ```json
+    {
+      "error": "This endpoint needs tables that aren't installed in this project (Comments). Install their bundle from the dashboard.",
+      "code": "database/tables-not-available",
+      "missingTables": ["Comments"],
+      "bundleId": "comments",
+      "dashboardUrl": "https://…/<projectId>/database"
+    }
+    ```
   </Accordion>
   <Accordion title="Target Not Found — 404">
+    The target doesn't exist, its author deleted it, a moderator removed it, it's a draft, it's a soft-deleted entity or a comment on one, it's an entity or comment in a space the reporter can't read, or it's a message in a conversation the reporter can't see or, for a former member, sent after they left. All answer the same way. `<targetType>` is the type sent, e.g. `"entity not found."`.
     ```json
     { "error": "<targetType> not found.", "code": "report/target-not-found" }
     ```
-    The target doesn't exist, its author deleted it, a moderator removed it, it's a soft-deleted entity or a comment on one, it's an entity or comment in a space the reporter can't read, or it's a message in a conversation the reporter can't see or, for a former member, sent after they left. The error message reflects the reported type, e.g. `"entity not found"` or `"comment not found"`.
   </Accordion>
-
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key names an `actingUserId` that isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "report/user-not-found" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [useCreateReport](/v8/hooks/reports/use-create-report)
+- [createReport (Node)](/v8/node-sdk/reports#createreport)
+- [createReport (JS)](/v8/js-sdk/reports#createreport)
+- [Fetch Moderated Reports](/v8/api-reference/reports/fetch-moderated-reports)
+- [Handle Report](/v8/api-reference/spaces/moderation/handle-report)
+- [Moderation overview](/v8/sdk/moderation/overview)

@@ -105,55 +105,209 @@ function EntityModerationPanel({ space, entity }: { space: SpaceDetailed; entity
 
 Comments work the same way with `useModerateSpaceComment`, passing `commentId`. Hide the control on a comment its author deleted (`userDeletedAt` set).
 
-## Handling Reports
-
-When members report content, moderators receive those reports and can resolve them:
-
-One hook handles every report in a space, whatever was reported. You name only the report: the server reads what was reported (an entity, a comment or a chat message) from the report itself, and `ban-user` bans that content's author.
-
-```tsx
-import { useHandleSpaceReport } from "@sublay/react-js";
-
-const handleSpaceReport = useHandleSpaceReport();
-
-// `actions` is an array — you can combine a removal with a ban in one call.
-await handleSpaceReport({
-  spaceId,
-  reportId,
-  actions: ["dismiss"],
-  summary: "No violation found",
-});
-
-await handleSpaceReport({
-  spaceId,
-  reportId,
-  actions: ["remove-message", "ban-user"],
-  summary: "Removed and banned",
-  moderationReason: "Harassment",
-  banReason: "Repeated harassment",
-});
-```
-
-Each report type has its own removal action alongside the shared `ban-user` and `dismiss`: an entity report takes `remove-entity`, a comment report `remove-comment`, a chat message report `remove-message`. An action that doesn't fit the report is refused with `400 report/invalid-actions`. Every report requires a `summary`, the moderator's note kept on the report and never shown to the author. Each reason is named after where it's stored: `banReason` goes to the space's ban log, is never shown to the banned user, and is required with `ban-user`; `moderationReason` becomes the removed content's `moderationReason`, which its author can see, and is optional. Each is accepted only with its action (`400 report/invalid-body` otherwise).
-
-<Note>
-  `ban-user` is **space-scoped**: it bans the user from this space and the child spaces they belong to, and ends their membership of those spaces' chats. It is refused when the author is you (`400 report/cannot-ban-self`), and someone who owns this space or a space below it can't be banned here (`403 space/target-is-owner`). An admin or moderator of a space above this one can't be banned here (`403 space/target-has-power-above`): lower their role, or ban them, in that space.
-  Project-wide suspension is a dashboard action — a space moderator cannot
-  suspend someone across the whole project.
-</Note>
-
 ## Fetching Reports
 
-Use `useFetchModeratedReports` to retrieve pending reports for a space:
+Members report entities, comments and chat messages with [`useCreateReport`](/v8/hooks/reports/use-create-report); reports of one piece of content are grouped into one report with a count of reporters. [`useFetchModeratedReports`](/v8/hooks/reports/use-fetch-moderated-reports) returns one page of the reports filed in the spaces the signed-in user moderates, or in one space with `spaceId` (only that space, not the ones below it). Each report carries the content in `target`, its space in `space`, and every member's `reason` and `details` in `userReports`.
+
+A new report is `"pending"`; handling it sets `"dismissed"` or `"actioned"`, and the system sets `"auto-closed"` when the content or its author's account is deleted. Fetch with `status: "pending"` for the reports waiting on a moderator. `target` is `null` for content that can't be shown, such as an entity or comment already removed, so the queue still lists the report. Reports of content in no space, and of direct and group messages, never come back: your team handles them in the Sublay dashboard. The hook holds no state, so the queue below fetches again when the user or the filter changes, and drops a report once it's handled.
+
+## Handling Reports
+
+[`useHandleSpaceReport`](/v8/hooks/reports/use-handle-space-report) resolves a report. You name only the report: the server reads what was reported from it, and `ban-user` bans that content's author.
+
+- Each report type has its own removal action alongside the shared `ban-user` and `dismiss`: an entity report takes `remove-entity`, a comment report `remove-comment`, a chat message report `remove-message`. An action that doesn't fit the report is refused with `report/invalid-actions`. A removal and a ban can go together; `dismiss` goes alone.
+- Every call needs a `summary`, up to 255 characters: the moderator's note, stored as the report's `actionTaken` and never shown to the author.
+- Each reason is named after where it's stored, and accepted only with its action (`report/invalid-body` otherwise). `moderationReason` (optional) becomes the removed content's `moderationReason`, which its author can read. `banReason` (required with `ban-user`) goes to the space's ban log and is never shown to the banned user.
+- Everything in a call is applied together, or nothing is when any part is refused. A removal works as with `useModerateSpaceEntity`: nobody is notified, no webhook is sent and nobody's reputation changes.
+- The server doesn't check that a report is still pending: handling it again replaces its status and summary. Show the controls on pending reports only.
+
+<Note>
+  `ban-user` is **space-scoped**: it bans the author from this space and the child spaces they belong to, and ends their membership of those spaces' chats. It follows the [ban rules](/v8/hooks/spaces/use-ban-member). It is refused when the author is you (`report/cannot-ban-self`), and someone who owns this space or a space below it can't be banned here (`space/target-is-owner`). An admin or moderator of a space above this one can't be banned here (`space/target-has-power-above`): lower their role, or ban them, in that space. Suspending someone across the whole project is done by your team in the Sublay dashboard; a space moderator can't.
+</Note>
+
+A report queue for a space page, with a status filter, "Load more", and Remove, Remove and ban, and Dismiss on each pending report:
 
 ```tsx
-import { useFetchModeratedReports } from "@sublay/react-js";
+import { useCallback, useEffect, useState } from "react";
+import {
+  isSublayError,
+  useFetchModeratedReports,
+  useHandleSpaceReport,
+  useUser,
+  type Report,
+  type ReportStatus,
+  type SpaceDetailed,
+  type SpaceReportAction,
+} from "@sublay/react-js";
 
-const fetchReports = useFetchModeratedReports();
-const reports = await fetchReports({ spaceId });
+const PAGE_SIZE = 20;
+
+const REMOVE_ACTION = {
+  entity: "remove-entity",
+  comment: "remove-comment",
+  message: "remove-message",
+} as const;
+
+function SpaceReportQueue({ space }: { space: SpaceDetailed }) {
+  const { user } = useUser();
+  const fetchModeratedReports = useFetchModeratedReports();
+  const [status, setStatus] = useState<ReportStatus>("pending");
+  const [reports, setReports] = useState<Report[]>([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const canModerate = !!user && space.memberPermissions.canModerate;
+
+  const load = useCallback(
+    async (nextPage: number, isCurrent: () => boolean = () => true) => {
+      setLoading(true);
+      setHasMore(false); // hidden until this page arrives
+      setFailed(false);
+      try {
+        const { data, pagination } = await fetchModeratedReports({
+          spaceId: space.id,
+          status,
+          page: nextPage,
+          limit: PAGE_SIZE,
+        });
+        if (!isCurrent()) return;
+        setReports((prev) => (nextPage === 1 ? data : [...prev, ...data]));
+        setPage(nextPage);
+        setHasMore(pagination.hasMore);
+      } catch {
+        if (isCurrent()) setFailed(true);
+      } finally {
+        if (isCurrent()) setLoading(false);
+      }
+    },
+    [fetchModeratedReports, space.id, status],
+  );
+
+  // Runs again when the user signs in, signs out or switches accounts, and when the filter changes.
+  useEffect(() => {
+    setReports([]);
+    if (!canModerate) return;
+    let current = true;
+    load(1, () => current);
+    return () => {
+      current = false;
+    };
+  }, [load, canModerate, user?.id]);
+
+  if (!user) return <p>Sign in to see reports.</p>;
+  if (!canModerate) return null;
+
+  return (
+    <div>
+      <select value={status} onChange={(e) => setStatus(e.target.value as ReportStatus)}>
+        <option value="pending">Waiting</option>
+        <option value="actioned">Actioned</option>
+        <option value="dismissed">Dismissed</option>
+        <option value="auto-closed">Closed (content deleted)</option>
+      </select>
+      {reports.map((report) => (
+        <div key={report.id}>
+          <p>
+            {report.targetType} reported by {report.reporterCount}:{" "}
+            {report.userReports.map((r) => r.reason).join(", ")}
+          </p>
+          <p>{report.target ? report.target.user?.username ?? "Deleted account" : "Content no longer available"}</p>
+          {report.actionTaken && <p>Outcome: {report.actionTaken}</p>}
+          {report.status === "pending" && (
+            <ReportActions
+              space={space}
+              report={report}
+              onHandled={(id) => setReports((prev) => prev.filter((r) => r.id !== id))}
+            />
+          )}
+        </div>
+      ))}
+      {failed && <p>Couldn't load reports.</p>}
+      {!loading && reports.length === 0 && !failed && <p>No reports.</p>}
+      {hasMore && !loading && <button onClick={() => load(page + 1)}>Load more</button>}
+    </div>
+  );
+}
+
+function ReportActions({
+  space,
+  report,
+  onHandled,
+}: {
+  space: SpaceDetailed;
+  report: Report;
+  onHandled: (reportId: string) => void;
+}) {
+  const handleSpaceReport = useHandleSpaceReport();
+  const [summary, setSummary] = useState("");
+  const [moderationReason, setModerationReason] = useState("");
+  const [banReason, setBanReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  const run = async (actions: SpaceReportAction[]) => {
+    if (!summary.trim()) {
+      setMessage("Write a short note on what you did.");
+      return;
+    }
+    const removes = actions.some((a) => a.startsWith("remove-"));
+    const bans = actions.includes("ban-user");
+    if (bans && !banReason.trim()) {
+      setMessage("Give a reason for the ban.");
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    try {
+      await handleSpaceReport({
+        spaceId: space.id,
+        reportId: report.id,
+        actions,
+        summary,
+        // Each reason is sent only with its action.
+        moderationReason: removes ? moderationReason : null,
+        banReason: bans ? banReason : null,
+      });
+      onHandled(report.id);
+    } catch (err) {
+      setMessage(isSublayError(err) && err.code ? err.message : "Couldn't handle the report. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = REMOVE_ACTION[report.targetType];
+
+  return (
+    <div>
+      <input
+        value={summary}
+        maxLength={255}
+        placeholder="What you did (moderators only)"
+        onChange={(e) => setSummary(e.target.value)}
+      />
+      <input
+        value={moderationReason}
+        maxLength={1000}
+        placeholder="Removal reason (the author sees it)"
+        onChange={(e) => setModerationReason(e.target.value)}
+      />
+      <input
+        value={banReason}
+        maxLength={1000}
+        placeholder="Ban reason (kept in the ban log)"
+        onChange={(e) => setBanReason(e.target.value)}
+      />
+      <button disabled={busy} onClick={() => run([remove])}>Remove</button>
+      <button disabled={busy} onClick={() => run([remove, "ban-user"])}>Remove and ban</button>
+      <button disabled={busy} onClick={() => run(["dismiss"])}>Dismiss</button>
+      {message && <p>{message}</p>}
+    </div>
+  );
+}
 ```
-
-<Tip>Reports appear in the list until they are resolved. Filter by `status: "pending"` in your UI to show actionable items.</Tip>
 
 ## Chat Moderation
 

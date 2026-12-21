@@ -12,33 +12,101 @@ icon: "plug"
 
 ## Overview
 
-Returns a function to fetch content reports (entities and comments) from the spaces the current user moderates: where they have an `admin` or `moderator` role, and every space below those, at every level (see [Power from above](/v8/data-models/space-member#power-from-above)).
+`useFetchModeratedReports` returns a function that fetches one page of the reports filed in the spaces the signed-in user moderates: where they have an `admin` or `moderator` role, and every space below those, at every level ([power from above](/v8/data-models/space-member#power-from-above)). A ban in a space, or in a space between, takes it out of their queue. A user's project `role` gives no access, and reports of content in no space or of direct and group messages never come back (your team handles them in the Sublay dashboard).
 
-If `spaceId` is provided, returns reports for that specific space (the user must moderate it: an admin or moderator of it or of a space above it). If omitted, returns reports aggregated from **all** spaces the user moderates.
+It holds no state: each call fetches a page, and nothing reloads by itself. Fetch again when the user signs in, signs out or switches accounts, and after handling a report. The hook always asks for files, so each target carries its own `files` and the people and spaces carry their `avatarFile`.
 
-<Note>Requires an authenticated user with `admin` or `moderator` role in at least one space.</Note>
+The user must be signed in; anyone signed in may call it, and someone who moderates nothing gets an empty page. Show the queue for a space where its `memberPermissions.canModerate` is `true`.
 
 ## Usage Example
 
+A space's report queue with a status filter and "Load more". Each report goes to a `ReportActions` component like the one on [`useHandleSpaceReport`](/v8/hooks/reports/use-handle-space-report).
+
 ```tsx
-import { useFetchModeratedReports } from "@sublay/react-js";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import {
+  useFetchModeratedReports,
+  useUser,
+  type Report,
+  type ReportStatus,
+  type SpaceDetailed,
+} from "@sublay/react-js";
 
-function ModerationQueue({ spaceId }: { spaceId: string }) {
+const PAGE_SIZE = 20;
+
+function ReportQueue({ space }: { space: SpaceDetailed }) {
+  const { user } = useUser();
   const fetchModeratedReports = useFetchModeratedReports();
-  const [reports, setReports] = useState([]);
+  const [status, setStatus] = useState<ReportStatus>("pending");
+  const [reports, setReports] = useState<Report[]>([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
 
+  const canModerate = !!user && space.memberPermissions.canModerate;
+
+  const load = useCallback(
+    async (nextPage: number, isCurrent: () => boolean = () => true) => {
+      setLoading(true);
+      setHasMore(false); // hidden until this page arrives
+      setFailed(false);
+      try {
+        const { data, pagination } = await fetchModeratedReports({
+          spaceId: space.id,
+          status,
+          page: nextPage,
+          limit: PAGE_SIZE,
+        });
+        if (!isCurrent()) return;
+        setReports((prev) => (nextPage === 1 ? data : [...prev, ...data]));
+        setPage(nextPage);
+        setHasMore(pagination.hasMore);
+      } catch {
+        if (isCurrent()) setFailed(true);
+      } finally {
+        if (isCurrent()) setLoading(false);
+      }
+    },
+    [fetchModeratedReports, space.id, status],
+  );
+
+  // Runs again when the user signs in, signs out or switches accounts, and when the filter changes.
   useEffect(() => {
-    fetchModeratedReports({ spaceId, status: "pending", page: 1, limit: 20 })
-      .then(res => setReports(res.data));
-  }, [spaceId]);
+    setReports([]);
+    if (!canModerate) return;
+    let current = true;
+    load(1, () => current);
+    return () => {
+      current = false;
+    };
+  }, [load, canModerate, user?.id]);
+
+  if (!user) return <p>Sign in to see reports.</p>;
+  if (!canModerate) return null;
 
   return (
-    <ul>
-      {reports.map(r => (
-        <li key={r.id}>{r.targetType}: {r.reporterCount} reports</li>
-      ))}
-    </ul>
+    <div>
+      <select value={status} onChange={(e) => setStatus(e.target.value as ReportStatus)}>
+        <option value="pending">Waiting</option>
+        <option value="actioned">Actioned</option>
+        <option value="dismissed">Dismissed</option>
+        <option value="auto-closed">Closed (content deleted)</option>
+      </select>
+      <ul>
+        {reports.map((report) => (
+          <li key={report.id}>
+            {report.targetType} reported by {report.reporterCount}{" "}
+            {report.reporterCount === 1 ? "user" : "users"}:{" "}
+            {report.userReports.map((r) => r.reason).join(", ")}
+            {report.target === null && " (content no longer available)"}
+          </li>
+        ))}
+      </ul>
+      {failed && <p>Couldn't load reports.</p>}
+      {!loading && reports.length === 0 && !failed && <p>No reports.</p>}
+      {hasMore && !loading && <button onClick={() => load(page + 1)}>Load more</button>}
+    </div>
   );
 }
 ```
@@ -47,32 +115,32 @@ function ModerationQueue({ spaceId }: { spaceId: string }) {
 
 Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
 
-<ParamField body="spaceId" type="string">
-  Filter reports to a specific space. If omitted, returns reports from all spaces the user moderates.
+<ParamField body="spaceId" type="string | null">
+  UUID of one space: only its reports, not those of the spaces below it. The user must moderate it, or the call rejects with `report/forbidden` (a user who moderates no space at all gets an empty page instead). Left out, the reports of every space the user moderates come back.
 </ParamField>
 
-<ParamField body="targetType" type='"comment" | "entity" | "message"'>
-  Filter by target type.
+<ParamField body="targetType" type='"comment" | "entity" | "message" | null'>
+  Only reports of this type.
 </ParamField>
 
-<ParamField body="status" type='"pending" | "on-hold" | "escalated" | "dismissed" | "actioned" | "auto-closed"'>
-  Filter by report status.
+<ParamField body="status" type='"pending" | "on-hold" | "escalated" | "dismissed" | "actioned" | "auto-closed" | null'>
+  Only reports with this status. Left out, every status comes back. A new report is `"pending"`; handling sets `"dismissed"` or `"actioned"`, and the system sets `"auto-closed"`. Nothing sets `"on-hold"` or `"escalated"`. Send `"pending"` for the reports waiting on a moderator.
 </ParamField>
 
-<ParamField body="sortBy" type='"createdAt"'>
-  Reports are sorted by when they were created.
+<ParamField body="sortBy" type='"createdAt" | null' default="createdAt">
+  Reports are sorted by when the report was opened. The only value.
 </ParamField>
 
-<ParamField body="sortDir" type='"asc" | "desc"'>
-  Direction of the `createdAt` sort. Default `"desc"` (newest first).
+<ParamField body="sortDir" type='"asc" | "desc" | null' default="desc">
+  Direction of the `createdAt` sort. `"desc"` is newest first.
 </ParamField>
 
-<ParamField body="page" type="number">
-  Page number for pagination. Defaults to `1`.
+<ParamField body="page" type="number | null" default={1}>
+  Page number, from `1`.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Items per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 report/invalid-query`, never lowered to `100`.
+<ParamField body="limit" type="number | null" default={20}>
+  Reports per page: a whole number from `1` to `100`. A larger value is rejected with `report/invalid-query`, never lowered to `100`.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
@@ -84,7 +152,7 @@ Every optional parameter also takes `null`, meaning not set: it is left out of t
 
 ## Returns
 
-Returns `Promise<PaginatedResponse<Report>>`:
+The function resolves to `PaginatedResponse<Report>`:
 
 ```ts
 {
@@ -101,19 +169,33 @@ Returns `Promise<PaginatedResponse<Report>>`:
 
 ### Report Object
 
-<ResponseField name="id" type="string">UUID of the report record.</ResponseField>
-<ResponseField name="spaceId" type="string | null">Space the reported content belongs to.</ResponseField>
+<ResponseField name="id" type="string">UUID of the report. Pass it to [`useHandleSpaceReport`](/v8/hooks/reports/use-handle-space-report).</ResponseField>
+<ResponseField name="spaceId" type="string | null">The space the report was filed in: the content's own space, an entity's space for a comment, or the conversation's space for a message. Typed as possibly `null`, but always set in this queue.</ResponseField>
 <ResponseField name="targetId" type="string">ID of the reported entity, comment, or chat message.</ResponseField>
 <ResponseField name="targetType" type='"comment" | "entity" | "message"'>Type of the reported content.</ResponseField>
-<ResponseField name="reporterCount" type="number">Total number of users who have reported this target.</ResponseField>
-<ResponseField name="userReports" type="array">Individual user report entries. Each includes `id`, `reportId`, `userId`, `reason`, `details`, `createdAt` and `updatedAt`.</ResponseField>
-<ResponseField name="status" type="string">Current moderation status: `pending`, `on-hold`, `escalated`, `dismissed`, `actioned`, or `auto-closed` (closed by the system with no moderator decision; the reason is in `actionTaken`).</ResponseField>
-<ResponseField name="actionTaken" type="string | null">Free-text description of action taken, if any.</ResponseField>
-<ResponseField name="target" type="ReportEntityTarget | ReportCommentTarget | ReportMessageTarget | null">The reported content's stored record, with its author as `user` (a [user summary](/v8/data-models/user#user-summary) with its `avatarFile`, or `null`) and its own `files` (the hook always asks for `files`); the fields a regular fetch computes or joins, such as `userReaction`, aren't included. `null` when the content is no longer there, including an entity soft-deleted under the project's [entity deletion](/v8/api-reference/entities/delete-entity) setting. An entity deleted in ghost mode is returned as a [deleted entity](/v8/data-models/entity#deleted-entities): author and content removed. When `spaceReputation` is requested, the embedded author carries an added `spaceReputation` number. See [Reputation](/v8/data-models/reputation).</ResponseField>
-<ResponseField name="space" type="SpaceSummary | null">The space the report was filed in, as a [`SpaceSummary`](/v8/data-models/space#space-summary) with its `avatarFile`. `null` when the report has no space.</ResponseField>
-<ResponseField name="createdAt" type="string">When the first report for this target was submitted.</ResponseField>
-<ResponseField name="updatedAt" type="string">When the report record was last updated.</ResponseField>
+<ResponseField name="reporterCount" type="number">How many users reported the target in this report.</ResponseField>
+<ResponseField name="userReports" type="UserReport[]">Every user's report, in no set order: `id`, `reportId`, `userId` (the reporter's id, not a user object), `reason`, `details` (or `null`), `createdAt` and `updatedAt`.</ResponseField>
+<ResponseField name="status" type="ReportStatus">`"pending"` until handled; `"dismissed"` or `"actioned"` once a moderator handles it; `"auto-closed"` when the system closed it because the content or its author's account was deleted.</ResponseField>
+<ResponseField name="actionTaken" type="string | null">The handling moderator's `summary`, or the system's note on an auto-closed report (`"Deleted by its author."` or `"Its author's account was deleted."`). `null` while pending.</ResponseField>
+<ResponseField name="target" type="ReportEntityTarget | ReportCommentTarget | ReportMessageTarget | null">The reported content's stored record, with its author as `user` (a [user summary](/v8/data-models/user#user-summary) with its `avatarFile`, or `null`) and its own `files` (the hook always asks for `files`); the fields a regular fetch computes or joins, such as `userReaction`, aren't included. Moderation fields, `moderationReason` included, are shown. A chat message a moderator removed is returned as it is. `null` when the content can't be shown: an entity or comment a moderator removed, an entity soft-deleted under the project's [entity deletion](/v8/api-reference/entities/delete-entity) setting, or content that no longer exists. An entity deleted in ghost mode is returned as a [deleted entity](/v8/data-models/entity#deleted-entities): author and content removed. When `spaceReputation` is requested, the embedded author carries an added `spaceReputation` number. See [Reputation](/v8/data-models/reputation).</ResponseField>
+<ResponseField name="space" type="SpaceSummary | null">The space the report was filed in, as a [`SpaceSummary`](/v8/data-models/space#space-summary) with its `avatarFile`. Typed as possibly `null`, but always set in this queue.</ResponseField>
+<ResponseField name="createdAt" type="string">ISO timestamp of when the report was opened.</ResponseField>
+<ResponseField name="updatedAt" type="string">ISO timestamp of the last change.</ResponseField>
 
-## Notes
+## Error Codes
 
-- Message reports appear in this queue only for conversations attached to a space. DM and group chat reports have no space, so they are project-level and appear only in the Sublay dashboard — see [`useCreateReport`](/v8/hooks/reports/use-create-report).
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no project. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `report/forbidden` | `spaceId` names a space the user doesn't moderate |
+| `report/invalid-query` | A filter has a value outside its list, or `page` or `limit` is out of range |
+
+See [Fetch Moderated Reports](/v8/api-reference/reports/fetch-moderated-reports#error-responses) for the full list.
+
+## See Also
+
+- [Fetch Moderated Reports](/v8/api-reference/reports/fetch-moderated-reports): the endpoint
+- [Handle space report](/v8/hooks/reports/use-handle-space-report)
+- [Create report](/v8/hooks/reports/use-create-report)
+- [Moderation guide](/v8/sdk/spaces/moderation)

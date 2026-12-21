@@ -10,54 +10,51 @@ description: "Get content reports for spaces the authenticated user can moderate
 | **Bundle** | [`moderation`](/v8/bundles), [`spaces`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Returns a paginated list of reports for the spaces the authenticated user moderates: every space where they have the `admin` or `moderator` role, and every space below those, at every level ([power from above](/v8/data-models/space-member#power-from-above)), whether or not they're a member there. A ban in a space, or in a space between it and the one their role is in, takes that space and the spaces below it out of their queue. If `spaceId` is omitted, reports from all spaces the user moderates are returned.
+Returns the reports filed in the spaces the caller moderates, one page at a time: every space where they have the `admin` or `moderator` role, and every space below those, at every level ([power from above](/v8/data-models/space-member#power-from-above)), whether or not they're a member there. A ban in a space, or in a space between it and the one their role is in, takes that space and the spaces below it out of their queue. A user's project `role` gives no access.
 
-Must be a space admin or moderator.
+Anyone signed in may call it. A user who moderates no space gets an empty page, also when they send a `spaceId`; a user who moderates some space but not the `spaceId` sent gets `403 report/forbidden`.
+
+Only reports filed in a space come back. Reports of content in no space, and of messages in direct and group conversations, have no space and never appear here: your team handles them in the Sublay dashboard. Reading the queue changes nothing.
+
+Each item is one report per target, with every user's individual report in `userReports`; see [Create Report](/v8/api-reference/reports/create-report) for how reports are grouped and when they close.
 
 ## Query Parameters
 
 <ParamField query="spaceId" type="string">
-  Filter to a specific space. The user must be an admin or moderator of that space or of a space above it. When omitted, reports from all moderated spaces are returned.
+  UUID of one space to fetch reports for: only that space, not the spaces below it. The caller must moderate it, as an admin or moderator of it or of a space above it. Left out, the reports of every space the caller moderates come back.
 </ParamField>
 
 <ParamField query="targetType" type="string">
-  Filter by content type. One of: `entity`, `comment`, `message`, matched exactly (another case returns `400 report/invalid-query`). Message
-  reports appear in this queue only for conversations attached to a space —
-  DM and group reports have no space, so they are project-level and surface in
-  the Sublay dashboard instead.
+  Only reports of this type: `entity`, `comment` or `message`, matched exactly (another case returns `400 report/invalid-query`).
 </ParamField>
 
 <ParamField query="status" type="string">
-  Filter by report status. One of: `pending`, `on-hold`, `escalated`, `dismissed`, `actioned`, `auto-closed`.
+  Only reports with this status: `pending`, `on-hold`, `escalated`, `dismissed`, `actioned` or `auto-closed`. Left out, every status comes back. A new report is `pending`; [Handle Report](/v8/api-reference/spaces/moderation/handle-report) sets `dismissed` or `actioned`, and the system sets `auto-closed`. Nothing sets `on-hold` or `escalated`. For a queue of reports waiting on a moderator, send `pending`.
 </ParamField>
 
 <ParamField query="sortBy" type='"createdAt"' default="createdAt">
-  Reports are sorted by when they were created.
+  Reports are sorted by when the report was opened (its first user report), with ties broken by id so pages never repeat or skip a report. The only value.
 </ParamField>
 
-<ParamField query="sortDir" type='"asc" | "desc"'>
-  Direction of the `createdAt` sort, `"asc"` or `"desc"` (either case). Default `"desc"` (newest first).
+<ParamField query="sortDir" type='"asc" | "desc"' default="desc">
+  Direction of the `createdAt` sort, `"asc"` or `"desc"` (either case). `"desc"` is newest first.
 </ParamField>
 
 <ParamField query="page" type="number" default={1}>
-  Page number (1-indexed): a whole number, `1` or more. Defaults to `1`. Any other value returns `400 report/invalid-query` with `param: "page"`.
+  Page number (1-indexed): a whole number, `1` or more. Any other value returns `400 report/invalid-query` with `param: "page"`.
 </ParamField>
 
 <ParamField query="limit" type="number" default={20}>
-  Reports per page: a whole number from `1` to `100`. Defaults to `20`. A larger value returns `400 report/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
+  Reports per page: a whole number from `1` to `100`. A larger value returns `400 report/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
 <ParamField query="include" type="string | string[]">
   `files` — adds every file record in each report: the target's own `files`, its author's `avatarFile`, and the space's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
-<ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Reports are returned for the spaces this user moderates. A user token always acts as its own user and must not send it (`400 report/acting-user-not-allowed`).
-</ParamField>
-
 ### Space-scoped Reputation
 
-This endpoint has a space in context, so it accepts the opt-in reputation params. They add a `spaceReputation` field to each reported content author's populated `user`, alongside the always-present `reputation` total. Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation) for the full contract.
+This endpoint has a space in context, so it accepts the opt-in reputation params. They add a `spaceReputation` field to each reported content author's `user`, alongside the always-present `reputation` total. Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation) for the full contract.
 
 <ParamField query="spaceReputationId" type="string">
   Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
@@ -73,56 +70,117 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
   `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
 </ParamField>
 
+<ParamField query="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as. Reports come back for the spaces this user moderates. A user token always acts as its own user and must not send it (`400 report/acting-user-not-allowed`).
+</ParamField>
+
 ## Response
 
 ```json
 {
   "data": [
     {
-      "id": "uuid",
-      "targetId": "uuid",
+      "id": "0b7e4d2a-9c1f-4e3b-8a6d-5f2c1e9b7a40",
+      "spaceId": "3f2a9c1e-8b4d-4e6f-9a1b-2c3d4e5f6a7b",
+      "targetId": "b2a4c6e8-1d3f-4a5b-8c7d-9e0f1a2b3c4d",
       "targetType": "comment",
-      "spaceId": "uuid",
+      "reporterCount": 2,
       "status": "pending",
-      "reporterCount": 3,
-      "target": { ...Comment object... },
-      "space": { ...SpaceSummary... },
+      "actionTaken": null,
+      "createdAt": "2026-11-10T14:22:05.000Z",
+      "updatedAt": "2026-11-10T15:03:41.000Z",
       "userReports": [
-        { "userId": "uuid", "reason": "spam", "details": "..." }
+        {
+          "id": "6f1c2b8e-4a3d-4f8e-9c1a-2b7d5e0f9a13",
+          "reportId": "0b7e4d2a-9c1f-4e3b-8a6d-5f2c1e9b7a40",
+          "userId": "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+          "reason": "spam",
+          "details": "Posted the same link in five threads",
+          "createdAt": "2026-11-10T14:22:05.000Z",
+          "updatedAt": "2026-11-10T14:22:05.000Z"
+        },
+        {
+          "id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+          "reportId": "0b7e4d2a-9c1f-4e3b-8a6d-5f2c1e9b7a40",
+          "userId": "2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a",
+          "reason": "other",
+          "details": null,
+          "createdAt": "2026-11-10T15:03:41.000Z",
+          "updatedAt": "2026-11-10T15:03:41.000Z"
+        }
       ],
-      "createdAt": "2025-01-01T00:00:00Z"
+      "target": {
+        "id": "b2a4c6e8-1d3f-4a5b-8c7d-9e0f1a2b3c4d",
+        "content": "Check out my site",
+        "userId": "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+        "user": { "id": "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", "username": "linkposter" }
+      },
+      "space": { "id": "3f2a9c1e-8b4d-4e6f-9a1b-2c3d4e5f6a7b", "name": "Gardening" }
     }
   ],
-  "pagination": {
-    "page": 1,
-    "pageSize": 20,
-    "totalPages": 2,
-    "totalItems": 35,
-    "hasMore": true
-  }
+  "pagination": { "page": 1, "pageSize": 20, "totalPages": 1, "totalItems": 1, "hasMore": false }
 }
 ```
 
-Each report includes the full reported content (`target`), the space it belongs to, and all individual user reports (`userReports`, each naming its reporter by `userId`, not as a user object). `target.user` is the author as a [user summary](/v8/data-models/user#user-summary), and `space` is a [space summary](/v8/data-models/space#space-summary) (with the moderator's `isMember` and `userStatus`). The target's `files` and the avatars come only with `include=files`. `target` is `null` when the content is no longer there, including an entity soft-deleted under the project's [entity deletion](/v8/api-reference/entities/delete-entity) setting: a soft delete keeps it for you, not for your app's space moderators. The open reports on a soft-deleted entity's comments stay in the list, with their `target`, and moderators can still [handle them](/v8/api-reference/spaces/moderation/handle-report) and [moderate those comments](/v8/api-reference/spaces/moderation/moderate-comment); for everyone else those comments answer as not found until the entity is restored. An entity deleted in ghost mode stays in the list as a [deleted entity](/v8/data-models/entity#deleted-entities) (`target.userId` and `target.user` `null`, content removed), moderators included.
+`target` and `space` are shortened here. Each item in `data`:
 
-A user who moderates no space gets an empty `data` array, with `pagination` built from the requested `page` and `limit` (`limit` defaults to `20`).
+<ResponseField name="id" type="string">
+  UUID of the report. Pass it to [Handle Report](/v8/api-reference/spaces/moderation/handle-report).
+</ResponseField>
+
+<ResponseField name="spaceId" type="string">
+  The space the report was filed in: the content's own space, an entity's space for a comment, or the conversation's space for a message. Always set in this list.
+</ResponseField>
+
+<ResponseField name="targetId" type="string">
+  UUID of the reported entity, comment or chat message.
+</ResponseField>
+
+<ResponseField name="targetType" type="string">
+  `"entity"`, `"comment"` or `"message"`.
+</ResponseField>
+
+<ResponseField name="reporterCount" type="number">
+  How many users reported the target in this report.
+</ResponseField>
+
+<ResponseField name="status" type="string">
+  `"pending"` until handled; `"dismissed"` or `"actioned"` once a moderator handles it; `"auto-closed"` when the system closed it because the content or its author's account was deleted.
+</ResponseField>
+
+<ResponseField name="actionTaken" type="string | null">
+  The handling moderator's `summary`, or the system's note on an auto-closed report (`"Deleted by its author."` or `"Its author's account was deleted."`). `null` while pending.
+</ResponseField>
+
+<ResponseField name="createdAt" type="string">
+  ISO timestamp of when the report was opened.
+</ResponseField>
+
+<ResponseField name="updatedAt" type="string">
+  ISO timestamp of the last change.
+</ResponseField>
+
+<ResponseField name="userReports" type="object[]">
+  Every user's report, in no set order: `id`, `reportId`, `userId` (the reporter's id, not a user object), `reason`, `details` (or `null`), `createdAt` and `updatedAt`. Moderators see who reported; the reporters never see each other.
+</ResponseField>
+
+<ResponseField name="target" type="object | null">
+  The reported content's stored record: an [entity](/v8/data-models/entity), [comment](/v8/data-models/comment) or [chat message](/v8/data-models/chat-message), without the fields a regular fetch computes or joins (such as `userReaction`). Its author is in `user`, a [user summary](/v8/data-models/user#user-summary), or `null`. Its `files` and the author's `avatarFile` come only with `include=files`. Moderation fields, `moderationReason` included, are shown, since the caller moderates the space. A chat message a moderator removed is returned as it is. An entity deleted in ghost mode is a [deleted entity](/v8/data-models/entity#deleted-entities): `userId` and `user` `null`, content removed.
+
+  `null` when the content can't be shown: an entity or comment a moderator removed, an entity soft-deleted under the project's [entity deletion](/v8/api-reference/entities/delete-entity) setting (a soft delete keeps it for you, not for your app's moderators), or content that no longer exists. The open reports on a soft-deleted entity's comments keep their `target`, and moderators can still [handle them](/v8/api-reference/spaces/moderation/handle-report) and [moderate those comments](/v8/api-reference/spaces/moderation/moderate-comment); for everyone else those comments answer as not found until the entity is restored.
+</ResponseField>
+
+<ResponseField name="space" type="object">
+  The space the report was filed in, as a [space summary](/v8/data-models/space#space-summary), with the caller's `isMember` and `userStatus`. Its `avatarFile` comes only with `include=files`.
+</ResponseField>
+
+A caller who moderates no space gets an empty `data` array, with `pagination` built from the requested `page` and `limit`.
 
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Unsupported sort — 400">
-    `sortBy=new` and `sortBy=old` are rejected with a pointer to their replacements: `sortBy=createdAt` (newest first by default) and `sortBy=createdAt&sortDir=asc`.
-
-    ```json
-    {
-      "error": "`sortBy=old` isn't supported in v8. Use `sortBy=createdAt&sortDir=asc`.",
-      "code": "report/unsupported-param",
-      "param": "sortBy"
-    }
-    ```
-  </Accordion>
   <Accordion title="Invalid Query — 400">
-    Returned for an invalid query value, such as a `targetType` that isn't exactly `entity`, `comment` or `message`. `error` starts with the field name.
+    A query value is invalid, such as a `targetType` that isn't exactly `entity`, `comment` or `message`, a `status` outside the list, a `spaceId` that isn't a UUID, or a `page` or `limit` out of range. `error` starts with the field name and `param` names it.
 
     ```json
     { "error": "targetType: Invalid option: expected one of \"comment\"|\"entity\"|\"message\".", "code": "report/invalid-query", "param": "targetType" }
@@ -141,9 +199,29 @@ A user who moderates no space gets an empty `data` array, with `pagination` buil
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
-    The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
+    The request sent a field or value this endpoint doesn't take. `param` names it.
 
-    With a service key:
+    `sortBy=new` or `sortBy=old`: send `sortBy=createdAt` (newest first by default), or add `sortDir=asc` for oldest first.
+
+    ```json
+    {
+      "error": "`sortBy=old` isn't supported in v8. Use `sortBy=createdAt&sortDir=asc`.",
+      "code": "report/unsupported-param",
+      "param": "sortBy"
+    }
+    ```
+
+    `spaceReputationId=null` or `spaceReputationId=undefined`: send `none`, or leave it out.
+
+    ```json
+    {
+      "error": "`spaceReputationId=null` isn't supported. Use `spaceReputationId=none` for reputation earned outside any space, or leave it out to skip space reputation.",
+      "code": "report/unsupported-param",
+      "param": "spaceReputationId"
+    }
+    ```
+
+    `userId`: on this route the user a service key acts as is `actingUserId`. With a service key:
 
     ```json
     {
@@ -164,15 +242,24 @@ A user who moderates no space gets an empty `data` array, with `pagination` buil
     ```
   </Accordion>
   <Accordion title="Forbidden — 403">
+    `spaceId` names a space the caller doesn't moderate: they aren't an admin or moderator of it or of a space above it, or a ban cancels that. A caller who moderates no space at all gets an empty page instead.
     ```json
     { "error": "Moderator access required for this space.", "code": "report/forbidden" }
     ```
-    Returned when `spaceId` is provided but the user doesn't moderate that space: they aren't an admin or moderator of it or of a space above it, or a ban cancels that.
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key names an `actingUserId` that isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "report/user-not-found" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [useFetchModeratedReports](/v8/hooks/reports/use-fetch-moderated-reports)
+- [fetchModeratedReports (Node)](/v8/node-sdk/reports#fetchmoderatedreports)
+- [fetchModeratedReports (JS)](/v8/js-sdk/reports#fetchmoderatedreports)
+- [Handle Report](/v8/api-reference/spaces/moderation/handle-report)
+- [Create Report](/v8/api-reference/reports/create-report)
+- [Space moderation guide](/v8/sdk/spaces/moderation)

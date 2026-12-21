@@ -71,19 +71,17 @@ The one place that answer can't apply is a frozen 1:1 conversation, which both u
 ## Reporting Flow
 
 <Steps>
-  <Step title="User submits a report">
-    Call [`useCreateReport`](/v8/hooks/reports/use-create-report) with the target ID and a reason key. If the target has already been reported, the user's report is appended to the existing report record.
+  <Step title="A user reports content">
+    A signed-in user reports an entity, comment or chat message with [`useCreateReport`](/v8/hooks/reports/use-create-report), a reason key and optional details. Users themselves can't be reported, and nobody can report their own content. Reports of one target are grouped: the first opens a report, and each further user's report joins it and adds to its `reporterCount`. A user who already reported the open report gets their existing report back. The reporter sees only their own submission, and nobody is notified.
   </Step>
-  <Step title="Report is associated with a space">
-    The server automatically determines which space the reported content belongs to. Reports with no space (content outside a space) are visible only to project-level moderators.
+  <Step title="The report is filed in the content's space">
+    The server files it in the space of the content: an entity's space, a comment's entity's space, or a space conversation's space. Reports of content in no space, and of messages in direct and group conversations, have no space: your team sees and handles them in the Sublay dashboard, and no API route returns them.
   </Step>
-  <Step title="Moderator reviews pending reports">
-    A moderator fetches pending reports with [`useFetchModeratedReports`](/v8/hooks/reports/use-fetch-moderated-reports):
-    - **Project-level moderators** see all reports across the entire project.
-    - **Space-level moderators** see only reports for content within their space.
+  <Step title="Space moderators review the reports">
+    Admins and moderators of the space, and of the spaces above it, fetch them with [`useFetchModeratedReports`](/v8/hooks/reports/use-fetch-moderated-reports): only the reports filed in the spaces they moderate. A user's project `role` gives no access. Send `status: "pending"` for the reports waiting on a moderator.
   </Step>
-  <Step title="Moderator takes action">
-    Use [`useHandleSpaceReport`](/v8/hooks/reports/use-handle-space-report) to remove content, ban the author, or dismiss the report. Space-level moderators can only act on content within their space.
+  <Step title="A moderator resolves the report">
+    [`useHandleSpaceReport`](/v8/hooks/reports/use-handle-space-report) removes the content, bans its author from the space, or dismisses the report. The report becomes `"actioned"` or `"dismissed"`. Once resolved, a new report of the same content opens a fresh report. When the content's author deletes it, or their account is deleted, its open report closes by itself as `"auto-closed"`.
   </Step>
 </Steps>
 
@@ -109,9 +107,7 @@ Built into your app with the hooks below, for the admins and moderators of a spa
 
 ## Report Reasons
 
-Reports must use one of these keys — the API rejects anything else with
-`report/invalid-body`. Use `other` together with the free-text `details` field
-for anything the list doesn't cover.
+A report's `reason` is one of these keys, matched exactly; the API refuses anything else with `report/invalid-body`. Use `other` together with the free-text `details` field for anything the list doesn't cover.
 
 | Key | Label |
 |-----|-------|
@@ -125,12 +121,31 @@ for anything the list doesn't cover.
 | `selfHarm` | Promotes self-harm or suicide |
 | `other` | Other |
 
-Import the reason keys from your SDK package:
+`reportReasons` maps each key to its label, and `ReportReasonKey` is the type of a key. Both are exported from `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo`. A reason picker:
 
-```ts
-import { reportReasons } from "@sublay/react-js";
-// { spam: "It's spam", inappropriateContent: "Contains inappropriate content", ... }
+```tsx
+import { reportReasons, type ReportReasonKey } from "@sublay/react-js";
+
+function ReasonPicker({
+  value,
+  onChange,
+}: {
+  value: ReportReasonKey;
+  onChange: (reason: ReportReasonKey) => void;
+}) {
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value as ReportReasonKey)}>
+      {(Object.keys(reportReasons) as ReportReasonKey[]).map((key) => (
+        <option key={key} value={key}>
+          {reportReasons[key]}
+        </option>
+      ))}
+    </select>
+  );
+}
 ```
+
+[`useCreateReport`](/v8/hooks/reports/use-create-report#usage-example) has a complete Report button built on it.
 
 ## Hooks
 

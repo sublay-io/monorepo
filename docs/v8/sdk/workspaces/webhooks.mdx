@@ -19,7 +19,7 @@ There are exactly **7** events:
 | `workspace.invite.revoked` | An invitation is revoked. | `{ invitationId, workspaceId }` |
 | `workspace.deleted` | A workspace is deleted: once per workspace in the deleted subtree. Also when deleting a user deletes workspaces they owned that had no one to pass to. | `{ workspaceId }` |
 | `workspace.member.added` | Someone becomes a member of a workspace (see below). | `{ workspaceId, userId }` |
-| `workspace.member.removed` | Someone stops being a member of a workspace, other than by a workspace delete (see below). | `{ workspaceId, userId }` |
+| `workspace.member.removed` | Someone stops being a member of a workspace (see below). `DELETE /workspaces/:workspaceId` sends none for the memberships it removes. | `{ workspaceId, userId }` |
 
 `data` holds ids only: fetch the invitation's workspace or the user with your service key when you need more. Each request body is the usual envelope:
 
@@ -35,7 +35,7 @@ There are exactly **7** events:
 }
 ```
 
-`actingUserId` is the user who made the change ([Who acted](/v8/webhooks#who-acted)): the inviter on `invite.created`, whoever revoked on `invite.revoked`, and the invitee on `invite.accepted`, `invite.declined` and the `member.added` an accept sends. On `workspace.member.removed` it tells a leave from a removal: on a leave it's the member themselves (the same id as `data.userId`), on a removal or a remove-from-subtree sweep it's whoever removed them. On the events a user deletion sends, it's the deleted user when they deleted their own account, and `null` when a service key or the dashboard deleted them.
+`actingUserId` is the user who made the change ([Who acted](/v8/webhooks#who-acted)): the inviter on `invite.created` (on a re-invite, whoever re-invited), whoever revoked on `invite.revoked`, whoever deleted on `workspace.deleted` and whoever transferred on the `member.*` events a transfer sends, and the invitee on `invite.accepted`, `invite.declined` and the `member.added` an accept sends. On `workspace.member.removed` it tells a leave from a removal: on a leave it's the member themselves (the same id as `data.userId`), on a removal or a remove-from-subtree sweep it's whoever removed them. On the events a user deletion sends, it's the deleted user when they deleted their own account, and `null` when a service key or the dashboard deleted them.
 
 <Note>
   **There is no `workspace.invite.expired` event.** Expiry is lazy — a stale invite simply won't accept; there is no background sweep and thus no moment to fire it. **Resending** an invitation sends no event (the status stays `pending`), and neither does [updating a member](/v8/api-reference/workspaces/members/update-member)'s capabilities, permissions, rank or title.
@@ -52,7 +52,7 @@ There are exactly **7** events:
   - a [removal](/v8/api-reference/workspaces/members/remove-member) and a [leave](/v8/api-reference/workspaces/members/leave-workspace);
   - each membership a [remove-from-subtree](/v8/api-reference/workspaces/members/remove-from-subtree) sweep removes;
   - a member becoming the owner, by a transfer or by inheriting the workspace when its owner's account is deleted (the owner is never a member);
-  - each membership of a deleted user.
+  - each membership of a deleted user, and each membership in a workspace deleted because its owner's account was deleted.
 - The owner setting their own `title` or `metadata` fires neither: the owner is not a member. A transfer that removes the previous owner fires no `member.removed` either, for the same reason.
 
 So `member.*` is the stream to mirror your live seat or roster set: only it hears about leaves, removals and offboarding.
@@ -67,7 +67,7 @@ So `member.*` is the stream to mirror your live seat or roster set: only it hear
 
 This is deliberate. A workspace delete tears down every membership in the subtree at once, so per-member events would be a burst of requests, with no retry, each redundant with the `workspace.deleted` that accompanies it.
 
-**User deletion** is different: deleting a user fires `member.removed` for each of their memberships, because the workspaces survive and only their seats disappear. Their pending invitations are deleted without `invite.*` events. A workspace they owned passes to the nearest owner above it or, with none, to its most senior member (that member's `member.removed` fires); one with nobody to pass to is deleted with its subtree, with a `workspace.deleted` for each.
+**User deletion** is different: deleting a user fires `member.removed` for each of their memberships, because the workspaces survive and only their seats disappear. Their pending invitations are deleted without `invite.*` events. A workspace they owned passes to the nearest owner above it or, with none, to its most senior member (that member's `member.removed` fires); one with no member of its own to pass to is deleted with its subtree, with a `workspace.deleted` for each workspace and, unlike a workspace delete, a `member.removed` for each membership in them.
 
 ## A Receiver
 
@@ -89,9 +89,11 @@ function isSigned(body: unknown, signature: string, timestamp: string, secret: s
     .createHmac("sha256", secret)
     .update(`${timestamp}.${JSON.stringify(body)}`)
     .digest("hex");
+  const expectedBytes = Buffer.from(expected, "hex");
+  const signatureBytes = Buffer.from(signature, "hex");
   return (
-    expected.length === signature.length &&
-    crypto.timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(signature, "hex"))
+    expectedBytes.length === signatureBytes.length &&
+    crypto.timingSafeEqual(expectedBytes, signatureBytes)
   );
 }
 

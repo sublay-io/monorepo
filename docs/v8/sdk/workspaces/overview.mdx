@@ -356,7 +356,7 @@ Between the two, on the routes that check the acting user's standing before anyt
 [`acceptWorkspaceInvite`](/v8/api-reference/workspaces/invitations/accept-invite) is bound like everything else, so a backend auto-join flow must satisfy the invitee's own gates:
 
 - the invitation must be **actually addressed to** the named user (by `userId`, or by an email that matches their account) — accepting Alice's invite while naming Bob is a `404 workspace/invite-not-found`;
-- the named user's **email must be verified** — otherwise `403 workspace/email-not-verified`. Users from external sign-in can't verify, so a backend can't accept for them ([why](/v8/data-models/workspace-invitation#users-without-a-verified-email));
+- the named user's **email must be verified** — otherwise `403 workspace/email-not-verified`. users from external sign-in start unverified, and only they can change that (by setting a password and confirming the address), so until then a backend can't accept for them ([why](/v8/data-models/workspace-invitation#users-without-a-verified-email));
 - the invitation must be `pending` and not past `expiresAt` — otherwise `409 workspace/not-pending`.
 
 The same identity and email gates apply to [`declineWorkspaceInvite`](/v8/api-reference/workspaces/invitations/decline-invite), and [`fetchMyWorkspaceInvites`](/v8/api-reference/workspaces/invitations/list-my-invites) lists the named user's own invitations. A service key has no other way to add a member: a member row comes only from accepting an invitation, or from an [ownership transfer](/v8/api-reference/workspaces/transfer-ownership) that keeps the previous owner as a member. Accepting gives membership only, never ownership.

@@ -10,7 +10,9 @@ description: "Reorder the rules of a space"
 | **Bundle** | [`spaces`](/v8/bundles) |
 | **Rate limit** | 30 requests per 5 minutes per IP |
 
-Sets the display order of all rules for a space by providing a new ordered array of rule IDs. Only space admins can reorder rules.
+Sets the display order of a space's rules: the rules in `ruleIds` get `order` `0`, `1`, `2` and so on, in the order sent. The caller must be an admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); moderators can't. A ban in this space or in a space between cancels power from above.
+
+Each listed rule's `updatedAt` changes; its `lastApprovedBy` doesn't. Nobody is notified, and no webhook is sent. A [suspended](/v8/sdk/moderation/suspensions) admin can still reorder rules.
 
 ## Path Parameters
 
@@ -21,72 +23,143 @@ Sets the display order of all rules for a space by providing a new ordered array
 ## Body Parameters
 
 <ParamField body="ruleIds" type="string[]" required>
-  Ordered array of all rule UUIDs in the desired display order.
+  The ids of the space's rules, first rule first. At least one. Each must be a rule of this space and appear once: an unknown id, or a rule of another space, is refused with `400 rule/invalid-ids`, and so is an id sent twice. An empty array or an id that isn't a UUID is refused with `400 rule/invalid-body`.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are an admin of the space or of a space above it, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, who must be an admin of the space or of a space above it. Without it, a service key gets `400 space/missing-user-id`. An id that matches no user gets `404 space/user-not-found`. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
+
+## Send Every Rule
+
+Send the ids of all the space's rules. A rule left out keeps its old `order`, which can now equal the `order` of a listed rule, so the list ends up in an order nobody chose. Load the rules with [List Rules](/v8/api-reference/spaces/rules/list-rules), move them, and send all their ids.
 
 ## Response
 
 <ResponseField name="data" type="Rule[]">
-  Every rule of the space, in the new order (same shape as [List Rules](/v8/api-reference/spaces/rules/list-rules)).
+  Every rule of the space, as [Rule](/v8/data-models/rule) objects, sorted by their new `order`.
 </ResponseField>
+
+```json
+{
+  "data": [
+    {
+      "id": "c41d7e90-2b5a-4f3c-8d61-7a9e0b2c4f58",
+      "spaceId": "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+      "title": "Stay on topic",
+      "description": null,
+      "order": 0,
+      "lastApprovedBy": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+      "createdAt": "2026-11-02T09:15:41.003Z",
+      "updatedAt": "2026-11-04T16:02:18.770Z"
+    },
+    {
+      "id": "8b0f3c2e-6a1d-4f7b-9c5e-2d4a6b8c0e13",
+      "spaceId": "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+      "title": "Be respectful",
+      "description": "No insults, harassment or hate speech.",
+      "order": 1,
+      "lastApprovedBy": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+      "createdAt": "2026-11-02T09:14:07.512Z",
+      "updatedAt": "2026-11-04T16:02:18.770Z"
+    }
+  ]
+}
+```
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Invalid Id — 400">
-    Returned when `spaceId` isn't a valid UUID. Checked before sign-in, permissions and the endpoint's other checks.
+  <Accordion title="Invalid Params — 400">
+    `spaceId` isn't a UUID. Checked before sign-in and every other check.
+
     ```json
     { "error": "Invalid space id: expected a UUID.", "code": "space/invalid-params", "param": "spaceId" }
     ```
   </Accordion>
-  <Accordion title="Missing Acting User — 400">
-    A service key sent no `actingUserId`.
+  <Accordion title="Invalid Body — 400">
+    `ruleIds` is missing or empty, or one of its ids isn't a UUID. `param` names the field, with the position of a bad id. Checked after the caller's role.
+
     ```json
-    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
+    { "error": "ruleIds: At least one rule ID is required.", "code": "rule/invalid-body", "param": "ruleIds" }
+    ```
+
+    ```json
+    { "error": "ruleIds.2: Invalid UUID format.", "code": "rule/invalid-body", "param": "ruleIds.2" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Rule IDs — 400">
+    An id isn't a rule of this space, or an id appears twice. `missingIds` lists the ids that aren't rules of this space; it is empty when the only problem is a repeated id. Nothing changes.
+
+    ```json
+    {
+      "error": "Some rule IDs were not found in this space.",
+      "code": "rule/invalid-ids",
+      "param": "ruleIds",
+      "missingIds": ["e2a9c6d1-4b7f-4e08-a3c5-91d0f6b2e7a4"]
+    }
+    ```
+  </Accordion>
+  <Accordion title="Unsupported Route — 400">
+    The request used `PATCH`. Reordering is a `POST`.
+
+    ```json
+    {
+      "error": "`PATCH /spaces/:spaceId/rules/reorder` isn't supported in v8. Reorder a space's rules with `POST /spaces/:spaceId/rules/reorder`.",
+      "code": "rule/unsupported-route"
+    }
     ```
   </Accordion>
   <Accordion title="Invalid Acting User — 400">
-    `actingUserId` is not a user id.
+    `actingUserId` isn't a UUID.
+
     ```json
     { "error": "actingUserId must be a user id.", "code": "space/invalid-body", "param": "actingUserId" }
     ```
   </Accordion>
+  <Accordion title="Missing User ID — 400">
+    A service key sent no `actingUserId`.
+
+    ```json
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Wrong Location — 400">
-    `actingUserId` was sent in the query string. On this endpoint every field, `actingUserId` included, goes in the request body.
-    ```json
-    { "error": "`actingUserId` goes in the request body on this endpoint.", "code": "space/wrong-location", "param": "actingUserId" }
-    ```
-  </Accordion>
-  <Accordion title="Invalid Rule IDs — 400">
-    One or more provided IDs do not exist in this space.
-    ```json
-    { "error": "Some rule IDs were not found in this space.", "code": "rule/invalid-ids", "param": "ruleIds", "missingIds": ["..."] }
-    ```
-  </Accordion>
-  <Accordion title="Not an Admin — 403">
-    The caller (or the user named by `actingUserId`) is not an admin of the space or of a space above it.
+  <Accordion title="Admin Required — 403">
+    The caller can see the space but isn't an admin of it or of a space above it. Moderators get this too.
+
     ```json
     { "error": "Admin access required.", "code": "space/admin-required" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Space Not Found — 404">
+    The space doesn't exist, or the caller can't see it (see [Who sees a space](/v8/data-models/space#who-sees-a-space)). The response doesn't say which. Checked before the caller's role.
+
+    ```json
+    { "error": "Space not found.", "code": "space/not-found" }
     ```
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
-- [useReorderRules](/v8/hooks/spaces/rules/use-reorder-rules)
+- [`useReorderRules`](/v8/hooks/spaces/rules/use-reorder-rules): the React hook
+- [`spaces.reorderRules` in the Node SDK](/v8/node-sdk/spaces-moderation#reorderrules)
+- [`spaces.reorderRules` in the JS SDK](/v8/js-sdk/spaces-moderation#reorderrules)
+- [List Rules](/v8/api-reference/spaces/rules/list-rules)
+- [Rule data model](/v8/data-models/rule)

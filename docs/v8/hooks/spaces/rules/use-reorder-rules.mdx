@@ -12,35 +12,89 @@ icon: "plug"
 
 ## Overview
 
-`useReorderRules` returns a callable function for reordering a space's rules by providing a new ordered array of rule IDs. Only space admins can reorder rules.
+`useReorderRules` returns a function that sets the display order of a space's rules from a list of their IDs, first rule first. It resolves with every rule in the new order, so replace your list with it.
+
+**Send the IDs of all the space's rules.** A rule left out keeps its old `order`, which can now equal another rule's, so the list ends up in an order nobody chose. An ID sent twice, or one that isn't a rule of the space, is refused with `rule/invalid-ids` and nothing changes.
+
+The user must be signed in and be an admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); moderators can't. Show the controls only when `isAdmin` from [`useSpace`](/v8/sdk/spaces/provider-and-hook#showing-controls-by-role) is `true`.
 
 ## Usage Example
 
 ```tsx
-import { useReorderRules } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useReorderRules, type Rule } from "@sublay/react-js";
 
-function RulesDragList({ spaceId, rules }: { spaceId: string; rules: Rule[] }) {
+function ReorderableRules({ spaceId, initialRules }: { spaceId: string; initialRules: Rule[] }) {
   const reorderRules = useReorderRules();
+  const [rules, setRules] = useState(initialRules);
+  const [message, setMessage] = useState("");
 
-  const handleDragEnd = async (newOrder: Rule[]) => {
-    await reorderRules({
-      spaceId,
-      ruleIds: newOrder.map((r) => r.id),
-    });
+  const move = async (index: number, by: -1 | 1) => {
+    const next = [...rules];
+    const [moved] = next.splice(index, 1);
+    next.splice(index + by, 0, moved);
+    setMessage("");
+    try {
+      const { data } = await reorderRules({ spaceId, ruleIds: next.map((r) => r.id) });
+      setRules(data);
+    } catch (err) {
+      setMessage(
+        isSublayError(err) && err.code === "rule/invalid-ids"
+          ? "The rules changed. Reload the page and try again."
+          : "Couldn't move the rule. Try again.",
+      );
+    }
   };
+
+  return (
+    <>
+      <ol>
+        {rules.map((rule, i) => (
+          <li key={rule.id}>
+            {rule.title}
+            <button disabled={i === 0} onClick={() => move(i, -1)}>Up</button>
+            <button disabled={i === rules.length - 1} onClick={() => move(i, 1)}>Down</button>
+          </li>
+        ))}
+      </ol>
+      {message && <p>{message}</p>}
+    </>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="spaceId" type="string" required>
-  UUID of the space.
+  The ID of the space.
 </ParamField>
 
 <ParamField body="ruleIds" type="string[]" required>
-  Ordered array of all rule UUIDs in the desired display order.
+  The IDs of all the space's rules, first rule first, each once. An empty array throws a `SublayError` before anything is sent.
 </ParamField>
 
 ## Returns
 
-Returns `{ data: Rule[] }`, the server's response as is: every rule of the space under `data`, in the new order. `useFetchSpaceRules` returns them in this order.
+The function resolves to `{ data: Rule[] }`, the server's response as is: every [`Rule`](/v8/data-models/rule) of the space, sorted by its new `order`.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it: no `spaceId`, or an empty `ruleIds`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `space/admin-required` | The user isn't an admin of the space or of a space above it |
+| `rule/invalid-ids` | An ID isn't a rule of the space, or appears twice. `err.body.missingIds` lists the unknown ones |
+| `rule/invalid-body` | An ID isn't a UUID |
+| `space/not-found` | The space doesn't exist, or the user can't see it |
+
+See [Reorder Rules](/v8/api-reference/spaces/rules/reorder-rules#error-responses) for the full list.
+
+## See Also
+
+- [Reorder Rules](/v8/api-reference/spaces/rules/reorder-rules): the endpoint
+- [Rules guide](/v8/sdk/spaces/rules): the full rules screen
+- [Fetch space rules](/v8/hooks/spaces/rules/use-fetch-space-rules)
+- [Rule data model](/v8/data-models/rule)

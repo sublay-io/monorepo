@@ -10,7 +10,9 @@ description: "Delete a rule from a space"
 | **Bundle** | [`spaces`](/v8/bundles) |
 | **Rate limit** | 20 requests per 5 minutes per IP |
 
-Permanently deletes a rule. Only space admins can delete rules.
+Deletes a rule for good; it can't be restored. The caller must be an admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); moderators can't. A ban in this space or in a space between cancels power from above.
+
+The other rules keep their `order` values, so the numbers can have gaps; they still sort the same way. Nobody is notified, and no webhook is sent. A [suspended](/v8/sdk/moderation/suspensions) admin can still delete rules. Deleting a space deletes its rules.
 
 ## Path Parameters
 
@@ -19,66 +21,86 @@ Permanently deletes a rule. Only space admins can delete rules.
 </ParamField>
 
 <ParamField path="ruleId" type="string" required>
-  UUID of the rule to delete.
+  UUID of the rule. It must be a rule of this space.
 </ParamField>
 
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are an admin of the space or of a space above it, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, who must be an admin of the space or of a space above it. Without it, a service key gets `400 space/missing-user-id`. An id that matches no user gets `404 space/user-not-found`. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-`204 No Content` on success, with no body.
+Status `204`, with no body.
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Invalid Id — 400">
-    Returned when `spaceId` or `ruleId` isn't a valid UUID. Checked before sign-in, permissions and the endpoint's other checks.
+  <Accordion title="Invalid Params — 400">
+    `spaceId` or `ruleId` isn't a UUID. `param` names it. Checked before sign-in and every other check.
+
     ```json
-    { "error": "Invalid space id: expected a UUID.", "code": "space/invalid-params", "param": "spaceId" }
-    ```
-  </Accordion>
-  <Accordion title="Missing Acting User — 400">
-    A service key sent no `actingUserId`.
-    ```json
-    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
+    { "error": "Invalid rule id: expected a UUID.", "code": "space/invalid-params", "param": "ruleId" }
     ```
   </Accordion>
   <Accordion title="Invalid Acting User — 400">
-    `actingUserId` is not a user id.
+    `actingUserId` isn't a UUID.
+
     ```json
     { "error": "actingUserId must be a user id.", "code": "space/invalid-query", "param": "actingUserId" }
     ```
   </Accordion>
+  <Accordion title="Missing User ID — 400">
+    A service key sent no `actingUserId`.
+
+    ```json
+    { "error": "A service key must send actingUserId: the user this request acts as.", "code": "space/missing-user-id" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Body Not Allowed — 400">
-    The request carried a body. A DELETE takes no body: send `actingUserId` in the query string.
-    ```json
-    { "error": "A DELETE request takes no body: send its fields in the query string. Received: `actingUserId`.", "code": "space/body-not-allowed", "params": ["actingUserId"] }
-    ```
-  </Accordion>
-  <Accordion title="Not an Admin — 403">
-    The caller (or the user named by `actingUserId`) is not an admin of the space or of a space above it.
+  <Accordion title="Admin Required — 403">
+    The caller can see the space but isn't an admin of it or of a space above it. Moderators get this too.
+
     ```json
     { "error": "Admin access required.", "code": "space/admin-required" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Space Not Found — 404">
+    The space doesn't exist, or the caller can't see it (see [Who sees a space](/v8/data-models/space#who-sees-a-space)). The response doesn't say which. Checked before the caller's role.
+
+    ```json
+    { "error": "Space not found.", "code": "space/not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Rule Not Found — 404">
+    No rule with this id belongs to this space: it was already deleted, or it is a rule of another space.
+
+    ```json
+    { "error": "Rule not found.", "code": "rule/not-found" }
     ```
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
-- [useDeleteRule](/v8/hooks/spaces/rules/use-delete-rule)
+- [`useDeleteRule`](/v8/hooks/spaces/rules/use-delete-rule): the React hook
+- [`spaces.deleteRule` in the Node SDK](/v8/node-sdk/spaces-moderation#deleterule)
+- [`spaces.deleteRule` in the JS SDK](/v8/js-sdk/spaces-moderation#deleterule)
+- [List Rules](/v8/api-reference/spaces/rules/list-rules)
+- [Rule data model](/v8/data-models/rule)

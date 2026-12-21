@@ -194,157 +194,178 @@ const result = await sublay.spaces.moderateSpaceChatMessage({
 
 ---
 
-### fetchSpaceRules
+## Rules
 
-Fetches all rules for a space. The rules of a space the logged-in user can't see are answered `404 space/not-found`.
-
-**Endpoint:** [`GET /spaces/:spaceId/rules`](/v8/api-reference/spaces/rules/list-rules)
-
-```typescript
-const { data: rules } = await sublay.spaces.fetchSpaceRules({ spaceId: "spc_abc123" });
-```
-
-<ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
-</ParamField>
-
-**Returns:** `Promise<FetchSpaceRulesResponse>`: `{ data: Rule[] }`, every rule of the space ordered by `order`. Not paginated.
-
----
-
-### fetchRule
-
-Fetches a single rule by ID. A rule of a space the logged-in user can't see is answered `404 space/not-found`.
-
-**Endpoint:** [`GET /spaces/:spaceId/rules/:ruleId`](/v8/api-reference/spaces/rules/fetch-rule)
-
-```typescript
-const rule = await sublay.spaces.fetchRule({
-  spaceId: "spc_abc123",
-  ruleId: "rul_222",
-});
-```
-
-<ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
-</ParamField>
-
-<ParamField body="ruleId" type="string" required>
-  The ID of the rule to fetch.
-</ParamField>
-
-**Returns:** `Promise<Rule>`
-
----
+A space's rules are its guidelines, each a title and an optional description, in an order its admins choose. Anyone who can see the space reads them, whatever its `readingPermission`. Only its admins, and admins of a space above it, change them; moderators can't. The writes need the signed-in user to be one of those admins. Nobody is notified of a change. See the [Rules guide](/v8/sdk/spaces/rules) and the [Rule data model](/v8/data-models/rule).
 
 ### createRule
 
-Creates a rule in a space.
+Adds a rule to a space, last in the order. The signed-in user becomes its `lastApprovedBy`.
 
 **Endpoint:** [`POST /spaces/:spaceId/rules`](/v8/api-reference/spaces/rules/create-rule)
 
 ```typescript
 const rule = await sublay.spaces.createRule({
-  spaceId: "spc_abc123",
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
   title: "Be respectful",
-  description: "No harassment or hate speech.",
+  description: "No insults, harassment or hate speech.",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
+  The ID of the space, a UUID.
 </ParamField>
 
 <ParamField body="title" type="string" required>
-  The rule title.
+  The rule's short title. Trimmed; 1 to 200 characters.
 </ParamField>
 
 <ParamField body="description" type="string | null">
-  The rule description.
+  A longer explanation. Trimmed; up to 2,000 characters. `null`, an empty string or only spaces means none.
+</ParamField>
+
+**Returns:** `Promise<Rule>`, the created [rule](/v8/data-models/rule).
+
+**Errors:** `400 rule/invalid-body` (a blank or too long `title`, or a too long `description`), `403 space/admin-required`, `404 space/not-found` (missing, or the user can't see it). See [Create Rule](/v8/api-reference/spaces/rules/create-rule#error-responses) for the full list.
+
+---
+
+### fetchSpaceRules
+
+Fetches every rule of a space, sorted by `order`, as the signed-in user sees them. The list isn't paginated. A space you fetch doesn't include its rules.
+
+**Endpoint:** [`GET /spaces/:spaceId/rules`](/v8/api-reference/spaces/rules/list-rules)
+
+```typescript
+const { data: rules } = await sublay.spaces.fetchSpaceRules({
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+});
+```
+
+<ParamField body="spaceId" type="string" required>
+  The ID of the space, a UUID.
+</ParamField>
+
+**Returns:** `Promise<FetchSpaceRulesResponse>`: `{ data: Rule[] }`, every [rule](/v8/data-models/rule) of the space; an empty array when it has none.
+
+**Errors:** `404 space/not-found` (missing, or the user can't see it).
+
+---
+
+### fetchRule
+
+Fetches one rule of a space. A rule of a space the user can't see answers `404 space/not-found`.
+
+**Endpoint:** [`GET /spaces/:spaceId/rules/:ruleId`](/v8/api-reference/spaces/rules/fetch-rule)
+
+```typescript
+const rule = await sublay.spaces.fetchRule({
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  ruleId: "8b0f3c2e-6a1d-4f7b-9c5e-2d4a6b8c0e13",
+});
+```
+
+<ParamField body="spaceId" type="string" required>
+  The ID of the space, a UUID.
+</ParamField>
+
+<ParamField body="ruleId" type="string" required>
+  The ID of the rule. It must be a rule of this space.
 </ParamField>
 
 **Returns:** `Promise<Rule>`
+
+**Errors:** `404 rule/not-found` (no such rule in this space), `404 space/not-found` (missing, or the user can't see it).
 
 ---
 
 ### updateRule
 
-Updates a rule's title and/or description.
+Changes a rule's title or description; fields left out keep their value, and the rule keeps its place. The signed-in user becomes its `lastApprovedBy`.
 
 **Endpoint:** [`PATCH /spaces/:spaceId/rules/:ruleId`](/v8/api-reference/spaces/rules/update-rule)
 
 ```typescript
 const rule = await sublay.spaces.updateRule({
-  spaceId: "spc_abc123",
-  ruleId: "rul_222",
-  title: "Be kind",
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  ruleId: "8b0f3c2e-6a1d-4f7b-9c5e-2d4a6b8c0e13",
+  title: "Be respectful and kind",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
+  The ID of the space, a UUID.
 </ParamField>
 
 <ParamField body="ruleId" type="string" required>
-  The ID of the rule to update.
+  The ID of the rule. It must be a rule of this space.
 </ParamField>
 
 <ParamField body="title" type="string">
-  The new rule title.
+  The new title. Trimmed; 1 to 200 characters. A blank title is refused.
 </ParamField>
 
 <ParamField body="description" type="string | null">
-  The new rule description. `null` clears it.
+  The new description. Trimmed; up to 2,000 characters. `null`, an empty string or only spaces clears it.
 </ParamField>
 
-**Returns:** `Promise<Rule>`
+**Returns:** `Promise<Rule>`, the updated [rule](/v8/data-models/rule).
+
+**Errors:** `400 rule/invalid-body`, `403 space/admin-required`, `404 rule/not-found` (no such rule in this space), `404 space/not-found` (missing, or the user can't see it). See [Update Rule](/v8/api-reference/spaces/rules/update-rule#error-responses) for the full list.
 
 ---
 
 ### deleteRule
 
-Deletes a rule.
+Deletes a rule for good. The other rules keep their `order` values, so there can be gaps.
 
 **Endpoint:** [`DELETE /spaces/:spaceId/rules/:ruleId`](/v8/api-reference/spaces/rules/delete-rule)
 
 ```typescript
 await sublay.spaces.deleteRule({
-  spaceId: "spc_abc123",
-  ruleId: "rul_222",
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  ruleId: "8b0f3c2e-6a1d-4f7b-9c5e-2d4a6b8c0e13",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
+  The ID of the space, a UUID.
 </ParamField>
 
 <ParamField body="ruleId" type="string" required>
-  The ID of the rule to delete.
+  The ID of the rule. It must be a rule of this space.
 </ParamField>
 
 **Returns:** `Promise<void>`. It resolves with no value once the rule is deleted.
+
+**Errors:** `403 space/admin-required`, `404 rule/not-found` (no such rule in this space, such as one already deleted), `404 space/not-found` (missing, or the user can't see it).
 
 ---
 
 ### reorderRules
 
-Reorders a space's rules.
+Sets the display order: the rules in `ruleIds` get `order` `0`, `1`, `2` and so on. Send the IDs of all the space's rules; one left out keeps its old `order` and can land anywhere.
 
 **Endpoint:** [`POST /spaces/:spaceId/rules/reorder`](/v8/api-reference/spaces/rules/reorder-rules)
 
 ```typescript
 const { data: rules } = await sublay.spaces.reorderRules({
-  spaceId: "spc_abc123",
-  ruleIds: ["rul_333", "rul_111", "rul_222"],
+  spaceId: "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+  ruleIds: [
+    "c41d7e90-2b5a-4f3c-8d61-7a9e0b2c4f58",
+    "8b0f3c2e-6a1d-4f7b-9c5e-2d4a6b8c0e13",
+  ],
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
+  The ID of the space, a UUID.
 </ParamField>
 
 <ParamField body="ruleIds" type="string[]" required>
-  The rule IDs in the new order.
+  The IDs of all the space's rules, first rule first, each once. At least one.
 </ParamField>
 
-**Returns:** `Promise<ReorderRulesResponse>`: `{ data: Rule[] }`, every rule of the space in its new order.
+**Returns:** `Promise<ReorderRulesResponse>`: `{ data: Rule[] }`, every [rule](/v8/data-models/rule) of the space in its new order.
+
+**Errors:** `400 rule/invalid-ids` (an ID isn't a rule of this space or appears twice; `missingIds` in the response body lists the unknown ones), `400 rule/invalid-body` (an empty list or an ID that isn't a UUID), `403 space/admin-required`, `404 space/not-found` (missing, or the user can't see it). See [Reorder Rules](/v8/api-reference/spaces/rules/reorder-rules#error-responses) for the full list.

@@ -12,43 +12,98 @@ icon: "plug"
 
 ## Overview
 
-`useUpdateRule` returns a callable function for updating a rule's title or description. Only space admins can update rules.
+`useUpdateRule` returns a function that changes a rule's title or description. Fields left out keep their value. The rule's place in the list doesn't change: use [`useReorderRules`](/v8/hooks/spaces/rules/use-reorder-rules) for that.
+
+The user must be signed in and be an admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); moderators can't. Show the edit controls only when `isAdmin` from [`useSpace`](/v8/sdk/spaces/provider-and-hook#showing-controls-by-role) is `true`.
+
+The hook only sends the request: a rule list you loaded doesn't change by itself. Replace the rule in it with the one the function returns.
 
 ## Usage Example
 
 ```tsx
-import { useUpdateRule } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useUpdateRule, type Rule } from "@sublay/react-js";
 
-function EditRuleForm({ spaceId, ruleId }: { spaceId: string; ruleId: string }) {
+function EditRuleForm({ rule, onSaved }: { rule: Rule; onSaved: (rule: Rule) => void }) {
   const updateRule = useUpdateRule();
+  const [title, setTitle] = useState(rule.title);
+  const [description, setDescription] = useState(rule.description ?? "");
+  const [message, setMessage] = useState("");
 
-  const handleSave = async (title: string, description: string) => {
-    const updated = await updateRule({ spaceId, ruleId, title, description });
-    console.log("Updated:", updated.title);
+  const handleSave = async () => {
+    if (!title.trim()) return;
+    setMessage("");
+    try {
+      const updated = await updateRule({
+        spaceId: rule.spaceId,
+        ruleId: rule.id,
+        title,
+        description: description || null,
+      });
+      onSaved(updated);
+    } catch (err) {
+      setMessage(
+        isSublayError(err) && err.code === "rule/not-found"
+          ? "This rule was deleted."
+          : "Couldn't save the rule. Try again.",
+      );
+    }
   };
+
+  return (
+    <>
+      <input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
+      <textarea value={description} maxLength={2000} onChange={(e) => setDescription(e.target.value)} />
+      <button onClick={handleSave}>Save</button>
+      {message && <p>{message}</p>}
+    </>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="spaceId" type="string" required>
-  UUID of the space.
+  The ID of the space.
 </ParamField>
 
 <ParamField body="ruleId" type="string" required>
-  UUID of the rule to update.
+  The ID of the rule. It must be a rule of this space.
 </ParamField>
 
 The changes go next to `spaceId` and `ruleId`, all optional, not inside an `update` object (an `update` key throws a `SublayError` before anything is sent).
 
 <ParamField body="title" type="string">
-  Updated title.
+  The new title. Trimmed; 1 to 200 characters. A blank title or `null` is refused with `rule/invalid-body`.
 </ParamField>
 
 <ParamField body="description" type="string | null">
-  Updated description. Pass `null` to clear.
+  The new description. Trimmed; up to 2,000 characters. `null`, an empty string or only spaces clears it.
 </ParamField>
 
 ## Returns
 
-The updated Rule object.
+The function resolves to the updated [`Rule`](/v8/data-models/rule), with the signed-in user as `lastApprovedBy`.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it: no `spaceId` or `ruleId`, or an `update` key. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `space/admin-required` | The user isn't an admin of the space or of a space above it |
+| `rule/invalid-body` | `title` is blank, `null` or over 200 characters, or `description` is over 2,000 |
+| `rule/not-found` | No rule with this ID belongs to the space |
+| `space/not-found` | The space doesn't exist, or the user can't see it |
+
+See [Update Rule](/v8/api-reference/spaces/rules/update-rule#error-responses) for the full list.
+
+## See Also
+
+- [Update Rule](/v8/api-reference/spaces/rules/update-rule): the endpoint
+- [Rules guide](/v8/sdk/spaces/rules): the full rules screen
+- [Delete rule](/v8/hooks/spaces/rules/use-delete-rule)
+- [Reorder rules](/v8/hooks/spaces/rules/use-reorder-rules)
+- [Rule data model](/v8/data-models/rule)

@@ -10,7 +10,9 @@ description: "Get all rules of a space"
 | **Bundle** | [`spaces`](/v8/bundles) |
 | **Rate limit** | 1000 requests per 5 minutes per IP |
 
-Returns all rules of a space, ordered by their `order` field. The rules of a space the viewer (the signed-in user, or the user a service key names in `actingUserId`) can't see answer `404 space/not-found`, like a space that doesn't exist. `readingPermission` doesn't apply: anyone who can see the space reads its rules, including a non-member of a members-only space, unlike its [members](/v8/api-reference/spaces/membership/list-members) and [team](/v8/api-reference/spaces/membership/list-team).
+Returns every rule of a space, in display order. Anyone who can [see the space](/v8/data-models/space#who-sees-a-space) reads its rules, signed out included: `readingPermission` doesn't apply, so a non-member of a members-only space, or someone banned from a space they can still see, reads them too. This differs from the space's [members](/v8/api-reference/spaces/membership/list-members) and [team](/v8/api-reference/spaces/membership/list-team). The rules of a space the viewer can't see answer `404 space/not-found`, like a space that doesn't exist.
+
+The viewer is the signed-in user, or the user a service key names in `actingUserId`. A single space read doesn't include its rules, so fetch them with this endpoint.
 
 ## Path Parameters
 
@@ -21,52 +23,89 @@ Returns all rules of a space, ordered by their `order` field. The rules of a spa
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Service key only: the user to read as. The response is exactly what that user's own access token would get. Leave it out for the anonymous view. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 space/acting-user-not-allowed`).
+  Service key only: the user this request acts as. Without it, a service key gets the signed-out view, so the rules of a private space answer `404 space/not-found`. With it, the response is what that user's own token would get. An id that matches no user gets `404 space/user-not-found`. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
 <ResponseField name="data" type="Rule[]">
-  Every rule of the space, ordered by `order` ascending. The list isn't paginated.
+  Every rule of the space, as [Rule](/v8/data-models/rule) objects, sorted by `order` from low to high, and by creation time where two have the same `order`. An empty array when the space has no rules. The list isn't paginated.
 </ResponseField>
 
-Each rule has: `id`, `spaceId`, `projectId`, `title`, `description`, `order`, `lastApprovedBy`, `createdAt`, `updatedAt`.
+```json
+{
+  "data": [
+    {
+      "id": "8b0f3c2e-6a1d-4f7b-9c5e-2d4a6b8c0e13",
+      "spaceId": "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+      "title": "Be respectful",
+      "description": "No insults, harassment or hate speech.",
+      "order": 0,
+      "lastApprovedBy": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+      "createdAt": "2026-11-02T09:14:07.512Z",
+      "updatedAt": "2026-11-02T09:14:07.512Z"
+    },
+    {
+      "id": "c41d7e90-2b5a-4f3c-8d61-7a9e0b2c4f58",
+      "spaceId": "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50",
+      "title": "Stay on topic",
+      "description": null,
+      "order": 1,
+      "lastApprovedBy": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+      "createdAt": "2026-11-02T09:15:41.003Z",
+      "updatedAt": "2026-11-02T09:15:41.003Z"
+    }
+  ]
+}
+```
 
 ## Error Responses
 
+Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any endpoint can answer:
+
 <AccordionGroup>
-  <Accordion title="Invalid Id — 400">
-    Returned when `spaceId` isn't a valid UUID. Checked before sign-in, permissions and the endpoint's other checks.
+  <Accordion title="Invalid Params — 400">
+    `spaceId` isn't a UUID. Checked before sign-in and every other check.
+
     ```json
     { "error": "Invalid space id: expected a UUID.", "code": "space/invalid-params", "param": "spaceId" }
     ```
   </Accordion>
+  <Accordion title="Invalid Query — 400">
+    `actingUserId` isn't a UUID.
+
+    ```json
+    { "error": "actingUserId: Invalid UUID format.", "code": "rule/invalid-query", "param": "actingUserId" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token, or a request with no credentials, sent `actingUserId`. Only a service key names the user it acts as.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user.
+
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "space/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Invalid Query — 400">
-    `actingUserId` is not a user id.
+  <Accordion title="User Not Found — 404">
+    A service key's `actingUserId` isn't a user in this project.
+
     ```json
-    { "error": "…", "code": "rule/invalid-query" }
+    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
     ```
   </Accordion>
   <Accordion title="Space Not Found — 404">
-    The space doesn't exist, or the viewer can't see it (see [Space visibility](/v8/data-models/space#visibility)).
+    The space doesn't exist, or the viewer can't see it (see [Who sees a space](/v8/data-models/space#who-sees-a-space)). The response doesn't say which.
+
     ```json
     { "error": "Space not found.", "code": "space/not-found" }
-    ```
-  </Accordion>
-  <Accordion title="User Not Found — 404">
-    A service key names an `actingUserId` that isn't a user in this project.
-    ```json
-    { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
     ```
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
-- [useFetchSpaceRules](/v8/hooks/spaces/rules/use-fetch-space-rules)
+- [`useFetchSpaceRules`](/v8/hooks/spaces/rules/use-fetch-space-rules): the React hook
+- [`spaces.fetchSpaceRules` in the Node SDK](/v8/node-sdk/spaces-moderation#fetchspacerules)
+- [`spaces.fetchSpaceRules` in the JS SDK](/v8/js-sdk/spaces-moderation#fetchspacerules)
+- [Fetch Rule](/v8/api-reference/spaces/rules/fetch-rule)
+- [Create Rule](/v8/api-reference/spaces/rules/create-rule)
+- [Rule data model](/v8/data-models/rule)

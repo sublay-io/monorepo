@@ -3,28 +3,107 @@ title: "Moderation"
 description: "Moderate content and handle reports within a space"
 ---
 
-Space moderators and admins can review and act on content in their space. Moderation includes directly approving or removing entities and comments, as well as handling reports submitted by members — on entities, comments, and chat messages in space conversations.
+Admins and moderators of a space act on what is posted in it: they remove or approve entities and comments, mark entities NSFW, remove chat messages, and resolve reports. This guide builds those tools for a space page.
 
-## Direct Moderation
+## Who Can Moderate
 
-Moderators can act on specific entities or comments without a report being filed:
+An admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)), can moderate anything in it, whoever wrote it, an admin's or the space owner's content included. A ban in the space or above takes that power away. A user's project `role` gives no moderation power, and content outside any space can't be moderated through the API.
+
+Decide whether to show the tools with the space's `memberPermissions.canModerate` (or `canModerate` from [`useSpace`](/v8/hooks/spaces/use-space) inside a `SpaceProvider`), never with a stored role: someone with power from above has no admin row in the space. The server checks again on every call and answers `403 space/moderator-required` otherwise.
+
+## Removing and Approving Content
+
+[`useModerateSpaceEntity`](/v8/hooks/spaces/use-moderate-space-entity) and [`useModerateSpaceComment`](/v8/hooks/spaces/use-moderate-space-comment) take `action: "remove"` or `"approve"` and an optional `moderationReason` (up to 1,000 characters), which the author can read.
+
+- **Removing** hides the content from everyone but its author, moderators included. A removed entity is left out of lists, search and AI Ask, and a fetch by id returns a [placeholder](/v8/data-models/entity#removed-entities). A removed comment stays in its thread as a [placeholder](/v8/data-models/comment#placeholders), with the replies under it kept.
+- **Approving** marks content `"approved"`, and brings removed content back for everyone.
+- The author isn't notified, no webhook is sent, and nobody's reputation changes. Removing twice changes nothing; content its author deleted takes no moderation.
+
+[`useSetSpaceEntityNsfw`](/v8/hooks/spaces/use-set-space-entity-nsfw) labels an entity NSFW, or clears the label, without hiding it. Readers decide how to show it with `nsfwEffective`, which stays `true` while the space counts as NSFW. See [NSFW flagging](/v8/data-models/entity#nsfw-flagging).
+
+The hooks only send the request: update what you show from the result, or fetch again. This panel sits on an entity page:
 
 ```tsx
-import { useModerateSpaceEntity, useModerateSpaceComment } from "@sublay/react-js";
+import { useState } from "react";
+import {
+  isSublayError,
+  useModerateSpaceEntity,
+  useSetSpaceEntityNsfw,
+  type Entity,
+  type SpaceDetailed,
+} from "@sublay/react-js";
 
-const moderateEntity = useModerateSpaceEntity();
-const moderateComment = useModerateSpaceComment();
+function EntityModerationPanel({ space, entity }: { space: SpaceDetailed; entity: Entity }) {
+  const moderateSpaceEntity = useModerateSpaceEntity();
+  const setSpaceEntityNsfw = useSetSpaceEntityNsfw();
+  const [reason, setReason] = useState("");
+  // Local changes, falling back to the entity as it was fetched.
+  const [status, setStatus] = useState<Entity["moderationStatus"] | undefined>(undefined);
+  const [nsfw, setNsfw] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
 
-// Approve or remove an entity
-await moderateEntity({ spaceId, entityId, action: "approve" });
-await moderateEntity({ spaceId, entityId, action: "remove" });
+  if (!space.memberPermissions.canModerate) return null;
 
-// Approve or remove a comment
-await moderateComment({ spaceId, commentId, action: "approve" });
-await moderateComment({ spaceId, commentId, action: "remove" });
+  const currentStatus = status === undefined ? entity.moderationStatus : status;
+  const currentNsfw = nsfw ?? entity.nsfw;
+
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true);
+    setMessage("");
+    try {
+      await work();
+    } catch (err) {
+      setMessage(isSublayError(err) && err.code ? err.message : "Something went wrong. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const moderate = (action: "approve" | "remove") =>
+    run(async () => {
+      const result = await moderateSpaceEntity({
+        spaceId: space.id,
+        entityId: entity.id,
+        action,
+        moderationReason: reason,
+      });
+      setStatus(result.moderationStatus);
+    });
+
+  const toggleNsfw = () =>
+    run(async () => {
+      const result = await setSpaceEntityNsfw({
+        spaceId: space.id,
+        entityId: entity.id,
+        nsfw: !currentNsfw,
+      });
+      setNsfw(result.nsfw);
+    });
+
+  return (
+    <div>
+      <input
+        value={reason}
+        maxLength={1000}
+        placeholder="Reason (the author sees it)"
+        onChange={(e) => setReason(e.target.value)}
+      />
+      {currentStatus === "removed" ? (
+        <button disabled={busy} onClick={() => moderate("approve")}>Restore</button>
+      ) : (
+        <button disabled={busy} onClick={() => moderate("remove")}>Remove</button>
+      )}
+      <button disabled={busy} onClick={toggleNsfw}>
+        {currentNsfw ? "Clear NSFW" : "Mark NSFW"}
+      </button>
+      {message && <p>{message}</p>}
+    </div>
+  );
+}
 ```
 
-<Note>Both hooks require the caller to be a moderator or admin of the space.</Note>
+Comments work the same way with `useModerateSpaceComment`, passing `commentId`. Hide the control on a comment its author deleted (`userDeletedAt` set).
 
 ## Handling Reports
 
@@ -78,7 +157,56 @@ const reports = await fetchReports({ spaceId });
 
 ## Chat Moderation
 
-Spaces with integrated chat also support message moderation via the API. See the [Space Chat API](/v8/api-reference/spaces/chat/get-space-conversation) for details on moderating chat messages within a space.
+A space's chat messages can be removed but not approved: they are never held for approval, and a removal can't be undone through the API. A removed message stays as a [placeholder](/v8/data-models/chat-message#deleted-and-removed-messages) for everyone but its sender, with its content and sender hidden, and everyone with the conversation open gets the change in real time. The moderator doesn't have to be in the conversation.
+
+There is no hook for it. A reported message is removed with [`useHandleSpaceReport`](/v8/hooks/reports/use-handle-space-report) and `remove-message`. To remove one directly, send [Moderate Message](/v8/api-reference/spaces/moderation/moderate-message) with the user's access token, which `useAuth` keeps fresh:
+
+```tsx
+import { useState } from "react";
+import { useAuth, useProject } from "@sublay/react-js";
+
+function RemoveMessageButton({ spaceId, messageId }: { spaceId: string; messageId: string }) {
+  const { accessToken } = useAuth();
+  const { projectId } = useProject();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  if (!accessToken) return null;
+
+  const remove = async () => {
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch(
+        `https://api.sublay.io/v8/${projectId}/spaces/${spaceId}/chat/messages/${messageId}/moderation`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({ action: "remove", moderationReason: "Spam" }),
+        },
+      );
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        setMessage(body?.error ?? "Couldn't remove it. Try again.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <button disabled={busy} onClick={remove}>Remove message</button>
+      {message && <p>{message}</p>}
+    </>
+  );
+}
+```
+
+Show it only where `canModerate` is `true` for the space. From your own server, use `spaces.moderateSpaceChatMessage` in the [Node SDK](/v8/node-sdk/spaces-moderation#moderatespacechatmessage), naming the moderator in `actingUserId`; the [JS SDK](/v8/js-sdk/spaces-moderation#moderatespacechatmessage) has the same function.
 
 ## Hook Reference
 
@@ -86,5 +214,14 @@ Spaces with integrated chat also support message moderation via the API. See the
 |------|-------------|
 | [`useModerateSpaceEntity`](/v8/hooks/spaces/use-moderate-space-entity) | Approve or remove an entity in a space |
 | [`useModerateSpaceComment`](/v8/hooks/spaces/use-moderate-space-comment) | Approve or remove a comment in a space |
+| [`useSetSpaceEntityNsfw`](/v8/hooks/spaces/use-set-space-entity-nsfw) | Mark an entity NSFW, or clear the mark |
 | [`useFetchModeratedReports`](/v8/hooks/reports/use-fetch-moderated-reports) | Fetch pending content reports |
 | [`useHandleSpaceReport`](/v8/hooks/reports/use-handle-space-report) | Resolve a report filed in the space (entity, comment or chat message) |
+
+## See Also
+
+- [Moderation overview](/v8/sdk/moderation/overview)
+- [Suspensions](/v8/sdk/moderation/suspensions)
+- [Space membership](/v8/sdk/spaces/membership): banning members
+- [Space rules](/v8/sdk/spaces/rules)
+- [Space member data model](/v8/data-models/space-member#power-from-above)

@@ -3,20 +3,15 @@ title: "Overview"
 description: "Content reporting and moderation tools at the project and space level"
 ---
 
-## Overview
+Sublay gives your app the tools of trust and safety: users report content and block each other, space moderators act on what is posted in their spaces, and your team can suspend users across the project. This page shows how the pieces fit and what each one needs.
 
-Sublay provides a two-tier moderation system:
+There are two levels of moderation:
 
-1. **Project-level moderation** — Users with project-level admin permissions can moderate any content across the entire project, regardless of which space it belongs to. This is typically used by the platform owner or trust-and-safety team.
-
-2. **Space-level moderation** — Users with `admin` or `moderator` roles within a specific space can moderate content in that space only. Their capabilities are scoped to their space — they cannot view or act on reports from other spaces.
-
-Both tiers share the same reporting flow. The difference is in who can act on reports and what scope they have access to.
-
-Beyond acting on individual pieces of content, moderators can also **[suspend a user](/v8/sdk/moderation/suspensions)** — an enforced, platform-wide timeout that blocks all participation writes while leaving reads, sign-in, and account self-management open.
+1. **Space moderation, in your app.** Admins and moderators of a space, including those of a space above it, remove or approve entities and comments, mark entities NSFW, remove chat messages, ban members and resolve reports, all within that space. You build these tools with the SDK; see [Space moderation](/v8/sdk/spaces/moderation).
+2. **Project moderation, in the Sublay dashboard.** Your team reviews reports across the project, moderates content in any space or in none, and [suspends users](/v8/sdk/moderation/suspensions): a project-wide timeout that refuses most writes while leaving reads, sign-in and account management open. A user's project `role` (`admin`, `moderator`) lets them read moderation details, but gives no moderation power through the API.
 
 <Note>
-  **Requires the `moderation` bundle.** Reports, suspensions, and **user blocking** are only available when the `moderation` bundle is installed on your project. See [Bundles](/v8/bundles) to add it.
+  **Requires the `moderation` bundle** for reports, suspensions and user blocking. Removing, approving and NSFW-flagging content in a space need only the `spaces` bundle and the content's own bundle. See [Bundles](/v8/bundles).
 </Note>
 
 ## Blocking
@@ -94,25 +89,23 @@ The one place that answer can't apply is a frozen 1:1 conversation, which both u
 
 ## Moderation Tiers
 
-### Project-Level Moderation
+### Project Moderation
 
-Project-level moderation is handled through the **Sublay Dashboard** — no code integration is required. Platform owners and trust-and-safety teams can log into the dashboard to review and act on reports across the entire project.
+Handled by your team in the Sublay dashboard; there is nothing to build.
 
-- Managed entirely from the Sublay Dashboard
-- Access to all reports, regardless of space
-- Can remove any entity or comment in the project
-- Can ban any user from any space
-- Suitable for platform-wide policy enforcement
+- Sees reports from the whole project, including content in no space
+- Removes any entity, comment or chat message
+- Suspends and lifts suspensions of users
+- Bans users from any space
 
-### Space-Level Moderation
+### Space Moderation
 
-Space-level moderation must be **integrated in your application**. Users with an `admin` or `moderator` role within a specific space can be given a moderation UI inside your app using the hooks below. Their capabilities are scoped to that space — they cannot view or act on reports from other spaces.
+Built into your app with the hooks below, for the admins and moderators of a space. Their power reaches the space and every space below it, and a ban in the space or above takes it away. Show the tools where the space's `memberPermissions.canModerate` is `true`.
 
-- Built into your app using the provided hooks
-- Can only view reports for content within their space
-- Can remove entities, comments, and chat messages within their space
-- Can ban users from their space only
-- Cannot access reports or take action in other spaces
+- Removes and approves entities and comments, marks entities NSFW, and removes chat messages, in the spaces they moderate
+- Bans members from those spaces
+- Sees and resolves the reports filed in those spaces only
+- Can't suspend anyone, and can't act on content outside a space
 
 ## Report Reasons
 
@@ -141,7 +134,7 @@ import { reportReasons } from "@sublay/react-js";
 
 ## Hooks
 
-The hooks below are used for **space-level moderation** integrated in your app. Project-level moderation does not require any hooks — it is handled through the Sublay Dashboard.
+These hooks build space moderation in your app. Project moderation needs none.
 
 <CardGroup cols={2}>
   <Card title="useCreateReport" href="/v8/hooks/reports/use-create-report">
@@ -153,11 +146,22 @@ The hooks below are used for **space-level moderation** integrated in your app. 
   <Card title="useHandleSpaceReport" href="/v8/hooks/reports/use-handle-space-report">
     Act on an entity, comment or chat message report as a space moderator.
   </Card>
+  <Card title="useModerateSpaceEntity" href="/v8/hooks/spaces/use-moderate-space-entity">
+    Remove or approve an entity in a space.
+  </Card>
+  <Card title="useModerateSpaceComment" href="/v8/hooks/spaces/use-moderate-space-comment">
+    Remove or approve a comment in a space.
+  </Card>
+  <Card title="useSetSpaceEntityNsfw" href="/v8/hooks/spaces/use-set-space-entity-nsfw">
+    Mark an entity in a space NSFW, or clear the mark.
+  </Card>
 </CardGroup>
+
+A space's chat messages have no hook; see [Chat moderation](/v8/sdk/spaces/moderation#chat-moderation).
 
 ## See Also
 
 - [Blocking](#blocking) — End-user user-to-user blocking (via [`useBlockManager`](/v8/sdk/relationships/use-block-manager))
-- [Suspensions](/v8/sdk/moderation/suspensions) — Platform-wide user timeouts that block participation writes
-- [Space Moderation](/v8/sdk/spaces/moderation) — Direct moderation of entities and comments within a space (without the reporting flow)
+- [Suspensions](/v8/sdk/moderation/suspensions) — Project-wide user timeouts that refuse most writes
+- [Space Moderation](/v8/sdk/spaces/moderation) — Removing and approving content, NSFW flags and chat messages in a space
 - [Space Rules](/v8/sdk/spaces/rules) — Define the rules of a space that appear alongside moderation decisions

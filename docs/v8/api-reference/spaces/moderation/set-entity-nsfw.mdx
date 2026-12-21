@@ -10,13 +10,11 @@ description: "Set or clear the NSFW flag on an entity within a space"
 | **Bundle** | [`entities`](/v8/bundles), [`spaces`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Sets the `nsfw` flag on an entity in a space, including entities authored by other users. Requires the caller to be a moderator or admin of the space.
+Sets or clears the `nsfw` flag of a published entity in a space, whoever wrote it. The caller must be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban in this space or above takes that power away. A user's project [`role`](/v8/data-models/user) gives no power here.
 
-<Note>
-  NSFW is a separate axis from moderation. This endpoint writes the entity's own `nsfw` field and never touches `moderationStatus` — labelling content does not hide it the way [Moderate Entity](/v8/api-reference/spaces/moderation/moderate-entity) with `"remove"` does. Effective NSFW is computed live on read, so a space's own NSFW setting still applies on top of this flag.
-</Note>
+The flag labels the entity; it doesn't hide it. It changes only `nsfw`, never `moderationStatus`: to hide an entity, [remove](/v8/api-reference/spaces/moderation/moderate-entity) it. Readers use `nsfwEffective`, which is `true` while the entity's own flag is set or its space counts as NSFW, so clearing the flag in an NSFW space leaves the entity NSFW. A list filtered with `nsfwFilter` on [Fetch Many Entities](/v8/api-reference/entities/fetch-many-entities) follows the change at once. See [NSFW flagging](/v8/data-models/entity#nsfw-flagging).
 
-Requires the `entities` bundle in addition to `spaces`.
+Who set the flag isn't recorded, and the author can change it again with [Update Entity](/v8/api-reference/entities/update-entity). Nobody is notified and no webhook is sent. Setting the value the entity already has succeeds and changes nothing.
 
 ## Path Parameters
 
@@ -25,7 +23,7 @@ Requires the `entities` bundle in addition to `spaces`.
 </ParamField>
 
 <ParamField path="entityId" type="string" required>
-  UUID of the entity to flag. Must belong to the space named in `spaceId`.
+  UUID of the entity to flag or unflag. It must be a published entity in the space named in `spaceId`; a soft-deleted entity answers `404`.
 </ParamField>
 
 ## Body Parameters
@@ -35,13 +33,17 @@ Requires the `entities` bundle in addition to `spaces`.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are a moderator or admin of the space or of a space above it, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, who must be an admin or moderator of the space, or of a space above it. Without it, a service key gets `400 space/missing-user-id`. An id that matches no user gets `404 space/user-not-found`. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
+```json
+{ "nsfw": true }
+```
+
 <ResponseField name="nsfw" type="boolean">
-  The flag as it now stands on the entity.
+  The entity's own flag as it now stands.
 </ResponseField>
 
 ## Error Responses
@@ -78,12 +80,13 @@ Requires the `entities` bundle in addition to `spaces`.
     ```
   </Accordion>
   <Accordion title="Invalid Body — 400">
+    `nsfw` is missing or isn't `true` or `false`.
     ```json
     { "error": "nsfw: Invalid input: expected boolean, received string.", "code": "moderation/invalid-body", "param": "nsfw" }
     ```
   </Accordion>
   <Accordion title="Not a Moderator — 403">
-    The caller (or the user named by `actingUserId`) is not a moderator or admin of the space or of a space above it.
+    The caller (or the user named by `actingUserId`) is not an admin or moderator of the space or of a space above it, or a ban in this space or above takes their power away.
     ```json
     { "error": "Moderator access required.", "code": "space/moderator-required" }
     ```
@@ -108,24 +111,29 @@ Requires the `entities` bundle in addition to `spaces`.
     ```
   </Accordion>
 
+  <Accordion title="Space Not Found — 404">
+    The space doesn't exist, or the acting user can't see it (see [Who sees a space](/v8/data-models/space#who-sees-a-space)). The response doesn't say which. Checked before the caller's role.
+
+    ```json
+    { "error": "Space not found.", "code": "space/not-found" }
+    ```
+  </Accordion>
+
   <Accordion title="Entity Not Found — 404">
-    No published entity with this id is in this space: the id names nothing, names an entity in another space, or names a draft (a draft is its author's private work, so moderators can't act on it). All answer the same way.
+    No published entity with this id is in this space: the id names nothing, names an entity in another space, a soft-deleted entity, or a draft (a draft is its author's private work, so moderators can't act on it). All answer the same way.
 
     ```json
     { "error": "Entity not found.", "code": "moderation/entity-not-found" }
     ```
   </Accordion>
 
-  <Accordion title="Server Error — 500">
-    ```json
-    {
-      "error": "Failed to set entity NSFW flag.",
-      "code": "moderation/server-error"
-    }
-    ```
-  </Accordion>
 </AccordionGroup>
 
 ## See Also
 
 - [useSetSpaceEntityNsfw](/v8/hooks/spaces/use-set-space-entity-nsfw)
+- [setSpaceEntityNsfw (Node)](/v8/node-sdk/spaces-moderation#setspaceentitynsfw)
+- [setSpaceEntityNsfw (JS)](/v8/js-sdk/spaces-moderation#setspaceentitynsfw)
+- [Moderate Entity](/v8/api-reference/spaces/moderation/moderate-entity)
+- [Update Entity](/v8/api-reference/entities/update-entity): the author's own `nsfw`
+- [Entity NSFW flagging](/v8/data-models/entity#nsfw-flagging)

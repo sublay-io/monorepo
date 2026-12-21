@@ -12,24 +12,73 @@ icon: "plug"
 
 ## Overview
 
-`useModerateSpaceComment` returns a callable function for taking moderation action on a comment in a space. Requires the caller to be a moderator or admin.
+`useModerateSpaceComment` returns a function that approves or removes a comment in a space, whoever wrote it. A comment is in its entity's space.
+
+- **`remove`** turns the comment into a [placeholder](/v8/data-models/comment#placeholders) for everyone but its author, moderators included. It keeps its place in the thread, and the replies under it stay. It can't take new replies or reactions, and search and AI Ask leave it out.
+- **`approve`** marks it `"approved"`, and brings a removed comment back for everyone.
+
+The user must be signed in and be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban there takes that power away. Show the controls only when the space's `memberPermissions.canModerate` is `true`. A user's project `role` gives no power here.
+
+The author isn't notified, no webhook is sent, and the author's reputation doesn't change. For a comment someone reported, [`useHandleSpaceReport`](/v8/hooks/reports/use-handle-space-report) removes it and resolves the report in one call.
 
 ## Usage Example
 
 ```tsx
-import { useModerateSpaceComment } from "@sublay/react-js";
+import { useState } from "react";
+import {
+  isSublayError,
+  useModerateSpaceComment,
+  type Comment,
+  type SpaceDetailed,
+} from "@sublay/react-js";
 
-function CommentModerationActions({ spaceId, commentId }: { spaceId: string; commentId: string }) {
-  const moderate = useModerateSpaceComment();
+function CommentModerationControls({
+  space,
+  comment,
+  onModerated,
+}: {
+  space: SpaceDetailed;
+  comment: Comment;
+  onModerated: (status: "approved" | "removed" | null) => void;
+}) {
+  const moderateSpaceComment = useModerateSpaceComment();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  // Only admins and moderators of the space (or of a space above) can moderate,
+  // and a comment its author deleted takes no moderation.
+  if (!space.memberPermissions.canModerate || comment.userDeletedAt) return null;
+
+  const moderate = async (action: "approve" | "remove") => {
+    setBusy(true);
+    setMessage("");
+    try {
+      const { moderationStatus } = await moderateSpaceComment({
+        spaceId: space.id,
+        commentId: comment.id,
+        action,
+        moderationReason: action === "remove" ? "Breaks the space rules" : null,
+      });
+      onModerated(moderationStatus);
+    } catch (err) {
+      setMessage(isSublayError(err) && err.code ? err.message : "Couldn't moderate it. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div>
-      <button onClick={() => moderate({ spaceId, commentId, action: "approve" })}>
-        Approve
-      </button>
-      <button onClick={() => moderate({ spaceId, commentId, action: "remove" })}>
-        Remove
-      </button>
+      {comment.moderationStatus === "removed" ? (
+        <button disabled={busy} onClick={() => moderate("approve")}>
+          Restore
+        </button>
+      ) : (
+        <button disabled={busy} onClick={() => moderate("remove")}>
+          Remove
+        </button>
+      )}
+      {message && <p>{message}</p>}
     </div>
   );
 }
@@ -37,26 +86,54 @@ function CommentModerationActions({ spaceId, commentId }: { spaceId: string; com
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="spaceId" type="string" required>
-  UUID of the space containing the comment.
+  UUID of the space the comment's entity is in.
 </ParamField>
 
 <ParamField body="commentId" type="string" required>
-  UUID of the comment to moderate.
+  UUID of the comment. A comment in another space, or an id that names nothing, rejects with `moderation/comment-not-found`.
 </ParamField>
 
 <ParamField body="action" type='"approve" | "remove"' required>
-  The moderation action to take.
+  `"remove"` turns the comment into a placeholder; `"approve"` marks it approved and brings back a removed one.
 </ParamField>
 
 <ParamField body="moderationReason" type="string | null">
-  Why it was moderated. Up to 1000 characters. Stored as the comment's `moderationReason`, which its author and the space's moderators can see. `null` or an empty string for no reason. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
+  Why it was moderated. Trimmed; up to 1,000 characters. Stored as the comment's `moderationReason`, which its author and the space's moderators can see, and replaced by the next action's reason. `null` or an empty string for no reason. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 ## Returns
 
+The function resolves to `{ moderationStatus }`:
+
 <ResponseField name="moderationStatus" type='"approved" | "removed" | null'>
-  The comment's status after the request. A comment its author deleted takes no moderation change, so it answers with its existing status, which can be `null`.
+  The comment's status after the request. Removing a comment that's already removed changes nothing and resolves to `"removed"`. A comment its author deleted takes no moderation change, so it resolves to its existing status, which can be `null`.
 </ResponseField>
 
-For integration guidance, see [Moderation](/v8/sdk/spaces/moderation).
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `spaceId` or `commentId`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `space/moderator-required` | The user isn't an admin or moderator of the space or of a space above it |
+| `space/not-found` | The space doesn't exist, or the user can't see it |
+| `moderation/comment-not-found` | No comment with this id is in this space |
+| `moderation/invalid-body` | `action` isn't `"approve"` or `"remove"`, or `moderationReason` is over 1,000 characters |
+| `moderation/invalid-params` | `spaceId` or `commentId` isn't a UUID |
+
+See [Moderate Comment](/v8/api-reference/spaces/moderation/moderate-comment#error-responses) for the full list.
+
+## Notes
+
+The hook only sends the request: a loaded comment section keeps showing the comment as it was. Use the resolved `moderationStatus` in your UI, or load the thread again, which returns the placeholder.
+
+## See Also
+
+- [Moderate Comment](/v8/api-reference/spaces/moderation/moderate-comment): the endpoint
+- [Moderate space entity](/v8/hooks/spaces/use-moderate-space-entity)
+- [Handle space report](/v8/hooks/reports/use-handle-space-report)
+- [Moderation guide](/v8/sdk/spaces/moderation)
+- [Comment placeholders](/v8/data-models/comment#placeholders)

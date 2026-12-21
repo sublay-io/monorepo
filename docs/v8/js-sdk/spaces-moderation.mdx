@@ -60,137 +60,150 @@ await sublay.spaces.handleSpaceReport({
 
 ---
 
+## Content Moderation
+
+The signed-in user must be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban there takes that power away. Each action is recorded as theirs (`moderatedById`), except the NSFW flag, which records nobody.
+
 ### moderateSpaceEntity
 
-Approves or removes an entity in a space. A draft can't be moderated: it answers `404 moderation/entity-not-found`, like a missing entity.
+Approves or removes a published entity in a space, whoever wrote it. A removed entity is returned in full only to its author: everyone else gets a placeholder from a fetch by id, and lists, search and AI Ask leave it out ([Removed entities](/v8/data-models/entity#removed-entities)). Approving brings a removed entity back. The author isn't notified, no webhook is sent and their reputation doesn't change. Removing an entity that's already removed changes nothing, and a soft-deleted entity takes no moderation change.
 
 **Endpoint:** [`PATCH /spaces/:spaceId/entities/:entityId/moderation`](/v8/api-reference/spaces/moderation/moderate-entity)
 
 ```typescript
 const result = await sublay.spaces.moderateSpaceEntity({
-  spaceId: "spc_abc123",
-  entityId: "ent_222",
+  spaceId: "3f2a9c1e-8b4d-4e6f-9a1b-2c3d4e5f6a7b",
+  entityId: "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
   action: "remove",
-  moderationReason: "Off-topic",
+  moderationReason: "Violates the space rules",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
+  UUID of the space the entity is in.
 </ParamField>
 
 <ParamField body="entityId" type="string" required>
-  The ID of the entity to moderate.
+  UUID of the entity. A draft, an entity in another space, or an id that names nothing answers `404 moderation/entity-not-found`.
 </ParamField>
 
-<ParamField body="action" type="string" required>
-  The action to take: `"approve"` or `"remove"`.
+<ParamField body="action" type='"approve" | "remove"' required>
+  `"remove"` hides the entity; `"approve"` marks it approved and brings back a removed one.
 </ParamField>
 
 <ParamField body="moderationReason" type="string | null">
-  Why it was moderated, up to 1,000 characters; stored as the content's `moderationReason`, which its author and the space's moderators can see. `null` or an empty string for no reason.
+  Why it was moderated. Trimmed; up to 1,000 characters. Stored as the entity's `moderationReason`, which its author and the space's moderators can see. `null` or an empty string for no reason.
 </ParamField>
 
-**Returns:** `Promise<{ moderationStatus: "approved" | "removed" | null }>`: the status after the request. Content its owner deleted takes no moderation change and answers with its existing status, which can be `null`.
+**Returns:** `Promise<{ moderationStatus: "approved" | "removed" | null }>`: the status after the request. A soft-deleted entity answers with its existing status, which can be `null`.
+
+**Errors:** `403 space/moderator-required` (the user isn't an admin or moderator of the space or of a space above it), `404 space/not-found` (missing, or the user can't see it), `404 moderation/entity-not-found`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`.
 
 ---
 
 ### setSpaceEntityNsfw
 
-Sets the NSFW own-flag on an entity within a space — including other users' entities. Separate from `moderateSpaceEntity`: it **labels** the entity (`nsfw`), it does not approve/remove it. Requires the acting user to be an admin or moderator of the space or of a space above it. A draft can't be flagged: it answers `404 moderation/entity-not-found`, like a missing entity.
+Sets or clears the `nsfw` flag of a published entity in a space, whoever wrote it. The flag labels the entity and doesn't hide it; it never changes `moderationStatus`. Readers use `nsfwEffective`, which stays `true` while the entity's space counts as NSFW. Who set the flag isn't recorded, and the author can change it again. See [NSFW flagging](/v8/data-models/entity#nsfw-flagging).
 
 **Endpoint:** [`PATCH /spaces/:spaceId/entities/:entityId/nsfw`](/v8/api-reference/spaces/moderation/set-entity-nsfw)
 
 ```typescript
 const result = await sublay.spaces.setSpaceEntityNsfw({
-  spaceId: "spc_abc123",
-  entityId: "ent_222",
+  spaceId: "3f2a9c1e-8b4d-4e6f-9a1b-2c3d4e5f6a7b",
+  entityId: "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
   nsfw: true,
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID containing the entity.
+  UUID of the space the entity is in.
 </ParamField>
 
 <ParamField body="entityId" type="string" required>
-  The ID of the entity to flag or unflag.
+  UUID of the entity. A draft, a soft-deleted entity, an entity in another space, or an id that names nothing answers `404 moderation/entity-not-found`.
 </ParamField>
 
 <ParamField body="nsfw" type="boolean" required>
-  The NSFW own-flag to set on the entity.
+  `true` to flag the entity as NSFW, `false` to clear its own flag.
 </ParamField>
 
-**Returns:** `Promise<{ nsfw: boolean }>`
+**Returns:** `Promise<{ nsfw: boolean }>`: the entity's own flag as it now stands.
+
+**Errors:** `403 space/moderator-required` (the user isn't an admin or moderator of the space or of a space above it), `404 space/not-found` (missing, or the user can't see it), `404 moderation/entity-not-found`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`.
 
 ---
 
 ### moderateSpaceComment
 
-Approves or removes a comment in a space.
+Approves or removes a comment in a space (a comment is in its entity's space), whoever wrote it. A removed comment stays in its thread as a [placeholder](/v8/data-models/comment#placeholders) for everyone but its author, with the replies under it kept; approving brings it back. The author isn't notified, no webhook is sent and their reputation doesn't change. Removing a comment that's already removed changes nothing, and a comment its author deleted takes no moderation change.
 
 **Endpoint:** [`PATCH /spaces/:spaceId/comments/:commentId/moderation`](/v8/api-reference/spaces/moderation/moderate-comment)
 
 ```typescript
 const result = await sublay.spaces.moderateSpaceComment({
-  spaceId: "spc_abc123",
-  commentId: "cmt_222",
-  action: "approve",
+  spaceId: "3f2a9c1e-8b4d-4e6f-9a1b-2c3d4e5f6a7b",
+  commentId: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+  action: "remove",
+  moderationReason: "Harassment",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
+  UUID of the space the comment's entity is in.
 </ParamField>
 
 <ParamField body="commentId" type="string" required>
-  The ID of the comment to moderate.
+  UUID of the comment. A comment in another space, or an id that names nothing, answers `404 moderation/comment-not-found`.
 </ParamField>
 
-<ParamField body="action" type="string" required>
-  The action to take: `"approve"` or `"remove"`.
+<ParamField body="action" type='"approve" | "remove"' required>
+  `"remove"` turns the comment into a placeholder; `"approve"` marks it approved and brings back a removed one.
 </ParamField>
 
 <ParamField body="moderationReason" type="string | null">
-  Why it was moderated, up to 1,000 characters; stored as the content's `moderationReason`, which its author and the space's moderators can see. `null` or an empty string for no reason.
+  Why it was moderated. Trimmed; up to 1,000 characters. Stored as the comment's `moderationReason`, which its author and the space's moderators can see. `null` or an empty string for no reason.
 </ParamField>
 
-**Returns:** `Promise<{ moderationStatus: "approved" | "removed" | null }>`: the status after the request. Content its owner deleted takes no moderation change and answers with its existing status, which can be `null`.
+**Returns:** `Promise<{ moderationStatus: "approved" | "removed" | null }>`: the status after the request. A comment its author deleted answers with its existing status, which can be `null`.
+
+**Errors:** `403 space/moderator-required` (the user isn't an admin or moderator of the space or of a space above it), `404 space/not-found` (missing, or the user can't see it), `404 moderation/comment-not-found`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`.
 
 ---
 
 ### moderateSpaceChatMessage
 
-Removes a chat message in a space conversation.
+Removes a message from a space's chat, whoever sent it. The signed-in user doesn't have to be in the conversation. The message stays as a [placeholder](/v8/data-models/chat-message#deleted-and-removed-messages) for everyone but its sender, with its content and sender hidden, and everyone who has the conversation open gets the `message:removed` real-time event. A removal can't be undone through the API. Removing a message that's already removed, or that its author deleted, changes nothing.
 
 **Endpoint:** [`PATCH /spaces/:spaceId/chat/messages/:messageId/moderation`](/v8/api-reference/spaces/moderation/moderate-message)
 
 ```typescript
 const result = await sublay.spaces.moderateSpaceChatMessage({
-  spaceId: "spc_abc123",
-  messageId: "msg_222",
+  spaceId: "3f2a9c1e-8b4d-4e6f-9a1b-2c3d4e5f6a7b",
+  messageId: "5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a",
   action: "remove",
   moderationReason: "Spam",
 });
 ```
 
 <ParamField body="spaceId" type="string" required>
-  The Sublay space ID.
+  UUID of the space.
 </ParamField>
 
 <ParamField body="messageId" type="string" required>
-  The ID of the chat message to moderate.
+  UUID of the message. A message that isn't in this space's conversation answers `404 moderation/message-not-found`.
 </ParamField>
 
 <ParamField body="action" type='"remove"' required>
-  The moderation action. Chat messages are never held for approval, so `"remove"` is the only value.
+  Always `"remove"`: chat messages are never held for approval. `"approve"` is refused with `400 moderation/invalid-body`.
 </ParamField>
 
 <ParamField body="moderationReason" type="string | null">
-  Why the message was removed, stored as its `moderationReason`, which its sender and the space's moderators can see. Trimmed; up to 1,000 characters. `null` or an empty string for no reason.
+  Why the message was removed. Trimmed; up to 1,000 characters. Stored as its `moderationReason`, which its sender and the space's moderators can see. `null` or an empty string for no reason.
 </ParamField>
 
-**Returns:** `Promise<{ moderationStatus: "removed" | null }>`: `null` for a message its author deleted (and nobody removed), which is left as it was.
+**Returns:** `Promise<{ moderationStatus: "removed" | null }>`: `"removed"`, or `null` for a message its author deleted and nobody removed, which is left as it was.
+
+**Errors:** `403 space/moderator-required` (the user isn't an admin or moderator of the space or of a space above it), `404 space/not-found` (missing, or the user can't see it), `404 moderation/message-not-found`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`.
 
 ---
 

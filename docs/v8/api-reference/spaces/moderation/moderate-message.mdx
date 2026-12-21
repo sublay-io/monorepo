@@ -10,7 +10,9 @@ description: "Remove a chat message within a space"
 | **Bundle** | [`chat`](/v8/bundles), [`spaces`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Takes a direct moderation action on a chat message in a space's integrated conversation. Requires the caller to be a moderator or admin of the space.
+Removes a chat message from a space's conversation. The caller must be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban in this space or above takes that power away. They don't have to be in the conversation, and they can remove anyone's message, an admin's or the space owner's included.
+
+A removed message stays in the conversation as a [placeholder](/v8/data-models/chat-message#deleted-and-removed-messages) for everyone but its sender: its content and its sender are hidden, and the thread replies under it stay. Its sender still reads it in full. The removal records `moderationStatus: "removed"`, `moderatedAt`, `moderatedById` (the acting user), `moderatedByType: "user"` and `moderationReason`. Search and AI Ask leave it out. Everyone who has the conversation open gets the `message:removed` [real-time event](/v8/sdk/chat/real-time), which the SDK applies to the messages it has loaded. Nobody is notified and no webhook is sent. A removal can't be undone through the API.
 
 Removing a message that's already removed, or that its author [deleted](/v8/data-models/chat-message#deleted-and-removed-messages), succeeds and changes nothing: the first removal's record (who, when, why) stays, a deleted message keeps showing its sender, and no `message:removed` event is sent again. The response then carries the message's actual status.
 
@@ -35,13 +37,17 @@ Removing a message that's already removed, or that its author [deleted](/v8/data
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Required with a service key: the user this request acts as. The request has exactly that user's permissions, so it is refused unless they are a moderator or admin of the space or of a space above it, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, who must be an admin or moderator of the space, or of a space above it. The removal is recorded as theirs. Without it, a service key gets `400 space/missing-user-id`. An id that matches no user gets `404 space/user-not-found`. A user token always acts as its own user and must not send it (`400 space/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-<ResponseField name="moderationStatus" type="string">
-  The message's status after the request: `"removed"`, or `null` for a message its author deleted (and nobody removed), which is left as it was.
+```json
+{ "moderationStatus": "removed" }
+```
+
+<ResponseField name="moderationStatus" type="string | null">
+  `"removed"`, or `null` for a message its author deleted and nobody removed, which is left as it was.
 </ResponseField>
 
 ## Error Responses
@@ -108,7 +114,7 @@ Removing a message that's already removed, or that its author [deleted](/v8/data
     ```
   </Accordion>
   <Accordion title="Not a Moderator — 403">
-    The user named by `actingUserId` cannot moderate this space.
+    The caller (or the user named by `actingUserId`) is not an admin or moderator of the space or of a space above it, or a ban in this space or above takes their power away.
     ```json
     { "error": "Moderator access required.", "code": "space/moderator-required" }
     ```
@@ -119,6 +125,12 @@ Removing a message that's already removed, or that its author [deleted](/v8/data
     { "error": "No user with this actingUserId exists in this project.", "code": "space/user-not-found" }
     ```
   </Accordion>
+  <Accordion title="Space Not Found — 404">
+    The space doesn't exist, or the acting user can't see it (see [Who sees a space](/v8/data-models/space#who-sees-a-space)). The response doesn't say which. Checked before the caller's role.
+    ```json
+    { "error": "Space not found.", "code": "space/not-found" }
+    ```
+  </Accordion>
   <Accordion title="Message Not Found — 404">
     The message isn't in this space's conversation, or the space has no conversation.
     ```json
@@ -126,3 +138,11 @@ Removing a message that's already removed, or that its author [deleted](/v8/data
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [moderateSpaceChatMessage (Node)](/v8/node-sdk/spaces-moderation#moderatespacechatmessage)
+- [moderateSpaceChatMessage (JS)](/v8/js-sdk/spaces-moderation#moderatespacechatmessage)
+- [Handle Report](/v8/api-reference/spaces/moderation/handle-report): remove a reported message with `remove-message`
+- [Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation)
+- [Chat message data model](/v8/data-models/chat-message#deleted-and-removed-messages)

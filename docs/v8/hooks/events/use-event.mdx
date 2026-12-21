@@ -92,12 +92,20 @@ export function EventTitle({ eventId }: { eventId: string }) {
 One object, the same as the provider's props: `event` or `eventId`. `useEvent` takes none.
 
 <ParamField body="event" type="Event">A pre-fetched event: no fetch is made. When a different object is passed later (by content, not reference), it replaces the held event. Use this or `eventId`.</ParamField>
-<ParamField body="eventId" type="string">The UUID of an event to fetch. Changing it shows that event, from memory if it was loaded before. Use this or `event`.</ParamField>
+<ParamField body="eventId" type="string">The UUID of an event to fetch. Changing it shows that event, from memory if it was loaded before. The previous event stays in `event` until the new one loads, and stays there if the load fails, so check `event.id` against the new id, or give the provider `key={eventId}` to start empty. Use this or `event`.</ParamField>
 <ParamField body="include" type="EventIncludeParam">Associations to expand when fetching by `eventId`, as a single value or an array: `"user"`, `"space"`, `"files"`, `"userRsvp"`. Without `"userRsvp"` the loaded event's `userRsvp` is `null` until an RSVP action returns it.</ParamField>
 
 ### Returns
 
-The same values as [`useEvent`](#returns), always defined.
+The same values as [`useEvent`](#returns), always defined:
+
+<ResponseField name="event" type="Event | null | undefined">As on `useEvent`.</ResponseField>
+<ResponseField name="setEvent" type="React.Dispatch<React.SetStateAction<Event | null | undefined>>">As on `useEvent`.</ResponseField>
+<ResponseField name="updateEvent" type='(changes: Omit<UpdateEventProps, "eventId">) => Promise<Event | undefined>'>As on `useEvent`.</ResponseField>
+<ResponseField name="deleteEvent" type="() => Promise<void>">As on `useEvent`.</ResponseField>
+<ResponseField name="cancelEvent" type="() => Promise<CancelEventResponse | undefined>">As on `useEvent`.</ResponseField>
+<ResponseField name="setRsvp" type="(status: RsvpStatus, timezone?: string | null) => Promise<Event | undefined>">As on `useEvent`.</ResponseField>
+<ResponseField name="withdrawRsvp" type="() => Promise<WithdrawRsvpResponse | undefined>">As on `useEvent`.</ResponseField>
 
 ## See Also
 

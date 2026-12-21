@@ -1,6 +1,6 @@
 ---
 title: "Fetch many workspaces"
-description: "Fetch one page of the current user's workspaces"
+description: "Fetch one page of the user's workspaces"
 icon: "plug"
 ---
 
@@ -12,46 +12,103 @@ icon: "plug"
 
 ## Overview
 
-`useFetchManyWorkspaces` returns a callable that fetches one page of the current user's workspaces: by default every workspace they can open, or with `relation: "direct"` only the ones they own or are a member of. Each row carries `reasons`, why the user can open it. The actor is derived from the bearer token — no `actingUserId` is sent. For a managed paginated list with load-more, use [`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list).
+`useFetchManyWorkspaces` returns a function that fetches one page of the signed-in user's workspaces: by default every workspace they can open, or with `relation: "direct"` only the ones they own or have a member row on. Each row carries `reasons`, why the user can open it. The user must be signed in.
+
+It keeps nothing: each call returns a page and you hold it. For a list that keeps its pages, adds workspaces you create and loads more on demand, use [`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list).
 
 ## Usage Example
 
 ```tsx
-import { useFetchManyWorkspaces } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useFetchManyWorkspaces, useUser, type Workspace } from "@sublay/react-js";
 
-function useMyWorkspaces() {
+function TopLevelWorkspaces() {
+  const { user } = useUser();
   const fetchManyWorkspaces = useFetchManyWorkspaces();
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [failed, setFailed] = useState(false);
 
-  return async () => {
-    const { data, pagination } = await fetchManyWorkspaces({
-      page: 1,
-      limit: 20,
-      parentWorkspaceId: "none", // top-level workspaces only
-      include: ["memberCount"],
-    });
-    return data;
-  };
+  // Runs again when the user signs in, signs out or switches accounts.
+  useEffect(() => {
+    setWorkspaces([]);
+    setFailed(false);
+    if (!user) return;
+    let cancelled = false;
+    fetchManyWorkspaces({ relation: "direct", parentWorkspaceId: "none", limit: 50, include: "memberCount" })
+      .then(({ data }) => {
+        if (!cancelled) setWorkspaces(data);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchManyWorkspaces, user?.id]);
+
+  if (!user) return <p>Sign in to see your workspaces.</p>;
+  if (failed) return <p>Couldn't load your workspaces.</p>;
+
+  return (
+    <ul>
+      {workspaces.map((workspace) => (
+        <li key={workspace.id}>
+          {workspace.name} ({workspace.memberCount} members)
+        </li>
+      ))}
+    </ul>
+  );
 }
 ```
 
 ## Parameters
 
-The callable takes an optional params object. Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
+Passed to the returned function, as one optional object. A `null` field is left out of the request, the same as leaving it out.
 
-<ParamField body="relation" type='"reachable" | "direct" | null'>Which workspaces the list holds. `"reachable"`, left out or `null` (the default): every workspace the user can open — owned, a member of, under a workspace they own, or reached by a capability held on an ancestor. `"direct"`: only the workspaces they own or have a member row on. `null` is left out of the request.</ParamField>
-<ParamField body="sortDir" type='"desc" | "asc" | null'>Order by creation time. `"desc"`, left out or `null` (the default): newest first. `"asc"`: oldest first, which puts every parent before its children. `null` is left out of the request.</ParamField>
-<ParamField body="page" type="number">Page number.</ParamField>
-<ParamField body="limit" type="number">
-  Page size: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 workspace/invalid-query`, never lowered to `100`.
+<ParamField body="relation" type='"reachable" | "direct" | null' default="reachable">
+  Which workspaces the list holds:
+
+  - `"reachable"`: every workspace the user can open: one they own, one they have a member row on, one under a workspace they own, and one a capability they hold on a workspace above [reaches](/v8/data-models/workspace#reach-and-the-wall-door-rule);
+  - `"direct"`: only the workspaces they own or have a member row on.
 </ParamField>
-<ParamField body="parentWorkspaceId" type='string | "none" | "any" | null'>Narrows the list by where each workspace sits in the tree. `"none"`: top-level workspaces only. A workspace id: the workspaces directly under that workspace. `"any"`, left out or `null`: workspaces at every level (the default). It applies within `relation`. `null` is left out of the request.</ParamField>
-<ParamField body="include" type="WorkspaceIncludeParam">A single value or an array. The only value is `"memberCount"`: it adds each row's **direct** member count, resolved in one grouped query over the returned page rather than one request per workspace; omit it and the field is absent from each row.</ParamField>
+
+<ParamField body="parentWorkspaceId" type='string | "none" | "any" | null' default="any">
+  Where in the tree, within `relation`: `"none"` for root workspaces only, a workspace id for the workspaces in the user's list directly under it, or `"any"` for every level. An id that matches no workspace returns an empty page.
+</ParamField>
+
+<ParamField body="sortDir" type='"desc" | "asc" | null' default="desc">
+  The order, by creation time: `"desc"` newest first, `"asc"` oldest first. A sub-workspace is always newer than its parent, so `"asc"` lists every parent before its children.
+</ParamField>
+
+<ParamField body="page" type="number | null" default={1}>
+  The page to fetch, from `1`.
+</ParamField>
+
+<ParamField body="limit" type="number | null" default={20}>
+  Workspaces per page, from `1` to `100`. A larger value is refused with `workspace/invalid-query`.
+</ParamField>
+
+<ParamField body="include" type='"memberCount" | "memberCount"[] | null'>
+  Extra data to add to each row. The only value is `"memberCount"`: the number of members of that workspace itself, not counting its owner, the workspaces below it, or users whose standing comes from above. Without it the rows have no `memberCount`.
+</ParamField>
 
 ## Returns
 
-Returns a `PaginatedResponse<Workspace>` (`{ data, pagination }`).
+The function resolves to `{ data, pagination }`: `data` holds the page's [workspaces](/v8/data-models/workspace), each with `reasons`, and `pagination` is `{ page, pageSize, totalPages, totalItems, hasMore }`.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `workspace/invalid-query` | A value is out of range or unknown, such as a `limit` over 100. `param` names it |
+
+See [Fetch Workspaces](/v8/api-reference/workspaces/fetch-workspaces#error-responses) for the full list.
 
 ## See Also
 
-- [useWorkspaceList](/v8/hooks/workspace-lists/use-workspace-list)
-- [List Workspaces API](/v8/api-reference/workspaces/fetch-workspaces)
+- [Fetch Workspaces](/v8/api-reference/workspaces/fetch-workspaces): the endpoint
+- [Use workspace list](/v8/hooks/workspace-lists/use-workspace-list)
+- [Fetch mutual workspaces](/v8/hooks/workspaces/use-fetch-mutual-workspaces)
+- [Workspace lists](/v8/sdk/workspaces/overview#workspace-lists)

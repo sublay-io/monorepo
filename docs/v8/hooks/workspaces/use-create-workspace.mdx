@@ -1,6 +1,6 @@
 ---
 title: "Create workspace"
-description: "Create a root or child workspace; the caller becomes the owner"
+description: "Create a root workspace or a sub-workspace; the user becomes its owner"
 icon: "plug"
 ---
 
@@ -12,55 +12,114 @@ icon: "plug"
 
 ## Overview
 
-`useCreateWorkspace` returns a callable that creates a [workspace](/v8/data-models/workspace). The signed-in caller becomes the owner. Omit `parentWorkspaceId` for a root workspace (requires a **verified email**); pass it for a child (requires the `create-sub-workspace` capability on the parent).
+`useCreateWorkspace` returns a function that creates a [workspace](/v8/data-models/workspace). The user must be signed in, and becomes the new workspace's owner.
 
-<Note>
-  The verified-email gate on root creation is **absolute** — there is no server-side escape hatch. A service key acting as a named user via the [node SDK](/v8/node-sdk/workspaces) is held to the same rule, exactly as accepting an invite and receiving an ownership transfer are. Prompt the user through email verification before showing a "Create workspace" flow.
-</Note>
+- **Without `parentWorkspaceId`** it is a root workspace. The user needs a **verified email** (`workspace/email-not-verified`), so send them through email verification before offering it. Users of [external auth](/v8/data-models/workspace-invitation#v1-external-auth-limitation) have no verified email and can't create one.
+- **With `parentWorkspaceId`** it is a sub-workspace. The user needs the `create-sub-workspace` capability on the parent; owners of the parent or a workspace above it have it. Check with [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) before showing the button. The owners above keep full authority over the new workspace.
+
+The new workspace's `inheritsFromParent` is the project's [`workspaces.inheritsDefault`](/v8/sdk/workspaces/overview#project-settings). The hook adds the workspace to no list: to show it at once in a list on screen, use `createWorkspace` from [`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list).
 
 ## Usage Example
 
 ```tsx
-import { useCreateWorkspace } from "@sublay/react-js";
+import { useState } from "react";
+import {
+  isSublayError,
+  useCreateWorkspace,
+  useUser,
+  type Workspace,
+} from "@sublay/react-js";
 
-function CreateTeam() {
+function NewWorkspaceForm({
+  parentWorkspaceId,
+  onCreated,
+}: {
+  parentWorkspaceId?: string; // set it to create a sub-workspace
+  onCreated: (workspace: Workspace) => void;
+}) {
+  const { user } = useUser();
   const createWorkspace = useCreateWorkspace();
+  const [name, setName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
 
-  const handleCreate = async () => {
-    const workspace = await createWorkspace({ name: "Acme Inc" });
-    console.log("Created:", workspace.id, "owner:", workspace.ownerId);
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setMessage("");
+    try {
+      const workspace = await createWorkspace({ name, parentWorkspaceId });
+      setName("");
+      onCreated(workspace); // For example, switch to it.
+    } catch (err) {
+      if (isSublayError(err) && err.code === "workspace/email-not-verified") {
+        setMessage("Verify your email to create a workspace.");
+      } else if (isSublayError(err) && err.code === "workspace/forbidden") {
+        setMessage("You can't add workspaces here.");
+      } else if (isSublayError(err) && err.code === "workspace/max-depth-exceeded") {
+        setMessage("Workspaces can't be nested any deeper.");
+      } else {
+        setMessage("Couldn't create the workspace. Try again.");
+      }
+    } finally {
+      setSaving(false);
+    }
   };
+
+  if (!user) return <p>Sign in to create a workspace.</p>;
+
+  return (
+    <form onSubmit={handleSubmit}>
+      <input placeholder="Workspace name" value={name} onChange={(e) => setName(e.target.value)} />
+      <button type="submit" disabled={saving || name.trim().length === 0}>
+        {saving ? "Creating…" : "Create"}
+      </button>
+      {message && <p>{message}</p>}
+    </form>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object. Only `name` is required.
+
 <ParamField body="name" type="string" required>
-  Display name. 1–100 characters.
+  The display name: 1–100 characters, not counting leading and trailing whitespace, which is removed. An empty string is refused before anything is sent.
 </ParamField>
 
-<ParamField body="metadata" type="Record<string, any>">
-  Optional opaque developer data.
+<ParamField body="metadata" type="Record<string, any>" default="{}">
+  Your own data to keep with the workspace, up to 64 KB as JSON. Everyone who can open the workspace can read it.
 </ParamField>
 
 <ParamField body="parentWorkspaceId" type="string | null">
-  Optional parent for child creation. Set at creation only: leave it out or pass `null` for a root workspace; an empty string is refused. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
+  The id of the workspace to create this one under. Left out or `null`, it is a root workspace. Set at creation only. An empty string and the string `"none"` are refused; see [Placement and parent ids](/v8/authentication#placement-and-parent-ids). Workspaces nest up to 10 levels below the root.
 </ParamField>
 
 ## Returns
 
-Returns the created [Workspace](/v8/data-models/workspace) object.
+The function resolves to the new [Workspace](/v8/data-models/workspace), owned by the user. It has no `reasons`.
 
 ## Error Codes
 
-| Code | Status | Meaning |
-|------|--------|---------|
-| `workspace/email-not-verified` | 403 | Root creation, and the caller's email is not verified. |
-| `workspace/forbidden` | 403 | Child creation, and you can see the parent but lack `create-sub-workspace` on it. |
-| `workspace/not-found` | 404 | The `parentWorkspaceId` names no workspace in this project, or one you have no relation to (answered alike). |
-| `workspace/max-depth-exceeded` | 400 | The child would sit deeper than the 10-level nesting cap. |
-| `workspace/user-not-found` | 404 | The caller's account was deleted while the request was in progress. No workspace is created. |
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as an empty `name`. With nobody signed in it has `status` `401` and no `code`.
+
+| Code | Meaning |
+|---|---|
+| `workspace/invalid-body` | A field breaks its rules, such as a name over 100 characters. `message` says what is wrong and `param` names the field |
+| `workspace/email-not-verified` | A root workspace, and the user's email isn't verified |
+| `workspace/forbidden` | A sub-workspace, and the user can see the parent but lacks `create-sub-workspace` on it |
+| `workspace/not-found` | The parent doesn't exist, or the user has no relation to it |
+| `workspace/max-depth-exceeded` | The parent is already 10 levels below its root |
+| `workspace/user-not-found` | The user's account was deleted while the request ran. No workspace is created |
+
+See [Create Workspace](/v8/api-reference/workspaces/create-workspace#error-responses) for the full list.
 
 ## See Also
 
-- [Create Workspace API](/v8/api-reference/workspaces/create-workspace)
+- [Create Workspace](/v8/api-reference/workspaces/create-workspace): the endpoint
+- [Use workspace list](/v8/hooks/workspace-lists/use-workspace-list)
+- [Update workspace](/v8/hooks/workspaces/use-update-workspace)
+- [Create workspace invite](/v8/hooks/workspaces/use-create-workspace-invite)
+- [Workspace data model](/v8/data-models/workspace)

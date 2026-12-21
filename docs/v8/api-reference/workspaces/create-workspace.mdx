@@ -10,45 +10,85 @@ description: "Create a root or child workspace"
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Creates a workspace. The authenticated caller becomes the `ownerId`. Omit `parentWorkspaceId` to create a **root** workspace; pass it to create a **child**.
+Creates a workspace. Leave out `parentWorkspaceId` for a **root** workspace, or pass it to create a **child** (a sub-workspace). The creator becomes the new workspace's owner (`ownerId`) in both cases: a child gets its own owner, not its parent's.
 
-- **Root creation** requires the creator to have a **verified email** (else `403 workspace/email-not-verified`). This is **not** a key-bypass gate: a service key acting as a named `actingUserId` still requires *that* user to be verified. On a purely external-auth project this makes root creation unavailable — see [the external-auth limitation](/v8/data-models/workspace-invitation#v1-external-auth-limitation).
-- **Child creation** requires the `create-sub-workspace` capability on the parent (held directly or via reach). The creator becomes the **child's** owner. No separate verified-email gate (the capability-holder is already a verified member up-tree).
+- **A root workspace** needs a creator with a **verified email** (`403 workspace/email-not-verified`). A service key acting as a user is held to the same rule for that user. Users signed in through [external auth](/v8/data-models/workspace-invitation#v1-external-auth-limitation) have no verified email, so they can't create one.
+- **A child** needs the `create-sub-workspace` capability on the parent, held there directly, reaching down from a workspace above, or through owning the parent or a workspace above it. No verified email is checked. The owners of the workspaces above keep full authority over the child; see [Ownership](/v8/data-models/workspace#ownership).
 
-<Note>
-  `inheritsFromParent` is **never** accepted from client input — it is server-set from the project default at creation, and cannot be overridden when the project's default is enforced. `depth` is likewise server-computed.
-</Note>
+The new workspace's `inheritsFromParent` is the project's [`workspaces.inheritsDefault`](/v8/sdk/workspaces/overview#project-settings) (`false` unless set), and its `depth` is the parent's plus one. Neither can be sent. No webhook is sent for a new workspace.
 
 ## Body Parameters
 
 <ParamField body="name" type="string" required>
-  Display name for the workspace. 1–100 characters.
+  The display name: 1–100 characters, not counting leading and trailing whitespace, which is removed.
 </ParamField>
 
-<ParamField body="metadata" type="object">
-  Optional arbitrary developer-defined data (opaque JSON), up to 64 KB as JSON. Defaults to `{}`.
+<ParamField body="metadata" type="object" default="{}">
+  Your own data to keep with the workspace, as a JSON object of up to 64 KB. Everyone who can open the workspace can read it. `null` is refused.
 </ParamField>
 
 <ParamField body="parentWorkspaceId" type="string | null">
-  Optional UUID of a parent workspace. Set at creation only. Leave it out or send `null` for a root workspace; `""` is refused (`400 workspace/invalid-body`), and so is the string `"none"` (`400 workspace/unsupported-param`). See [Placement and parent ids](/v8/authentication#placement-and-parent-ids). Requires the `create-sub-workspace` capability on the parent.
+  The id of the workspace to create this one under. Left out or `null`, the workspace is a root. It can't be changed later. An empty string is refused with `400 workspace/invalid-body`, and the string `"none"` with `400 workspace/unsupported-param` (see [Placement and parent ids](/v8/authentication#placement-and-parent-ids)).
+
+  Workspaces nest up to 10 levels below the root, so a parent at `depth` 10 is refused with `400 workspace/max-depth-exceeded`.
 </ParamField>
 
-<ParamField body="actingUserId" type="string" required>
-  Service keys only — the user to act as (the created workspace's owner). **Required for a key:** a key that names nobody is refused with `400 workspace/missing-user-id`. The named user must satisfy the same gates a self-driven call would: for a **root** workspace they must have a **verified email**.
-
-  A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
+<ParamField body="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as, who becomes the owner. The request is held to that user's standing, and to the verified-email rule for a root workspace. Without it, a service key gets `400 workspace/missing-user-id`. An id that matches no user gets `404 workspace/user-not-found`. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
 </ParamField>
 
 ## Response
 
-Returns the created [Workspace](/v8/data-models/workspace) object.
+Returns HTTP `201` with the created [Workspace](/v8/data-models/workspace). It has no `reasons`: the creator's standing on a new workspace is always `owner`.
+
+```json
+{
+  "id": "6b2d9e40-1f3a-4c7e-9a85-2e4f0c1d7b62",
+  "name": "Client: Globex",
+  "metadata": {},
+  "ownerId": "8c41f2a7-5d0e-4b19-a3c6-7e9f1b2d4a50",
+  "parentWorkspaceId": "0f1c7a6e-9d4b-4f2a-8c31-5b6e2a7d1c04",
+  "depth": 1,
+  "inheritsFromParent": false,
+  "createdAt": "2026-02-03T15:40:12.118Z",
+  "updatedAt": "2026-02-03T15:40:12.118Z"
+}
+```
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Body — 400">
+    A field fails validation. `error` names the field and the problem, and `param` the field:
+
+    - `name` is missing, or blank after trimming, or over 100 characters;
+    - `metadata` isn't an object, or is larger than 64 KB;
+    - `parentWorkspaceId` or `actingUserId` isn't a UUID, or is an empty string;
+    - the body has a field this endpoint doesn't take, `inheritsFromParent` and `depth` included (`Unrecognized key: "…"`);
+    - the body has `userId`: the acting user is `actingUserId`, and only a service key sends it.
+
+    ```json
+    { "error": "name: Workspace name must be at least 1 character.", "code": "workspace/invalid-body", "param": "name" }
+    ```
+
+    ```json
+    { "error": "Unrecognized key: \"inheritsFromParent\".", "code": "workspace/invalid-body", "param": "inheritsFromParent" }
+    ```
+  </Accordion>
   <Accordion title="Max Depth Exceeded — 400">
+    The parent is already 10 levels below its root.
     ```json
     { "error": "Maximum nesting depth (10) exceeded.", "code": "workspace/max-depth-exceeded" }
+    ```
+  </Accordion>
+  <Accordion title="Unsupported Parameter — 400">
+    The string `"none"` in `parentWorkspaceId`: send `null` or leave the field out.
+    ```json
+    {
+      "error": "`parentWorkspaceId: \"none\"` isn't supported in a request body. For a root workspace, send `parentWorkspaceId: null` or leave it out.",
+      "code": "workspace/unsupported-param",
+      "param": "parentWorkspaceId"
+    }
     ```
   </Accordion>
   <Accordion title="Missing Acting User — 400">
@@ -73,7 +113,7 @@ Returns the created [Workspace](/v8/data-models/workspace) object.
     ```json
     { "error": "A verified email is required to create a root workspace.", "code": "workspace/email-not-verified" }
     ```
-    Also returned when a **service key** creates a root workspace on behalf of an unverified `actingUserId` — keys do not bypass this gate. Ownership has exactly three doors (create, accept an invite, receive a transfer) and all three enforce it identically, which is what guarantees every workspace participant has a confirmed email.
+    The creator of a root workspace has no verified email, also when a service key acts as them. Ownership has three ways in (creating a root workspace, accepting an invite, receiving a transfer), and all three check it.
   </Accordion>
   <Accordion title="Forbidden — 403">
     ```json
@@ -88,20 +128,21 @@ Returns the created [Workspace](/v8/data-models/workspace) object.
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
+    A service key named an `actingUserId` that isn't a user in this project:
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "workspace/user-not-found" }
     ```
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
-  </Accordion>
-  <Accordion title="Creator Deleted — 404">
+    The creator's account was deleted while the request was in progress. No workspace is created:
     ```json
     { "error": "The acting user no longer exists.", "code": "workspace/user-not-found" }
     ```
-    The creator's account was deleted while the request was in progress. No workspace is created.
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
 - [useCreateWorkspace](/v8/hooks/workspaces/use-create-workspace)
-- [createWorkspace (node-sdk)](/v8/node-sdk/workspaces)
+- [createWorkspace (Node)](/v8/node-sdk/workspaces#createworkspace)
+- [createWorkspace (JS)](/v8/js-sdk/workspaces#createworkspace)
+- [Update Workspace](/v8/api-reference/workspaces/update-workspace)
+- [Workspace data model](/v8/data-models/workspace)

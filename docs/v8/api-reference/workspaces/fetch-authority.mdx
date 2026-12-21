@@ -1,7 +1,7 @@
 ---
-title: "Read Authority"
+title: "Fetch Workspace Authority"
 api: "GET /v8/:projectId/workspaces/:workspaceId/authority/me"
-description: "The resolved standing of a user on a workspace — permissions as a service"
+description: "What a user may do in a workspace, and why"
 ---
 
 | Request | `GET /v8/:projectId/workspaces/:workspaceId/authority/me` |
@@ -10,20 +10,26 @@ description: "The resolved standing of a user on a workspace — permissions as 
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 500 requests per 5 minutes per IP |
 
-Returns the caller's **resolved standing** on a workspace: `{ reasons, capabilities, permissions, rank }`, computed via the [authority resolver](/v8/data-models/workspace#reach-and-the-wall-door-rule) (fast-path + bounded ancestor climb). This is the endpoint your authorization server reads (via the [node SDK](/v8/node-sdk/workspaces)) to make its own app-level decisions.
+Returns the caller's standing on a workspace: why they have it (`reasons`), what Sublay lets them do there (`capabilities`), your own `permissions` from their membership, and their `rank`. Use it to show only the controls a user can use, and from your server, with a service key, to make your own access decisions.
 
-`reasons` is an array of **structured entries** — `{ type, viaWorkspaceId? }` — distinguishing **`owner` / `ancestor-owner` / `member` / `reach-holder`**, so you always know *why* a user has what they have **and which workspace grants it**. It is the same object shape a [roster](/v8/api-reference/workspaces/members/list-members) entry's `reasons` carries. `viaWorkspaceId` names the granting ancestor and is present on `ancestor-owner` / `reach-holder` only (`owner` / `member` are grants on the workspace itself). A user reaching in from several ancestors carries **one entry per granting ancestor**.
+Any signed-in user can read their own. A user with no relation to the workspace gets `404 workspace/not-found`, the same answer as for a workspace that doesn't exist, so treat that `404` as "no standing here". Nothing in this response is hidden from the caller: it is always about themselves.
 
-This read is inherently a **self** read (or a privileged-key read of a named user), so `capabilities` / `permissions` / `rank` are always returned in full here — unlike the [member-standing read](/v8/api-reference/workspaces/members/fetch-member-standing), which fences them. (The fence exists to stop a caller reconstructing *someone else's* rank; there is nobody else in this payload.)
+Sublay never checks `permissions`. To check one, look for it in the array:
 
-<Note>
-  There is **no** convenience `?permission=` check and **no** `can()` middleware. Sublay never consumes your opaque `permissions`, so a permission check is a one-line `.includes()` on the returned record:
+```typescript
+import { SublayClient } from "@sublay/node";
 
-  ```ts
-  const authority = await sublay.workspaces.fetchWorkspaceAuthority({ workspaceId, actingUserId });
-  if (authority.permissions.includes("deploy")) { /* allow */ }
-  ```
-</Note>
+const sublay = await SublayClient.init({
+  projectId: "YOUR_PROJECT_ID",
+  apiKey: process.env.SUBLAY_API_KEY!,
+});
+
+const authority = await sublay.workspaces.fetchWorkspaceAuthority({
+  workspaceId: "6b2d9e40-1f3a-4c7e-9a85-2e4f0c1d7b62",
+  actingUserId: "8c41f2a7-5d0e-4b19-a3c6-7e9f1b2d4a50",
+});
+const mayDeploy = authority.permissions.includes("deploy");
+```
 
 ## Path Parameters
 
@@ -33,10 +39,8 @@ This read is inherently a **self** read (or a privileged-key read of a named use
 
 ## Query Parameters
 
-<ParamField query="actingUserId" type="string" required>
-  Service keys only — the user to act as, whose standing is resolved. **Required for a key:** there is no such thing as "the app's standing", so a key that names nobody is refused with `400 workspace/missing-user-id`.
-
-  A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
+<ParamField query="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as, whose standing is returned. Without it, a service key gets `400 workspace/missing-user-id`. An id that matches no user gets `404 workspace/user-not-found`. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
 </ParamField>
 
 ## Response
@@ -45,19 +49,36 @@ This read is inherently a **self** read (or a privileged-key read of a named use
 {
   "reasons": [
     { "type": "member" },
-    { "type": "ancestor-owner", "viaWorkspaceId": "ws_root" }
+    { "type": "ancestor-owner", "viaWorkspaceId": "0f1c7a6e-9d4b-4f2a-8c31-5b6e2a7d1c04" }
   ],
-  "capabilities": ["view", "invite", "remove-member"],
+  "capabilities": ["view", "invite", "remove-member", "edit-member-access", "edit-member-profile", "create-sub-workspace", "edit-workspace"],
   "permissions": ["deploy"],
   "rank": 5
 }
 ```
 
-- `reasons` — structured standings; `viaWorkspaceId` is present on `ancestor-owner` / `reach-holder` only.
-- `capabilities` — the fully-resolved set (direct + reach + ownership). **`view` is implied by every other capability** — any user with standing on the workspace resolves with `view`, including a member whose stored `capabilities` array is empty.
-- `permissions` — **per-node** (the direct membership on this workspace only; may be empty). Does not cascade.
-- `rank` — the direct-membership rank, or `null` for owners / ancestor-owners / reach-only holders.
-- There is **no `relativeRank`** on this read. It is an offset from the caller, and here the caller *is* the subject — so it could only ever be `0`, a constant dressed as a coordinate. `rank` is the position this endpoint reports. `relativeRank` is meaningful on the [roster](/v8/api-reference/workspaces/members/list-members) and [member-standing](/v8/api-reference/workspaces/members/fetch-member-standing) reads, where the subject is somebody else.
+<ResponseField name="reasons" type="{ type, viaWorkspaceId? }[]">
+  Why the user has standing, one entry per grant, never empty:
+
+  - `owner`: they own this workspace;
+  - `member`: they have a member row on it;
+  - `ancestor-owner`: they own a workspace above it, named in `viaWorkspaceId`;
+  - `reach-holder`: a capability they hold on a workspace above it, named in `viaWorkspaceId`, [reaches](/v8/data-models/workspace#reach-and-the-wall-door-rule) down to it.
+
+  A user can have several, one per workspace above that grants something, so you can tell which workspace to change. The same entries, in the same order, as the `reasons` on [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) and on a [roster](/v8/api-reference/workspaces/members/list-members) entry.
+</ResponseField>
+
+<ResponseField name="capabilities" type="string[]">
+  Everything Sublay lets them do here: the capabilities on their member row, those reaching down from workspaces above, and all seven when they own this workspace or one above it. `view` is in every response, even for a member whose own capabilities are empty.
+</ResponseField>
+
+<ResponseField name="permissions" type="string[]">
+  Your own permission strings from their member row on this workspace. Permissions don't pass down from workspaces above, so an owner or a user with only reach has `[]`.
+</ResponseField>
+
+<ResponseField name="rank" type="number | null">
+  Their rank on their member row here, `0` being the most senior, or `null` without one: an owner, an owner above, or a user with only reach. There is no `relativeRank`: it would always be `0` for yourself.
+</ResponseField>
 
 ## Error Responses
 
@@ -103,5 +124,7 @@ This read is inherently a **self** read (or a privileged-key read of a named use
 ## See Also
 
 - [useFetchWorkspaceAuthority](/v8/hooks/workspaces/use-fetch-workspace-authority)
-- [fetchWorkspaceAuthority (node-sdk)](/v8/node-sdk/workspaces)
-- [fetchWorkspaceAuthority (js-sdk)](/v8/js-sdk/workspaces)
+- [fetchWorkspaceAuthority (Node)](/v8/node-sdk/workspaces#fetchworkspaceauthority)
+- [fetchWorkspaceAuthority (JS)](/v8/js-sdk/workspaces#fetchworkspaceauthority)
+- [Fetch Member Standing](/v8/api-reference/workspaces/members/fetch-member-standing): another user's standing
+- [Workspace Member data model](/v8/data-models/workspace-member)

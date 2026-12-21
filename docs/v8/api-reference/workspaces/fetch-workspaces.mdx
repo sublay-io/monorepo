@@ -1,5 +1,5 @@
 ---
-title: "List Workspaces"
+title: "Fetch Workspaces"
 api: "GET /v8/:projectId/workspaces"
 description: "List the workspaces the caller can open, or only the ones they own or are a member of"
 ---
@@ -47,16 +47,14 @@ Returns a paginated list of the caller's workspaces. By default that is **every 
   The filter applies within `relation`: a workspace id lists the direct sub-workspaces of that workspace that are in the caller's list, and `none` lists the top-level workspaces in it. So `none` leaves out a sub-workspace the caller is a member of even when they aren't in its parent; `any` includes it. It works with `page`, `limit` (the pagination counts reflect the filter) and `include`. `null` and `undefined` are refused with `400 workspace/unsupported-param` (see [Saying "no value"](/v8/authentication#saying-no-value)). `none` and `any` match exactly (`ANY` is refused). Any other value that isn't a workspace id returns `400 workspace/invalid-query`.
 </ParamField>
 
-<ParamField query="include" type="string">
-  Include flags, as a comma-separated value or repeated params. The only value is `memberCount`: it adds a `memberCount` to **every row** — the workspace's **direct** member count, the same number [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) returns for one workspace, counting neither descendants nor reach-holders.
+<ParamField query="include" type="string | string[]">
+  Extra data to add to each row. The only value is `memberCount`, in any letter case: it adds a `memberCount` to **every row**, the number of members of that workspace itself (not counting its owner, the workspaces below it, or users whose standing comes from above), the same number [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) returns for one workspace. Send it as a comma-separated value or repeat the parameter.
 
   It is resolved with a single grouped query over the page that was returned, so a workspace switcher showing counts costs one request rather than one per row. Omit the flag and the field is **absent** from each row — not `null`, not `0`. Matching ignores case; an unknown value returns `400 workspace/invalid-query`.
 </ParamField>
 
-<ParamField query="actingUserId" type="string" required>
-  Service keys only — the user to act as, whose workspaces are listed and whose `reasons` each row carries. **Required for a key:** the list is defined as *somebody's* workspaces, so a key that names nobody is refused with `400 workspace/missing-user-id`.
-
-  A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
+<ParamField query="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as, whose workspaces are listed and whose `reasons` each row carries. Without it, a service key gets `400 workspace/missing-user-id`. An id that matches no user gets `404 workspace/user-not-found`. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
 </ParamField>
 
 ## Response
@@ -121,8 +119,11 @@ GET /v8/:projectId/workspaces?parentWorkspaceId=none&page=1&limit=10&include=mem
     ```
     `null` and `undefined` as the value of `parentWorkspaceId`, `relation` or `sortDir` are rejected with the values to use instead, and `param` names the parameter. To use a default, leave the parameter out.
   </Accordion>
-  <Accordion title="Unknown relation or sortDir — 400">
-    Returned with code `workspace/invalid-query` for a `relation` other than `direct` or `reachable`, or a `sortDir` other than `asc` or `desc`. `relation` values match exactly (`Direct` is refused); `sortDir` ignores case.
+  <Accordion title="Invalid Query — 400">
+    A `relation` other than `direct` or `reachable`, a `sortDir` other than `asc` or `desc`, a `parentWorkspaceId` that is none of `none`, `any` or a UUID, or a `page` or `limit` out of range. `relation` values match exactly (`Direct` is refused); `sortDir` ignores case. `param` names the field.
+    ```json
+    { "error": "limit: Limit must be at most 100.", "code": "workspace/invalid-query", "param": "limit" }
+    ```
   </Accordion>
   <Accordion title="Unknown Include — 400">
     ```json
@@ -148,4 +149,6 @@ GET /v8/:projectId/workspaces?parentWorkspaceId=none&page=1&limit=10&include=mem
 
 - [useWorkspaceList](/v8/hooks/workspace-lists/use-workspace-list)
 - [useFetchManyWorkspaces](/v8/hooks/workspaces/use-fetch-many-workspaces)
+- [fetchManyWorkspaces (Node)](/v8/node-sdk/workspaces#fetchmanyworkspaces)
+- [fetchManyWorkspaces (JS)](/v8/js-sdk/workspaces#fetchmanyworkspaces)
 - [Fetch Mutual Workspaces](/v8/api-reference/workspaces/fetch-mutual-workspaces)

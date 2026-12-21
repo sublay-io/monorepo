@@ -1,7 +1,7 @@
 ---
-title: "Flip Inherit Flag"
+title: "Update Inherit Flag"
 api: "PATCH /v8/:projectId/workspaces/:workspaceId/inherit-flag"
-description: "Owner-only flip of the reach/inherit flag"
+description: "Open or seal a workspace to authority from the workspaces above it"
 ---
 
 | Request | `PATCH /v8/:projectId/workspaces/:workspaceId/inherit-flag` |
@@ -10,10 +10,11 @@ description: "Owner-only flip of the reach/inherit flag"
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Flips the workspace's `inheritsFromParent` flag — the switch controlling whether authority from above reaches into this node. See [Reach & the wall/door rule](/v8/data-models/workspace#reach-and-the-wall-door-rule).
+Sets the workspace's `inheritsFromParent` flag, which decides whether capabilities held on the workspaces above reach into this one. See [Reach and the wall-door rule](/v8/data-models/workspace#reach-and-the-wall-door-rule).
 
-- **Owner-only in both directions** (the workspace's own owner or an ancestor owner). **Not a capability.**
-- Subject to the **enforced-default lock**: if the project sets [`workspaces.inheritEnforced`](/v8/sdk/workspaces/overview#project-settings), the flip is rejected with `403 workspace/inherit-enforced`.
+- **Only the owner** of the workspace, or the owner of a workspace above it, can set it, in both directions. No capability grants it.
+- When the project sets [`workspaces.inheritEnforced`](/v8/sdk/workspaces/overview#project-settings), it is refused with `403 workspace/inherit-enforced` for everyone, owners included.
+- Owners above keep their authority either way: the flag only affects capabilities. Sending the value the workspace already has succeeds and changes nothing. No webhook is sent.
 
 ## Path Parameters
 
@@ -24,18 +25,18 @@ Flips the workspace's `inheritsFromParent` flag — the switch controlling wheth
 ## Body Parameters
 
 <ParamField body="inheritsFromParent" type="boolean" required>
-  The new flag value (`true` = open/door, `false` = sealed/wall).
+  `true` opens the workspace to capabilities held on its parent (and, through an unbroken chain of open workspaces, on the ones above); `false` seals it, and everything below it, from them.
 </ParamField>
 
-<ParamField body="actingUserId" type="string" required>
-  Service keys only — the user to act as. **Required with a service key:** a key that names nobody is refused with `400 workspace/missing-user-id`. **Enforced:** the owner-only guard runs against the named user, so a key naming a non-owner is refused exactly as that user would be. The `workspace/inherit-enforced` project lock is a separate gate and applies too. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
+<ParamField body="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as, who must own this workspace or a workspace above it. Without it, a service key gets `400 workspace/missing-user-id`. An id that matches no user gets `404 workspace/user-not-found`. A user token always acts as its own user and must not send it (`400 workspace/acting-user-not-allowed`). See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
 
-  Several shapes are refused rather than ignored on this path. `actingUserId: ""` or `null` is a `400` — it reads as an *attempt* to name someone, not as "nobody". So is **every top-level body field this endpoint does not declare**, for every caller: `onBehalfOf`, `acting_user_id` and `impersonate` all come back as `Unrecognized key: "…"` rather than being quietly dropped. A key that differs from `actingUserId` only in capitalization — `actingUserID`, `actinguserid` — is refused too, but with a "did you mean `actingUserId`?" message instead of the generic one. And when the request names nobody, so is any body whose `Content-Type` is not `application/json` — an unparsed body discards the `actingUserId` inside it just as surely as a misspelling would. In the query string, `actingUserId` and every body field are `400 workspace/wrong-location`. See [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
+  `actingUserId: ""` or `null` is a `400`: it is an attempt to name someone, not "nobody". Every top-level body field this endpoint doesn't declare (`onBehalfOf`, `acting_user_id`, `impersonate`) is refused with `Unrecognized key: "…"` rather than ignored, and a re-cased spelling such as `actingUserID` gets a "did you mean `actingUserId`?" message. When a service key names nobody, a body whose `Content-Type` isn't `application/json` is refused too. In the query string, `actingUserId` and every body field are `400 workspace/wrong-location`. See [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
 </ParamField>
 
 ## Response
 
-Returns the updated [Workspace](/v8/data-models/workspace) object.
+Returns the updated [Workspace](/v8/data-models/workspace). It has no `reasons` and no `memberCount`.
 
 ## Error Responses
 
@@ -45,6 +46,12 @@ Returns the updated [Workspace](/v8/data-models/workspace) object.
     { "error": "Invalid workspace id: expected a UUID.", "code": "workspace/invalid-params", "param": "workspaceId" }
     ```
     Every path id on the workspaces bundle is checked for UUID shape before the route runs, so a malformed one is a plain `400` rather than a `500` from the database.
+  </Accordion>
+  <Accordion title="Invalid Body — 400">
+    `inheritsFromParent` is missing or isn't a boolean (the string `"true"` included), or `actingUserId` isn't a UUID. `param` names the field.
+    ```json
+    { "error": "inheritsFromParent: Invalid input: expected boolean, received undefined.", "code": "workspace/invalid-body", "param": "inheritsFromParent" }
+    ```
   </Accordion>
   <Accordion title="Undeclared Field — 400">
     ```json
@@ -86,6 +93,7 @@ Returns the updated [Workspace](/v8/data-models/workspace) object.
     The acting user can see the workspace but is neither its owner nor an owner of a workspace above it.
   </Accordion>
   <Accordion title="Inherit Enforced — 403">
+    The project locks the flag with `workspaces.inheritEnforced`. Checked after the owner check, so a caller who isn't an owner gets `workspace/forbidden` instead.
     ```json
     { "error": "The inherit flag is enforced project-wide and cannot be changed.", "code": "workspace/inherit-enforced" }
     ```
@@ -103,3 +111,11 @@ Returns the updated [Workspace](/v8/data-models/workspace) object.
     Returned when a service key names an `actingUserId` that isn't a user in this project.
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [useUpdateWorkspaceInheritFlag](/v8/hooks/workspaces/use-update-workspace-inherit-flag)
+- [updateWorkspaceInheritFlag (Node)](/v8/node-sdk/workspaces#updateworkspaceinheritflag)
+- [updateWorkspaceInheritFlag (JS)](/v8/js-sdk/workspaces#updateworkspaceinheritflag)
+- [Update Workspace](/v8/api-reference/workspaces/update-workspace)
+- [Project settings](/v8/sdk/workspaces/overview#project-settings)

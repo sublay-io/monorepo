@@ -14,13 +14,14 @@ The React/React Native surface is a set of plain hooks re-exported from `@sublay
 ## Key Concepts
 
 - **[capabilities vs permissions](/v8/data-models/workspace-member#the-two-arrays-capabilities-vs-permissions)** — Sublay enforces the closed `capabilities` vocabulary; it is blind to your opaque `permissions`.
-- **[Ownership](/v8/data-models/workspace#ownership)** — one owner per workspace (the creator); ancestor owners are gods over descendants.
-- **[Reach & the wall/door rule](/v8/data-models/workspace#reach-and-the-wall-door-rule)** — strict per-node by default; opt-in downward reach via the child-owned `inheritsFromParent` flag.
+- **[Ownership](/v8/data-models/workspace#ownership)** — one owner per workspace (the creator, until they transfer it). The owner of a workspace can do everything in every workspace below it, whatever the inherit flags say.
+- **[Reach & the wall/door rule](/v8/data-models/workspace#reach-and-the-wall-door-rule)** — a member's capabilities count only on the workspace they were added to, unless the sub-workspace opens its `inheritsFromParent` flag; then capabilities held on the parent reach down into it. Permissions and rank never reach.
+- **Depth** — a root workspace has `depth` 0, and a workspace can sit at most 10 levels below its root. A workspace can't be moved to another parent.
 - **[Invitations](/v8/data-models/workspace-invitation#acceptance-model)** — identity-matched + verified-email, **no token**.
 
 ## Project Settings
 
-Three project-level settings configure this bundle. They live under `workspaces` in your project's `settings` blob — set them in the dashboard under **Settings → project settings**, or via the update-project-settings endpoint. All three are **absent by default**, and absent means the strict behavior in the table below.
+Three project settings configure this bundle. They live under `workspaces` in your project's settings; set them in the dashboard under **Settings → General → SDK** (the **Workspace Invites** and **Workspace Inheritance** cards). All three are unset by default, and unset means the default in the table below. Client apps can't read them.
 
 ```json Project settings
 {
@@ -50,9 +51,9 @@ Three project-level settings configure this bundle. They live under `workspaces`
 
 ## What a Client App Can Do
 
-**All 22 workspace endpoints are callable from a browser or mobile app with a normal signed-in user's bearer token** — including every management operation: editing a workspace, deleting it, transferring ownership, flipping the inherit flag, editing a member's capabilities/rank, removing a member, offboarding across a subtree, and the full invite lifecycle (create, list, revoke, resend). Every one of these is exposed as a `@sublay/core` hook and as a `@sublay/js` function. **A members-management panel needs no server-side code and no hand-rolled `fetch`.**
+**All 24 workspace endpoints can be called from a browser or mobile app with a signed-in user's token**, management included: editing a workspace, deleting it, transferring ownership, changing the inherit flag, editing a member's capabilities and rank, removing a member, removing someone from a whole subtree, and every invitation step (create, list, revoke, resend, accept, decline). Each one is a hook in `@sublay/react-js` (and `@sublay/react-native`, `@sublay/expo`) and a function in `@sublay/js`, so a settings page or a members panel needs no server code.
 
-With a client token, every endpoint in the bundle resolves the actor from that token and authorizes the action against **that user's own standing** on the workspace. Most routes enforce this in guard middleware ahead of the controller; the self-scoped ones (create a workspace, list your own, list the ones you share with another user, read your own membership, leave, accept or decline an invite, read your own invites or your own authority) carry no guard middleware and authorize inside the controller instead. The one endpoint that does not require a token at all is the single-workspace read, [`GET /workspaces/:workspaceId`](/v8/api-reference/workspaces/fetch-workspace) — it takes an *optional* token and returns the workspace when visibility permits. Everything else requires a signed-in user, and whether the call then succeeds depends on their standing:
+With a user's token, every endpoint acts as that user and checks **that user's own standing** on the workspace. Every endpoint needs a signed-in user. [`GET /workspaces/:workspaceId`](/v8/api-reference/workspaces/fetch-workspace) accepts a request without one, but answers it with `404 workspace/not-found`, since nobody signed in has a relation to any workspace. Whether a signed-in call succeeds depends on the user's standing:
 
 | Rule | Meaning |
 |------|---------|
@@ -418,29 +419,208 @@ Apps built this way will naturally prefer absolute input — they already know t
 
 ## Quick Start
 
+Four pieces cover most apps: a form that creates a workspace or a sub-workspace, a settings panel that shows only the actions the user may take, a [workspace switcher](#building-a-workspace-switcher), and a members panel (see [Membership](#membership) and [Invitations](#invitations)).
+
+**Create a workspace or a sub-workspace.** The user who creates a workspace owns it. A root workspace needs a verified email; a sub-workspace needs `create-sub-workspace` on the parent, which its owner always has.
+
 ```tsx
-import {
-  useCreateWorkspace,
-  useCreateWorkspaceInvite,
-  useFetchMyWorkspaceInvites,
-  useAcceptWorkspaceInvite,
-} from "@sublay/react-js";
+import { useState, type FormEvent } from "react";
+import { isSublayError, useCreateWorkspace, useUser, type Workspace } from "@sublay/react-js";
 
-function CreateTeam() {
+function CreateWorkspaceForm({
+  parentWorkspaceId = null, // a workspace id for a sub-workspace
+  onCreated,
+}: {
+  parentWorkspaceId?: string | null;
+  onCreated: (workspace: Workspace) => void;
+}) {
+  const { user } = useUser();
   const createWorkspace = useCreateWorkspace();
+  const [name, setName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
 
-  async function onCreate() {
-    const workspace = await createWorkspace({ name: "Acme Inc" });
-    console.log("owner:", workspace.ownerId);
-  }
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (saving || !name.trim()) return;
+    setSaving(true);
+    setMessage("");
+    try {
+      const workspace = await createWorkspace({ name: name.trim(), parentWorkspaceId });
+      setName("");
+      onCreated(workspace);
+    } catch (err) {
+      if (isSublayError(err) && err.code === "workspace/email-not-verified") {
+        setMessage("Verify your email to create a workspace.");
+      } else if (isSublayError(err) && err.code === "workspace/max-depth-exceeded") {
+        setMessage("Workspaces can't be nested any deeper.");
+      } else {
+        setMessage("Couldn't create the workspace. Try again.");
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
 
-  return <button onClick={onCreate}>Create workspace</button>;
+  if (!user) return <p>Sign in to create a workspace.</p>;
+
+  return (
+    <form onSubmit={handleSubmit}>
+      <input
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        maxLength={100}
+        placeholder="Workspace name"
+      />
+      <button type="submit" disabled={saving || !name.trim()}>
+        {saving ? "Creating..." : parentWorkspaceId ? "Create sub-workspace" : "Create workspace"}
+      </button>
+      {message && <p>{message}</p>}
+    </form>
+  );
 }
 ```
 
+Show the sub-workspace form only where the user's [authority](#authority) includes `create-sub-workspace`.
+
+**A settings panel.** Fetch the user's authority on the workspace and show each control only to someone who can use it: renaming needs `edit-workspace`, and deleting or transferring needs the owner of the workspace or of one above it (a `reasons` entry of type `owner` or `ancestor-owner`). Deleting a workspace deletes every workspace below it.
+
+```tsx
+import { useEffect, useState } from "react";
+import {
+  useDeleteWorkspace,
+  useFetchWorkspace,
+  useFetchWorkspaceAuthority,
+  useTransferWorkspaceOwnership,
+  useUpdateWorkspace,
+  useUser,
+  type Workspace,
+  type WorkspaceAuthority,
+} from "@sublay/react-js";
+
+function WorkspaceSettings({ workspaceId, onGone }: { workspaceId: string; onGone: () => void }) {
+  const { user } = useUser();
+  const fetchWorkspace = useFetchWorkspace();
+  const fetchWorkspaceAuthority = useFetchWorkspaceAuthority();
+  const updateWorkspace = useUpdateWorkspace();
+  const deleteWorkspace = useDeleteWorkspace();
+  const transferWorkspaceOwnership = useTransferWorkspaceOwnership();
+
+  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [authority, setAuthority] = useState<WorkspaceAuthority | null>(null);
+  const [name, setName] = useState("");
+  const [newOwnerId, setNewOwnerId] = useState(""); // a user id, e.g. picked from the members list
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  // Runs again when the user signs in, signs out or switches accounts.
+  useEffect(() => {
+    setWorkspace(null);
+    setAuthority(null);
+    setMessage("");
+    if (!user) return;
+    let cancelled = false;
+    Promise.all([fetchWorkspace({ workspaceId }), fetchWorkspaceAuthority({ workspaceId })])
+      .then(([loaded, standing]) => {
+        if (cancelled) return;
+        setWorkspace(loaded);
+        setName(loaded.name);
+        setAuthority(standing);
+      })
+      .catch(() => {
+        if (!cancelled) setMessage("This workspace doesn't exist or you can't open it.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchWorkspace, fetchWorkspaceAuthority, workspaceId, user?.id]);
+
+  if (!user) return <p>Sign in to manage this workspace.</p>;
+  if (!workspace || !authority) return message ? <p>{message}</p> : null;
+
+  const canRename = authority.capabilities.includes("edit-workspace");
+  const isOwner = authority.reasons.some((r) => r.type === "owner" || r.type === "ancestor-owner");
+
+  // One action at a time: every button is disabled while one runs.
+  const run = async (action: () => Promise<void>, failure: string) => {
+    if (busy) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      await action();
+    } catch {
+      setMessage(failure);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section>
+      <h2>{workspace.name}</h2>
+
+      {canRename && (
+        <div>
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
+          <button
+            disabled={busy || !name.trim() || name.trim() === workspace.name}
+            onClick={() =>
+              run(async () => {
+                setWorkspace(await updateWorkspace({ workspaceId, name: name.trim() }));
+              }, "Couldn't rename the workspace.")
+            }
+          >
+            Rename
+          </button>
+        </div>
+      )}
+
+      {isOwner && (
+        <div>
+          <input
+            value={newOwnerId}
+            onChange={(e) => setNewOwnerId(e.target.value)}
+            placeholder="New owner's user id"
+          />
+          <button
+            disabled={busy || !newOwnerId}
+            onClick={() =>
+              run(async () => {
+                await transferWorkspaceOwnership({ workspaceId, newOwnerId, previousOwnerDisposition: "demote" });
+                setNewOwnerId("");
+                setAuthority(await fetchWorkspaceAuthority({ workspaceId }));
+              }, "Couldn't transfer the workspace. The new owner needs a verified email.")
+            }
+          >
+            Transfer ownership
+          </button>
+
+          <button
+            disabled={busy}
+            onClick={() => {
+              if (!window.confirm(`Delete ${workspace.name} and every workspace inside it?`)) return;
+              run(async () => {
+                await deleteWorkspace({ workspaceId });
+                onGone();
+              }, "Couldn't delete the workspace.");
+            }}
+          >
+            Delete workspace
+          </button>
+        </div>
+      )}
+
+      {message && <p>{message}</p>}
+    </section>
+  );
+}
+```
+
+With `previousOwnerDisposition: "demote"` the previous owner stays on as a member; with `"remove"`, the default, they leave the workspace. Reading the authority again after the transfer updates which controls show. Someone who owns a workspace above keeps `ancestor-owner`, and every control, whoever owns this one.
+
 ## Workspace Lists
 
-[`GET /workspaces`](/v8/api-reference/workspaces/fetch-workspaces) lists the caller's workspaces, and [`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list) keeps such a list in the Redux store with load-more. Three filters shape it:
+[`GET /workspaces`](/v8/api-reference/workspaces/fetch-workspaces) lists the signed-in user's workspaces, and [`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list) keeps such a list, with "load more". Three filters shape it:
 
 - **`relation`** — which workspaces. `reachable` (the default) is every workspace the user can open: one they own, one they are a member of, one under a workspace they own, and one a capability they hold on an ancestor [reaches](/v8/data-models/workspace#reach-and-the-wall-door-rule). `direct` is only the workspaces they own or have a member row on.
 - **`parentWorkspaceId`** — where in the tree, within that relation: `none` (top-level only), a workspace id (the workspaces directly under it) or `any` (every level, the default).
@@ -453,16 +633,21 @@ Every row carries `reasons`, the user's standing on it: `owner`, `member`, `ance
 The defaults — `relation: "reachable"`, every level, newest first — list every workspace the user can open. Use `reasons` to group or label the rows: a workspace whose only reason is `ancestor-owner` is one the user oversees from above but was never added to, and one whose only reason is `reach-holder` is one they work in through a capability granted on a parent.
 
 ```tsx
-import { useWorkspaceList } from "@sublay/react-js";
 import { useEffect } from "react";
+import { useUser, useWorkspaceList } from "@sublay/react-js";
 
 function AllWorkspaces() {
-  const { workspaces, hasMore, loading, fetchWorkspaces, loadMore } =
+  const { user } = useUser();
+  const { workspaces, hasMore, loading, error, fetchWorkspaces, loadMore } =
     useWorkspaceList({ listId: "all-workspaces" });
 
+  // Runs again when the user signs in or switches accounts.
   useEffect(() => {
-    fetchWorkspaces();
-  }, []);
+    if (!user) return;
+    fetchWorkspaces({ options: { clearImmediately: true } });
+  }, [fetchWorkspaces, user?.id]);
+
+  if (!user) return <p>Sign in to see your workspaces.</p>;
 
   return (
     <ul>
@@ -475,7 +660,12 @@ function AllWorkspaces() {
           </li>
         );
       })}
-      {hasMore && <button onClick={loadMore} disabled={loading}>Load more</button>}
+      {error && <li>Couldn't load your workspaces.</li>}
+      {hasMore && !loading && (
+        <li>
+          <button onClick={loadMore}>{error ? "Try again" : "Load more"}</button>
+        </li>
+      )}
     </ul>
   );
 }
@@ -490,18 +680,25 @@ To show those workspaces as a tree, fetch them **oldest first** (`sortDir: "asc"
 Under `direct`, a row's parent may not be in the list at all (the user is in the sub-workspace but not in its parent). Treat a row whose parent you haven't seen as a root of its own.
 
 ```tsx
-import { useWorkspaceList, type Workspace } from "@sublay/react-js";
 import { useEffect, useMemo } from "react";
+import { useUser, useWorkspaceList, type Workspace } from "@sublay/react-js";
 
 type Node = { workspace: Workspace; children: Node[] };
 
-function WorkspaceSwitcher() {
-  const { workspaces, hasMore, loading, fetchWorkspaces, loadMore } =
-    useWorkspaceList({ listId: "switcher" });
+function WorkspaceSwitcher({ onSelect }: { onSelect: (workspaceId: string) => void }) {
+  const { user } = useUser();
+  const { workspaces, hasMore, loading, error, fetchWorkspaces, loadMore } =
+    useWorkspaceList({ listId: "workspace-switcher" });
 
+  // Runs again when the user signs in or switches accounts.
   useEffect(() => {
-    fetchWorkspaces({ filters: { relation: "direct", parentWorkspaceId: "any", sortDir: "asc" }, config: { limit: 50 }, options: { fetchImmediately: true } });
-  }, []);
+    if (!user) return;
+    fetchWorkspaces({
+      filters: { relation: "direct", parentWorkspaceId: "any", sortDir: "asc" },
+      config: { limit: 50 },
+      options: { fetchImmediately: true, clearImmediately: true },
+    });
+  }, [fetchWorkspaces, user?.id]);
 
   // One pass: oldest first means a parent's node exists before its children arrive.
   const roots = useMemo(() => {
@@ -521,27 +718,30 @@ function WorkspaceSwitcher() {
     <ul>
       {nodes.map((n) => (
         <li key={n.workspace.id}>
-          {n.workspace.name}
+          <button onClick={() => onSelect(n.workspace.id)}>{n.workspace.name}</button>
           {n.children.length > 0 && render(n.children)}
         </li>
       ))}
     </ul>
   );
 
+  if (!user) return <p>Sign in to see your workspaces.</p>;
+
   return (
     <nav>
       {render(roots)}
-      {hasMore && <button onClick={loadMore} disabled={loading}>Load more</button>}
+      {error && <p>Couldn't load your workspaces.</p>}
+      {hasMore && !loading && <button onClick={loadMore}>{error ? "Try again" : "Load more"}</button>}
     </nav>
   );
 }
 ```
 
-Creating a workspace from the switcher with the list's [`createWorkspace`](/v8/hooks/workspace-lists/use-workspace-list) adds it in the right place: last under oldest first (once every page is loaded), first under newest first.
+Creating a workspace with the list's [`createWorkspace`](/v8/hooks/workspace-lists/use-workspace-list), or with [`useWorkspaceListActions`](/v8/hooks/workspace-lists/use-workspace-list-actions) and the same `listId`, adds it in the right place: last under oldest first (once every page is loaded), first under newest first. Deleting one removes only that row; call `refetch()` to drop the sub-workspaces that went with it.
 
 ### Workspaces in Common
 
-[`useFetchMutualWorkspaces`](/v8/hooks/workspaces/use-fetch-mutual-workspaces) lists the workspaces the current user shares with another user, under the same `relation` and `sortDir` — for example, on a profile page, "Workspaces you share". Each row's `reasons` is the current user's standing.
+[`useFetchMutualWorkspaces`](/v8/hooks/workspaces/use-fetch-mutual-workspaces) lists the workspaces the signed-in user shares with another user, under the same `relation` and `sortDir` (there is no `parentWorkspaceId` filter): for example "Workspaces you share" on a profile page. Each row's `reasons` is the signed-in user's standing. A user id that matches nobody returns an empty page.
 
 ## Hooks
 
@@ -549,13 +749,14 @@ Creating a workspace from the switcher with the list's [`createWorkspace`](/v8/h
 
 | Hook | Purpose | Authorization |
 |------|---------|---------------|
-| [`useCreateWorkspace`](/v8/hooks/workspaces/use-create-workspace) | Create a root or child workspace | Verified email (root) / `create-sub-workspace` on the parent (child) |
+| [`useCreateWorkspace`](/v8/hooks/workspaces/use-create-workspace) | Create a root workspace or a sub-workspace | Verified email (root) / `create-sub-workspace` on the parent (sub-workspace) |
 | [`useFetchWorkspace`](/v8/hooks/workspaces/use-fetch-workspace) | Read a single workspace | Visibility |
-| [`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list) | Paginated, filterable list with load-more, kept in Redux | Self-service |
+| [`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list) | A kept list of the user's workspaces, with filters and "load more" | Self-service |
+| [`useWorkspaceListActions`](/v8/hooks/workspace-lists/use-workspace-list-actions) | Fetch, create and delete into a `useWorkspaceList` list, throwing on failure | As for the endpoint |
 | [`useFetchManyWorkspaces`](/v8/hooks/workspaces/use-fetch-many-workspaces) | Fetch one page of the caller's workspaces | Self-service |
 | [`useFetchMutualWorkspaces`](/v8/hooks/workspaces/use-fetch-mutual-workspaces) | Workspaces the caller shares with another user | Self-service |
 | [`useUpdateWorkspace`](/v8/hooks/workspaces/use-update-workspace) | Edit name / metadata | `edit-workspace` (or owner) |
-| [`useUpdateWorkspaceInheritFlag`](/v8/hooks/workspaces/use-update-workspace-inherit-flag) | Flip `inheritsFromParent` | Owner-only |
+| [`useUpdateWorkspaceInheritFlag`](/v8/hooks/workspaces/use-update-workspace-inherit-flag) | Open or seal `inheritsFromParent` | Owner-only; refused while the project sets `inheritEnforced` |
 | [`useDeleteWorkspace`](/v8/hooks/workspaces/use-delete-workspace) | Delete a workspace (cascades the subtree) | Owner-only |
 | [`useTransferWorkspaceOwnership`](/v8/hooks/workspaces/use-transfer-workspace-ownership) | Hand the workspace to a new owner | Owner-only |
 
@@ -592,8 +793,16 @@ Creating a workspace from the switcher with the list's [`createWorkspace`](/v8/h
 
 | Hook | Purpose | Authorization |
 |------|---------|---------------|
-| [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) | Resolve the current user's standing | Self-service |
+| [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) | The signed-in user's reasons, capabilities, permissions and rank on one workspace | Visibility |
 
 <Tip>
-  Drive your UI off [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) rather than guessing: it returns `{ reasons, capabilities, permissions, rank }`, so showing the "Remove member" button is `authority.capabilities.includes("remove-member")`. `reasons` are structured `{ type, viaWorkspaceId? }` entries — the same shape a roster entry carries — so you can also show *which* ancestor grants an inherited standing. A user with no standing on the workspace at all gets `404 workspace/not-found` instead of a record, so treat that `404` as "no standing here".
+  Drive your UI off [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) rather than guessing: it returns `{ reasons, capabilities, permissions, rank }`, so showing the "Remove member" button is `authority.capabilities.includes("remove-member")`. Owner-only actions (delete, transfer, the inherit flag) aren't capabilities: show them when `reasons` has an `owner` or `ancestor-owner` entry. `reasons` are `{ type, viaWorkspaceId? }` entries, the same shape a roster entry carries, so you can also show which workspace above grants an inherited standing. A user with no standing on the workspace at all gets `404 workspace/not-found` instead of a record, so treat that `404` as "no standing here".
 </Tip>
+
+## See Also
+
+- [Workspace](/v8/data-models/workspace): the fields, ownership and reach
+- [Workspace member](/v8/data-models/workspace-member): capabilities, permissions and rank
+- [Workspace invitation](/v8/data-models/workspace-invitation): the acceptance model
+- [Node SDK: workspaces](/v8/node-sdk/workspaces): the same operations with a service key
+- [JS SDK: workspaces](/v8/js-sdk/workspaces): the same operations without React

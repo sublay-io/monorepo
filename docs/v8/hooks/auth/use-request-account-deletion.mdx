@@ -12,50 +12,191 @@ icon: "plug"
 
 ## Overview
 
-`useRequestAccountDeletion` returns a function that starts the self-service account-deletion flow for the currently authenticated user. It emails the user a 6-digit confirmation code (valid for 10 minutes) and does **not** delete anything on its own. Pass the code the user receives to [`useConfirmAccountDeletion`](/v8/hooks/auth/use-confirm-account-deletion) to finish.
+`useRequestAccountDeletion` returns a function that starts the signed-in user's deletion of their own account: it emails them a 6-digit code that lasts 10 minutes. Nothing is deleted yet. Pass the code the user types to [`useConfirmAccountDeletion`](/v8/hooks/auth/use-confirm-account-deletion), which deletes the account. Calling it again sends a new code and the previous one stops working.
 
-<Warning>
-  Only works for accounts with an email on file. Accounts without one (e.g.
-  anonymous or foreign-id users) must be deleted server-side with a service key.
-</Warning>
+A user must be signed in. The account must have an email address; one without (for example an account from your own login with no email) is refused with `auth/no-email-on-file`, and your server deletes it with [`users.deleteUser`](/v8/node-sdk/users#deleteuser) in `@sublay/node`.
 
 ## Usage Example
 
+A "Delete my account" flow: request the code, then confirm with it, with a way to send a new code.
+
 <CodeGroup>
 ```tsx React
-import { useRequestAccountDeletion, SublayError } from "@sublay/react-js";
+import { useState } from "react";
+import {
+  useConfirmAccountDeletion,
+  useRequestAccountDeletion,
+  useUser,
+  toSublayError,
+} from "@sublay/react-js";
 
-function DeleteAccountButton({ onCodeSent }: { onCodeSent: () => void }) {
+function DeleteAccount() {
+  const { user } = useUser();
   const requestAccountDeletion = useRequestAccountDeletion();
+  const confirmAccountDeletion = useConfirmAccountDeletion();
+  const [step, setStep] = useState<"start" | "code">("start");
+  const [code, setCode] = useState<string>("");
+  const [busy, setBusy] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleClick = async () => {
+  if (!user) return null; // signed out, including right after the deletion
+
+  const handleRequest = async () => {
+    setBusy(true);
+    setError(null);
     try {
       await requestAccountDeletion();
-      onCodeSent(); // reveal the "enter your code" step
+      setStep("code");
     } catch (err) {
-      // A SublayError: err.code is e.g. "auth/no-email-on-file"
-      console.error(err instanceof SublayError ? err.message : "Could not start deletion.");
+      const failure = toSublayError(err);
+      if (failure.code === "auth/no-email-on-file") {
+        setError("This account has no email address. Contact support to delete it.");
+      } else if (failure.code === "request/rate-limited") {
+        setError("Too many requests. Try again in 15 minutes.");
+      } else {
+        setError(failure.message);
+      }
+    } finally {
+      setBusy(false);
     }
   };
 
-  return <button onClick={handleClick}>Delete my account</button>;
+  const handleConfirm = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await confirmAccountDeletion({ code });
+      // Deleted and signed out: useUser().user is now null.
+    } catch (err) {
+      const failure = toSublayError(err);
+      if (failure.code === "auth/invalid-or-expired-code") {
+        setError("That code is wrong or has expired. Check it, or send a new one.");
+      } else if (failure.code === "request/rate-limited") {
+        setError("Too many tries. Wait 15 minutes and try again.");
+      } else {
+        setError(failure.message);
+      }
+      setBusy(false);
+    }
+  };
+
+  if (step === "start") {
+    return (
+      <div>
+        <p>Deleting your account is permanent.</p>
+        {error && <p role="alert">{error}</p>}
+        <button onClick={handleRequest} disabled={busy}>Delete my account</button>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={handleConfirm}>
+      <p>Enter the 6-digit code we emailed to {user.email}. It works for 10 minutes.</p>
+      {error && <p role="alert">{error}</p>}
+      <input
+        value={code}
+        onChange={(e) => setCode(e.target.value)}
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        placeholder="123456"
+      />
+      <button type="submit" disabled={busy || !code.trim()}>Permanently delete my account</button>
+      <button type="button" onClick={handleRequest} disabled={busy}>Send a new code</button>
+    </form>
+  );
 }
 ```
 
 ```tsx React Native
-import { useRequestAccountDeletion } from "@sublay/react-native";
+import { useState } from "react";
+import { Button, Text, TextInput, View } from "react-native";
+import {
+  useConfirmAccountDeletion,
+  useRequestAccountDeletion,
+  useUser,
+  toSublayError,
+} from "@sublay/react-native";
 
-function DeleteAccountButton({ onCodeSent }: { onCodeSent: () => void }) {
+function DeleteAccountScreen() {
+  const { user } = useUser();
   const requestAccountDeletion = useRequestAccountDeletion();
+  const confirmAccountDeletion = useConfirmAccountDeletion();
+  const [step, setStep] = useState<"start" | "code">("start");
+  const [code, setCode] = useState<string>("");
+  const [busy, setBusy] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!user) return null; // signed out, including right after the deletion
+
+  const handleRequest = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await requestAccountDeletion();
+      setStep("code");
+    } catch (err) {
+      const failure = toSublayError(err);
+      if (failure.code === "auth/no-email-on-file") {
+        setError("This account has no email address. Contact support to delete it.");
+      } else if (failure.code === "request/rate-limited") {
+        setError("Too many requests. Try again in 15 minutes.");
+      } else {
+        setError(failure.message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirm = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await confirmAccountDeletion({ code });
+      // Deleted and signed out: useUser().user is now null.
+    } catch (err) {
+      const failure = toSublayError(err);
+      if (failure.code === "auth/invalid-or-expired-code") {
+        setError("That code is wrong or has expired. Check it, or send a new one.");
+      } else if (failure.code === "request/rate-limited") {
+        setError("Too many tries. Wait 15 minutes and try again.");
+      } else {
+        setError(failure.message);
+      }
+      setBusy(false);
+    }
+  };
+
+  if (step === "start") {
+    return (
+      <View>
+        <Text>Deleting your account is permanent.</Text>
+        {error && <Text>{error}</Text>}
+        <Button title="Delete my account" onPress={handleRequest} disabled={busy} />
+      </View>
+    );
+  }
 
   return (
-    <Button
-      title="Delete my account"
-      onPress={async () => {
-        await requestAccountDeletion();
-        onCodeSent();
-      }}
-    />
+    <View>
+      <Text>Enter the 6-digit code we emailed to {user.email}. It works for 10 minutes.</Text>
+      {error && <Text>{error}</Text>}
+      <TextInput
+        value={code}
+        onChangeText={setCode}
+        keyboardType="number-pad"
+        textContentType="oneTimeCode"
+        placeholder="123456"
+      />
+      <Button
+        title="Permanently delete my account"
+        onPress={handleConfirm}
+        disabled={busy || !code.trim()}
+      />
+      <Button title="Send a new code" onPress={handleRequest} disabled={busy} />
+    </View>
   );
 }
 ```
@@ -63,13 +204,23 @@ function DeleteAccountButton({ onCodeSent }: { onCodeSent: () => void }) {
 
 ## Parameters
 
-The returned function takes no arguments — it always acts on the currently authenticated user.
+The returned function takes no arguments: it always acts on the signed-in user.
 
 ## Returns
 
-The hook returns an async function that resolves with nothing (`Promise<void>`) when the request completes without a server error.
+The hook returns a function, `() => Promise<void>`. It resolves with nothing once the server has answered `204`. That answer also comes when the email couldn't be sent, so offer a way to send a new code. Nothing changes in the app's state.
+
+When the server refuses the request, it rejects with a `SublayError` carrying the server's `code` and `status`.
+
+## Error Codes
+
+| Code | Meaning |
+|------|---------|
+| `auth/no-email-on-file` | The account has no email address, so no code can be sent. Delete it from your server |
+| `request/rate-limited` | More than 3 requests from this IP in 15 minutes |
 
 ## See Also
 
 - [`useConfirmAccountDeletion`](/v8/hooks/auth/use-confirm-account-deletion)
-- [Request Account Deletion API reference](/v8/api-reference/auth/request-account-deletion)
+- [Request Account Deletion](/v8/api-reference/auth/request-account-deletion)
+- [Delete User](/v8/api-reference/users/delete-user): what deleting an account removes and keeps

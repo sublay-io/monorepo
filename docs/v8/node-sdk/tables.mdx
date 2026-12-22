@@ -3,40 +3,46 @@ title: "Tables — Rows"
 description: "Read and write custom-table rows from your server with the client.table(name) accessor"
 ---
 
-Custom tables let you provision your own database tables alongside Sublay's built-in models. The `client.table(name)` accessor gives you full row-level access to a custom table from your server. For an overview of the feature — the `custom_` naming model, managed columns, and soft-delete — see [Custom Tables](/v8/custom-tables). To **create** tables and columns, see [Tables — Management](/v8/node-sdk/tables-management).
+The `client.table(name)` accessor reads and writes the rows of one custom table from your server. Custom tables need no bundle. For the feature itself (table names, managed columns, column types, soft delete and access settings), see [Custom Tables](/v8/custom-tables). To create tables, add columns or change access settings, see [Tables — Management](/v8/node-sdk/tables-management).
 
-<Note>
-  `client.table(name)` is a **callable accessor**, not a flat module namespace —
-  it closes over the table name and returns the row-operation object. You can
-  type the rows by passing a generic: `client.table<EventRow>("Events")`.
-</Note>
+`client.table(name)` takes the table's name exactly as it was created (names are case-sensitive) and returns an object with the row functions below. Pass a type for the rows to type what comes back:
 
 ```typescript
-interface EventRow {
+import { SublayClient } from "@sublay/node";
+
+type EventRow = {
   id: string;
   name: string;
   capacity: number;
   createdAt: string;
-}
+};
 
-const events = sublay.table<EventRow>("Events");
-const { data } = await events.find({ limit: 20 });
+const sublay = await SublayClient.init({
+  projectId: process.env.SUBLAY_PROJECT_ID!,
+  apiKey: process.env.SUBLAY_SERVICE_KEY!,
+});
+
+const events = sublay.table<EventRow>("events");
+const { data, pagination } = await events.find({ limit: 20 });
+console.log(`${pagination.totalItems} events, showing ${data.length}`);
 ```
 
-The `name` you pass is the **logical** table name — Sublay applies the `custom_` prefix for you.
+`@sublay/node` uses your service key, which passes every table's [access settings](/v8/custom-tables#access-control): it can read and write any row, delete permanently, restore, and read soft-deleted rows, on every table. Row functions take no `actingUserId`: they always act as your app, and a key named `actingUserId` in a row is just a column. On a table with [owned rows](/v8/custom-tables#owned-rows), set or change a row's author by writing its `userId` (a uuid, or `null`) like any other column, in `create`, `bulkCreate` or `update`; leave it out and the row has no author (`null`), which a `NOT NULL` `userId` column refuses with `400 database/missing-value`.
 
 Type each column by the form its values read back in: an `integer` column is a `number` (a string of digits for values beyond 2^53 − 1), a `decimal` column is a `string`, and `date`, `timestamp` and `uuid` columns are strings. Values you write are checked against the column's type, and a key that matches no column is refused with `400 database/unknown-column`. See [Column types](/v8/custom-tables#column-types).
+
+Every function rejects with the HTTP client's error, with the code at `error.response.data.code` (see the [Node SDK overview](/v8/node-sdk/overview)). Any of them can fail with `404 database/table-not-found` when no custom table has that name, and every write with `409 database/table-busy` when a change to the table's settings or columns holds it for more than 5 seconds (nothing is written; retry).
 
 ---
 
 ### find
 
-Fetches a filtered, sorted, paginated page of rows. Returns the shared `{ data, pagination }` envelope.
+Fetches one page of rows, filtered and sorted. Soft-deleted rows are left out unless `includeDeleted` is `true`. Each call counts its response size toward the project's [data egress](/v8/custom-tables#usage-and-quotas).
 
 **Endpoint:** [`GET /db/:tableName`](/v8/api-reference/custom-tables/fetch-many-rows)
 
 ```typescript
-const { data, pagination } = await sublay.table<EventRow>("Events").find({
+const { data, pagination } = await sublay.table("events").find({
   page: 1,
   limit: 20,
   sortBy: "createdAt",
@@ -48,207 +54,261 @@ const { data, pagination } = await sublay.table<EventRow>("Events").find({
 });
 ```
 
-<ParamField body="page" type="number">
-  Page number (1-indexed).
+<ParamField body="page" type="number" default={1}>
+  Page number (1-indexed): a whole number, `1` or more.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Rows per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 database/invalid-query`, never lowered to `100`.
+<ParamField body="limit" type="number" default={20}>
+  Rows per page: a whole number from `1` to `100`. A larger value is rejected with `400 database/invalid-query`, never lowered to `100`.
 </ParamField>
 
 <ParamField body="sortBy" type="string">
-  Column to sort by. Validated against the table's real columns. Defaults to
-  `createdAt` on a table with timestamps, otherwise `id`. Rows with the same value are ordered by `id`, so pages
-  neither repeat nor skip a row.
+  Column to sort by, managed columns included. It must exist on the table (`400 database/invalid-sort-column`). Defaults to `createdAt` on a table with timestamps, otherwise `id`. Rows with the same value are ordered by `id`, so pages neither repeat nor skip a row.
 </ParamField>
 
 <ParamField body="sortDir" type='"asc" | "desc"'>
-  Sort direction, with or without `sortBy`. Defaults to `"desc"`, except
-  `"asc"` when neither is set on a table without timestamps.
+  Sort direction, with or without `sortBy`. Defaults to `"desc"`, except `"asc"` when neither is set on a table without timestamps.
 </ParamField>
 
 <ParamField body="filters" type="DbFilter[]">
-  An array of `{ column, operator, value }` clauses, **AND-combined**. Operators:
-  `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `contains`, `like`, `isNull`.
-  Serialized to a JSON query parameter for you.
+  Up to 50 `{ column, operator, value }` clauses, **AND-combined**. Operators: `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `contains`, `like`, `isNull`. Each value must fit its column's type (`400 database/invalid-filter`); see [Filtering rows](/v8/custom-tables#filtering-rows). Sent as a JSON query parameter for you.
 </ParamField>
 
-<ParamField body="includeDeleted" type="boolean">
-  On a paranoid table, set `true` to include soft-deleted rows. Defaults to
-  `false`.
+<ParamField body="includeDeleted" type="boolean" default={false}>
+  On a paranoid table, `true` includes soft-deleted rows; they carry a `deletedAt` timestamp, live rows `null`.
 </ParamField>
 
-**Returns:** `Promise<PaginatedResponse<T>>`
+**Returns:** `Promise<PaginatedResponse<T>>`: `{ data, pagination }`, where `pagination` is `{ page, pageSize, totalPages, totalItems, hasMore }`.
+
+**Errors:** `400 database/invalid-query`, `database/invalid-filter`, `database/invalid-filter-column`, `database/invalid-sort-column`.
+
+A loop that reads every row of a table, 100 at a time:
+
+```typescript
+const all: Record<string, unknown>[] = [];
+for (let page = 1; ; page++) {
+  const { data, pagination } = await sublay.table("events").find({ page, limit: 100 });
+  all.push(...data);
+  if (!pagination.hasMore) break;
+}
+```
 
 ---
 
 ### findOne
 
-Fetches a single row by its `id`. Throws (axios `404`) if the row doesn't exist or has been soft-deleted.
+Fetches one row by its `id`. A soft-deleted row is a `404`; read it with `find` and `includeDeleted: true`, filtering on `id`. Counts toward data egress like `find`.
 
 **Endpoint:** [`GET /db/:tableName/:rowId`](/v8/api-reference/custom-tables/fetch-row)
 
 ```typescript
-const event = await sublay.table<EventRow>("Events").findOne("a1b2c3d4-...");
+const event = await sublay.table("events").findOne("5b0e7c2a-9f1d-4c3e-8a6b-2d4f6e8a0c1e");
 ```
 
 <ParamField body="rowId" type="string" required>
-  The row's `id` (UUID).
+  The row's `id` (UUID). Anything else is refused with `400 database/invalid-params`.
 </ParamField>
 
-**Returns:** `Promise<T>`
+**Returns:** `Promise<T>`, the row.
+
+**Errors:** `404 database/row-not-found` (no such row, or soft-deleted).
 
 ---
 
 ### create
 
-Inserts a single row. Managed columns (`id`, `createdAt`, `updatedAt`, `deletedAt`) are rejected from the body — they are set by the server.
+Inserts one row and resolves to it, with its generated managed columns. Every key must be a column, every value must fit its column's type, and every column that is not nullable and has no default must be sent. The row counts toward the project's stored records.
 
 **Endpoint:** [`POST /db/:tableName`](/v8/api-reference/custom-tables/insert-row)
 
 ```typescript
-const event = await sublay.table<EventRow>("Events").create({
+const event = await sublay.table("events").create({
   name: "Launch Summit",
   capacity: 250,
 });
 ```
 
 <ParamField body="data" type="Partial<T>" required>
-  The column values for the new row.
+  The column values for the new row: at least one key. `id`, `createdAt`, `updatedAt` and `deletedAt` are set by the server and refused (`400 database/managed-column`).
 </ParamField>
 
-**Returns:** `Promise<T>`
+**Returns:** `Promise<T>`, the inserted row.
+
+**Errors:** `400 database/unknown-column`, `database/invalid-value`, `database/missing-value`, `database/managed-column` (each with `param` naming the column); `429 project/quota-reached` at the stored-records limit.
 
 ---
 
 ### bulkCreate
 
-Inserts many rows in one call. Capped at **100 rows** per request.
+Inserts up to 100 rows in one call, all or nothing: if any row is refused, none is written. The rows follow the same rules as `create`, and `param` in an error names the failing one as `rows.<index>.<column>`. The call is checked once against the stored-records limit, not once per row.
 
 **Endpoint:** [`POST /db/:tableName/bulk`](/v8/api-reference/custom-tables/bulk-insert-rows)
 
 ```typescript
-const { data: rows } = await sublay.table<EventRow>("Events").bulkCreate([
+import { SublayClient } from "@sublay/node";
+
+const sublay = await SublayClient.init({
+  projectId: process.env.SUBLAY_PROJECT_ID!,
+  apiKey: process.env.SUBLAY_SERVICE_KEY!,
+});
+
+type Workshop = { name: string; capacity: number };
+
+const workshops: Workshop[] = [
   { name: "Workshop A", capacity: 40 },
   { name: "Workshop B", capacity: 40 },
-]);
+  // ...
+];
+
+// Send them 100 at a time.
+for (let i = 0; i < workshops.length; i += 100) {
+  try {
+    const { data } = await sublay.table("events").bulkCreate(workshops.slice(i, i + 100));
+    console.log(`Inserted ${data.length} rows`);
+  } catch (error: any) {
+    const body = error.response?.data;
+    // Nothing in this batch was written. `param` is like "rows.3.capacity".
+    console.error(`Batch at ${i} refused: ${body?.code} at ${body?.param}`);
+    throw error;
+  }
+}
 ```
 
 <ParamField body="rows" type="Partial<T>[]" required>
-  The rows to insert (max 100).
+  Between 1 and 100 rows, each a column map. A row can't be empty (`400 database/no-writable-columns`).
 </ParamField>
 
-**Returns:** `Promise<{ data: T[] }>` — the inserted rows.
+**Returns:** `Promise<{ data: T[] }>`: the inserted rows, in the order sent.
+
+**Errors:** as `create`, with `param` as `rows.<index>.<column>`; `400 database/invalid-body` for an empty list or more than 100 rows.
 
 ---
 
 ### update
 
-Updates a row by `id`. On a table with timestamps, `updatedAt` is bumped automatically. Managed columns are rejected from the body.
+Changes only the columns you send and resolves to the whole updated row. On a table with timestamps, `updatedAt` is set to the time of the update. A soft-deleted row can't be updated (`404`); restore it first.
 
 **Endpoint:** [`PATCH /db/:tableName/:rowId`](/v8/api-reference/custom-tables/update-row)
 
 ```typescript
-const event = await sublay.table<EventRow>("Events").update("a1b2c3d4-...", {
+const event = await sublay.table("events").update("5b0e7c2a-9f1d-4c3e-8a6b-2d4f6e8a0c1e", {
   capacity: 300,
 });
 ```
 
 <ParamField body="rowId" type="string" required>
-  The row's `id`.
+  The row's `id` (UUID).
 </ParamField>
 
 <ParamField body="data" type="Partial<T>" required>
-  The column values to change.
+  The column values to change: at least one key. Checked like `create`; a column that is not nullable can't be set to `null` (`400 database/missing-value`).
 </ParamField>
 
-**Returns:** `Promise<T>`
+**Returns:** `Promise<T>`, the updated row.
+
+**Errors:** `404 database/row-not-found` (no such row, or soft-deleted); `400 database/unknown-column`, `database/invalid-value`, `database/missing-value`, `database/managed-column`.
 
 ---
 
 ### delete
 
-Deletes a row by `id`. On a **paranoid** table this is a soft delete (sets `deletedAt`); pass `force: true` to hard-delete. On a non-paranoid table it is always a hard delete.
+Deletes a row by `id`. On a **paranoid** table this is a soft delete: `deletedAt` is set, reads leave the row out, and it stays stored (and counted in the project's records) until deleted permanently. Pass `force: true` to delete it permanently, soft-deleted or not. On a non-paranoid table every delete is permanent.
 
 **Endpoint:** [`DELETE /db/:tableName/:rowId`](/v8/api-reference/custom-tables/delete-row)
 
 ```typescript
 // Soft delete on a paranoid table
-await sublay.table("Events").delete("a1b2c3d4-...");
+await sublay.table("events").delete("5b0e7c2a-9f1d-4c3e-8a6b-2d4f6e8a0c1e");
 
-// Hard delete
-await sublay.table("Events").delete("a1b2c3d4-...", { force: true });
+// Permanent delete
+await sublay.table("events").delete("5b0e7c2a-9f1d-4c3e-8a6b-2d4f6e8a0c1e", { force: true });
 ```
 
 <ParamField body="rowId" type="string" required>
-  The row's `id`.
+  The row's `id` (UUID).
 </ParamField>
 
-<ParamField body="opts.force" type="boolean">
-  When `true`, hard-deletes a paranoid row instead of soft-deleting it.
+<ParamField body="opts.force" type="boolean" default={false}>
+  `true` deletes the row permanently, even on a paranoid table.
 </ParamField>
 
 **Returns:** `Promise<void>`
+
+**Errors:** `404 database/row-not-found` (no such row, or already soft-deleted without `force`); `409 database/foreign-key-violation` when a foreign key added directly in the database still points to the row.
 
 ---
 
 ### bulkDelete
 
-Deletes many rows by an id list and/or a `filters` predicate (at least one is required). Paranoid-aware (soft by default, `force` to hard-delete) and capped at the bulk limit. It sends [`POST /db/:tableName/bulk-delete`](/v8/api-reference/custom-tables/bulk-delete-rows), with every field in the request body.
+Deletes the rows matching an id list, filters, or both (at least one is required; with both, a row must match both). It is one statement: every matching row is deleted, or none is. On a paranoid table, rows are soft-deleted and rows already soft-deleted are skipped; with `force: true`, matching rows are deleted permanently, soft-deleted ones included.
 
 **Endpoint:** [`POST /db/:tableName/bulk-delete`](/v8/api-reference/custom-tables/bulk-delete-rows)
 
 ```typescript
 // By id list
-await sublay.table("Events").bulkDelete({ rowIds: ["id-1", "id-2"] });
+await sublay.table("events").bulkDelete({
+  rowIds: ["5b0e7c2a-9f1d-4c3e-8a6b-2d4f6e8a0c1e", "8c1f2d3e-4a5b-4c6d-9e7f-0a1b2c3d4e5f"],
+});
 
-// By predicate
-await sublay.table("Events").bulkDelete({
+// By filter, permanently
+const { deletedCount } = await sublay.table("events").bulkDelete({
   filters: [{ column: "capacity", operator: "lt", value: 10 }],
   force: true,
 });
 ```
 
 <ParamField body="rowIds" type="string[]">
-  Rows to delete by `id`.
+  Between 1 and 100 row ids (UUIDs). Ids that match no row are ignored. An empty array is refused.
 </ParamField>
 
 <ParamField body="filters" type="DbFilter[]">
-  A predicate selecting rows to delete (same shape as `find`'s `filters`).
+  Up to 50 clauses, the same shape as `find`'s `filters`.
 </ParamField>
 
-<ParamField body="force" type="boolean">
-  When `true`, hard-deletes matched paranoid rows.
+<ParamField body="force" type="boolean" default={false}>
+  `true` deletes the matching rows permanently, even on a paranoid table.
 </ParamField>
 
-**Returns:** `Promise<{ deletedCount: number; soft: boolean }>`
+**Returns:** `Promise<{ deletedCount: number; soft: boolean }>`: how many rows were deleted (`0` is not an error), and whether they were soft-deleted.
+
+**Errors:** `400 database/invalid-body` (no target, an empty `rowIds`, more than 100 ids or 50 filters, an id that isn't a UUID), `database/invalid-filter`, `database/invalid-filter-column`.
 
 ---
 
 ### restore
 
-Clears `deletedAt` on a soft-deleted row, bringing it back. Only valid on a **paranoid** table.
+Clears `deletedAt` on a soft-deleted row and resolves to it; reads return it again. Only on a **paranoid** table. `updatedAt` doesn't change, and restoring a row that isn't deleted changes nothing.
 
 **Endpoint:** [`POST /db/:tableName/:rowId/restore`](/v8/api-reference/custom-tables/restore-row)
 
 ```typescript
-const event = await sublay.table<EventRow>("Events").restore("a1b2c3d4-...");
+import { SublayClient } from "@sublay/node";
+
+const sublay = await SublayClient.init({
+  projectId: process.env.SUBLAY_PROJECT_ID!,
+  apiKey: process.env.SUBLAY_SERVICE_KEY!,
+});
+
+const notes = sublay.table("notes"); // created with paranoid: true
+const rowId = "5b0e7c2a-9f1d-4c3e-8a6b-2d4f6e8a0c1e";
+
+await notes.delete(rowId); // soft delete: reads leave it out from now on
+
+// List what was deleted: only the service key can see soft-deleted rows.
+const { data: deleted, pagination } = await notes.find({
+  includeDeleted: true,
+  filters: [{ column: "deletedAt", operator: "isNull", value: false }],
+});
+console.log(`${pagination.totalItems} deleted notes, ${deleted.length} on this page`);
+
+const restored = await notes.restore(rowId);
+console.log(restored.deletedAt); // null
 ```
 
 <ParamField body="rowId" type="string" required>
-  The soft-deleted row's `id`.
+  The row's `id` (UUID).
 </ParamField>
 
-**Returns:** `Promise<T>`
+**Returns:** `Promise<T>`, the restored row with `deletedAt: null`.
 
----
-
-<Info>
-  `@sublay/node` uses your service key, which passes every table's
-  [access settings](/v8/custom-tables#access-control): it can read and write any
-  row, hard-delete, restore and read soft-deleted rows. On a table with
-  [owned rows](/v8/custom-tables#owned-rows), set or change a row's author by
-  writing its `userId` (a uuid, or `null`) like any other column — in `create`,
-  `bulkCreate` or `update`. Every row write fails with `409 database/table-busy`
-  if a change to the table's settings or columns holds it for more than 5 seconds.
-</Info>
+**Errors:** `400 database/not-paranoid` (the table has no soft delete); `404 database/row-not-found` (no such row, or deleted permanently).

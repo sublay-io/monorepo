@@ -10,25 +10,22 @@ description: "Create a new user account with email and password"
 | **Bundle** | None |
 | **Rate limit** | 5 requests per 5 minutes per IP |
 
-Registers a new user within the specified project. On success, returns an access token, refresh token, and the created user object. The endpoint also accepts optional profile data and image file uploads for the avatar and banner.
+Creates a user with an email and a password, and signs them in: the response carries a new session (an access token and a refresh token) and the user. Anyone can call it; the new user has the role `visitor`. The endpoint also takes optional profile fields and avatar and banner image uploads.
+
+Before the user is created, your `user.created` [validation webhook](/v8/webhooks) can refuse them. After it, Sublay sends `user.created.complete`, and pending [workspace invitations](/v8/sdk/workspaces/overview) sent to this email are tied to the new user.
 
 When the project requires email verification before sign-in (Dashboard → Settings → SDK → **Require email verification before sign-in**), sign-up works differently: it returns `202` with no session, emails a confirmation link or code, and answers the same way whether or not the email already has an account. See [With email verification required](#with-email-verification-required).
-
-<Note>
-  This endpoint accepts `multipart/form-data` when uploading avatar or banner
-  images. Send `application/json` for text-only registration.
-</Note>
 
 ## Body Parameters
 
 On the optional profile fields (`name`, `username`, `avatar`, `bio`, `location`, `birthdate`), `null` or an empty string is the same as leaving the field out; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 
 <ParamField body="email" type="string" required>
-  User's email address. Must be a valid email format, up to 255 characters. Automatically lowercased.
+  User's email address. Must be a valid email format, up to 255 characters. Stored lowercase, so sign-in matches it in any letter case. Unique in the project: an email that already has an account gets `409 auth/email-taken` (or, when the project requires email verification before sign-in, the same `202` as a new email).
 </ParamField>
 
 <ParamField body="password" type="string" required>
-  User's password.
+  User's password: at least 6 characters, with no other rule. Stored hashed. A shorter one is refused with `400 auth/invalid-body`, `param: "password"`.
 </ParamField>
 
 <ParamField body="name" type="string | null">
@@ -36,8 +33,7 @@ On the optional profile fields (`name`, `username`, `avatar`, `bio`, `location`,
 </ParamField>
 
 <ParamField body="username" type="string | null">
-  Unique username within the project. Automatically lowercased. Fails with 409
-  if already taken. `null` or an empty string for none.
+  Unique username within the project: 3 to 30 characters after trimming, only letters (any language), digits, underscores (`_`) and hyphens (`-`). Stored lowercase. A username that breaks the rules is refused with `400 auth/invalid-body`, `param: "username"`; one already taken in any letter case with `409 auth/username-taken`. `null` or an empty string for none.
 </ParamField>
 
 <ParamField body="avatar" type="string | null">
@@ -65,11 +61,11 @@ On the optional profile fields (`name`, `username`, `avatar`, `bio`, `location`,
 </ParamField>
 
 <ParamField body="metadata" type="object">
-  Public custom key-value data attached to the user, up to 64 KB as JSON.
+  Public custom key-value data attached to the user, up to 64 KB as JSON. With `multipart/form-data`, send it as JSON text.
 </ParamField>
 
 <ParamField body="secureMetadata" type="object">
-  Custom key-value data, up to 64 KB as JSON. No API response returns it, to this user or anyone else; your backend receives it in webhooks. The user can write it themselves, so don't store anything your app needs to trust here.
+  Custom key-value data, up to 64 KB as JSON. No API response returns it, to this user or anyone else; your backend receives it in webhooks. The user can write it themselves, so don't store anything your app needs to trust here. With `multipart/form-data`, send it as JSON text.
 </ParamField>
 
 <ParamField body="avatarFile" type="file">
@@ -95,6 +91,10 @@ On the optional profile fields (`name`, `username`, `avatar`, `bio`, `location`,
     </ParamField>
   </Expandable>
 </ParamField>
+
+## File Uploads
+
+To upload `avatarFile` or `bannerFile`, send the request as `multipart/form-data`, with every other field as a form field: text as is, and `location`, `metadata`, `secureMetadata`, `pathParts` and `emailVerification` as JSON text. Without files, send `application/json`. Uploads need the `files-images` [bundle](/v8/bundles); without it a request that carries a file is refused (see Bundle Not Installed below). A body that can't be read as multipart, or one over 250 MB, gets one of the [upload errors](/v8/api-reference/getting-started#upload-errors).
 
 ## With Email Verification Required
 
@@ -135,22 +135,50 @@ Validation still runs first, in the same order: an invalid body, an image error,
 
 ## Response
 
-On success, returns HTTP `201` with:
+On success, returns HTTP `201` with a new session and the user, an [`AuthUser`](/v8/data-models/user#authuser). The user's `isVerified` is `false` until they confirm their email, and `authMethods` is `["password"]`.
+
+```json
+{
+  "success": true,
+  "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "user": {
+    "id": "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
+    "foreignId": null,
+    "role": "visitor",
+    "email": "alice@example.com",
+    "name": "Alice",
+    "username": "alice",
+    "avatar": null,
+    "bio": null,
+    "metadata": {},
+    "reputation": 0,
+    "isVerified": false,
+    "isActive": true,
+    "lastActive": "2026-12-22T10:15:00.000Z",
+    "suspensions": [],
+    "avatarFile": null,
+    "bannerFile": null,
+    "authMethods": ["password"],
+    "createdAt": "2026-12-22T10:15:00.000Z"
+  }
+}
+```
 
 <ResponseField name="success" type="boolean">
   `true` on successful registration.
 </ResponseField>
 
 <ResponseField name="accessToken" type="string">
-  Short-lived JWT access token. Expires in 30 minutes.
+  Short-lived JWT access token, sent as `Authorization: Bearer <token>`. Expires in 30 minutes. See [Authentication](/v8/api-reference/authentication).
 </ResponseField>
 
 <ResponseField name="refreshToken" type="string">
-  Long-lived JWT refresh token. Expires in 30 days.
+  Long-lived JWT refresh token for [Request Access Token](/v8/api-reference/auth/request-access-token). Expires in 30 days.
 </ResponseField>
 
 <ResponseField name="user" type="object">
-  The created user's profile.
+  The created user, an [`AuthUser`](/v8/data-models/user#authuser).
   <Expandable title="properties">
     <ResponseField name="id" type="string">Unique user ID (UUID).</ResponseField>
     <ResponseField name="foreignId" type="string | null">External user ID, if set.</ResponseField>
@@ -161,10 +189,10 @@ On success, returns HTTP `201` with:
     <ResponseField name="avatar" type="string | null">Avatar URL.</ResponseField>
     <ResponseField name="bio" type="string | null">Bio text.</ResponseField>
     <ResponseField name="metadata" type="object">Public custom data. `{}` when there is none.</ResponseField>
-    <ResponseField name="reputation" type="number | null">Reputation score.</ResponseField>
-    <ResponseField name="isVerified" type="boolean | null">Whether the user is verified.</ResponseField>
-    <ResponseField name="isActive" type="boolean | null">Whether the account is active.</ResponseField>
-    <ResponseField name="lastActive" type="string | null">ISO timestamp of last activity.</ResponseField>
+    <ResponseField name="reputation" type="number">Reputation score.</ResponseField>
+    <ResponseField name="isVerified" type="boolean">Whether the user's email address has been verified.</ResponseField>
+    <ResponseField name="isActive" type="boolean">Whether the account is active.</ResponseField>
+    <ResponseField name="lastActive" type="string">ISO timestamp of last activity.</ResponseField>
     <ResponseField name="suspensions" type="array">Active suspensions on the account.</ResponseField>
     <ResponseField name="avatarFile" type="object | null">Processed avatar file with variants.</ResponseField>
     <ResponseField name="bannerFile" type="object | null">Processed banner file with variants.</ResponseField>
@@ -176,15 +204,16 @@ On success, returns HTTP `201` with:
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Email Already In Use — 409">
+  <Accordion title="Invalid Body — 400">
+    A missing or malformed field. `param` names it, and `error` says what is wrong:
     ```json
     {
-      "error": "Email already in use.",
-      "code": "auth/email-taken",
-      "param": "email"
+      "error": "Password must be at least 6 characters.",
+      "code": "auth/invalid-body",
+      "param": "password"
     }
     ```
-    Only when the project doesn't require email verification before sign-in. It tells the caller the email is registered.
+    A malformed `emailVerification` (checked only when the project requires email verification before sign-in) gets the same code with `"param": "emailVerification"`.
   </Accordion>
   <Accordion title="Redirect URL Not Allowed — 400">
     ```json
@@ -195,47 +224,6 @@ On success, returns HTTP `201` with:
     }
     ```
     `emailVerification.redirectUrl` isn't an `https` address on one of the project's Verified Domains (or `localhost`). Only checked when the project requires email verification before sign-in. Nothing is created and no email is sent.
-  </Accordion>
-  <Accordion title="Username Already Taken — 409">
-    ```json
-    {
-      "error": "Username already taken.",
-      "code": "auth/username-taken",
-      "param": "username"
-    }
-    ```
-  </Accordion>
-  <Accordion title="Invalid Body — 400">
-    ```json
-    {
-      "error": "...",
-      "code": "auth/invalid-body"
-    }
-    ```
-  </Accordion>
-  <Accordion title="File Too Large — 413">
-    The image is over 50 MB. `param` names its field: `avatarFile` or `bannerFile`.
-    ```json
-    { "error": "`avatarFile` is over the 50 MB per-file limit.", "code": "auth/file-too-large", "param": "avatarFile" }
-    ```
-  </Accordion>
-  <Accordion title="Invalid Image — 422">
-    ```json
-    {
-      "error": "Avatar file is not a valid image.",
-      "code": "auth/invalid-image",
-      "param": "avatarFile"
-    }
-    ```
-    Returned when the uploaded file cannot be parsed as an image. Also returned for the banner file with `"Banner file is not a valid image."` and `param: "bannerFile"`.
-    An image over 10000 px on a side gets the same code. `error` gives its size:
-    ```json
-    { "error": "Avatar file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "auth/invalid-image", "param": "avatarFile" }
-    ```
-    For `bannerFile`:
-    ```json
-    { "error": "Banner file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "auth/invalid-image", "param": "bannerFile" }
-    ```
   </Accordion>
   <Accordion title="Upload Options Sent — 400">
     The request sent `avatarFile.options` or `bannerFile.options`. Uploads take no options: how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not the file itself was sent, and nothing is stored. `param` names the field.
@@ -263,13 +251,10 @@ On success, returns HTTP `201` with:
     { "error": "Together with this project's base folder for users uploads, pathParts can take at most 500 bytes, joined by '/'.", "code": "auth/invalid-body", "param": "pathParts" }
     ```
   </Accordion>
-  <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `auth/unsupported-file-type` or `auth/unexpected-file-field` (a file in another field, or a second file in `avatarFile` or `bannerFile`), with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 auth/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 auth/invalid-image`. See [Accepted files](/v8/data-models/file#accepted-files). A file over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `users` kind gets `413 auth/file-too-large`, naming the limit.
-  </Accordion>
-  <Accordion title="Bundle Not Installed — 403">
-    Returned when `avatarFile` or `bannerFile` is uploaded on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
+  <Accordion title="Upload Refused — 400">
+    A file was refused as the body was read: `auth/unsupported-file-type` or `auth/unexpected-file-field` (a file in another field, or a second file in `avatarFile` or `bannerFile`), with `param` naming the field when there is one. A file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `auth/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why); see [Accepted files](/v8/data-models/file#accepted-files). Nothing is stored and no user is created.
     ```json
-    { "error": "Avatar and banner uploads require the files-images bundle, which is not installed for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
+    { "error": "…", "code": "auth/unsupported-file-type", "param": "avatarFile" }
     ```
   </Accordion>
   <Accordion title="Rejected by Validation Webhook — 400">
@@ -280,6 +265,31 @@ On success, returns HTTP `201` with:
     }
     ```
     Returned when your `user.created` [validation webhook](/v8/webhooks) rejects the new user. `error` carries the `message` your webhook returned (`User validation failed.` when it returned none). No user is created.
+  </Accordion>
+  <Accordion title="Bundle Not Installed — 403">
+    Returned when `avatarFile` or `bannerFile` is uploaded on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
+    ```json
+    { "error": "Avatar and banner uploads require the files-images bundle, which is not installed for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
+    ```
+  </Accordion>
+  <Accordion title="Email Already In Use — 409">
+    ```json
+    {
+      "error": "Email already in use.",
+      "code": "auth/email-taken",
+      "param": "email"
+    }
+    ```
+    Only when the project doesn't require email verification before sign-in, so it tells the caller the email is registered. Offer sign-in or a password reset.
+  </Accordion>
+  <Accordion title="Username Already Taken — 409">
+    ```json
+    {
+      "error": "Username already taken.",
+      "code": "auth/username-taken",
+      "param": "username"
+    }
+    ```
   </Accordion>
   <Accordion title="Duplicate User Field — 409">
     ```json
@@ -294,6 +304,36 @@ On success, returns HTTP `201` with:
     `auth/username-taken`, `auth/email-taken` or `auth/foreign-id-taken` when
     the field is one of those, `auth/duplicate-field` for any other.
   </Accordion>
+  <Accordion title="File Too Large — 413">
+    The image is over 50 MB, or over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `users` kind (the message names the limit). `param` names its field: `avatarFile` or `bannerFile`.
+    ```json
+    { "error": "`avatarFile` is over the 50 MB per-file limit.", "code": "auth/file-too-large", "param": "avatarFile" }
+    ```
+  </Accordion>
+  <Accordion title="Body Too Large — 413">
+    The whole multipart body is over 250 MB. See [Upload errors](/v8/api-reference/getting-started#upload-errors).
+    ```json
+    { "error": "…", "code": "request/body-too-large" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Image — 422">
+    ```json
+    {
+      "error": "Avatar file is not a valid image.",
+      "code": "auth/invalid-image",
+      "param": "avatarFile"
+    }
+    ```
+    Returned when the uploaded file cannot be read as an image, or its contents aren't JPEG, PNG, WebP, AVIF or TIFF. Also returned for the banner file with `"Banner file is not a valid image."` and `param: "bannerFile"`.
+    An image over 10000 px on a side gets the same code. `error` gives its size:
+    ```json
+    { "error": "Avatar file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "auth/invalid-image", "param": "avatarFile" }
+    ```
+    For `bannerFile`:
+    ```json
+    { "error": "Banner file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "auth/invalid-image", "param": "bannerFile" }
+    ```
+  </Accordion>
   <Accordion title="Storage Quota Reached — 429">
     ```json
     {
@@ -305,14 +345,6 @@ On success, returns HTTP `201` with:
     Returned when an uploaded avatar or banner would take the project past its
     plan's file-storage limit. No user is created.
   </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    {
-      "error": "Internal server error.",
-      "code": "auth/server-error"
-    }
-    ```
-  </Accordion>
 </AccordionGroup>
 
 **Rate limit:** 5 requests per 5 minutes per IP. Exceeding it returns `429` `request/rate-limited`, with `Too many sign up attempts, please wait 5 minutes.` as `error` — distinct from the quota `429` above (`project/quota-reached`).
@@ -320,5 +352,9 @@ On success, returns HTTP `201` with:
 ## See Also
 
 - [`useAuth` hook](/v8/hooks/auth/use-auth) — `signUpWithEmailAndPassword`
+- [`signUp`](/v8/node-sdk/auth#signup) in `@sublay/node`
+- [`signUp`](/v8/js-sdk/auth#signup) in `@sublay/js`
 - [Built-in Auth guide](/v8/sdk/authentication/built-in) — including [Require email verification](/v8/sdk/authentication/built-in#require-email-verification)
+- [Sign In](/v8/api-reference/auth/sign-in)
+- [Check Username Availability](/v8/api-reference/users/check-username-availability)
 - [Verify Email endpoint](/v8/api-reference/auth/verify-email)

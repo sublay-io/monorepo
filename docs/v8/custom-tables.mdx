@@ -1,35 +1,148 @@
 ---
 title: "Custom Tables"
-description: "Provision your own database tables for the remaining 20% of your data model — with SDK row access, table management, and a full dashboard data editor"
+description: "Create your own database tables, choose who can use their rows, and read and write them from the SDKs or the dashboard"
 icon: "table"
 ---
 
-Sublay ships pre-modeled tables for the features you'd otherwise have to build — users, entities, comments, spaces, reactions, and more. **Custom tables** cover the rest: the app-specific data that doesn't fit any built-in model. You define the table, Sublay provisions it inside your project's isolated schema, and you read and write its rows from the SDKs or the dashboard.
+Sublay ships pre-modeled tables for the features you'd otherwise build yourself: users, entities, comments, spaces, reactions and more. **Custom tables** hold the rest, the app-specific data that doesn't fit a built-in model. This guide takes you from no table to a working one: create it, choose who can use its rows, give rows an author, and read and write them from your app.
 
-<Note>
-  Custom tables live in the same per-project schema as your built-in data, so
-  they share your project's isolation and connection. They are addressed through
-  a dedicated `/db` surface that **only ever touches custom tables** — built-in
-  and bundle tables are never reachable through it.
-</Note>
+Custom tables need no bundle: every project can create them. They live in your project's own isolated data, next to the built-in tables, and are reached through the `/db` routes, which only ever touch custom tables. Sublay's own tables are never reachable through them. Changes to custom-table rows send no webhooks and no notifications.
 
-## The `custom_` Invisibility Model
+## Quick Start
 
-Every custom table is stored with a `custom_` prefix on its physical name, but you never type that prefix. You work with **logical** names everywhere:
+This walkthrough builds a `bookmarks` table where each signed-in user saves links and sees only their own.
 
-- You create a table called `Events` → Sublay stores it physically as `custom_Events`.
-- You read and write rows by calling `client.table("Events")` → Sublay resolves it to `custom_Events`.
-- The dashboard displays it as `Events`.
+### 1. Create the Table
 
-The prefix is what guarantees the `/db` surface can never reach a built-in table. A request for a built-in name like `Comments` resolves to `custom_Comments`, which doesn't exist, so it `404`s — the built-in `Comments` table stays unreachable.
+Create it from your server with the Node SDK and your service key, or from the dashboard's **Database** view (its create dialog asks for the same columns and settings). Only the service key and the dashboard can create, change or drop tables; apps signed in as a user can't.
 
-<Warning>
-  The prefix is applied **exactly once, unconditionally** — it is never skipped
-  if your name already starts with `custom_`. If you name a logical table
-  `custom_x`, it is physically stored as `custom_custom_x` and you continue to
-  address it as `custom_x`. There is no double-prefix surprise and no name
-  collision with the prefix mechanism.
-</Warning>
+```typescript
+import { SublayClient } from "@sublay/node";
+
+const sublay = await SublayClient.init({
+  projectId: process.env.SUBLAY_PROJECT_ID!,
+  apiKey: process.env.SUBLAY_SERVICE_KEY!,
+});
+
+try {
+  const created = await sublay.tables.createTable({
+    tableName: "bookmarks",
+    columns: [
+      { columnName: "url", dataType: "text", nullable: false },
+      { columnName: "title", dataType: "text", nullable: true },
+    ],
+    // Sublay adds a `userId` author column and fills it with the signed-in user.
+    ownedRows: true,
+    readAccess: "owner", // each user reads only their own bookmarks
+    insertAccess: "signedIn", // any signed-in user can save one
+    modifyAccess: "owner", // and change or delete only their own
+  });
+  console.log(`Created ${created.table}`);
+} catch (error: any) {
+  // Running the script again is harmless.
+  if (error.response?.data?.code !== "database/table-already-exists") throw error;
+  console.log("bookmarks already exists");
+}
+```
+
+Every table gets an `id` column, and with the default `timestamps: true`, `createdAt` and `updatedAt`. See [Managed columns](#managed-columns) and [Column types](#column-types).
+
+### 2. Choose Who Can Use the Rows
+
+A new table is locked to the service key: only your server can read or write it. The three settings above open it to your users. Pick them from [Access control](#access-control); you can change them at any time with [Update Table Access](/v8/api-reference/custom-tables/update-table-access) or the table's **Access** button in the dashboard, and the change applies to the next row request.
+
+### 3. Give Rows an Author
+
+`ownedRows: true` adds a `userId` column that Sublay treats as each row's author. When a signed-in user inserts a row, Sublay writes their id there; nobody but the service key can set or change it. That is what `owner` in `readAccess` and `modifyAccess` checks. See [Owned rows](#owned-rows), including how to turn them on for a table that already exists.
+
+### 4. Read and Write Rows
+
+In React, [`useTable`](/v8/hooks/tables/use-table) reads the rows the settings allow and writes new ones:
+
+```tsx
+import { useState } from "react";
+import { useTable, useUser } from "@sublay/react-js";
+
+type Bookmark = { id: string; url: string; title: string | null; userId: string | null };
+
+export function Bookmarks() {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to see your bookmarks.</p>;
+  return <BookmarkList />;
+}
+
+function BookmarkList() {
+  const { rows, loading, error, createRow } = useTable<Bookmark>("bookmarks");
+  const [url, setUrl] = useState("");
+
+  async function save() {
+    if (!url.trim()) return;
+    await createRow({ data: { url: url.trim() } });
+    setUrl("");
+  }
+
+  if (loading) return <p>Loading…</p>;
+  if (error) return <p>Couldn't load your bookmarks.</p>;
+
+  return (
+    <div>
+      <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />
+      <button onClick={save}>Save</button>
+      <ul>
+        {rows.map((b) => (
+          <li key={b.id}>{b.title ?? b.url}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+```
+
+Don't send `userId`: Sublay sets it. From your server, use [`client.table("bookmarks")`](/v8/node-sdk/tables), which acts with the service key and so sees every row; from a browser without React, [`@sublay/js`](/v8/js-sdk/tables). Every row route is listed under [Insert Row](/v8/api-reference/custom-tables/insert-row), [Fetch Rows](/v8/api-reference/custom-tables/fetch-many-rows) and the pages next to them.
+
+### 5. Change the Table Later
+
+Add a column, with a default for the rows already in the table:
+
+```typescript
+import { SublayClient } from "@sublay/node";
+
+const sublay = await SublayClient.init({
+  projectId: process.env.SUBLAY_PROJECT_ID!,
+  apiKey: process.env.SUBLAY_SERVICE_KEY!,
+});
+
+// Existing bookmarks get `pinned: false`; a required column on a table with rows needs a default.
+await sublay.tables.addColumn({
+  tableName: "bookmarks",
+  columnName: "pinned",
+  dataType: "boolean",
+  nullable: false,
+  defaultValue: "false",
+});
+```
+
+Read the table's columns and settings back:
+
+```typescript
+import { SublayClient } from "@sublay/node";
+
+const sublay = await SublayClient.init({
+  projectId: process.env.SUBLAY_PROJECT_ID!,
+  apiKey: process.env.SUBLAY_SERVICE_KEY!,
+});
+
+const table = await sublay.tables.fetchTable({ tableName: "bookmarks" });
+
+console.log(table.columns.map((c) => `${c.name}: ${c.dataType}`));
+console.log(table.readAccess, table.insertAccess, table.modifyAccess, table.ownedRows);
+```
+
+## Table and Column Names
+
+A table name is letters, digits and underscores, not starting with a digit, at most 56 characters. A column name follows the same pattern, up to 63 characters. Names are case-sensitive: `Bookmarks` and `bookmarks` are two different tables, and every request must use the name exactly as it was created. The table name `tables` is reserved in any letter case.
+
+Use the name as you created it everywhere: in the routes (`/v8/:projectId/db/bookmarks`), in `client.table("bookmarks")`, in `useTable("bookmarks")` and in the dashboard. A name that isn't one of your custom tables, including the name of one of Sublay's own tables such as `Comments`, answers `404 database/table-not-found`.
 
 ## Managed Columns
 
@@ -49,7 +162,7 @@ These columns are reserved at create time and at add-column time — you cannot 
 Two flags, set when you create the table, control the managed columns:
 
 - **`timestamps`** (default `true`) — emits `createdAt` / `updatedAt`. With timestamps on, the default sort for reads is `createdAt desc`; with timestamps off, the default sort is `id`.
-- **`paranoid`** (default `false`, **requires `timestamps`**) — emits `deletedAt` and turns deletes into **soft deletes**. A delete sets `deletedAt` instead of removing the row; soft-deleted rows are excluded from reads by default. Only [Fetch Rows](/v8/api-reference/custom-tables/fetch-many-rows) can return them, with `includeDeleted` (filter on `id` to read one); [Fetch Row](/v8/api-reference/custom-tables/fetch-row) answers `404` for a soft-deleted row. A [`restore`](/v8/node-sdk/tables#restore) clears `deletedAt`. Pass `force: true` to a delete to hard-delete a paranoid row.
+- **`paranoid`** (default `false`, **requires `timestamps`**) — emits `deletedAt` and turns deletes into **soft deletes**. A delete sets `deletedAt` instead of removing the row; soft-deleted rows are excluded from reads by default. Only [Fetch Rows](/v8/api-reference/custom-tables/fetch-many-rows) can return them, with `includeDeleted` (filter on `id` to read one); [Fetch Row](/v8/api-reference/custom-tables/fetch-row) answers `404` for a soft-deleted row. A [`restore`](/v8/node-sdk/tables#restore) clears `deletedAt`. Pass `force: true` to a delete to hard-delete a paranoid row, soft-deleted or not (service key only, except on a legacy-open table). Deleting a row that is already soft-deleted, without `force`, answers `404 database/row-not-found`. Soft-deleted rows are kept, and count toward the project's stored records, until they are deleted permanently; nothing removes them automatically.
 
 A non-paranoid table has no `deletedAt` column, so every delete is a hard delete.
 
@@ -101,7 +214,7 @@ A default that breaks these rules is refused with `400 database/invalid-default-
 }
 ```
 
-[Get Table](/v8/api-reference/custom-tables/get-table) answers a default in the normalised form it is stored in. It is the same value, but the text can differ from what you sent: `"0001"` on an `integer` column reads back as `"1"`, `"007.50"` on a `decimal` column as `"7.50"` and `"-0.0"` as `"0.0"`, `"1e21"` on a `float` column as `"1e+21"`, and a timestamp in UTC at millisecond precision. A `json` default reads back in Postgres's normalised JSON form, like a stored `json` value: `' { "b" : 1.50 , "a" : [ ] } '` reads back as `{"a": [], "b": 1.5}`, with the keys reordered and one space after `:` and `,`.
+[Fetch Table](/v8/api-reference/custom-tables/get-table) answers a default in the normalised form it is stored in. It is the same value, but the text can differ from what you sent: `"0001"` on an `integer` column reads back as `"1"`, `"007.50"` on a `decimal` column as `"7.50"` and `"-0.0"` as `"0.0"`, `"1e21"` on a `float` column as `"1e+21"`, and a timestamp in UTC at millisecond precision. A `json` default reads back in Postgres's normalised JSON form, like a stored `json` value: `' { "b" : 1.50 , "a" : [ ] } '` reads back as `{"a": [], "b": 1.5}`, with the keys reordered and one space after `:` and `,`.
 
 **Required columns on a table that has rows.** Adding a column with `nullable: false` and no `defaultValue` to a table that has any row, soft-deleted rows included, is refused with `409 database/column-needs-default` (`param` is `defaultValue`): the existing rows would have no value for it. Give the column a `defaultValue`, which fills it on every existing row, or add it with `nullable: true`. On an empty table, a required column needs no default.
 
@@ -172,7 +285,7 @@ Custom tables are reachable from every Sublay SDK and from the dashboard:
   </Card>
 </CardGroup>
 
-Table **management** (DDL — creating tables, adding columns, changing [access settings](#access-control)) is available in two places only: the **Node SDK** (service-key) and the **dashboard**. The JS SDK and the React hook are row-only, because they authenticate as an end user and hold no service key. Their row calls are allowed only as far as each table's [access settings](#access-control) let a signed-in user, or a caller with no token, go.
+Table **management** (creating and dropping tables, adding and dropping columns, changing [access settings](#access-control)) needs the **service key**, through the [API](/v8/api-reference/custom-tables/create-table) or the Node SDK, or the **dashboard**. The JS SDK and the React hooks are row-only: they act as an end user and hold no service key, and the management routes refuse user tokens with `403 auth/elevated-auth-required`. No route lists a project's tables; the dashboard's **Database** view shows them. Their row calls are allowed only as far as each table's [access settings](#access-control) let a signed-in user, or a caller with no token, go.
 
 ## The Dashboard Data Editor
 
@@ -180,14 +293,12 @@ The dashboard ships a full data editor for custom tables, under the project's **
 
 - **Schema management** — create a table (with the full type set, per-column nullable/default, the `timestamps` / `paranoid` toggles, and its [access settings](#access-control)), add a column to an existing table, and drop tables or columns. Drop actions open a confirmation dialog that previews what will be lost (e.g. the affected row count) and gate the action behind typing the table/column name.
 - **Row editing** — insert and edit rows through type-aware inputs. Managed columns are not editable. (Row editing is offered for custom tables only — built-in tables stay read-only in the editor.)
-- **Row deletes** — delete one row or a selection of up to 100. On a paranoid custom table a delete is a soft delete. Of the built-in tables, only Users, Entities, Comments, Spaces and Files allow deletes here. A delete on one of them is permanent and takes the data tied to the row with it (for example files, replies or nested spaces, and the reputation they earned); the confirmation lists what goes. Every other built-in table is read-only in the editor: it offers no delete, and a delete request for it is refused with `409 database/table-read-only`.
+- **Row deletes** — delete one row or a selection of up to 100. On a paranoid custom table a delete is a soft delete. Of the built-in tables, only Users, Entities, Comments, Spaces and Files allow deletes here. A delete on one of them is permanent and takes the data tied to the row with it (for example files, replies or nested spaces, and the reputation they earned); the confirmation lists what goes. Every other built-in table is read-only in the editor: it offers no delete.
 - **Soft delete & restore** — on a paranoid table, the grid offers a **Show deleted** toggle; soft-deleted rows render dimmed with a **Restore** action and a **Delete permanently** action, which asks for confirmation and can't be undone.
 - **Filter, sort, paginate** — browse rows with the same filter/sort/pagination contract the SDKs use.
 - **Access** — each custom table's **Access** button shows its [access settings](#access-control) and [owned rows](#owned-rows), and changes them. A [legacy-open](#legacy-open-tables) table shows a warning with a **Lock this table** button.
 
 The data editor is your own console: its row edits are not limited by a table's access settings. On a table with owned rows, the row editor shows `userId` as **Author**.
-
-Custom table names display with the `custom_` prefix stripped (`Events`, not `custom_Events`).
 
 <Info>
   **Permissions.** Schema changes (create/drop table, add/drop column) and access
@@ -217,8 +328,8 @@ These ceilings are generous for legitimate data models and far below Postgres's 
 
 Custom tables count toward your plan's usage like any other data:
 
-- **Records.** Every row in a custom table counts toward the project's stored-records quota, and so does the space the rows take. A soft-deleted row is still stored, so it keeps counting until it is permanently deleted. On a plan that blocks at its limits (the free plan, or a project set to strict usage), an [insert](/v8/api-reference/custom-tables/insert-row) or [bulk insert](/v8/api-reference/custom-tables/bulk-insert-rows) made when the project is at its records limit is refused with `429 project/quota-reached`, and nothing is written. This check runs first, before the caller, the table and the body are looked at, so every caller gets the same `429` for every table name. A bulk insert is checked as one call: if the project is below the limit, all its rows are accepted. The records count is an estimate that is refreshed periodically, not after every write, so a project can go somewhat past its limit before inserts are refused.
-- **Data egress.** Each successful [Fetch Many Rows](/v8/api-reference/custom-tables/fetch-many-rows) and [Fetch Row](/v8/api-reference/custom-tables/fetch-row) response adds its size (the JSON body, in bytes) to the project's data egress for the month.
+- **Records.** Every row in a custom table counts toward the project's stored-records quota, and so does the space the rows take. A soft-deleted row is still stored, so it keeps counting until it is permanently deleted. On a plan that blocks at its limits (the free plan, or a project set to strict usage), an [insert](/v8/api-reference/custom-tables/insert-row) or [bulk insert](/v8/api-reference/custom-tables/bulk-insert-rows) made when the project is at its records limit is refused with `429 project/quota-reached`, and nothing is written. This check runs first, before the caller, the table and the body are looked at, so every caller gets the same `429` for every table name. A bulk insert is checked as one call: if the project is below the limit, all its rows are accepted. The records count is an estimate that is refreshed periodically, not after every write, so a project can go somewhat past its limit before inserts are refused. Creating a table, adding columns and other table changes are never refused for usage. Permanently deleting rows or [dropping the table](/v8/api-reference/custom-tables/drop-table) lowers the count once the estimate is next refreshed.
+- **Data egress.** Each successful [Fetch Rows](/v8/api-reference/custom-tables/fetch-many-rows) and [Fetch Row](/v8/api-reference/custom-tables/fetch-row) response adds its size (the JSON body, in bytes) to the project's data egress for the month.
 
 ```json
 {
@@ -266,13 +377,13 @@ Some common combinations:
 
 A table locked to `service` works from the Node SDK straight away. To read or write it from the JS SDK or the React hooks, which sign in as a user, set the settings those calls need.
 
-To see a table's settings, call [Get Table](/v8/api-reference/custom-tables/get-table) or the Node SDK's [`fetchTable`](/v8/node-sdk/tables-management#fetchtable). To change them, call [Update Table Access](/v8/api-reference/custom-tables/update-table-access), the Node SDK's [`updateTableAccess`](/v8/node-sdk/tables-management#updatetableaccess), or use the table's **Access** button in the dashboard.
+To see a table's settings, call [Fetch Table](/v8/api-reference/custom-tables/get-table) or the Node SDK's [`fetchTable`](/v8/node-sdk/tables-management#fetchtable). To change them, call [Update Table Access](/v8/api-reference/custom-tables/update-table-access), the Node SDK's [`updateTableAccess`](/v8/node-sdk/tables-management#updatetableaccess), or use the table's **Access** button in the dashboard.
 
 ### Legacy-open Tables
 
-A table created through the v7 API, or created before Sublay had table settings, is **legacy open**: anyone can run every row operation on it, hard deletes, restores and `includeDeleted` included. [Get Table](/v8/api-reference/custom-tables/get-table) shows it with `legacyOpen: true`. While `legacyOpen` is `true`, the three settings it lists are not applied.
+A table created through the v7 API, or created before tables had access settings, is **legacy open**: any caller, signed in or with no token, can run every row operation on it, hard deletes, restores and `includeDeleted` included. Only a token that doesn't verify is refused (see [What callers get back](#what-callers-get-back)). [Fetch Table](/v8/api-reference/custom-tables/get-table) shows it with `legacyOpen: true`. While `legacyOpen` is `true`, the three settings it lists (each `service`) are not applied. Tables created through v8 or the dashboard are never legacy open.
 
-`legacyOpen` is not a setting you can send. You turn it off by choosing all three settings in one [Update Table Access](/v8/api-reference/custom-tables/update-table-access) request, or with **Lock this table** in the dashboard. A request that leaves one of the three out is refused with `400 database/settings-required`, so opening reads can't lock v7 inserts by accident. Once off, it stays off.
+`legacyOpen` is not a setting you can send. You turn it off by choosing all three settings in one [Update Table Access](/v8/api-reference/custom-tables/update-table-access) request, or with **Lock this table** in the dashboard. A request that leaves one of the three out is refused with `400 database/settings-required`, so a change meant for one kind of request can't lock the others to the service key by accident. Once off, it stays off.
 
 <Warning>
   Lock a legacy-open table before you store anything in it that not everyone
@@ -301,6 +412,7 @@ Only the exact, case-sensitive name `userId` counts. A `userid` or `UserId` colu
 - Every inserted row's author is written by Sublay, never left to a column default: the signed-in user's id, `null` for a caller with no token, or the `userId` value the service key sends (`null` when it sends none). The service key's value must be a uuid or `null` (`400 database/invalid-value`).
 - If the author column is `NOT NULL` (an adopted column can be), an insert whose author would be `null` is refused with `400 database/missing-value`. With `insertAccess: public`, that means callers with no token can't insert.
 - The `userId` column can't be dropped: [Drop Column](/v8/api-reference/custom-tables/drop-column) answers `409 database/owned-column`.
+- Deleting a user leaves their rows as they are, with their id still in `userId`. Nobody signs in as that user again, so once their last access token expires (up to 30 minutes after the deletion), only the service key can reach those rows with `owner` settings; delete or reassign them from your server if you need to.
 
 The service key sets or changes a row's author by writing `userId` like any other column. Row routes have no `actingUserId`: the row body is your column map, so a key named `actingUserId` is just a column.
 
@@ -313,8 +425,8 @@ A row request first checks that the table exists (`404 database/table-not-found`
 | Caller                                                                            | Answer                                                                                                 |
 | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | No token, on a setting that needs a user (`owner`, `signedIn`)                     | `401` with no `code`. Signing in can help.                                                              |
-| A token that doesn't verify (expired, or for another project), on any table      | `403` with no `code`. The SDKs refresh the session and retry on this answer.                            |
-| A valid caller the setting doesn't allow (for example, a user on `service`)        | `403 database/access-denied`, with a message saying what's needed. Signing in again can't help.        |
+| A token that doesn't verify (expired, or for another project), on any table      | `403` with no `code`. The JS SDK refreshes the session and retries once on this answer. The React hooks refresh a token shortly before it expires but don't retry: a read puts this `403` in the hook's `error`, and a write function rejects with it.                            |
+| A caller the setting doesn't allow (for example, a user, or a caller with no token, on `service`)        | `403 database/access-denied`, with a message saying what's needed. Signing in again can't help.        |
 | Any caller but the service key asking for a hard delete, a restore or `includeDeleted` | `403 database/access-denied` (service key only).                                                  |
 
 On `/db` row routes, a token that doesn't verify is always refused, even on a `public` setting or a legacy-open table. Other v8 routes that accept callers with no token treat a bad token as no token. The `/db` rule is deliberate: an expired session gets refreshed instead of silently reading as a stranger or inserting a row with no author.
@@ -330,3 +442,13 @@ With `owner`:
 A **suspended** user's token can't insert, update, delete or restore rows: those requests answer `403 user/suspended`.
 
 Every row write waits for any change to the table's settings or columns that is in progress. If it doesn't get its turn within 5 seconds, it answers `409 database/table-busy` and nothing is written; retry it. A row read waits the same way for a change to the table's columns, and answers the same `409` after 5 seconds.
+
+## See Also
+
+- [Create Table](/v8/api-reference/custom-tables/create-table)
+- [Update Table Access](/v8/api-reference/custom-tables/update-table-access)
+- [Node SDK: table management](/v8/node-sdk/tables-management)
+- [Node SDK: rows](/v8/node-sdk/tables)
+- [JS SDK: rows](/v8/js-sdk/tables)
+- [`useTable` hook](/v8/hooks/tables/use-table)
+- [React and React Native overview](/v8/sdk/tables/overview)

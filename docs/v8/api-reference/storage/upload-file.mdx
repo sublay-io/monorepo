@@ -12,14 +12,18 @@ description: "Upload a generic file without server-side processing"
 
 Uploads a file directly to storage without processing. Any file is taken except programs, scripts, installers, disk images and Office files with macros, which are refused with `400 storage/unsupported-file-type` ([Accepted files](/v8/data-models/file#accepted-files)). The stored `originalMimeType` is the type the file was sent with, checked against its contents, and `type` comes from it ([Stored MIME type](/v8/data-models/file#stored-mime-type)). Opened directly, the file's link shows it in the browser only for an image (except SVG), audio, video, PDF or plain-text file; any other file downloads ([Shown or downloaded](/v8/data-models/file#shown-or-downloaded)).
 
-The uploaded file isn't attached to anything: it has no entity, comment, space or event. A file that belongs to a record is sent with that record's own request (for example, the `images` and `files` of [Create Entity](/v8/api-reference/entities/create-entity) or [Create Comment](/v8/api-reference/comments/create-comment), or the cover of [Update Event](/v8/api-reference/events/update-event)).
+The uploaded file isn't attached to anything: it has no entity, comment, space or event, and no endpoint attaches it to one later. A file that belongs to a record is sent with that record's own request (for example, the `images` and `files` of [Create Entity](/v8/api-reference/entities/create-entity) or [Create Comment](/v8/api-reference/comments/create-comment), or the cover of [Update Event](/v8/api-reference/events/update-event)). Keep the returned `id` where your app needs it (in a record's `metadata`, say) and fetch fresh links by that id.
 
-This endpoint accepts `multipart/form-data`.
+A file attached to nothing can be read by any signed-in user of the project and by a service key, through [Fetch File](/v8/api-reference/storage/fetch-file) or [Refresh File Links](/v8/api-reference/storage/refresh-file-links), given its id ([Who can see a file](/v8/data-models/file#who-can-see-a-file)). Only its owner deletes it ([Delete File](/v8/api-reference/storage/delete-file)); nothing deletes it automatically.
+
+The file is owned by the signed-in user, or by the user a service key names in `actingUserId`; a service key naming nobody uploads an app-owned file. A [suspended](/v8/sdk/moderation/suspensions) user can't upload (`403 user/suspended`). The stored bytes count toward the project's file storage, and an upload that would take it past the plan's limit is refused with `429 project/quota-reached` (on the free plan, or with **Stay within plan limits** chosen in the dashboard's billing settings). A refused or failed upload stores nothing.
+
+This endpoint accepts `multipart/form-data`. The sign-in check runs before the body is read, so a request with no credentials gets a bare `401` before its file is uploaded.
 
 ## Body Parameters
 
 <ParamField body="file" type="file" required>
-  The file to upload: any file except programs, scripts, installers, disk images and Office files with macros ([Accepted files](/v8/data-models/file#accepted-files)), narrowed further when the project restricts the [file types](/v8/sdk/storage/upload-settings#accepted-file-types) standalone files accept. Maximum 50 MB, or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits) for standalone files.
+  The file to upload: any file except programs, scripts, installers, disk images and Office files with macros ([Accepted files](/v8/data-models/file#accepted-files)), narrowed further when the project restricts the [file types](/v8/sdk/storage/upload-settings#accepted-file-types) standalone files accept. Maximum 50 MB, or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits) for standalone files. One file per request: a second file is refused with `400 storage/unexpected-file-field`. Send the file's own type with it when you know it; a file sent with no type (or `application/octet-stream`) is labelled from its contents when Sublay recognises the format, and stored as `application/octet-stream` (type `other`) otherwise ([Stored MIME type](/v8/data-models/file#stored-mime-type)).
 </ParamField>
 
 <ParamField body="pathParts" type="string">
@@ -35,7 +39,7 @@ This endpoint accepts `multipart/form-data`.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Service key only: the user this request acts as, who owns the uploaded file; the upload runs under that user's own checks. Leave it out to upload an app-owned file with no owning user. A user that doesn't exist returns `404 storage/user-not-found`. A user token always acts as its own user and must not send it (`400 storage/acting-user-not-allowed`).
+  Service key only: the user this request acts as. Without it, the file is app-owned: `userId` is `null`, and only a service key naming nobody can delete it. With it, that user owns the file and the upload runs under their own checks (suspension included). A user that doesn't exist returns `404 storage/user-not-found`. A user token always acts as its own user and must not send it (`400 storage/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -190,14 +194,27 @@ The `type` field is one of: `image`, `video`, `audio`, `document`, `archive`, `o
     { "error": "This project doesn't accept application/zip files for files uploads.", "code": "storage/unsupported-file-type", "param": "file" }
     ```
   </Accordion>
-  <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `storage/unexpected-file-field`, with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors).
+  <Accordion title="Upload Refused — 400">
+    A file was sent in a field other than `file`, or more than one file was sent: `storage/unexpected-file-field`, with `param` naming the field. A body that can't be read as `multipart/form-data` gets `400 request/invalid-multipart`. See [Upload errors](/v8/api-reference/getting-started#upload-errors).
+
+    ```json
+    { "error": "Unexpected file field `image`: this endpoint doesn't take a file there, or not that many.", "code": "storage/unexpected-file-field", "param": "image" }
+    ```
   </Accordion>
-  <Accordion title="Not signed in — 401 / 403">
-    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired. Checked before any uploaded file is read, so a request with no credentials gets `401` rather than a body or acting-user error.
+  <Accordion title="Suspended — 403">
+    The user the request acts as is [suspended](/v8/sdk/moderation/suspensions). Nothing is stored. `endDate` is `null` for a suspension with no end.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project. Checked before the upload.
+    Returned when a service key names an `actingUserId` that isn't a user in this project. Checked once the body is read, before anything is stored.
 
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "storage/user-not-found" }
@@ -216,9 +233,33 @@ The `type` field is one of: `image`, `video`, `audio`, `document`, `archive`, `o
     { "error": "`file` is over this project's 10 MB per-file limit for files uploads.", "code": "storage/file-too-large", "param": "file" }
     ```
   </Accordion>
-  <Accordion title="Server Error — 500">
+  <Accordion title="Body Too Large — 413">
+    The whole multipart body is over 250 MB. See [Upload errors](/v8/api-reference/getting-started#upload-errors).
+
     ```json
-    { "error": "Internal server error.", "code": "storage/server-error" }
+    { "error": "The request body is over the 250 MB limit.", "code": "request/body-too-large" }
+    ```
+  </Accordion>
+  <Accordion title="Storage Quota Reached — 429">
+    The file would take the project past its plan's file-storage limit, on the free plan or with **Stay within plan limits** chosen in the dashboard's billing settings. Nothing is stored.
+
+    ```json
+    {
+      "error": "Quota reached for storageFileBytes. Current: 1073000000, Action size: 2400000, Limit: 1073741824.",
+      "code": "project/quota-reached",
+      "details": { "current": 1073000000, "actionSize": 2400000, "limit": 1073741824, "metric": "storageFileBytes" }
+    }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useUploadFile` hook](/v8/hooks/storage/use-upload-file)
+- [Node SDK: `uploadFile`](/v8/node-sdk/storage#uploadfile)
+- [JS SDK: `uploadFile`](/v8/js-sdk/storage#uploadfile)
+- [Upload Image](/v8/api-reference/storage/upload-image)
+- [Fetch File](/v8/api-reference/storage/fetch-file)
+- [Delete File](/v8/api-reference/storage/delete-file)
+- [Upload settings](/v8/sdk/storage/upload-settings)
+- [File data model](/v8/data-models/file)

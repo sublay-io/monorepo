@@ -1,6 +1,6 @@
 ---
 title: "Sign out all"
-description: "Sign out of all linked accounts at once"
+description: "Sign out every account stored on this device"
 icon: "plug"
 ---
 
@@ -12,7 +12,7 @@ icon: "plug"
 
 ## Overview
 
-`useSignOutAll` signs out every stored account simultaneously. It sends a sign-out request for each account's refresh token — and, once this device has a stored push identifier, unbinds each account's push notifications in the same transaction — then clears local auth state.
+`useSignOutAll` signs out every stored account simultaneously. It sends a sign-out request for each account's refresh token — and, once this device has a stored push identifier, unbinds each account's push notifications in the same transaction — then clears local auth state. Only this device's sessions end: the same accounts stay signed in on other devices. To sign out the active account alone, use `signOut` from [`useAuth`](/v8/hooks/auth/use-auth); the other stored accounts stay.
 
 <Warning>
   **A partial failure keeps the accounts it could not sign out.** When the requests carry this device's push identifier, accounts whose request **succeeded** are removed and accounts whose unbind the server **refused** are kept with their credentials intact; the call then **rejects** with how many failed, so the user can retry. Its signature is `() => Promise<void>`, so nothing warns you at compile time: `await signOutAll()` needs a `catch`. The live session ends either way — an access token is transient state, not the credential the guarantee is about.
@@ -44,21 +44,30 @@ function SignOutAllButton() {
 ```
 
 ```tsx React Native
+import { useState } from "react";
+import { Button, Text, View } from "react-native";
 import { useSignOutAll } from "@sublay/react-native";
 
 function SignOutAllButton() {
   const { signOutAll } = useSignOutAll();
+  const [failure, setFailure] = useState<string | null>(null);
 
   const handlePress = async () => {
+    setFailure(null);
     try {
       await signOutAll();
     } catch (err) {
-      // Some accounts were kept — surface the reason and let the user retry.
-      showError(err);
+      // Some accounts were kept: show why and let the user try again.
+      setFailure(err instanceof Error ? err.message : "Some accounts couldn't be signed out.");
     }
   };
 
-  return <Button title="Sign Out All" onPress={handlePress} />;
+  return (
+    <View>
+      <Button title="Sign Out All" onPress={handlePress} />
+      {failure && <Text>{failure}</Text>}
+    </View>
+  );
 }
 ```
 </CodeGroup>
@@ -84,6 +93,10 @@ function SignOutAllButton() {
   and no account is auto-selected at the next launch.
 </Note>
 
-## Integration Guide
+## See Also
 
-For multi-account integration guidance, see [Multi-Account](/v8/sdk/authentication/multi-account).
+- [Multi-Account guide](/v8/sdk/authentication/multi-account) — including a complete account switcher
+- [`useAccounts`](/v8/hooks/auth/use-accounts)
+- [`useRemoveAccount`](/v8/hooks/auth/use-remove-account)
+- [`useAuth`](/v8/hooks/auth/use-auth) — `signOut`, for the active account only
+- [Sign Out](/v8/api-reference/auth/sign-out)

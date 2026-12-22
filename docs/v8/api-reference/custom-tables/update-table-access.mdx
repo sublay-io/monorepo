@@ -10,11 +10,11 @@ description: "Change who can read and write a custom table's rows, and turn owne
 | **Bundle** | None |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Changes a custom table's [access settings](/v8/custom-tables#access-control) and [owned rows](/v8/custom-tables#owned-rows). Send only what you want to change. The request is applied whole or not at all: if any part is refused, nothing changes.
+Changes a custom table's [access settings](/v8/custom-tables#access-control) and [owned rows](/v8/custom-tables#owned-rows). Send only what you want to change; what you leave out keeps its value. The request is applied whole or not at all: if any part is refused, nothing changes.
 
-<Warning>
-  The request always acts as your app, so `actingUserId` is refused (`400 database/unsupported-param`).
-</Warning>
+The change takes effect at once. Row requests read the settings on every call, with no caching: a row write already in progress finishes first, under the old settings, and every row request after the answer uses the new ones.
+
+Only the service key can call it, and the request always acts as your app: `actingUserId` is refused (`400 database/unsupported-param`). To see the current settings first, call [Fetch Table](/v8/api-reference/custom-tables/get-table).
 
 <Warning>
   On a [legacy-open](/v8/custom-tables#legacy-open-tables) table you must send
@@ -27,7 +27,7 @@ Changes a custom table's [access settings](/v8/custom-tables#access-control) and
 ## Path Parameters
 
 <ParamField path="tableName" type="string" required>
-  Logical name of the custom table — pass `orders`, not `custom_orders`.
+  The table's name, exactly as it was created (names are case-sensitive).
 </ParamField>
 
 ## Body Parameters
@@ -49,7 +49,7 @@ Changes a custom table's [access settings](/v8/custom-tables#access-control) and
 </ParamField>
 
 <ParamField body="adoptExistingColumn" type="string">
-  Required when `ownedRows: true` and the table already has a `userId` column. Ignored when it doesn't.
+  Required when the request turns owned rows on (`ownedRows: true` on a table that has them off) and the table already has a `userId` column: `409 database/adopt-required` without it. Ignored otherwise.
 
   - `"clearValues"` sets every row's `userId` to `null` (and drops `NOT NULL` from the column if it has it), so your app can assign authors it trusts with the service key.
   - `"keepValues"` keeps the values, and every one becomes an author as it is — including values anyone wrote while the table was open, even onto other people's rows. Use it only when you trust every value in the column.
@@ -71,7 +71,7 @@ A request that changes nothing (for example `ownedRows: true` on a table that al
 
 ## Response
 
-Returns HTTP `200` with the table in the same shape as [Get Table](/v8/api-reference/custom-tables/get-table): `name`, `columns`, `timestamps`, `paranoid`, `ownedRows`, `legacyOpen`, `readAccess`, `insertAccess`, `modifyAccess`.
+Returns HTTP `200` with the table in the same shape as [Fetch Table](/v8/api-reference/custom-tables/get-table): `name`, `columns`, `timestamps`, `paranoid`, `ownedRows`, `legacyOpen`, `readAccess`, `insertAccess`, `modifyAccess`.
 
 <ResponseField name="message" type="string">
   Present only when the request turned owned rows off. It says that the `userId` column and its values are kept as an ordinary column.
@@ -97,6 +97,12 @@ Returns HTTP `200` with the table in the same shape as [Get Table](/v8/api-refer
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Parameters — 400">
+    `tableName` isn't a valid name (it must match `^[a-zA-Z_][a-zA-Z0-9_]{0,62}$`).
+    ```json
+    { "error": "tableName: Must match ^[a-zA-Z_][a-zA-Z0-9_]{0,62}$.", "code": "database/invalid-params", "param": "tableName" }
+    ```
+  </Accordion>
   <Accordion title="Invalid Body — 400">
     A value that isn't allowed for its setting, or `legacyOpen` in the body.
     ```json
@@ -122,14 +128,13 @@ Returns HTTP `200` with the table in the same shape as [Get Table](/v8/api-refer
     ```
   </Accordion>
   <Accordion title="Elevated Auth Required — 403">
+    The request was made with a user token, or with no token.
     ```json
-    {
-      "error": "Service key required.",
-      "code": "auth/elevated-auth-required"
-    }
+    { "error": "Service key required.", "code": "auth/elevated-auth-required" }
     ```
   </Accordion>
   <Accordion title="Table Not Found — 404">
+    No custom table has this exact name.
     ```json
     { "error": "Table \"notes\" not found.", "code": "database/table-not-found" }
     ```
@@ -165,7 +170,7 @@ Returns HTTP `200` with the table in the same shape as [Get Table](/v8/api-refer
     ```
   </Accordion>
   <Accordion title="Table Busy — 409">
-    Another change to the table, or a row write, held it for more than 5 seconds. Nothing was changed; retry.
+    Another change to the table, or row requests in progress on it, held it for more than 5 seconds. Nothing was changed; retry.
     ```json
     { "error": "The table is being changed. Retry the request.", "code": "database/table-busy" }
     ```
@@ -176,3 +181,11 @@ Returns HTTP `200` with the table in the same shape as [Get Table](/v8/api-refer
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [Node SDK: `updateTableAccess`](/v8/node-sdk/tables-management#updatetableaccess)
+- [Access control](/v8/custom-tables#access-control)
+- [Owned rows](/v8/custom-tables#owned-rows)
+- [Fetch Table](/v8/api-reference/custom-tables/get-table)
+- [Create Table](/v8/api-reference/custom-tables/create-table)

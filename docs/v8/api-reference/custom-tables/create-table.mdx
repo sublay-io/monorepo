@@ -1,7 +1,7 @@
 ---
 title: "Create Table"
 api: "POST /v8/:projectId/db/tables"
-description: "Create a custom table in your project's schema"
+description: "Create a custom table in your project and choose who can use its rows"
 ---
 
 | Request | `POST /v8/:projectId/db/tables` |
@@ -10,64 +10,60 @@ description: "Create a custom table in your project's schema"
 | **Bundle** | None |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Creates a new custom table.
+Creates a custom table with your columns, the managed `id` column (and `createdAt`, `updatedAt` and `deletedAt` when the flags below ask for them), and its [access settings](/v8/custom-tables#access-control). Custom tables need no bundle: every project can create them. A new table is empty, and its settings start locked to the service key unless the request sets them.
 
-<Warning>
-  Table management is not reachable with an end-user token, which is why the JS SDK and the React hook are row-only. The request always acts as your app, so `actingUserId` is refused (`400 database/unsupported-param`).
-</Warning>
-
-<Note>
-  Pass the **logical** name. The server prepends `custom_` exactly once, so `orders` is stored as `custom_orders`. A logical name that itself begins with `custom_` is not special-cased — `custom_x` stores as `custom_custom_x`.
-</Note>
+Only the service key can manage tables, and the request always acts as your app: `actingUserId` is refused (`400 database/unsupported-param`). User tokens get `403 auth/elevated-auth-required`, so the JS SDK and the React hooks can't create tables.
 
 ## Body Parameters
 
 <ParamField body="tableName" type="string" required>
-  Logical table name, matching `^[a-zA-Z_][a-zA-Z0-9_]{0,62}$`. The physical name is 7 characters longer and must still fit Postgres's 63-character identifier limit, so an over-long name fails with `database/name-too-long`. The name `tables` is reserved in any letter case (`database/reserved-name`).
+  The table's name, used in every later request. Letters, digits and underscores, not starting with a digit, at most 56 characters. Names are case-sensitive: `Notes` and `notes` are two different tables. A name that breaks the pattern is refused with `400 database/invalid-body`; a name of 57 to 63 characters with `400 database/name-too-long`. The name `tables` is reserved in any letter case (`400 database/reserved-name`). A name already in use is refused with `409 database/table-already-exists`.
 </ParamField>
 
-<ParamField body="columns" type="object[]">
-  Column definitions. Defaults to an empty array — a table can be created with only its managed columns and have columns added later.
+<ParamField body="columns" type="object[]" default="[]">
+  Your columns, in order. Leave it out to create a table with only its managed columns and add columns later.
 
   <Expandable title="Column definition">
-    <ResponseField name="columnName" type="string" required>
-      Matches `^[a-zA-Z_][a-zA-Z0-9_]{0,62}$`. Cannot be a managed column name.
-    </ResponseField>
-    <ResponseField name="dataType" type="string" required>
-      One of `text`, `integer`, `float`, `boolean`, `timestamp`, `json`, `decimal`, `date`, `uuid`.
-    </ResponseField>
-    <ResponseField name="nullable" type="boolean" required>
-      Whether the column accepts `NULL`.
-    </ResponseField>
-    <ResponseField name="defaultValue" type="string | null">
-      Optional default, as a string that fits the column's `dataType`, such as `"0"`, `"true"` or `"2026-01-31"`. See [Column defaults](/v8/custom-tables#column-defaults) for the rules per type. Omit it or send `null` for no default.
-    </ResponseField>
+    <ParamField body="columnName" type="string" required>
+      Letters, digits and underscores, not starting with a digit, at most 63 characters, case-sensitive. It can't be one of the managed column names (`id`, `createdAt`, `updatedAt`, `deletedAt`), whatever the flags below: `400 database/reserved-column`. Two columns with the same name are refused with `409 database/column-conflict`.
+    </ParamField>
+    <ParamField body="dataType" type="string" required>
+      One of `text`, `integer`, `float`, `decimal`, `boolean`, `date`, `timestamp`, `uuid`, `json`. See [Column types](/v8/custom-tables#column-types) for what each accepts and reads back as.
+    </ParamField>
+    <ParamField body="nullable" type="boolean" required>
+      Whether the column accepts `null`. An insert that leaves a non-nullable column out needs a `defaultValue` for it.
+    </ParamField>
+    <ParamField body="defaultValue" type="string | null">
+      The value an insert gets when it leaves the column out, as a string that fits `dataType`, such as `"0"`, `"true"` or `"2026-01-31"`. See [Column defaults](/v8/custom-tables#column-defaults) for the rules per type. Leave it out or send `null` for no default. A default that doesn't fit is refused with `400 database/invalid-default-value`.
+    </ParamField>
   </Expandable>
 </ParamField>
 
-<ParamField body="timestamps" type="boolean">
-  Adds managed `createdAt` and `updatedAt` columns. Defaults to `true`.
+<ParamField body="timestamps" type="boolean" default={true}>
+  Adds the managed `createdAt` and `updatedAt` columns, set by Sublay on insert and update.
 </ParamField>
 
-<ParamField body="paranoid" type="boolean">
-  Adds a managed `deletedAt` column and makes deletes soft by default, so rows can be restored. Defaults to `false`. **Requires `timestamps` to be enabled** — `paranoid: true` with `timestamps: false` is rejected.
+<ParamField body="paranoid" type="boolean" default={false}>
+  Adds the managed `deletedAt` column and makes deletes soft, so rows can be restored. Needs `timestamps`: `paranoid: true` with `timestamps: false` is refused with `400 database/invalid-body`.
 </ParamField>
 
-<ParamField body="readAccess" type="string">
-  Who can read rows: `service`, `owner`, `signedIn` or `public`. Defaults to `service`. See [Access control](/v8/custom-tables#access-control).
+<ParamField body="readAccess" type="string" default="service">
+  Who can read rows: `service`, `owner`, `signedIn` or `public`. See [Access control](/v8/custom-tables#access-control). `owner` needs `ownedRows: true` (`400 database/owned-rows-required`).
 </ParamField>
 
-<ParamField body="insertAccess" type="string">
-  Who can insert rows: `service`, `signedIn` or `public`. Defaults to `service`.
+<ParamField body="insertAccess" type="string" default="service">
+  Who can insert rows: `service`, `signedIn` or `public`.
 </ParamField>
 
-<ParamField body="modifyAccess" type="string">
-  Who can update and delete rows: `service` or `owner`. Defaults to `service`.
+<ParamField body="modifyAccess" type="string" default="service">
+  Who can update and delete rows: `service` or `owner`. `owner` needs `ownedRows: true` (`400 database/owned-rows-required`).
 </ParamField>
 
-<ParamField body="ownedRows" type="boolean">
-  Turns on [owned rows](/v8/custom-tables#owned-rows): Sublay adds a `userId` column (`uuid`, nullable) and an index on it, and treats it as each row's author. Defaults to `false`. Needed for `owner` in `readAccess` or `modifyAccess`. With `ownedRows: true`, leave `userId` out of `columns`.
+<ParamField body="ownedRows" type="boolean" default={false}>
+  Turns on [owned rows](/v8/custom-tables#owned-rows): Sublay adds a `userId` column (`uuid`, nullable) and an index on it, and treats it as each row's author. A signed-in user's inserts are authored by that user, and only the service key can write `userId`. Leave `userId` out of `columns` (`400 database/reserved-column`).
 </ParamField>
+
+`legacyOpen` can't be sent (`400 database/invalid-body`): a table created here is never legacy open.
 
 ```json
 {
@@ -85,20 +81,16 @@ Creates a new custom table.
 }
 ```
 
-<Note>
-  `id`, `createdAt`, `updatedAt` and `deletedAt` are **managed columns** — the platform owns them end to end. They are created for you according to the flags above and cannot be declared here.
-</Note>
+## Limits
 
-<Note>
-  With all three settings left at `service`, only the service key can use the table's rows. The JS SDK and the React hooks act as a signed-in user (or a caller with no token), so set the settings they need.
-</Note>
+A project holds at most 100 custom tables, and a table at most 100 columns, counting the managed ones and `userId` (`409 database/table-limit-reached`, `409 database/column-limit-reached`). Creating a table doesn't count toward your plan's quotas; its rows count toward stored records once you insert them. See [Limits](/v8/custom-tables#limits) and [Usage and quotas](/v8/custom-tables#usage-and-quotas).
 
 ## Response
 
-Returns `201 Created`.
+Returns `201 Created` with the table's name and settings. The columns aren't included: call [Fetch Table](/v8/api-reference/custom-tables/get-table) for them. The name is under `table` here, and under `name` in Fetch Table.
 
 <ResponseField name="table" type="string">
-  The logical name of the created table.
+  The table's name, as you sent it.
 </ResponseField>
 
 <ResponseField name="readAccess" type="string">
@@ -136,13 +128,13 @@ Returns `201 Created`.
 
 <AccordionGroup>
   <Accordion title="Invalid Body — 400">
-    A malformed name, an unknown `dataType` or access value, `paranoid: true` without `timestamps`, or `legacyOpen` in the body.
+    A name that breaks the pattern, a missing column field, an unknown `dataType` or access value, `paranoid: true` without `timestamps`, or `legacyOpen` in the body. `param` names the failing field.
     ```json
     { "error": "paranoid: paranoid requires timestamps to be enabled.", "code": "database/invalid-body", "param": "paranoid" }
     ```
   </Accordion>
   <Accordion title="Name Too Long — 400">
-    The physical `custom_`-prefixed name exceeds Postgres's 63-character identifier limit.
+    `tableName` is longer than 56 characters.
     ```json
     { "error": "Table name is too long; the logical name must be at most 56 characters.", "code": "database/name-too-long" }
     ```
@@ -154,7 +146,7 @@ Returns `201 Created`.
     ```
   </Accordion>
   <Accordion title="Reserved Column — 400">
-    A column definition used a managed column name, or declared `userId` together with `ownedRows: true` (Sublay adds that column itself).
+    A column uses a managed column name (`id`, `createdAt`, `updatedAt`, `deletedAt`), or `userId` is declared together with `ownedRows: true` (Sublay adds that column itself). `param` is the column name.
     ```json
     { "error": "Column \"userId\" is added by Sublay on a table with owned rows; leave it out of columns.", "code": "database/reserved-column", "param": "userId" }
     ```
@@ -173,26 +165,30 @@ Returns `201 Created`.
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     The request sent `actingUserId`. This endpoint always acts as the app, so no caller may name a user.
-
     ```json
     { "error": "`actingUserId` isn't accepted here: this endpoint always acts as the app.", "code": "database/unsupported-param", "param": "actingUserId" }
     ```
   </Accordion>
   <Accordion title="Elevated Auth Required — 403">
+    The request was made with a user token, or with no token.
     ```json
-    {
-      "error": "Service key required.",
-      "code": "auth/elevated-auth-required"
-    }
+    { "error": "Service key required.", "code": "auth/elevated-auth-required" }
     ```
   </Accordion>
   <Accordion title="Table Already Exists — 409">
+    A table with this exact name exists.
     ```json
     { "error": "A table named \"notes\" already exists.", "code": "database/table-already-exists" }
     ```
   </Accordion>
+  <Accordion title="Column Conflict — 409">
+    Two columns in `columns` have the same name. `param` is that name.
+    ```json
+    { "error": "Duplicate column \"title\".", "code": "database/column-conflict", "param": "title" }
+    ```
+  </Accordion>
   <Accordion title="Table Limit Reached — 409">
-    A project may hold at most 100 custom tables.
+    The project already has 100 custom tables. Drop one you no longer need.
     ```json
     { "error": "Project has reached the maximum of 100 custom tables.", "code": "database/table-limit-reached" }
     ```
@@ -204,7 +200,7 @@ Returns `201 Created`.
     ```
   </Accordion>
   <Accordion title="Table Busy — 409">
-    The table is being changed by another request and the change didn't get its turn within 5 seconds. Nothing was changed; retry.
+    Another request was changing a table of the same name and this one didn't get its turn within 5 seconds. Nothing was created; retry.
     ```json
     { "error": "The table is being changed. Retry the request.", "code": "database/table-busy" }
     ```
@@ -215,3 +211,12 @@ Returns `201 Created`.
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [Node SDK: `createTable`](/v8/node-sdk/tables-management#createtable)
+- [Custom Tables](/v8/custom-tables)
+- [Fetch Table](/v8/api-reference/custom-tables/get-table)
+- [Update Table Access](/v8/api-reference/custom-tables/update-table-access)
+- [Add Column](/v8/api-reference/custom-tables/add-column)
+- [Insert Row](/v8/api-reference/custom-tables/insert-row)

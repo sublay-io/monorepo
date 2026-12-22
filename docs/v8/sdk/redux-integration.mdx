@@ -94,7 +94,7 @@ Integration mode requires three changes to your existing store and one change to
 </ParamField>
 
 <ParamField body="signedToken" type="string | null">
-  A signed JWT for external authentication mode. See [External Auth](/v8/sdk/authentication/external).
+  A signed JWT for external authentication mode. Only the value the provider has when it first initializes is exchanged: a token that arrives later, or a new one for another user, is ignored, and remounting the provider doesn't reset it because the sign-in state lives in your store. Render the provider only once the token is ready. See [External Auth](/v8/sdk/authentication/external#with-your-own-redux-store).
 </ParamField>
 
 ## Exports Reference
@@ -116,6 +116,7 @@ All integration exports are available from `@sublay/react-js`:
 | `ACCOUNT_LIMIT_MESSAGE` | `string` | The message the sign-in paths reject with when the device already remembers `MAX_ACCOUNTS` accounts. |
 | `setSignedOut` | `ActionCreator` | Records that ending the session was deliberate. Dispatch `setSignedOut(true)` in a hand-rolled teardown — the three teardown actions above only clear the session, so without it the next launch reads "nothing was ever selected", re-activates the account and signs the app back in. `setActiveAccount` clears it again on the next activation. |
 | `setSublayLogLevel` | `function` | Sets SDK console logging to `"error"` (default), `"warn"` or `"silent"`. Process-global; not a provider prop. |
+| `getSublayLogLevel` | `function` | Returns the current SDK console log level: `"error"` (default), `"warn"` or `"silent"`. |
 | `selectAccounts`, `selectActiveAccountId`, `selectSignedOut`, `selectAccountLimitReached`, `selectDeviceIdentifier` | `Selector` | Selectors over the accounts slice. |
 | `MAX_ACCOUNTS` | `number` | The stored-account limit (5). |
 | `wouldExceedAccountLimit` | `function` | `(accounts, userId?) => boolean` — whether admitting `userId` into a raw accounts map would exceed `MAX_ACCOUNTS`. The exact rule the SDK's own refusal gates apply, including its one exception: an id already in the map is **not** an admission, so it answers `false` even at the cap. Pure and read-only. See [Three signals for the account cap](/v8/sdk/authentication/multi-account#three-signals-for-the-account-cap). |

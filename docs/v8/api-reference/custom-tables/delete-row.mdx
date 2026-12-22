@@ -10,18 +10,16 @@ description: "Delete a single custom-table row, softly or permanently"
 | **Bundle** | None |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Deletes one row.
+Deletes one row of a custom table. The table's `modifyAccess` setting decides who may call ([access control](/v8/custom-tables#access-control)); the service key always may. With `modifyAccess: owner`, someone else's row answers `404 database/row-not-found`. Deleting a row sends no webhook and no notification.
 
-On a **paranoid** table the row is soft-deleted (its `deletedAt` is set) and can be brought back with [Restore Row](/v8/api-reference/custom-tables/restore-row). Pass `?force=true` to delete it permanently instead. On a non-paranoid table every delete is permanent. `force` is still a service-key-only option there: from any other caller, `force=true` is refused with `403 database/access-denied`, so leave it out.
+On a **paranoid** table the row is soft-deleted: its `deletedAt` is set, reads leave it out, and it stays stored (and counted in the project's records) until it is deleted permanently. Nothing removes it automatically. Bring it back with [Restore Row](/v8/api-reference/custom-tables/restore-row). Deleting a row that is already soft-deleted answers `404 database/row-not-found`.
 
-<Note>
-  Needs the table's `modifyAccess` ([access control](/v8/custom-tables#access-control)). With `modifyAccess: owner`, someone else's row answers `404 database/row-not-found`. `force=true` needs the service key, except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table.
-</Note>
+`?force=true` deletes the row permanently instead, soft-deleted or not, and only the service key may send it, except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table. On a non-paranoid table every delete is permanent; `force=true` is still refused there for other callers (`403 database/access-denied`), so leave it out.
 
 ## Path Parameters
 
 <ParamField path="tableName" type="string" required>
-  Logical name of the custom table — pass `orders`, not `custom_orders`.
+  The table's name, exactly as it was created (names are case-sensitive). A name that isn't one of your custom tables answers `404 database/table-not-found`.
 </ParamField>
 
 <ParamField path="rowId" type="string" required>
@@ -30,9 +28,23 @@ On a **paranoid** table the row is soft-deleted (its `deletedAt` is set) and can
 
 ## Query Parameters
 
-<ParamField query="force" type="string">
-  `"true"` hard-deletes the row even on a paranoid table, and needs the service key (except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table). `"false"`, or omitting it, keeps the default: soft-delete on a paranoid table. Any other value (`yes`, `1`, `TRUE`, an empty or repeated value) returns `400 database/invalid-query`.
+<ParamField query="force" type="boolean" default={false}>
+  `true` hard-deletes the row even on a paranoid table, and needs the service key (except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table). `false`, or leaving it out, keeps the default: soft-delete on a paranoid table. Any other value (`yes`, `1`, `TRUE`, an empty or repeated value) returns `400 database/invalid-query`.
 </ParamField>
+
+## Access
+
+| Caller | `modifyAccess: owner` | `service` |
+|---|---|---|
+| Service key | Allowed | Allowed |
+| Signed-in user | Their own rows only, without `force` | `403 database/access-denied` |
+| No token | Plain-text `401`, no `code` | `403 database/access-denied` |
+
+- `force=true` from anyone but the service key gets `403 database/access-denied`, whatever the setting, unless the table is legacy open.
+- A token that doesn't verify (expired, or for another project) gets a plain-text `403` with no `code`, on every table. The JS SDK refreshes the session and retries on this answer; the React hooks refresh a token shortly before it expires. See [Missing or bad token](/v8/api-reference/getting-started#missing-or-bad-token).
+- On a [legacy-open](/v8/custom-tables#legacy-open-tables) table, every caller may delete any row, with `force` too.
+- A suspended user gets `403 user/suspended`.
+- [What callers get back](/v8/custom-tables#what-callers-get-back) explains each answer.
 
 ## Response
 
@@ -59,14 +71,8 @@ On a **paranoid** table the row is soft-deleted (its `deletedAt` is set) and can
     { "error": "A DELETE request takes no body: send its fields in the query string. Received: `force`.", "code": "database/body-not-allowed", "params": ["force"] }
     ```
   </Accordion>
-  <Accordion title="Unauthorized — 401">
-    The setting needs a signed-in user (`owner` or `signedIn`) and the request has no token. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
-  </Accordion>
-  <Accordion title="Forbidden — 403">
-    The request's token doesn't verify (it expired, or belongs to another project). The SDKs refresh the session and retry on this answer. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
-  </Accordion>
   <Accordion title="Access Denied — 403">
-    A valid caller that `modifyAccess` doesn't allow — for example a signed-in user on `modifyAccess: service` — or `force=true` from anyone but the service key.
+    A valid caller that `modifyAccess` doesn't allow, such as a signed-in user on `modifyAccess: service`. `force=true` from anyone but the service key gets the message `"Only the service key can permanently delete rows."`.
     ```json
     { "error": "Changing or deleting rows of this table needs the service key.", "code": "database/access-denied" }
     ```
@@ -88,8 +94,15 @@ On a **paranoid** table the row is soft-deleted (its `deletedAt` is set) and can
     ```
   </Accordion>
   <Accordion title="Row Not Found — 404">
+    No row has this id, the row is already soft-deleted (without `force`), or, with `modifyAccess: owner`, it belongs to someone else.
     ```json
     { "error": "Row not found in table \"orders\".", "code": "database/row-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Foreign Key Violation — 409">
+    A permanent delete of a row that another table points to with a foreign key added directly in the database. Nothing is deleted. Sublay's own table routes never create foreign keys.
+    ```json
+    { "error": "Row is referenced by table \"order_items\" via constraint \"order_items_orderId_fkey\".", "code": "database/foreign-key-violation", "constraintName": "order_items_orderId_fkey", "referencingTable": "order_items" }
     ```
   </Accordion>
   <Accordion title="Table Busy — 409">
@@ -104,3 +117,12 @@ On a **paranoid** table the row is soft-deleted (its `deletedAt` is set) and can
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useTable`](/v8/hooks/tables/use-table) (`deleteRow`)
+- [Node SDK: `delete`](/v8/node-sdk/tables#delete)
+- [JS SDK: `delete`](/v8/js-sdk/tables#delete)
+- [Restore Row](/v8/api-reference/custom-tables/restore-row)
+- [Bulk Delete Rows](/v8/api-reference/custom-tables/bulk-delete-rows)
+- [Custom Tables](/v8/custom-tables)

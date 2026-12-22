@@ -10,24 +10,24 @@ description: "Permanently drop a column and its data from a custom table"
 | **Bundle** | None |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Drops one column from a custom table.
+Drops one column from a custom table, with every value stored in it, soft-deleted rows included.
 
 <Warning>
-  **This is irreversible** — every value stored in that column is lost.
+  This can't be undone. Adding a column of the same name later creates a new, empty column.
 </Warning>
 
-<Warning>
-  The request always acts as your app, so `actingUserId` is refused (`400 database/unsupported-param`).
-</Warning>
+Row requests that name the column after the answer get `400 database/unknown-column` (or `database/invalid-filter-column` in a filter). A dropped column still takes one of the table's 1,600 column slots: see [Limits](/v8/custom-tables#limits).
+
+Only the service key can call it, and the request always acts as your app: `actingUserId` is refused (`400 database/unsupported-param`).
 
 ## Path Parameters
 
 <ParamField path="tableName" type="string" required>
-  Logical name of the table — pass `orders`, not `custom_orders`.
+  The table's name, exactly as it was created (names are case-sensitive).
 </ParamField>
 
 <ParamField path="columnName" type="string" required>
-  Name of the column to drop. Managed columns (`id`, `createdAt`, `updatedAt`, `deletedAt`) cannot be dropped — the platform owns them, and dropping one would break the table's row machinery. While [owned rows](/v8/custom-tables#owned-rows) are on, `userId` can't be dropped either.
+  The column to drop, case-sensitive. Managed columns (`id`, `createdAt`, `updatedAt`, `deletedAt`) can't be dropped (`400 database/reserved-column`). While [owned rows](/v8/custom-tables#owned-rows) are on, `userId` can't be dropped either (`409 database/owned-column`); turn owned rows off first.
 </ParamField>
 
 ## Response
@@ -58,19 +58,19 @@ Drops one column from a custom table.
     ```
   </Accordion>
   <Accordion title="Elevated Auth Required — 403">
+    The request was made with a user token, or with no token.
     ```json
-    {
-      "error": "Service key required.",
-      "code": "auth/elevated-auth-required"
-    }
+    { "error": "Service key required.", "code": "auth/elevated-auth-required" }
     ```
   </Accordion>
   <Accordion title="Table Not Found — 404">
+    No custom table has this exact name.
     ```json
     { "error": "Table \"orders\" not found.", "code": "database/table-not-found" }
     ```
   </Accordion>
   <Accordion title="Column Not Found — 404">
+    The table has no column with this exact name.
     ```json
     { "error": "Column \"status\" not found on this table.", "code": "database/column-not-found" }
     ```
@@ -82,7 +82,7 @@ Drops one column from a custom table.
     ```
   </Accordion>
   <Accordion title="Table Busy — 409">
-    The table is being changed by another request and the change didn't get its turn within 5 seconds. Nothing was changed; retry.
+    Another change to the table, or row requests in progress on it, held it for more than 5 seconds. Nothing was changed; retry.
     ```json
     { "error": "The table is being changed. Retry the request.", "code": "database/table-busy" }
     ```
@@ -93,3 +93,10 @@ Drops one column from a custom table.
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [Node SDK: `dropColumn`](/v8/node-sdk/tables-management#dropcolumn)
+- [Add Column](/v8/api-reference/custom-tables/add-column)
+- [Fetch Table](/v8/api-reference/custom-tables/get-table)
+- [Drop Table](/v8/api-reference/custom-tables/drop-table)

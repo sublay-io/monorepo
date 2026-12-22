@@ -1,7 +1,7 @@
 ---
 title: "List OAuth Identities"
 api: "GET /v8/:projectId/oauth/identities"
-description: "List all OAuth identities linked to the current user"
+description: "List the sign-in providers connected to the signed-in user"
 ---
 
 | Request | `GET /v8/:projectId/oauth/identities` |
@@ -10,58 +10,93 @@ description: "List all OAuth identities linked to the current user"
 | **Bundle** | None |
 | **Rate limit** | None |
 
-Returns all OAuth identities linked to the authenticated user's account, ordered by creation date. Use this to display connected accounts on a settings page, so users can spot a connection they don't recognise and remove it with [Unlink Identity](/v8/api-reference/oauth/unlink-identity) — for example after a [password reset](/v8/api-reference/auth/reset-password), which keeps connected sign-ins.
+Returns every sign-in connected to the signed-in user, oldest first, and whether the user has a password. Use it for a "connected accounts" settings screen, so users can see how they sign in and remove a connection they don't recognise with [Unlink OAuth Identity](/v8/api-reference/oauth/unlink-identity). A [password reset](/v8/api-reference/auth/reset-password) keeps connected sign-ins, so this is where a user who lost control of their account finds one an intruder added.
 
-Requires the user's own access token; a service key is refused.
+Only the user's own access token works: a service key is refused (`403 oauth/user-token-required`) and `actingUserId` is refused (`400 oauth/acting-user-not-allowed`).
 
 ## Headers
 
 <ParamField header="Authorization" type="string" required>
-  `Bearer {accessToken}` — a valid access token for the authenticated user.
+  `Bearer {accessToken}`: the signed-in user's access token.
 </ParamField>
 
 ## Response
 
+```json
+{
+  "data": [
+    {
+      "id": "7c1e4a2b-9d3f-4b8e-a6c5-2f0d1e9b8a74",
+      "provider": "google",
+      "providerAccountId": "109876543210987654321",
+      "email": "alice@example.com",
+      "name": null,
+      "avatar": null,
+      "isVerified": true,
+      "createdAt": "2026-11-02T08:30:00.000Z"
+    },
+    {
+      "id": "e2b8d6f1-3a5c-4e7d-9b0a-6c4f2d1e8b39",
+      "provider": "github",
+      "providerAccountId": "5839201",
+      "email": "Alice@Example.com",
+      "name": "Alice Doe",
+      "avatar": "https://avatars.githubusercontent.com/u/5839201?v=4",
+      "isVerified": true,
+      "createdAt": "2026-12-01T14:05:00.000Z"
+    }
+  ],
+  "hasPassword": false
+}
+```
+
 <ResponseField name="data" type="OAuthIdentity[]">
-  Array of linked identities, ordered oldest first.
+  The connected sign-ins, oldest first. Empty for a user who signs in only with a password.
   <Expandable title="properties">
     <ResponseField name="id" type="string">
-      Unique identity ID (UUID).
+      The connection's ID (UUID). Pass it to [Unlink OAuth Identity](/v8/api-reference/oauth/unlink-identity).
     </ResponseField>
     <ResponseField name="provider" type="string">
-      OAuth provider name (e.g., `"google"`, `"github"`, `"external"`).
+      `"google"`, `"github"`, `"apple"` or `"facebook"`, or `"external"` for a sign-in through your own login ([external sign-in](/v8/sdk/authentication/external)).
     </ResponseField>
     <ResponseField name="providerAccountId" type="string">
-      The user's account ID at the provider.
+      The user's ID at the provider; for `"external"`, the user ID your login sent.
     </ResponseField>
     <ResponseField name="email" type="string | null">
-      Email address returned by the provider.
+      The email the provider gave at the last sign-in, as the provider spells it. For `"external"`, the user's own email when the connection was made.
     </ResponseField>
     <ResponseField name="name" type="string | null">
-      Name returned by the provider.
+      The name the provider gave. Always `null` for Google; for Apple, only set when it was sent on the first sign-in.
     </ResponseField>
     <ResponseField name="avatar" type="string | null">
-      Avatar URL returned by the provider.
+      The avatar URL the provider gave. Always `null` for Google and Apple.
     </ResponseField>
     <ResponseField name="isVerified" type="boolean">
-      Whether the provider marked the email as verified.
+      Whether the provider said the email was verified when the connection was made. Always `false` for `"external"`.
     </ResponseField>
     <ResponseField name="createdAt" type="string">
-      ISO timestamp of when the identity was linked.
+      When the sign-in was connected (ISO 8601).
     </ResponseField>
   </Expandable>
 </ResponseField>
 
 <ResponseField name="hasPassword" type="boolean">
-  Whether the user has a password set. `false` for OAuth-only accounts. Use this
-  to decide whether to prompt the user to
-  [set an initial password](/v8/api-reference/auth/set-password) before letting
-  them unlink their last identity.
+  Whether the user has a password. A user with no password can't remove their last connection (`400 oauth/last-identity`), so offer to [set a password](/v8/api-reference/auth/set-password) first.
 </ResponseField>
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Acting User Not Allowed — 400">
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. A user token always acts as its own user. (A service key gets the `403` below instead.)
+
+    ```json
+    {
+      "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.",
+      "code": "oauth/acting-user-not-allowed"
+    }
+    ```
+  </Accordion>
   <Accordion title="User Token Required — 403">
     A service key called this endpoint, with or without `actingUserId`. It needs the signed-in user's own access token.
 
@@ -72,20 +107,12 @@ Requires the user's own access token; a service key is refused.
     }
     ```
   </Accordion>
-  <Accordion title="Acting User Not Allowed — 400">
-    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. A user token always acts as its own user. (A service key gets the `403` above instead.)
-
-    ```json
-    {
-      "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.",
-      "code": "oauth/acting-user-not-allowed"
-    }
-    ```
-  </Accordion>
 </AccordionGroup>
 
 ## See Also
 
 - [`useOAuthIdentities` hook](/v8/hooks/auth/use-oauth-identities)
-- [Unlink Identity](/v8/api-reference/oauth/unlink-identity)
-- [OAuth integration guide](/v8/sdk/authentication/oauth)
+- [`oauth.fetchIdentities`](/v8/js-sdk/oauth#fetchidentities) in `@sublay/js`
+- [Unlink OAuth Identity](/v8/api-reference/oauth/unlink-identity)
+- [Link OAuth Provider](/v8/api-reference/oauth/link)
+- [OAuth guide](/v8/sdk/authentication/oauth)

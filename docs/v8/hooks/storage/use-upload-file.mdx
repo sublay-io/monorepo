@@ -16,69 +16,144 @@ Uploads a file to Sublay storage without any server-side processing. The raw fil
 
 For images that need resizing or format conversion, use [`useUploadImage`](/v8/hooks/storage/use-upload-image) instead.
 
-The uploaded file isn't attached to anything. A file that belongs to a record is sent with that record's own hook (for example, the images of [`useCreateEntity`](/v8/hooks/entities/use-create-entity)).
+The uploaded file isn't attached to anything, and nothing attaches it later. A file that belongs to a record is sent with that record's own hook (for example, the `files` of [`useCreateEntity`](/v8/hooks/entities/use-create-entity)). Keep the returned `id` with your own data (a record's `metadata`, say): any signed-in user of the project can read a file attached to nothing by its id, only its owner can delete it ([Delete File](/v8/api-reference/storage/delete-file)), and nothing deletes it automatically. The React SDK has no hook that deletes a file: when your app stops using one, delete it from your server with the Node SDK's [`deleteFile`](/v8/node-sdk/storage#deletefile), naming its owner as `actingUserId`.
 
-<Note>Requires an authenticated user. The hook uses the private axios instance and will throw if no session is active.</Note>
+The user must be signed in: the file belongs to them. Without a session the request is refused with status `401`. A [suspended](/v8/sdk/moderation/suspensions) user's upload rejects with a `SuspendedError` (`user/suspended`). Nothing in your app's state changes besides the hook's own `uploading` and `progress`: show the returned File yourself.
 
 ## Usage Example
 
+A file attachment with a progress bar. Its link is rendered through [`useFileLinks`](/v8/hooks/storage/use-file-links) so it keeps working after it expires:
+
 ```tsx
-import { useUploadFile } from "@sublay/react-js";
+import { useEffect, useState, type ChangeEvent } from "react";
+import {
+  useUploadFile,
+  useFileLinks,
+  useUser,
+  toSublayError,
+  type File as SublayFile,
+} from "@sublay/react-js";
 
-function DocumentUploader() {
+export function AttachmentPicker() {
+  const { user } = useUser();
   const { uploadFile, uploading, progress } = useUploadFile();
+  const [attachment, setAttachment] = useState<SublayFile | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const current = useFileLinks(attachment);
 
-  const handleFile = async (file: File) => {
-    const result = await uploadFile({
-      file,
-      pathParts: ["documents"],
-      metadata: { label: "Attachment" },
-    });
+  // Another account starts with an empty picker.
+  useEffect(() => {
+    setAttachment(null);
+    setError(null);
+  }, [user?.id]);
 
-    saveFileId(result.id); // Store the id: the link in result.originalPath expires
+  if (!user) return <p>Sign in to attach a file.</p>;
+
+  const handleChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setError(null);
+    try {
+      const uploaded = await uploadFile({ file, metadata: { label: "Attachment" } });
+      // Save uploaded.id with your own record: the link in uploaded.originalPath expires.
+      setAttachment(uploaded);
+    } catch (err) {
+      setError(messageFor(err));
+    }
   };
 
   return (
     <div>
-      <input type="file" onChange={e => e.target.files && handleFile(e.target.files[0])} />
-      {uploading && <p>Uploading... {progress}%</p>}
+      <input type="file" onChange={handleChange} disabled={uploading} />
+      {uploading && <progress value={progress} max={100} />}
+      {error && <p role="alert">{error}</p>}
+      {current && (
+        <a href={current.originalPath} target="_blank" rel="noreferrer">
+          {String(current.metadata.originalFilename ?? "Attachment")} ({Math.ceil(current.originalSize / 1024)} KB)
+        </a>
+      )}
     </div>
   );
 }
+
+function messageFor(err: unknown): string {
+  switch (toSublayError(err).code) {
+    case "storage/unsupported-file-type":
+      return "This kind of file can't be attached. Choose another file.";
+    case "storage/file-too-large":
+      return "That file is too large. Choose a smaller one.";
+    case "user/suspended":
+      return "Your account is suspended, so you can't upload files.";
+    case "project/quota-reached":
+      return "Uploads aren't available right now. Try again later.";
+    default:
+      return "The upload failed. Try again.";
+  }
+}
 ```
+
+In React Native and Expo, pass `{ uri, name, type }` from your document or image picker as `file`. Send `type` when the picker gives one: without it the hook sends `application/octet-stream`, and the server then labels the file from its contents when it recognises the format and stores it as `application/octet-stream` (type `other`) when it doesn't ([Stored MIME type](/v8/data-models/file#stored-mime-type)).
 
 ## Parameters
 
-`uploadFile({ file, pathParts?, metadata?, onProgress? })` takes one object:
+Passed to the returned `uploadFile` function, as one object.
 
 <ParamField body="file" type="BrowserFile | RNFile" required>
-  The file to upload, up to 50 MB (or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits) for standalone files), of a type the project [accepts](/v8/sdk/storage/upload-settings#accepted-file-types). In the browser, pass a standard `File` object. In React Native, pass `{ uri, name, type? }`.
+  The file to upload, up to 50 MB (or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits) for standalone files), of a type the project [accepts](/v8/sdk/storage/upload-settings#accepted-file-types). In the browser, pass a standard `File` object; it is sent under its own name and type. In React Native, pass `{ uri, name, type? }` (`RNFile`); without `type` the file is sent as `application/octet-stream`. A missing `file` rejects with a `SublayError` before anything is sent.
 </ParamField>
 
 <ParamField body="pathParts" type="string[]">
-  Sub-folders for the stored file, under the project's base folder for standalone files (`files` by default), sent as the top-level `pathParts` field. The new file's id is always added after them: `["documents", "user-123"]` stores the file at `files/documents/user-123/<fileId>/<filename>`. Allowed unless the project's settings turn client sub-folders off for standalone files (`400 storage/client-folders-off`). Folders follow the same [folder rules](/v8/sdk/storage/upload-settings#folder-rules) as every other upload: an empty or blank folder, or one that is, or contains, `.` or `..`, or that contains `?`, `#` or an encoded slash, is refused with `400 storage/invalid-body`, as are folders that, with the base folder, take more than 500 bytes (UTF-8) joined by `/`.
+  Sub-folders for the stored file, under the project's base folder for standalone files (`files` by default), sent as the top-level `pathParts` field. The new file's id is always added after them: `["documents", "user-123"]` stores the file at `files/documents/user-123/<fileId>/<filename>`. Allowed unless the project's settings turn client sub-folders off for standalone files (`400 storage/client-folders-off`). Folders follow the same [folder rules](/v8/sdk/storage/upload-settings#folder-rules) as every other upload: an empty or blank folder, or one that is, or contains, `.` or `..`, or that contains `?`, `#` or an encoded slash, is refused with `400 storage/invalid-body`, as are folders that, with the base folder, take more than 500 bytes (UTF-8) joined by `/`. A value that isn't an array rejects before anything is sent.
 </ParamField>
 
 <ParamField body="metadata" type="Record<string, any>">
-  Custom key-value data stored on the file. The server adds `originalFilename` alongside, replacing any value of yours under that key.
+  Custom key-value data stored on the file, up to 64 KB as JSON (more is refused with `400 storage/invalid-body`). The server adds `originalFilename` alongside, replacing any value of yours under that key.
 </ParamField>
 
 <ParamField body="onProgress" type="(progress: number) => void">
-  Called with upload percentage (0–100) during the multipart upload. Not sent to the server.
+  Called with upload percentage (0–100) during the multipart upload, when the size of the body is known. Not sent to the server.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="uploadFile" type="(props: UploadFileProps) => Promise<File>">
-  Async function that performs the upload and resolves with the [File](/v8/data-models/file), keyed `id`, the same shape [Fetch File](/v8/api-reference/storage/fetch-file) returns. The file is stored as uploaded, so `image` is `null`, even for an image; `originalPath` is its signed link.
+  Uploads the file and resolves with the [File](/v8/data-models/file) (`201`), keyed `id`, the same shape [Fetch File](/v8/api-reference/storage/fetch-file) returns. The file is stored as uploaded, so `image` is `null`, even for an image; `originalPath` is its signed link. Rejects with a `SublayError` carrying the server's `code` (see [Error Codes](#error-codes)) and `status`, or with a `SuspendedError` for a suspended user. There is no timeout and no way to cancel an upload once it has started.
 </ResponseField>
 
 <ResponseField name="uploading" type="boolean">
-  `true` while the upload is in progress.
+  `true` while an upload started by this hook is in progress.
 </ResponseField>
 
 <ResponseField name="progress" type="number">
-  Upload percentage (0–100). Resets to `0` when the upload finishes.
+  Upload percentage (0–100). Resets to `0` when the upload finishes or fails.
 </ResponseField>
 
-<Note>The File's `originalMimeType` is the type the file was sent with, checked against its contents, and its `type` (`"image"`, `"video"`, `"audio"`, `"document"`, `"archive"` or `"other"`) comes from it: a PDF becomes `"document"`, an MP3 `"audio"`, a ZIP `"archive"`. See [File type](/v8/data-models/file#file-type).</Note>
+One hook tracks one upload at a time: when two run at once, `uploading` and `progress` follow whichever changed last. To upload several files together, give each its own `onProgress`, or its own component.
+
+## Error Codes
+
+| Code | Meaning |
+|------|---------|
+| `storage/unsupported-file-type` | A program, script, installer, disk image, Office file with macros or legacy PowerPoint file, a file that couldn't be checked, or a type the project doesn't accept for standalone files. `message` names the file. |
+| `storage/file-too-large` | Over 50 MB, or over the project's size limit for standalone files. |
+| `storage/client-folders-off` | `pathParts` was sent, but the project turns client sub-folders off for standalone files. |
+| `storage/invalid-body` | `pathParts` or `metadata` breaks its rules. |
+| `user/suspended` | The user is suspended (a `SuspendedError`). |
+| `project/quota-reached` | The project's file storage is full. |
+
+See [Upload File](/v8/api-reference/storage/upload-file#error-responses) for the rest.
+
+## Notes
+
+- The File's `originalMimeType` is the type the file was sent with, checked against its contents, and its `type` (`"image"`, `"video"`, `"audio"`, `"document"`, `"archive"` or `"other"`) comes from it: a PDF becomes `"document"`, an MP3 `"audio"`, a ZIP `"archive"`. See [File type](/v8/data-models/file#file-type).
+- The stored bytes count toward the project's file storage until the file is deleted ([Storage usage and deletion](/v8/data-models/file#storage-usage-and-deletion)).
+
+## See Also
+
+- [`useUploadImage`](/v8/hooks/storage/use-upload-image)
+- [`useFileLinks`](/v8/hooks/storage/use-file-links)
+- [Upload File](/v8/api-reference/storage/upload-file)
+- [Storage overview](/v8/sdk/storage/overview)
+- [Upload settings](/v8/sdk/storage/upload-settings)
+- [File data model](/v8/data-models/file)

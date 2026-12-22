@@ -1,6 +1,6 @@
 ---
 title: "Add account"
-description: "Link a new user account to the current app instance"
+description: "Sign in to another account while keeping the current one stored"
 icon: "plug"
 ---
 
@@ -12,7 +12,7 @@ icon: "plug"
 
 ## Overview
 
-`useAddAccount` returns an `addAccount` function that clears the active auth state, allowing the user to sign into a new account. Previously stored accounts are not removed — they remain in the accounts map and can be restored with `useSwitchAccount`.
+`useAddAccount` returns an `addAccount` function that ends the current session on this screen, so your app shows its sign-in UI for another account. Nothing is signed out on the server: the current account stays stored, and the user comes back to it with [`useSwitchAccount`](/v8/hooks/auth/use-switch-account). It makes no request.
 
 After the user completes sign-in, the new account is added to the accounts map automatically.
 
@@ -40,6 +40,7 @@ function AddAccountButton() {
 ```
 
 ```tsx React Native
+import { Button } from "react-native";
 import { useAddAccount } from "@sublay/react-native";
 
 function AddAccountButton() {
@@ -106,14 +107,10 @@ coming back.
   **`accountLimitReached` clears asynchronously.** The clear rides the same
   effect that records a successful admission, so it lands **one render after**
   the sign-in call resolves — not synchronously inside it. This is fine for
-  rendering, and wrong for reading:
-
-  ```tsx
-  await signInWithEmailAndPassword({ email, password });
-  if (accountLimitReached) showCapError();   // ⛔ reads the PRE-effect value
-  ```
-
-  That read can return a `true` left over from an earlier, unrelated refusal.
+  rendering, and wrong for reading: checking `accountLimitReached` in the same
+  function right after `await signInWithEmailAndPassword(...)` reads the value
+  from before the effect, which can be a `true` left over from an earlier,
+  unrelated refusal.
   Render the flag instead of sampling it, and the next render has the settled
   value.
 </Warning>
@@ -140,6 +137,10 @@ It is also readable from [`useAccounts`](/v8/hooks/auth/use-accounts).
 For what the refusal leaves behind on each path, see
 [Reaching the account limit](/v8/sdk/authentication/multi-account#reaching-the-account-limit).
 
-## Integration Guide
+## See Also
 
-For multi-account integration guidance, see [Multi-Account](/v8/sdk/authentication/multi-account).
+- [Multi-Account guide](/v8/sdk/authentication/multi-account) — including a complete account switcher
+- [`useAccounts`](/v8/hooks/auth/use-accounts)
+- [`useSwitchAccount`](/v8/hooks/auth/use-switch-account)
+- [`useAuth`](/v8/hooks/auth/use-auth) — sign in to the new account
+- [`useOAuthSignIn`](/v8/hooks/auth/use-oauth-sign-in)

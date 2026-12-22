@@ -1,5 +1,5 @@
 ---
-title: "Get Table"
+title: "Fetch Table"
 api: "GET /v8/:projectId/db/tables/:tableName"
 description: "Describe a custom table: its columns, flags and access settings"
 ---
@@ -10,16 +10,14 @@ description: "Describe a custom table: its columns, flags and access settings"
 | **Bundle** | None |
 | **Rate limit** | 500 requests per 5 minutes per IP |
 
-Returns a custom table's columns, its `timestamps` / `paranoid` flags, and its [access settings](/v8/custom-tables#access-control).
+Returns a custom table's columns, its `timestamps` and `paranoid` flags, and its [access settings](/v8/custom-tables#access-control). Use it to check what a table looks like before you add columns or change its settings, or to see whether a table is [legacy open](/v8/custom-tables#legacy-open-tables). There is no endpoint that lists a project's tables; the dashboard's **Database** view shows them.
 
-<Warning>
-  The request always acts as your app, so `actingUserId` is refused (`400 database/unsupported-param`).
-</Warning>
+Only the service key can call it, and the request always acts as your app: `actingUserId` is refused (`400 database/unsupported-param`).
 
 ## Path Parameters
 
 <ParamField path="tableName" type="string" required>
-  Logical name of the custom table — pass `orders`, not `custom_orders`.
+  The table's name, exactly as it was created (names are case-sensitive).
 </ParamField>
 
 ## Response
@@ -27,11 +25,11 @@ Returns a custom table's columns, its `timestamps` / `paranoid` flags, and its [
 Returns HTTP `200`.
 
 <ResponseField name="name" type="string">
-  The logical table name.
+  The table's name.
 </ResponseField>
 
 <ResponseField name="columns" type="object[]">
-  The table's own columns, in table order. The managed columns (`id`, `createdAt`, `updatedAt`, `deletedAt`) are not listed. On a table with owned rows, the `userId` author column is listed.
+  The table's own columns, in table order. The managed columns (`id`, `createdAt`, `updatedAt`, `deletedAt`) are not listed. A `userId` column is listed like any other, whether or not it is the author column; `ownedRows` says which.
 
   <Expandable title="Column fields">
     <ResponseField name="name" type="string">
@@ -62,7 +60,7 @@ Returns HTTP `200`.
 </ResponseField>
 
 <ResponseField name="legacyOpen" type="boolean">
-  `true` for a [legacy-open](/v8/custom-tables#legacy-open-tables) table: anyone can run every row operation, and the three settings below are not applied. Turn it off with [Update Table Access](/v8/api-reference/custom-tables/update-table-access).
+  `true` for a [legacy-open](/v8/custom-tables#legacy-open-tables) table: anyone, with or without a token, can run every row operation (a token that doesn't verify is still refused with a bare `403`), and the three settings below are not applied (they read `service` until you choose them). Turn it off with [Update Table Access](/v8/api-reference/custom-tables/update-table-access).
 </ResponseField>
 
 <ResponseField name="readAccess" type="string">
@@ -111,14 +109,13 @@ Returns HTTP `200`.
     ```
   </Accordion>
   <Accordion title="Elevated Auth Required — 403">
+    The request was made with a user token, or with no token.
     ```json
-    {
-      "error": "Service key required.",
-      "code": "auth/elevated-auth-required"
-    }
+    { "error": "Service key required.", "code": "auth/elevated-auth-required" }
     ```
   </Accordion>
   <Accordion title="Table Not Found — 404">
+    No custom table has this exact name.
     ```json
     { "error": "Table \"notes\" not found.", "code": "database/table-not-found" }
     ```
@@ -129,3 +126,11 @@ Returns HTTP `200`.
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [Node SDK: `fetchTable`](/v8/node-sdk/tables-management#fetchtable)
+- [Custom Tables](/v8/custom-tables)
+- [Update Table Access](/v8/api-reference/custom-tables/update-table-access)
+- [Add Column](/v8/api-reference/custom-tables/add-column)
+- [Create Table](/v8/api-reference/custom-tables/create-table)

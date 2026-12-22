@@ -1,7 +1,7 @@
 ---
 title: "Register Device"
 api: "POST /v8/:projectId/push-notifications/devices"
-description: "Register a device to receive push notifications for the authenticated user"
+description: "Bind a device's push token or web push subscription to the signed-in user"
 ---
 
 | Request | `POST /v8/:projectId/push-notifications/devices` |
@@ -10,52 +10,96 @@ description: "Register a device to receive push notifications for the authentica
 | **Bundle** | [`push`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Registers a push device for the currently authenticated user. Re-registering the same physical device for the same user updates the existing record instead of creating a duplicate.
+Binds a device to the signed-in user, so pushes for that user reach it: Sublay's automatic pushes and the ones your server sends with [Send Push Notification](/v8/api-reference/push-notifications/send). The device is identified by its APNs or FCM token (iOS, Android) or by its web push subscription's `endpoint` (web).
 
-A device can serve several accounts at once. Registrations are unique per `(device, user)` pair, so registering a device that is already registered by a different user (e.g. a shared device, or a second account signed in on the same phone) **adds a second binding** — it does not reassign or replace the first user's registration. Each bound account then receives its own notifications on that device.
+- **Registering again refreshes.** The same token or endpoint registered again by the same user updates that binding instead of adding one.
+- **One device, several accounts.** A device registered by a different user gets a second binding; the first user's binding stays. Each account bound to a device gets its own copy of every push meant for it. Unbinding is the job of the account that leaves: see [What Removes a Binding](#what-removes-a-binding).
+- **No limit per user.** A user can have any number of devices bound.
+- **Needs a live session.** A binding outlives the session that made it, so the access token's session must still exist. An access token whose session has ended (sign-out, password reset, or the account taken over by a provider sign-in while its email was unconfirmed) gets `401 auth/session-ended` for up to 30 minutes, until the token expires.
 
-Requires end-user authentication (`Authorization: Bearer <accessToken>`). A service key is refused (`403 push-device/user-token-required`) — this endpoint has no acting-as-a-user path by design (see [Security note](#security-note)).
+Only the user's own access token can register a device. A service key is refused, with or without `actingUserId`: a server that could bind any token to any user could send that user's notifications to a device it controls.
+
+Registering doesn't check the token with the provider. A wrong or dead token is stored and removed the first time a provider reports it dead.
 
 ## Body Parameters
 
 <ParamField body="platform" type="string" required>
-  The device platform. One of `"ios"`, `"android"`, or `"web"`.
+  Which provider delivers to the device: `"ios"` (APNs), `"android"` (FCM) or `"web"` (web push). Anything else is refused with `400 push-device/invalid-body`.
 </ParamField>
 
 <ParamField body="token" type="string">
-  The APNs or FCM device token, up to 1,000 characters. Required when `platform` is `"ios"` or `"android"`.
+  The device's native token: the APNs device token for `"ios"`, the FCM registration token for `"android"`. Not an Expo push token: Sublay sends to APNs and FCM directly. Required for `"ios"` and `"android"`, 1 to 1,000 characters; missing, empty or longer is refused with `400 push-device/invalid-body`. Ignored for `"web"`.
 </ParamField>
 
 <ParamField body="subscription" type="object">
-  The Web Push subscription object. Required when `platform` is `"web"`.
+  The browser's web push subscription, as `PushSubscription.toJSON()` gives it. Required for `"web"` (`400 push-device/invalid-body` without it). Ignored for `"ios"` and `"android"`. Other keys, such as `expirationTime`, are ignored.
   <Expandable title="subscription fields">
     <ParamField body="endpoint" type="string" required>
-      The push subscription endpoint URL provided by the browser's `PushManager`, up to 1,000 characters.
+      The push service URL the browser gave the subscription, 1 to 1,000 characters. It identifies the device.
     </ParamField>
     <ParamField body="keys.p256dh" type="string" required>
-      The P-256 Diffie-Hellman public key, Base64-encoded.
+      The subscription's public key, Base64 or Base64url, not empty.
     </ParamField>
     <ParamField body="keys.auth" type="string" required>
-      The authentication secret, Base64-encoded.
+      The subscription's authentication secret, Base64 or Base64url, not empty.
     </ParamField>
   </Expandable>
 </ParamField>
 
-## Security Note
+## What Removes a Binding
 
-Unlike most other write endpoints, this endpoint takes no `actingUserId` and cannot be called with a service key. Allowing a backend to register an arbitrary token for an arbitrary user would let it redirect that user's push notifications to an attacker-controlled device. Registration must always come from the end user's own session.
+| What happens | Bindings removed |
+|---|---|
+| [Deregister Device](/v8/api-reference/push-notifications/deregister-device) | The caller's binding on that device |
+| [Sign out](/v8/api-reference/auth/sign-out) with `pushDevice` | That account's binding on that device, in the same transaction as the sign-out |
+| [Change password](/v8/api-reference/auth/change-password) | Every binding of the user except the device named in its `pushDevice` |
+| [Reset password](/v8/api-reference/auth/reset-password) | Every binding of the user |
+| A provider or external sign-in takes over an account whose email was never confirmed | Every binding of that account |
+| The user is deleted | Every binding of the user |
+| A provider reports the token dead (uninstalled app, expired subscription) on any send | Every binding on that device, for every account |
+| The `push` bundle is removed | Every binding in the project |
+
+Sign-out without `pushDevice` leaves the binding: the device keeps receiving that account's pushes. The SDKs send `pushDevice` for you once the device has registered.
 
 ## Response
 
-Returns the stored device record: HTTP `201` when this call registers the device for the user, `200` when the user already had it registered and the call refreshes it.
+`201 Created` when this call adds the user's binding, `200 OK` when the user already had it and the call refreshed it. Either way the body is the stored binding.
+
+<ResponseField name="id" type="string">
+  The binding's id.
+</ResponseField>
+
+<ResponseField name="userId" type="string">
+  The signed-in user.
+</ResponseField>
+
+<ResponseField name="platform" type='"ios" | "android" | "web"'>
+  As sent.
+</ResponseField>
+
+<ResponseField name="payload" type="string | object">
+  The `token` for `"ios"` and `"android"`; the `subscription` (`endpoint` and `keys`) for `"web"`.
+</ResponseField>
+
+<ResponseField name="deviceKey" type="string">
+  What identifies the device: the token, or the subscription's `endpoint`.
+</ResponseField>
+
+<ResponseField name="createdAt" type="string">
+  When the binding was first made.
+</ResponseField>
+
+<ResponseField name="updatedAt" type="string">
+  When it was last registered.
+</ResponseField>
 
 ```json
 {
-  "id": "b6f2…",
-  "userId": "a41c…",
+  "id": "6f1c2a9e-4b7d-4c1e-9a53-2d8e7f0b1c44",
+  "userId": "a41c7e2b-9d3f-4f61-8b2a-5e0c9d7f3a18",
   "platform": "ios",
-  "payload": "apns-device-token",
-  "deviceKey": "apns-device-token",
+  "payload": "80f3c1d2e4b5a6978899aabbccddeeff00112233445566778899aabbccddeeff",
+  "deviceKey": "80f3c1d2e4b5a6978899aabbccddeeff00112233445566778899aabbccddeeff",
   "createdAt": "2026-08-19T10:12:04.881Z",
   "updatedAt": "2026-08-19T10:12:04.881Z"
 }
@@ -64,29 +108,18 @@ Returns the stored device record: HTTP `201` when this call registers the device
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="No Credential — 401">
-    Plain-text `Unauthorized`, with no JSON body and no `code`. Returned when the
-    request carries no `Authorization` header at all.
-  </Accordion>
-  <Accordion title="Rejected Credential — 403">
-    Plain-text `Forbidden`, with no JSON body and no `code`. Returned when the
-    access token is malformed, has the wrong signature, or has **expired** — the
-    common case, since access tokens live 30 minutes. Refresh the access token
-    and retry; do not treat this as a permanent refusal.
-  </Accordion>
-  <Accordion title="User Token Required — 403">
+  <Accordion title="Invalid Body — 400">
+    `platform` isn't one of the three values, the field its platform needs is missing, or a field is empty or too long. `param` names the field.
     ```json
     {
-      "error": "This endpoint needs the user's own access token; a service key can't use it.",
-      "code": "push-device/user-token-required"
+      "error": "token: token is required for platform 'ios' or 'android'.",
+      "code": "push-device/invalid-body",
+      "param": "token"
     }
     ```
-    Returned when a service key is used, with or without `actingUserId`, before the body is checked. This endpoint has no
-    acting-as-a-user path by design (see [Security note](#security-note)).
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. A user token always acts as its own user. (A service key gets the `403` above instead.)
-
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. A user token always acts as its own user.
     ```json
     {
       "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.",
@@ -94,54 +127,27 @@ Returns the stored device record: HTTP `201` when this call registers the device
     }
     ```
   </Accordion>
-  <Accordion title="Invalid Body — 400">
-    ```json
-    { "error": "...", "code": "push-device/invalid-body" }
-    ```
-    Returned when `platform` is unrecognized, or when the required `token` / `subscription` field is missing for the given platform.
-  </Accordion>
-  <Accordion title="Bundle Not Installed — 403">
-    ```json
-    {
-      "error": "This endpoint needs tables that aren't installed in this project (PushProviderConfigs, PushDevices, NotificationPreferences). Install their bundle from the dashboard.",
-      "code": "database/tables-not-available",
-      "missingTables": ["PushProviderConfigs", "PushDevices", "NotificationPreferences"],
-      "bundleId": "push",
-      "dashboardUrl": "https://…/<projectId>/database"
-    }
-    ```
-    Returned when the `push` bundle is not installed for this project.
-  </Accordion>
-  <Accordion title="Bundle Provisioning — 503">
-    ```json
-    {
-      "error": "The \"push\" bundle is being installed for this project. Try again shortly.",
-      "code": "database/tables-provisioning",
-      "missingTables": ["PushProviderConfigs", "PushDevices", "NotificationPreferences"],
-      "bundleId": "push"
-    }
-    ```
-    Returned while the `push` bundle is mid-install. Retry shortly.
-  </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    { "error": "Internal server error.", "code": "push-device/server-error" }
-    ```
-    The registration could not be written. No diagnostic detail is returned;
-    retry.
-  </Accordion>
   <Accordion title="Session Ended — 401">
+    The access token is still valid, but its session has ended. Sign in again, then register.
     ```json
     { "error": "This session has ended. Sign in again.", "code": "auth/session-ended" }
     ```
-    The access token is still valid, but its session no longer exists (signed out, password reset, or the account was claimed by a provider sign-in after its email went unverified). A device binding outlives the session that makes it, so registering needs a live session. Sign in again.
+  </Accordion>
+  <Accordion title="User Token Required — 403">
+    A service key called this endpoint, with or without `actingUserId`. Only the user's own access token can register a device.
+    ```json
+    {
+      "error": "This endpoint needs the user's own access token; a service key can't use it.",
+      "code": "push-device/user-token-required"
+    }
+    ```
   </Accordion>
 </AccordionGroup>
 
-**Rate limit:** 50 requests per 5 minutes per IP. Exceeding it returns `429` `request/rate-limited`.
-
 ## See Also
 
-- [Delete Device](/v8/api-reference/push-notifications/deregister-device)
-- [`usePushRegistration`](/v8/hooks/push/use-push-registration)
-- [Push Notifications overview](/v8/push-notifications)
+- [`usePushRegistration`](/v8/hooks/push/use-push-registration): registers the device for you, with the adapter for your platform
+- [Deregister Device](/v8/api-reference/push-notifications/deregister-device)
+- [Fetch VAPID Public Key](/v8/api-reference/push-notifications/get-vapid-public-key): the key a browser subscribes with
+- [Sign Out](/v8/api-reference/auth/sign-out): unbinds the device in the same request
+- [Push Notifications](/v8/push-notifications)

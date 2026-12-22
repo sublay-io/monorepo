@@ -1,6 +1,6 @@
 ---
 title: "Use notification preferences"
-description: "Read and update the current user's disabled push notification types"
+description: "Read and change which types of push notification the signed-in user gets"
 icon: "bell-slash"
 ---
 
@@ -12,85 +12,100 @@ icon: "bell-slash"
 
 ## Overview
 
-`useNotificationPreferences` reads and updates the signed-in user's push notification preferences — the set of event types they've disabled for push. Use it to build a notification-settings screen with a per-type toggle.
+`useNotificationPreferences` reads and saves the types of push notification the signed-in user has turned off, for a settings screen with a switch per type. The preferences are stored on the server, so they apply to all of the user's devices.
 
-Disabling a type suppresses **push only** — the in-app notification is still written, so the bell/inbox is unaffected. A user with no preferences is all-on (`disabledTypes` is `[]`).
+- They decide only which of Sublay's automatic pushes are sent. In-app notifications still arrive, and pushes your server sends with [`push.send`](/v8/node-sdk/push-notifications#send) aren't filtered.
+- A user who never saved anything has every type on: `disabledTypes` is `[]`.
+- A type the project switched off in the dashboard is sent to nobody, whatever the user saves. Hide those types from your screen.
+- It needs a signed-in user. Signed out, it loads nothing and `disabledTypes` stays `undefined`. After an account switch it loads the new account's preferences.
 
-<Note>Requires an authenticated user and the `push` bundle installed on the project.</Note>
-
-<Note>
-  **Not the same as [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle).** This hook controls **which event types** the signed-in user receives. That one controls **whether an account is bound to this device at all** — and works on any stored account, not just the active one. An account silenced there receives nothing on that device regardless of what is set here, and these preferences are left untouched, applying again as soon as it is turned back on.
-</Note>
+The valid types are exported as `PUSH_EVENT_TYPES`; what each one is for is in [The Event Palette](/v8/notification-preferences#the-event-palette). To turn push off for one conversation, use [`useMuteConversation`](/v8/hooks/chat/conversations/use-mute-conversation). To turn off everything for an account on this device only, use [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle).
 
 ## Usage Example
 
 ```tsx
-import { useNotificationPreferences, PUSH_EVENT_TYPES } from "@sublay/react-js";
+import { useState } from "react";
+import { useNotificationPreferences, useUser, type PushEventType } from "@sublay/react-js";
 
-function NotificationSettings() {
-  const { disabledTypes, loading, updating, updatePreferences } =
+// The types this app sends, with the words its users see.
+const SETTINGS: { type: PushEventType; label: string }[] = [
+  { type: "entity-comment", label: "Comments on my entities" },
+  { type: "comment-reply", label: "Replies to my comments" },
+  { type: "comment-mention", label: "Mentions in comments" },
+  { type: "new-follow", label: "New followers" },
+  { type: "message", label: "Chat messages" },
+];
+
+export function NotificationPreferencesScreen() {
+  const { user } = useUser();
+  const { disabledTypes, loading, updating, error, refetch, updatePreferences } =
     useNotificationPreferences();
+  const [saveFailed, setSaveFailed] = useState(false);
 
-  if (loading || !disabledTypes) return <Spinner />;
+  if (!user) return <p>Sign in to choose your notifications.</p>;
+  if (error) return <button onClick={refetch}>Couldn't load your settings. Try again</button>;
+  if (loading || !disabledTypes) return <p>Loading…</p>;
 
-  const toggle = (type: (typeof PUSH_EVENT_TYPES)[number]) => {
-    const next = disabledTypes.includes(type)
-      ? disabledTypes.filter((t) => t !== type)
-      : [...disabledTypes, type];
-    return updatePreferences({ disabledTypes: next });
+  const toggle = async (type: PushEventType, on: boolean) => {
+    setSaveFailed(false);
+    // Send the whole list: it replaces what was saved.
+    const next = on ? disabledTypes.filter((t) => t !== type) : [...disabledTypes, type];
+    try {
+      await updatePreferences({ disabledTypes: next });
+    } catch {
+      setSaveFailed(true); // the switch has already gone back
+    }
   };
 
   return (
-    <ul>
-      {PUSH_EVENT_TYPES.map((type) => (
-        <li key={type}>
-          <label>
-            <input
-              type="checkbox"
-              // checked = push ENABLED = NOT in disabledTypes
-              checked={!disabledTypes.includes(type)}
-              disabled={updating}
-              onChange={() => toggle(type)}
-            />
-            {type}
-          </label>
-        </li>
+    <div>
+      {SETTINGS.map(({ type, label }) => (
+        <label key={type}>
+          <input
+            type="checkbox"
+            checked={!disabledTypes.includes(type)}
+            disabled={updating}
+            onChange={(e) => toggle(type, e.target.checked)}
+          />
+          {label}
+        </label>
       ))}
-    </ul>
+      {saveFailed && <p role="alert">Couldn't save that change. Try again.</p>}
+    </div>
   );
 }
 ```
 
 ## Returns
 
-The hook returns an object:
-
 <ResponseField name="disabledTypes" type="PushEventType[] | undefined">
-  The event types the user has disabled for push. `undefined` until the read resolves; `[]` when nothing is disabled (all-on).
+  The types the user has turned off. `[]` when nothing is off; `undefined` while loading, when signed out, or when loading failed.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` while the initial read is in flight.
+  `true` while the first load is in flight. A `refetch` doesn't set it.
 </ResponseField>
 
 <ResponseField name="updating" type="boolean">
-  `true` while an update is in flight.
+  `true` while `updatePreferences` is saving.
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The read error, or `null`. A [`SublayError`](/v8/hooks/overview#sublayerror).
+  Why loading failed, or `null`. A [`SublayError`](/v8/hooks/overview#sublayerror). Failures to save reject `updatePreferences` instead.
 </ResponseField>
 
 <ResponseField name="refetch" type="() => void">
-  Re-fetch the preferences.
+  Loads the preferences again. Don't call it while signed out.
 </ResponseField>
 
 <ResponseField name="updatePreferences" type="({ disabledTypes }: { disabledTypes: PushEventType[] }) => Promise<void>">
-  Replace the disabled-types set (upsert). Pass the **complete** set you want stored, not a delta. Only valid event type names are accepted; unknown names are rejected server-side.
+  Saves the list of types that are off ([Update Notification Preferences](/v8/api-reference/push-notifications/update-preferences)). The list replaces what was saved, so send every type that should be off; `[]` turns everything on. `disabledTypes` shows the new list at once and goes back if saving fails. Rejects with a `SublayError` when no user is signed in or the request fails.
 </ResponseField>
 
-## Notes
+## See Also
 
-- Available on `@sublay/react-js`, `@sublay/react-native`, and `@sublay/expo` (inherited from `@sublay/core`).
-- The full list of valid type names is exported as `PUSH_EVENT_TYPES`. See the [event palette](/v8/notification-preferences#the-event-palette).
-- For per-conversation muting, see [`useMuteConversation`](/v8/hooks/chat/conversations/use-mute-conversation).
+- [Notification Preferences & Mute](/v8/notification-preferences)
+- [Fetch Notification Preferences](/v8/api-reference/push-notifications/get-preferences)
+- [Update Notification Preferences](/v8/api-reference/push-notifications/update-preferences)
+- [`useMuteConversation`](/v8/hooks/chat/conversations/use-mute-conversation)
+- [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle)

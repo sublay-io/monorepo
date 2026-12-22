@@ -1,120 +1,124 @@
 ---
 title: "Notification Preferences & Mute"
-description: "Automatic push fan-out for in-app events, per-user type toggles, per-conversation mute, and developer-authored copy templates"
+description: "Which automatic push notifications are sent: the project's per-type settings, each user's preferences, and conversation mutes"
 icon: "bell-slash"
 ---
 
-Beyond the manual [`push.send()`](/v8/push-notifications) call, Sublay can **automatically** push in-app events (comments, mentions, follows, chat messages, …) to a user's registered devices. This page covers the surfaces that control that automatic delivery:
+Sublay sends push notifications by itself when an in-app notification is created (a comment, a follow, an event invite, …) and when a chat message is sent. This page covers what decides whether one of those **automatic pushes** is sent, and lets you build a notification settings screen:
 
-- **Per-user preferences** — each user can disable push for specific event types.
-- **Per-conversation mute** — a user can silence a single conversation's push for a duration or forever.
-- **Per-event copy templates & project-level toggles** — the developer authors the push title/body per event type and can disable an event project-wide, from the dashboard.
+- the project's **per-type switch and text**, set in the dashboard;
+- each user's **preferences**: the types they have turned off;
+- **conversation mutes**, for chat messages.
 
-<Note>
-  **These are per-event-type controls for one signed-in user, and they are not the same thing as turning push off for an account on a device.** A user with no disabled types still receives nothing on a device where their account has been silenced with [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle) — that decides whether the account is bound to the device at all, while everything on this page decides which event types a bound account receives. The two compose, and neither overwrites the other.
-</Note>
+None of these stop the in-app notification, its `notification.created` webhook, or the message itself: they decide only the push. They also don't apply to pushes your server sends with [`push.send`](/v8/node-sdk/push-notifications#send), which go to every bound device of the users it names.
 
-<Note>
-  **Requires the `push` bundle.** Automatic push and the preference table live in the `push` bundle. Install it from your project's **Database** page in the [dashboard](https://dash.sublay.io). Chat-message push additionally requires the `chat` bundle; app-notification push requires the `notifications` bundle. See [Bundles](/v8/bundles).
-</Note>
+Automatic pushes need the `push` bundle, plus the `notifications` bundle for pushes about in-app notifications and the `chat` bundle for chat messages. Each user's devices must be bound first: see [Push Notifications in the SDK](/v8/sdk/push-notifications/overview).
 
 ## The Event Palette
 
-Every automatic push is keyed by an **event type**. These are the server's exact type names — the full app-notification set plus the chat `message` event (which is push-only and writes no in-app notification):
+Every automatic push has a type. These are the exact names, used in a user's `disabledTypes`, in the dashboard and in each push's `data.type`. The SDKs export them as `PUSH_EVENT_TYPES` (`@sublay/react-js`, `@sublay/react-native`, `@sublay/expo`, `@sublay/node`, `@sublay/js`).
 
-`entity-comment`, `comment-reply`, `entity-mention`, `comment-mention`, `entity-reaction`, `comment-reaction`, `entity-reaction-milestone-specific`, `entity-reaction-milestone-total`, `comment-reaction-milestone-specific`, `comment-reaction-milestone-total`, `new-follow`, `connection-request`, `connection-accepted`, `space-membership-approved`, `space-member-added`, `event-invite`, `event-updated`, `event-cancelled`, `reputation-grant`, `message`.
+| Type | Sent when |
+|---|---|
+| `entity-comment`, `comment-reply` | Someone comments on the user's entity, or replies to their comment |
+| `entity-mention`, `comment-mention` | Someone mentions the user in an entity or a comment |
+| `entity-reaction`, `comment-reaction` | Someone reacts to the user's entity or comment |
+| `entity-reaction-milestone-specific`, `entity-reaction-milestone-total`, `comment-reaction-milestone-specific`, `comment-reaction-milestone-total` | The user's entity or comment reaches a reaction milestone |
+| `new-follow` | Someone follows the user |
+| `connection-request`, `connection-accepted` | Someone asks to connect, or accepts the user's request |
+| `space-membership-approved`, `space-member-added` | The user's request to join a space is approved, or a moderator adds them |
+| `event-invite`, `event-updated`, `event-cancelled` | The user is invited to an event, or an event they RSVPed to changes or is cancelled |
+| `reputation-grant` | The user receives reputation |
+| `message` | A chat message arrives in one of the user's conversations. Push only: no in-app notification |
 
-The same names are used everywhere: a user's `disabledTypes`, the project-level per-event toggle, and the template map all key on this exact list. The SDKs export the list as `PUSH_EVENT_TYPES` (`@sublay/core`, `@sublay/node`, `@sublay/js`).
+Every type except `message` is an in-app notification type: who receives each one, and when, is on the [App Notification data model](/v8/data-models/app-notification#notification-types). A push follows its in-app notification: when none is created (the user's own action, a block between the two users, a space the user can't read), there is no push either. The in-app type `system` never sends a push.
 
-## Preference & Mute Model
+## What Decides an Automatic Push
 
-### Per-user Preferences (`disabledTypes`)
+For each recipient, in this order:
 
-Each user has at most one preference row, holding the set of event types they've **opted out** of for push. The model is:
+1. **The project's switch for the type.** A type switched off in the dashboard sends no push to anyone.
+2. **Conversation mute** (`message` only). A member who muted the conversation gets no push for it.
+3. **The user's preferences.** A user who turned the type off gets no push of it.
+4. **Otherwise it is sent** to every device bound to the user.
 
-- **Absence of a row = all-on.** A user with no preference row receives push for every enabled event type. Reading preferences for such a user returns `{ "disabledTypes": [] }`.
-- **Updating replaces the set.** The update endpoint upserts the whole `disabledTypes` array — send the complete set you want stored, not a delta.
-- **Only valid type names are accepted.** Unknown names are rejected server-side.
+Chat messages have two more rules: members connected to chat at the time don't get a push (they receive the message live), and one message pushes to at most 500 members; in a larger conversation the rest get none. See [Send Message](/v8/api-reference/chat/messages/send-message).
 
-Disabling a type only suppresses **push** — the in-app [App Notification](/v8/sdk/app-notifications/overview) is still written, so the bell/inbox is unaffected.
+## Preferences
 
-### Per-conversation Mute (`mutedUntil` / `mutedForever`)
+Each user's preferences are a list of the types they have turned off, stored on the server and applied on all their devices.
 
-A user can mute a single conversation for a fixed duration or forever. Mute suppresses the `message` push for that conversation only; the message is still delivered, socket-emitted, and available in the conversation as normal.
+- **A user who never saved preferences has every type on.** Reading them returns `{ "disabledTypes": [] }`.
+- **Saving replaces the list.** Send every type that should be off, not just the one that changed.
+- **Only names from the palette are accepted.** Anything else is refused with `400 notification-preferences/invalid-body`.
+- **A change applies to the next push.** Pushes already sent aren't affected.
+- A user's own token reads and saves their own preferences; a service key names the user in `actingUserId`.
 
-The client sends a **duration choice**, never a raw timestamp — the server resolves the window from its own clock so client skew can't distort it:
+A switch in your app usually shows "on" for a type that isn't in the list. Leave out of your screen the types your project has switched off or never sends.
+
+## Conversation Mute
+
+A member can mute one conversation for a while or for good. A mute stops the `message` push for that conversation only: the message is still delivered, sent live, counted as unread and readable.
+
+The app sends a duration choice, not a time; the server works out the end from its own clock:
 
 | Choice | Meaning |
 |--------|---------|
-| `8h` | Muted for 8 hours from now |
-| `24h` | Muted for 24 hours from now |
-| `1w` | Muted for 1 week from now |
-| `forever` | Muted indefinitely |
-| `null` | Clear the mute (unmute) |
+| `"8h"` | Muted for 8 hours from now |
+| `"24h"` | Muted for 24 hours from now |
+| `"1w"` | Muted for 1 week from now |
+| `"forever"` | Muted until unmuted |
+| `null` | Unmute |
 
-Timed mutes expire lazily — once the window passes, push resumes with no user action.
-
-<Warning>
-  **"Forever" is an explicit signal, not a magic date.** Internally the server stores "forever" as a far-future sentinel timestamp, but that value **never** reaches clients. At the API boundary the viewer's own member row carries `mutedForever: true` with `mutedUntil: null`. Read the boolean — do **not** string-match a far-future date. The SDKs mirror this exactly.
-</Warning>
-
-The viewer's own member row (`currentMember`) is serialized as:
+A timed mute ends by itself. Only the member's own row carries their mute (`currentMember`); other members never see it:
 
 | State | `mutedForever` | `mutedUntil` |
 |-------|----------------|--------------|
 | Not muted | `false` | `null` |
-| Timed mute | `false` | real ISO timestamp |
-| Muted forever | `true` | `null` |
+| Timed mute | `false` | When it ends (ISO date) |
+| Muted for good | `true` | `null` |
 
-<Info>
-  **Mute state is personal.** A member's `mutedUntil` / `mutedForever` is present **only** on that member's own row. Endpoints that return *other* members' rows (`fetchConversationMembers`, `changeMemberRole`, `addMember`, the `member:joined` socket broadcast) omit both keys entirely — a user's mute state is never exposed to other participants.
-</Info>
+Read `mutedForever` to show "muted"; don't compare `mutedUntil` with a far-off date. Set or clear a mute with [`useMuteConversation`](/v8/hooks/chat/conversations/use-mute-conversation) or [Mute Conversation](/v8/api-reference/chat/conversations/mute-conversation).
 
-## Gating Precedence
+## Project Settings in the Dashboard
 
-When an event fires, whether a push is dispatched is decided in this order:
+Under **Settings → Push Notifications → Notification Templates**, each type has:
 
-1. **Project-level event disable** (dashboard toggle) — if the developer disabled the event, no one is pushed.
-2. **Conversation mute** (chat `message` only) — muted members are dropped.
-3. **Per-user type toggle** — users who disabled the type are dropped.
-4. **Send** to everyone remaining who has a registered device.
+- an **On/Off** switch: Off sends that type's push to nobody;
+- a **title** template. Titles are empty unless you set one;
+- a **body** template. Each type has a default, used while the field is blank;
+- a **delivery override** for `sound`, `channelId` and `priority`, over the project's **Default Delivery**.
 
-## Copy Templates & Project-level Toggles (Dashboard)
+A template is plain text with `{variable}` placeholders. Values are inserted as plain text; a placeholder that isn't one of the type's variables, or has no value, is left empty. If a saved template can't be rendered, the default is used.
 
-The developer authors the push **title/body copy** per event type and can **disable** an event project-wide, from **Settings → Push Notifications** in the [dashboard](https://dash.sublay.io), beside the provider configuration.
+### Template Variables and Defaults
 
-- Each event type has an editable template field and a project-level enable toggle.
-- A template is a plain-text string with `{variableName}` placeholders. Substitution is plain-text only — no expressions, no markup execution. Unknown tokens render empty.
-- If a project configures no template for an event, a shipped default is used. Template edits take effect on the next send.
+| Type | Variables | Default body |
+|------------|-----------|---|
+| `entity-comment` | `initiatorName`, `initiatorUsername`, `entityTitle`, `commentContent` | `{initiatorName} commented on {entityTitle}` |
+| `comment-reply` | `initiatorName`, `initiatorUsername`, `entityTitle`, `replyContent` | `{initiatorName} replied to your comment` |
+| `entity-mention` | `initiatorName`, `initiatorUsername`, `entityTitle` | `{initiatorName} mentioned you in {entityTitle}` |
+| `comment-mention` | `initiatorName`, `initiatorUsername`, `entityTitle`, `commentContent` | `{initiatorName} mentioned you in a comment` |
+| `entity-reaction` | `initiatorName`, `initiatorUsername`, `entityTitle`, `reactionType` | `{initiatorName} reacted to {entityTitle}` |
+| `comment-reaction` | `initiatorName`, `initiatorUsername`, `entityTitle`, `commentContent`, `reactionType` | `{initiatorName} reacted to your comment` |
+| `entity-reaction-milestone-specific` | `entityTitle`, `reactionType`, `milestoneCount` | `{entityTitle} reached {milestoneCount} {reactionType} reactions` |
+| `entity-reaction-milestone-total` | `entityTitle`, `milestoneCount` | `{entityTitle} reached {milestoneCount} reactions` |
+| `comment-reaction-milestone-specific` | `entityTitle`, `commentContent`, `reactionType`, `milestoneCount` | `Your comment reached {milestoneCount} {reactionType} reactions` |
+| `comment-reaction-milestone-total` | `entityTitle`, `commentContent`, `milestoneCount` | `Your comment reached {milestoneCount} reactions` |
+| `new-follow` | `initiatorName`, `initiatorUsername` | `{initiatorName} started following you` |
+| `connection-request` | `initiatorName`, `initiatorUsername` | `{initiatorName} sent you a connection request` |
+| `connection-accepted` | `initiatorName`, `initiatorUsername` | `{initiatorName} accepted your connection request` |
+| `space-membership-approved` | `spaceName` | `You were approved to join {spaceName}` |
+| `space-member-added` | `spaceName` | `You were added to {spaceName}` |
+| `event-invite` | `initiatorName`, `initiatorUsername`, `eventTitle` | `{initiatorName} invited you to {eventTitle}` |
+| `event-updated` | `initiatorName`, `initiatorUsername`, `eventTitle` | `{eventTitle} was updated` |
+| `event-cancelled` | `initiatorName`, `initiatorUsername`, `eventTitle` | `{eventTitle} was cancelled` |
+| `reputation-grant` | `amount`, `granterName`, `granterUsername`, `note` | `You received {amount} reputation` |
+| `message` | `senderName`, `senderUsername`, `conversationTitle`, `messageContent` | `{senderName}: {messageContent}` |
 
-### Template Variable Palette
+`reputation-grant` covers grants from another user and grants from your server, which have no granter: in the second case the granter variables are empty. A user with no `name` leaves `initiatorName` or `senderName` empty, so a template that uses it can start with a blank; `initiatorUsername` is the safer choice when your users always have usernames.
 
-Each event exposes a fixed set of variables its template may interpolate. Values come from the notification metadata (app-notification events) or the message context (`message`). A token that isn't in the event's list renders empty.
-
-| Event type | Variables |
-|------------|-----------|
-| `entity-comment` | `initiatorName`, `initiatorUsername`, `entityTitle`, `commentContent` |
-| `comment-reply` | `initiatorName`, `initiatorUsername`, `entityTitle`, `replyContent` |
-| `entity-mention` | `initiatorName`, `initiatorUsername`, `entityTitle` |
-| `comment-mention` | `initiatorName`, `initiatorUsername`, `entityTitle`, `commentContent` |
-| `entity-reaction` | `initiatorName`, `initiatorUsername`, `entityTitle`, `reactionType` |
-| `comment-reaction` | `initiatorName`, `initiatorUsername`, `entityTitle`, `commentContent`, `reactionType` |
-| `entity-reaction-milestone-specific` | `entityTitle`, `reactionType`, `milestoneCount` |
-| `entity-reaction-milestone-total` | `entityTitle`, `milestoneCount` |
-| `comment-reaction-milestone-specific` | `entityTitle`, `commentContent`, `reactionType`, `milestoneCount` |
-| `comment-reaction-milestone-total` | `entityTitle`, `commentContent`, `milestoneCount` |
-| `new-follow` | `initiatorName`, `initiatorUsername` |
-| `connection-request` | `initiatorName`, `initiatorUsername` |
-| `connection-accepted` | `initiatorName`, `initiatorUsername` |
-| `space-membership-approved` | `spaceName` |
-| `space-member-added` | `spaceName` |
-| `event-invite` | `initiatorName`, `initiatorUsername`, `eventTitle` |
-| `event-updated` | `initiatorName`, `initiatorUsername`, `eventTitle` |
-| `event-cancelled` | `initiatorName`, `initiatorUsername`, `eventTitle` |
-| `reputation-grant` | `amount`, `granterName`, `granterUsername`, `note` |
-| `message` | `senderName`, `senderUsername`, `conversationTitle`, `messageContent` |
-
-Example template for `entity-comment`:
+Example body for `entity-comment`:
 
 ```
 {initiatorName} commented on {entityTitle}: {commentContent}
@@ -122,37 +126,20 @@ Example template for `entity-comment`:
 
 ## Privacy
 
-Muted-conversation content and disabled-type content is **simply not dispatched** — when a mute or a preference suppresses a push, the notification's title/body (which for chat/comments contains a content snippet) is never sent to APNs, FCM, or Web Push at all. Suppression happens before any provider call, so muted/opted-out content never leaves Sublay's infrastructure to a third-party push provider.
+A push that a switch, a mute or a preference stops is never handed to Apple, Google or a web push service: the check happens before anything is sent, so its text (which can include comment or message content) doesn't leave Sublay.
 
-## Building a Settings UI
+## Building a Settings Screen
 
-The SDKs expose the read/update primitives so you can build a notification-settings screen and per-conversation mute control:
+- [`useNotificationPreferences`](/v8/hooks/push/use-notification-preferences) reads and saves the signed-in user's preferences; its page has a complete settings screen.
+- [`useMuteConversation`](/v8/hooks/chat/conversations/use-mute-conversation) sets and clears a mute.
+- [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle) turns all push off for one account on this device, which is a different thing: preferences apply on every device and per type.
+- From a server: [`push.fetchNotificationPreferences` and `push.updateNotificationPreferences`](/v8/node-sdk/push-notifications#notification-preferences), and [`chat.muteConversation`](/v8/node-sdk/chat#muteconversation).
 
-<CardGroup cols={2}>
-  <Card title="useNotificationPreferences" icon="cube" href="/v8/hooks/push/use-notification-preferences">
-    Read + update the current user's disabled types (React / RN / Expo)
-  </Card>
-  <Card title="useMuteConversation" icon="cube" href="/v8/hooks/chat/conversations/use-mute-conversation">
-    Set / clear the current user's conversation mute
-  </Card>
-  <Card title="Node SDK — Push Notifications" icon="node-js" href="/v8/node-sdk/push-notifications">
-    `push.fetchNotificationPreferences` / `updateNotificationPreferences`, `chat.muteConversation`
-  </Card>
-  <Card title="JS SDK — Push Notifications" icon="js" href="/v8/js-sdk/push-notifications">
-    `push.fetchNotificationPreferences` / `updateNotificationPreferences`, `chat.muteConversation`
-  </Card>
-</CardGroup>
+## See Also
 
-### API Endpoints
-
-<CardGroup cols={2}>
-  <Card title="Mute Conversation" href="/v8/api-reference/chat/conversations/mute-conversation">
-    `POST /chat/conversations/:conversationId/mute`
-  </Card>
-  <Card title="Get Notification Preferences" href="/v8/api-reference/push-notifications/get-preferences">
-    `GET /push-notifications/preferences`
-  </Card>
-  <Card title="Update Notification Preferences" href="/v8/api-reference/push-notifications/update-preferences">
-    `PUT /push-notifications/preferences`
-  </Card>
-</CardGroup>
+- [`useNotificationPreferences`](/v8/hooks/push/use-notification-preferences)
+- [Fetch Notification Preferences](/v8/api-reference/push-notifications/get-preferences)
+- [Update Notification Preferences](/v8/api-reference/push-notifications/update-preferences)
+- [Mute Conversation](/v8/api-reference/chat/conversations/mute-conversation)
+- [Push Notifications](/v8/push-notifications)
+- [App Notification data model](/v8/data-models/app-notification)

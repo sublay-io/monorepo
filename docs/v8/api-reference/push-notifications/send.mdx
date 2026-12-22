@@ -1,7 +1,7 @@
 ---
 title: "Send Push Notification"
 api: "POST /v8/:projectId/push-notifications/send"
-description: "Send a push notification to one or more users across all their registered devices"
+description: "Send your own push notification to every device bound to the given users"
 ---
 
 | Request | `POST /v8/:projectId/push-notifications/send` |
@@ -10,140 +10,148 @@ description: "Send a push notification to one or more users across all their reg
 | **Bundle** | [`push`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Fans a push notification out to every registered device binding belonging to the listed users. The server dispatches to APNs (iOS), FCM (Android), and the Web Push protocol in parallel, using whichever platform credentials are configured for this project.
+Sends a push notification you write to every device bound to the listed users, through APNs (iOS), FCM (Android) and web push, with the provider settings in the dashboard. Use it for anything Sublay doesn't notify about on its own: a reminder, a match, a message from your own backend.
 
-Requires a service key (`Authorization: Bearer <serviceKey>`). End-user tokens are rejected — this endpoint is intended for your backend, not for end users calling it directly. The key sends as the app: name the recipients in `userIds`; sending `actingUserId` is refused (`400 push-send/unsupported-param`).
+- **Only your server can call it.** A user token, or a request with no credentials, gets `403 auth/elevated-auth-required`. The request acts as the app: `actingUserId` is refused (`400 push-send/unsupported-param`).
+- **Nothing filters it.** A user's [notification preferences](/v8/notification-preferences), the project's per-type push switches, conversation mutes and blocks don't apply: those govern Sublay's automatic pushes, and this one has no type. Respect your users' choices in your own code before calling.
+- **Only the push.** No in-app notification is created and no webhook is sent.
+- **The response waits for delivery.** It comes back once each provider has accepted or refused every device, with one result per device.
+- **Ids aren't checked.** An id that isn't a user in the project gets an empty list, like a user with no devices.
+
+A device bound to several of the listed users receives one copy per user. Every copy carries `recipientUserId` in `data`, naming the account it is for.
 
 ## Body Parameters
 
 <ParamField body="userIds" type="string[]" required>
-  Array of Sublay user IDs to notify. Between 1 and 100 IDs per request.
+  The users to notify: 1 to 100 user ids, each a UUID. Fewer, more, or a value that isn't a UUID is refused with `400 push-send/invalid-body`. A repeated id is sent to once.
 </ParamField>
 
 <ParamField body="title" type="string" required>
-  Notification title. Displayed as the bold heading on the device.
+  The notification's heading. Not empty (`400 push-send/invalid-body`); no maximum length, but the providers refuse oversized notifications (about 4 KB in all on each platform), and that device's result then fails.
 </ParamField>
 
 <ParamField body="body" type="string" required>
-  Notification body text.
+  The notification's text. Not empty (`400 push-send/invalid-body`); no maximum length, as for `title`.
 </ParamField>
 
 <ParamField body="data" type="object">
-  Optional key-value data payload forwarded to the app alongside the notification. Values must be strings or serializable primitives. Use this to pass deep-link targets, IDs, or any context your app needs when the user taps the notification.
+  Values your app reads when the notification arrives or is tapped, such as the screen and id to open. Send flat string values: on Android every value is converted with `String()`, so a number arrives as `"3"` and a nested object as `"[object Object]"`. Where it arrives:
+  - **iOS:** as top-level keys of the APNs payload, next to `aps`.
+  - **Android:** as the FCM message's `data`.
+  - **Web:** as `data` in the JSON your service worker receives.
 
-  **`recipientUserId` is reserved.** The server stamps every dispatched copy with the id of the account that copy is for, so a device signed into several accounts can tell which one a notification belongs to. A value you supply under that key is overwritten — an account-routing key has to be trustworthy.
+  **`recipientUserId` is set by Sublay**: the id of the account each copy is for. A value you send under that key is replaced. On iOS, `imageUrl` is also set when you send the `imageUrl` field.
 </ParamField>
-
-<Note>
-  **One notification per account, not per device.** A physical device can be bound to several accounts at once. If two of the `userIds` are signed in on the same device, that device receives two notifications — one per account, each with its own `recipientUserId`.
-</Note>
 
 ### Rich Payload Fields
 
-All optional. Each is mapped to whichever platform(s) support it at dispatch time and silently ignored on platforms that have no equivalent. See the [Push Notifications guide](/v8/push-notifications#rich-notification-payloads) for the client-side setup some of these require (Android channels, the iOS Notification Service Extension, your web service worker).
+All optional. Each is used on the platforms that support it and ignored on the others, so one call can carry fields for every platform. The [Push Notifications guide](/v8/push-notifications#rich-notification-payloads) shows the app-side setup some of them need.
 
 <ParamField body="sound" type="string">
-  Sound file to play. iOS: APNs `sound`. Android: governed by the channel on 8+ — pair with `channelId`. Web: forwarded to the service worker.
+  The sound to play, by file name. iOS: APNs `sound`. Android: used before Android 8; from Android 8 the channel decides the sound, so send `channelId` too. Web: forwarded to your service worker as `sound`. Not empty.
 </ParamField>
 
 <ParamField body="badge" type="number">
-  iOS app-icon badge count (APNs `badge`). No Android equivalent. The caller supplies the number; Sublay tracks no unread state.
+  The app icon's badge count on iOS (APNs `badge`). A whole number, 0 or more; `0` clears the badge. Sublay keeps no unread count of its own: send the number you want shown. Not used on Android or web.
 </ParamField>
 
 <ParamField body="channelId" type="string">
-  Android notification channel id (FCM `android.notification.channel_id`). The channel must be created client-side; on Android 8+ it owns sound/importance/vibration.
+  The Android notification channel (FCM `android.notification.channel_id`). Your app creates the channel; on Android 8 and later it decides sound, importance and vibration. Not empty. Not used on iOS or web.
 </ParamField>
 
 <ParamField body="priority" type="string">
-  `"high"` or `"normal"`. iOS: APNs `apns-priority` (10/5). Android: FCM `android.priority`. `high` wakes the device for time-sensitive pushes. Defaults to `high` when omitted.
+  `"high"` or `"normal"`. iOS: APNs `apns-priority` 10 or 5. Android: FCM `android.priority`. `"high"` wakes the device for something time-sensitive. When left out, each provider's default applies. Not used on web.
 </ParamField>
 
 <ParamField body="subtitle" type="string">
-  iOS subtitle line under the title (APNs `alert.subtitle`).
+  A line under the title on iOS (APNs `alert.subtitle`). Not empty. Not used on Android or web.
 </ParamField>
 
 <ParamField body="imageUrl" type="string">
-  Rich/big-picture image URL. Must be a web link starting with `http://` or `https://`; anything else (`javascript:`, `data:`, `mailto:`, a link with no scheme like `zoom.us/j/1`) is refused with `400 push-send/invalid-body`, `param: "imageUrl"`. Android (FCM `image`) and Web work out of the box. iOS additionally requires a Notification Service Extension in the app — the URL is forwarded in the payload and `mutable-content` is set automatically.
+  An image shown with the notification. Must be a web link starting with `http://` or `https://`; anything else is refused with `400 push-send/invalid-body`, `param: "imageUrl"`. Android (FCM `image`) shows it as is; web forwards it to your service worker as `image`. iOS shows it only through a Notification Service Extension in your app: the link is sent as `imageUrl` in the payload and `mutable-content` is set.
 </ParamField>
 
 <ParamField body="tag" type="string">
-  Display-replace key so notifications collapse in the UI (FCM `android.notification.tag`, Web `tag`). Scoped per recipient, exactly like `collapseId` below.
+  A key that makes a newer notification replace an older one on screen instead of stacking (FCM `android.notification.tag`, web `tag`). Not empty. Not used on iOS.
 
-  **The device receives a different string than you sent.** Scoping appends `~` and a short digest of the recipient's user id, so a push sent with `tag: "thread-42"` arrives carrying something like `thread-42~9f3c1a8b`. Client code that reads the delivered `tag` — a service worker matching open notifications, for instance — must not compare it to the value it sent. Match on a prefix, or carry your own key in `data` instead, which is passed through untouched.
+  **The device receives a different string than you sent.** Sublay adds `~` and a short digest of the recipient's id, so two accounts on one device don't replace each other's notifications: `thread-42` arrives as something like `thread-42~9f3c1a8b`. A service worker that looks up notifications by tag must match the prefix, or carry its own key in `data`, which arrives unchanged.
 </ParamField>
 
 <ParamField body="collapseId" type="string">
-  Transport-level collapse identifier (APNs `apns-collapse-id`, FCM `collapse_key`) — a newer push supersedes an undelivered one carrying the same id **for the same account**.
+  A key that lets a newer push replace one of the same account's not yet delivered pushes with the same key (APNs `apns-collapse-id`, FCM `collapse_key`). Not empty. Not used on web.
 
-  **Scoped per recipient.** Two accounts signed in on one physical device share one transport destination, so the server appends a short digest of the recipient's id to the key you supply before handing it to the provider — the provider therefore sees a different string than you sent. Each account gets its own collapse namespace on the shared device and cannot supersede the other's notification, while collapsing within a single account behaves exactly as the field describes.
-
-  **Over-length keys are folded rather than refused.** APNs caps `apns-collapse-id` at 64 bytes. When your key plus the recipient digest would exceed that, the server replaces the whole scoped key with a fixed-width digest of it — still deterministic and still per-recipient, so collapsing keeps working — instead of letting APNs reject the send with `BadCollapseId`. FCM's `collapse_key` and the display `tag` have no comparable documented ceiling, so nothing is folded on those paths. The parameter itself has no maximum: any non-empty string is accepted.
+  Sublay adds a digest of the recipient's id, as for `tag`, so each account on a shared device collapses only its own pushes. APNs allows 64 bytes; when your key plus the digest would be longer, the whole key is replaced by a fixed-length digest, which still collapses the same way.
 </ParamField>
 
 <ParamField body="threadId" type="string">
-  iOS notification grouping (APNs `thread-id`).
+  Groups notifications on iOS (APNs `thread-id`). Not empty. Not used on Android or web.
 </ParamField>
 
 <ParamField body="ttl" type="number">
-  Time-to-live in seconds for offline devices (APNs `apns-expiration` computed from now, FCM `android.ttl`).
+  How long, in seconds, a provider keeps trying to deliver to a device that is offline (APNs `apns-expiration`, FCM `android.ttl`). A whole number, 0 or more. Not used on web.
 </ParamField>
 
 <ParamField body="mutableContent" type="boolean">
-  iOS `mutable-content` flag, enabling the app's Notification Service Extension to modify the payload (e.g. attach `imageUrl`). Set implicitly when `imageUrl` is provided.
+  Sets iOS `mutable-content`, which lets your Notification Service Extension change the notification before it is shown. Set for you when `imageUrl` is sent. Not used on Android or web.
 </ParamField>
+
+## Dead Devices
+
+When a provider answers that a token or subscription will never work again (APNs `BadDeviceToken`, `Unregistered`, `DeviceTokenNotForTopic` or status 410; FCM `messaging/registration-token-not-registered` or `messaging/invalid-registration-token`; web push status 410), Sublay removes the device: every binding on it, for every account, including accounts that weren't in this request. That device's result has the reason `permanently_invalid`. If the removal itself fails, the response is still `200`, since the pushes went out.
 
 ## Response
 
-Returns `200` with a `results` map keyed by user ID (lowercase, whatever case you sent). Every requested `userId` is present in the response — users with no registered devices get an empty array rather than being omitted.
+`200 OK` with `results`: one entry per user id (lowercase, whatever case was sent), each a list of results, one per bound device. A user with no devices has an empty list.
+
+<ResponseField name="results" type="object">
+  User id → list of device results.
+  <Expandable title="device result fields">
+    <ResponseField name="platform" type='"ios" | "android" | "web"'>
+      The device's platform.
+    </ResponseField>
+    <ResponseField name="success" type="boolean">
+      Whether the provider accepted the push. Accepted doesn't mean shown: the device can be off, and the user can have notifications turned off for your app.
+    </ResponseField>
+    <ResponseField name="reason" type="string">
+      Present only when `success` is `false`:
+      - `credentials_not_configured`: the platform's provider isn't set up, or is switched off, in the dashboard. Nothing was sent to it.
+      - `permanently_invalid`: the device is dead and has been removed (see [Dead Devices](#dead-devices)).
+      - A provider's own code: an FCM error code (`messaging/…`), an APNs reason (such as `BadCollapseId` or `PayloadTooLarge`), or `http_<status>` from a web push service.
+      - `error`: the provider gave no reason.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
 
 ```json
 {
   "results": {
-    "usr_abc123": [
+    "3f0c9a6e-2b1d-4e8f-9c7a-5d4b3a2f1e0d": [
       { "platform": "ios", "success": true },
       { "platform": "android", "success": true }
     ],
-    "usr_def456": [],
-    "usr_ghi789": [
+    "7a1e5c3b-9d8f-4a2c-b6e4-1f0d9c8b7a6e": [],
+    "c2d4e6f8-1a3b-4c5d-8e7f-9a0b1c2d3e4f": [
       { "platform": "web", "success": false, "reason": "credentials_not_configured" }
     ]
   }
 }
 ```
 
-<ResponseField name="results" type="object">
-  Map from user ID to an array of per-device delivery results.
-  <Expandable title="per-device result fields">
-    <ResponseField name="platform" type='"ios" | "android" | "web"'>
-      The platform this result is for.
-    </ResponseField>
-    <ResponseField name="success" type="boolean">
-      Whether the push was accepted by the upstream provider (APNs, FCM, or Web Push).
-    </ResponseField>
-    <ResponseField name="reason" type="string">
-      Present only when `success` is `false`. Common values:
-      - `"credentials_not_configured"` — no provider config exists for this platform (or it is disabled)
-      - Provider-specific error codes returned by APNs/FCM/Web Push
-    </ResponseField>
-  </Expandable>
-</ResponseField>
-
-<Note>
-  Tokens or subscriptions reported as permanently invalid by the upstream provider (e.g. APNs `BadDeviceToken`, FCM `UNREGISTERED`, Web Push HTTP 410) are automatically deleted during the send — no separate cleanup step is needed. A dead token is dead for the whole device, so **every** account bound to it is unbound, including accounts that were not part of this request.
-</Note>
-
 ## Error Responses
 
 <AccordionGroup>
   <Accordion title="Invalid Body — 400">
+    `userIds` is empty, has more than 100 ids or a value that isn't a UUID, `title` or `body` is missing or empty, or a rich field has the wrong type or value. `param` names the field.
     ```json
-    { "error": "...", "code": "push-send/invalid-body" }
+    {
+      "error": "userIds: Too big: expected array to have <=100 items.",
+      "code": "push-send/invalid-body",
+      "param": "userIds"
+    }
     ```
-    Returned when `userIds` is empty, exceeds 100 entries or holds something that isn't a user id, or when required fields are missing.
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
-    The request sent `actingUserId`, in the body or the query. This endpoint always acts as the app, so there is no user to name.
-
+    The request sent `actingUserId`, in the body or the query. This endpoint always acts as the app; name the recipients in `userIds`.
     ```json
     {
       "error": "`actingUserId` isn't accepted here: this endpoint always acts as the app.",
@@ -153,50 +161,15 @@ Returns `200` with a `results` map keyed by user ID (lowercase, whatever case yo
     ```
   </Accordion>
   <Accordion title="Elevated Auth Required — 403">
+    The request carried a user token, or no credentials. Only a service key can send.
     ```json
-    {
-      "error": "Service key required.",
-      "code": "auth/elevated-auth-required"
-    }
+    { "error": "Service key required.", "code": "auth/elevated-auth-required" }
     ```
-    Returned when called with an end-user access token instead of a service key.
-  </Accordion>
-  <Accordion title="Bundle Not Installed — 403">
-    ```json
-    {
-      "error": "This endpoint needs tables that aren't installed in this project (PushProviderConfigs, PushDevices, NotificationPreferences). Install their bundle from the dashboard.",
-      "code": "database/tables-not-available",
-      "missingTables": ["PushProviderConfigs", "PushDevices", "NotificationPreferences"],
-      "bundleId": "push",
-      "dashboardUrl": "https://…/<projectId>/database"
-    }
-    ```
-  </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    { "error": "Internal server error.", "code": "push-send/server-error" }
-    ```
-    The fan-out itself failed. Nothing beyond this code is returned. Note that a
-    failure while pruning dead tokens *after* delivery does not reach here — the
-    pushes were delivered and the response is still `200`.
-  </Accordion>
-  <Accordion title="Bundle Provisioning — 503">
-    ```json
-    {
-      "error": "The \"push\" bundle is being installed for this project. Try again shortly.",
-      "code": "database/tables-provisioning",
-      "missingTables": ["PushProviderConfigs", "PushDevices", "NotificationPreferences"],
-      "bundleId": "push"
-    }
-    ```
-    Returned while the `push` bundle is mid-install. Retry shortly.
   </Accordion>
 </AccordionGroup>
 
-**Rate limit:** 50 requests per 5 minutes per IP. Exceeding it returns `429` `request/rate-limited`.
-
 ## See Also
 
-- [Node SDK — push.send](/v8/node-sdk/push-notifications)
+- [`push.send` in the Node SDK](/v8/node-sdk/push-notifications#send)
 - [Register Device](/v8/api-reference/push-notifications/register-device)
-- [Push Notifications overview](/v8/push-notifications)
+- [Push Notifications](/v8/push-notifications): automatic pushes, and handling a tap

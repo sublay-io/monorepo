@@ -1,108 +1,118 @@
 ---
 title: "Push Notifications"
-description: "Send push notifications to your users' registered devices from your backend"
+description: "Send your own push notifications and manage users' push preferences from your server"
 ---
 
-The `push` module lets your backend fan a notification out to every registered device belonging to one or more users — across iOS (APNs), Android (FCM), and Web Push — in a single call.
+The `push` module sends push notifications you write to every device bound to the users you name, and reads and saves each user's push preferences. It needs the `push` bundle and a provider set up for each platform in the dashboard (**Settings → Push Notifications**). Devices are bound from your app, with [`usePushRegistration`](/v8/hooks/push/use-push-registration); a service key can't bind or unbind one.
 
-<Note>
-  Requires the `push` bundle and configured provider credentials (APNs, FCM, or Web Push) in the project dashboard. See [Push Notifications](/v8/push-notifications) for the full setup guide.
-</Note>
+Sublay already sends pushes for in-app notifications and chat messages by itself ([Automatic Pushes](/v8/push-notifications#automatic-pushes)). Use `send` for anything else.
 
 ---
 
 ### send
 
-Sends a push notification to all registered devices for the given user IDs. Dispatches to APNs, FCM, and Web Push in parallel.
+Sends a push notification to every device bound to the given users, through APNs, FCM and web push, and resolves once every provider has answered. It acts as the app: it takes no `actingUserId`.
+
+Nothing filters it: users' [notification preferences](/v8/notification-preferences), the project's per-type push switches, conversation mutes and blocks apply only to automatic pushes. Check your users' choices before calling. No in-app notification or webhook is created.
 
 **Endpoint:** [`POST /push-notifications/send`](/v8/api-reference/push-notifications/send)
 
 ```typescript
-const result = await sublay.push.send({
-  userIds: ["usr_abc123", "usr_def456"],
-  title: "New message",
-  body: "You have a new message from Alice.",
-  data: { conversationId: "conv_xyz789" },
-  sound: "notification.wav",
-  channelId: "messages",
-  badge: 3,
-  tag: "conv_xyz789",
+import { SublayClient } from "@sublay/node";
+
+const sublay = await SublayClient.init({
+  projectId: process.env.SUBLAY_PROJECT_ID!,
+  apiKey: process.env.SUBLAY_SERVICE_KEY!,
 });
+
+// For example, from a job that runs when a match is found.
+const userIds = ["3f0c9a6e-2b1d-4e8f-9c7a-5d4b3a2f1e0d", "7a1e5c3b-9d8f-4a2c-b6e4-1f0d9c8b7a6e"];
+
+const { results } = await sublay.push.send({
+  userIds,
+  title: "It's a match!",
+  body: "Someone you liked liked you back. Tap to say hi.",
+  data: { screen: "matches", matchId: "8c2b4d6f-0e1a-4b3c-9d5e-7f8a9b0c1d2e" },
+  channelId: "matches",
+  tag: "matches",
+});
+
+for (const [userId, devices] of Object.entries(results)) {
+  if (devices.length === 0) {
+    console.log(`${userId} has no device bound: reach them another way`);
+    continue;
+  }
+  for (const device of devices) {
+    if (!device.success) console.warn(`${userId} ${device.platform}: ${device.reason}`);
+  }
+}
 ```
 
 <ParamField body="userIds" type="string[]" required>
-  Sublay user IDs to notify. Maximum 100 per call.
+  The users to notify: 1 to 100 user ids (UUIDs). Ids that aren't users in the project get an empty list, like users with no devices.
 </ParamField>
 
 <ParamField body="title" type="string" required>
-  Notification title shown on the device.
+  The notification's heading. Not empty.
 </ParamField>
 
 <ParamField body="body" type="string" required>
-  Notification body text.
+  The notification's text. Not empty.
 </ParamField>
 
 <ParamField body="data" type="Record<string, any>">
-  Optional key-value payload forwarded to the app alongside the notification. Use for deep links, entity IDs, or any context your app needs when the user taps.
-
-  **`recipientUserId` is reserved.** Sublay stamps every dispatched copy with the id of the account it is for, so a device signed into several accounts can tell which one a notification belongs to. A value you set under that key is overwritten — an account-routing key has to be trustworthy.
+  Values your app reads when the notification is tapped, such as the screen and id to open. Use flat string values: Android receives every value converted with `String()`. `recipientUserId` is set by Sublay to the account each copy is for; a value you send under that key is replaced. Where `data` arrives on each platform: [Send Push Notification](/v8/api-reference/push-notifications/send#param-data).
 </ParamField>
-
-<Note>
-  **One notification per account, not per device.** A physical device can be bound to several accounts at once. If two of the `userIds` are signed in on the same device, that device receives two notifications — one per account, each carrying its own `recipientUserId`.
-</Note>
 
 #### Rich Payload Fields
 
-All optional. Each maps to whichever platform(s) support it and is silently ignored elsewhere (e.g. `subtitle`/`threadId` are iOS-only, `channelId` is Android-only). See [Rich notification payloads](/v8/push-notifications#rich-notification-payloads) for the platform setup each one needs.
+All optional. Each is used on the platforms that support it and ignored on the others. Limits and per-platform details: [Send Push Notification](/v8/api-reference/push-notifications/send#rich-payload-fields).
 
 <ParamField body="sound" type="string">
-  Sound file to play. **iOS:** APNs `sound`. **Android:** on 8+ the sound is owned by the notification channel — pair this with `channelId` and create that channel client-side with the sound set. **Web:** forwarded to your service worker.
+  The sound to play, by file name. iOS plays it; from Android 8 the channel decides the sound, so send `channelId` too; web forwards it to your service worker.
 </ParamField>
 
 <ParamField body="badge" type="number">
-  iOS app-icon badge count (APNs `badge`). No Android equivalent. Your backend supplies the number — Sublay does not track per-user unread counts.
+  The app icon's badge count on iOS. A whole number, 0 or more. Sublay keeps no unread count: send the number to show.
 </ParamField>
 
 <ParamField body="channelId" type="string">
-  Android notification channel id (FCM). The channel must be created client-side; on Android 8+ it governs sound, importance, and vibration.
+  The Android notification channel. Your app creates it; on Android 8 and later it decides sound and importance.
 </ParamField>
 
 <ParamField body="priority" type='"high" | "normal"'>
-  Delivery priority. `high` (the default when omitted) wakes the device for time-sensitive pushes; `normal` is power-considerate. Maps to APNs `apns-priority` and FCM `android.priority`.
+  `"high"` wakes the device for something time-sensitive. iOS and Android; when left out, each provider's default applies.
 </ParamField>
 
 <ParamField body="subtitle" type="string">
-  iOS subtitle line shown under the title (APNs `alert.subtitle`).
+  A line under the title, on iOS.
 </ParamField>
 
 <ParamField body="imageUrl" type="string">
-  Rich/big-picture image URL. Must start with `http://` or `https://`. Works out of the box on **Android** (FCM) and **Web**. On **iOS** it additionally requires a [Notification Service Extension](https://developer.apple.com/documentation/usernotifications/unnotificationserviceextension) in your app; the URL is forwarded in the payload and `mutable-content` is set automatically.
+  An image shown with the notification. Must start with `http://` or `https://`. Android and web show it as is; iOS needs a Notification Service Extension in your app, and `mutableContent` is set for you.
 </ParamField>
 
 <ParamField body="tag" type="string">
-  Display-replace key so notifications collapse in the UI instead of stacking (FCM `android.notification.tag`, Web `tag`). Use a per-conversation value to keep one entry per thread. Scoped per recipient, like `collapseId` below.
+  Makes a newer notification replace an older one on screen (Android, web). Sublay adds a per-account suffix, so the device receives a different string than you sent.
 </ParamField>
 
 <ParamField body="collapseId" type="string">
-  Transport-level collapse identifier (APNs `apns-collapse-id`, FCM `collapse_key`) — a newer push supersedes an undelivered one with the same id **for the same account**.
-
-  Both keys are scoped to the recipient before they reach the provider: two accounts signed in on one physical device share a single transport destination, so the server appends a short digest of the recipient's id and each account collapses only against itself. That means the device receives a different string than you sent — client code reading the delivered `tag` must match on a prefix rather than on equality, or carry its own key in `data`, which is passed through untouched. An over-length `collapseId` is folded into a fixed-width digest rather than refused by APNs — see [the endpoint reference](/v8/api-reference/push-notifications/send).
+  Lets a newer push replace an undelivered one with the same key for the same account (iOS, Android). Scoped per account like `tag`.
 </ParamField>
 
 <ParamField body="threadId" type="string">
-  iOS notification grouping (APNs `thread-id`).
+  Groups notifications on iOS.
 </ParamField>
 
 <ParamField body="ttl" type="number">
-  Time-to-live in **seconds** for offline devices (APNs `apns-expiration`, FCM `android.ttl`). After this window the provider stops retrying.
+  How long, in seconds, the provider keeps trying an offline device (iOS, Android).
 </ParamField>
 
 <ParamField body="mutableContent" type="boolean">
-  iOS `mutable-content` flag, letting your Notification Service Extension modify the payload (e.g. attach `imageUrl`). Set implicitly when `imageUrl` is provided.
+  Lets your iOS Notification Service Extension change the notification. Set for you with `imageUrl`.
 </ParamField>
 
-**Returns:** `Promise<SendPushResult>`
+**Returns:** `Promise<SendPushResult>`, `{ results }`: for each user id (lowercase), one entry per bound device, `{ platform, success, reason? }`. `success` means the provider accepted the push. `reason` is `credentials_not_configured` (no provider set up for that platform), `permanently_invalid` (the device is dead and Sublay removed it, for every account bound to it), or the provider's own code.
 
 ```typescript
 interface SendPushResult {
@@ -112,99 +122,74 @@ interface SendPushResult {
 interface PushDeviceResult {
   platform: "ios" | "android" | "web";
   success: boolean;
-  reason?: string;    // present when success is false
+  reason?: string;
 }
 ```
 
-Every requested `userId` is present in `results` — users with no registered devices get an empty array. Device tokens permanently rejected by the upstream provider are automatically removed; you don't need a separate cleanup step. A dead token is dead for the whole device, so removal unbinds **every** account registered on it, including accounts outside this call.
-
-**Example response:**
-
-```json
-{
-  "results": {
-    "usr_abc123": [
-      { "platform": "ios", "success": true },
-      { "platform": "web", "success": true }
-    ],
-    "usr_def456": [],
-    "usr_ghi789": [
-      { "platform": "android", "success": false, "reason": "credentials_not_configured" }
-    ]
-  }
-}
-```
-
-Common `reason` values when `success` is `false`:
-
-| Reason | Meaning |
-|--------|---------|
-| `credentials_not_configured` | No provider credentials are configured (or enabled) for this platform |
-| Provider error codes | APNs, FCM, or Web Push returned a delivery error |
+**Errors:** `400 push-send/invalid-body` (no ids, more than 100, a value that isn't a UUID, or an empty `title` or `body`).
 
 ---
 
 ## Notification Preferences
 
-Read and update a user's per-type push preferences — the set of event types they've disabled for push. See [Notification Preferences & Mute](/v8/notification-preferences) for the model and the full event palette.
-
-<Note>
-  These endpoints are **per-user**. The Node SDK authenticates with a service key, so — exactly like the other per-user operations — you name the user in [`actingUserId`](/v8/node-sdk/overview#acting-on-behalf-of-a-user) and the SDK acts on that user's behalf. (End-user-token clients, such as the React hooks and the browser JS SDK, act on the signed-in user and send no `actingUserId`.)
-</Note>
+Each user can turn off types of automatic push: see [Notification Preferences & Mute](/v8/notification-preferences) for the rules and the list of types (exported as `PUSH_EVENT_TYPES`). Preferences don't filter `send`.
 
 ### fetchNotificationPreferences
 
-Reads a user's disabled push types. Returns an empty array (all-on) when no preferences are set.
+Reads the push types a user has turned off. A user who never saved any gets `[]`: every type is on.
 
 **Endpoint:** [`GET /push-notifications/preferences`](/v8/api-reference/push-notifications/get-preferences)
 
 ```typescript
 const { disabledTypes } = await sublay.push.fetchNotificationPreferences({
-  actingUserId: "usr_abc123",
+  actingUserId: "3f0c9a6e-2b1d-4e8f-9c7a-5d4b3a2f1e0d",
 });
+
+const wantsMessages = !disabledTypes.includes("message");
 ```
 
 <ParamField body="actingUserId" type="string" required>
-  The user the service key acts as, whose preferences to read.
+  The user this request acts as; their preferences are read. Without it the server refuses the request with `400 notification-preferences/missing-user-id`.
 </ParamField>
 
-**Returns:** `Promise<NotificationPreferences>`
+**Returns:** `Promise<NotificationPreferences>`, `{ disabledTypes: PushEventType[] }`.
 
-```typescript
-interface NotificationPreferences {
-  disabledTypes: PushEventType[]; // e.g. ["new-follow", "message"]
-}
-```
+**Errors:** `404 notification-preferences/user-not-found` (no such user in the project).
 
 ---
 
 ### updateNotificationPreferences
 
-Replaces a user's disabled-types set (upsert). Send the **complete** set you want stored, not a delta; only valid event type names are accepted.
+Saves the push types a user has turned off. The list replaces what was saved: send every type that should be off. `[]` turns every type on.
 
 **Endpoint:** [`PUT /push-notifications/preferences`](/v8/api-reference/push-notifications/update-preferences)
 
 ```typescript
-import { PUSH_EVENT_TYPES } from "@sublay/node";
+const userId = "3f0c9a6e-2b1d-4e8f-9c7a-5d4b3a2f1e0d";
+
+// Turn off chat-message pushes, keeping the user's other choices.
+const { disabledTypes } = await sublay.push.fetchNotificationPreferences({ actingUserId: userId });
 
 await sublay.push.updateNotificationPreferences({
-  disabledTypes: ["comment-mention", "message"],
-  actingUserId: "usr_abc123",
+  disabledTypes: disabledTypes.includes("message") ? disabledTypes : [...disabledTypes, "message"],
+  actingUserId: userId,
 });
 ```
 
 <ParamField body="disabledTypes" type="PushEventType[]" required>
-  The complete set of event types to disable for push. Values must be from `PUSH_EVENT_TYPES` (see the [event palette](/v8/notification-preferences#the-event-palette)); unknown names are rejected. Pass `[]` to re-enable everything.
+  Every type that should be off, each one of `PUSH_EVENT_TYPES`. A name that isn't in the list is refused. A type sent twice is saved once.
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user the service key acts as, whose preferences to write.
+  The user this request acts as; their preferences are saved. Without it the server refuses the request with `400 notification-preferences/missing-user-id`.
 </ParamField>
 
-**Returns:** `Promise<NotificationPreferences>` (the stored, deduplicated set).
+**Returns:** `Promise<NotificationPreferences>`, the saved list without repeats.
+
+**Errors:** `400 notification-preferences/invalid-body` (an unknown type), `404 notification-preferences/user-not-found`.
 
 ---
 
 ## Conversation Mute
 
-Setting or clearing a conversation mute lives on the **`chat`** module (it's a `/chat/...` route): [`chat.muteConversation`](/v8/node-sdk/chat#muteconversation). Like the preference endpoints it is per-user — name the acting user with `actingUserId` — and takes a duration **choice**, never a timestamp.
+Muting a conversation stops its chat-message pushes for one user. It is on the `chat` module: [`chat.muteConversation`](/v8/node-sdk/chat#muteconversation).

@@ -12,11 +12,11 @@ Webhooks are set per project on the dashboard's **Settings → Webhooks** page:
 
 - **Webhook URL**: the endpoint on your server that Sublay calls with `POST`. Every event goes to this one URL; read `type` to tell them apart.
 - **Webhook Secret**: the shared secret Sublay signs each request with, and checks your answers to validation events against. Without both a URL and a secret, Sublay sends nothing.
-- **Events to Subscribe**: the events you want. Sublay calls you only for the events you tick (shown by their names, such as **Comment Created** for `comment.created` and **Comment Created (Complete)** for `comment.created.complete`). An event that belongs to a bundle can be ticked only when the project has that bundle.
+- **Events to Subscribe**: the events you want. Sublay calls you only for the events you tick (shown by their names, such as **Comment Created** for `comment.created` and **Comment Created (Complete)** for `comment.created.complete`). An event that belongs to a bundle can be ticked only when the project has that bundle. The list doesn't include the `workspace.*` events, and Sublay sends an event only to a project subscribed to it, so the workspace events can't be turned on from this page.
 
-The **Test Webhook** card on the same page sends a sample event to a URL you give, so you can try your handler before subscribing.
+The **Test Webhook** card on the same page sends a sample of the event you pick to the **Webhook URL**, signed with your webhook secret. It sends only an event the project is already subscribed to (ticked and saved). For any other event, nothing is sent.
 
-Only the events below are sent. Custom tables send none, and neither does deleting a user, entity, comment, space or message.
+Only the events below are sent. Custom tables send none, and deleting a user, entity, comment, space or message has no event of its own. Deleting a user can still send `workspace.*` events for the workspaces it changes.
 
 ## Event Types
 
@@ -80,7 +80,7 @@ When the project requires email verification before sign-in, the `user.created` 
 
 The `user.created` validation webhook also runs when a provider sign-in (OAuth) or an external-auth sign-in is about to create a new user. A refusal ends a provider sign-in with `error=server_error`, and an external-auth sign-in with `400 auth/webhook-validation-failed`.
 
-A refused request fails with `400` and the code `<area>/webhook-validation-failed` (for example `comment/webhook-validation-failed`), and nothing is saved. Its `error` is the `message` from your answer, with a period added when it doesn't already end a sentence. With no `message`, it is `Validation rejected.`; on a non-`2xx` answer, the `error` field of your body when it has one.
+A refused request fails with `400` and the code `<area>/webhook-validation-failed` (for example `comment/webhook-validation-failed`), and nothing is saved. Its `error` is the `message` from your answer, with a period added when it doesn't already end a sentence. With no `message`, it is `Validation rejected.`. On a non-`2xx` answer, it is the `error` field of your body, or `Webhook request failed.` when the body has no `error` or your server can't be reached. An answer without a valid `X-Response-Signature` gives `Missing response signature.` or `Invalid response signature.` in place of your `message`, so sign refusals too.
 
 <Note>
   If no webhook is set for your project, or an event isn't one you subscribed to, its validation passes without a call: your server doesn't need to be up for your project to work.

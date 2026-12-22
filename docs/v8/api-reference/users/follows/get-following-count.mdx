@@ -1,7 +1,7 @@
 ---
 title: "Fetch Following Count by User ID"
 api: "GET /v8/:projectId/users/:userId/following-count"
-description: "Get the number of users that a specific user follows"
+description: "Count the users a given user follows"
 ---
 
 | Request | `GET /v8/:projectId/users/:userId/following-count` |
@@ -10,31 +10,57 @@ description: "Get the number of users that a specific user follows"
 | **Bundle** | [`follows`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Returns the total number of users that the specified user follows. When the request has a viewer — the signed-in user, or the user a service key names in `actingUserId` — any user with a block between them and the viewer, in either direction, is excluded from the count. Block filtering requires the `moderation` bundle.
+Counts the users the user in the path follows. Anyone may read it, signed in or not. For the signed-in user's own count, [Fetch Following Count](/v8/api-reference/follows/fetch-following-count) needs no user ID.
+
+When the request has a viewer (the signed-in user, or the user a service key names in `actingUserId`), users with a block between them and the viewer, in either direction, aren't counted; this needs the `moderation` bundle. So two viewers can see different counts for the same user; signed out, or with a service key and no `actingUserId`, everyone is counted. Suspended users are counted. An unknown user ID counts `0`. The count is always the `totalItems` of [Fetch Following by User ID](/v8/api-reference/users/follows/get-following) for the same viewer without `query`.
 
 ## Path Parameters
 
 <ParamField path="userId" type="string" required>
-  The Sublay user ID (UUID) of the user whose following count to retrieve.
+  The Sublay user ID (UUID) of the user whose following count to read.
 </ParamField>
 
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Service key only: the user to read as. The response is exactly what that user's own access token would get — users block-edged with them are left out. Leave it out for the anonymous view. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 follow/acting-user-not-allowed`).
+  Service key only: the user this request acts as. Without it, the request reads anonymously and no block applies. With it, the response is exactly what that user's own access token would get: users with a block between them and that user aren't counted. An id that matches no user gets `404 follow/user-not-found`. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 follow/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
 On success, returns HTTP `200`:
 
+```json
+{ "count": 45 }
+```
+
 <ResponseField name="count" type="number">
-  Total number of users this user is following.
+  The number of users this user follows.
 </ResponseField>
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Query — 400">
+    A service key sent an `actingUserId` that isn't a UUID.
+
+    ```json
+    {
+      "error": "actingUserId: Invalid UUID format.",
+      "code": "follow/invalid-query",
+      "param": "actingUserId"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Params — 400">
+    ```json
+    {
+      "error": "Invalid user id: expected a UUID.",
+      "code": "follow/invalid-params",
+      "param": "userId"
+    }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
 
@@ -56,5 +82,8 @@ On success, returns HTTP `200`:
 
 ## See Also
 
-- [`useFetchFollowingCount` hook](/v8/hooks/follows/use-fetch-following-count)
 - [`useFetchFollowingCountByUserId` hook](/v8/hooks/follows/use-fetch-following-count-by-user-id)
+- [Node SDK: `users.fetchFollowingCountByUserId`](/v8/node-sdk/users#fetchfollowingcountbyuserid)
+- [JS SDK: `users.fetchFollowingCountByUserId`](/v8/js-sdk/users#fetchfollowingcountbyuserid)
+- [Fetch Following Count](/v8/api-reference/follows/fetch-following-count), the signed-in user's own count
+- [Fetch Following by User ID](/v8/api-reference/users/follows/get-following)

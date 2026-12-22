@@ -10,30 +10,36 @@ description: "Check whether the authenticated user follows a specific user"
 | **Bundle** | [`follows`](/v8/bundles) |
 | **Rate limit** | 300 requests per 5 minutes per IP |
 
-Returns the follow status between the authenticated user and the specified user. If the authenticated user is following, the response includes the follow row under `follow`.
+Checks whether the signed-in user, or the user a service key names in `actingUserId`, follows the user in the path. It answers one direction only: to learn whether the user in the path follows *you*, see [Follows You](#follows-you). Reading the status changes nothing, and suspended users may read it.
+
+The answer is `{ "isFollowing": false }` whenever there is no follow: for a user who doesn't exist, for your own id, and for a user with a block between the two of you (a block removes the follows between them).
 
 ## Path Parameters
 
 <ParamField path="userId" type="string" required>
-  The Sublay user ID (UUID) of the user to check follow status for.
+  The Sublay user ID (UUID) of the user who may be followed.
 </ParamField>
 
 ## Query Parameters
 
 <ParamField query="include" type="string | string[]">
-  `files` — adds the user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  `files` — adds the followed user's `avatarFile` inside `follow`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is refused with `400 follow/invalid-query`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 <ParamField query="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as, whose follow of the user in the path is checked. A user token always acts as its own user and must not send it (`400 follow/acting-user-not-allowed`).
 </ParamField>
 
+## Follows You
+
+This endpoint can't tell a user whether someone follows *them*. From your server, call it with a service key the other way round: `actingUserId` set to the other user and the path naming your user ([`users.fetchFollowStatus`](/v8/node-sdk/users#fetchfollowstatus) in the Node SDK). In the app, look the other user up in your own [followers list](/v8/api-reference/follows/fetch-followers) with `query` set to their username and `searchFields=username`, and check for their `id` among the results; the [`useFetchFollowers`](/v8/hooks/follows/use-fetch-followers#follows-you) page has a sample.
+
 ## Response
 
 On success, returns HTTP `200`:
 
 <ResponseField name="isFollowing" type="boolean">
-  `true` if the authenticated user follows this user; otherwise `false`.
+  `true` if the acting user follows the user in the path; otherwise `false`.
 </ResponseField>
 
 <ResponseField name="follow" type="object">
@@ -55,8 +61,18 @@ On success, returns HTTP `200`:
 {
   "isFollowing": true,
   "follow": {
-    "id": "a1b2c3d4-...",
-    "user": { "id": "9f8e7d6c-...", "username": "jane", "name": "Jane", "avatar": null },
+    "id": "6b1f0c2e-4d8a-4f3b-9e21-7c5a3d9b0f14",
+    "user": {
+      "id": "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
+      "foreignId": null,
+      "role": "visitor",
+      "name": "Jane",
+      "username": "jane",
+      "avatar": null,
+      "avatarFileId": null,
+      "reputation": 12,
+      "metadata": {}
+    },
     "createdAt": "2026-03-01T12:00:00.000Z"
   }
 }
@@ -69,6 +85,26 @@ On success, returns HTTP `200`:
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Query — 400">
+    An unknown `include` value, or an `actingUserId` that isn't a UUID. `param` names the field.
+
+    ```json
+    {
+      "error": "include: Unknown include `avatar`. Allowed: files.",
+      "code": "follow/invalid-query",
+      "param": "include"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Params — 400">
+    ```json
+    {
+      "error": "Invalid user id: expected a UUID.",
+      "code": "follow/invalid-params",
+      "param": "userId"
+    }
+    ```
+  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -98,4 +134,8 @@ On success, returns HTTP `200`:
 ## See Also
 
 - [`useFetchFollowStatus` hook](/v8/hooks/follows/use-fetch-follow-status)
+- [`useFollowManager` hook](/v8/hooks/follows/use-follow-manager), which loads this status for a follow button
+- [Node SDK: `users.fetchFollowStatus`](/v8/node-sdk/users#fetchfollowstatus)
+- [JS SDK: `users.fetchFollowStatus`](/v8/js-sdk/users#fetchfollowstatus)
+- [Follow User](/v8/api-reference/users/follows/follow-user)
 - [Follow data model](/v8/data-models/follow)

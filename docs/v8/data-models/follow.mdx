@@ -3,19 +3,23 @@ title: "Follow"
 description: "The follow row and follow status shapes for one user following another"
 ---
 
-A follow is a directional relationship where one user follows another. Follows are one-way — unlike connections, following someone does not require the other person to accept.
+A follow is a one-way relationship: one user follows another, and the followed user isn't asked. Follows need the `follows` bundle. Unlike [connections](/v8/data-models/connection), nothing needs accepting, and following someone doesn't make them follow you back.
 
-## FollowRow
+## Properties
 
-Every follow the API returns has this shape: the follow create, the follow status check and the followers / following lists.
+### FollowRow
+
+Every follow the API returns has this shape: the follow create, the follow status check and the followers and following lists.
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `id` | `string` | The follow record's ID (UUID). [Delete Follow](/v8/api-reference/follows/delete-follow) takes it. |
-| `user` | `UserSummary` | The other user, seen from the caller: the followed user on a follow create, a status check and a following list; the follower on a followers list. A [`UserSummary`](/v8/data-models/user#user-summary); its `avatarFile` comes with `include=files`. |
+| `id` | `string` | The follow record's ID (UUID). [Delete Follow](/v8/api-reference/follows/delete-follow) takes it; only the follower may use it. |
+| `user` | `UserSummary` | The other user, seen from the caller: the followed user on a follow create, a status check and a following list; the follower on a followers list. A [`UserSummary`](/v8/data-models/user#user-summary); its `avatarFile` comes with `include=files`, and a `spaceReputation` number with `spaceReputationId` on the lists. |
 | `createdAt` | `string` | ISO timestamp of when the follow was created. |
 
-## FollowStatus
+Lists come in the standard [page envelope](/v8/api-reference/getting-started#pagination), `{ data: FollowRow[], pagination }`, newest follow first. The count endpoints answer `{ count: number }`.
+
+### FollowStatus
 
 Returned by [Fetch Follow Status](/v8/api-reference/users/follows/get-follow-status): whether the acting user follows the user in the path.
 
@@ -25,11 +29,28 @@ type FollowStatus =
   | { isFollowing: true; follow: FollowRow };
 ```
 
+## Rules
+
+- **Nobody follows themselves** (`400 follow/self-follow`).
+- **One follow per pair and direction.** Following again answers `200` with the existing follow; no second notification is sent.
+- **Suspended users can't follow** (`403 user/suspended`), but they can unfollow, read lists and be followed.
+- **Blocks.** A user can't follow someone they have blocked or who has blocked them (`404 follow/user-not-found`, the same as for a user who doesn't exist). Blocking removes the follows between the two users in both directions. Follower and following lists and counts leave out users with a block between them and the viewer. Blocks need the `moderation` bundle.
+- **Only the follower removes a follow**, by the follow's ID or the followed user's ID. The followed user can't remove it; blocking the follower does.
+- **Deleting a user** removes every follow to and from them.
+- **Lists are public.** Anyone can read any user's followers and following, signed in or not.
+
+## Notification
+
+A new follow sends the followed user a [`new-follow`](/v8/data-models/app-notification#new-follow) notification, which needs the `notifications` bundle. Unfollowing and following again sends another one. Unfollowing sends nothing and leaves the earlier notification in place. Follows don't change reputation.
+
 ## See Also
 
-- [useFollowManager hook](/v8/hooks/follows/use-follow-manager)
-- [useFollowUser hook](/v8/hooks/follows/use-follow-user)
+- [Relationships overview](/v8/sdk/relationships/overview)
+- [`useFollowManager` hook](/v8/hooks/follows/use-follow-manager)
+- [`useFollowUser` hook](/v8/hooks/follows/use-follow-user)
 - [Follow User](/v8/api-reference/users/follows/follow-user)
 - [Fetch Follow Status](/v8/api-reference/users/follows/get-follow-status)
 - [Fetch Followers by User ID](/v8/api-reference/users/follows/get-followers)
 - [Fetch Following by User ID](/v8/api-reference/users/follows/get-following)
+- [Node SDK: follows](/v8/node-sdk/follows)
+- [JS SDK: follows](/v8/js-sdk/follows)

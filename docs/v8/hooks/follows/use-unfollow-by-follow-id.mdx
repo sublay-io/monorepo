@@ -12,20 +12,40 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that removes a follow by the follow record's ID. Use this when you have the follow ID available (the `id` of a [`FollowRow`](/v8/data-models/follow#followrow), e.g. from a following list). Only the follower can remove a follow. If you only have the user ID, use `useUnfollowUserByUserId` instead.
+Returns a function that removes one of the signed-in user's follows by the follow's own ID: the `id` of a [`FollowRow`](/v8/data-models/follow#followrow), from a following list, a follow or a status check. Only the follower can remove a follow: an ID from your *followers* list is refused with `follow/forbidden` (to drop a follower, [block](/v8/hooks/blocks/use-block-user) them). With only the user's ID, use [`useUnfollowUserByUserId`](/v8/hooks/follows/use-unfollow-user-by-user-id).
+
+The user must be signed in. Suspended users may unfollow. Nobody is notified. The hook updates nothing else: remove the row from your list yourself.
 
 ## Usage Example
 
-```tsx
-import { useUnfollowByFollowId } from "@sublay/react-js";
+In a list of the users you follow, remove the row once the follow is gone:
 
-function UnfollowButton({ followId }: { followId: string }) {
+```tsx
+import { useState } from "react";
+import { SublayError, useUnfollowByFollowId, type FollowRow } from "@sublay/react-js";
+
+export function FollowingRow({ row, onRemoved }: { row: FollowRow; onRemoved: (followId: string) => void }) {
   const unfollowByFollowId = useUnfollowByFollowId();
+  const [busy, setBusy] = useState(false);
+
+  const handleUnfollow = async () => {
+    setBusy(true);
+    try {
+      await unfollowByFollowId({ followId: row.id });
+      onRemoved(row.id);
+    } catch (err) {
+      // Already gone: an unfollow elsewhere, a block, or a deleted user.
+      if (err instanceof SublayError && err.code === "follow/not-found") onRemoved(row.id);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <button onClick={() => unfollowByFollowId({ followId })}>
-      Unfollow
-    </button>
+    <li>
+      {row.user.name ?? row.user.username}
+      <button onClick={handleUnfollow} disabled={busy}>Unfollow</button>
+    </li>
   );
 }
 ```
@@ -42,7 +62,20 @@ The hook returns a function. That function accepts:
 
 The function returns `Promise<void>`.
 
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror):
+
+| Code | Meaning |
+|---|---|
+| `follow/forbidden` | The signed-in user isn't the follower, for example the follow points at them. |
+| `follow/not-found` | No follow has this ID: it was already removed, or never existed. |
+| `follow/invalid-params` | `followId` isn't a UUID. |
+
+It throws before sending anything, with no code, when signed out or when `followId` is empty. The endpoint page lists every code.
+
 ## See Also
 
+- [Delete Follow](/v8/api-reference/follows/delete-follow)
 - [useUnfollowUserByUserId](/v8/hooks/follows/use-unfollow-user-by-user-id) — unfollow by user ID instead
 - [useFetchFollowing](/v8/hooks/follows/use-fetch-following) — each entry's `id` is the follow record's ID

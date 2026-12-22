@@ -483,13 +483,13 @@ const next = await sublay.users.fetchCommentsByUserId({
 
 ### fetchFollowersByUserId
 
-Returns a paginated list of the specified user's followers.
+Lists the users who follow `userId`, newest follow first. Follow lists are public: any user's can be read. A `userId` that matches no user gives an empty list.
 
 **Endpoint:** [`GET /users/:userId/followers`](/v8/api-reference/users/follows/get-followers)
 
 ```typescript
 const { data, pagination } = await sublay.users.fetchFollowersByUserId({
-  userId: "usr_abc123",
+  userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
   page: 1,
   limit: 20,
 });
@@ -500,11 +500,11 @@ const { data, pagination } = await sublay.users.fetchFollowersByUserId({
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Read as this user: the result is exactly what their own access token would get, so users block-edged with them are left out. Omit for the anonymous view.
+  Read as this user: the result is exactly what their own access token would get, so users with a block between them and that user are left out. Omit for the anonymous view, where nobody is left out. An ID that matches no user gets `404 follow/user-not-found`.
 </ParamField>
 
 <ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
+  Page number (1-indexed): a whole number, `1` or more. Defaults to `1`.
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -512,11 +512,11 @@ const { data, pagination } = await sublay.users.fetchFollowersByUserId({
 </ParamField>
 
 <ParamField body="query" type="string">
-  Optional search term. Filters the list to users whose username or name contains this text (case-insensitive). When omitted, no filtering is applied.
+  Search term. Keeps only the users whose username or name contains this text, ignoring case. `%` and `_` act as wildcards. Leave it out to list everyone: an empty or all-space `query` is refused with `400 follow/invalid-query`.
 </ParamField>
 
 <ParamField body="searchFields" type="string">
-  Restricts which field `query` matches against — `username` or `name`. When omitted, `query` matches either field.
+  Which field `query` matches: `username` or `name`. When omitted, `query` matches either field.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
@@ -532,17 +532,19 @@ const { data, pagination } = await sublay.users.fetchFollowersByUserId({
 
 **Returns:** `Promise<PaginatedResponse<FollowRow>>` — each [`FollowRow`](/v8/data-models/follow#followrow) is `{ id, user, createdAt }`, where `user` is the follower.
 
+**Errors:** `400 follow/invalid-query` for a `page`, `limit`, `query`, `searchFields`, `include` or `spaceReputation` value that breaks its rule; `400 follow/invalid-params` for a `userId` that isn't a UUID.
+
 ---
 
 ### fetchFollowersCountByUserId
 
-Returns the total number of followers for a user.
+Counts the users who follow `userId`. With `actingUserId`, users with a block between them and that user aren't counted. A `userId` that matches no user counts `0`.
 
 **Endpoint:** [`GET /users/:userId/followers-count`](/v8/api-reference/users/follows/get-followers-count)
 
 ```typescript
 const { count } = await sublay.users.fetchFollowersCountByUserId({
-  userId: "usr_abc123",
+  userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
 });
 ```
 
@@ -551,22 +553,24 @@ const { count } = await sublay.users.fetchFollowersCountByUserId({
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Read as this user: the result is exactly what their own access token would get, so users block-edged with them are left out. Omit for the anonymous view.
+  Read as this user: the result is exactly what their own access token would get, so users with a block between them and that user are left out. Omit for the anonymous view, where nobody is left out. An ID that matches no user gets `404 follow/user-not-found`.
 </ParamField>
 
 **Returns:** `Promise<{ count: number }>`
+
+**Errors:** `400 follow/invalid-params` for a `userId` that isn't a UUID.
 
 ---
 
 ### fetchFollowingByUserId
 
-Returns a paginated list of users that the specified user is following.
+Lists the users `userId` follows, newest follow first. Follow lists are public: any user's can be read. A `userId` that matches no user gives an empty list.
 
 **Endpoint:** [`GET /users/:userId/following`](/v8/api-reference/users/follows/get-following)
 
 ```typescript
 const { data, pagination } = await sublay.users.fetchFollowingByUserId({
-  userId: "usr_abc123",
+  userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
   page: 1,
   limit: 20,
 });
@@ -577,11 +581,11 @@ const { data, pagination } = await sublay.users.fetchFollowingByUserId({
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Read as this user: the result is exactly what their own access token would get, so users block-edged with them are left out. Omit for the anonymous view.
+  Read as this user: the result is exactly what their own access token would get, so users with a block between them and that user are left out. Omit for the anonymous view, where nobody is left out. An ID that matches no user gets `404 follow/user-not-found`.
 </ParamField>
 
 <ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
+  Page number (1-indexed): a whole number, `1` or more. Defaults to `1`.
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -589,11 +593,11 @@ const { data, pagination } = await sublay.users.fetchFollowingByUserId({
 </ParamField>
 
 <ParamField body="query" type="string">
-  Optional search term. Filters the list to users whose username or name contains this text (case-insensitive). When omitted, no filtering is applied.
+  Search term. Keeps only the users whose username or name contains this text, ignoring case. `%` and `_` act as wildcards. Leave it out to list everyone: an empty or all-space `query` is refused with `400 follow/invalid-query`.
 </ParamField>
 
 <ParamField body="searchFields" type="string">
-  Restricts which field `query` matches against — `username` or `name`. When omitted, `query` matches either field.
+  Which field `query` matches: `username` or `name`. When omitted, `query` matches either field.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
@@ -609,17 +613,19 @@ const { data, pagination } = await sublay.users.fetchFollowingByUserId({
 
 **Returns:** `Promise<PaginatedResponse<FollowRow>>` — each [`FollowRow`](/v8/data-models/follow#followrow) is `{ id, user, createdAt }`, where `user` is the followed user.
 
+**Errors:** `400 follow/invalid-query` for a `page`, `limit`, `query`, `searchFields`, `include` or `spaceReputation` value that breaks its rule; `400 follow/invalid-params` for a `userId` that isn't a UUID.
+
 ---
 
 ### fetchFollowingCountByUserId
 
-Returns the number of users the specified user is following.
+Counts the users `userId` follows. With `actingUserId`, users with a block between them and that user aren't counted. A `userId` that matches no user counts `0`.
 
 **Endpoint:** [`GET /users/:userId/following-count`](/v8/api-reference/users/follows/get-following-count)
 
 ```typescript
 const { count } = await sublay.users.fetchFollowingCountByUserId({
-  userId: "usr_abc123",
+  userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
 });
 ```
 
@@ -628,10 +634,12 @@ const { count } = await sublay.users.fetchFollowingCountByUserId({
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Read as this user: the result is exactly what their own access token would get, so users block-edged with them are left out. Omit for the anonymous view.
+  Read as this user: the result is exactly what their own access token would get, so users with a block between them and that user are left out. Omit for the anonymous view, where nobody is left out. An ID that matches no user gets `404 follow/user-not-found`.
 </ParamField>
 
 **Returns:** `Promise<{ count: number }>`
+
+**Errors:** `400 follow/invalid-params` for a `userId` that isn't a UUID.
 
 ---
 
@@ -729,15 +737,32 @@ The functions above are read-only queries about a target user. The functions bel
 
 ### createFollow
 
-Makes one user follow another.
+Makes `actingUserId` follow `userId`, for example when your own app makes the follow. The followed user gets a [`new-follow`](/v8/data-models/app-notification#new-follow) notification naming the follower (with the `notifications` bundle), as if the follower had followed in the app. Following again is safe and sends nothing; unfollowing and following again sends a new notification.
 
 **Endpoint:** [`POST /users/:userId/follow`](/v8/api-reference/users/follows/follow-user)
 
 ```typescript
-const follow = await sublay.users.createFollow({
-  userId: "usr_target",
-  actingUserId: "usr_follower",
+import { SublayClient } from "@sublay/node";
+
+const sublay = await SublayClient.init({
+  projectId: process.env.SUBLAY_PROJECT_ID!,
+  apiKey: process.env.SUBLAY_API_KEY!,
 });
+
+// Make one user follow another. Returns false when the follow isn't allowed.
+export async function followOnBehalf(followerId: string, targetId: string): Promise<boolean> {
+  try {
+    await sublay.users.createFollow({ userId: targetId, actingUserId: followerId });
+    return true;
+  } catch (error: any) {
+    const code = error.response?.data?.code;
+    // Suspended follower, a block between the two, a user who doesn't exist, or following oneself.
+    if (["user/suspended", "follow/user-not-found", "follow/self-follow"].includes(code)) return false;
+    throw error;
+  }
+}
+
+await followOnBehalf("5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57", "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8");
 ```
 
 <ParamField body="userId" type="string" required>
@@ -745,7 +770,7 @@ const follow = await sublay.users.createFollow({
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user performing the follow (the follower).
+  The user performing the follow (the follower). Required: without it the server answers `400 follow/missing-user-id`.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
@@ -754,18 +779,20 @@ const follow = await sublay.users.createFollow({
 
 **Returns:** `Promise<FollowRow>` — `{ id, user, createdAt }`, where `user` is the followed user. Following a user the acting user already follows is not an error: it resolves with the existing follow, the same record a new follow gives, so a repeat is safe.
 
+**Errors:** `400 follow/self-follow` when the two IDs are the same user; `403 user/suspended` when the follower is suspended; `404 follow/user-not-found` when either user doesn't exist or there is a block between them, in either direction.
+
 ---
 
 ### deleteFollow
 
-Makes one user unfollow another.
+Makes `actingUserId` stop following `userId`. Only the follower's own follow is removed; nobody is notified. To remove a follow by its ID instead, use [`follows.deleteFollow`](/v8/node-sdk/follows#deletefollow).
 
 **Endpoint:** [`DELETE /users/:userId/follow`](/v8/api-reference/users/follows/unfollow-user)
 
 ```typescript
 await sublay.users.deleteFollow({
-  userId: "usr_target",
-  actingUserId: "usr_follower",
+  userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
 });
 ```
 
@@ -774,27 +801,33 @@ await sublay.users.deleteFollow({
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user performing the unfollow (the follower).
+  The user performing the unfollow (the follower). Required: without it the server answers `400 follow/missing-user-id`.
 </ParamField>
 
 **Returns:** `Promise<void>`
+
+**Errors:** `404 follow/not-found` when `actingUserId` doesn't follow `userId` (already unfollowed, or the user doesn't exist).
 
 ---
 
 ### fetchFollowStatus
 
-Checks whether the acting user follows the target user.
+Checks whether `actingUserId` follows `userId`. Swap the two to learn whether a user follows *your* user: that is how to show "follows you", which a user's own token can't ask directly. A user who doesn't exist reads as not followed.
 
 **Endpoint:** [`GET /users/:userId/follow`](/v8/api-reference/users/follows/get-follow-status)
 
 ```typescript
-const status = await sublay.users.fetchFollowStatus({
-  userId: "usr_target",
-  actingUserId: "usr_viewer",
-});
-if (status.isFollowing) {
-  console.log("Following since", status.follow.createdAt);
+const viewerId = "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57";
+const profileId = "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8";
+
+const [youFollow, followsYou] = await Promise.all([
+  sublay.users.fetchFollowStatus({ userId: profileId, actingUserId: viewerId }),
+  sublay.users.fetchFollowStatus({ userId: viewerId, actingUserId: profileId }),
+]);
+if (youFollow.isFollowing) {
+  console.log("Following since", youFollow.follow.createdAt);
 }
+console.log(followsYou.isFollowing ? "Follows you" : "Doesn't follow you");
 ```
 
 <ParamField body="userId" type="string" required>
@@ -802,7 +835,7 @@ if (status.isFollowing) {
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user whose perspective the status is from.
+  The user who may be the follower. Required: without it the server answers `400 follow/missing-user-id`.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
@@ -812,6 +845,8 @@ if (status.isFollowing) {
 **Returns:** `Promise<FollowStatus>`
 
 ```typescript
+import type { FollowRow } from "@sublay/node";
+
 type FollowStatus =
   | { isFollowing: false }
   | { isFollowing: true; follow: FollowRow };

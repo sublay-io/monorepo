@@ -1,20 +1,20 @@
 ---
 title: "Follows"
-description: "Read and manage the logged-in user's own follow graph"
+description: "List and count the signed-in user's own follows and remove a follow by its ID"
 ---
 
-The `follows` module acts on **your own** follow graph — the graph of the logged-in token holder. Use it to list the users you follow, list your followers, count either, and delete one of your follow relationships by its record ID.
+The `follows` module works on the **signed-in user's own** follows: list the users they follow and their followers, count either, and remove one of their follows by its ID. It needs the `follows` bundle and a signed-in user. Lists and counts leave out users with a block between them and the signed-in user, in either direction (with the `moderation` bundle).
 
 <Tip>
-  To read **another** user's followers, or to follow or unfollow someone by their
-  user ID, use the [`users`](/v8/js-sdk/users) module.
+  To follow, unfollow by user ID, check a follow status, or read **another**
+  user's lists, use the [`users`](/v8/js-sdk/users#createfollow) module.
 </Tip>
 
 ---
 
 ### fetchFollowing
 
-Returns a paginated list of users you follow.
+Lists the users the signed-in user follows, newest follow first.
 
 **Endpoint:** [`GET /follows/following`](/v8/api-reference/follows/fetch-following)
 
@@ -26,7 +26,7 @@ const { data, pagination } = await sublay.follows.fetchFollowing({
 ```
 
 <ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
+  Page number (1-indexed): a whole number, `1` or more. Defaults to `1`.
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -34,11 +34,11 @@ const { data, pagination } = await sublay.follows.fetchFollowing({
 </ParamField>
 
 <ParamField body="query" type="string">
-  Optional search term. Filters the list to users whose username or name contains this text (case-insensitive). When omitted, no filtering is applied.
+  Search term. Keeps only the users whose username or name contains this text, ignoring case. `%` and `_` act as wildcards. Leave it out to list everyone: an empty or all-space `query` is refused with `400 follow/invalid-query`.
 </ParamField>
 
 <ParamField body="searchFields" type="string">
-  Restricts which field `query` matches against — `username` or `name`. When omitted, `query` matches either field.
+  Which field `query` matches: `username` or `name`. When omitted, `query` matches either field.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
@@ -52,13 +52,15 @@ const { data, pagination } = await sublay.follows.fetchFollowing({
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns:** `Promise<PaginatedResponse<FollowRow>>`, where each [`FollowRow`](/v8/data-models/follow#followrow) is `{ id, user, createdAt }`: `id` is the follow record's ID (what `deleteFollow` takes) and `user` is the followed user.
+**Returns:** `Promise<PaginatedResponse<FollowRow>>`, where each [`FollowRow`](/v8/data-models/follow#followrow) is `{ id, user, createdAt }`: `id` is the follow record's ID (what `deleteFollow` takes) and `user` is the followed user. `pagination.totalItems` without `query` equals `fetchFollowingCount`.
+
+**Errors:** `400 follow/invalid-query` for a `page`, `limit`, `query`, `searchFields`, `include` or `spaceReputation` value that breaks its rule.
 
 ---
 
 ### fetchFollowers
 
-Returns a paginated list of your followers.
+Lists the users who follow the signed-in user, newest follow first.
 
 **Endpoint:** [`GET /follows/followers`](/v8/api-reference/follows/fetch-followers)
 
@@ -70,7 +72,7 @@ const { data, pagination } = await sublay.follows.fetchFollowers({
 ```
 
 <ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
+  Page number (1-indexed): a whole number, `1` or more. Defaults to `1`.
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -78,11 +80,11 @@ const { data, pagination } = await sublay.follows.fetchFollowers({
 </ParamField>
 
 <ParamField body="query" type="string">
-  Optional search term. Filters the list to users whose username or name contains this text (case-insensitive). When omitted, no filtering is applied.
+  Search term. Keeps only the users whose username or name contains this text, ignoring case. `%` and `_` act as wildcards. Leave it out to list everyone: an empty or all-space `query` is refused with `400 follow/invalid-query`.
 </ParamField>
 
 <ParamField body="searchFields" type="string">
-  Restricts which field `query` matches against — `username` or `name`. When omitted, `query` matches either field.
+  Which field `query` matches: `username` or `name`. When omitted, `query` matches either field.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
@@ -96,13 +98,15 @@ const { data, pagination } = await sublay.follows.fetchFollowers({
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns:** `Promise<PaginatedResponse<FollowRow>>`, where each [`FollowRow`](/v8/data-models/follow#followrow) is `{ id, user, createdAt }` and `user` is the follower.
+**Returns:** `Promise<PaginatedResponse<FollowRow>>`, where each [`FollowRow`](/v8/data-models/follow#followrow) is `{ id, user, createdAt }` and `user` is the follower. `pagination.totalItems` without `query` equals `fetchFollowersCount`. These follows belong to the followers: `deleteFollow` refuses their IDs.
+
+**Errors:** `400 follow/invalid-query` for a `page`, `limit`, `query`, `searchFields`, `include` or `spaceReputation` value that breaks its rule.
 
 ---
 
 ### fetchFollowingCount
 
-Returns the number of users you follow.
+Counts the users the signed-in user follows.
 
 **Endpoint:** [`GET /follows/following-count`](/v8/api-reference/follows/fetch-following-count)
 
@@ -110,13 +114,13 @@ Returns the number of users you follow.
 const { count } = await sublay.follows.fetchFollowingCount();
 ```
 
-**Returns:** `Promise<{ count: number }>`
+**Returns:** `Promise<{ count: number }>`: an object, not a bare number.
 
 ---
 
 ### fetchFollowersCount
 
-Returns the number of your followers.
+Counts the users who follow the signed-in user.
 
 **Endpoint:** [`GET /follows/followers-count`](/v8/api-reference/follows/fetch-followers-count)
 
@@ -124,22 +128,24 @@ Returns the number of your followers.
 const { count } = await sublay.follows.fetchFollowersCount();
 ```
 
-**Returns:** `Promise<{ count: number }>`
+**Returns:** `Promise<{ count: number }>`: an object, not a bare number.
 
 ---
 
 ### deleteFollow
 
-Deletes one of your follow relationships by its follow ID.
+Removes one of the signed-in user's follows by the follow's ID. Nobody is notified. To unfollow by the user's ID instead, use [`users.deleteFollow`](/v8/js-sdk/users#deletefollow).
 
 **Endpoint:** [`DELETE /follows/:followId`](/v8/api-reference/follows/delete-follow)
 
 ```typescript
-await sublay.follows.deleteFollow({ followId: "flw_xyz789" });
+await sublay.follows.deleteFollow({ followId: "6b1f0c2e-4d8a-4f3b-9e21-7c5a3d9b0f14" });
 ```
 
 <ParamField body="followId" type="string" required>
-  The ID of the follow relationship to delete: a `FollowRow`'s `id`, e.g. from `fetchFollowing`. Only the follower can delete a follow.
+  The ID of the follow to remove: a `FollowRow`'s `id`, for example from `fetchFollowing`. Only the follower can remove a follow; to drop a follower, block them ([`users.createBlock`](/v8/js-sdk/users#createblock)).
 </ParamField>
 
 **Returns:** `Promise<void>`
+
+**Errors:** `403 follow/forbidden` when the signed-in user isn't the follower; `404 follow/not-found` when no follow has this ID (already removed counts too); `400 follow/invalid-params` for a `followId` that isn't a UUID.

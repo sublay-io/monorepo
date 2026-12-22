@@ -1,7 +1,7 @@
 ---
 title: "Fetch Followers"
 api: "GET /v8/:projectId/follows/followers"
-description: "Get a paginated list of the authenticated user's followers"
+description: "List the signed-in user's own followers"
 ---
 
 | Request | `GET /v8/:projectId/follows/followers` |
@@ -10,13 +10,9 @@ description: "Get a paginated list of the authenticated user's followers"
 | **Bundle** | [`follows`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Returns a paginated list of users who follow the authenticated user. Unlike the [user-scoped endpoint](/v8/api-reference/users/follows/get-followers), this route always returns data for the current authenticated user.
+Lists the users who follow the acting user: the signed-in user, or the user a service key names in `actingUserId`. It takes no user ID: to list another user's followers, use [Fetch Followers by User ID](/v8/api-reference/users/follows/get-followers). Reading the list changes nothing.
 
-<Note>
-  Users with a block between them and the acting user (the signed-in user, or the
-  user a service key names in `actingUserId`), in either direction, are excluded
-  from the results. Requires the `moderation` bundle.
-</Note>
+Users with a block between them and the acting user, in either direction, are left out of the list, and so of `totalItems`; this needs the `moderation` bundle. Suspended users are listed like anyone else. A deleted user's follows are removed with them, so they never appear. Without `query`, `totalItems` is the number [Fetch Followers Count](/v8/api-reference/follows/fetch-followers-count) returns.
 
 ## Query Parameters
 
@@ -29,19 +25,15 @@ Returns a paginated list of users who follow the authenticated user. Unlike the 
 </ParamField>
 
 <ParamField query="query" type="string">
-  Optional search term. Filters the list to users whose username or name contains this text (case-insensitive). When omitted, no filtering is applied.
+  Search term. Keeps only the users whose username or name contains this text, ignoring case. Spaces at either end are trimmed; an empty or all-space value is refused with `400 follow/invalid-query`. `%` and `_` act as wildcards (`%` any run of characters, `_` any one character), so a term containing them can match more than its text. Leave it out to list everyone.
 </ParamField>
 
 <ParamField query="searchFields" type="string">
-  Restricts which field `query` matches against — `username` or `name`. When omitted, `query` matches either field.
+  Which field `query` matches: `username` or `name`. When omitted, `query` matches either field. Does nothing without `query`. Any other value is refused with `400 follow/invalid-query`.
 </ParamField>
 
 <ParamField query="include" type="string | string[]">
-  `files` — adds each user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
-</ParamField>
-
-<ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Their followers are listed. A user token always acts as its own user and must not send it (`400 follow/acting-user-not-allowed`).
+  `files` — adds each user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is refused with `400 follow/invalid-query`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 ### Space-scoped Reputation
@@ -55,25 +47,54 @@ This endpoint has no space in context, so the opt-in `spaceReputationId` accepts
   - `none`: the reputation earned outside any space.
   - `context` is refused with a `400`, because there is no space to take it from.
 
-  An empty value is the same as leaving it out. Any other value is refused with a `400`.
+  An empty value is the same as leaving it out. `null` and `undefined` are refused with `400 follow/unsupported-param`; any other value with `400 follow/invalid-query`.
 </ParamField>
 
 <ParamField query="spaceReputationDescendants" type="boolean" default={false}>
-  `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
+  `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID. A value other than `true` or `false` is refused with `400 follow/invalid-query`.
+</ParamField>
+
+### Acting User
+
+<ParamField query="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as. Their followers are listed, with their blocks applied. A user token always acts as its own user and must not send it (`400 follow/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-On success, returns HTTP `200` with a paginated response:
+On success, returns HTTP `200` with a paginated response, newest follow first (by when the follow was made):
+
+```json
+{
+  "data": [
+    {
+      "id": "6b1f0c2e-4d8a-4f3b-9e21-7c5a3d9b0f14",
+      "user": {
+        "id": "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
+        "foreignId": null,
+        "role": "visitor",
+        "name": "Jane",
+        "username": "jane",
+        "avatar": null,
+        "avatarFileId": null,
+        "reputation": 12,
+        "metadata": {}
+      },
+      "createdAt": "2026-03-01T12:00:00.000Z"
+    }
+  ],
+  "pagination": { "page": 1, "pageSize": 20, "totalPages": 3, "totalItems": 45, "hasMore": true }
+}
+```
 
 <ResponseField name="data" type="array">
   Array of [follow rows](/v8/data-models/follow#followrow).
   <Expandable title="item properties">
     <ResponseField name="id" type="string">
-      ID of the follow record. Pass it to [Delete Follow](/v8/api-reference/follows/delete-follow) to remove the follow.
+      ID of the follow record. Only the follower may pass it to [Delete Follow](/v8/api-reference/follows/delete-follow).
     </ResponseField>
     <ResponseField name="user" type="object">
-      A [user summary](/v8/data-models/user#user-summary) of the follower user; its `avatarFile` comes with `include=files`.
+      A [user summary](/v8/data-models/user#user-summary) of the follower; its `avatarFile` comes with `include=files`, and a `spaceReputation` number with `spaceReputationId`.
     </ResponseField>
     <ResponseField name="createdAt" type="string">
       ISO timestamp of when the follow was created.
@@ -88,16 +109,16 @@ On success, returns HTTP `200` with a paginated response:
       Current page number.
     </ResponseField>
     <ResponseField name="pageSize" type="number">
-      Number of items per page.
-    </ResponseField>
-    <ResponseField name="totalItems" type="number">
-      Total number of followers.
+      Page size used for this response (the `limit`).
     </ResponseField>
     <ResponseField name="totalPages" type="number">
       Total number of pages.
     </ResponseField>
+    <ResponseField name="totalItems" type="number">
+      Total number of followers that match, after the block rule and `query`.
+    </ResponseField>
     <ResponseField name="hasMore" type="boolean">
-      Whether there are more pages after the current one.
+      Whether more pages exist after this one. Request `page + 1` for the next page.
     </ResponseField>
   </Expandable>
 </ResponseField>
@@ -105,8 +126,20 @@ On success, returns HTTP `200` with a paginated response:
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Query — 400">
+    A `page`, `limit`, `query`, `searchFields`, `include`, `spaceReputationId` or `spaceReputationDescendants` value that breaks its rule, or an `actingUserId` that isn't a UUID. `param` names it.
+
+    ```json
+    {
+      "error": "limit: Limit must be at most 100.",
+      "code": "follow/invalid-query",
+      "param": "limit"
+    }
+    ```
+  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
+
     ```json
     {
       "error": "A service key must send actingUserId: the user this request acts as.",
@@ -116,6 +149,7 @@ On success, returns HTTP `200` with a paginated response:
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+
     ```json
     {
       "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.",
@@ -124,9 +158,19 @@ On success, returns HTTP `200` with a paginated response:
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
-    The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
+    The request sent a field or value this endpoint doesn't take. `param` names it.
 
-    With a service key:
+    `spaceReputationId=null` or `spaceReputationId=undefined`: send `none`, or leave it out.
+
+    ```json
+    {
+      "error": "`spaceReputationId=null` isn't supported. Use `spaceReputationId=none` for reputation earned outside any space, or leave it out to skip space reputation.",
+      "code": "follow/unsupported-param",
+      "param": "spaceReputationId"
+    }
+    ```
+
+    `userId`: the user a service key acts as is `actingUserId`. With a service key:
 
     ```json
     {
@@ -148,6 +192,7 @@ On success, returns HTTP `200` with a paginated response:
   </Accordion>
   <Accordion title="User Not Found — 404">
     Returned when a service key names an `actingUserId` that isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "follow/user-not-found" }
     ```
@@ -157,4 +202,8 @@ On success, returns HTTP `200` with a paginated response:
 ## See Also
 
 - [`useFetchFollowers` hook](/v8/hooks/follows/use-fetch-followers)
-- [Fetch Followers by User ID](/v8/api-reference/users/follows/get-followers)
+- [Node SDK: `follows.fetchFollowers`](/v8/node-sdk/follows#fetchfollowers)
+- [JS SDK: `follows.fetchFollowers`](/v8/js-sdk/follows#fetchfollowers)
+- [Fetch Followers by User ID](/v8/api-reference/users/follows/get-followers), for any user
+- [Fetch Followers Count](/v8/api-reference/follows/fetch-followers-count)
+- [Follow data model](/v8/data-models/follow)

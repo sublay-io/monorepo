@@ -10,7 +10,7 @@ description: "Follow a user by their ID"
 | **Bundle** | [`follows`](/v8/bundles) |
 | **Rate limit** | 75 requests per 5 minutes per IP |
 
-Creates a follow relationship from the authenticated user to the specified user. A notification is sent to the followed user.
+Makes the signed-in user, or the user a service key names in `actingUserId`, follow the user in the path. A follow is one-way: the followed user isn't asked and can't refuse it. Nobody can follow themselves.
 
 Following a user you already follow is not an error: it answers `200` with the existing follow, and no second notification is sent. Two follows sent at the same time leave one follow.
 
@@ -23,16 +23,44 @@ Following a user you already follow is not an error: it answers `200` with the e
 ## Body Parameters
 
 <ParamField body="include" type="string | string[]">
-  `files` — adds the user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. In the body, as a string or an array; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  `files` — adds the followed user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. In the body, as a string or an array; matching ignores case. An unknown value is refused with `400 follow/invalid-body`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as, who follows the user in the path. A user token always acts as its own user and must not send it (`400 follow/acting-user-not-allowed`).
 </ParamField>
 
+## Who May Follow Whom
+
+- The follower must not be [suspended](/v8/sdk/moderation/suspensions): a suspended user gets `403 user/suspended`, also when a service key acts as them. Following a suspended user is allowed.
+- If either user has blocked the other, the answer is `404 follow/user-not-found`, the same as for a user who doesn't exist, so a block isn't revealed. Blocks need the `moderation` bundle. Blocking someone also removes the follows between the two users, in both directions.
+- The user to follow must exist in the project. Deleting a user removes every follow to and from them.
+
+## Notification
+
+A new follow sends the followed user a [`new-follow`](/v8/data-models/app-notification#new-follow) notification (action `open-profile`), naming the follower. It needs the `notifications` bundle; with it, the notification also sends the [`notification.created` webhook](/v8/webhooks) and, where the project has push set up, a [push](/v8/push-notifications). Repeating a follow sends nothing. Unfollowing and following again is a new follow, so it sends a new notification. Following changes no one's reputation.
+
 ## Response
 
 Returns HTTP `201` with the created [follow row](/v8/data-models/follow#followrow), or HTTP `200` with the existing follow row when the follow is already there. The body is the same in both cases:
+
+```json
+{
+  "id": "6b1f0c2e-4d8a-4f3b-9e21-7c5a3d9b0f14",
+  "user": {
+    "id": "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
+    "foreignId": null,
+    "role": "visitor",
+    "name": "Jane",
+    "username": "jane",
+    "avatar": null,
+    "avatarFileId": null,
+    "reputation": 12,
+    "metadata": {}
+  },
+  "createdAt": "2026-03-01T12:00:00.000Z"
+}
+```
 
 <ResponseField name="id" type="string">
   ID of the follow record (UUID). Pass it to [Delete Follow](/v8/api-reference/follows/delete-follow) to remove the follow.
@@ -49,6 +77,26 @@ Returns HTTP `201` with the created [follow row](/v8/data-models/follow#followro
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Body — 400">
+    An unknown `include` value, or an `actingUserId` that isn't a UUID. `param` names the field.
+
+    ```json
+    {
+      "error": "include: Unknown include `avatar`. Allowed: files.",
+      "code": "follow/invalid-body",
+      "param": "include"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Params — 400">
+    ```json
+    {
+      "error": "Invalid user id: expected a UUID.",
+      "code": "follow/invalid-params",
+      "param": "userId"
+    }
+    ```
+  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -68,10 +116,24 @@ Returns HTTP `201` with the created [follow row](/v8/data-models/follow#followro
     ```
   </Accordion>
   <Accordion title="Self-Follow — 400">
+    The user in the path is the follower.
+
     ```json
     {
       "error": "A user cannot follow themselves.",
       "code": "follow/self-follow"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The follower is suspended, also when a service key acts as them. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
     }
     ```
   </Accordion>
@@ -82,7 +144,7 @@ Returns HTTP `201` with the created [follow row](/v8/data-models/follow#followro
     { "error": "No user with this actingUserId exists in this project.", "code": "follow/user-not-found" }
     ```
 
-    Otherwise, the user to follow doesn't exist, or one of the two users has blocked the other. Both get the same answer:
+    Otherwise, the user to follow doesn't exist, the follower no longer exists (a deleted user's token still works for a short while), or one of the two users has blocked the other. All get the same answer:
 
     ```json
     {
@@ -95,5 +157,10 @@ Returns HTTP `201` with the created [follow row](/v8/data-models/follow#followro
 
 ## See Also
 
-- [`useFollowManager` hook](/v8/hooks/follows/use-follow-manager)
+- [`useFollowUser` hook](/v8/hooks/follows/use-follow-user)
+- [`useFollowManager` hook](/v8/hooks/follows/use-follow-manager), for a follow button
+- [Node SDK: `users.createFollow`](/v8/node-sdk/users#createfollow)
+- [JS SDK: `users.createFollow`](/v8/js-sdk/users#createfollow)
+- [Unfollow User](/v8/api-reference/users/follows/unfollow-user)
+- [Fetch Follow Status](/v8/api-reference/users/follows/get-follow-status)
 - [Follow data model](/v8/data-models/follow)

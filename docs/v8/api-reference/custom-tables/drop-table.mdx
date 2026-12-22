@@ -10,20 +10,22 @@ description: "Permanently drop a custom table and all of its rows"
 | **Bundle** | None |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Drops a custom table.
+Drops a custom table, every row in it and its access settings.
 
 <Warning>
-  **This is irreversible and takes every row with it.** A table's `paranoid` setting protects rows from deletion, not the table itself — dropping a paranoid table destroys its soft-deleted rows too.
+  This can't be undone. Soft delete protects rows, not the table: dropping a `paranoid` table destroys its soft-deleted rows too.
 </Warning>
 
-<Warning>
-  The request always acts as your app, so `actingUserId` is refused (`400 database/unsupported-param`).
-</Warning>
+- **Rows in progress.** The drop waits for row writes already in progress on the table and for reads already running; if they hold it for more than 5 seconds, it answers `409 database/table-busy` and nothing is dropped. Row requests that arrive while the drop runs wait for it (up to 5 seconds, then `409 database/table-busy`) and then answer `404 database/table-not-found`, like every row request after the drop.
+- **Usage.** The rows stop counting toward your project's stored records and database storage. The usage figures are estimates refreshed periodically, so the drop shows up there within a few minutes rather than at once.
+- **The name.** It is free at once. A table created later with the same name starts empty, with the settings its own create request sets; nothing of the old table carries over.
+
+Only the service key can call it, and the request always acts as your app: `actingUserId` is refused (`400 database/unsupported-param`).
 
 ## Path Parameters
 
 <ParamField path="tableName" type="string" required>
-  Logical name of the table to drop — pass `orders`, not `custom_orders`. Only custom tables can be dropped here; a built-in or bundle table returns `database/table-not-found`.
+  The table's name, exactly as it was created (names are case-sensitive). Only custom tables can be dropped: the name of one of Sublay's own tables, such as `Comments`, answers `404 database/table-not-found`.
 </ParamField>
 
 ## Response
@@ -39,11 +41,6 @@ Drops a custom table.
     { "error": "tableName: Must match ^[a-zA-Z_][a-zA-Z0-9_]{0,62}$.", "code": "database/invalid-params", "param": "tableName" }
     ```
   </Accordion>
-  <Accordion title="Not A Custom Table — 400">
-    ```json
-    { "error": "\"orders\" is not a custom table.", "code": "database/not-a-custom-table" }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     The request sent `actingUserId`. This endpoint always acts as the app, so no caller may name a user.
 
@@ -52,20 +49,19 @@ Drops a custom table.
     ```
   </Accordion>
   <Accordion title="Elevated Auth Required — 403">
+    The request was made with a user token, or with no token.
     ```json
-    {
-      "error": "Service key required.",
-      "code": "auth/elevated-auth-required"
-    }
+    { "error": "Service key required.", "code": "auth/elevated-auth-required" }
     ```
   </Accordion>
   <Accordion title="Table Not Found — 404">
+    No custom table has this exact name.
     ```json
     { "error": "Table \"orders\" not found.", "code": "database/table-not-found" }
     ```
   </Accordion>
   <Accordion title="Table Busy — 409">
-    The table is being changed by another request and the change didn't get its turn within 5 seconds. Nothing was changed; retry.
+    Another change to the table, or row requests in progress on it, held it for more than 5 seconds. Nothing was changed; retry.
     ```json
     { "error": "The table is being changed. Retry the request.", "code": "database/table-busy" }
     ```
@@ -76,3 +72,10 @@ Drops a custom table.
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [Node SDK: `dropTable`](/v8/node-sdk/tables-management#droptable)
+- [Create Table](/v8/api-reference/custom-tables/create-table)
+- [Drop Column](/v8/api-reference/custom-tables/drop-column)
+- [Usage and quotas](/v8/custom-tables#usage-and-quotas)

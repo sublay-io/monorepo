@@ -23,7 +23,7 @@ Any other action does nothing and resolves.
 
 ## A Connect Button
 
-The hook needs a signed-in user who isn't the profile's owner: signed out or on your own profile it reads `"none"`, and sending would fail. So check that before rendering the button, and give the component a `key` per account and profile, because the hook keeps its last value when either changes. The hook has no in-progress flag, so the button keeps its own.
+The hook needs a signed-in user who isn't the profile's owner: signed out it reads `"none"` and sending fails with a `401`; on your own profile it reads `"none"` and every action does nothing. So check that before rendering the button, and give the component a `key` per account and profile, because the hook keeps its last value when either changes. The hook has no in-progress flag, so the button keeps its own.
 
 ```tsx
 import { useState } from "react";
@@ -58,7 +58,7 @@ function ConnectButton({ userId }: { userId: string }) {
     } catch (err) {
       const code = err instanceof SublayError ? err.code : undefined;
       if (code === "connection/request-received") {
-        setError("They just sent you a request. Accept or decline it below.");
+        setError("They already sent you a request. Answer it below.");
       } else if (code === "user/suspended") {
         setError("Your account is suspended, so you can't do that.");
       } else if (code === "connection/user-not-found") {

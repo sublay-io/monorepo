@@ -1,7 +1,7 @@
 ---
 title: "Add Invite"
 api: "POST /v8/:projectId/events/:eventId/invites"
-description: "Invite a user to an event (host-only)"
+description: "Invite a user to an event (the event's hosts only)"
 ---
 
 | Request | `POST /v8/:projectId/events/:eventId/invites` |
@@ -10,29 +10,31 @@ description: "Invite a user to an event (host-only)"
 | **Bundle** | [`events`](/v8/bundles) |
 | **Rate limit** | 200 requests per 5 minutes per IP |
 
-Creates an [EventInvite](/v8/data-models/event-invite) for a user. **Host-only**: the caller must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it. A service key acts as the host it names in `actingUserId`. The invite is keyed on a Sublay `userId` (never a foreign ID) and is idempotent against the unique `(eventId, userId)` constraint — re-inviting an already-invited user who can still be invited is a no-op success.
+Creates an [EventInvite](/v8/data-models/event-invite) for a user. Only the event's hosts (its owner and everyone in `hostIds`) may invite, and, for an event in a space, only with standing there: an active member of the space or an admin or moderator of a space above it, not banned in it or a space above it. The space's admins and moderators can see the invite list but can't invite. A service key acts as the host it names in `actingUserId`, with that user's powers. A suspended user can't invite (`403 user/suspended`). Invites name a Sublay user id, never a foreign id.
 
-For an `invite`-visibility event, the invited user can now see and RSVP to the event. When the `notifications` bundle is present, the invitee receives an `event-invite` notification (best-effort).
+**What an invite gives.** On an `invite` event, the invitee can now [see the event](/v8/data-models/event#visibility) and RSVP to it. On `public` and `members` events an invite changes nothing about who can see or RSVP: it puts the user on the [invite list](/v8/api-reference/events/fetch-invitees) and sends them the notification. Invites aren't refused on cancelled or past events.
 
 **Who can be invited.** For an event in a space, the invitee must be able to take part in that space:
 
 - They must be able to read the space, and not be banned in it or in any space above it.
-- When the space is private or members-only, or sits under such a space, or the event itself is `members`-only, they must be an active member of the **event's space itself**. Members of a space above it must join the event's space first.
+- When the space is private or members-only, or sits under such a space, or the event itself is `members`-only, they must be an active member of the **event's space itself**. Members and admins of a space above it must join the event's space first.
 
-One refusal covers every case — `409 event/invitee-not-invitable` — so the answer doesn't say which rule applied; in a space everyone can read, that can still tell you the invitee is banned there. Re-inviting someone already invited who no longer qualifies gets the same `409`, and their existing invite is kept. Events with no space accept any invitee.
+One refusal covers every case — `409 event/invitee-not-invitable` — so the answer doesn't say which rule applied; in a space everyone can read, that can still tell you the invitee is banned there. Events with no space accept any user of the project.
 
-People who take part in an open sub-space through membership of a space above it (commenting, reacting, RSVPing) can be seen doing so, even though they can't be invited until they join the sub-space.
+**Inviting again.** There is one invite per user per event. Inviting someone who is already invited, and can still be invited, succeeds without a second invite. Someone already invited who no longer qualifies gets the same `409`, and their existing invite is kept.
+
+**The notification.** After every successful call, re-invites included, the invitee gets an [`event-invite` notification](/v8/data-models/app-notification#event-invite), except when they invited themselves or when either of the two users has blocked the other (the invite is still created). Like every notification, it sends the `notification.created` [webhook](/v8/webhooks) and, where push is set up, a [push notification](/v8/push-notifications). It needs the `notifications` bundle; without it, or if sending fails, the invite still succeeds. To avoid notifying someone twice, check the invite list before inviting again.
 
 ## Path Parameters
 
 <ParamField path="eventId" type="string" required>
-  UUID of the event.
+  UUID of the event. Anything else returns `400 event/invalid-params`.
 </ParamField>
 
 ## Body Parameters
 
 <ParamField body="userId" type="string" required>
-  The user to invite.
+  UUID of the user to invite. Anything else returns `400 event/invalid-body`.
 </ParamField>
 
 <ParamField body="include" type="string | string[]">
@@ -40,12 +42,12 @@ People who take part in an open sub-space through membership of a space above it
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Required with a service key: the user this request acts as. It has exactly that user's powers, so it is refused unless they are a host of the event, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 event/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. It has exactly that user's powers, so it is refused unless they are a host of the event, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 event/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns the updated [Event](/v8/data-models/event). Its owner (`user`) is a [user summary](/v8/data-models/user#user-summary); `files` and the owner's `avatarFile` come only with `include=files`.
+Returns the [Event](/v8/data-models/event), with `rsvpCounts` and the acting user's `userRsvp`; the invite itself isn't in it. Its owner (`user`) is a [user summary](/v8/data-models/user#user-summary); `files` and the owner's `avatarFile` come only with `include=files`.
 
 ## Error Responses
 
@@ -60,6 +62,18 @@ Returns the updated [Event](/v8/data-models/event). Its owner (`user`) is a [use
     `actingUserId` is not a user id.
     ```json
     { "error": "actingUserId must be a user id.", "code": "event/invalid-body", "param": "actingUserId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Event Id — 400">
+    `eventId` isn't a UUID.
+    ```json
+    { "error": "Invalid event id: expected a UUID.", "code": "event/invalid-params", "param": "eventId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Body — 400">
+    `userId` is missing or isn't a UUID, or `include` names a value other than `files`. `param` names the field.
+    ```json
+    { "error": "userId: Invalid UUID format.", "code": "event/invalid-body", "param": "userId" }
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
@@ -78,7 +92,18 @@ Returns the updated [Event](/v8/data-models/event). Its owner (`user`) is a [use
     }
     ```
   </Accordion>
-  <Accordion title="Forbidden (not a host) — 403">
+  <Accordion title="Suspended — 403">
+    The acting user is suspended, also when a service key acts as them. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Forbidden — 403">
     The caller isn't a host. The admins and moderators of the space, and of the spaces above it, can see the invite list but can't change it.
     ```json
     { "error": "Only a host of this event may manage its invites.", "code": "event/forbidden" }
@@ -113,3 +138,8 @@ Returns the updated [Event](/v8/data-models/event). Its owner (`user`) is a [use
 ## See Also
 
 - [useAddInvite](/v8/hooks/events/use-add-invite)
+- [Node SDK: addInvite](/v8/node-sdk/events#addinvite)
+- [JS SDK: addInvite](/v8/js-sdk/events#addinvite)
+- [Remove Invite](/v8/api-reference/events/remove-invite)
+- [Fetch Invitees](/v8/api-reference/events/fetch-invitees)
+- [EventInvite data model](/v8/data-models/event-invite)

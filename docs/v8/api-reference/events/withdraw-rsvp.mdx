@@ -10,14 +10,14 @@ description: "Remove the caller's RSVP from an event"
 | **Bundle** | [`events`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Removes the caller's RSVP. The RSVP row is deleted and the matching `rsvpCounts` entry is decremented.
+Removes the caller's RSVP: the RSVP is deleted and its `rsvpCounts` entry goes down by one, freeing a `going` place. A service key withdraws as the user it names in `actingUserId`. To switch to another status instead, use [Set RSVP](/v8/api-reference/events/set-rsvp).
 
-The caller can always withdraw their own RSVP, also from an event they can no longer [see](/v8/data-models/event#visibility) (for example after leaving its space). Withdrawing when there is no RSVP succeeds and changes nothing if the caller can see the event, and answers `404` if they can't.
+A user can always withdraw their own RSVP: from a cancelled event, after the event has started, and from an event they can no longer [see](/v8/data-models/event#visibility) (for example after leaving its space). Only a suspended user can't (`403 user/suspended`). Withdrawing when there is no RSVP succeeds and changes nothing if the caller can see the event, and answers `404` if they can't. Nobody is notified, and no webhook is sent.
 
 ## Path Parameters
 
 <ParamField path="eventId" type="string" required>
-  UUID of the event.
+  UUID of the event. Anything else returns `400 event/invalid-params`.
 </ParamField>
 
 ## Query Parameters
@@ -34,7 +34,7 @@ A DELETE takes no body: every field besides the path goes in the query string.
 
 ## Response
 
-Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts`. Its owner (`user`) is a [user summary](/v8/data-models/user#user-summary); `files` and the owner's `avatarFile` come only with `include=files`. When the caller can't see the event, the response is only:
+Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts` and `userRsvp: null`. Its owner (`user`) is a [user summary](/v8/data-models/user#user-summary); `files` and the owner's `avatarFile` come only with `include=files`. When the caller can't see the event, the response is only:
 
 ```json
 { "id": "<eventId>", "userRsvp": null }
@@ -53,10 +53,22 @@ Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts`. Its owne
     }
     ```
   </Accordion>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Missing Acting User — 400">
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "event/missing-user-id" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Event Id — 400">
+    `eventId` isn't a UUID.
+    ```json
+    { "error": "Invalid event id: expected a UUID.", "code": "event/invalid-params", "param": "eventId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Query — 400">
+    `actingUserId` isn't a UUID, or `include` names a value other than `files`. `param` names the field.
+    ```json
+    { "error": "actingUserId: Invalid UUID format.", "code": "event/invalid-query", "param": "actingUserId" }
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
@@ -88,13 +100,25 @@ Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts`. Its owne
     }
     ```
   </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting user is suspended, also when a service key acts as them. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
     Returned when a service key names an `actingUserId` that isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "event/user-not-found" }
     ```
   </Accordion>
-  <Accordion title="Not Found / No Access — 404">
+  <Accordion title="Not Found — 404">
+    The event doesn't exist, or the acting user has no RSVP to it and can't [see it](/v8/data-models/event#visibility).
     ```json
     { "error": "Event not found.", "code": "event/not-found" }
     ```
@@ -104,3 +128,6 @@ Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts`. Its owne
 ## See Also
 
 - [useWithdrawRsvp](/v8/hooks/events/use-withdraw-rsvp)
+- [Node SDK: withdrawRsvp](/v8/node-sdk/events#withdrawrsvp)
+- [JS SDK: withdrawRsvp](/v8/js-sdk/events#withdrawrsvp)
+- [Set RSVP](/v8/api-reference/events/set-rsvp)

@@ -1,6 +1,6 @@
 ---
-title: "useAddHost"
-description: "Make a user a host of an event (owner-only)"
+title: "Add host"
+description: "Make a user a host of an event (the event's owner only)"
 icon: "plug"
 ---
 
@@ -12,27 +12,135 @@ icon: "plug"
 
 ## Overview
 
-`useAddHost` returns a callable that adds a user to an event's `hostIds`. **Owner-only**: the logged-in user must be the event's [owner](/v8/data-models/event#owner-and-hosts), and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member` otherwise). Other hosts get `403 event/forbidden`. For an event in a space, the new host must be an active member of it (`409 event/host-not-member`). The operation is idempotent.
+`useAddHost` returns a function that adds a user to an event's `hostIds`, as the signed-in user. Only the event's [owner](/v8/data-models/event#owner-and-hosts) (`event.userId`) may, and, for an event in a space, only with standing there: an active member of the space or an admin or moderator of a space above it, not banned in it or a space above it (`event/not-space-member` otherwise). Other hosts and the space's admins and moderators get `event/forbidden`; on an event whose owner's account was deleted, nobody can add hosts. A suspended user gets `user/suspended`.
+
+For an event in a space, the new host needs the same standing in it (`event/host-not-member`); for an event with no space, any user can be made a host. Adding someone who is already a host changes nothing. A host can edit the event, invite and uninvite users, see its invite list and hidden guest list, and step down. The new host isn't notified, so tell them in your app if they should know. To remove a host or step down, use [`useRemoveHost`](/v8/hooks/events/use-remove-host).
+
+**What it updates locally:** nothing. Use the event the function returns, or, under [`EventProvider`](/v8/sdk/events/provider-and-hook), pass it to the provider's `setEvent`.
 
 ## Usage Example
 
-```tsx
-import { useAddHost } from "@sublay/react-js";
+A host manager. Everyone sees the hosts; the owner can add and remove them, and any other host can step down. `people` are the users the owner may pick from: for an event in a space, its active members (see [`useFetchSpaceMembers`](/v8/hooks/spaces/use-fetch-space-members)), since a user without standing there is refused.
 
-function AddCoHost({ eventId }: { eventId: string }) {
+```tsx
+import { useState } from "react";
+import {
+  isSublayError,
+  useAddHost,
+  useRemoveHost,
+  useUser,
+  type Event,
+  type UserSummary,
+} from "@sublay/react-js";
+
+const REFUSALS: Record<string, string> = {
+  "event/host-not-member": "Only active members of the event's space can be hosts.",
+  "event/not-space-member": "Rejoin the event's space to manage its hosts.",
+  "event/forbidden": "Only the event's owner can add or remove hosts.",
+  "event/owner-is-host": "The owner is always a host.",
+  "event/last-host": "You're the last host. Cancel the event instead.",
+  "event/not-found": "This event isn't available anymore.",
+  "user/suspended": "Your account is suspended, so you can't manage hosts.",
+};
+
+export function HostManager({
+  event,
+  people,
+  onChange,
+}: {
+  event: Event;
+  people: UserSummary[];
+  onChange: (event: Event) => void;
+}) {
+  const { user } = useUser();
   const addHost = useAddHost();
+  const removeHost = useRemoveHost();
+  const [pick, setPick] = useState<string>("");
+  const [busy, setBusy] = useState<boolean>(false);
+  const [message, setMessage] = useState<string>("");
+
+  const isOwner = !!user && event.userId === user.id;
+  const isOtherHost = !!user && !isOwner && event.hostIds.includes(user.id);
+  const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? "A host";
+  const candidates = people.filter((p) => !event.hostIds.includes(p.id));
+
+  const run = async (action: () => Promise<Event | { id: string }>, gone: string) => {
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = await action();
+      // `{ id }` alone: after stepping down, the user can no longer see the event.
+      if ("shortId" in result) onChange({ ...event, ...result });
+      else setMessage(gone);
+    } catch (err) {
+      const code = isSublayError(err) ? err.code : undefined;
+      setMessage((code && REFUSALS[code]) || "That didn't work. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <button onClick={() => addHost({ eventId, userId: "usr_cohost" })}>
-      Add co-host
-    </button>
+    <section>
+      <h3>Hosts</h3>
+      <ul>
+        {event.hostIds.map((id) => (
+          <li key={id}>
+            {id === user?.id ? "You" : nameOf(id)}
+            {id === event.userId && " (owner)"}
+            {isOwner && id !== event.userId && (
+              <button disabled={busy} onClick={() => run(() => removeHost({ eventId: event.id, userId: id }), "")}>
+                Remove
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+
+      {isOwner && candidates.length > 0 && (
+        <div>
+          <select value={pick} onChange={(e) => setPick(e.target.value)}>
+            <option value="">Choose a co-host…</option>
+            {candidates.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name ?? p.username ?? "Unnamed user"}
+              </option>
+            ))}
+          </select>
+          <button
+            disabled={busy || !pick}
+            onClick={() => run(() => addHost({ eventId: event.id, userId: pick }), "").then(() => setPick(""))}
+          >
+            Add host
+          </button>
+        </div>
+      )}
+
+      {isOtherHost && user && (
+        <button
+          disabled={busy}
+          onClick={() =>
+            run(
+              () => removeHost({ eventId: event.id, userId: user.id }),
+              "You stepped down. You can no longer see this event.",
+            )
+          }
+        >
+          Step down as host
+        </button>
+      )}
+      {message && <p role="alert">{message}</p>}
+    </section>
   );
 }
 ```
 
 ## Parameters
 
-<ParamField body="eventId" type="string" required>The event ID.</ParamField>
-<ParamField body="userId" type="string" required>The user to make a host. For an event in a space, an active member of it or an admin or moderator of a space above it.</ParamField>
+Passed to the returned function, as one object.
+
+<ParamField body="eventId" type="string" required>The event's id (a UUID).</ParamField>
+<ParamField body="userId" type="string" required>The id (a UUID) of the user to make a host. For an event in a space, an active member of it or an admin or moderator of a space above it, not banned in it or a space above it.</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
@@ -40,9 +148,24 @@ function AddCoHost({ eventId }: { eventId: string }) {
 
 ## Returns
 
-Returns a `Promise<Event>` — the [Event](/v8/data-models/event) with the new `hostIds`.
+The function resolves to the [Event](/v8/data-models/event) with the new `hostIds`, `rsvpCounts` and the user's `userRsvp`. It has no `space`, and `files` only with `include: "files"`.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it (no project) or when nobody is signed in (`401`).
+
+| Code | Meaning |
+|---|---|
+| `event/invalid-params` | `eventId` isn't a UUID |
+| `event/invalid-body` | `userId` isn't a UUID |
+| `user/suspended` | The signed-in user is suspended |
+| `event/forbidden` | The signed-in user isn't the event's owner |
+| `event/not-space-member` | The owner has no standing in the event's space |
+| `event/not-found` | The event doesn't exist, or the user can't see it and isn't one of its hosts |
+| `event/host-not-member` | The new host has no standing in the event's space |
 
 ## See Also
 
-- [Add Host API](/v8/api-reference/events/add-host)
-- [useRemoveHost](/v8/hooks/events/use-remove-host)
+- [Add Host](/v8/api-reference/events/add-host): the endpoint
+- [Remove host](/v8/hooks/events/use-remove-host)
+- [Event data model: Owner and Hosts](/v8/data-models/event#owner-and-hosts)

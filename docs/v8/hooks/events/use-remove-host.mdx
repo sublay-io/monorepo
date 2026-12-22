@@ -1,6 +1,6 @@
 ---
-title: "useRemoveHost"
-description: "Remove a host from an event (owner-only), or step down as host"
+title: "Remove host"
+description: "Remove a host from an event (the event's owner only), or step down as host"
 icon: "plug"
 ---
 
@@ -12,31 +12,60 @@ icon: "plug"
 
 ## Overview
 
-`useRemoveHost` returns a callable that removes a user from an event's `hostIds`. It sends `DELETE /events/:eventId/hosts/:userId`, with the host in the path and no body.
+`useRemoveHost` returns a function that removes a user from an event's `hostIds`, as the signed-in user. A suspended user gets `user/suspended`.
 
-- **Removing another host** is **owner-only**: the logged-in user must be the event's [owner](/v8/data-models/event#owner-and-hosts), and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member` otherwise). Other hosts get `403 event/forbidden`.
-- **Stepping down** (`userId` is the logged-in user): any host other than the owner may step down, active member of the event's space or not. The owner is always one of the event's hosts and can't step down or be removed (`409 event/owner-is-host`).
-- On an event whose owner's account was deleted, nobody can remove another host, and its last remaining host can't step down (`409 event/last-host`); they can [cancel](/v8/hooks/events/use-cancel-event) the event instead.
+- **Removing another host**: only the event's [owner](/v8/data-models/event#owner-and-hosts) (`event.userId`), and, for an event in a space, only with standing there: an active member of the space or an admin or moderator of a space above it, not banned in it or a space above it (`event/not-space-member` otherwise). Other hosts and the space's admins and moderators get `event/forbidden`.
+- **Stepping down** (`userId` is the signed-in user's id): any host other than the owner, with standing in the event's space or not. The owner is always one of the event's hosts and can't step down or be removed (`event/owner-is-host`).
+- On an event whose owner's account was deleted, nobody can remove another host, and its last remaining host can't step down (`event/last-host`); they can [cancel](/v8/hooks/events/use-cancel-event) the event instead.
+
+Removing a user who isn't a host changes nothing. The removed host isn't notified. Their RSVP and any invite stay: on an `invite` event, a former host without an invite can no longer see the event.
+
+**What it updates locally:** nothing. Use the event the function returns, or, under [`EventProvider`](/v8/sdk/events/provider-and-hook), pass it to the provider's `setEvent`. [Add host](/v8/hooks/events/use-add-host#usage-example) has a host manager with both actions.
 
 ## Usage Example
 
-```tsx
-import { useRemoveHost } from "@sublay/react-js";
+A step-down button, shown only to hosts other than the owner.
 
-function RemoveCoHost({ eventId }: { eventId: string }) {
+```tsx
+import { useState } from "react";
+import { isSublayError, useRemoveHost, useUser, type Event } from "@sublay/react-js";
+
+export function StepDownButton({ event, onChange }: { event: Event; onChange: (event: Event | null) => void }) {
+  const { user } = useUser();
   const removeHost = useRemoveHost();
+  const [error, setError] = useState<string>("");
+
+  if (!user || event.userId === user.id || !event.hostIds.includes(user.id)) return null;
+
+  const handleStepDown = async () => {
+    setError("");
+    try {
+      const result = await removeHost({ eventId: event.id, userId: user.id });
+      // `{ id }` alone: the user can no longer see the event.
+      onChange("shortId" in result ? { ...event, ...result } : null);
+    } catch (err) {
+      const code = isSublayError(err) ? err.code : undefined;
+      if (code === "event/last-host") setError("You're the last host. Cancel the event instead.");
+      else if (code === "user/suspended") setError("Your account is suspended, so you can't change hosts.");
+      else setError("You're still a host. Check your connection and try again.");
+    }
+  };
+
   return (
-    <button onClick={() => removeHost({ eventId, userId: "usr_cohost" })}>
-      Remove co-host
-    </button>
+    <>
+      <button onClick={handleStepDown}>Step down as host</button>
+      {error && <p role="alert">{error}</p>}
+    </>
   );
 }
 ```
 
 ## Parameters
 
-<ParamField body="eventId" type="string" required>The event ID.</ParamField>
-<ParamField body="userId" type="string" required>The host to remove, or the logged-in user to step down.</ParamField>
+Passed to the returned function, as one object.
+
+<ParamField body="eventId" type="string" required>The event's id (a UUID).</ParamField>
+<ParamField body="userId" type="string" required>The id (a UUID) of the host to remove, or the signed-in user's own id to step down.</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
@@ -44,9 +73,25 @@ function RemoveCoHost({ eventId }: { eventId: string }) {
 
 ## Returns
 
-Returns a `Promise<RemoveHostResponse>`: the [Event](/v8/data-models/event) with the new `hostIds`, or, after stepping down from an event the logged-in user can no longer see, only `{ id }`.
+The function resolves to a `RemoveHostResponse`: the [Event](/v8/data-models/event) with the new `hostIds`, or, after stepping down from an event the user can no longer see, only `{ id }`. Tell them apart by `shortId`, which only the full event has.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it (no project) or when nobody is signed in (`401`).
+
+| Code | Meaning |
+|---|---|
+| `event/invalid-params` | `eventId` or `userId` isn't a UUID |
+| `user/suspended` | The signed-in user is suspended |
+| `event/forbidden` | Removing another host without being the owner, or stepping down without being a host |
+| `event/not-space-member` | The owner has no standing in the event's space |
+| `event/not-found` | The event doesn't exist, or the user can't see it and isn't one of its hosts |
+| `event/owner-is-host` | The owner tried to step down |
+| `event/last-host` | The last host of an event with no owner tried to step down |
 
 ## See Also
 
-- [Remove Host API](/v8/api-reference/events/remove-host)
-- [useAddHost](/v8/hooks/events/use-add-host)
+- [Remove Host](/v8/api-reference/events/remove-host): the endpoint
+- [Add host](/v8/hooks/events/use-add-host)
+- [Cancel event](/v8/hooks/events/use-cancel-event)
+- [Event data model: Owner and Hosts](/v8/data-models/event#owner-and-hosts)

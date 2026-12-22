@@ -10,12 +10,14 @@ description: "List an event's invited users (hosts and the admins and moderators
 | **Bundle** | [`events`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Returns a paginated list of [EventInvite](/v8/data-models/event-invite) records, each with the invited `user` populated. Open to the event's hosts — for an event in a space, while they are active members of it (or admins or moderators of a space above it) and not banned in it or a space above it — and to the space's active admins and moderators. Anyone else who can see the event receives `403`; a missing event, or one the caller can't see and doesn't host, receives `404`. A service key acts as the user it names in `actingUserId`. Results are ordered by `invitedAt` descending.
+Returns a page of the event's [EventInvite](/v8/data-models/event-invite) records, each with the invited `user`. Open to the event's hosts — for an event in a space, while they have standing there: an active member of the space or an admin or moderator of a space above it, not banned in it or a space above it — and to the active admins and moderators of its space and of the spaces above it. Anyone else who can see the event gets `403 event/forbidden`; a missing event, or one the caller can't see and doesn't host, gets `404`. A service key acts as the user it names in `actingUserId`, with that user's powers. Reading isn't refused for a suspended user.
+
+Newest invites come first (`invitedAt` descending). The list holds every invite of the event, also those of users who could no longer be invited, and blocks hide no one.
 
 ## Path Parameters
 
 <ParamField path="eventId" type="string" required>
-  UUID of the event.
+  UUID of the event. Anything else returns `400 event/invalid-params`.
 </ParamField>
 
 ## Query Parameters
@@ -33,12 +35,39 @@ Returns a paginated list of [EventInvite](/v8/data-models/event-invite) records,
 </ParamField>
 
 <ParamField query="actingUserId" type="string">
-  Required with a service key: the user this request acts as. It has exactly that user's powers, so it is refused unless they are a host of the event or an admin or moderator of its space or of a space above it, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 event/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. It has exactly that user's powers, so it is refused unless they are a host of the event or an admin or moderator of its space or of a space above it, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 event/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns a paginated response: `{ data: EventInvite[], pagination: {...} }`. Each row's `user` is a [user summary](/v8/data-models/user#user-summary), with its `avatarFile` when `include` contains `files`.
+Returns one page of invites. Each `user` is a [user summary](/v8/data-models/user#user-summary), with its `avatarFile` when `include` contains `files`. `pagination.hasMore` says whether another page follows: ask for `page + 1`.
+
+```json
+{
+  "data": [
+    {
+      "id": "6f1d2c3b-4a5e-4f60-8b7c-9d0e1f2a3b4c",
+      "eventId": "3c9e2a71-5b4d-4e8f-a1c2-d3e4f5a6b7c8",
+      "userId": "8f14e45f-ceea-4c7b-9d1a-2b3c4d5e6f70",
+      "invitedAt": "2026-08-20T14:03:11.000Z",
+      "createdAt": "2026-08-20T14:03:11.000Z",
+      "updatedAt": "2026-08-20T14:03:11.000Z",
+      "user": {
+        "id": "8f14e45f-ceea-4c7b-9d1a-2b3c4d5e6f70",
+        "foreignId": null,
+        "role": "visitor",
+        "name": "Dana Levi",
+        "username": "dana",
+        "avatar": null,
+        "avatarFileId": null,
+        "reputation": 12,
+        "metadata": {}
+      }
+    }
+  ],
+  "pagination": { "page": 1, "pageSize": 10, "totalPages": 1, "totalItems": 1, "hasMore": false }
+}
+```
 
 ## Error Responses
 
@@ -53,6 +82,18 @@ Returns a paginated response: `{ data: EventInvite[], pagination: {...} }`. Each
     `actingUserId` is not a user id.
     ```json
     { "error": "actingUserId must be a user id.", "code": "event/invalid-query", "param": "actingUserId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Event Id — 400">
+    `eventId` isn't a UUID.
+    ```json
+    { "error": "Invalid event id: expected a UUID.", "code": "event/invalid-params", "param": "eventId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Query — 400">
+    `page`, `limit` or `include` is invalid. `param` names the field.
+    ```json
+    { "error": "limit: Limit must be at most 100.", "code": "event/invalid-query", "param": "limit" }
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
@@ -100,3 +141,7 @@ Returns a paginated response: `{ data: EventInvite[], pagination: {...} }`. Each
 ## See Also
 
 - [useFetchInvitees](/v8/hooks/events/use-fetch-invitees)
+- [Node SDK: fetchInvitees](/v8/node-sdk/events#fetchinvitees)
+- [JS SDK: fetchInvitees](/v8/js-sdk/events#fetchinvitees)
+- [Add Invite](/v8/api-reference/events/add-invite)
+- [Remove Invite](/v8/api-reference/events/remove-invite)

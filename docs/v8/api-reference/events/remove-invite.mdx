@@ -1,7 +1,7 @@
 ---
 title: "Remove Invite"
 api: "DELETE /v8/:projectId/events/:eventId/invites/:userId"
-description: "Revoke a user's invite to an event (host-only)"
+description: "Remove a user's invite to an event (the event's hosts only)"
 ---
 
 | Request | `DELETE /v8/:projectId/events/:eventId/invites/:userId` |
@@ -10,16 +10,22 @@ description: "Revoke a user's invite to an event (host-only)"
 | **Bundle** | [`events`](/v8/bundles) |
 | **Rate limit** | 200 requests per 5 minutes per IP |
 
-Removes a user's [EventInvite](/v8/data-models/event-invite). **Host-only**: the caller must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it; the admins and moderators of the space, or of a space above it, can't. A service key acts as the host it names in `actingUserId`. Removing the invite **revokes access** to an `invite`-only event. The user's RSVP is deleted (decrementing the matching `rsvpCounts` entry) only when an invite was actually removed and the user can no longer RSVP to the event: on an `invite` event, a host with standing (an active member of the event's space, or an admin or moderator of a space above it, not banned there or above) keeps their RSVP, and anyone else — a space admin or moderator who isn't a host included — loses it. On `public` and `members` events the RSVP is never touched. Everything runs under a row-level lock. Removing a non-invited user is an idempotent no-op success.
+Removes a user's [EventInvite](/v8/data-models/event-invite). Only the event's hosts (its owner and everyone in `hostIds`) may, and, for an event in a space, only with standing there: an active member of the space or an admin or moderator of a space above it, not banned in it or a space above it. The space's admins and moderators can't. A service key acts as the host it names in `actingUserId`, with that user's powers. A suspended user can't remove invites (`403 user/suspended`).
+
+On an `invite` event, removing the invite takes away the user's access: they can no longer see the event unless they are one of its hosts (an active member of its space, for an event in a space) or an admin or moderator of its space or of a space above it. On `public` and `members` events it only takes them off the invite list.
+
+**Their RSVP.** It is deleted, and its `rsvpCounts` entry goes down by one, only when an invite was actually removed from an `invite` event and the user can no longer RSVP to it. A host with standing in the event's space keeps their RSVP; anyone else loses it, a space admin or moderator who isn't a host included. On `public` and `members` events the RSVP is never touched.
+
+Removing the invite of a user who isn't invited changes nothing and succeeds. The user isn't notified, and no webhook is sent.
 
 ## Path Parameters
 
 <ParamField path="eventId" type="string" required>
-  UUID of the event.
+  UUID of the event. Anything else returns `400 event/invalid-params`.
 </ParamField>
 
 <ParamField path="userId" type="string" required>
-  The invitee to remove. A malformed id returns `400 event/invalid-params`.
+  UUID of the invitee to remove. Anything else returns `400 event/invalid-params`.
 </ParamField>
 
 ## Query Parameters
@@ -31,12 +37,12 @@ A DELETE takes no body: every field besides the path goes in the query string.
 </ParamField>
 
 <ParamField query="actingUserId" type="string">
-  Required with a service key: the user this request acts as. It has exactly that user's powers, so it is refused unless they are a host of the event, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 event/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. It has exactly that user's powers, so it is refused unless they are a host of the event, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 event/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns the updated [Event](/v8/data-models/event) with refreshed `rsvpCounts`. Its owner (`user`) is a [user summary](/v8/data-models/user#user-summary); `files` and the owner's `avatarFile` come only with `include=files`.
+Returns the updated [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the acting user's `userRsvp`. Its owner (`user`) is a [user summary](/v8/data-models/user#user-summary); `files` and the owner's `avatarFile` come only with `include=files`.
 
 ## Error Responses
 
@@ -63,6 +69,18 @@ Returns the updated [Event](/v8/data-models/event) with refreshed `rsvpCounts`. 
     { "error": "actingUserId must be a user id.", "code": "event/invalid-query", "param": "actingUserId" }
     ```
   </Accordion>
+  <Accordion title="Invalid Id — 400">
+    `eventId` or `userId` in the path isn't a UUID. `param` names it.
+    ```json
+    { "error": "Invalid user id: expected a UUID.", "code": "event/invalid-params", "param": "userId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Include — 400">
+    `include` names a value other than `files`.
+    ```json
+    { "error": "include: Unknown include `user`. Allowed: files.", "code": "event/invalid-query", "param": "include" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
@@ -78,7 +96,18 @@ Returns the updated [Event](/v8/data-models/event) with refreshed `rsvpCounts`. 
     }
     ```
   </Accordion>
-  <Accordion title="Forbidden (not a host) — 403">
+  <Accordion title="Suspended — 403">
+    The acting user is suspended, also when a service key acts as them. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Forbidden — 403">
     The caller isn't a host. The admins and moderators of the space, and of the spaces above it, can see the invite list but can't change it.
     ```json
     { "error": "Only a host of this event may manage its invites.", "code": "event/forbidden" }
@@ -107,3 +136,7 @@ Returns the updated [Event](/v8/data-models/event) with refreshed `rsvpCounts`. 
 ## See Also
 
 - [useRemoveInvite](/v8/hooks/events/use-remove-invite)
+- [Node SDK: removeInvite](/v8/node-sdk/events#removeinvite)
+- [JS SDK: removeInvite](/v8/js-sdk/events#removeinvite)
+- [Add Invite](/v8/api-reference/events/add-invite)
+- [Fetch Invitees](/v8/api-reference/events/fetch-invitees)

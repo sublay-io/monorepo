@@ -10,29 +10,31 @@ description: "Set or change the caller's RSVP to an event"
 | **Bundle** | [`events`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Sets or changes the caller's RSVP. A new RSVP is created, or an existing one is switched, and the event's `rsvpCounts` are updated atomically. Requires authentication, and the caller must be able to [see the event](/v8/data-models/event#visibility) (otherwise `404`) — for example, a `members` event once a ban ends the caller's active membership answers `404`.
+Sets or changes the caller's RSVP: `going`, `maybe` or `not-going`. A user has at most one RSVP per event; a new one is created, or the existing one is switched, and the event's `rsvpCounts` move with it in the same step. Sending the status the user already has succeeds and changes nothing. A service key RSVPs as the user it names in `actingUserId`, held to that user's own access. To take an RSVP back entirely, use [Withdraw RSVP](/v8/api-reference/events/withdraw-rsvp).
 
-Transitions into `going` are capacity-checked under a row-level lock, so an event can never be oversold.
+Nobody is notified of an RSVP, hosts included, and no webhook is sent.
 
-**Rules:**
+**Who can RSVP.** Anyone who can [see the event](/v8/data-models/event#visibility), with these exceptions, checked in this order:
 
-- RSVPs close when the event starts: a timed event at `startTime`; an all-day event at midnight starting `startDate`, in the event's `timezone`, or for a [floating](/v8/data-models/event#event-times) event in the `timezone` sent here (without one, when `startDate` begins anywhere on earth, at midnight UTC+14).
-- A `cancelled` event rejects RSVPs.
-- `"maybe"` is rejected when the event's `allowMaybe` is `false`.
-- `"going"` (new or switched into) is rejected when `rsvpCounts.going` has reached `capacity`.
-- On an event in a space, a caller banned in the space or any space above it can't RSVP, even to an event they can still see (`403 space/posting-not-allowed`).
-- On an `invite` event, only invited users and hosts can RSVP. The admins and moderators of the space, and of the spaces above it, can see every `invite` event in it, but can't RSVP to one unless invited (`403 event/not-invited`).
+1. A suspended user can't (`403 user/suspended`), also when a service key acts as them.
+2. A caller who can't see the event gets `404 event/not-found`: for example a `members` event once a ban ends their active membership, or an `invite` event they weren't invited to.
+3. On an event in a space, a caller banned in the space or any space above it can't, even when they can still see the event (`403 space/posting-not-allowed`).
+4. On an `invite` event, only invited users and its hosts can. The admins and moderators of its space, and of the spaces above it, see every `invite` event in it, but can't RSVP to one unless invited (`403 event/not-invited`).
+5. A `cancelled` event refuses every new or changed RSVP (`409 event/cancelled`).
+6. RSVPs close when the event starts (`409 event/rsvp-closed`): a timed event at `startTime`; an all-day event at midnight starting `startDate`, in the event's `timezone`, or for a [floating](/v8/data-models/event#event-times) event in the `timezone` sent here (without one, when `startDate` begins anywhere on earth, at midnight UTC+14).
+7. `"maybe"` is refused when the event's `allowMaybe` is `false` (`409 event/maybe-disabled`).
+8. A new `going` RSVP, or a switch into `going`, is refused when `rsvpCounts.going` has reached `capacity` (`409 event/full`). There is no waiting list: the caller has to try again once someone leaves. A switch from `going` to `maybe` or `not-going` frees the place. RSVPs to one event are handled one at a time, so the event can't be oversold.
 
 ## Path Parameters
 
 <ParamField path="eventId" type="string" required>
-  UUID of the event.
+  UUID of the event. Anything else returns `400 event/invalid-params`.
 </ParamField>
 
 ## Body Parameters
 
 <ParamField body="status" type="string" required>
-  `"going"`, `"maybe"`, or `"not-going"`. The spelling `"not_going"` returns `400 event/unsupported-param`.
+  `"going"` (the user will attend; counts toward `capacity`), `"maybe"` (allowed only when the event's `allowMaybe` is `true`) or `"not-going"` (the user declined; they stay on the guest list). Any other value returns `400 event/invalid-body`; the spelling `"not_going"` returns `400 event/unsupported-param`.
 </ParamField>
 
 <ParamField body="timezone" type="string | null">
@@ -49,15 +51,27 @@ Transitions into `going` are capacity-checked under a row-level lock, so an even
 
 ## Response
 
-Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the caller's `userRsvp`. Its owner (`user`) is a [user summary](/v8/data-models/user#user-summary); `files` and the owner's `avatarFile` come only with `include=files`.
+Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the caller's new `userRsvp`. Its owner (`user`) is a [user summary](/v8/data-models/user#user-summary); `files` and the owner's `avatarFile` come only with `include=files`.
 
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Missing Acting User — 400">
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "event/missing-user-id" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Event Id — 400">
+    `eventId` isn't a UUID.
+    ```json
+    { "error": "Invalid event id: expected a UUID.", "code": "event/invalid-params", "param": "eventId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Body — 400">
+    `status` is missing or isn't one of the three values, `actingUserId` isn't a UUID, or `include` names a value other than `files`. `param` names the field.
+    ```json
+    { "error": "status: Invalid option: expected one of \"going\"|\"maybe\"|\"not-going\".", "code": "event/invalid-body", "param": "status" }
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
@@ -99,10 +113,31 @@ Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the c
     }
     ```
   </Accordion>
+  <Accordion title="Wrong Location — 400">
+    `actingUserId` or another body field was sent in the query string. On this endpoint every field goes in the request body.
+    ```json
+    {
+      "error": "`actingUserId` goes in the request body on this endpoint.",
+      "code": "event/wrong-location",
+      "param": "actingUserId"
+    }
+    ```
+  </Accordion>
   <Accordion title="Invalid Timezone — 400">
     `timezone` isn't a supported timezone name (see [Timezone names](/v8/data-models/event#timezone-names)).
     ```json
     { "error": "`timezone` \"+05:00\" isn't a supported timezone name. Send an IANA timezone name such as \"Europe/London\" (offsets and abbreviations aren't accepted).", "code": "event/invalid-timezone", "param": "timezone" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting user is suspended, also when a service key acts as them. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
     ```
   </Accordion>
   <Accordion title="Posting Not Allowed — 403">
@@ -123,12 +158,14 @@ Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the c
     { "error": "No user with this actingUserId exists in this project.", "code": "event/user-not-found" }
     ```
   </Accordion>
-  <Accordion title="Not Found / No Access — 404">
+  <Accordion title="Not Found — 404">
+    The event doesn't exist, or the acting user can't [see it](/v8/data-models/event#visibility).
     ```json
     { "error": "Event not found.", "code": "event/not-found" }
     ```
   </Accordion>
   <Accordion title="Event Cancelled — 409">
+    The event's `status` is `"cancelled"`. Withdrawing an RSVP still works.
     ```json
     { "error": "This event has been cancelled.", "code": "event/cancelled" }
     ```
@@ -140,11 +177,13 @@ Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the c
     ```
   </Accordion>
   <Accordion title="Maybe Disabled — 409">
+    `status` is `"maybe"` and the event's `allowMaybe` is `false`.
     ```json
     { "error": "This event does not allow a 'maybe' RSVP.", "code": "event/maybe-disabled" }
     ```
   </Accordion>
   <Accordion title="At Capacity — 409">
+    `status` is `"going"`, the user isn't already going, and `rsvpCounts.going` has reached `capacity`.
     ```json
     { "error": "This event is at capacity.", "code": "event/full" }
     ```
@@ -160,3 +199,8 @@ Returns the [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the c
 ## See Also
 
 - [useSetRsvp](/v8/hooks/events/use-set-rsvp)
+- [Node SDK: setRsvp](/v8/node-sdk/events#setrsvp)
+- [JS SDK: setRsvp](/v8/js-sdk/events#setrsvp)
+- [Withdraw RSVP](/v8/api-reference/events/withdraw-rsvp)
+- [Fetch Event RSVPs](/v8/api-reference/events/fetch-event-rsvps)
+- [EventRsvp data model](/v8/data-models/event-rsvp)

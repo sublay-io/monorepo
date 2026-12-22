@@ -14,7 +14,7 @@ Removes one of the signed-in user's connected sign-ins, so that provider account
 
 Only the user's own access token works: a service key is refused (`403 oauth/user-token-required`) and `actingUserId` is refused (`400 oauth/acting-user-not-allowed`). The connection must belong to that user.
 
-A user with no password can't remove their last connection: every connection counts, `external` included. Unlinking ends no session and changes nothing else on the account. Unlinking an `external` connection doesn't stop your own login from signing the user in: the next [external sign-in](/v8/sdk/authentication/external) finds the user by the ID your login sent and connects it again.
+A user with no password can't remove their last connection: every connection counts, `external` included. Unlinking ends no session and changes nothing else on the account, with one exception: when the project requires email verification before sign-in, an account with a password and an unconfirmed email is exempt only while it keeps its `external` connection. Unlinking that connection makes its sign-ins and token refreshes refused with `403 auth/email-not-verified` until the email is confirmed or your login signs the user in again. Unlinking an `external` connection doesn't stop your own login from signing the user in: the next [external sign-in](/v8/sdk/authentication/external) finds the user by the ID your login sent and connects it again.
 
 ## Headers
 

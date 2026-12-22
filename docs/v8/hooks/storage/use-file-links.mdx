@@ -53,6 +53,34 @@ export function EntityImage({ file }: { file: File }) {
 }
 ```
 
+### From a Stored Id
+
+When your own record keeps only a file's `id` (a custom-table column, say), give `useFileLinks` a File whose links expired long ago. It asks for the file at once and returns the full File, variants included, once it arrives; until then, and for good when the viewer can't see the file, `originalPath` stays empty:
+
+```tsx
+import { useMemo } from "react";
+import { useFileLinks, useReportFileLoadError, type File } from "@sublay/react-js";
+
+// `photoFileId` is a file id your app stored in its own record, such as a custom-table column.
+export function StoredPhoto({ photoFileId }: { photoFileId: string }) {
+  // Links that expired at the epoch: the hook asks for the File at once.
+  const placeholder = useMemo(
+    () => ({ id: photoFileId, originalPath: "", linksExpireAt: new Date(0).toISOString() }) as File,
+    [photoFileId],
+  );
+  const current = useFileLinks(placeholder);
+  const reportLoadError = useReportFileLoadError();
+
+  // Empty until the File arrives, and for good when the viewer can't see the file.
+  const src = current.image?.variants.medium?.publicPath ?? current.originalPath;
+  if (!src) return null;
+
+  return <img src={src} alt="" onError={() => reportLoadError(current)} />;
+}
+```
+
+Every id on screen is asked for in one batched request, like any other refresh.
+
 ## Parameters
 
 ### useFileLinks

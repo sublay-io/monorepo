@@ -16,9 +16,9 @@ Uploads a file to Sublay storage without any server-side processing. The raw fil
 
 For images that need resizing or format conversion, use [`useUploadImage`](/v8/hooks/storage/use-upload-image) instead.
 
-The uploaded file isn't attached to anything, and nothing attaches it later. A file that belongs to a record is sent with that record's own hook (for example, the `files` of [`useCreateEntity`](/v8/hooks/entities/use-create-entity)). Keep the returned `id` with your own data (a record's `metadata`, say): any signed-in user of the project can read a file attached to nothing by its id, only its owner can delete it ([Delete File](/v8/api-reference/storage/delete-file)), and nothing deletes it automatically.
+The uploaded file isn't attached to anything, and nothing attaches it later. A file that belongs to a record is sent with that record's own hook (for example, the `files` of [`useCreateEntity`](/v8/hooks/entities/use-create-entity)). Keep the returned `id` with your own data (a record's `metadata`, say): any signed-in user of the project can read a file attached to nothing by its id, only its owner can delete it ([Delete File](/v8/api-reference/storage/delete-file)), and nothing deletes it automatically. The React SDK has no hook that deletes a file: when your app stops using one, delete it from your server with the Node SDK's [`deleteFile`](/v8/node-sdk/storage#deletefile), naming its owner as `actingUserId`.
 
-The user must be signed in: the file belongs to them. Without a session the request is refused (`SublayError` with `status` `401`). A [suspended](/v8/sdk/moderation/suspensions) user's upload rejects with a `SuspendedError` (`user/suspended`). Nothing in your app's state changes besides the hook's own `uploading` and `progress`: show the returned File yourself.
+The user must be signed in: the file belongs to them. Without a session the request is refused with status `401`. A [suspended](/v8/sdk/moderation/suspensions) user's upload rejects with a `SuspendedError` (`user/suspended`). Nothing in your app's state changes besides the hook's own `uploading` and `progress`: show the returned File yourself.
 
 ## Usage Example
 
@@ -30,7 +30,7 @@ import {
   useUploadFile,
   useFileLinks,
   useUser,
-  isSublayError,
+  toSublayError,
   type File as SublayFile,
 } from "@sublay/react-js";
 
@@ -78,8 +78,8 @@ export function AttachmentPicker() {
 }
 
 function messageFor(err: unknown): string {
-  if (!isSublayError(err)) return "The upload failed. Try again.";
-  switch (err.code) {
+  // The upload hooks reject with the HTTP client's error: toSublayError reads the server's code from it.
+  switch (toSublayError(err).code) {
     case "storage/unsupported-file-type":
       return "This kind of file can't be attached. Choose another file.";
     case "storage/file-too-large":
@@ -119,7 +119,7 @@ Passed to the returned `uploadFile` function, as one object.
 ## Returns
 
 <ResponseField name="uploadFile" type="(props: UploadFileProps) => Promise<File>">
-  Uploads the file and resolves with the [File](/v8/data-models/file) (`201`), keyed `id`, the same shape [Fetch File](/v8/api-reference/storage/fetch-file) returns. The file is stored as uploaded, so `image` is `null`, even for an image; `originalPath` is its signed link. Rejects with a `SublayError` carrying the server's `code` (see [Error Codes](#error-codes)), or with a `SuspendedError` for a suspended user. There is no timeout and no way to cancel an upload once it has started.
+  Uploads the file and resolves with the [File](/v8/data-models/file) (`201`), keyed `id`, the same shape [Fetch File](/v8/api-reference/storage/fetch-file) returns. The file is stored as uploaded, so `image` is `null`, even for an image; `originalPath` is its signed link. When the server refuses the upload, it rejects with the HTTP client's error, not a `SublayError`: read it with `toSublayError(err)`, which gives the server's `code` (see [Error Codes](#error-codes)) and `status`. A suspended user's upload rejects with a `SuspendedError`. There is no timeout and no way to cancel an upload once it has started.
 </ResponseField>
 
 <ResponseField name="uploading" type="boolean">

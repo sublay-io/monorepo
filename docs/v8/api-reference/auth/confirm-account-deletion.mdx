@@ -14,7 +14,7 @@ Deletes the signed-in user's account, once they send the code that [Request Acco
 
 The deletion is the same one Delete User runs, in one transaction: see [what is deleted](/v8/api-reference/users/delete-user#what-is-deleted), [what is kept](/v8/api-reference/users/delete-user#what-is-kept), and [what happens to spaces, workspaces, events and chat](/v8/api-reference/users/delete-user#spaces-workspaces-events-and-chat) the user owned or belonged to. Nobody is notified, and no `user.*` webhook is sent; the workspace webhooks it sends are listed on Delete User.
 
-It ends every session of the user, on every device: their refresh tokens are deleted, so the next refresh on any device fails with `403 auth/refresh-token-mismatch`. An access token already issued keeps verifying until it expires, up to 30 minutes, but writes made with it are refused. See [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends).
+It ends every session of the user, on every device: their refresh tokens are deleted, so the next refresh on any device fails with `403 auth/refresh-token-mismatch`. An access token already issued keeps verifying until it expires, up to 30 minutes. Writes made with it are refused, except custom table row writes: until it expires, it can still insert rows into a table whose `insertAccess` is `signedIn` or `public`, and change or delete the rows that still carry its id where `modifyAccess` is `owner`. See [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends).
 
 <Warning>
   Deletion is **immediate and irreversible**. There is no grace period and no

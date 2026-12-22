@@ -412,7 +412,7 @@ Only the exact, case-sensitive name `userId` counts. A `userid` or `UserId` colu
 - Every inserted row's author is written by Sublay, never left to a column default: the signed-in user's id, `null` for a caller with no token, or the `userId` value the service key sends (`null` when it sends none). The service key's value must be a uuid or `null` (`400 database/invalid-value`).
 - If the author column is `NOT NULL` (an adopted column can be), an insert whose author would be `null` is refused with `400 database/missing-value`. With `insertAccess: public`, that means callers with no token can't insert.
 - The `userId` column can't be dropped: [Drop Column](/v8/api-reference/custom-tables/drop-column) answers `409 database/owned-column`.
-- Deleting a user leaves their rows as they are, with their id still in `userId`. Nobody signs in as that user again, so with `owner` settings only the service key can reach those rows; delete or reassign them from your server if you need to.
+- Deleting a user leaves their rows as they are, with their id still in `userId`. Nobody signs in as that user again, so once their last access token expires (up to 30 minutes after the deletion), only the service key can reach those rows with `owner` settings; delete or reassign them from your server if you need to.
 
 The service key sets or changes a row's author by writing `userId` like any other column. Row routes have no `actingUserId`: the row body is your column map, so a key named `actingUserId` is just a column.
 

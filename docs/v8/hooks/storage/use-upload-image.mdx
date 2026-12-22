@@ -16,9 +16,9 @@ Uploads an image to Sublay storage. The server processes it into the variants th
 
 For a file that should be stored as it is (a GIF, a document), use [`useUploadFile`](/v8/hooks/storage/use-upload-file).
 
-The uploaded file isn't attached to anything, and nothing attaches it later. An image that belongs to a record is sent with that record's own hook (for example, the images of [`useCreateEntity`](/v8/hooks/entities/use-create-entity), or the avatar of [`useUser`](/v8/hooks/user/use-user)'s `updateUser`), and is processed with that record's own rule. Keep the returned `id` with your own data: any signed-in user of the project can read a file attached to nothing by its id, only its owner can delete it ([Delete File](/v8/api-reference/storage/delete-file)), and nothing deletes it automatically.
+The uploaded file isn't attached to anything, and nothing attaches it later. An image that belongs to a record is sent with that record's own hook (for example, the images of [`useCreateEntity`](/v8/hooks/entities/use-create-entity), or the avatar of [`useUser`](/v8/hooks/user/use-user)'s `updateUser`), and is processed with that record's own rule. Keep the returned `id` with your own data: any signed-in user of the project can read a file attached to nothing by its id, only its owner can delete it ([Delete File](/v8/api-reference/storage/delete-file)), and nothing deletes it automatically. The React SDK has no hook that deletes a file: when your app stops using one (a photo the user replaced, say), delete it from your server with the Node SDK's [`deleteFile`](/v8/node-sdk/storage#deletefile), naming its owner as `actingUserId`.
 
-The user must be signed in: the image belongs to them. Without a session the request is refused (`SublayError` with `status` `401`). A [suspended](/v8/sdk/moderation/suspensions) user's upload rejects with a `SuspendedError` (`user/suspended`). Nothing in your app's state changes besides the hook's own `uploading` and `progress`.
+The user must be signed in: the image belongs to them. Without a session the request is refused with status `401`. A [suspended](/v8/sdk/moderation/suspensions) user's upload rejects with a `SuspendedError` (`user/suspended`). Nothing in your app's state changes besides the hook's own `uploading` and `progress`.
 
 ## Usage Example
 
@@ -30,7 +30,7 @@ import {
   useUploadImage,
   useFileLinks,
   useUser,
-  isSublayError,
+  toSublayError,
   type File as SublayFile,
 } from "@sublay/react-js";
 
@@ -82,8 +82,8 @@ export function PhotoPicker() {
 }
 
 function messageFor(err: unknown): string {
-  if (!isSublayError(err)) return "The upload failed. Try again.";
-  switch (err.code) {
+  // The upload hooks reject with the HTTP client's error: toSublayError reads the server's code from it.
+  switch (toSublayError(err).code) {
     case "storage/unsupported-file-type":
     case "storage/invalid-image":
       return "Choose a JPEG, PNG, WebP, AVIF or TIFF image.";
@@ -100,6 +100,43 @@ function messageFor(err: unknown): string {
 ```
 
 In React Native and Expo, pass `{ uri, name, type }` from your image picker as `file`. Without `type` the hook sends `image/jpeg`, and the server checks the contents either way. iOS pickers can return HEIC photos, which are refused: convert them to JPEG before uploading (most image pickers have an option for it).
+
+```tsx
+import { useState } from "react";
+import { Button, Image, Text, View } from "react-native";
+import { useFileLinks, useUploadImage, toSublayError, type File as SublayFile } from "@sublay/expo";
+
+// `asset` is what your image picker returned for the chosen photo.
+export function UploadPickedPhoto({ asset }: { asset: { uri: string; fileName?: string | null; mimeType?: string } }) {
+  const { uploadImage, uploading, progress } = useUploadImage();
+  const [photo, setPhoto] = useState<SublayFile | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const current = useFileLinks(photo);
+
+  const upload = async () => {
+    setError(null);
+    try {
+      const uploaded = await uploadImage({
+        file: { uri: asset.uri, name: asset.fileName ?? "photo.jpg", type: asset.mimeType ?? "image/jpeg" },
+      });
+      setPhoto(uploaded); // keep uploaded.id with your own record
+    } catch (err) {
+      setError(toSublayError(err).code ?? "The upload failed. Try again.");
+    }
+  };
+
+  const src = current?.image?.variants.medium?.publicPath ?? current?.originalPath;
+
+  return (
+    <View>
+      <Button title="Upload" onPress={upload} disabled={uploading} />
+      {uploading && <Text>{progress}%</Text>}
+      {error && <Text>{error}</Text>}
+      {src && <Image source={{ uri: src }} style={{ width: 240, height: 240 }} />}
+    </View>
+  );
+}
+```
 
 ## Parameters
 
@@ -124,7 +161,7 @@ Passed to the returned `uploadImage` function, as one object.
 ## Returns
 
 <ResponseField name="uploadImage" type="(props: UploadImageProps) => Promise<File>">
-  Uploads and processes the image and resolves with the [File](/v8/data-models/file) (`201`), its `image` data included. Rejects with a `SublayError` carrying the server's `code` (see [Error Codes](#error-codes)), or with a `SuspendedError` for a suspended user. There is no timeout and no way to cancel an upload once it has started.
+  Uploads and processes the image and resolves with the [File](/v8/data-models/file) (`201`), its `image` data included. When the server refuses the upload, it rejects with the HTTP client's error, not a `SublayError`: read it with `toSublayError(err)`, which gives the server's `code` (see [Error Codes](#error-codes)) and `status`. A suspended user's upload rejects with a `SuspendedError`. There is no timeout and no way to cancel an upload once it has started.
 </ResponseField>
 
 <ResponseField name="uploading" type="boolean">

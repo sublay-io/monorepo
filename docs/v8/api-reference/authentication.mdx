@@ -57,7 +57,7 @@ All of these start a new session and return the same structure: a new access tok
 
 The `user` above is shortened; see [Sign In](/v8/api-reference/auth/sign-in#response) for every field. Each sign-in is its own session: signing in on a second device, or again on the same one, doesn't end the first.
 
-When the project requires email verification before sign-in (Dashboard → Settings → SDK), sign-up returns `202 { "success": true, "emailVerificationRequired": true }` with no tokens instead, and an account with a password and an unconfirmed email is refused tokens by sign-in and token refresh (`403 auth/email-not-verified`) and by OAuth (`error=account_email_not_confirmed`). External sign-in isn't checked, and an account that has signed in that way is never refused. See [Require Email Verification](/v8/sdk/authentication/built-in#require-email-verification).
+When the project requires email verification before sign-in (Dashboard → Settings → SDK), sign-up returns `202 { "success": true, "emailVerificationRequired": true }` with no tokens instead, and an account with a password and an unconfirmed email is refused tokens by sign-in and token refresh (`403 auth/email-not-verified`) and by OAuth (`error=account_email_not_confirmed`). External sign-in isn't checked, and an account connected to your own login (it has an `external` connection) is never refused. See [Require Email Verification](/v8/sdk/authentication/built-in#require-email-verification).
 
 ## Refreshing Tokens
 
@@ -92,7 +92,7 @@ A session is one sign-in and every refresh token rotated from it. It ends, and i
 | The user is deleted ([self-service](/v8/api-reference/auth/confirm-account-deletion) or [Delete User](/v8/api-reference/users/delete-user)) | Every session of the user |
 | An OAuth or external sign-in proves the email of an account that never verified it | Every session of that account |
 
-A suspension ends no session: a suspended user stays signed in and is refused, with `403 user/suspended`, only what the suspension blocks. When the project requires email verification before sign-in, an account with a password and an unconfirmed email keeps its session but can't refresh it (`403 auth/email-not-verified`). Accounts that have signed in through [your own login](/v8/api-reference/auth/verify-external-user) are exempt.
+A suspension ends no session: a suspended user stays signed in and is refused, with `403 user/suspended`, only what the suspension blocks. When the project requires email verification before sign-in, an account with a password and an unconfirmed email keeps its session but can't refresh it (`403 auth/email-not-verified`). Accounts connected to [your own login](/v8/api-reference/auth/verify-external-user) (an `external` connection) are exempt.
 
 An access token isn't revoked when its session ends: it keeps working until it expires, up to 30 minutes. The exceptions are setting a password, linking an OAuth provider and registering a push device, which check that the session is still live and otherwise answer `401 auth/session-ended` (`This session has ended. Sign in again.`).
 

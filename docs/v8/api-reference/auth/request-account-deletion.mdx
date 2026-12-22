@@ -10,42 +10,87 @@ description: "Email the authenticated user a one-time code to confirm self-servi
 | **Bundle** | None |
 | **Rate limit** | 3 requests per 15 minutes per IP |
 
-Starts the self-service account-deletion flow for the authenticated user. The server generates a one-time, 6-digit confirmation code, emails it to the user's registered address, and stores it for **10 minutes**. The user completes deletion by passing that code to the [Confirm Account Deletion](/v8/api-reference/auth/confirm-account-deletion) endpoint.
+Starts a user's deletion of their own account: emails them a 6-digit code to confirm with. Nothing is deleted yet; the user sends the code to [Confirm Account Deletion](/v8/api-reference/auth/confirm-account-deletion), which deletes the account. Only the user can do this: it needs their own access token, and a service key is refused (`403 auth/user-token-required`). To delete a user from your server, use [Delete User](/v8/api-reference/users/delete-user).
 
-Requires the user's own access token; a service key is refused (`403 auth/user-token-required`). This step does **not** delete anything — it only sends the code.
+The email goes to the account's address, comes from Sublay with Sublay's branding, and has the subject "Confirm your account deletion". The code lasts **10 minutes**. An account has one code at a time: a new request replaces the previous code. If the email can't be sent, the request still answers `204` and the code is still stored, so the user asks again.
 
 <Warning>
   This flow only works for accounts with an email on file. Accounts without one
-  (e.g. anonymous or foreign-id users) cannot self-serve deletion — delete them
-  from your backend with [Delete User](/v8/api-reference/users/delete-user)
-  (`users.deleteUser` in the [node SDK](/v8/node-sdk/users)).
+  (for example ones created through your own login with no email) get
+  `400 auth/no-email-on-file`; delete them from your server with
+  [Delete User](/v8/api-reference/users/delete-user)
+  ([`users.deleteUser`](/v8/node-sdk/users#deleteuser) in `@sublay/node`).
 </Warning>
 
 ## Body Parameters
 
-This endpoint takes no body parameters.
+This endpoint takes no body parameters. Fields other than `userId` and `actingUserId` are ignored.
 
 ## Response
 
-`204 No Content` with no body whenever the request is processed without a server error. The response is intentionally generic.
+`204 No Content` with no body.
 
 ## Error Responses
 
-| Code | Status | Description |
-|------|--------|-------------|
-| `auth/no-email-on-file` | 400 | The authenticated account has no email address, so a confirmation code cannot be delivered. Use a service key to delete it instead. |
-| `auth/user-not-found` | 404 | The access token is valid but no matching user record exists (e.g. the account was already deleted). |
-| `auth/unsupported-param` | 400 | The request sent `userId`, in the body or the query. These endpoints always act as the signed-in user: ``"`userId` isn't accepted here: these endpoints always act as the signed-in user."``, with `param: "userId"`. |
-| `auth/user-token-required` | 403 | A service key called this endpoint, with or without `actingUserId`: `"This endpoint needs the user's own access token; a service key can't use it."` |
-| `auth/acting-user-not-allowed` | 400 | A user token, or a request with no credentials, sent `actingUserId`: `"actingUserId is only accepted with a service key. A user's own token always acts as that user."` A user token always acts as its own user. |
+<AccordionGroup>
+  <Accordion title="No Email on File — 400">
+    The account has no email address, so no code can be sent. Delete it from your server instead.
 
-<Note>
-  Each call generates a fresh code and overwrites any pending one for that user.
-  The code expires after 10 minutes.
-</Note>
+    ```json
+    {
+      "error": "This account has no email on file, so it can't be deleted with an emailed confirmation code. Account deletion must be performed server-side with a service key.",
+      "code": "auth/no-email-on-file"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Acting User Not Allowed — 400">
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. A user token always acts as its own user. (A service key gets the `403` below instead.)
+
+    ```json
+    {
+      "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.",
+      "code": "auth/acting-user-not-allowed"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Unsupported Parameter — 400">
+    The request sent `userId`, in the body or the query. These endpoints always act as the signed-in user, so there is no user to name.
+
+    ```json
+    {
+      "error": "`userId` isn't accepted here: these endpoints always act as the signed-in user.",
+      "code": "auth/unsupported-param",
+      "param": "userId"
+    }
+    ```
+  </Accordion>
+  <Accordion title="User Token Required — 403">
+    A service key called this endpoint, with or without `actingUserId`. It needs the signed-in user's own access token.
+
+    ```json
+    {
+      "error": "This endpoint needs the user's own access token; a service key can't use it.",
+      "code": "auth/user-token-required"
+    }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    The access token is still valid but its user has been deleted.
+
+    ```json
+    {
+      "error": "User not found.",
+      "code": "auth/user-not-found"
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+**Rate limit:** 3 requests per 15 minutes per IP. Exceeding it returns `429` `request/rate-limited`, with `Too many account deletion requests, please wait 15 minutes.` as `error`.
 
 ## See Also
 
 - [`useRequestAccountDeletion` hook](/v8/hooks/auth/use-request-account-deletion)
-- [Confirm Account Deletion endpoint](/v8/api-reference/auth/confirm-account-deletion)
-- [Delete User (service key) endpoint](/v8/api-reference/users/delete-user)
+- [`requestAccountDeletion`](/v8/js-sdk/auth#requestaccountdeletion) in `@sublay/js`
+- [Confirm Account Deletion](/v8/api-reference/auth/confirm-account-deletion)
+- [Delete User](/v8/api-reference/users/delete-user)

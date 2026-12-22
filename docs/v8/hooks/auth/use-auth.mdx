@@ -220,9 +220,15 @@ export function SignInForm() {
 </ResponseField>
 
 <ResponseField name="changePassword" type="function">
-  Change the password for the currently authenticated user. Accepts
-  `{ password: string; newPassword: string }`. The current password must be
-  correct. Throws if verification fails.
+  Change the signed-in user's password. Accepts
+  `{ password: string; newPassword: string }`: the current password, and a new
+  one of at least 6 characters that differs from it (no other rules). Resolves
+  with nothing. Rejects with a `SublayError` carrying the server's `code`:
+  `auth/wrong-password` for a wrong current password, `auth/invalid-body` for a
+  new password that is too short or unchanged, `auth/not-password-authenticated`
+  for an account with no password (use `setPassword`), and
+  `request/rate-limited` past 5 requests in 5 minutes from one IP. With no user signed in it
+  rejects with the message `No user is authenticated`. No email is sent.
 
   **Every other session for that user ends, and the caller's does not.** The
   access token the request is authenticated with names the session it was minted
@@ -255,10 +261,21 @@ export function SignInForm() {
 </ResponseField>
 
 <ResponseField name="setPassword" type="function">
-  Set an **initial** password for an OAuth-only user who has no password yet.
-  Accepts `{ newPassword: string }`. Unlike `changePassword`, there is no
-  current password to verify. Throws if the user already has a password
-  (`auth/already-password-authenticated`) — use `changePassword` in that case.
+  Set an **initial** password for a user who has none yet: an account created
+  through an OAuth provider or your own login. Accepts `{ newPassword: string }`,
+  at least 6 characters. Unlike `changePassword`, there is no current password
+  to verify. Afterwards an account with an email can also sign in with it and
+  this password. Resolves with nothing; it ends no session, and Sublay emails the
+  account a short notice that a password was added. Nothing changes locally, so
+  `user.authMethods` on `useUser` lists `"password"` only after the user is next
+  loaded.
+
+  Rejects with a `SublayError`: `auth/already-password-authenticated` when the
+  user already has a password (use `changePassword`), `auth/invalid-body` for a
+  password under 6 characters, and `auth/session-ended` when this session has
+  ended even though its access token still works (see
+  [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends));
+  the user signs in again. See [Set Password](/v8/api-reference/auth/set-password).
 </ResponseField>
 
 <ResponseField name="requestNewAccessToken" type="function">

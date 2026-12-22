@@ -12,21 +12,21 @@ description: "Verify a user's email address with a code from a verification emai
 
 Verifies a user's email address with a code. It confirms two kinds of code:
 
-- **A code from [Send Verification Email](/v8/api-reference/auth/send-verification-email)** (`mode: "code"`), sent to a signed-in user. Send it in `token` alone. It lasts 5 minutes.
+- **A code from [Send Verification Email](/v8/api-reference/auth/send-verification-email)** (`mode: "code"`), asked for by a signed-in user or by your server. Send it in `token` alone. It lasts 5 minutes.
 - **A sign-up code**, sent when the project requires email verification before sign-in and the app chose `emailVerification: { mode: "code" }` on [Sign Up](/v8/api-reference/auth/sign-up) or [Sign In](/v8/api-reference/auth/sign-in). Send it in `token` together with the `verificationId` that call returned. It lasts 24 hours.
 
-On success, the user's `isVerified` field is set to `true` and the code is invalidated. Verifying doesn't sign anyone in: after confirming a sign-up code, the user signs in.
+On success, the user the code was sent to gets `isVerified: true` and the code stops working. Verifying doesn't sign anyone in and changes no session: after confirming a sign-up code, the user signs in. What `isVerified` changes is on [Send Verification Email](/v8/api-reference/auth/send-verification-email).
 
-This endpoint is unauthenticated — the code itself proves identity.
+No sign-in is needed: the code itself is the proof, and the account confirmed is the one the code was sent to. An app that confirms the signed-in user's code and shows `isVerified` updates its own copy of the user (the [`useVerifyEmail`](/v8/hooks/auth/use-verify-email) hook does).
 
 ## Body Parameters
 
 <ParamField body="token" type="string" required>
-  The code from the email. Must match exactly, including case.
+  The code from the email. Must not be empty, and must match exactly, including case.
 </ParamField>
 
 <ParamField body="verificationId" type="string">
-  The `verificationId` returned with a sign-up code, by the `202` from Sign Up or the `403 auth/email-not-verified` from Sign In. Required for those codes: a sign-up code can't be confirmed without it. Leave it out for a code from Send Verification Email.
+  The `verificationId` returned with a sign-up code, by the `202` from Sign Up or the `403 auth/email-not-verified` from Sign In. Required for those codes: a sign-up code can't be confirmed without it. Leave it out for a code from Send Verification Email. Up to 64 characters; longer is refused with `400 auth/invalid-body`.
 </ParamField>
 
 ## Sign-up Codes
@@ -41,16 +41,36 @@ Keep the `verificationId` in memory on the screen that asks for the code. If the
 
 ## Error Responses
 
-| Code | Status | Description |
-|------|--------|-------------|
-| `auth/invalid-or-expired-token` | 400 | The code is wrong, was never issued, has expired, or has already been used. For a sign-up code it's also the answer for an unknown `verificationId` and for a code that ran out of tries. |
+<AccordionGroup>
+  <Accordion title="Invalid Body — 400">
+    `token` is missing or empty, or `verificationId` is empty or longer than 64 characters. `param` names the field.
 
-<Note>
-  Codes are single-use. Once consumed, the same code returns a 400 error.
-</Note>
+    ```json
+    {
+      "error": "token: Verification token is required.",
+      "code": "auth/invalid-body",
+      "param": "token"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Invalid or Expired Token — 400">
+    The code is wrong, was never issued, has expired, or has already been used. For a sign-up code it's also the answer for an unknown `verificationId` and for a code that ran out of tries. The user asks for a new email.
+
+    ```json
+    {
+      "error": "Verification token is invalid or has expired.",
+      "code": "auth/invalid-or-expired-token"
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+**Rate limit:** 10 requests per 15 minutes per IP. Exceeding it returns `429` `request/rate-limited`, with `Too many verification attempts, please wait 15 minutes.` as `error`. A code from Send Verification Email has no limit of its own on wrong tries beyond this one.
 
 ## See Also
 
 - [`useVerifyEmail` hook](/v8/hooks/auth/use-verify-email)
+- [`verifyEmail`](/v8/node-sdk/auth#verifyemail) in `@sublay/node`
+- [`verifyEmail`](/v8/js-sdk/auth#verifyemail) in `@sublay/js`
 - [Send Verification Email endpoint](/v8/api-reference/auth/send-verification-email)
 - [Built-in Auth guide](/v8/sdk/authentication/built-in) — including [Require email verification](/v8/sdk/authentication/built-in#require-email-verification)

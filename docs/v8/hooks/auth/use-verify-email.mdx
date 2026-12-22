@@ -12,59 +12,169 @@ icon: "plug"
 
 ## Overview
 
-`useVerifyEmail` returns a function that submits a verification code to the server. It confirms two kinds of code:
+`useVerifyEmail` returns a function that sends the code from a verification email to the server, which confirms the email of the account the code was sent to. It confirms two kinds of code:
 
-- a code from `useSendVerificationEmail` with `mode: "code"`, sent to the signed-in user. On success, `user.isVerified` is updated immediately in the local Redux store.
-- a sign-up code, sent when the project requires email verification before sign-in and you passed `emailVerification: { mode: "code" }` to `signUpWithEmailAndPassword` or `signInWithEmailAndPassword`. Pass the `verificationId` they returned. The account being confirmed isn't signed in, so the signed-in user (if any) is left untouched; sign the user in afterwards. See [Require Email Verification](/v8/sdk/authentication/built-in#require-email-verification).
+- **A code from [`useSendVerificationEmail`](/v8/hooks/auth/use-send-verification-email)** with `mode: "code"`, sent to the signed-in user. Pass it alone. On success the hook also sets `isVerified: true` on the signed-in user in local state, so [`useUser`](/v8/hooks/user/use-user) shows it at once, with no refetch.
+- **A sign-up code**, sent when the project requires email verification before sign-in and you passed `emailVerification: { mode: "code" }` to `signUpWithEmailAndPassword` or `signInWithEmailAndPassword`. Pass the `verificationId` they returned. The account being confirmed isn't signed in, so local state is left as it is; sign the user in afterwards. See [Require Email Verification](/v8/sdk/authentication/built-in#require-email-verification).
+
+No one needs to be signed in to call it: the code is the proof. Verifying signs no one in and changes no session.
 
 ## Usage Example
 
+A signed-in user's code form, with a resend button. The code was sent by [`useSendVerificationEmail`](/v8/hooks/auth/use-send-verification-email).
+
 <CodeGroup>
 ```tsx React
-import { useVerifyEmail, SublayError } from "@sublay/react-js";
 import { useState } from "react";
+import {
+  useSendVerificationEmail,
+  useUser,
+  useVerifyEmail,
+  toSublayError,
+} from "@sublay/react-js";
 
 function VerifyCodeForm() {
+  const { user } = useUser();
   const verifyEmail = useVerifyEmail();
-  const [code, setCode] = useState("");
-  const [error, setError] = useState("");
+  const sendVerificationEmail = useSendVerificationEmail();
+  const [code, setCode] = useState<string>("");
+  const [busy, setBusy] = useState<boolean>(false);
+  const [message, setMessage] = useState<string | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  if (!user) return <p>Sign in to confirm your email.</p>;
+  if (user.isVerified) return <p>Your email is confirmed.</p>;
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setError("");
+    setBusy(true);
+    setMessage(null);
     try {
       await verifyEmail({ token: code });
-      // user.isVerified is now true locally
+      // user.isVerified is now true, so this component shows the confirmation
     } catch (err) {
-      setError(err instanceof SublayError ? err.message : "Verification failed.");
+      const failure = toSublayError(err);
+      if (failure.code === "auth/invalid-or-expired-token") {
+        setMessage("That code is wrong or has expired. Check it, or send a new one.");
+      } else if (failure.code === "request/rate-limited") {
+        setMessage("Too many tries. Wait 15 minutes and try again.");
+      } else {
+        setMessage(failure.message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResend = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await sendVerificationEmail({ mode: "code", tokenFormat: "numeric", tokenLength: 6 });
+      setCode("");
+      setMessage("We sent a new code. It works for 5 minutes.");
+    } catch (err) {
+      const failure = toSublayError(err);
+      setMessage(
+        failure.code === "request/rate-limited"
+          ? "Too many emails. Wait 15 minutes and try again."
+          : failure.message
+      );
+    } finally {
+      setBusy(false);
     }
   };
 
   return (
     <form onSubmit={handleSubmit}>
-      {error && <p>{error}</p>}
+      <p>Enter the 6-digit code we emailed to {user.email}.</p>
+      {message && <p role="alert">{message}</p>}
       <input
         value={code}
         onChange={(e) => setCode(e.target.value)}
-        placeholder="Enter verification code"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        placeholder="123456"
       />
-      <button type="submit">Verify</button>
+      <button type="submit" disabled={busy || !code.trim()}>Verify</button>
+      <button type="button" onClick={handleResend} disabled={busy}>Send a new code</button>
     </form>
   );
 }
 ```
 
 ```tsx React Native
-import { useVerifyEmail } from "@sublay/react-native";
+import { useState } from "react";
+import { Button, Text, TextInput, View } from "react-native";
+import {
+  useSendVerificationEmail,
+  useUser,
+  useVerifyEmail,
+  toSublayError,
+} from "@sublay/react-native";
 
-function VerifyCodeScreen({ code }: { code: string }) {
+function VerifyCodeScreen() {
+  const { user } = useUser();
   const verifyEmail = useVerifyEmail();
+  const sendVerificationEmail = useSendVerificationEmail();
+  const [code, setCode] = useState<string>("");
+  const [busy, setBusy] = useState<boolean>(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  if (!user) return <Text>Sign in to confirm your email.</Text>;
+  if (user.isVerified) return <Text>Your email is confirmed.</Text>;
+
+  const handleVerify = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await verifyEmail({ token: code });
+    } catch (err) {
+      const failure = toSublayError(err);
+      if (failure.code === "auth/invalid-or-expired-token") {
+        setMessage("That code is wrong or has expired. Check it, or send a new one.");
+      } else if (failure.code === "request/rate-limited") {
+        setMessage("Too many tries. Wait 15 minutes and try again.");
+      } else {
+        setMessage(failure.message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResend = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await sendVerificationEmail({ mode: "code", tokenFormat: "numeric", tokenLength: 6 });
+      setCode("");
+      setMessage("We sent a new code. It works for 5 minutes.");
+    } catch (err) {
+      const failure = toSublayError(err);
+      setMessage(
+        failure.code === "request/rate-limited"
+          ? "Too many emails. Wait 15 minutes and try again."
+          : failure.message
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <Button
-      title="Verify"
-      onPress={() => verifyEmail({ token: code })}
-    />
+    <View>
+      <Text>Enter the 6-digit code we emailed to {user.email}.</Text>
+      {message && <Text>{message}</Text>}
+      <TextInput
+        value={code}
+        onChangeText={setCode}
+        keyboardType="number-pad"
+        textContentType="oneTimeCode"
+        placeholder="123456"
+      />
+      <Button title="Verify" onPress={handleVerify} disabled={busy || !code.trim()} />
+      <Button title="Send a new code" onPress={handleResend} disabled={busy} />
+    </View>
   );
 }
 ```
@@ -72,28 +182,32 @@ function VerifyCodeScreen({ code }: { code: string }) {
 
 ## Parameters
 
-The returned function accepts:
+Passed to the returned function, as one object.
 
 <ParamField body="token" type="string" required>
-  The code entered by the user. Must match the code from the email exactly.
+  The code the user typed. Surrounding spaces are removed; otherwise it must match the code in the email exactly, including case. A blank one throws before any request is sent.
 </ParamField>
 
 <ParamField body="verificationId" type="string">
-  The `verificationId` returned with a sign-up code. Required to confirm one; leave it out for a code from `useSendVerificationEmail`. A sign-up code allows 5 wrong tries. If the ID is lost, signing in again returns it (or a new code's, if the last email is more than 10 minutes old); after the tries run out, signing in again can send a new code with a new `verificationId` (at most one email every 10 minutes).
+  The `verificationId` returned with a sign-up code. Required to confirm one; leave it out for a code from `useSendVerificationEmail`. A sign-up code allows 5 wrong tries. If the ID is lost, signing in again returns it (or a new code's, if the last email is more than 10 minutes old); after the tries run out, signing in again can send a new code with a new `verificationId` (at most one email every 10 minutes). See [Sign-up Codes](/v8/api-reference/auth/verify-email#sign-up-codes).
 </ParamField>
 
 ## Returns
 
-The hook returns an async function that resolves with nothing (`Promise<void>`) once the email is verified.
+The hook returns a function, `(props: { token: string; verificationId?: string }) => Promise<void>`. It resolves with nothing once the email is confirmed. Without a `verificationId` it then sets `isVerified: true` on the signed-in user in local state (when someone is signed in); with one, local state is left as it is.
 
-<Note>
-  On success without a `verificationId`, `user.isVerified` is optimistically set
-  to `true` in the local Redux store immediately — no need to refetch the user.
-  With a `verificationId`, the local store is left as it is.
-</Note>
+It rejects with the HTTP client's error when the server refuses the code, not with a `SublayError`, and nothing changes locally. A blank `token` rejects with a `SublayError` (message `Verification token is required.`). Read either with `toSublayError(err)`, which gives the server's `code`.
+
+## Error Codes
+
+| Code | Meaning |
+|------|---------|
+| `auth/invalid-or-expired-token` | The code is wrong, expired or already used; for a sign-up code also one replaced by a newer code, an unknown `verificationId`, or a code out of tries |
+| `auth/invalid-body` | `verificationId` is longer than 64 characters |
+| `request/rate-limited` | More than 10 tries from this IP in 15 minutes |
 
 ## See Also
 
 - [`useSendVerificationEmail`](/v8/hooks/auth/use-send-verification-email)
-- [Verify Email API reference](/v8/api-reference/auth/verify-email)
-- [Built-in Auth guide](/v8/sdk/authentication/built-in)
+- [Verify Email](/v8/api-reference/auth/verify-email)
+- [Built-in Auth guide](/v8/sdk/authentication/built-in#email-verification)

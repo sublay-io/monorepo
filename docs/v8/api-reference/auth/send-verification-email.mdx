@@ -10,11 +10,15 @@ description: "Send an email verification token or link to the authenticated user
 | **Bundle** | None |
 | **Rate limit** | 3 requests per 15 minutes per IP |
 
-Sends a verification email to the authenticated user's registered email address. The token or link expires after **5 minutes**.
+Emails a user a way to confirm their email address: a code they type into your app, or a link to a confirmation page. A user token sends it to its own user; a service key names the user in `actingUserId`. The email goes to the user's own address, comes from Sublay with Sublay's branding, and has the subject "Verify your email address". The code or link lasts **5 minutes**.
 
-This is for a signed-in user. When the project requires email verification before sign-in, unconfirmed users with a password can't be signed in; they get their confirmation email from [Sign Up](/v8/api-reference/auth/sign-up) and from a refused [Sign In](/v8/api-reference/auth/sign-in) instead, and that link or code lasts **24 hours**.
+Only accounts with an email and a password can confirm their email this way; others get `400 auth/not-password-user`. A user who is already verified gets `204` at once and no email.
 
-Requires a valid user access token, or a service key that names the user in `actingUserId`. Returns `204` at once, sending nothing, if the user is already verified.
+Confirming sets the user's `isVerified` to `true`. When the project requires email verification before sign-in, that lets the user sign in and refresh their session. It also protects the account: while its email is unconfirmed, a provider or external sign-in that proves the same email takes the account over, ending its password, its other sign-ins and every session (see [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends)); once it's confirmed, that no longer happens.
+
+This endpoint is for a user who is signed in, or for your server. When the project requires email verification before sign-in, an unconfirmed user with a password can't sign in; they get their confirmation email from [Sign Up](/v8/api-reference/auth/sign-up) and from a refused [Sign In](/v8/api-reference/auth/sign-in) instead, and that link or code lasts **24 hours**.
+
+Each call sends a new code or link. Earlier ones keep working until their own 5 minutes are up, and any one of them confirms the email.
 
 ## Body Parameters
 
@@ -23,12 +27,12 @@ All parameters are optional.
 <ParamField body="mode" type='"code" | "link"' default="code">
   Delivery mode.
 
-  - `"code"` — The email contains a short token the user types into your app. Call the [Verify Email](/v8/api-reference/auth/verify-email) endpoint to complete verification.
-  - `"link"` — The email contains a button that opens a Sublay page where the user confirms; confirming verifies the email, then shows a success page that sends them on to `redirectUrl` (or stays there if none was given). See [Verify Email Link](/v8/api-reference/auth/verify-email-link).
+  - `"code"` — The email shows a code the user types into your app, which sends it to [Verify Email](/v8/api-reference/auth/verify-email). Set `tokenFormat` too: the default format is a 64-character hex string.
+  - `"link"` — The email has a **Verify email** button that opens a Sublay page where the user clicks **Confirm my email**; that verifies the email, then shows a success page that sends them on to `redirectUrl` (or stays there if none was given). See [Verify Email Link](/v8/api-reference/auth/verify-email-link).
 </ParamField>
 
 <ParamField body="tokenFormat" type='"hex" | "numeric" | "alpha" | "alphanumeric"' default="hex">
-  Character set used to generate the token.
+  The characters of the code. For a code the user types, use `"numeric"` (or `"alpha"` or `"alphanumeric"`); the default, `"hex"`, makes a 64-character code. Any other value is refused with `400 auth/invalid-body`.
 
   | Value | Example | Notes |
   |-------|---------|-------|
@@ -39,11 +43,11 @@ All parameters are optional.
 </ParamField>
 
 <ParamField body="tokenLength" type="number" default={6}>
-  Length of the generated token. Must be an integer between `4` and `12`. Ignored when `tokenFormat` is `"hex"`.
+  Length of the code: an integer from `4` to `12`; anything else is refused with `400 auth/invalid-body`. Ignored when `tokenFormat` is `"hex"`. A short code is easier to guess than a long one, so prefer 6 or more.
 </ParamField>
 
 <ParamField body="redirectUrl" type="string | null">
-  A URL to redirect the user to after they click the verification link, or `null` for none. Only used when `mode` is `"link"`.
+  Where the confirmation page sends the user after they confirm, or `null` for none. Used, and checked, only when `mode` is `"link"`; it must still be a URL in code mode.
 
   Must be an `https` address on one of your project's **Verified Domains** (Dashboard → Settings → Domains). Each entry covers exactly the host it names, never its subdomains: `example.com` allows `https://example.com/…` on any port, but not `www.example.com`, which needs its own entry. A full address such as `https://app.example.com` covers only that host and port. `localhost` and `*.localhost` are always allowed, over `http` too. Anything else, including a custom-scheme deep link such as `myapp://verified`, is refused with `400 auth/redirect-url-not-allowed` and no email is sent.
 
@@ -62,24 +66,99 @@ All parameters are optional.
 
 ## Error Responses
 
-| Code | Status | Description |
-|------|--------|-------------|
-| `auth/redirect-url-not-allowed` | 400 | `mode` is `"link"` and `redirectUrl` isn't an `https` address on one of the project's Verified Domains (or `localhost`). `param` is `redirectUrl`. No email is sent. |
-| `auth/not-password-user` | 400 | The authenticated user does not have an email/password account. |
-| `auth/missing-user-id` | 400 | A service key sent no `actingUserId`. Error text: `A service key must send actingUserId: the user this request acts as.` |
-| `auth/user-not-found` | 404 | A service key named an `actingUserId` that isn't a user in this project (error text: `No user with this actingUserId exists in this project.`), or the access token is valid but no matching user record exists (e.g. the account was already deleted). |
-| `auth/acting-user-not-allowed` | 400 | A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as. Error text: `actingUserId is only accepted with a service key. A user's own token always acts as that user.` |
-| `auth/unsupported-param` | 400 | The request sent `userId`; on this route the user a service key acts as is `actingUserId`. Error text with a service key: ``"`userId` was renamed to `actingUserId`: send the user this service key acts as in `actingUserId`."``; with a user token, or with no credentials: ``"`userId` isn't accepted here: a user's own token always acts as that user."``. The response carries `"param": "userId"`. |
-| `auth/email-send-failed` | 502 | The email provider couldn't send the email, so nothing was delivered. Error text: `Failed to send verification email.` Calling again sends a new email. |
+<AccordionGroup>
+  <Accordion title="Invalid Body — 400">
+    A field has a value it doesn't take: a `mode` or `tokenFormat` not listed, a `tokenLength` outside 4–12, a `redirectUrl` that isn't a URL, or an `actingUserId` that isn't a UUID. `param` names the field.
 
-<Note>
-  Each call generates a new token. A previous unused token remains valid in
-  Redis until it either expires or the new one is consumed first.
-</Note>
+    ```json
+    {
+      "error": "tokenLength: Too big: expected number to be <=12.",
+      "code": "auth/invalid-body",
+      "param": "tokenLength"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Redirect URL Not Allowed — 400">
+    `mode` is `"link"` and `redirectUrl` isn't an `https` address on one of the project's Verified Domains (or `localhost`). No email is sent.
+
+    ```json
+    {
+      "error": "redirectUrl must be an https address on one of this project's Verified Domains (Dashboard → Settings → Domains), or on localhost.",
+      "code": "auth/redirect-url-not-allowed",
+      "param": "redirectUrl"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Not a Password Account — 400">
+    The user has no email or no password (an account that signs in only through a provider or your own login). Nothing is sent.
+
+    ```json
+    {
+      "error": "Email verification is only available for email/password accounts.",
+      "code": "auth/not-password-user"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Missing User ID — 400">
+    A service key sent no `actingUserId`.
+
+    ```json
+    {
+      "error": "A service key must send actingUserId: the user this request acts as.",
+      "code": "auth/missing-user-id"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Acting User Not Allowed — 400">
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. A user token always acts as its own user.
+
+    ```json
+    {
+      "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.",
+      "code": "auth/acting-user-not-allowed"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Unsupported Parameter — 400">
+    The request sent `userId` in the body. With a service key the error says ``"`userId` was renamed to `actingUserId`: send the user this service key acts as in `actingUserId`."``; with a user token, or with no credentials, it says the text below.
+
+    ```json
+    {
+      "error": "`userId` isn't accepted here: a user's own token always acts as that user.",
+      "code": "auth/unsupported-param",
+      "param": "userId"
+    }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    A service key named an `actingUserId` that isn't a user in this project (error text: `No user with this actingUserId exists in this project.`), or the access token is still valid but its user has been deleted.
+
+    ```json
+    {
+      "error": "User not found.",
+      "code": "auth/user-not-found"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Email Send Failed — 502">
+    The email provider couldn't send the email, so nothing was delivered. Calling again sends a new email.
+
+    ```json
+    {
+      "error": "Failed to send verification email.",
+      "code": "auth/email-send-failed"
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+**Rate limit:** 3 requests per 15 minutes per IP. Exceeding it returns `429` `request/rate-limited`, with `Too many verification email requests, please wait 15 minutes.` as `error`.
 
 ## See Also
 
 - [`useSendVerificationEmail` hook](/v8/hooks/auth/use-send-verification-email)
+- [`sendVerificationEmail`](/v8/node-sdk/auth#sendverificationemail) in `@sublay/node`
+- [`sendVerificationEmail`](/v8/js-sdk/auth#sendverificationemail) in `@sublay/js`
 - [Verify Email endpoint](/v8/api-reference/auth/verify-email)
 - [Verify Email Link endpoint](/v8/api-reference/auth/verify-email-link)
-- [Built-in Auth guide](/v8/sdk/authentication/built-in)
+- [Built-in Auth guide](/v8/sdk/authentication/built-in#email-verification)

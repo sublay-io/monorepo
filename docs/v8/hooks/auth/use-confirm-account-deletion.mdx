@@ -12,65 +12,198 @@ icon: "plug"
 
 ## Overview
 
-`useConfirmAccountDeletion` returns a function that submits the confirmation code from [`useRequestAccountDeletion`](/v8/hooks/auth/use-request-account-deletion) and **permanently deletes** the authenticated user's account, with the same cleanup as [Confirm Account Deletion](/v8/api-reference/auth/confirm-account-deletion) (see [what it deletes and keeps](/v8/api-reference/users/delete-user#what-is-deleted)). Spaces the user owns pass to someone else: each space tree goes to its top-level space's longest-serving active admin, or, with none, its longest-serving active moderator, who is made an admin; with nobody to take it, the spaces are left with no owner (see [Owner](/v8/data-models/space#owner)). On success, the local session is torn down just like a sign-out: the deleted account is removed from the multi-account map and **no other account is activated**, even if the user has others signed in. The app renders signed-out.
+`useConfirmAccountDeletion` returns a function that sends the code from [`useRequestAccountDeletion`](/v8/hooks/auth/use-request-account-deletion) and **permanently deletes** the signed-in user's account. The deletion is the one [Delete User](/v8/api-reference/users/delete-user) runs: see [what it deletes](/v8/api-reference/users/delete-user#what-is-deleted), [what it keeps](/v8/api-reference/users/delete-user#what-is-kept), and [what happens to the spaces, workspaces, events and chats](/v8/api-reference/users/delete-user#spaces-workspaces-events-and-chat) the user owned or belonged to. It ends every session of the user, on every device.
+
+On success the hook signs the device out of the deleted account, as a sign-out does, without calling the server: the account is removed from the stored accounts, the tokens and the user are cleared, and cached data is reset. **No other account is activated**, even when others are stored. Read `activeAccount` from [`useAccounts`](/v8/hooks/auth/use-accounts) and render your own next screen when it is `null`. You don't call `signOut` afterwards.
+
+A user must be signed in.
 
 <Warning>
   Deletion is **immediate and irreversible**. There is no grace period and no
   recovery once this resolves.
 </Warning>
 
-<Note>
-  Deleting an account ends the session and leaves nothing active, even when other accounts remain stored — read `activeAccount` from [`useAccounts`](/v8/hooks/auth/use-accounts) and render your own next screen when it is `null`.
-</Note>
-
 ## Usage Example
+
+A "Delete my account" flow: request the code, then confirm with it, with a way to send a new code.
 
 <CodeGroup>
 ```tsx React
-import { useConfirmAccountDeletion } from "@sublay/react-js";
 import { useState } from "react";
+import {
+  useConfirmAccountDeletion,
+  useRequestAccountDeletion,
+  useUser,
+  toSublayError,
+} from "@sublay/react-js";
 
-function ConfirmDeletionForm() {
+function DeleteAccount() {
+  const { user } = useUser();
+  const requestAccountDeletion = useRequestAccountDeletion();
   const confirmAccountDeletion = useConfirmAccountDeletion();
-  const [code, setCode] = useState("");
-  const [error, setError] = useState("");
+  const [step, setStep] = useState<"start" | "code">("start");
+  const [code, setCode] = useState<string>("");
+  const [busy, setBusy] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
+  if (!user) return null; // signed out, including right after the deletion
+
+  const handleRequest = async () => {
+    setBusy(true);
+    setError(null);
     try {
-      await confirmAccountDeletion({ code });
-      // Account is gone and the session has been cleared.
-    } catch (err: any) {
-      setError(err.message ?? "Deletion failed.");
+      await requestAccountDeletion();
+      setStep("code");
+    } catch (err) {
+      const failure = toSublayError(err);
+      if (failure.code === "auth/no-email-on-file") {
+        setError("This account has no email address. Contact support to delete it.");
+      } else if (failure.code === "request/rate-limited") {
+        setError("Too many requests. Try again in 15 minutes.");
+      } else {
+        setError(failure.message);
+      }
+    } finally {
+      setBusy(false);
     }
   };
 
+  const handleConfirm = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await confirmAccountDeletion({ code });
+      // Deleted and signed out: useUser().user is now null.
+    } catch (err) {
+      const failure = toSublayError(err);
+      if (failure.code === "auth/invalid-or-expired-code") {
+        setError("That code is wrong or has expired. Check it, or send a new one.");
+      } else if (failure.code === "request/rate-limited") {
+        setError("Too many tries. Wait 15 minutes and try again.");
+      } else {
+        setError(failure.message);
+      }
+      setBusy(false);
+    }
+  };
+
+  if (step === "start") {
+    return (
+      <div>
+        <p>Deleting your account is permanent.</p>
+        {error && <p role="alert">{error}</p>}
+        <button onClick={handleRequest} disabled={busy}>Delete my account</button>
+      </div>
+    );
+  }
+
   return (
-    <form onSubmit={handleSubmit}>
-      {error && <p>{error}</p>}
+    <form onSubmit={handleConfirm}>
+      <p>Enter the 6-digit code we emailed to {user.email}. It works for 10 minutes.</p>
+      {error && <p role="alert">{error}</p>}
       <input
         value={code}
         onChange={(e) => setCode(e.target.value)}
-        placeholder="Enter the code from your email"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        placeholder="123456"
       />
-      <button type="submit">Permanently delete my account</button>
+      <button type="submit" disabled={busy || !code.trim()}>Permanently delete my account</button>
+      <button type="button" onClick={handleRequest} disabled={busy}>Send a new code</button>
     </form>
   );
 }
 ```
 
 ```tsx React Native
-import { useConfirmAccountDeletion } from "@sublay/react-native";
+import { useState } from "react";
+import { Button, Text, TextInput, View } from "react-native";
+import {
+  useConfirmAccountDeletion,
+  useRequestAccountDeletion,
+  useUser,
+  toSublayError,
+} from "@sublay/react-native";
 
-function ConfirmDeletionScreen({ code }: { code: string }) {
+function DeleteAccountScreen() {
+  const { user } = useUser();
+  const requestAccountDeletion = useRequestAccountDeletion();
   const confirmAccountDeletion = useConfirmAccountDeletion();
+  const [step, setStep] = useState<"start" | "code">("start");
+  const [code, setCode] = useState<string>("");
+  const [busy, setBusy] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!user) return null; // signed out, including right after the deletion
+
+  const handleRequest = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await requestAccountDeletion();
+      setStep("code");
+    } catch (err) {
+      const failure = toSublayError(err);
+      if (failure.code === "auth/no-email-on-file") {
+        setError("This account has no email address. Contact support to delete it.");
+      } else if (failure.code === "request/rate-limited") {
+        setError("Too many requests. Try again in 15 minutes.");
+      } else {
+        setError(failure.message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirm = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await confirmAccountDeletion({ code });
+      // Deleted and signed out: useUser().user is now null.
+    } catch (err) {
+      const failure = toSublayError(err);
+      if (failure.code === "auth/invalid-or-expired-code") {
+        setError("That code is wrong or has expired. Check it, or send a new one.");
+      } else if (failure.code === "request/rate-limited") {
+        setError("Too many tries. Wait 15 minutes and try again.");
+      } else {
+        setError(failure.message);
+      }
+      setBusy(false);
+    }
+  };
+
+  if (step === "start") {
+    return (
+      <View>
+        <Text>Deleting your account is permanent.</Text>
+        {error && <Text>{error}</Text>}
+        <Button title="Delete my account" onPress={handleRequest} disabled={busy} />
+      </View>
+    );
+  }
 
   return (
-    <Button
-      title="Permanently delete my account"
-      onPress={() => confirmAccountDeletion({ code })}
-    />
+    <View>
+      <Text>Enter the 6-digit code we emailed to {user.email}. It works for 10 minutes.</Text>
+      {error && <Text>{error}</Text>}
+      <TextInput
+        value={code}
+        onChangeText={setCode}
+        keyboardType="number-pad"
+        textContentType="oneTimeCode"
+        placeholder="123456"
+      />
+      <Button
+        title="Permanently delete my account"
+        onPress={handleConfirm}
+        disabled={busy || !code.trim()}
+      />
+      <Button title="Send a new code" onPress={handleRequest} disabled={busy} />
+    </View>
   );
 }
 ```
@@ -78,23 +211,31 @@ function ConfirmDeletionScreen({ code }: { code: string }) {
 
 ## Parameters
 
-The returned function accepts:
+Passed to the returned function, as one object.
 
 <ParamField body="code" type="string" required>
-  The one-time confirmation code the user received by email. Must match the most recently issued code exactly.
+  The 6-digit code from the deletion email. Surrounding spaces are removed; it must match the latest code sent, within 10 minutes. A wrong code doesn't use up the right one. A blank one throws before any request is sent.
 </ParamField>
 
 ## Returns
 
-The hook returns an async function that resolves to `void` on success. It throws if the code is invalid or expired, or if the deletion fails.
+The hook returns a function, `(props: { code: string }) => Promise<void>`. It resolves with nothing once the account is deleted and the device signed out of it.
 
-<Note>
-  You don't need to call `signOut` afterward — the hook clears the local session
-  for you. Any other stored accounts stay in the map, but none of them is
-  activated; the app lands signed-out with the account picker available.
-</Note>
+It rejects with a `SublayError` carrying the server's `code` when the server refuses, and nothing changes locally. A blank code rejects with the message `Confirmation code is required.`
+
+## Error Codes
+
+| Code | Meaning |
+|------|---------|
+| `auth/invalid-or-expired-code` | The code is wrong, replaced by a newer one, or more than 10 minutes old. Nothing was deleted |
+| `request/rate-limited` | More than 10 tries from this IP in 15 minutes |
+| `user/server-error` | The deletion failed and nothing was deleted; the code still works, so try again |
+
+The rest are on [Confirm Account Deletion](/v8/api-reference/auth/confirm-account-deletion#error-responses).
 
 ## See Also
 
 - [`useRequestAccountDeletion`](/v8/hooks/auth/use-request-account-deletion)
-- [Confirm Account Deletion API reference](/v8/api-reference/auth/confirm-account-deletion)
+- [Confirm Account Deletion](/v8/api-reference/auth/confirm-account-deletion)
+- [`useAccounts`](/v8/hooks/auth/use-accounts)
+- [Delete User](/v8/api-reference/users/delete-user)

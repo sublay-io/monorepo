@@ -322,54 +322,60 @@ The whole argument is optional.
 
 ### requestPasswordReset
 
-Sends a password-reset email.
+Emails a password reset link to an address, for a "Forgot password?" screen. No one needs to be signed in. The link opens Sublay's hosted [Reset Password Page](/v8/api-reference/auth/reset-password-page), where the user chooses a new password; it lasts 1 hour and works once. It resolves the same way for an unknown email and for an account with no password, which get no email, so it never tells whether an email has an account: show the same message in every case.
 
 **Endpoint:** [`POST /auth/request-password-reset`](/v8/api-reference/auth/request-password-reset)
 
 ```typescript
-await sublay.auth.requestPasswordReset({ email: "user@example.com" });
+await sublay.auth.requestPasswordReset({ email: "alice@example.com" });
 ```
 
 <ParamField body="email" type="string" required>
-  The email address to send the reset link to.
+  The email address to send the reset link to, up to 255 characters. Matched in any letter case.
 </ParamField>
 
-**Returns:** `Promise<void>`
+**Returns:** `Promise<void>`, whether or not an email was sent.
+
+**Errors:** `400 auth/invalid-body` (not an email address), `429 request/rate-limited` (3 requests per 15 minutes per IP).
 
 ---
 
 ### resetPassword
 
-Completes a password reset using a token from the email.
+Sets a new password with the token from a password reset email. The email's link opens Sublay's hosted page, which calls this endpoint itself, so you call it only when you have the token from that link's `token` query parameter. No one needs to be signed in.
 
-This revokes **every** session for that user and removes **every** push binding they hold, on every device — a reset is the remedy for a suspected compromise, so nothing is spared and there is no field to spare one with. They sign in again everywhere, and each device re-binds for push on its own once it is next opened. Projects without the `push` bundle skip the binding step and are otherwise unaffected.
+This ends **every** session for that user and removes **every** push binding they hold, on every device — a reset is the remedy for a suspected compromise, so nothing is spared and there is no field to spare one with. They sign in again everywhere, and each device re-binds for push on its own once it is next opened. Projects without the `push` bundle skip the binding step and are otherwise unaffected. An unconfirmed email becomes confirmed. It doesn't change the tokens this client holds; if the user was signed in here, call `signOut()` and sign in with the new password.
 
 **Endpoint:** [`POST /auth/reset-password`](/v8/api-reference/auth/reset-password)
 
 ```typescript
-await sublay.auth.resetPassword({
-  token: resetToken,
-  newPassword: "newS3cur3P@ss",
-});
+// `resetLink` is the link from the reset email
+async function completeReset(resetLink: string, newPassword: string) {
+  const token = new URL(resetLink).searchParams.get("token");
+  if (!token) throw new Error("The link has no reset token.");
+  await sublay.auth.resetPassword({ token, newPassword });
+}
 ```
 
 <ParamField body="token" type="string" required>
-  The reset token from the password reset email.
+  The reset token from the link. It works once, for 1 hour, and only the latest one sent to the account works.
 </ParamField>
 
 <ParamField body="newPassword" type="string" required>
-  The new password to set for the account.
+  The new password: at least 6 characters, with no upper limit and no other rules.
 </ParamField>
 
 **Returns:** `Promise<void>`
+
+**Errors:** `400 auth/invalid-reset-token` (wrong, used, replaced or more than 1 hour old), `400 auth/invalid-body` (a password under 6 characters, with `param: "newPassword"`).
 
 ---
 
 ### changePassword
 
-Changes the authenticated user's password after verifying the current one. Use this for an authenticated "change password" flow, as opposed to the token-based `resetPassword`.
+Changes the signed-in user's password after checking the current one. Use this for a "change password" screen; a user who forgot their password uses [`requestPasswordReset`](#requestpasswordreset). Accounts with no password (provider or external sign-in only) add one with [`setPassword`](#setpassword) instead.
 
-A password change ends **every other session** for that user and deletes every push binding they hold — see [Change Password](/v8/api-reference/auth/change-password). The session making the call survives: the server reads which session is asking off the access token the request is already authenticated with, so nothing about it has to be sent.
+A password change ends **every other session** for that user and deletes every push binding they hold except this device's when you pass `pushDevice` — see [Change Password](/v8/api-reference/auth/change-password). The session making the call survives and the tokens this client holds keep working: the server reads which session is asking off the access token the request is already authenticated with, so nothing about it has to be sent. No email is sent.
 
 **Endpoint:** [`POST /auth/change-password`](/v8/api-reference/auth/change-password)
 
@@ -381,11 +387,11 @@ await sublay.auth.changePassword({
 ```
 
 <ParamField body="password" type="string" required>
-  The user's current password (verified before the change).
+  The user's current password (checked before the change).
 </ParamField>
 
 <ParamField body="newPassword" type="string" required>
-  The new password to set.
+  The new password: at least 6 characters, with no upper limit and no other rules, and different from `password`.
 </ParamField>
 
 <ParamField body="pushDevice" type="object">
@@ -396,11 +402,15 @@ await sublay.auth.changePassword({
 
 **Returns:** `Promise<void>`
 
+**Errors:** `401 auth/wrong-password` (the current password is wrong), `400 auth/not-password-authenticated` (the account has no password), `400 auth/invalid-body` (a new password under 6 characters or equal to the current one, with `param: "newPassword"`), `429 request/rate-limited` (5 requests per 5 minutes per IP).
+
 ---
 
 ### setPassword
 
-Sets an **initial** password for an OAuth-only user who has no password yet. Unlike `changePassword`, there is no current password to verify. Use this to let an OAuth-only user add a password (for example, so they can sign in with email/password, or unlink their last OAuth identity). If the user already has a password, this fails with `auth/already-password-authenticated` — use `changePassword` instead.
+Adds a password to the signed-in user's account when it has **none yet**: one created through an OAuth provider or your own login. Unlike `changePassword`, there is no current password to check. Afterwards an account with an email can also sign in with it and this password, and the user can unlink their last OAuth identity. An account that already has a password is refused with `auth/already-password-authenticated`; use `changePassword`.
+
+The session must still be live: once it has ended (see [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends)), the call is refused with `401 auth/session-ended` even while the access token still works. It ends no session, and Sublay emails the account a short notice that a password was added.
 
 **Endpoint:** [`POST /auth/set-password`](/v8/api-reference/auth/set-password)
 
@@ -411,16 +421,18 @@ await sublay.auth.setPassword({
 ```
 
 <ParamField body="newPassword" type="string" required>
-  The password to set for the account.
+  The password to set: at least 6 characters, with no upper limit and no other rules.
 </ParamField>
 
 **Returns:** `Promise<void>`
+
+**Errors:** `400 auth/already-password-authenticated`, `400 auth/invalid-body` (under 6 characters), `401 auth/session-ended` (sign in again).
 
 ---
 
 ### sendVerificationEmail
 
-Sends (or re-sends) an email-verification message to the authenticated user, delivered as a code or a link.
+Emails the signed-in user a way to confirm their email address: a code they type into your app, which you confirm with [`verifyEmail`](#verifyemail), or a link to a Sublay page where they click **Confirm my email**. The code or link lasts 5 minutes; each call sends a new one, and earlier ones keep working until their own 5 minutes are up. For a user who is already verified it resolves without sending. Only accounts with an email and a password can confirm this way.
 
 **Endpoint:** [`POST /auth/send-verification-email`](/v8/api-reference/auth/send-verification-email)
 
@@ -434,48 +446,54 @@ await sublay.auth.sendVerificationEmail({
 
 The argument is required. `mode` defaults to `"code"`. In code mode `tokenFormat` is required and decides what else applies — `tokenLength` only with a short format, never with `"hex"` — enforced by TypeScript as a discriminated union, not just documented.
 
-<ParamField body="mode" type='"code" | "link"'>
-  `"code"` (the default) emails a short token the user enters; `"link"` emails a verification URL.
+<ParamField body="mode" type='"code" | "link"' default="code">
+  `"code"` emails a code the user types into your app; `"link"` emails a button to a Sublay page where the user clicks **Confirm my email**.
 </ParamField>
 
 <ParamField body="tokenFormat" type='"hex" | "numeric" | "alpha" | "alphanumeric"'>
-  Format of the generated token.
-  - Required in code mode — the server's default is `"hex"`, which produces a 64-character token no one would want to type, so the SDK makes you choose.
-  - Optional when `mode: "link"` (defaults to `"hex"`) — the token sits in a URL, never read by a human, so format doesn't matter.
+  The characters of the code: `"numeric"` digits, `"alpha"` uppercase letters, `"alphanumeric"` both, `"hex"` a 64-character hex string.
+  - Required in code mode. For a code people type, use `"numeric"`, `"alpha"` or `"alphanumeric"`.
+  - Optional with `mode: "link"`, where it defaults to `"hex"`; the user never reads it.
 </ParamField>
 
-<ParamField body="tokenLength" type="number">
-  Length of the generated token (4–12).
-  - Optional in code mode with a `"numeric"`, `"alpha"` or `"alphanumeric"` token (defaults to `6`).
-  - Not allowed when `tokenFormat` is `"hex"` — hex ignores length and always produces a fixed 64-character token.
-  - Optional when `mode: "link"` (defaults to `6`).
+<ParamField body="tokenLength" type="number" default={6}>
+  Length of the code, from 4 to 12. A short code is easier to guess, so prefer 6 or more.
+  - Allowed with `"numeric"`, `"alpha"` and `"alphanumeric"`.
+  - Not allowed with `"hex"`, which always makes 64 characters.
 </ParamField>
 
 <ParamField body="redirectUrl" type="string | null">
-  For `mode: "link"` only (TypeScript refuses it in code mode) — where to send the user after the link is verified; `null` for none.
+  For `mode: "link"` only (TypeScript refuses it in code mode) — where to send the user after they confirm, with `verified=true` added to its query; `null` for none.
 
   Must be an `https` address on one of your project's **Verified Domains** (Dashboard → Settings → Domains). Each entry covers exactly the host it names, never its subdomains: `example.com` allows `https://example.com/…` on any port, but not `www.example.com`, which needs its own entry. A full address such as `https://app.example.com` covers only that host and port. `localhost` and `*.localhost` are always allowed, over `http` too. Anything else, including a custom-scheme deep link such as `myapp://verified`, is refused with `400 auth/redirect-url-not-allowed` and no email is sent.
 </ParamField>
 
 **Returns:** `Promise<void>`
 
+**Errors:** `400 auth/not-password-user` (no email or no password), `400 auth/redirect-url-not-allowed`, `429 request/rate-limited` (3 requests per 15 minutes per IP), `502 auth/email-send-failed` (nothing was sent; call again).
+
 ---
 
 ### verifyEmail
 
-Verifies a user's email using a verification code.
+Confirms an email address with the code from a verification email: a code [`sendVerificationEmail`](#sendverificationemail) sent, or a sign-up code with the `verificationId` that came with it. The user the code was sent to gets `isVerified: true`; this client holds no copy of the user, so load it again (for example with [`requestNewAccessToken`](#requestnewaccesstoken)) to see the change. No one needs to be signed in, and no session changes.
 
 **Endpoint:** [`POST /auth/verify-email`](/v8/api-reference/auth/verify-email)
 
 ```typescript
-await sublay.auth.verifyEmail({ token: verificationToken });
+// A code sendVerificationEmail sent, typed in by the user
+async function confirmCode(code: string) {
+  await sublay.auth.verifyEmail({ token: code });
+}
 
-// A sign-up code, with the ID signUp or signIn returned
-await sublay.auth.verifyEmail({ token: code, verificationId });
+// A sign-up code, with the verificationId signUp or signIn returned
+async function confirmSignUpCode(code: string, verificationId: string) {
+  await sublay.auth.verifyEmail({ token: code, verificationId });
+}
 ```
 
 <ParamField body="token" type="string" required>
-  The email verification code.
+  The code from the email. Must match exactly, including case.
 </ParamField>
 
 <ParamField body="verificationId" type="string">
@@ -484,11 +502,13 @@ await sublay.auth.verifyEmail({ token: code, verificationId });
 
 **Returns:** `Promise<void>`
 
+**Errors:** `400 auth/invalid-or-expired-token` (wrong, expired or used; for a sign-up code also an unknown `verificationId` or a code out of tries), `429 request/rate-limited` (10 tries per 15 minutes per IP).
+
 ---
 
 ### requestAccountDeletion
 
-Starts self-service deletion of the authenticated user's account by emailing them a one-time confirmation code (valid for 10 minutes). This does not delete anything on its own — pass the code to [`confirmAccountDeletion`](#confirmaccountdeletion) to finish.
+Starts the signed-in user's deletion of their own account by emailing them a 6-digit code that lasts 10 minutes. Nothing is deleted yet: pass the code the user types to [`confirmAccountDeletion`](#confirmaccountdeletion) to finish. Calling it again sends a new code and the previous one stops working. It resolves even when the email couldn't be sent, so offer a way to send a new code.
 
 **Endpoint:** [`POST /auth/request-account-deletion`](/v8/api-reference/auth/request-account-deletion)
 
@@ -496,31 +516,37 @@ Starts self-service deletion of the authenticated user's account by emailing the
 await sublay.auth.requestAccountDeletion();
 ```
 
-Only works for accounts with an email on file. Accounts without one (e.g. anonymous or foreign-id users) must be deleted server-side with a service key via [`@sublay/node`](/v8/node-sdk/users). The request fails with `auth/no-email-on-file` otherwise.
-
-Takes no arguments.
+Takes no arguments. Only works for accounts with an email on file; one without (for example an account from your own login with no email) is refused with `auth/no-email-on-file`, and your server deletes it with [`users.deleteUser`](/v8/node-sdk/users#deleteuser) in `@sublay/node`.
 
 **Returns:** `Promise<void>`
+
+**Errors:** `400 auth/no-email-on-file`, `429 request/rate-limited` (3 requests per 15 minutes per IP).
 
 ---
 
 ### confirmAccountDeletion
 
-Verifies the emailed code and **permanently deletes** the authenticated user's account. The cascade matches the service-key delete — published entities and comments are kept with no author and none of what they wrote (metadata, an entity's keywords and location included), marked deleted, so the entities read as [deleted entities](/v8/data-models/entity#deleted-entities) (which can't be edited or deleted through the API; only deleting their space, or the dashboard's **Database** editor, erases them), chat messages stay in their conversations as deleted (as if the user had deleted each one), and drafts and the user's other records are removed, except the spaces they own, which pass to someone else: each space tree goes to its top-level space's longest-serving active admin, or, with none, its longest-serving active moderator, who is made an admin; with nobody to take it, the spaces are left with no owner (see [Owner](/v8/data-models/space#owner)). Open reports on the user's content are closed (`status: "auto-closed"`, `actionTaken: "Its author's account was deleted."`) and kept as history.
+Checks the emailed code and **permanently deletes** the signed-in user's account. The deletion is the one [Delete User](/v8/api-reference/users/delete-user) runs: see [what it deletes](/v8/api-reference/users/delete-user#what-is-deleted), [what it keeps](/v8/api-reference/users/delete-user#what-is-kept), and [what happens to spaces, workspaces, events and chat](/v8/api-reference/users/delete-user#spaces-workspaces-events-and-chat). It ends every session of the user, on every device.
+
+It doesn't clear the tokens this client holds: call `signOut()` after it resolves.
 
 **Endpoint:** [`POST /auth/confirm-account-deletion`](/v8/api-reference/auth/confirm-account-deletion)
 
 ```typescript
-await sublay.auth.confirmAccountDeletion({ code: "048291" });
+async function deleteMyAccount(code: string) {
+  await sublay.auth.confirmAccountDeletion({ code });
+  await sublay.auth.signOut(); // clears this client's tokens
+}
 ```
 
 <Warning>
-  Deletion is immediate and irreversible. The user and their session tokens no
-  longer exist after this resolves.
+  Deletion is immediate and irreversible.
 </Warning>
 
 <ParamField body="code" type="string" required>
-  The one-time confirmation code from the deletion email.
+  The 6-digit code from the deletion email. Must match the latest code sent, within 10 minutes. A wrong code doesn't use up the right one.
 </ParamField>
 
 **Returns:** `Promise<void>`
+
+**Errors:** `400 auth/invalid-or-expired-code` (wrong, replaced or more than 10 minutes old; nothing was deleted), `429 request/rate-limited` (10 tries per 15 minutes per IP), `500 user/server-error` (nothing was deleted; the code still works).

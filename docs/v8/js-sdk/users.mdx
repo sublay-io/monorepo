@@ -1,11 +1,11 @@
 ---
 title: "Users"
-description: "Fetch and update user profiles, check usernames, and act on a specific user's follow and connection graph"
+description: "Fetch and update user profiles, check usernames, and follow, connect with or block a specific user"
 ---
 
-The `users` module reads user profiles, checks usernames, updates the signed-in user's own profile, reads a user's comments, and lets the logged-in user act on the social graph of an **arbitrary target user**, addressed by `userId`.
+The `users` module reads user profiles, checks usernames, updates the signed-in user's own profile, reads a user's comments, and lets the signed-in user follow, connect with and block a **target user**, addressed by `userId`.
 
-In the follow and connection helpers below, `userId` is always the **target** — the user being followed, the other party in a connection, or the user whose followers you're reading. The **actor** is always the logged-in token holder. To act on your own graph (your own followers, the users you follow, your own connections and pending requests), use the [`follows`](/v8/js-sdk/follows) and [`connections`](/v8/js-sdk/connections) modules instead.
+In the follow, connection and block functions below, `userId` is always the **target**: the user being followed or blocked, the other party in a connection, or the user whose followers you're reading. The **actor** is always the signed-in user. To act on your own graph (your own followers, the users you follow, your own connections and pending requests), use the [`follows`](/v8/js-sdk/follows) and [`connections`](/v8/js-sdk/connections) modules instead.
 
 ---
 
@@ -327,6 +327,8 @@ const next = await sublay.users.fetchCommentsByUserId({
 
 **Returns:** `Promise<CursorPaginatedResponse<Comment>>` — `{ data, pagination: { nextCursor, hasMore } }`
 
+**Errors:** `400 comment/invalid-params` for a `userId` that isn't a UUID; `400 comment/invalid-cursor` for a `cursor` this API didn't return; `400 comment/cursor-sort-mismatch` for a `cursor` made under another sort.
+
 ---
 
 ### fetchFollowersByUserId
@@ -631,6 +633,8 @@ type FollowStatus =
 
 `follow` is present only when the signed-in user follows the target; its `user` is the target. See [FollowStatus](/v8/data-models/follow#followstatus).
 
+**Errors:** `400 follow/invalid-params` for a `userId` that isn't a UUID.
+
 ---
 
 ### requestConnection
@@ -729,64 +733,65 @@ await sublay.users.removeConnectionByUserId({
 
 ## Blocking
 
-User-to-user **blocking** is part of the trust & safety [moderation bundle](/v8/sdk/moderation/overview#blocking). These functions require that bundle; a project without it returns `403 database/tables-not-available`. The blocker is the **token holder** — there is no `actingUserId`.
-
-<Note>
-  Blocking severs interaction between two users across every Sublay surface and is **non-disclosing** — the blocked user is never notified. See [Moderation — Blocking](/v8/sdk/moderation/overview#blocking) for the full enforcement behavior.
-</Note>
+These functions block and unblock as the signed-in user, the blocker. Blocks need the `moderation` bundle. The blocked user isn't told. What a block does is in [Relationships — Blocking](/v8/sdk/relationships/overview#blocking).
 
 ---
 
 ### createBlock
 
-Blocks a user. On a new block, existing follows and connections between the pair are torn down (both directions). Idempotent — re-blocking succeeds. Self-block is rejected server-side.
+The signed-in user blocks `userId`. A new block deletes the follows between the two users, in both directions, and their connection record, whatever its status. Suspended users may block. Blocking again is safe: it resolves with the existing block and deletes nothing.
 
 **Endpoint:** [`POST /users/:userId/block`](/v8/api-reference/users/blocks/block-user)
 
 ```typescript
-const block = await sublay.users.createBlock({ userId: "usr_target" });
+const block = await sublay.users.createBlock({ userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8" });
 ```
 
 <ParamField body="userId" type="string" required>
-  The user being blocked (the target). The blocker is the token holder.
+  The user being blocked (the target).
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns:** `Promise<BlockRow>` — `{ id, user, createdAt }`, where `user` is the blocked user. Re-blocking returns the existing block. See [BlockRow](/v8/data-models/block#blockrow).
+**Returns:** `Promise<BlockRow>` — `{ id, user, createdAt }`, where `user` is the blocked user. Blocking a user the signed-in user already blocks resolves with the existing block. See [BlockRow](/v8/data-models/block#blockrow).
+
+**Errors:** `400 block/self-block` when `userId` is the signed-in user; `404 block/user-not-found` when the user doesn't exist.
 
 ---
 
 ### deleteBlock
 
-Unblocks a user. Idempotent; restores nothing.
+The signed-in user stops blocking `userId`. Only their own block is removed, and nothing the block deleted comes back. Unblocking a user who isn't blocked, or who doesn't exist, resolves and changes nothing. Nobody is notified.
 
 **Endpoint:** [`DELETE /users/:userId/block`](/v8/api-reference/users/blocks/unblock-user)
 
 ```typescript
-await sublay.users.deleteBlock({ userId: "usr_target" });
+await sublay.users.deleteBlock({ userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8" });
 ```
 
 <ParamField body="userId" type="string" required>
   The user being unblocked (the target).
 </ParamField>
 
-**Returns:** `Promise<void>`
+**Returns:** `Promise<void>`. It resolves with no value on success.
+
+**Errors:** `400 block/invalid-params` for a `userId` that isn't a UUID.
 
 ---
 
 ### fetchBlockStatus
 
-Checks whether the token holder blocks the target user. **Outbound-only** — it never reveals whether the target has blocked the token holder.
+Returns whether the signed-in user blocks `userId`, one direction only: nothing tells a user whether someone has blocked them. A user who doesn't exist reads as not blocked.
 
 **Endpoint:** [`GET /users/:userId/block`](/v8/api-reference/users/blocks/get-block-status)
 
 ```typescript
-const { isBlocking } = await sublay.users.fetchBlockStatus({
-  userId: "usr_target",
-});
+const status = await sublay.users.fetchBlockStatus({ userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8" });
+if (status.isBlocking) {
+  console.log("Blocked since", status.block.createdAt);
+}
 ```
 
 <ParamField body="userId" type="string" required>
@@ -800,30 +805,33 @@ const { isBlocking } = await sublay.users.fetchBlockStatus({
 **Returns:** `Promise<BlockStatus>`
 
 ```typescript
+import type { BlockRow } from "@sublay/js";
+
 type BlockStatus =
   | { isBlocking: false }
   | { isBlocking: true; block: BlockRow };
 ```
 
-`block` is present only when the token holder blocks the target; its `user` is the target. See [BlockStatus](/v8/data-models/block#blockstatus).
+`block` is present only when the signed-in user blocks the target; its `user` is the target. See [BlockStatus](/v8/data-models/block#blockstatus).
+
+**Errors:** `400 block/self-check` when `userId` is the signed-in user; `400 block/invalid-params` for a `userId` that isn't a UUID.
 
 ---
 
 ### fetchBlockedUsers
 
-Returns a paginated list of the users the token holder has blocked (their outbound blocks), each row carrying a public profile summary. This block list is **private** to the blocker.
+Returns the users the signed-in user has blocked, newest block first, a page at a time. The list holds only their own blocks; use it for a "blocked users" screen with an unblock button per row.
 
 **Endpoint:** [`GET /blocks`](/v8/api-reference/blocks/fetch-blocks)
 
 ```typescript
-const { data, pagination } = await sublay.users.fetchBlockedUsers({
-  page: 1,
-  limit: 20,
-});
+const { data, pagination } = await sublay.users.fetchBlockedUsers({ page: 1, limit: 20 });
+data.forEach((row) => console.log(row.user.id, row.createdAt));
+console.log(pagination.hasMore);
 ```
 
 <ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
+  Page number: a whole number, `1` or more. Defaults to `1`. Any other value is refused with `400 block/invalid-query`.
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -834,4 +842,6 @@ const { data, pagination } = await sublay.users.fetchBlockedUsers({
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns:** `Promise<PaginatedResponse<BlockRow>>`, where each [`BlockRow`](/v8/data-models/block#blockrow) is `{ id, user, createdAt }` and `user` is the blocked user.
+**Returns:** `Promise<PaginatedResponse<BlockRow>>`: `{ data, pagination }`, where each [`BlockRow`](/v8/data-models/block#blockrow) is `{ id, user, createdAt }` and `user` is the blocked user. `pagination` has `page`, `pageSize`, `totalPages`, `totalItems` and `hasMore`.
+
+**Errors:** `400 block/invalid-query` for a `page` or `limit` out of range.

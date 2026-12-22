@@ -10,9 +10,11 @@ description: "Unblock a user by their ID"
 | **Bundle** | [`moderation`](/v8/bundles) |
 | **Rate limit** | 75 requests per 5 minutes per IP |
 
-Removes the block edge from the acting user (the blocker) to the specified user (the target). The barrier lifts immediately.
+Makes the signed-in user, or the user a service key names in `actingUserId`, stop blocking the user in the path. Only the blocker's own block is removed: a block the other user set on them stays. The block's effects end at once, and nobody is notified.
 
-Unblocking is **idempotent** — unblocking a user who isn't blocked is a success no-op. Nothing that the block tore down is restored: removed follows and connections stay gone and the two users must re-establish them from scratch. A previously frozen 1:1 conversation becomes usable again (the conversation record still exists).
+Unblocking restores nothing the block deleted: follows and connections stay gone until the users make them again. A direct conversation the block made read-only takes messages again, if no block remains in the other direction.
+
+The request always succeeds for a well-formed user ID: unblocking a user who isn't blocked, who doesn't exist, or the acting user's own ID answers `204` and changes nothing. Suspended users may unblock.
 
 ## Path Parameters
 
@@ -33,6 +35,26 @@ On success, returns HTTP `204` with no body.
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Query — 400">
+    An `actingUserId` that isn't a UUID.
+
+    ```json
+    {
+      "error": "actingUserId: Invalid UUID format.",
+      "code": "block/invalid-query",
+      "param": "actingUserId"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Params — 400">
+    ```json
+    {
+      "error": "Invalid user id: expected a UUID.",
+      "code": "block/invalid-params",
+      "param": "userId"
+    }
+    ```
+  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -61,6 +83,10 @@ On success, returns HTTP `204` with no body.
 
 ## See Also
 
-- [`useBlockManager` hook](/v8/hooks/blocks/use-block-manager)
+- [`useUnblockUser` hook](/v8/hooks/blocks/use-unblock-user)
+- [`useBlockManager` hook](/v8/hooks/blocks/use-block-manager), for a block button
+- [Node SDK: `users.deleteBlock`](/v8/node-sdk/users#deleteblock)
+- [JS SDK: `users.deleteBlock`](/v8/js-sdk/users#deleteblock)
 - [Block User](/v8/api-reference/users/blocks/block-user)
+- [Fetch Blocked Users](/v8/api-reference/blocks/fetch-blocks)
 - [Block data model](/v8/data-models/block)

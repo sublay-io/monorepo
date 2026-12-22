@@ -12,21 +12,47 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that unblocks a user by their ID. Unblocking is idempotent and restores nothing — removed follows and connections stay gone; a previously frozen 1:1 conversation becomes usable again.
+Returns a function that makes the signed-in user stop blocking a user. It removes only the signed-in user's own block, and restores nothing the block deleted: follows and connections stay gone until the users make them again. Unblocking a user who isn't blocked, or who doesn't exist, succeeds and changes nothing. Nobody is notified. Suspended users may unblock.
 
-<Note>
-  See [Moderation — Blocking](/v8/sdk/moderation/overview#blocking).
-</Note>
+The signed-in user's blocked users come from [`useFetchBlockedUsers`](/v8/hooks/blocks/use-fetch-blocked-users), whose page has a settings screen with an unblock button per row. For a toggle on a profile, use [`useBlockManager`](/v8/hooks/blocks/use-block-manager).
+
+The function throws a `SublayError` before sending when no user is signed in, when `userId` is empty, or when `userId` is the signed-in user's own ID.
 
 ## Usage Example
 
 ```tsx
-import { useUnblockUser } from "@sublay/react-js";
+import { useState } from "react";
+import { useUnblockUser, useUser } from "@sublay/react-js";
 
-function UnblockAction({ userId }: { userId: string }) {
+export function UnblockAction({ userId, onUnblocked }: { userId: string; onUnblocked: () => void }) {
+  const { user } = useUser();
   const unblockUser = useUnblockUser();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
 
-  return <button onClick={() => unblockUser({ userId })}>Unblock</button>;
+  if (!user || user.id === userId) return null;
+
+  const handleUnblock = async () => {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await unblockUser({ userId });
+      onUnblocked();
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div>
+      <button onClick={handleUnblock} disabled={busy}>
+        Unblock
+      </button>
+      {failed && <p>Couldn't unblock. Try again.</p>}
+    </div>
+  );
 }
 ```
 
@@ -35,7 +61,7 @@ function UnblockAction({ userId }: { userId: string }) {
 The hook returns a function. That function accepts:
 
 <ParamField body="userId" type="string" required>
-  The ID of the user to unblock (the target). Cannot be the current user's own ID.
+  The ID of the user to unblock (the target). Can't be the signed-in user's own ID. A value that isn't a UUID is refused with `400 block/invalid-params`.
 </ParamField>
 
 ## Returns
@@ -45,4 +71,7 @@ The returned function resolves to `void` on success.
 ## See Also
 
 - [useBlockUser](/v8/hooks/blocks/use-block-user)
-- [useBlockManager](/v8/hooks/blocks/use-block-manager) — combines block/unblock with status loading
+- [useFetchBlockedUsers](/v8/hooks/blocks/use-fetch-blocked-users)
+- [useBlockManager](/v8/hooks/blocks/use-block-manager), for a block button that loads the current state
+- [Unblock User](/v8/api-reference/users/blocks/unblock-user)
+- [Block data model](/v8/data-models/block)

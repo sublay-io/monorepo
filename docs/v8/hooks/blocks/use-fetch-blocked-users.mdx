@@ -1,6 +1,6 @@
 ---
 title: "Fetch blocked users"
-description: "Read the current user's own paginated block list"
+description: "Fetch the users the signed-in user has blocked, a page at a time"
 icon: "plug"
 ---
 
@@ -12,23 +12,106 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that fetches a paginated list of the users the current user has blocked (their **outbound** blocks), each row carrying a public profile summary. This is the private "manage / way back to unblock" surface — it exposes only the current user's own blocks.
+Returns a function that fetches the users the signed-in user has blocked, newest block first, a page at a time. Use it for a "blocked users" settings screen, where the user can unblock each one with [`useUnblockUser`](/v8/hooks/blocks/use-unblock-user). The list holds only the signed-in user's own blocks; nothing lists who has blocked them.
+
+The user must be signed in: signed out, it throws before sending anything. The hook returns a fetch function and keeps no list: your component holds the rows and reloads them when the signed-in user changes, as the example does.
 
 ## Usage Example
 
-```tsx
-import { useFetchBlockedUsers } from "@sublay/react-js";
+A settings screen with an unblock button per row and a "Load more" button that stays hidden while a page loads:
 
-function BlockList() {
+```tsx
+import { useEffect, useRef, useState } from "react";
+import { useFetchBlockedUsers, useUnblockUser, useUser, type BlockRow } from "@sublay/react-js";
+
+const PAGE_SIZE = 20;
+
+export function BlockedUsersSettings() {
+  const { user } = useUser();
   const fetchBlockedUsers = useFetchBlockedUsers();
+  const unblockUser = useUnblockUser();
+  const [rows, setRows] = useState<BlockRow[]>([]);
+  const [nextPage, setNextPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [unblocking, setUnblocking] = useState<Set<string>>(new Set());
+  const requestRef = useRef(0);
+
+  const loadPage = async (page: number) => {
+    const request = ++requestRef.current;
+    setLoading(true);
+    setFailed(false);
+    setHasMore(false); // hide "Load more" until this page is in
+    try {
+      const res = await fetchBlockedUsers({ page, limit: PAGE_SIZE });
+      if (request !== requestRef.current) return; // a newer load started
+      // Blocks and unblocks shift the pages, so skip rows already shown.
+      setRows((prev) =>
+        page === 1 ? res.data : [...prev, ...res.data.filter((r) => !prev.some((p) => p.id === r.id))]
+      );
+      setNextPage(page + 1);
+      setHasMore(res.pagination.hasMore);
+    } catch {
+      if (request === requestRef.current) setFailed(true);
+    } finally {
+      if (request === requestRef.current) setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    fetchBlockedUsers({ page: 1, limit: 20 }).then(({ data }) => {
-      data.forEach((row) => console.log(row.user.username));
-    });
-  }, []);
+    // Start over on an account switch: the list belongs to the signed-in user.
+    requestRef.current++;
+    setRows([]);
+    setNextPage(1);
+    setHasMore(false);
+    setFailed(false);
+    setUnblocking(new Set());
+    if (user) void loadPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+
+  const unblock = async (row: BlockRow) => {
+    if (unblocking.has(row.id)) return;
+    setUnblocking((prev) => new Set(prev).add(row.id));
+    try {
+      await unblockUser({ userId: row.user.id });
+      setRows((prev) => prev.filter((r) => r.id !== row.id));
+    } catch {
+      alert("Couldn't unblock. Try again.");
+    } finally {
+      setUnblocking((prev) => {
+        const next = new Set(prev);
+        next.delete(row.id);
+        return next;
+      });
+    }
+  };
+
+  if (!user) return <p>Sign in to manage blocked users.</p>;
+
+  return (
+    <div>
+      <ul>
+        {rows.map((row) => (
+          <li key={row.id}>
+            {row.user.name ?? row.user.username ?? "Unnamed user"}
+            <button onClick={() => void unblock(row)} disabled={unblocking.has(row.id)}>
+              Unblock
+            </button>
+          </li>
+        ))}
+      </ul>
+      {loading && <p>Loading...</p>}
+      {failed && <button onClick={() => void loadPage(nextPage)}>Couldn't load. Try again</button>}
+      {hasMore && !loading && <button onClick={() => void loadPage(nextPage)}>Load more</button>}
+      {!loading && !failed && rows.length === 0 && <p>You haven't blocked anyone.</p>}
+    </div>
+  );
 }
 ```
+
+Unblocking removes a row, so the pages after it shift by one and "Load more" can skip a block. After many unblocks, reload from the first page.
 
 ## Parameters
 
@@ -36,8 +119,8 @@ Every optional parameter also takes `null`, meaning not set: it is left out of t
 
 The hook returns a function. That function accepts an optional object:
 
-<ParamField body="page" type="number" default={1}>
-  Page number for pagination.
+<ParamField body="page" type="number">
+  Page number to fetch: a whole number, `1` or more. Defaults to `1`. Any other value is refused with `400 block/invalid-query`.
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -50,14 +133,14 @@ The hook returns a function. That function accepts an optional object:
 
 ## Returns
 
-A `PaginatedResponse<BlockRow>`, newest block first. Each entry is a [`BlockRow`](/v8/data-models/block#blockrow):
+The function resolves to a `PaginatedResponse<BlockRow>`, newest block first. Each entry in `data` is a [`BlockRow`](/v8/data-models/block#blockrow):
 
 <ResponseField name="id" type="string">
   ID of the block record.
 </ResponseField>
 
 <ResponseField name="user" type="UserSummary">
-  The blocked user. Public profile fields only. See [user summary](/v8/data-models/user#user-summary).
+  The blocked user. Pass its `id` to [`useUnblockUser`](/v8/hooks/blocks/use-unblock-user). See [user summary](/v8/data-models/user#user-summary).
 </ResponseField>
 
 <ResponseField name="createdAt" type="string">
@@ -68,5 +151,7 @@ The response also carries `pagination`: `page`, `pageSize`, `totalPages`, `total
 
 ## See Also
 
-- [useBlockManager](/v8/hooks/blocks/use-block-manager)
 - [useUnblockUser](/v8/hooks/blocks/use-unblock-user)
+- [useBlockManager](/v8/hooks/blocks/use-block-manager)
+- [Fetch Blocked Users](/v8/api-reference/blocks/fetch-blocks)
+- [Block data model](/v8/data-models/block)

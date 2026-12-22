@@ -1,9 +1,9 @@
 ---
 title: "Users"
-description: "Fetch, update and delete user profiles, check usernames, and query follow and connection graphs"
+description: "Fetch, update and delete user profiles, check usernames, and manage follows, connections and blocks for a user"
 ---
 
-The `users` module reads, creates, updates and deletes user profiles, checks usernames, and reads a user's comments, follows, connections and blocks. Every call uses your service key; none needs a user's access token. Profiles need no bundle. Reads that depend on who is looking (profiles, suggestions, follower, following and connection lists and counts, comment history) take an optional [`actingUserId`](/v8/node-sdk/overview#acting-on-behalf-of-a-user) to read as that user; without it they return the anonymous view. `updateUser` acts as the user being updated, so it requires `actingUserId` set to that user; `deleteUser` acts as your app and takes no `actingUserId`.
+The `users` module reads, creates, updates and deletes user profiles, checks usernames, and reads a user's comments, follows and connections, and follows, connects and blocks on a user's behalf. Every call uses your service key; none needs a user's access token. Profiles need no bundle. Reads that depend on who is looking (profiles, suggestions, follower, following and connection lists and counts, comment history) take an optional [`actingUserId`](/v8/node-sdk/overview#acting-on-behalf-of-a-user) to read as that user; without it they return the anonymous view. `updateUser` acts as the user being updated, so it requires `actingUserId` set to that user; `deleteUser` acts as your app and takes no `actingUserId`.
 
 ---
 
@@ -478,6 +478,8 @@ const next = await sublay.users.fetchCommentsByUserId({
 </ParamField>
 
 **Returns:** `Promise<CursorPaginatedResponse<Comment>>` — `{ data, pagination: { nextCursor, hasMore } }`
+
+**Errors:** `400 comment/invalid-params` for a `userId` that isn't a UUID; `400 comment/invalid-cursor` for a `cursor` this API didn't return; `400 comment/cursor-sort-mismatch` for a `cursor` made under another sort; `404 comment/user-not-found` when `actingUserId` matches no user.
 
 ---
 
@@ -973,25 +975,29 @@ await sublay.users.removeConnectionByUserId({
 
 ## Acting on a User's Blocks
 
-User-to-user **blocking** is part of the trust & safety [moderation bundle](/v8/sdk/moderation/overview#blocking). These functions require that bundle; a project without it returns `403 database/tables-not-available`. Each acts on behalf of one user (the blocker) — pass that user's ID as `actingUserId`.
-
-<Note>
-  Blocking severs interaction between two users across every Sublay surface and is **non-disclosing** — the blocked user is never notified. See [Moderation — Blocking](/v8/sdk/moderation/overview#blocking) for the full enforcement behavior.
-</Note>
+These functions block and unblock on behalf of one user, the blocker, named in `actingUserId`; each rejects with `400 block/missing-user-id` without it. Blocks need the `moderation` bundle. The blocked user isn't told. What a block does is in [Relationships — Blocking](/v8/sdk/relationships/overview#blocking).
 
 ---
 
 ### createBlock
 
-Blocks one user on behalf of another. On a new block, existing follows and connections between the pair are torn down (both directions) in one transaction. Idempotent — re-blocking succeeds. Self-block is rejected.
+Makes `actingUserId` block `userId`, for example when your own backend handles a block request. A new block deletes the follows between the two users, in both directions, and their connection record, whatever its status. Suspended users may block. Blocking again is safe: it resolves with the existing block and deletes nothing.
 
 **Endpoint:** [`POST /users/:userId/block`](/v8/api-reference/users/blocks/block-user)
 
 ```typescript
-const block = await sublay.users.createBlock({
-  userId: "usr_target",
-  actingUserId: "usr_blocker",
+import { SublayClient } from "@sublay/node";
+
+const sublay = await SublayClient.init({
+  projectId: process.env.SUBLAY_PROJECT_ID!,
+  apiKey: process.env.SUBLAY_API_KEY!,
 });
+
+const block = await sublay.users.createBlock({
+  userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
+});
+console.log("Blocked", block.user.username, "at", block.createdAt);
 ```
 
 <ParamField body="userId" type="string" required>
@@ -999,27 +1005,29 @@ const block = await sublay.users.createBlock({
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user performing the block (the blocker).
+  The user performing the block (the blocker). Required: without it the server answers `400 block/missing-user-id`.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns:** `Promise<BlockRow>` — `{ id, user, createdAt }`, where `user` is the blocked user. Re-blocking returns the existing block. See [BlockRow](/v8/data-models/block#blockrow).
+**Returns:** `Promise<BlockRow>` — `{ id, user, createdAt }`, where `user` is the blocked user. Blocking a user the acting user already blocks resolves with the existing block. See [BlockRow](/v8/data-models/block#blockrow).
+
+**Errors:** `400 block/self-block` when the two IDs are the same user; `404 block/user-not-found` when either user doesn't exist.
 
 ---
 
 ### deleteBlock
 
-Removes a block on behalf of the blocker. Idempotent; restores nothing.
+Makes `actingUserId` stop blocking `userId`. Only the acting user's own block is removed, and nothing the block deleted comes back. Unblocking a user who isn't blocked, or who doesn't exist, resolves and changes nothing. Nobody is notified.
 
 **Endpoint:** [`DELETE /users/:userId/block`](/v8/api-reference/users/blocks/unblock-user)
 
 ```typescript
 await sublay.users.deleteBlock({
-  userId: "usr_target",
-  actingUserId: "usr_blocker",
+  userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
 });
 ```
 
@@ -1028,24 +1036,29 @@ await sublay.users.deleteBlock({
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user performing the unblock (the blocker).
+  The user performing the unblock (the blocker). Required: without it the server answers `400 block/missing-user-id`.
 </ParamField>
 
-**Returns:** `Promise<void>`
+**Returns:** `Promise<void>`. It resolves with no value on success.
+
+**Errors:** `400 block/invalid-params` for a `userId` that isn't a UUID; `404 block/user-not-found` when `actingUserId` matches no user.
 
 ---
 
 ### fetchBlockStatus
 
-Checks whether the acting user blocks the target user. **Outbound-only** — it never reveals whether the target has blocked the acting user.
+Checks whether `actingUserId` blocks `userId`, one direction only. Swap the two to learn whether `userId` blocks your user; a user's own token can't ask that, so don't pass the answer on to the user who was blocked. A user who doesn't exist reads as not blocked.
 
 **Endpoint:** [`GET /users/:userId/block`](/v8/api-reference/users/blocks/get-block-status)
 
 ```typescript
-const { isBlocking } = await sublay.users.fetchBlockStatus({
-  userId: "usr_target",
-  actingUserId: "usr_blocker",
+const status = await sublay.users.fetchBlockStatus({
+  userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
 });
+if (status.isBlocking) {
+  console.log("Blocked since", status.block.createdAt);
+}
 ```
 
 <ParamField body="userId" type="string" required>
@@ -1053,7 +1066,7 @@ const { isBlocking } = await sublay.users.fetchBlockStatus({
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user whose outbound perspective the status is from (the blocker).
+  The user who may be the blocker. Required: without it the server answers `400 block/missing-user-id`.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
@@ -1063,6 +1076,8 @@ const { isBlocking } = await sublay.users.fetchBlockStatus({
 **Returns:** `Promise<BlockStatus>`
 
 ```typescript
+import type { BlockRow } from "@sublay/node";
+
 type BlockStatus =
   | { isBlocking: false }
   | { isBlocking: true; block: BlockRow };
@@ -1070,28 +1085,32 @@ type BlockStatus =
 
 `block` is present only when the acting user blocks the target; its `user` is the target. See [BlockStatus](/v8/data-models/block#blockstatus).
 
+**Errors:** `400 block/self-check` when `userId` is `actingUserId`; `400 block/invalid-params` for a `userId` that isn't a UUID; `404 block/user-not-found` when `actingUserId` matches no user.
+
 ---
 
 ### fetchBlockedUsers
 
-Returns a paginated list of the users the acting user has blocked (their outbound blocks), each row carrying a public profile summary. This block list is **private** to the blocker.
+Returns the users `actingUserId` has blocked, newest block first, a page at a time. The list holds only that user's own blocks.
 
 **Endpoint:** [`GET /blocks`](/v8/api-reference/blocks/fetch-blocks)
 
 ```typescript
 const { data, pagination } = await sublay.users.fetchBlockedUsers({
-  actingUserId: "usr_blocker",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
   page: 1,
   limit: 20,
 });
+data.forEach((row) => console.log(row.user.id, row.createdAt));
+console.log(pagination.hasMore);
 ```
 
 <ParamField body="actingUserId" type="string" required>
-  The user the service key acts as, whose own block list to read (the blocker).
+  The user the service key acts as, whose own block list is read (the blocker). Required: without it the server answers `400 block/missing-user-id`.
 </ParamField>
 
 <ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
+  Page number: a whole number, `1` or more. Defaults to `1`. Any other value is refused with `400 block/invalid-query`.
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -1102,4 +1121,6 @@ const { data, pagination } = await sublay.users.fetchBlockedUsers({
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns:** `Promise<PaginatedResponse<BlockRow>>`, where each [`BlockRow`](/v8/data-models/block#blockrow) is `{ id, user, createdAt }` and `user` is the blocked user.
+**Returns:** `Promise<PaginatedResponse<BlockRow>>`: `{ data, pagination }`, where each [`BlockRow`](/v8/data-models/block#blockrow) is `{ id, user, createdAt }` and `user` is the blocked user. `pagination` has `page`, `pageSize`, `totalPages`, `totalItems` and `hasMore`.
+
+**Errors:** `400 block/invalid-query` for a `page` or `limit` out of range; `404 block/user-not-found` when `actingUserId` matches no user.

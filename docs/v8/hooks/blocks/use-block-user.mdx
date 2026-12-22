@@ -12,26 +12,49 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that blocks a user by their ID. On a new block, the server retroactively removes any existing follows and connections between the two users (both directions). Blocking is idempotent — re-blocking an already-blocked user succeeds.
+Returns a function that makes the signed-in user block a user. A new block deletes the follows between the two users, in both directions, and their connection record, whatever its status. Blocking someone already blocked resolves with the existing block and deletes nothing. The blocked user isn't told. Suspended users may block. What the block then hides is in [Relationships — Blocking](/v8/sdk/relationships/overview#blocking).
 
-<Note>
-  See [Moderation — Blocking](/v8/sdk/moderation/overview#blocking).
-</Note>
+Use it when you need the block row or the reason a block failed; for a block button that also loads the current state, use [`useBlockManager`](/v8/hooks/blocks/use-block-manager). The function checks only that `userId` isn't empty before sending, not that a user is signed in or that `userId` is someone else: signed out, the request goes out without a token and is refused, and blocking yourself is refused with `400 block/self-block`. Render the action only for a signed-in user on someone else's profile.
 
 ## Usage Example
 
 ```tsx
-import { useBlockUser } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useBlockUser, useUser } from "@sublay/react-js";
 
-function BlockAction({ userId }: { userId: string }) {
+export function BlockAction({ userId }: { userId: string }) {
+  const { user } = useUser();
   const blockUser = useBlockUser();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  if (!user || user.id === userId) return null;
 
   const handleBlock = async () => {
-    const block = await blockUser({ userId });
-    console.log("Blocked", block.user.username);
+    setBusy(true);
+    setMessage(null);
+    try {
+      const block = await blockUser({ userId });
+      setMessage(`Blocked ${block.user.username ?? "this user"}.`);
+    } catch (err) {
+      setMessage(
+        isSublayError(err) && err.code === "block/user-not-found"
+          ? "This account no longer exists."
+          : "Couldn't block. Try again."
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
-  return <button onClick={handleBlock}>Block</button>;
+  return (
+    <div>
+      <button onClick={handleBlock} disabled={busy}>
+        Block
+      </button>
+      {message && <p>{message}</p>}
+    </div>
+  );
 }
 ```
 
@@ -40,7 +63,7 @@ function BlockAction({ userId }: { userId: string }) {
 The hook returns a function. That function accepts:
 
 <ParamField body="userId" type="string" required>
-  The ID of the user to block (the target).
+  The ID of the user to block (the target). An empty value throws before sending; a value that isn't a UUID is refused with `400 block/invalid-params`.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
@@ -49,21 +72,35 @@ The hook returns a function. That function accepts:
 
 ## Returns
 
-The returned function resolves to the block row, a [`BlockRow`](/v8/data-models/block#blockrow). Blocking a user the current user already blocks resolves to the existing row.
+The returned function resolves to the block row, a [`BlockRow`](/v8/data-models/block#blockrow). Blocking a user the signed-in user already blocks resolves to the existing row.
 
 <ResponseField name="id" type="string">
   ID of the block record.
 </ResponseField>
 
 <ResponseField name="user" type="UserSummary">
-  The blocked user. Public profile fields only. See [user summary](/v8/data-models/user#user-summary).
+  The blocked user. See [user summary](/v8/data-models/user#user-summary).
 </ResponseField>
 
 <ResponseField name="createdAt" type="string">
   ISO timestamp of when the block was created.
 </ResponseField>
 
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). Codes callers handle:
+
+| Code | Meaning |
+|---|---|
+| `block/self-block` | `userId` is the signed-in user. |
+| `block/user-not-found` | The user doesn't exist, or the signed-in user no longer does. |
+
+See [Block User](/v8/api-reference/users/blocks/block-user#error-responses) for the rest.
+
 ## See Also
 
 - [useUnblockUser](/v8/hooks/blocks/use-unblock-user)
-- [useBlockManager](/v8/hooks/blocks/use-block-manager) — combines block/unblock with status loading
+- [useBlockManager](/v8/hooks/blocks/use-block-manager), for a block button that loads the current state
+- [Block User](/v8/api-reference/users/blocks/block-user)
+- [Relationships — Blocking](/v8/sdk/relationships/overview#blocking)
+- [Block data model](/v8/data-models/block)

@@ -3,59 +3,137 @@ title: "useBlockManager"
 description: "High-level hook for managing block state with a single user"
 ---
 
-`useBlockManager` is a convenience hook for building block/unblock buttons on a user profile. It automatically loads the current block status on mount and exposes a `toggleBlock` function that handles both blocking and unblocking.
+`useBlockManager` backs a block button on a user's profile. It loads whether the signed-in user blocks that user, and `toggleBlock` blocks or unblocks. This guide builds a block button, then shows how to hide the content Sublay doesn't hide for you. Blocks need the `moderation` bundle; the hook's own page, [`useBlockManager`](/v8/hooks/blocks/use-block-manager), lists every returned value, and [Relationships — Blocking](/v8/sdk/relationships/overview#blocking) says what a block does.
 
-Blocking is a trust & safety primitive shipped as part of the **moderation bundle** — the same package that provides reporting and suspensions. See [Moderation — Blocking](/v8/sdk/moderation/overview#blocking) for the full enforcement behavior.
+## A Block Button
 
-<Note>
-  **Requires the `moderation` bundle.** Blocking is available in any project that has the moderation bundle installed. See [Bundles](/v8/bundles) to add it.
-</Note>
-
-## Usage Example
+The hook needs a signed-in user who isn't the profile's owner: signed out or on your own profile it never loads, and `loading` stays `true`. So check that before rendering the button, and give the component a `key` per account and profile, because the hook keeps its last value when either changes. Ask before blocking, since a block deletes the follows and the connection between the two users, and unblocking doesn't bring them back.
 
 ```tsx
-import { useBlockManager } from "@sublay/react-js";
+import { useState } from "react";
+import { useBlockManager, useUser } from "@sublay/react-js";
+
+export function ProfileBlockButton({ userId }: { userId: string }) {
+  const { user } = useUser();
+  if (!user) return null;
+  if (user.id === userId) return null;
+  return <BlockButton key={`${user.id}:${userId}`} userId={userId} />;
+}
 
 function BlockButton({ userId }: { userId: string }) {
   const { isBlocking, loading, toggleBlock } = useBlockManager({ userId });
+  const [busy, setBusy] = useState(false);
 
-  if (loading) return <button disabled>...</button>;
+  const onClick = async () => {
+    if (
+      !isBlocking &&
+      !window.confirm("Block this user? You'll stop following each other, and they won't be told.")
+    ) {
+      return;
+    }
+    setBusy(true);
+    await toggleBlock();
+    setBusy(false);
+  };
 
   return (
-    <button onClick={toggleBlock}>
+    <button onClick={onClick} disabled={loading || busy || isBlocking === null}>
       {isBlocking ? "Unblock" : "Block"}
     </button>
   );
 }
 ```
 
-## Parameters
+## What the Hook Does and Doesn't Do
 
-<ParamField body="userId" type="string" required>
-  The ID of the user to block or unblock. The hook will not run if this equals the current user's ID.
-</ParamField>
+- **No optimistic update.** `isBlocking` changes after the request succeeds. A failed toggle is only logged; `isBlocking` stays as it was and the promise resolves. To show the reason, call [`useBlockUser`](/v8/hooks/blocks/use-block-user) and [`useUnblockUser`](/v8/hooks/blocks/use-unblock-user) instead: they reject with a [`SublayError`](/v8/hooks/overview#sublayerror).
+- **No double-click guard.** `toggleBlock` sets no flag while it runs, so keep your own, as above.
+- **A failed status load reads as not blocking** (`isBlocking: false`).
+- **One direction only.** `isBlocking` says whether the signed-in user blocks `userId`, never whether `userId` blocks them.
+- **Nothing else reloads.** After a block, follow and connection buttons, counts and lists on screen are out of date: reload them, or leave the profile.
+- **A blocked-users screen** is built with [`useFetchBlockedUsers`](/v8/hooks/blocks/use-fetch-blocked-users); its page has the example.
 
-## Returns
+## Hiding What Sublay Leaves Visible
 
-<ResponseField name="isBlocking" type="boolean | null">
-  Whether the current user blocks the target user. `null` while the initial status check is in progress.
-</ResponseField>
+Sublay hides a blocked user's entities, comments, profile, reactions and search results for you (see [What a Block Changes](/v8/sdk/relationships/overview#what-a-block-changes)). It never filters messages in group and space conversations, space member lists, or event guest lists. To hide those from users your user blocked, load the block list once and filter in your app. A user can't learn who blocked them, so only their own blocks can be filtered this way.
 
-<ResponseField name="loading" type="boolean">
-  `true` while the initial block status is being fetched.
-</ResponseField>
+This hook loads every block of the signed-in user (100 per page) and returns their IDs; the message list collapses messages from those users:
 
-<ResponseField name="toggleBlock" type="() => Promise<void>">
-  Blocks the user if the current user does not block them, or unblocks them if they do. No-ops if loading or if `userId` equals the current user's ID. A failed request doesn't reject: it is logged and `isBlocking` stays as it was.
-</ResponseField>
+```tsx
+import { useCallback, useEffect, useState } from "react";
+import {
+  useFetchBlockedUsers,
+  useLiveChatMessages,
+  useUser,
+} from "@sublay/react-js";
 
-<Note>
-  The current user must be signed in for this hook to function. The hook performs no action if the `userId` matches the authenticated user's own ID.
-</Note>
+function useBlockedUserIds() {
+  const { user } = useUser();
+  const fetchBlockedUsers = useFetchBlockedUsers();
+  const [ids, setIds] = useState<Set<string>>(new Set());
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    setIds(new Set()); // clear the last account's blocks
+    if (!user) return;
+    let cancelled = false;
+    (async () => {
+      const found = new Set<string>();
+      for (let page = 1; ; page++) {
+        const res = await fetchBlockedUsers({ page, limit: 100 });
+        res.data.forEach((row) => found.add(row.user.id));
+        if (!res.pagination.hasMore) break;
+      }
+      if (!cancelled) setIds(found);
+    })().catch(() => {
+      // Leave the set empty: messages show unfiltered.
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, version]);
+
+  // Call after blocking or unblocking someone.
+  const reload = useCallback(() => setVersion((v) => v + 1), []);
+  return { blockedIds: ids, reload };
+}
+
+function GroupMessages({ conversationId }: { conversationId: string }) {
+  const { messages } = useLiveChatMessages({ conversationId });
+  const { blockedIds } = useBlockedUserIds();
+  const [shown, setShown] = useState<Set<string>>(new Set());
+
+  return (
+    <div>
+      {messages.map((msg) =>
+        msg.userId && blockedIds.has(msg.userId) && !shown.has(msg.id) ? (
+          <button key={msg.id} onClick={() => setShown((prev) => new Set(prev).add(msg.id))}>
+            Message from a user you blocked. Show
+          </button>
+        ) : (
+          <p key={msg.id}>
+            <strong>{msg.user?.name ?? "Deleted user"}</strong>: {msg.content}
+          </p>
+        )
+      )}
+    </div>
+  );
+}
+
+export function GroupConversation({ conversationId }: { conversationId: string }) {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to read your messages.</p>;
+  return <GroupMessages key={user.id} conversationId={conversationId} />;
+}
+```
 
 ## See Also
 
+- [`useBlockManager` hook](/v8/hooks/blocks/use-block-manager)
+- [Relationships overview](/v8/sdk/relationships/overview)
 - [useBlockUser](/v8/hooks/blocks/use-block-user)
 - [useUnblockUser](/v8/hooks/blocks/use-unblock-user)
 - [useFetchBlockStatus](/v8/hooks/blocks/use-fetch-block-status)
 - [useFetchBlockedUsers](/v8/hooks/blocks/use-fetch-blocked-users)
+- [Block data model](/v8/data-models/block)

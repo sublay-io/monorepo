@@ -3,31 +3,35 @@ title: "Overview"
 description: "Semantic search and AI-powered Q&A over your project content"
 ---
 
-Sublay's Search & AI features use vector embeddings to power natural language search and question answering across all content in your project — entities, comments, chat messages, users, and spaces.
+Search & AI lets your users find entities, comments, chat messages, users and spaces by what they mean rather than the exact words, and ask questions that are answered from your project's content. It works on vector embeddings: Sublay indexes text as it's written, so there's nothing to set up beyond the requirements below.
 
-<Note>
-  **Requires the `ai-search` bundle.** Semantic search and the AI ask endpoint are only available when the `ai-search` bundle is installed on your project. See [Bundles](/v8/bundles) to add it.
-</Note>
+## Requirements
 
-<Note>
-  Semantic search and AI features require embeddings to be enabled for your project. Configure this in the Sublay dashboard under **Settings → Semantic Search / AI**.
-</Note>
+- **A paid plan** (any plan but Free). On Free, every search and Ask fails with `403 project/plan-required`, and nothing is indexed.
+- **The `ai-search` bundle**, installed from the dashboard (see [Bundles](/v8/bundles)). Space search also needs the `spaces` bundle.
+- **A signed-in user.** Every search and Ask runs as one user, and results follow what that user can read.
+
+Content written before both are in place isn't indexed until it's edited. New and edited content becomes searchable within about 5 minutes; see [When content becomes searchable](/v8/api-reference/search/search-content#when-content-becomes-searchable).
 
 ## Search
 
-Search returns the most semantically similar records to a given query. Results include a `similarity` score alongside the matched record.
+Search returns the records closest in meaning to a query, most similar first, each with a `similarity` score. There is one hook per kind of record: [`useSearchContent`](/v8/hooks/search/use-search-content) for entities, comments and chat messages, [`useSearchUsers`](/v8/hooks/search/use-search-users) for user profiles and [`useSearchSpaces`](/v8/hooks/search/use-search-spaces) for public spaces.
 
-Search and Ask only use content the signed-in user can see: content by users they are block-edged with (in either direction), comments on an entity whose author has blocked them, and comments their author deleted or a moderator removed, are left out of results, sources and answers.
+Search and Ask only use content the signed-in user can read: only spaces and chats they can read, and never content that was deleted, removed by a moderator or is still a draft, or content by users they are block-edged with (in either direction). See [What is left out](/v8/api-reference/search/search-content#what-is-left-out).
 
 ## AI Q&A
 
-`useAskContent` lets users ask natural language questions and receive synthesized answers generated from your project's content. The response streams token by token via SSE (Server-Sent Events) and includes source citations.
+[`useAskContent`](/v8/hooks/search/use-ask-content) answers a question in plain language from your project's content. The answer streams in as it's written (Server-Sent Events), followed by the records it was drawn from.
+
+## Interest Matching
+
+[`useMatchUsers`](/v8/hooks/search/use-match-users) suggests people who share a user's interests, learned from what each user writes. It needs its own bundle and setting; see [Interest Matching](/v8/interest-matching).
 
 ## AI Limits
 
 Every search and Ask runs as the signed-in user and counts against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps), which you set on the dashboard under **Settings → General → SDK → AI Usage Limits**. Each project starts with a daily limit on the tokens the model reads and writes and on the tokens embedded from the user's questions, plus a cap on how long a question and an answer can be.
 
-- A query longer than the question cap fails with `400 search/query-too-long`.
+- A query longer than the question cap (2,000 characters by default) fails with `400 search/query-too-long`.
 - A user who has reached a limit gets an `error` with `status: 429` and `code: "ai/user-limit-reached"`; `error.body.details` names the limit and when it resets.
 - An Ask answer can stop at the answer cap or at the user's remaining allowance: `finishReason` on `useAskContent` says why it stopped.
 - `useFetchAiUsage` returns how much of each limit the signed-in user has used.
@@ -36,10 +40,10 @@ Every search and Ask runs as the signed-in user and counts against that user's [
 
 <CardGroup cols={2}>
   <Card title="Semantic Search" href="/v8/sdk/search/semantic-search">
-    Search entities, comments, messages, users, and spaces by natural language query
+    Search entities, comments, messages, users and spaces by what they mean
   </Card>
   <Card title="Ask" href="/v8/sdk/search/ask">
-    Ask a question and stream a generated answer with source links
+    Ask a question and stream an answer with its sources
   </Card>
 </CardGroup>
 
@@ -50,15 +54,25 @@ Every search and Ask runs as the signed-in user and counts against that user's [
     Search entities, comments, and messages by natural language
   </Card>
   <Card title="useSearchUsers" href="/v8/hooks/search/use-search-users">
-    Find users by name, bio, or other profile text
+    Find users by name, username or bio
   </Card>
   <Card title="useSearchSpaces" href="/v8/hooks/search/use-search-spaces">
-    Find spaces by name, description, or topic
+    Find public spaces by name and description
   </Card>
   <Card title="useAskContent" href="/v8/hooks/search/use-ask-content">
     Ask a question and receive a streamed, cited answer
+  </Card>
+  <Card title="useMatchUsers" href="/v8/hooks/search/use-match-users">
+    Suggest people who share the signed-in user's interests
   </Card>
   <Card title="useFetchAiUsage" href="/v8/hooks/ai/use-fetch-ai-usage">
     Read the signed-in user's AI usage against the project's limits
   </Card>
 </CardGroup>
+
+## See Also
+
+- [Semantic Search & AI](/v8/semantic-search-ai)
+- [Interest Matching](/v8/interest-matching)
+- [Node SDK: search](/v8/node-sdk/search)
+- [JavaScript SDK: search](/v8/js-sdk/search)

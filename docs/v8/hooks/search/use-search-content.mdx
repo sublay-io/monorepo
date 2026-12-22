@@ -12,28 +12,76 @@ icon: "plug"
 
 ## Overview
 
-Returns state and a `search` function for executing natural language searches over project content. Supports filtering by content type and scoping by space or conversation.
+Returns state and a `search` function for natural-language searches over the project's entities, comments and chat messages, ranked by meaning rather than keywords. Each call replaces `results`; nothing loads on mount. To find people or spaces instead, use [`useSearchUsers`](/v8/hooks/search/use-search-users) or [`useSearchSpaces`](/v8/hooks/search/use-search-spaces).
 
-Every search runs as the signed-in user and counts against their [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps): the query's embedding tokens.
+The user must be signed in, and the project needs a paid plan and the `ai-search` bundle. Results follow what the signed-in user can read: their spaces, their chats and their blocks (see [What is left out](/v8/api-reference/search/search-content#what-is-left-out)). Every search counts against the user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps): the query's embedding tokens.
 
 For integration guidance, see [Semantic Search](/v8/sdk/search/semantic-search).
 
 ## Usage Example
 
-```tsx
-import { useSearchContent } from "@sublay/react-js";
+A search box that searches as the user types, waiting until they pause. An empty box clears the results, and so does switching to another account.
 
-function Search() {
-  const { results, loading, search, reset } = useSearchContent();
+```tsx
+import { useEffect, useState } from "react";
+import { useSearchContent, useUser } from "@sublay/react-js";
+import type { ContentSearchResult } from "@sublay/react-js";
+
+function resultText(result: ContentSearchResult): string {
+  if (result.sourceType === "entity") {
+    return result.record.title ?? result.record.content ?? "";
+  }
+  return result.record.content ?? "";
+}
+
+export function ContentSearchBox() {
+  const { user } = useUser();
+  const { results, loading, error, search, reset } = useSearchContent();
+  const [query, setQuery] = useState<string>("");
+
+  // Another account can read different content: start over.
+  useEffect(() => {
+    setQuery("");
+    reset();
+  }, [user?.id, reset]);
+
+  useEffect(() => {
+    if (!user || !query.trim()) {
+      reset();
+      return;
+    }
+    const timer = setTimeout(() => {
+      void search({ query, sourceTypes: ["entity", "comment"], limit: 10 });
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [user, query, search, reset]);
+
+  if (!user) return <p>Sign in to search.</p>;
+
+  const resetsAt = (error?.body?.details as { resetsAt?: string } | undefined)?.resetsAt;
 
   return (
     <div>
-      <button onClick={() => search({ query: "onboarding tips", sourceTypes: ["entity"] })}>
-        Search
-      </button>
-      {results.map((r) => (
-        <div key={r.record.id}>{r.sourceType} — {r.similarity.toFixed(3)}</div>
-      ))}
+      <input
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Search entities and comments"
+      />
+      {loading && <p>Searching…</p>}
+      {error?.code === "ai/user-limit-reached" && (
+        <p>
+          You've reached your search limit.
+          {resetsAt && ` It resets ${new Date(resetsAt).toLocaleString()}.`}
+        </p>
+      )}
+      {error && error.code !== "ai/user-limit-reached" && <p>Search failed. Try again.</p>}
+      <ul>
+        {results.map((result) => (
+          <li key={`${result.sourceType}-${result.record.id}`}>
+            {result.sourceType}: {resultText(result)}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -41,18 +89,18 @@ function Search() {
 
 ## Parameters
 
-This hook returns an object. Call `search` with:
+Passed to `search`, as one object.
 
 <ParamField body="query" type="string" required>
-  The natural language query string. At most the project's question cap (`maxQuestionChars`) long, counted in characters; a longer one fails with `400 search/query-too-long`.
+  What to search for, in plain language. A blank one sends nothing: `search` returns without changing `results`. At most the project's question cap (`maxQuestionChars`, 2,000 characters by default) long, counted in Unicode code points; a longer one fails with `400 search/query-too-long`.
 </ParamField>
 
 <ParamField body="sourceTypes" type='("entity" | "comment" | "message")[]'>
-  Limit results to specific content types. Omit to search all types.
+  Which content types to search: any of `"entity"`, `"comment"`, `"message"`. Omit to search all three.
 </ParamField>
 
 <ParamField body="spaceId" type="string">
-  Scope results to a specific space.
+  Only search content in this space (UUID), its space chat's messages included. It narrows the search; it never widens what the user can read.
 </ParamField>
 
 <ParamField body="includeChildSpaces" type="boolean" default={false}>
@@ -60,11 +108,11 @@ This hook returns an object. Call `search` with:
 </ParamField>
 
 <ParamField body="conversationId" type="string">
-  Scope results to a specific conversation.
+  Only search chat messages in this conversation (UUID). Entities and comments belong to no conversation, so sending it leaves them out.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Maximum number of results to return.
+<ParamField body="limit" type="number" default={20}>
+  How many results to return at most: a whole number from `1` to `50` (`400 search/invalid-body` otherwise). Fewer can come back.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
@@ -104,9 +152,36 @@ This hook returns an object. Call `search` with:
 </ResponseField>
 
 <ResponseField name="search" type="(props: UseSearchContentProps) => Promise<void>">
-  Executes the search and updates `results`.
+  Runs the search and replaces `results` with what it finds. Resolves when done and never rejects: a failure sets `error` and keeps the previous `results`. Does nothing for a blank query or outside a project.
 </ResponseField>
 
 <ResponseField name="reset" type="() => void">
-  Clears `results` and `error`.
+  Clears `results` and `error`. It doesn't stop a search in progress: if one finishes afterwards, its results still arrive.
 </ResponseField>
+
+## Error Codes
+
+`error` is a [`SublayError`](/v8/hooks/overview#sublayerror).
+
+| Code | Meaning |
+|---|---|
+| `search/query-too-long` | The query is longer than the project's question cap; `error.body.details.max` is the cap |
+| `ai/user-limit-reached` | The user has reached an AI limit; `error.body.details` names it (`limit`), the usage (`used`, `max`), the `period` and `resetsAt` |
+| `ai/limits-unavailable` | The limits can't be checked right now; retry shortly |
+| `project/plan-required` | The project is on the Free plan |
+| `search/invalid-body` | A parameter is out of range, such as a `limit` above `50` |
+
+See [Search Content](/v8/api-reference/search/search-content#error-responses) for the full list.
+
+## Notes
+
+- **Overlapping searches.** Each call replaces `results` when it finishes, so if two searches overlap, the one that finishes last wins, even when it was sent first. Debouncing, as in the example, keeps overlaps rare.
+- **Switching accounts.** The hook keeps its `results` when the signed-in user changes. Call `reset` then, as the example does.
+- **New content** becomes searchable within about 5 minutes of being written; see [When content becomes searchable](/v8/api-reference/search/search-content#when-content-becomes-searchable).
+
+## See Also
+
+- [Search Content](/v8/api-reference/search/search-content)
+- [Semantic Search](/v8/sdk/search/semantic-search)
+- [`useAskContent`](/v8/hooks/search/use-ask-content)
+- [Semantic Search & AI](/v8/semantic-search-ai)

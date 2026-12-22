@@ -12,63 +12,83 @@ icon: "plug"
 
 ## Overview
 
-Returns state and a `match` function for ranking users by **activity-derived interest facets**. In `passive` mode it matches against the current user's own facets ("who is like me?"); in `directed` mode it matches against a free-text topic ("who is into biotech?").
+Returns state and a `match` function that ranks other users by shared interests. Interests are **interest facets** learned from what each user has written over time, not a profile they fill in. In `passive` mode it matches against the signed-in user's own facets ("who is like me?"); in `directed` mode it matches against a free-text topic ("who is into biotech?"). Each call replaces `results`; nothing loads on mount. To find users by what their profile says, use [`useSearchUsers`](/v8/hooks/search/use-search-users).
 
-For setup and the underlying model, see the [Interest Matching](/v8/interest-matching) guide.
+The user must be signed in. The project needs a paid plan, the `interest-matching` bundle and **Enable interest matching** turned on. A `directed` match counts the query's embedding tokens against the user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps); a `passive` match counts against none.
+
+For setup and how facets are built, see the [Interest Matching](/v8/interest-matching) guide.
 
 ## Usage Example
 
-```tsx
-import { useMatchUsers } from "@sublay/react-js";
+A "people you may want to meet" list, loaded for the signed-in user and loaded again when they switch accounts.
 
-function PeopleForYou() {
-  const { results, loading, match } = useMatchUsers();
+```tsx
+import { useEffect } from "react";
+import { useMatchUsers, useUser } from "@sublay/react-js";
+
+export function PeopleToMeet() {
+  const { user } = useUser();
+  const { results, loading, error, match, reset } = useMatchUsers();
+
+  useEffect(() => {
+    reset();
+    if (!user?.id) return;
+    void match({ mode: "passive", limit: 10 });
+  }, [user?.id, match, reset]);
+
+  if (!user) return null;
+  if (loading && results.length === 0) return <p>Finding people…</p>;
+  if (error) return <p>Couldn't load suggestions.</p>;
+  if (results.length === 0) {
+    return <p>Share a few thoughts, and people who share your interests will show up here.</p>;
+  }
 
   return (
-    <div>
-      <button onClick={() => match({ mode: "passive", limit: 10 })}>
-        Find people like me
-      </button>
-      {results.map((r) => (
-        <div key={r.user.id}>
-          {r.user.name} — {r.score.toFixed(2)}
-        </div>
-      ))}
-    </div>
+    <section>
+      <h3>People you may want to meet</h3>
+      <ul>
+        {results.map(({ user: person, matchedFacets }) => (
+          <li key={person.id}>
+            {person.name ?? person.username ?? "Unnamed user"}
+            {matchedFacets.length > 1 && ` · ${matchedFacets.length} shared interests`}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 ```
 
 ## Parameters
 
-Call `match` with:
+Passed to `match`, as one object.
 
 <ParamField body="mode" type="'passive' | 'directed'" required>
-  `"passive"` matches against the current user's facets; `"directed"` matches against `query`.
+  `"passive"` matches against the signed-in user's own facets; `"directed"` matches against `query`.
 </ParamField>
 
 <ParamField body="query" type="string">
-  The free-text topic to match against. Required in `directed` mode; must be non-empty (a blank directed query is a no-op). TypeScript refuses it in `passive` mode. At most the project's question cap (`maxQuestionChars`) long, counted in characters; a longer one fails with `400 match/query-too-long`. A `directed` match counts the query's embedding tokens against the user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps); a `passive` match counts against none.
+  The free-text topic to match against. Required in `directed` mode, where a blank one sends nothing: `match` returns without changing `results`. TypeScript refuses it in `passive` mode. At most the project's question cap (`maxQuestionChars`, 2,000 characters by default) long, counted in Unicode code points; a longer one fails with `400 match/query-too-long`.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Maximum number of matched users (max `50`).
+<ParamField body="limit" type="number" default={20}>
+  How many matched users to return at most: a whole number from `1` to `50` (`400 match/invalid-body` otherwise).
 </ParamField>
 
 <ParamField body="spaceId" type="string">
-  Restrict candidates to users active in this space. Without `includeChildSpaces`, a space the current user can't read (see [Who can read content](/v8/data-models/space#who-can-read-content)), or one that doesn't exist, matches nobody: `results` is empty, with no error.
+  Only match users who have content in this space (UUID). Without `includeChildSpaces`, a space the current user can't read (see [Who can read content](/v8/data-models/space#who-can-read-content)), or one that doesn't exist, matches nobody: `results` is empty, with no error.
 </ParamField>
 
-<ParamField body="includeChildSpaces" type="boolean">
-  With `spaceId`, also include users active in the space's subtree, counting only the spaces in it the current user can read. A sub-space they can read counts even when they can't read the named space itself; activity in a space they can't read never counts.
+<ParamField body="includeChildSpaces" type="boolean" default={false}>
+  With `spaceId`, also include users with content in the space's subtree, counting only the spaces in it the current user can read. A sub-space they can read counts even when they can't read the named space itself; activity in a space they can't read never counts.
 </ParamField>
 
-<ParamField body="includeSampleContent" type="boolean">
-  Request illustrative sample content per matched facet (only honored when the project has `exposeSampleContent` enabled).
+<ParamField body="includeSampleContent" type="boolean" default={false}>
+  Adds up to 3 pieces of the candidate's content to each matched facet. Allowed only when **Expose sample content** is on for the project; otherwise the match fails with `403 match/sample-content-disabled`.
 </ParamField>
 
-<ParamField body="excludeSelf" type="boolean">
-  Exclude the current user from results. Defaults to `true` server-side.
+<ParamField body="excludeSelf" type="boolean" default={true}>
+  Leave the signed-in user out of the results.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
@@ -84,10 +104,10 @@ Call `match` with:
       The matched user. See [User data model](/v8/data-models/user).
     </ResponseField>
     <ResponseField name="score" type="number">
-      Aggregate match score.
+      How strongly the user matches. Only meaningful compared with other scores in the same results; see [How matches are scored](/v8/api-reference/match/match-users#how-matches-are-scored).
     </ResponseField>
     <ResponseField name="matchedFacets" type="MatchedFacet[]">
-      Per-facet breakdown: `similarity`, `candidateFacet` ({ `id`, `hotness` }), `askerFacet` (present in passive mode), and `sampleContent` (only when both sample gates are on).
+      The overlaps behind the score: each with `similarity`, `candidateFacet` (`{ id, hotness }`), `askerFacet` (`passive` mode only, and not when the user was matched on their profile because they have no facets yet), and `sampleContent` (only with `includeSampleContent`). See [Match Users](/v8/api-reference/match/match-users#response).
     </ResponseField>
   </Expandable>
 </ResponseField>
@@ -101,9 +121,35 @@ Call `match` with:
 </ResponseField>
 
 <ResponseField name="match" type="(props) => Promise<void>">
-  Executes the match and updates `results`.
+  Runs the match and replaces `results` with what it finds. Resolves when done and never rejects: a failure sets `error` and keeps the previous `results`. Does nothing for a blank `directed` query or outside a project.
 </ResponseField>
 
 <ResponseField name="reset" type="() => void">
-  Clears `results` and `error`.
+  Clears `results` and `error`. It doesn't stop a match in progress: if one finishes afterwards, its results still arrive.
 </ResponseField>
+
+## Error Codes
+
+`error` is a [`SublayError`](/v8/hooks/overview#sublayerror).
+
+| Code | Meaning |
+|---|---|
+| `project/interest-matching-disabled` | **Enable interest matching** is off for the project |
+| `project/plan-required` | The project is on the Free plan |
+| `match/sample-content-disabled` | `includeSampleContent` was sent while **Expose sample content** is off |
+| `match/query-too-long` | The `directed` query is longer than the project's question cap; `error.body.details.max` is the cap |
+| `ai/user-limit-reached` | `directed` only: the user has reached their `embeddingTokens` limit; `error.body.details` has the usage and `resetsAt` |
+| `ai/limits-unavailable` | `directed` only: the limits can't be checked right now; retry shortly |
+
+See [Match Users](/v8/api-reference/match/match-users#error-responses) for the full list.
+
+## Notes
+
+- **Empty results** are normal for a user who hasn't written anything searchable yet and has no indexed profile, and for most users right after interest matching is turned on: facets are built in the background from the project's searchable content, a batch every 5 minutes. See [Interest Matching](/v8/interest-matching#how-facets-are-built).
+- **Switching accounts.** The hook keeps its `results` when the signed-in user changes. Call `reset` then, as the example does.
+
+## See Also
+
+- [Match Users](/v8/api-reference/match/match-users)
+- [Interest Matching](/v8/interest-matching)
+- [`useSearchUsers`](/v8/hooks/search/use-search-users)

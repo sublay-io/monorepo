@@ -3,30 +3,68 @@ title: "Search"
 description: "Full-text search across content, users, and spaces, plus AI-powered Q&A"
 ---
 
-The `search` module provides server-side access to Sublay's search and AI capabilities. Use it to build search APIs, power recommendation engines, or answer natural-language questions about your content.
+The `search` module searches entities, comments, chat messages, users and spaces by meaning, answers questions from your content, and matches users by shared interests. The `ai` module reads a user's AI usage. They need a paid plan and the `ai-search` bundle (space search also `spaces`; matching also `interest-matching`). See [Semantic Search & AI](/v8/semantic-search-ai) for what is indexed and when.
 
 ### AI Needs a Named User
 
-Every search, Ask and match runs as one user, so every function here takes a **required `actingUserId`**: the server refuses a service-key request without one (`400 search/missing-user-id`, `match/missing-user-id` for `matchUsers`), and TypeScript refuses the call. The result is exactly what that user's own access token would get, and the request counts against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps).
+Every search, Ask, match and usage read runs as one user, so every function here takes a **required `actingUserId`**: without one the server refuses the request (`400 search/missing-user-id`; `match/missing-user-id` for `matchUsers`, `ai/missing-user-id` for `fetchAiUsage`), and TypeScript refuses the call. The result is exactly what that user's own access token would get, and the request counts against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps).
 
-- A `query` longer than the project's question cap (`maxQuestionChars`, counted in characters) is refused with `400 search/query-too-long` (`match/query-too-long` for `matchUsers`).
+- A `query` longer than the project's question cap (`maxQuestionChars`, 2,000 characters by default, counted in Unicode code points) is refused with `400 search/query-too-long` (`match/query-too-long` for `matchUsers`).
 - A user who has reached a limit is refused with `429 ai/user-limit-reached`, whose body's `details` names the limit (`limit`), the usage (`used`, `max`), the `period` and when it resets (`resetsAt`).
 - `503 ai/limits-unavailable` means the limits can't be checked right now; retry shortly.
 
-These throw, with the JSON error body on `err.response.data` (for `askContent` too: they come before its stream opens):
+These throw, with the JSON error body on `err.response.data` (for `askContent` too: they come before its stream opens). To read a user's usage, call [`sublay.ai.fetchAiUsage`](#fetchaiusage).
+
+The rate limits are per IP address: 30 searches a minute, 10 Asks a minute, and 30 `passive` or 10 `directed` matches a minute. A server that searches for many users shares those budgets across all of them.
+
+### Example: Search for One of Your Users
+
+A function your server can call to search entities and comments as a given user, turning a reached limit into a message for that user.
 
 ```typescript
-try {
-  await sublay.search.searchContent({ query, actingUserId: userId });
-} catch (err: any) {
-  if (err.response?.data?.code === "ai/user-limit-reached") {
-    const { limit, resetsAt } = err.response.data.details;
-    // e.g. tell the user search is unavailable until resetsAt
+import { SublayClient } from "@sublay/node";
+
+const sublayReady = SublayClient.init({
+  projectId: process.env.SUBLAY_PROJECT_ID!,
+  apiKey: process.env.SUBLAY_SERVICE_KEY!,
+});
+
+export interface SearchHit {
+  kind: "entity" | "comment" | "message";
+  id: string;
+  text: string;
+  similarity: number;
+}
+
+export async function searchForUser(userId: string, query: string): Promise<SearchHit[]> {
+  if (!query.trim()) return [];
+  const sublay = await sublayReady;
+
+  try {
+    const { data } = await sublay.search.searchContent({
+      query,
+      sourceTypes: ["entity", "comment"],
+      limit: 10,
+      actingUserId: userId,
+    });
+    return data.map((result) => ({
+      kind: result.sourceType,
+      id: result.record.id,
+      text:
+        result.sourceType === "entity"
+          ? result.record.title ?? result.record.content ?? ""
+          : result.record.content ?? "",
+      similarity: result.similarity,
+    }));
+  } catch (err: any) {
+    if (err.response?.data?.code === "ai/user-limit-reached") {
+      const { resetsAt } = err.response.data.details as { resetsAt: string };
+      throw new Error(`Search is unavailable until ${new Date(resetsAt).toUTCString()}.`);
+    }
+    throw err;
   }
 }
 ```
-
-To read a user's usage, call [`sublay.ai.fetchAiUsage`](#fetchaiusage).
 
 ---
 
@@ -39,23 +77,23 @@ Searches entities, comments and chat messages by meaning, optionally scoped to a
 ```typescript
 const { data: results } = await sublay.search.searchContent({
   query: "getting started guide",
-  actingUserId: "usr_abc123",
-  spaceId: "spc_abc123",
+  actingUserId: "3f8a2c1e-5b7d-4e9a-8c6f-1d2b4a7e9c05",
+  spaceId: "9c4e7a21-3b6d-4f8e-a1c5-7d2e9b0f4a68",
   sourceTypes: ["entity", "comment"],
   limit: 10,
 });
 ```
 
 <ParamField body="query" type="string" required>
-  The search query string. At most the project's question cap long.
+  What to search for, in plain language. Blank is refused (`400 search/invalid-body`); at most the project's question cap long (`400 search/query-too-long`).
 </ParamField>
 
 <ParamField body="sourceTypes" type="string[]">
-  Which content types to search: any of `"entity"`, `"comment"`, `"message"`.
+  Which content types to search: any of `"entity"`, `"comment"`, `"message"`. All three by default.
 </ParamField>
 
 <ParamField body="spaceId" type="string">
-  Scope the search to a specific space.
+  Only search content in this space (UUID), its space chat's messages included. It never widens what the user can read.
 </ParamField>
 
 <ParamField body="includeChildSpaces" type="boolean" default={false}>
@@ -63,15 +101,15 @@ const { data: results } = await sublay.search.searchContent({
 </ParamField>
 
 <ParamField body="conversationId" type="string">
-  Scope the search to a specific conversation.
+  Only search chat messages in this conversation (UUID). Entities and comments belong to no conversation, so sending it leaves them out.
 </ParamField>
 
-<ParamField body="actingUserId" type="string" required>
-  The user to search as: the result is exactly what their own access token would get — their chats, their blocks, the comment moderation details they may see — and the search counts against their AI limits.
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each hit's own `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Maximum number of results to return.
+<ParamField body="limit" type="number" default={20}>
+  How many results to return at most: a whole number from `1` to `50`. Fewer can come back.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
@@ -81,95 +119,91 @@ const { data: results } = await sublay.search.searchContent({
   - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
 </ParamField>
 
-<ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds each hit's own `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+<ParamField body="actingUserId" type="string" required>
+  The user this request acts as: the results are exactly what their own access token would get (their spaces, their chats, their blocks, the comment moderation details they may see), and the search counts against their AI limits. Required: without it the server refuses with `400 search/missing-user-id`.
 </ParamField>
 
 **Returns:** `Promise<{ data: ContentSearchResult[] }>`, most similar first. Each result is `{ sourceType, similarity, record }`, where `record`'s type follows `sourceType`: an [`Entity`](/v8/data-models/entity) for `"entity"`, a [`Comment`](/v8/data-models/comment) for `"comment"`, and for `"message"` a `ContentSearchChatMessage` — the stored [chat message](/v8/data-models/chat-message) with its sender as `user` (a [user summary](/v8/data-models/user#user-summary), or `null`), without reactions, grants or the quoted message. Every record's author is a user summary; with `include: "files"` each record carries its own `files` and its author's `avatarFile`.
 
-```typescript
-for (const result of results) {
-  if (result.sourceType === "entity") console.log(result.record.title);
-}
-```
+**Errors:** `400 search/query-too-long`, `429 ai/user-limit-reached`, `503 ai/limits-unavailable` (see [AI Needs a Named User](#ai-needs-a-named-user)), and `403 project/plan-required` on the Free plan.
 
 ---
 
 ### searchUsers
 
-Searches for users by name or username.
+Searches users by meaning over their name, username and bio. Users block-edged with the acting user are left out.
 
 **Endpoint:** [`POST /search/users`](/v8/api-reference/search/search-users)
 
 ```typescript
 const { data: results } = await sublay.search.searchUsers({
   query: "alice",
-  actingUserId: "usr_abc123",
+  actingUserId: "3f8a2c1e-5b7d-4e9a-8c6f-1d2b4a7e9c05",
   limit: 10,
 });
 ```
 
 <ParamField body="query" type="string" required>
-  The search query string. At most the project's question cap long.
+  What to search for, in plain language. Blank is refused (`400 search/invalid-body`); at most the project's question cap long (`400 search/query-too-long`).
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Maximum number of results to return.
-</ParamField>
-
-<ParamField body="actingUserId" type="string" required>
-  The user to search as: the results are exactly what their own access token would get, so users block-edged with them are left out. The search counts against their AI limits.
+<ParamField body="limit" type="number" default={20}>
+  How many results to return at most: a whole number from `1` to `50`.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
+<ParamField body="actingUserId" type="string" required>
+  The user this request acts as: users block-edged with them are left out, and the search counts against their AI limits. Required: without it the server refuses with `400 search/missing-user-id`.
+</ParamField>
+
 **Returns:** `Promise<{ data: UserSearchResult[] }>`, most similar first: each is `{ similarity: number; record: User }`.
+
+**Errors:** `400 search/query-too-long`, `429 ai/user-limit-reached`, `503 ai/limits-unavailable` (see [AI Needs a Named User](#ai-needs-a-named-user)), and `403 project/plan-required` on the Free plan.
 
 ---
 
 ### searchSpaces
 
-Searches for spaces by name or description.
+Searches public spaces by meaning over their name and description.
 
 **Endpoint:** [`POST /search/spaces`](/v8/api-reference/search/search-spaces)
 
 ```typescript
 const { data: results } = await sublay.search.searchSpaces({
   query: "photography",
-  actingUserId: "usr_abc123",
+  actingUserId: "3f8a2c1e-5b7d-4e9a-8c6f-1d2b4a7e9c05",
   limit: 10,
 });
 ```
 
 <ParamField body="query" type="string" required>
-  The search query string. At most the project's question cap long.
+  What to search for, in plain language. Blank is refused (`400 search/invalid-body`); at most the project's question cap long (`400 search/query-too-long`).
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Maximum number of results to return.
-</ParamField>
-
-<ParamField body="actingUserId" type="string" required>
-  The user to search as. The search counts against their AI limits. The spaces returned are the same for everyone: only spaces that are `public` all the way up. The user changes only each result's `childSpacesCount`, which counts the sub-spaces that user can see.
+<ParamField body="limit" type="number" default={10}>
+  How many results to return at most: a whole number from `1` to `50`.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds each space's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
+<ParamField body="actingUserId" type="string" required>
+  The user this request acts as. The search counts against their AI limits. The spaces returned are the same for everyone: only spaces that are `public` all the way up. The user changes only each result's `childSpacesCount`, which counts the sub-spaces that user can see. Required: without it the server refuses with `400 search/missing-user-id`.
+</ParamField>
+
 **Returns:** `Promise<{ data: SpaceSearchResult[] }>`, most similar first: each is `{ similarity: number; record: Space }`. Only spaces that are `public`, with every space above them `public` too, are returned.
+
+**Errors:** `400 search/query-too-long`, `429 ai/user-limit-reached`, `503 ai/limits-unavailable` (see [AI Needs a Named User](#ai-needs-a-named-user)), and `403 project/plan-required` on the Free plan.
 
 ---
 
 ### askContent
 
-Asks a natural-language question about your content. The server streams the AI-generated answer as it is written, so `askContent` is an **async generator**: iterate it with `for await` to read each event as it arrives.
-
-<Note>
-  This feature requires semantic search to be enabled for your project. See the [Semantic Search & AI](/v8/semantic-search-ai) guide for setup instructions.
-</Note>
+Answers a question in plain language from your content. The server streams the answer as it is written, so `askContent` is an **async generator**: iterate it with `for await` to read each event as it arrives. When nothing in the content is close enough to the question, the answer is "I couldn't find any relevant content to answer your question." with no sources, and no model tokens are spent.
 
 **Endpoint:** [`POST /search/ask`](/v8/api-reference/search/ask)
 
@@ -177,8 +211,8 @@ Asks a natural-language question about your content. The server streams the AI-g
 let answer = "";
 for await (const event of sublay.search.askContent({
   query: "What are the best practices for error handling?",
-  actingUserId: "usr_abc123",
-  spaceId: "spc_abc123",
+  actingUserId: "3f8a2c1e-5b7d-4e9a-8c6f-1d2b4a7e9c05",
+  spaceId: "9c4e7a21-3b6d-4f8e-a1c5-7d2e9b0f4a68",
 })) {
   if (event.type === "token") answer += event.content;
   else if (event.type === "sources") console.log(event.sources);
@@ -188,15 +222,15 @@ for await (const event of sublay.search.askContent({
 ```
 
 <ParamField body="query" type="string" required>
-  The natural-language question to answer. At most the project's question cap long.
+  The question, in plain language. Blank is refused (`400 search/invalid-body`); at most the project's question cap long (`400 search/query-too-long`).
 </ParamField>
 
 <ParamField body="sourceTypes" type="string[]">
-  Which content types to draw from: any of `"entity"`, `"comment"`, `"message"`.
+  Which content types the answer may draw on: any of `"entity"`, `"comment"`, `"message"`. All three by default.
 </ParamField>
 
 <ParamField body="spaceId" type="string">
-  Scope the search to content within a specific space.
+  Only draw on content in this space (UUID). It never widens what the user can read.
 </ParamField>
 
 <ParamField body="includeChildSpaces" type="boolean" default={false}>
@@ -204,19 +238,15 @@ for await (const event of sublay.search.askContent({
 </ParamField>
 
 <ParamField body="conversationId" type="string">
-  Scope the search to a specific conversation.
+  Only draw on chat messages in this conversation (UUID). Entities and comments belong to no conversation, so sending it leaves them out.
 </ParamField>
 
-<ParamField body="actingUserId" type="string" required>
-  The user to ask as: the context is exactly what their own access token would get — their chats, their blocks, the comment moderation details they may see — and the Ask counts against their AI limits: the question's embedding, the tokens the model reads and the tokens it writes.
+<ParamField body="include" type="FilesIncludeParam">
+  A single value or an array; the only value is `"files"`, which adds each hit's own `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Maximum number of sources to draw from.
-</ParamField>
-
-<ParamField body="signal" type="AbortSignal">
-  Aborts the request and closes the stream; the `for await` loop then throws a `CanceledError` (axios). Leaving the loop with `break` closes the stream too and ends quietly.
+<ParamField body="limit" type="number" default={20}>
+  How many records to search for; the answer draws on the closest of them. A whole number from `1` to `50`.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
@@ -226,8 +256,12 @@ for await (const event of sublay.search.askContent({
   - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
 </ParamField>
 
-<ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds each hit's own `files` and its author's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
+<ParamField body="actingUserId" type="string" required>
+  The user this request acts as: the answer draws only on what their own access token could read, and the Ask counts against their AI limits: the question's embedding, the tokens the model reads and the tokens it writes. Required: without it the server refuses with `400 search/missing-user-id`.
+</ParamField>
+
+<ParamField body="signal" type="AbortSignal">
+  Aborts the request and closes the stream; the `for await` loop then throws a `CanceledError` (axios). Leaving the loop with `break` closes the stream too and ends quietly.
 </ParamField>
 
 **Returns:** `AsyncGenerator<AskContentEvent>`. The events, in order:
@@ -235,7 +269,7 @@ for await (const event of sublay.search.askContent({
 | `type` | Fields | When |
 | --- | --- | --- |
 | `"token"` | `content: string` | The next piece of the answer text, many times. |
-| `"sources"` | `sources: ContentSearchResult[]` | Once, after the answer: the records it drew on, in the same shape as [`searchContent`](#searchcontent) results. |
+| `"sources"` | `sources: ContentSearchResult[]` | Once, after the answer: the records the search found, most similar first, in the same shape as [`searchContent`](#searchcontent) results. They can include records too far from the question to be given to the model. |
 | `"done"` | `finishReason` | The answer finished. `finishReason` says why it stopped: `"complete"` (on its own), `"userLimit"` (it reached what was left of the user's `writtenTokens` limit), `"answerCap"` (the project's answer cap, `maxAnswerTokens`), `"modelLimit"` (the model's own maximum; no answer cap set) or `"contentFilter"` (the model's content filter stopped it). |
 | `"error"` | `error: string`, `code: string` | The server failed after the stream opened (`code: "search/server-error"`). Nothing follows it. |
 
@@ -245,10 +279,10 @@ A request refused before the stream opens throws, like every other function, wit
 
 ### matchUsers
 
-Matches people by **activity-derived interest facets**, for one user (`actingUserId`), in `passive` mode (against that user's own facets) or `directed` mode (against a free-text topic). See the [Interest Matching](/v8/interest-matching) guide for setup and the model.
+Ranks other users by shared interests (**interest facets** learned from what each user writes), for one user (`actingUserId`), in `passive` mode (against that user's own facets) or `directed` mode (against a free-text topic). See the [Interest Matching](/v8/interest-matching) guide for setup and the model.
 
 <Note>
-  Requires a paid plan, the `ai-search` and `interest-matching` bundles, and `interestMatching.enabled` on the project.
+  Requires a paid plan, the `ai-search` and `interest-matching` bundles, and **Enable interest matching** turned on in the dashboard (`403 project/interest-matching-disabled` otherwise).
 </Note>
 
 <Warning>
@@ -259,7 +293,7 @@ Matches people by **activity-derived interest facets**, for one user (`actingUse
 
 ```typescript
 const { data: results } = await sublay.search.matchUsers({
-  actingUserId: "usr_abc123",
+  actingUserId: "3f8a2c1e-5b7d-4e9a-8c6f-1d2b4a7e9c05",
   mode: "directed",
   query: "biotech",
   limit: 10,
@@ -268,43 +302,45 @@ const { data: results } = await sublay.search.matchUsers({
 // results: [{ user, score, matchedFacets: [{ similarity, candidateFacet, askerFacet?, sampleContent? }] }]
 ```
 
-<ParamField body="actingUserId" type="string" required>
-  The user to find matches for (the asker). Their interests drive `passive` mode, users block-edged with them are left out, and the result is exactly what their own access token would get.
-</ParamField>
-
 <ParamField body="mode" type='"passive" | "directed"' required>
   `"passive"` or `"directed"`.
 </ParamField>
 
 <ParamField body="query" type="string">
-  The topic to match against. Required in `directed` mode; not allowed in `passive` mode. TypeScript enforces both. At most the project's question cap long. A `directed` match counts the query's embedding against the asker's AI limits; a `passive` match counts against none.
+  The topic to match against. Required in `directed` mode and not allowed in `passive` mode; TypeScript enforces both. At most the project's question cap long (`400 match/query-too-long`). A `directed` match counts the query's embedding against the asker's AI limits; a `passive` match counts against none.
 </ParamField>
 
 <ParamField body="limit" type="number" default={20}>
-  Maximum number of matched users. Maximum `50`.
+  How many matched users to return at most: a whole number from `1` to `50`.
 </ParamField>
 
 <ParamField body="spaceId" type="string">
-  Restrict candidates to users active in this space.
+  Only match users who have content in this space (UUID). A space the asker can't read gives no matches, unless `includeChildSpaces` is set.
 </ParamField>
 
 <ParamField body="includeChildSpaces" type="boolean" default={false}>
-  With `spaceId`, also include users active in the space's subtree.
+  With `spaceId`, also include users with content in the space's subtree, counting only the spaces the asker can read.
 </ParamField>
 
 <ParamField body="includeSampleContent" type="boolean" default={false}>
-  Request illustrative sample content per matched facet. Only honored when the project has `interestMatching.exposeSampleContent` on; otherwise returns `403 match/sample-content-disabled`.
+  Adds up to 3 pieces of the candidate's content to each matched facet. Allowed only when **Expose sample content** is on for the project; otherwise the request fails with `403 match/sample-content-disabled`.
 </ParamField>
 
 <ParamField body="excludeSelf" type="boolean" default={true}>
-  Exclude the asker from results.
+  Leave the asker out of the results.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed).
 </ParamField>
 
-**Returns:** `Promise<{ data: UserMatchResult[] }>`, ordered by descending `score`.
+<ParamField body="actingUserId" type="string" required>
+  The user this request acts as, whose matches are found (the asker). Their interests drive `passive` mode, users block-edged with them are left out, and the result is exactly what their own access token would get. Required: without it the server refuses with `400 match/missing-user-id`.
+</ParamField>
+
+**Returns:** `Promise<{ data: UserMatchResult[] }>`, highest `score` first; empty when there's no match. Each is `{ user, score, matchedFacets }`: the matched [User](/v8/data-models/user), how strongly they match, and the facet pairs behind it (`similarity`, `candidateFacet`, `askerFacet` in `passive` mode, and `sampleContent` with `includeSampleContent`). See [Match Users](/v8/api-reference/match/match-users#response).
+
+**Errors:** `403 project/interest-matching-disabled`, `403 match/sample-content-disabled`, `400 match/query-too-long`, `429 ai/user-limit-reached` (`directed` only), and `403 project/plan-required` on the Free plan.
 
 ---
 
@@ -315,7 +351,7 @@ Returns a user's AI usage in the current period: how much of each [per-user AI l
 **Endpoint:** [`GET /ai/usage`](/v8/api-reference/ai/usage)
 
 ```typescript
-const usage = await sublay.ai.fetchAiUsage({ actingUserId: "usr_abc123" });
+const usage = await sublay.ai.fetchAiUsage({ actingUserId: "3f8a2c1e-5b7d-4e9a-8c6f-1d2b4a7e9c05" });
 // {
 //   period: "day",
 //   resetsAt: "2026-12-16T00:00:00.000Z",
@@ -326,7 +362,9 @@ const usage = await sublay.ai.fetchAiUsage({ actingUserId: "usr_abc123" });
 ```
 
 <ParamField body="actingUserId" type="string" required>
-  The user whose usage to read.
+  The user this request acts as, whose usage is read. Required: without it the server refuses with `400 ai/missing-user-id`.
 </ParamField>
 
-**Returns:** `Promise<AiUsage>`: `period` (`"day"` or `"month"`), `resetsAt` (when the period ends, ISO 8601 UTC), and `readTokens`, `writtenTokens` and `embeddingTokens`, each `{ used: number; max: number | null }` (`max: null` = no limit). `used` includes the user's requests still in progress. Throws `403 project/plan-required` on the free plan and `503 ai/limits-unavailable` when the usage can't be read right now. See [Fetch AI Usage](/v8/api-reference/ai/usage).
+**Returns:** `Promise<AiUsage>`: `period` (`"day"` or `"month"`), `resetsAt` (when the period ends, ISO 8601 UTC), and `readTokens`, `writtenTokens` and `embeddingTokens`, each `{ used: number; max: number | null }` (`max: null` = no limit). `used` includes the user's requests still in progress.
+
+**Errors:** `403 project/plan-required` on the Free plan; `503 ai/limits-unavailable` when the usage can't be read right now (retry shortly). See [Fetch AI Usage](/v8/api-reference/ai/usage).

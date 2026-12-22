@@ -10,29 +10,18 @@ description: "Match people by activity-derived interest facets"
 | **Bundle** | [`interest-matching`](/v8/bundles) |
 | **Rate limit** | 10 requests per minute per IP when `mode` is `directed`; 30 requests per minute per IP for any other `mode` |
 
-Ranks other users against an asker's interests, using **activity-derived interest facets** — clusters of what each user has actually engaged with over time, not a static profile. The endpoint returns a structured match breakdown (who, how strongly, and on which facets), optionally with sample content that illustrates each overlap.
+Ranks other users against one user's interests (the **asker**), using **interest facets**: clusters of what each user has actually written about over time, learned from their activity rather than a profile they fill in. It returns who matches, how strongly and on which facets, optionally with sample content that shows each overlap. It reads only.
 
 Matching runs in two modes:
 
-- **`passive`** — match against the *asker's own* interest facets. Answers "who is like me?" No free-text; the asker's top facets are the query.
-- **`directed`** — match against a free-text `query` topic. Answers "who is into biotech?" The query is embedded and ranked against candidate facets.
+- **`passive`**: match against the asker's own interest facets. Answers "who is like me?" There is no free text; the asker's top facets are the query.
+- **`directed`**: match against a free-text `query`. Answers "who is into biotech?" The query is embedded and compared with every candidate's facets.
 
-<Note>
-  Requires a **paid plan**, the **`ai-search`** bundle, the **`interest-matching`** bundle, and `interestMatching.enabled` set on the project. See the [Interest Matching](/v8/interest-matching) guide for setup.
-</Note>
+It needs a paid plan (any plan but Free), the `interest-matching` bundle (which needs `ai-search` installed first), and **Enable interest matching** turned on in the dashboard (Settings → SDK → Interest Matching). See the [Interest Matching](/v8/interest-matching) guide for setup and for how facets are built.
 
-## Authentication
+Every match runs for one user, the asker: the signed-in user, or the user a service key names in `actingUserId`, which a key must send (`400 match/missing-user-id` without it). A key gets exactly the matches that user's own token would get. A request with no token gets a bare `401`, and a token that doesn't verify (an expired one included) a bare `403`; the SDKs refresh the access token and retry once.
 
-Every match is run for one user, the **asker**: the signed-in user, or — with a service key — the user named in `actingUserId`, which a key must send (`400 match/missing-user-id` without it). A missing token is rejected with a bare `401`; an invalid or expired token is rejected with `403` (refresh and retry). Both modes act on behalf of the asker:
-
-- **`passive`** ranks candidates against the asker's own facets — the asker *is* the query.
-- **`directed`** ranks candidates against a free-text `query`, still on behalf of the asker.
-
-A key acting as a user gets exactly the matches that user's own token would get.
-
-## AI Limits
-
-A `directed` match embeds its `query`, so it counts against the asker's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps): the query's embedding tokens. A `query` longer than the project's question cap is refused (`400 match/query-too-long`), and an asker who has reached their `embeddingTokens` limit gets `429 ai/user-limit-reached`. A `passive` match calls no AI model, so it has no question cap and counts against no limit.
+**AI limits.** A `directed` match embeds its `query`, so it counts against the asker's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps): the query's embedding tokens. A `query` longer than the project's question cap is refused (`400 match/query-too-long`), and an asker who has reached their `embeddingTokens` limit gets `429 ai/user-limit-reached`. A `passive` match calls no AI model, so it has no question cap and counts against no limit.
 
 <Warning>
   The rate limit is per IP address: 30 requests per minute in `passive` mode and 10 per minute in `directed` mode. A backend that runs matches for many users from one server shares that budget across all of them.
@@ -40,62 +29,98 @@ A `directed` match embeds its `query`, so it counts against the asker's [per-use
 
 ## Body Parameters
 
+<ParamField body="mode" type="string" required>
+  `"passive"` or `"directed"`. Anything else is refused (`400 match/invalid-body`).
+</ParamField>
+
+<ParamField body="query" type="string">
+  The free-text topic to match against. **Required in `directed` mode, refused in `passive` mode** (`400 match/invalid-body` either way). Trimmed; a blank one counts as missing. At most the project's question cap (`maxQuestionChars`, 2,000 characters by default) long, counted in Unicode code points (`400 match/query-too-long` past it).
+</ParamField>
+
+<ParamField body="limit" type="number" default={20}>
+  How many matched users to return at most. A whole number from `1` to `50` (`400 match/invalid-body` otherwise).
+</ParamField>
+
+<ParamField body="spaceId" type="string">
+  Only match users who have content in this space (UUID). Without `includeChildSpaces`, a space the asker can't read (see [Spaces the asker can't read](#spaces-the-asker-cannot-read)), or one that doesn't exist, gives `{ "data": [] }`, not an error.
+</ParamField>
+
+<ParamField body="includeChildSpaces" type="boolean" default={false}>
+  Only applies with `spaceId`. When `true`, users with content anywhere in the space's subtree count, counting only the spaces in it the asker can read. A sub-space the asker can read counts even when they can't read the named space itself; content in a space they can't read never counts. Ignored without `spaceId`.
+</ParamField>
+
+<ParamField body="includeSampleContent" type="boolean" default={false}>
+  When `true`, each matched facet includes a few pieces of the candidate's content that illustrate it. Allowed only when **Expose sample content** is on for the project (Settings → SDK → Interest Matching); otherwise the request is refused with `403 match/sample-content-disabled`.
+</ParamField>
+
+<ParamField body="excludeSelf" type="boolean" default={true}>
+  Leave the asker out of the results. Send `false` to let the asker appear among their own matches.
+</ParamField>
+
 <ParamField body="include" type="string | string[]">
   `files` — adds each matched user's `avatarFile` and `bannerFile` (`null` when there is none). Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null` and `bannerFile: null`. The only value. In the body, as a string or an array; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
-<ParamField body="mode" type="string" required>
-  `"passive"` or `"directed"`.
-</ParamField>
-
-<ParamField body="query" type="string">
-  The free-text topic to match against. **Required in `directed` mode; rejected in `passive` mode.** At most the project's question cap (`maxQuestionChars`) long, counted in characters (`400 match/query-too-long` past it).
-</ParamField>
-
-<ParamField body="limit" type="number" default={20}>
-  Maximum number of matched users to return. Maximum `50`.
-</ParamField>
-
-<ParamField body="spaceId" type="string">
-  Restrict candidates to users active in this space. Without `includeChildSpaces`, a space the asker can't read (see [Spaces the asker can't read](#spaces-the-asker-cannot-read)), or one that doesn't exist, gives `{ "data": [] }`, not an error.
-</ParamField>
-
-<ParamField body="includeChildSpaces" type="boolean" default={false}>
-  Only applies with `spaceId`. When `true`, candidates active anywhere in the space's subtree are eligible, counting only the spaces in it the asker can read. A sub-space the asker can read counts even when they can't read the named space itself; activity in a space they can't read never counts. Ignored without `spaceId`.
-</ParamField>
-
-<ParamField body="includeSampleContent" type="boolean" default={false}>
-  Gate 2 of the two-gate sample exposure. When `true` **and** the project setting `interestMatching.exposeSampleContent` is on, each matched facet includes a few illustrative content snippets from the candidate. Requesting samples while the project setting is off returns `403 match/sample-content-disabled`.
-</ParamField>
-
-<ParamField body="excludeSelf" type="boolean" default={true}>
-  Exclude the asker from the results.
-</ParamField>
-
 <ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user to find matches for. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 match/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, whose matches are found. A service key without it gets `400 match/missing-user-id`; one naming no user in the project gets `404 match/user-not-found`. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 match/acting-user-not-allowed`).
 </ParamField>
+
+<Note>
+  Every field goes in the body. A body field sent in the query string returns `400 match/wrong-location`.
+</Note>
+
+## How Matches Are Scored
+
+- **`passive`**: the asker's 5 hottest facets are compared with every candidate's facets. A candidate's `score` adds up their 3 best facet pairs, each pair counted once, weighing each pair's similarity by how active both facets are. Two moderate overlaps can outrank one very strong one.
+- **`directed`**: the query is compared with every candidate's facets, and a candidate's `score` is their best facet's similarity weighed by how active that facet is.
+
+How many facets count, how activity fades and how close two facets must be are project settings with defaults; see [Interest Matching](/v8/interest-matching#tuning).
+
+**New users.** In `passive` mode, an asker with no strong enough facet yet is matched on their profile instead: the name, username and bio that [Search Users](/v8/api-reference/search/search-users#who-can-be-found) indexes, used as a single facet. Those matches have no `askerFacet`. An asker with neither facets nor an indexed profile gets `{ "data": [] }`.
+
+## Who Can Be Matched
+
+Only users with at least one interest facet are candidates: users whose searchable content has been built into facets (see [Interest Matching](/v8/interest-matching#how-facets-are-built)). Left out are:
+
+- the asker, unless `excludeSelf` is `false`;
+- users with a block between them and the asker, in either direction (with the `moderation` bundle);
+- users with an active suspension (one that has started and not ended);
+- with a `spaceId`, users with no content in the space (or, with `includeChildSpaces`, in its readable subtree), and users banned in that space, in a space above it, or in a space below it.
+
+## Spaces the Asker Cannot Read
+
+Match shows nothing from spaces the asker can't read. The asker can read a space when they can see it and either are an active member of it, or its `readingPermission` is `"anyone"` and they can read the space above it (see [Who can read content](/v8/data-models/space#who-can-read-content)). A comment counts as being in its entity's space; content in no space is always readable.
+
+- Without `includeChildSpaces`, a `spaceId` the asker can't read matches nobody.
+- With `includeChildSpaces`, only the spaces in the subtree the asker can read count. A readable sub-space still counts when the named space can't be read; the named space's own content then doesn't.
+- Sample content leaves out entities and comments from spaces the asker can't read.
+
+Interest facets are learned from all of a user's entities, comments and group and space chat messages, including those in private and members-only spaces. So a candidate can be ranked on interests that come from content the asker can't see. Match never shows that content: the breakdown carries no content, and samples follow the rules above.
 
 ## Response
 
-Returns the matches under `data`, ordered by descending `score`. No match returns `{ "data": [] }`.
+Returns the matches under `data`, highest `score` first. No match returns `{ "data": [] }`.
 
 ```json
 {
   "data": [
     {
-      "user": { "id": "usr_...", "name": "..." },
+      "user": {
+        "id": "8e2b6c4a-1f3d-4a7b-9c5e-0d2f4b6a8c1e",
+        "name": "Dana Levi",
+        "username": "dana"
+      },
       "score": 3.14,
       "matchedFacets": [
         {
           "similarity": 0.62,
-          "askerFacet": { "id": "fac_...", "hotness": 4.2 },
-          "candidateFacet": { "id": "fac_...", "hotness": 3.8 },
+          "askerFacet": { "id": "0b7e3f1c-9a2d-4c6e-8f5b-3d1a7c9e2b4f", "hotness": 4.2 },
+          "candidateFacet": { "id": "5c9a1e7b-3f2d-4b8e-a6c4-1e9d7b3f5a2c", "hotness": 3.8 },
           "sampleContent": [
             {
               "sourceType": "entity",
-              "recordId": "ent_...",
-              "content": "…",
+              "recordId": "6f1c2e8a-4b7d-4c3e-9a51-2d8e7f0b1c34",
+              "content": "We moved our onboarding to a two-week buddy system...",
               "similarity": 0.71
             }
           ]
@@ -106,39 +131,42 @@ Returns the matches under `data`, ordered by descending `score`. No match return
 }
 ```
 
-Each `user` is a full [User](/v8/data-models/user), with `avatarFile` and `bannerFile` only when `include` contains `files`.
+<ResponseField name="data[].user" type="object">
+  The matched user: a full [User](/v8/data-models/user), with `avatarFile` and `bannerFile` only when `include` contains `files`.
+</ResponseField>
 
-**Breakdown fields**
+<ResponseField name="data[].score" type="number">
+  How strongly the user matches; see [How matches are scored](#how-matches-are-scored). Only meaningful compared with other scores in the same response.
+</ResponseField>
 
-- `score` — the aggregate match score. In `passive` mode this is additive over the top matched facet-pairs (two moderate overlaps can outrank one very strong overlap); in `directed` mode it is the single best facet's `similarity · weight(hotness)`.
-- `matchedFacets[].similarity` — cosine similarity of the facet pair.
-- `matchedFacets[].askerFacet` — the asker's side of the pair. Present in `passive` mode; **omitted in `directed` mode** (there is no asker facet — the query is the anchor) and for the cold-start bio fallback.
-- `matchedFacets[].candidateFacet` — the candidate's facet: its `id` and lazily-decayed `hotness`.
-- `matchedFacets[].sampleContent` — present **only** when both sample gates are satisfied. Never contains moderation-removed, soft-deleted, or private-DM content, or entities and comments from a space the asker can't read. A chat message is included only from a group or space chat the asker can read: one they're an active member of, or one they left after the message was sent. A space chat counts only while the asker is an active member of its space and can see it.
+<ResponseField name="data[].matchedFacets[].similarity" type="number">
+  How close the two facets (or the query and the facet) are: cosine similarity.
+</ResponseField>
 
-The always-returned breakdown (users, scores, facet ids, similarities, hotness) carries **no readable content** — raw content appears only behind the two gates.
+<ResponseField name="data[].matchedFacets[].askerFacet" type="object">
+  The asker's facet of the pair: its `id` and current `hotness` (how active it is, fading over time). Only in `passive` mode, and not when the asker was matched on their profile.
+</ResponseField>
 
-## Spaces the Asker Cannot Read
+<ResponseField name="data[].matchedFacets[].candidateFacet" type="object">
+  The candidate's facet: its `id` and current `hotness`.
+</ResponseField>
 
-Match shows nothing from spaces the asker can't read. The asker can read a space when they can see it and either are an active member of it, or its `readingPermission` is `"anyone"` and they can read the space above it (see [Who can read content](/v8/data-models/space#who-can-read-content)). A comment counts as being in its entity's space; content in no space is always readable.
+<ResponseField name="data[].matchedFacets[].sampleContent" type="object[]">
+  Only with `includeSampleContent`: up to 3 pieces of the candidate's content closest to the facet, each with `sourceType`, `recordId`, `content` (the matching text) and `similarity`. Never includes removed, deleted or draft content, direct-message chats, or entities and comments from a space the asker can't read. A chat message is included only from a group or space chat the asker can read: one they're an active member of, or one they left after the message was sent. A space chat counts only while the asker is an active member of its space and can see it.
+</ResponseField>
 
-- Without `includeChildSpaces`, a `spaceId` the asker can't read matches nobody.
-- With `includeChildSpaces`, only the spaces in the subtree the asker can read count. A readable sub-space still counts when the named space can't be read; the named space's own activity then doesn't.
-- Sample content leaves out entities and comments from spaces the asker can't read.
-
-Interest facets are learned from all of a user's content, including content in private and members-only spaces. So a candidate can be ranked on interests that come from activity in spaces the asker can't see. Match never shows that content: the breakdown carries no content, and samples follow the rules above.
-
-## Cold-start Fallback
-
-In `passive` mode, if the asker has no facet above the significance threshold, the endpoint falls back to the asker's **bio embedding** (from `UserEmbeddings`) as a single pseudo-facet, so a brand-new user can still get matches. Cold-start matches omit `askerFacet` on the breakdown.
-
-## Candidate Exclusions
-
-Candidates are excluded when they are: the asker (unless `excludeSelf: false`), users with a block between them and the asker in either direction (with the `moderation` bundle), users with an **active** suspension (a future-dated suspension does *not* count as active), and — for a space-scoped match — users **banned** in that space.
+Without `includeSampleContent`, the response carries no content at all: only users, scores, facet ids, similarities and hotness.
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Body — 400">
+    Returned when `mode` is missing or not `passive` or `directed`, `query` is missing in `directed` mode or sent in `passive` mode, `limit` isn't a whole number from `1` to `50`, `spaceId` or `actingUserId` isn't a UUID, a boolean field isn't a boolean, or `include` has a value other than `files`.
+
+    ```json
+    { "error": "query: `query` is not allowed in passive mode.", "code": "match/invalid-body", "param": "query" }
+    ```
+  </Accordion>
   <Accordion title="Missing User ID — 400">
     A service key called this endpoint without `actingUserId`.
 
@@ -163,22 +191,19 @@ Candidates are excluded when they are: the asker (unless `excludeSelf: false`), 
     ```json
     { "error": "Interest matching requires a paid plan.", "code": "project/plan-required" }
     ```
+    Returned when the project is on the Free plan.
   </Accordion>
   <Accordion title="Interest Matching Disabled — 403">
     ```json
     { "error": "Interest matching is not enabled for this project.", "code": "project/interest-matching-disabled" }
     ```
+    Returned when **Enable interest matching** is off for the project.
   </Accordion>
   <Accordion title="Sample Content Disabled — 403">
     ```json
     { "error": "Sample content is not enabled for this project.", "code": "match/sample-content-disabled" }
     ```
-  </Accordion>
-  <Accordion title="Tables Not Available — 403">
-    The `interest-matching` bundle is not installed.
-    ```json
-    { "error": "This endpoint needs tables that aren't installed in this project (UserInterestFacets). Install their bundle from the dashboard.", "code": "database/tables-not-available", "missingTables": ["UserInterestFacets"], "bundleId": "interest-matching", "dashboardUrl": "https://…/<projectId>/database" }
-    ```
+    Returned when `includeSampleContent` is `true` and **Expose sample content** is off for the project.
   </Accordion>
   <Accordion title="User Not Found — 404">
     Returned when a service key names an `actingUserId` that isn't a user in this project.
@@ -210,3 +235,11 @@ Candidates are excluded when they are: the asker (unless `excludeSelf: false`), 
     `directed` mode only. Returned when the asker's AI usage can't be checked and the project has at least one per-user AI limit set. Nothing is spent; retry shortly.
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useMatchUsers`](/v8/hooks/search/use-match-users)
+- [Node SDK: `search.matchUsers`](/v8/node-sdk/search#matchusers)
+- [JavaScript SDK: `search.matchUsers`](/v8/js-sdk/search#matchusers)
+- [Interest Matching](/v8/interest-matching)
+- [Search Users](/v8/api-reference/search/search-users)

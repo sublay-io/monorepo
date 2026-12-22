@@ -4,134 +4,137 @@ description: "Automatic content embedding and semantic search across entities, c
 icon: "magnifying-glass"
 ---
 
-When semantic search is enabled for your project, Sublay automatically generates vector embeddings for content as it is created or updated. Those embeddings power two capabilities:
+Sublay indexes your project's text as it's written: entities, comments, chat messages, user profiles and spaces. The index powers three things:
 
-1. **Semantic search** — find content, users, and spaces by meaning, not just keywords
-2. **AI ask** — a retrieval-augmented endpoint that synthesizes a streamed answer from your content in response to a natural-language question
+1. **Semantic search**: find content, users and spaces by meaning, not just keywords.
+2. **Ask**: answer a question in plain language from your content, streamed as it's written.
+3. **[Interest matching](/v8/interest-matching)**: suggest people who share a user's interests.
 
-<Note>
-  Semantic search and AI features require a paid plan. Projects on the free tier cannot use embedding-based endpoints.
+## Requirements
 
-  The search, ask and match endpoints also **need a named user**: call them with a user access token, or with a service key that names the user in `actingUserId` (`400 <resource>/missing-user-id` without it). Requests without a valid token are rejected (`401` when missing, `403` when expired — refresh and retry). The SDK hooks handle this for you. Every request counts against that user's [per-user AI limits](#per-user-limits-and-caps).
-</Note>
+- **A paid plan** (any plan but Free). On Free, the search, Ask, match and AI usage endpoints refuse with `403 project/plan-required`, and nothing is indexed.
+- **The `ai-search` bundle.** Search, Ask and AI usage need nothing else; space search also needs the `spaces` bundle, and interest matching its own bundle and setting.
+- **A named user.** Every search, Ask and match runs as one user: call it with that user's access token, or with a service key that names the user in `actingUserId` (`400 <area>/missing-user-id` without it). A request with no token gets a bare `401`, and a token that doesn't verify a bare `403`; the SDK hooks refresh the access token and retry once. Results follow what that user can read, and every request counts against their [per-user AI limits](#per-user-limits-and-caps).
 
-## What Gets Embedded
+## What Gets Indexed
 
-Sublay embeds the following content types automatically, with no configuration required beyond enabling the feature:
+| Record | Text indexed | Indexed when |
+|---|---|---|
+| **Entities** | The title and the content | Published, or its title or content changes. Drafts aren't indexed |
+| **Comments** | The content | Created or edited |
+| **Chat messages** | The content | Sent or edited |
+| **Users** | Name, username and bio | Signed up with email and password, created by an external sign-in, or their name, username or bio changes |
+| **Spaces** | Name and description | Created, or their name or description changes |
 
-| Content Type | What is embedded |
-|-------------|-----------------|
-| **Entities** | Title, body, and other text fields |
-| **Comments** | Comment text content |
-| **Chat messages** | Message text content |
-| **Users** | Profile text assembled from name, username, and bio |
-| **Spaces** | Space name, description, and related metadata |
+- **In the background.** New and changed text is indexed by a job that runs every 5 minutes, so it becomes searchable within about 5 minutes. Until then a new record isn't found, and an edited one isn't found at all: its old text stops matching as soon as the change is saved.
+- **Short text isn't indexed.** An entity, comment, message or space with under 50 characters of text (for an entity, its title and content together; for a space, its name and description) is never indexed, so it's never found. User profiles have no minimum.
+- **Nothing is indexed retroactively.** Text written while the project was on Free or didn't have the `ai-search` bundle is indexed only when it next changes. So are users created by an OAuth sign-in or by fetching a user by foreign ID, until their name, username or bio changes.
+- **Deletes.** Deleting or editing a record removes its old text from the index at once. Deleting a user removes all of their indexed text.
 
-Embeddings are generated asynchronously after content is created or updated.
+Long text is split into overlapping passages, each indexed separately; a record is found by its closest passage.
 
 ## Semantic Search
 
-There are three search endpoints, each scoped to a different content domain:
+There are three search endpoints, each for one kind of record. Each returns `{ data }`, results ordered by `similarity` (cosine similarity, 0 to 1), each with the full `record`.
 
-### Search Content
+| Endpoint | Finds | Who sees what |
+|---|---|---|
+| [Search Content](/v8/api-reference/search/search-content) | Entities, comments and chat messages; filter by `sourceTypes`, `spaceId` (with `includeChildSpaces`) or `conversationId` | Only spaces and chats the user can read; never deleted, removed or draft content, or content by users they're block-edged with. See [What is left out](/v8/api-reference/search/search-content#what-is-left-out) |
+| [Search Users](/v8/api-reference/search/search-users) | Users, by name, username and bio | Everyone indexed except users block-edged with the searcher. See [Who can be found](/v8/api-reference/search/search-users#who-can-be-found) |
+| [Search Spaces](/v8/api-reference/search/search-spaces) | Spaces, by name and description | Only `public` spaces whose every space above is `public` too, for everyone. See [Which spaces can be found](/v8/api-reference/search/search-spaces#which-spaces-can-be-found) |
 
-Searches across entities, comments, and chat messages. You can filter by source type and optionally scope results to a specific space or conversation.
+`similarity` depends on the query and the content, so use it to order results rather than as a fixed cut-off.
 
-- **Parameters:** `query`, `sourceTypes` (array of `"entity" | "comment" | "message"`), `spaceId` (optional), `conversationId` (optional), `limit`
-- **Returns:** `{ data }`, a list of results, each with `sourceType`, `similarity` score (0–1), and the full hydrated `record` (entity, comment, or message object)
-- **Who sees what:** entities and comments come only from spaces the user can read (a comment counts as being in its entity's space), and chat messages only from conversations they can read. A `spaceId` they can't read gives no results (`{ "data": [] }`), unless `includeChildSpaces` is set and they can read some of its sub-spaces, which are then searched. See [Search Content → What's left out](/v8/api-reference/search/search-content#what-is-left-out).
+## Ask
 
-### Search Users
-
-Searches user profiles by semantic similarity to the query. Useful for finding users by description, interests, or bio content.
-
-- **Parameters:** `query`, `limit`
-- **Returns:** `{ data }`, a list of results, each with `similarity` score and the full `record` (user object)
-
-### Search Spaces
-
-Searches spaces by semantic similarity.
-
-- **Parameters:** `query`, `limit`
-- **Returns:** `{ data }`, a list of results, each with `similarity` score and the full `record` (space object)
-- **Who sees what:** only spaces that are `public`, with every space above them `public` too, are returned, for everyone. The user searching changes only each result's `childSpacesCount`, which counts the sub-spaces that user can see.
-
-Results across all three endpoints include a `similarity` field (cosine similarity, 0–1) alongside the hydrated record, so you can display or filter by relevance score.
-
-## AI Ask
-
-The ask endpoint takes a natural-language question, retrieves the most relevant content chunks from your project, and streams a synthesized answer using an LLM — grounded entirely in your content.
-
-### How It Works
+[Ask Content](/v8/api-reference/search/ask) answers a question from your content.
 
 <Steps>
-  <Step title="Query embedding">
-    The question is embedded into a vector using the same model used for content.
+  <Step title="Search">
+    The question is searched like Search Content does, with the same filters and the same rules on what the user can read. It finds up to `limit` records (20 by default).
   </Step>
-  <Step title="Retrieval">
-    The most semantically similar content is retrieved from your project's embeddings. Results can be scoped to a specific space or conversation. Only content the user can read is retrieved — the same rules as Search Content — so the answer and its sources never draw on spaces they can't read.
+  <Step title="Context">
+    The closest passages of those records, with a similarity of at least 0.35 and up to 12,000 characters in all, are given to an AI model. The model sees only their text and kind: no authors, ids or links. When no passage is close enough, the model isn't called and the answer says nothing relevant was found.
   </Step>
-  <Step title="Generation">
-    The retrieved content is used as context for the LLM, which synthesizes an answer grounded in your data. If the context does not contain enough information to answer, the model says so.
+  <Step title="Answer">
+    The model answers from that context only, and says so when it isn't enough. The answer streams back as Server-Sent Events.
   </Step>
-  <Step title="Streaming response">
-    The answer is streamed back via Server-Sent Events (SSE). After the answer completes, a `sources` event delivers the hydrated source records that were used as context.
+  <Step title="Sources">
+    After the answer, a `sources` event lists the records the search found, most similar first.
   </Step>
 </Steps>
 
 ### Response Format (SSE)
 
-The ask endpoint responds with `Content-Type: text/event-stream`. Events are delivered in this order:
+The response has `Content-Type: text/event-stream`. Events come in this order:
 
 | Event | Data | Description |
 |-------|------|-------------|
-| `token` | `{ "content": "..." }` | One token of the generated answer |
-| `sources` | Array of content results | The hydrated source records used as context |
-| `done` | `{ "finishReason": "..." }` | Stream complete; `finishReason` says why the answer stopped (see [Why an answer stopped](#why-an-answer-stopped)) |
-| `error` | `{ "error": "..." }` | Only sent if an error occurs after streaming starts |
+| `token` | `{ "content": "..." }` | The next piece of the answer, sent many times |
+| `sources` | Array of content results | The records the search found, in the shape of Search Content results |
+| `done` | `{ "finishReason": "..." }` | The stream is complete; `finishReason` says why the answer stopped (see [Why an answer stopped](#why-an-answer-stopped)) |
+| `error` | `{ "error": "...", "code": "search/server-error" }` | Sent instead of `sources` and `done` when the answer fails partway; the stream then ends |
+
+A refused request (a `400`, `429`, `503` and so on) gets an ordinary JSON response before the stream opens. The [`useAskContent`](/v8/hooks/search/use-ask-content) hook and the Node and JavaScript SDKs' `askContent` read the stream for you. To read it yourself:
 
 ```ts
-const response = await fetch("/v8/:projectId/search/ask", {
-  method: "POST",
-  headers: {
-    "Content-Type": "application/json",
-    "Authorization": `Bearer ${accessToken}`,
-  },
-  body: JSON.stringify({
-    query: "What are the community rules about self-promotion?",
-    sourceTypes: ["entity", "comment"],
-    spaceId: "optional-space-id",
-    limit: 10,
-  }),
-});
+type AskEvent =
+  | { event: "token"; data: { content: string } }
+  | { event: "sources"; data: unknown[] }
+  | { event: "done"; data: { finishReason: string } }
+  | { event: "error"; data: { error: string; code: string } };
 
-const reader = response.body!.getReader();
-const decoder = new TextDecoder();
+export async function askSublay(
+  projectId: string,
+  accessToken: string,
+  question: string,
+  onEvent: (event: AskEvent) => void,
+): Promise<void> {
+  const response = await fetch(`https://api.sublay.io/v8/${projectId}/search/ask`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ query: question, sourceTypes: ["entity", "comment"], limit: 10 }),
+  });
 
-for await (const chunk of readLines(reader, decoder)) {
-  if (chunk.startsWith("event: token")) {
-    // append token to UI
-  } else if (chunk.startsWith("event: sources")) {
-    // display source citations
-  } else if (chunk.startsWith("event: done")) {
-    // finalize
+  if (!response.ok || !response.body) {
+    // Refused before the stream opened: a JSON error body (or a bare 401/403).
+    throw new Error(`Ask failed with status ${response.status}: ${await response.text()}`);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    // Events are separated by a blank line; keep any unfinished one for the next chunk.
+    const blocks = buffer.split("\n\n");
+    buffer = blocks.pop() ?? "";
+    for (const block of blocks) {
+      let name = "";
+      let data = "";
+      for (const line of block.split("\n")) {
+        if (line.startsWith("event:")) name = line.slice(6).trim();
+        else if (line.startsWith("data:")) data = line.slice(5).trim();
+      }
+      if (name && data) onEvent({ event: name, data: JSON.parse(data) } as AskEvent);
+    }
   }
 }
 ```
 
-### Parameters
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `query` | `string` | Yes | The natural-language question, at most `maxQuestionChars` long |
-| `sourceTypes` | `string[]` | Yes | Content types to search: `"entity"`, `"comment"`, `"message"` |
-| `spaceId` | `string` | No | Scope retrieval to a specific space. Without `includeChildSpaces`, a space the user can't read gives no context and no sources |
-| `conversationId` | `string` | No | Scope retrieval to a specific conversation |
-| `limit` | `number` | No | Max number of source records to return |
+The body fields are those of [Ask Content](/v8/api-reference/search/ask#body-parameters): `query` is required; `sourceTypes` (all three by default), `spaceId`, `includeChildSpaces`, `conversationId`, `limit` (20 by default, at most 50) and `include` are optional.
 
 ## Per-user Limits and Caps
 
-Every AI request runs as one user — the signed-in user, or the user a service key names in `actingUserId` — and counts against that user's AI limits. **Monthly active users:** a request naming `actingUserId` counts that user. The project sets the limits, and two caps on single requests, in the dashboard under **Settings → General → SDK → AI Usage Limits**:
+Every AI request runs as one user — the signed-in user, or the user a service key names in `actingUserId` — and counts against that user's AI limits. **Monthly active users:** a request naming `actingUserId` counts that user. The project sets the limits, and two caps on single requests, in the dashboard under **Settings → SDK → AI Usage Limits**:
 
 | Setting | What it limits | Default |
 |---|---|---|
@@ -196,12 +199,19 @@ An Ask's `done` event carries `finishReason`:
 
 ## SDK Integration
 
-The SDK provides hooks for all three search endpoints and the ask endpoint:
+| Task | React hook | Node SDK | JavaScript SDK |
+|---|---|---|---|
+| Search content | [`useSearchContent`](/v8/hooks/search/use-search-content) | [`search.searchContent`](/v8/node-sdk/search#searchcontent) | [`search.searchContent`](/v8/js-sdk/search#searchcontent) |
+| Search users | [`useSearchUsers`](/v8/hooks/search/use-search-users) | [`search.searchUsers`](/v8/node-sdk/search#searchusers) | [`search.searchUsers`](/v8/js-sdk/search#searchusers) |
+| Search spaces | [`useSearchSpaces`](/v8/hooks/search/use-search-spaces) | [`search.searchSpaces`](/v8/node-sdk/search#searchspaces) | [`search.searchSpaces`](/v8/js-sdk/search#searchspaces) |
+| Ask | [`useAskContent`](/v8/hooks/search/use-ask-content) | [`search.askContent`](/v8/node-sdk/search#askcontent) | [`search.askContent`](/v8/js-sdk/search#askcontent) |
+| Match users | [`useMatchUsers`](/v8/hooks/search/use-match-users) | [`search.matchUsers`](/v8/node-sdk/search#matchusers) | [`search.matchUsers`](/v8/js-sdk/search#matchusers) |
+| Read AI usage | [`useFetchAiUsage`](/v8/hooks/ai/use-fetch-ai-usage) | [`ai.fetchAiUsage`](/v8/node-sdk/search#fetchaiusage) | [`ai.fetchAiUsage`](/v8/js-sdk/search#fetchaiusage) |
 
-- `useSearchContent` — search entities, comments, and messages
-- `useSearchUsers` — search user profiles
-- `useSearchSpaces` — search spaces
-- `useAskContent` — ask a question and receive a streamed answer
-- `useFetchAiUsage` — read the signed-in user's AI usage against the limits
+## See Also
 
-See [SDK Reference → Search & AI](/v8/sdk/search/overview) and the [Hooks Reference → Search](/v8/hooks/search/use-search-content) for detailed usage.
+- [Search & AI overview](/v8/sdk/search/overview)
+- [Semantic Search guide](/v8/sdk/search/semantic-search)
+- [Ask Content guide](/v8/sdk/search/ask)
+- [Interest Matching](/v8/interest-matching)
+- [Bundles](/v8/bundles)

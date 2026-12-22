@@ -10,26 +10,22 @@ description: "Semantic search over project spaces"
 | **Bundle** | [`ai-search`](/v8/bundles), [`spaces`](/v8/bundles) |
 | **Rate limit** | 30 requests per minute per IP |
 
-Performs vector-similarity search over spaces in the project using AI embeddings. Returns the most semantically relevant spaces for the given query.
+Finds the spaces whose name and description are closest in meaning to a natural-language `query`, using AI embeddings, and returns them most similar first. It reads only: nothing is created or changed, apart from the user's AI usage. For text matching on name, slug or description without AI, use [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces) with `query`.
 
-**Requires a paid plan with semantic search enabled.**
+It needs a paid plan (any plan but Free) as well as the two bundles; a Free project gets `403 project/plan-required`.
 
-Send a user's access token as `Authorization: Bearer <token>` — missing token → `401`, invalid/expired token → `403` (refresh and retry). A service key is accepted too, and must name the user to search as in `actingUserId` (`400 search/missing-user-id` without it).
+Every search runs as one user: the signed-in user, or the user a service key names in `actingUserId`, which a key must send (`400 search/missing-user-id` without it). A request with no token gets a bare `401`, and a token that doesn't verify (an expired one included) a bare `403`; the SDKs refresh the access token and retry once.
 
-**AI needs a named user.** Every search runs as one user and counts against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps): the query's embedding tokens. A `query` longer than the project's question cap is refused (`400 search/query-too-long`), and a user over a limit gets `429 ai/user-limit-reached`.
-
-<Note>
-  Only spaces that are `public`, with every space above them `public` too, are returned, whoever searches. The user searching changes only each result's `childSpacesCount`, which counts the sub-spaces that user can see. `"unlisted"` and `"private"` spaces, and every space under one, are never surfaced in search results. Hidden spaces stay indexed but filtered out, so re-listing a space (setting it back to `"public"`) makes it searchable again immediately with no rebuild. See [Space visibility](/v8/data-models/space#visibility).
-</Note>
+**AI limits.** Each search counts the query's embedding tokens against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps). A `query` longer than the project's question cap is refused (`400 search/query-too-long`), and a user over a limit gets `429 ai/user-limit-reached`.
 
 ## Body Parameters
 
 <ParamField body="query" type="string" required>
-  The natural language search query (e.g., a topic, name, or description).
+  The natural-language search query (a topic, a name, words from a description). Trimmed; an empty or blank one is refused (`400 search/invalid-body`). At most the project's question cap (`maxQuestionChars`, 2,000 characters by default) long, counted in Unicode code points (`400 search/query-too-long` past it).
 </ParamField>
 
 <ParamField body="limit" type="number" default={10}>
-  Maximum number of spaces to return. Maximum `50`.
+  Maximum number of spaces to return. A whole number from `1` to `50` (`400 search/invalid-body` otherwise). Spaces that aren't public all the way up are removed after the search, so fewer can come back.
 </ParamField>
 
 <ParamField body="include" type="string | string[]">
@@ -37,8 +33,18 @@ Send a user's access token as `Authorization: Bearer <token>` — missing token 
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user to search as. The search counts against their AI limits. The spaces returned are the same for everyone; the user changes only which sub-spaces each result's `childSpacesCount` counts. A service key without it gets `400 search/missing-user-id`. A user token always acts as its own user and must not send it (`400 search/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. The search counts against their AI limits. The spaces returned are the same for everyone; the user changes only which sub-spaces each result's `childSpacesCount` counts. A service key without it gets `400 search/missing-user-id`; one naming no user in the project gets `404 search/user-not-found`. A user token always acts as its own user and must not send it (`400 search/acting-user-not-allowed`).
 </ParamField>
+
+<Note>
+  Every field goes in the body. A body field sent in the query string returns `400 search/wrong-location`.
+</Note>
+
+## Which Spaces Can Be Found
+
+- **Visibility.** Only spaces that are `public`, with every space above them `public` too, are returned, whoever searches. `"unlisted"` and `"private"` spaces, and every space under one, are never returned. Hidden spaces stay indexed but filtered out, so making a space public again (or its parent) makes it searchable again at once. See [Space visibility](/v8/data-models/space#visibility).
+- **What is searched.** The space's `name` and `description`, joined. A space whose name and description together are shorter than 50 characters is never indexed, so it can't be found; give spaces a description.
+- **When.** A space is indexed when it is created and whenever its `name` or `description` changes, by a background job that runs every 5 minutes (up to 50 spaces per project per run). Until then a new space isn't found, and neither is an edited one: its old text stops matching as soon as its new text is queued. An edit that brings the text under 50 characters removes it. Only spaces written while the project has a paid plan and the `ai-search` bundle are indexed.
 
 ## Response
 
@@ -49,17 +55,52 @@ Returns the results under `data`, ordered by similarity (highest first). A searc
   "data": [
     {
       "similarity": 0.89,
-      "record": { ...Space object... }
+      "record": {
+        "id": "3a7e9c21-5b4d-4f8e-a1c2-7d6e5f4a3b2c",
+        "shortId": "q8Rm4Tz",
+        "slug": "street-photography",
+        "name": "Street Photography",
+        "description": "Candid city photos, gear talk and weekly photo walks.",
+        "userId": "0b9d5c3e-1f2a-4e6b-8c7d-9e0f1a2b3c4d",
+        "avatarFileId": null,
+        "bannerFileId": null,
+        "readingPermission": "anyone",
+        "postingPermission": "members",
+        "visibility": "public",
+        "nsfw": false,
+        "nsfwEffective": false,
+        "requireJoinApproval": false,
+        "parentSpaceId": null,
+        "depth": 0,
+        "metadata": {},
+        "membersCount": 128,
+        "childSpacesCount": 2,
+        "createdAt": "2026-10-04T08:00:00.000Z",
+        "updatedAt": "2026-11-20T16:45:00.000Z"
+      }
     }
   ]
 }
 ```
 
-Each `record` is a full [Space](/v8/data-models/space) (without the viewer's `isMember` / `userStatus`), with `avatarFile` and `bannerFile` only when `include` contains `files`.
+<ResponseField name="similarity" type="number">
+  How close the space's text is to the query: cosine similarity, `1` for identical meaning. There is no cut-off, so the last results can be weak matches.
+</ResponseField>
+
+<ResponseField name="record" type="Space">
+  The full [Space](/v8/data-models/space), without the viewer's `isMember` and `userStatus`, with `avatarFile` and `bannerFile` only when `include` contains `files`.
+</ResponseField>
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Body — 400">
+    Returned when `query` is missing or blank, `limit` isn't a whole number from `1` to `50`, `actingUserId` isn't a UUID, or `include` has a value other than `files`.
+
+    ```json
+    { "error": "limit: Too big: expected number to be <=50.", "code": "search/invalid-body", "param": "limit" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "search/acting-user-not-allowed" }
@@ -78,13 +119,11 @@ Each `record` is a full [Space](/v8/data-models/space) (without the viewer's `is
     ```
     Returned when `query` is longer than the project's question cap (`maxQuestionChars`). Characters are counted as Unicode code points, so an emoji counts as one. `details.max` is the cap. Nothing is spent.
   </Accordion>
-  <Accordion title="Authentication Required — 401 / 403">
-    The endpoint requires a user token or a service key. A missing token returns a bare `401`; an invalid or expired token returns a bare `403` — refresh the access token and retry.
-  </Accordion>
   <Accordion title="Plan Required — 403">
     ```json
     { "error": "Semantic search requires a paid plan.", "code": "project/plan-required" }
     ```
+    Returned when the project is on the Free plan.
   </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
@@ -115,3 +154,12 @@ Each `record` is a full [Space](/v8/data-models/space) (without the viewer's `is
     Returned when the user's AI usage can't be checked and the project has at least one per-user AI limit set. Nothing is spent; retry shortly.
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useSearchSpaces`](/v8/hooks/search/use-search-spaces)
+- [Node SDK: `search.searchSpaces`](/v8/node-sdk/search#searchspaces)
+- [JavaScript SDK: `search.searchSpaces`](/v8/js-sdk/search#searchspaces)
+- [Fetch Spaces](/v8/api-reference/spaces/fetch-spaces)
+- [Search Content](/v8/api-reference/search/search-content)
+- [Semantic Search & AI](/v8/semantic-search-ai)

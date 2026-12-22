@@ -1,6 +1,6 @@
 ---
 title: "Use typing indicator"
-description: "Send and receive typing indicator events in a conversation"
+description: "Show who is typing in a conversation and tell others when the user types"
 icon: "cube"
 ---
 
@@ -12,67 +12,104 @@ icon: "cube"
 
 ## Overview
 
-Manages the typing indicator for a conversation. Returns the list of user IDs currently typing (for rendering a "Someone is typing..." indicator) and `startTyping`/`stopTyping` functions that emit the appropriate socket events.
+Both sides of a conversation's typing indicator, over the chat socket: `typingUsers` lists the other people typing there now, and `startTyping` / `stopTyping` tell them the signed-in user is typing. Nothing is stored and no request is made.
 
-<Note>Requires `ChatProvider` in the component tree.</Note>
+It needs [`ChatProvider`](/v8/sdk/chat/setup) and a signed-in user. Without them `typingUsers` stays empty and the two functions do nothing, without an error. `ConversationProvider` and `useConversationData` return the same three values for their conversation, so you only need this hook outside them.
+
+The conversation doesn't have to be open: the socket is in the room of every conversation the user is an active member of from the moment it connects, so a list row can show "typing…" too. A space chat the user opens for the first time after connecting joins its room when a `ConversationProvider` mounts for it, or at the next reconnect. Typing in a conversation the user isn't an active member of is dropped by the server.
 
 ## Usage Example
 
-```tsx
-import { useTypingIndicator } from "@sublay/react-js";
+A composer that shows the typing line and sends typing for the user. It stops after three seconds without a keystroke, since the hook keeps the user "typing" until `stopTyping` is called.
 
-function MessageInput({ conversationId }: { conversationId: string }) {
+```tsx
+import { useEffect, useRef, useState } from "react";
+import { useSendMessage, useTypingIndicator } from "@sublay/react-js";
+
+export function Composer({ conversationId }: { conversationId: string }) {
   const { typingUsers, startTyping, stopTyping } = useTypingIndicator({
     conversationId,
   });
+  const send = useSendMessage({ conversationId });
   const [text, setText] = useState("");
+  const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (idleTimer.current) clearTimeout(idleTimer.current);
+    };
+  }, []);
+
+  const handleChange = (value: string) => {
+    setText(value);
+    if (idleTimer.current) clearTimeout(idleTimer.current);
+    if (value === "") {
+      stopTyping();
+      return;
+    }
+    startTyping();
+    idleTimer.current = setTimeout(stopTyping, 3000);
+  };
+
+  const handleSend = () => {
+    if (!text.trim()) return;
+    if (idleTimer.current) clearTimeout(idleTimer.current);
+    stopTyping();
+    setText("");
+    // A failed send stays in the message list with `sendFailed: true`.
+    send({ content: text }).catch(() => {});
+  };
 
   return (
     <div>
-      {typingUsers.length > 0 && (
-        <p className="text-sm text-gray-500">
-          {typingUsers.length === 1
-            ? "Someone is typing..."
-            : `${typingUsers.length} people are typing...`}
-        </p>
-      )}
+      <p className="h-5 text-sm text-gray-500">
+        {typingUsers.length === 1 && "Someone is typing…"}
+        {typingUsers.length > 1 && `${typingUsers.length} people are typing…`}
+      </p>
       <input
         value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          startTyping();
-        }}
+        onChange={(e) => handleChange(e.target.value)}
         onBlur={stopTyping}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") handleSend();
+        }}
       />
+      <button onClick={handleSend}>Send</button>
     </div>
   );
 }
 ```
 
+`typingUsers` holds user ids. To show names, look them up in the conversation's members (`members` from [`useConversationData`](/v8/hooks/chat/use-conversation-data), or [`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members)), where each member's `user` has the name.
+
 ## Parameters
 
 <ParamField body="conversationId" type="string" required>
-  The ID of the conversation to track typing state for.
+  The conversation to show and send typing for. An empty string makes both functions do nothing.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="typingUsers" type="string[]">
-  Array of user IDs currently typing in this conversation. The current user is always excluded.
+  The ids of the other users typing in this conversation now, in the order they started. Never includes the signed-in user, even when they type on another device. A user is added on their first `typing:start` and removed on their `typing:stop`, or 5 seconds after their last `typing:start`, whichever comes first. `[]` when nobody is typing.
 </ResponseField>
 
 <ResponseField name="startTyping" type="() => void">
-  Emits a `typing:start` event to the server. Throttled internally — safe to call on every keystroke. Re-emits the keep-alive every 2 seconds while typing continues.
+  Marks the user as typing. The first call sends `typing:start` at once, then the hook resends it every 2 seconds as a keep-alive; further calls while typing send nothing, so call it on every keystroke. The keep-alive runs until `stopTyping` is called, the component unmounts or `conversationId` changes, even if the user stops typing: stop it yourself after a pause, as in the example.
 </ResponseField>
 
 <ResponseField name="stopTyping" type="() => void">
-  Emits a `typing:stop` event to the server and cancels the keep-alive interval. Call on message send, input clear, or blur.
+  Ends the keep-alive and sends `typing:stop`. Call it when the user sends, clears the input, leaves the field, or pauses. Does nothing when the user isn't typing. On unmount or a `conversationId` change, the hook sends `typing:stop` itself if the user was typing.
 </ResponseField>
 
-## Notes
+## Who Receives It
 
-- `startTyping()` is idempotent while already typing — calling it repeatedly does not emit duplicate events; only the keep-alive timer re-emits every 2 seconds.
-- On unmount, if the user was typing, `typing:stop` is emitted automatically to prevent a stale indicator on recipients' screens.
-- Each typing user is auto-removed from `typingUsers` after 5 seconds of no keep-alive (handled by `ChatProvider`).
-- In a direct (1:1) conversation frozen by a [block](/v8/sdk/moderation/overview#blocking), the server relays neither person's typing to the other, so the other person doesn't appear in `typingUsers` there (one already showing when the block lands clears after the usual 5 seconds).
-- For integration guidance, see [Chat: Real-time](/v8/sdk/chat/real-time).
+- The server relays `typing:start` and `typing:stop` to every connected socket in the conversation's room except the one that sent it. The user's other devices get it too; the SDK ignores the user's own typing.
+- In a direct (1:1) conversation frozen by a [block](/v8/sdk/moderation/overview#blocking), the server relays neither person's typing to the other, so the other person never appears in `typingUsers` there. One already showing when the block lands clears after the usual 5 seconds.
+- A typing event sent while the socket is disconnected is lost. Someone who disconnects without sending `typing:stop` drops out of `typingUsers` after 5 seconds.
+
+## See Also
+
+- [Real-time Features](/v8/sdk/chat/real-time#typing-indicators)
+- [`useChatSocket`](/v8/hooks/chat/use-chat-socket): the connection state
+- [`useConversationData`](/v8/hooks/chat/use-conversation-data): returns the same values for its conversation

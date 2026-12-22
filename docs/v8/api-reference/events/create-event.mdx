@@ -16,24 +16,26 @@ An event is **timed** (`startTime`, `endTime` and `timezone`) or **all-day** (`s
 
 The required location fields depend on `type`: `online` needs a `url`; `physical` needs an `address` or `location`; `hybrid` needs both a `url` and an `address`/`location`.
 
-Space-scoped events (`spaceId`) require the `spaces` bundle and active membership of the space (or admin or moderator power there from a space above it), no ban in any space above it, and, in a space whose `postingPermission` is `"team"`, the admin or moderator role there — for a service key, the membership of the user it names in `actingUserId`, exactly as that user's own request. Every user in `hostIds` must be an active member of the space, or an admin or moderator of a space above it, too. Image upload requires the `files-images` bundle.
+Space-scoped events (`spaceId`) require the `spaces` bundle and active membership of the space (or admin or moderator power there from a space above it), no ban in any space above it, and, in a space whose `postingPermission` is `"team"`, the admin or moderator role there — for a service key, the membership of the user it names in `actingUserId`, exactly as that user's own request. Every user in `hostIds` must be an active member of the space, or an admin or moderator of a space above it, too. Image upload requires the `files-images` bundle. A suspended user can't create events (`403 user/suspended`), also when a service key acts as them.
 
-On a multipart request, the time and date fields are strings like the rest; an unused pair can be left out or sent as empty strings.
+Creating an event sends no notification and no webhook: the users in `hostIds` aren't told they host it. To bring people to an `invite` event, [invite them](/v8/api-reference/events/add-invite) after creating it.
+
+On a multipart request, the time and date fields are strings like the rest; an unused pair can be left out or sent as empty strings. A request with no credentials gets `401` before any uploaded file is read.
 
 ## Body Parameters
 
 On `description`, `url`, `venueName`, `address`, `location` and `capacity`, and on `timezone` for an all-day event, `null` or an empty string is the same as leaving the field out; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 
 <ParamField body="title" type="string" required>
-  Event title. 1–300 characters.
+  Event title, trimmed: 1–300 characters. A blank title is refused with `400 event/invalid-body`.
 </ParamField>
 
 <ParamField body="startTime" type="string">
-  A timed event's start, as an ISO datetime. Required, with `endTime` and `timezone`, for a timed event; leave it out (or send `null` or an empty string) for an all-day event.
+  A timed event's start, as an ISO datetime in UTC ending in `Z`, such as `"2026-09-01T18:00:00.000Z"`. A datetime with an offset (`+02:00`) or with no zone is refused with `400 event/invalid-body`; in JavaScript, send `date.toISOString()`. Required, with `endTime` and `timezone`, for a timed event; leave it out (or send `null` or an empty string) for an all-day event.
 </ParamField>
 
 <ParamField body="endTime" type="string">
-  A timed event's end, as an ISO datetime. Must be after `startTime` (`400 event/end-before-start`).
+  A timed event's end, as an ISO datetime in UTC ending in `Z`, like `startTime`. Must be after `startTime` (`400 event/end-before-start`).
 </ParamField>
 
 <ParamField body="startDate" type="string">
@@ -45,7 +47,7 @@ On `description`, `url`, `venueName`, `address`, `location` and `capacity`, and 
 </ParamField>
 
 <ParamField body="timezone" type="string | null">
-  An IANA timezone name, such as `"America/New_York"`; see [Timezone names](/v8/data-models/event#timezone-names). Up to 255 characters. Required on a timed event. On an all-day event, the place whose days the event follows; `null`, an empty string or leaving it out makes the event floating (its days are each viewer's own).
+  An IANA timezone name, such as `"America/New_York"`; see [Timezone names](/v8/data-models/event#timezone-names). Up to 255 characters. A name that isn't supported, such as an offset (`+05:00`) or an abbreviation (`EST`), is refused with `400 event/invalid-timezone`. Required on a timed event: it names the place the event happens in and is returned for display; the event's moments are `startTime` and `endTime`. On an all-day event, the place whose days the event follows; `null`, an empty string or leaving it out makes the event floating (its days are each viewer's own).
 </ParamField>
 
 <ParamField body="type" type="string" required>
@@ -77,11 +79,11 @@ On `description`, `url`, `venueName`, `address`, `location` and `capacity`, and 
 </ParamField>
 
 <ParamField body="visibility" type="string">
-  `"public"`, `"members"`, or `"invite"`. Defaults to `"public"`. `"members"` requires a `spaceId`.
+  Who can see the event: `"public"` (anyone, signed out included; in a space, anyone who can read the space), `"members"` (the space's active members) or `"invite"` (the users [invited](/v8/api-reference/events/add-invite) to it). Hosts and the space's admins and moderators see it in every case; see [Visibility](/v8/data-models/event#visibility). Defaults to `"public"`. `"members"` without a `spaceId` is refused with `400 event/invalid-body`, `param: "spaceId"`.
 </ParamField>
 
 <ParamField body="capacity" type="number | null">
-  Maximum number of `going` RSVPs. Positive integer. Leave it out, or send `null` or an empty string, for unlimited.
+  Maximum number of `going` RSVPs: a whole number, `1` or more (`0` or less is refused with `400 event/invalid-body`). Leave it out, or send `null` or an empty string, for unlimited.
 </ParamField>
 
 <ParamField body="allowMaybe" type="boolean">
@@ -93,11 +95,11 @@ On `description`, `url`, `venueName`, `address`, `location` and `capacity`, and 
 </ParamField>
 
 <ParamField body="hostIds" type="string[]">
-  Additional host user IDs. The creator is always added automatically. For an event in a space, each one must be an active member of that space or an admin or moderator of a space above it (`409 event/host-not-member`); events with no space accept anyone. On multipart requests, send as a JSON string. At most 20 items: more refuses the request with `400 event/invalid-body`. More hosts can be added afterwards with [Add Host](/v8/api-reference/events/add-host), with no total limit.
+  Additional host user IDs (UUIDs). The creator is always added automatically, and duplicates are dropped. For an event in a space, each one must be an active member of that space or an admin or moderator of a space above it (`409 event/host-not-member`); events with no space accept any id, without checking that it names a user of the project. On multipart requests, send as a JSON string. At most 20 items: more refuses the request with `400 event/invalid-body`. More hosts can be added afterwards with [Add Host](/v8/api-reference/events/add-host), with no total limit.
 </ParamField>
 
 <ParamField body="metadata" type="object">
-  Arbitrary key-value data. Up to 64 KB.
+  Arbitrary key-value data. Up to 64 KB; more is refused with `400 event/invalid-body`. On multipart requests, send as a JSON string.
 </ParamField>
 
 <ParamField body="include" type="string | string[]">
@@ -128,7 +130,7 @@ The event's files list the cover first, then the images, then the files, each in
 
 ## Response
 
-Returns `201` with the created [Event](/v8/data-models/event) object, including inline `rsvpCounts`. A timed event has `startTime` and `endTime` set and `startDate` and `endDate` `null`; an all-day event the reverse. Its owner (`user`) is a [user summary](/v8/data-models/user#user-summary). With `include=files` it also carries `files` (`[]` for none, and without the `files-images` bundle; the cover first, then its images and files, images with their variants) and the owner's `user.avatarFile`; without `include=files` there is no `files` key.
+Returns `201` with the created [Event](/v8/data-models/event) object, including inline `rsvpCounts` (all `0`), `status: "active"` and `userRsvp: null`; `hostIds` lists the creator and the hosts sent. A timed event has `startTime` and `endTime` set and `startDate` and `endDate` `null`; an all-day event the reverse. Its owner (`user`) is a [user summary](/v8/data-models/user#user-summary). With `include=files` it also carries `files` (`[]` for none, and without the `files-images` bundle; the cover first, then its images and files, images with their variants) and the owner's `user.avatarFile`; without `include=files` there is no `files` key.
 
 ## Error Responses
 
@@ -164,6 +166,16 @@ Returns `201` with the created [Event](/v8/data-models/event) object, including 
     }
     ```
 
+    The request sent `spaceId: "none"`. For an event in no space, send `null` or leave `spaceId` out:
+
+    ```json
+    {
+      "error": "`spaceId: \"none\"` isn't supported in a request body. For an event in no space, send `spaceId: null` or leave it out.",
+      "code": "event/unsupported-param",
+      "param": "spaceId"
+    }
+    ```
+
     The request sent `userId`. On this route the user a service key acts as is `actingUserId`.
 
     With a service key:
@@ -187,8 +199,13 @@ Returns `201` with the created [Event](/v8/data-models/event) object, including 
     ```
   </Accordion>
   <Accordion title="Invalid Body — 400">
+    A field is invalid, or the location fields don't match `type`. `param` names the field:
     ```json
-    { "error": "Online events require a `url`.", "code": "event/invalid-body" }
+    { "error": "url: Online events require a `url`.", "code": "event/invalid-body", "param": "url" }
+    ```
+    `visibility: "members"` without a `spaceId`:
+    ```json
+    { "error": "spaceId: `members` visibility requires a `spaceId`.", "code": "event/invalid-body", "param": "spaceId" }
     ```
     The time fields don't make one kind of event: values for both kinds, half a pair, neither pair, a timed event without a `timezone` (or with an empty one), or a date that isn't a calendar date as `YYYY-MM-DD`. `param` names the field:
     ```json
@@ -243,11 +260,32 @@ Returns `201` with the created [Event](/v8/data-models/event) object, including 
     { "error": "Together with this project's base folder for events uploads, pathParts can take at most 500 bytes, joined by '/'.", "code": "event/invalid-body", "param": "pathParts" }
     ```
   </Accordion>
-  <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `event/unsupported-file-type` or `event/unexpected-file-field` (a file in another field, the old `cover` and `gallery` included, or a second file in `coverFile`), with `param` naming the field when there is one, or `413 event/too-many-files` for more than 20 files in the request. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 event/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 event/invalid-image`. A file in `files` that is a program, script, installer, disk image or Office file with macros, or that couldn't be checked, refuses the whole request with `400 event/unsupported-file-type`, `param` `files` and `error` naming the file (for example ``"Programs, scripts and files with macros can't be uploaded: `invoice.exe`."``). See [Accepted files](/v8/data-models/file#accepted-files). A file over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `events` kind gets `413 event/file-too-large`, naming the limit. A file in `files` that isn't among the [file types](/v8/sdk/storage/upload-settings#accepted-file-types) the project accepts for the `events` kind gets `400 event/unsupported-file-type` ("This project doesn't accept application/zip files for events uploads.").
+  <Accordion title="Unsupported File Type — 400">
+    One file of a type that isn't accepted refuses the whole request. Nothing is stored. `param` names its field.
+
+    In `coverFile` or `images`, a file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF. `error` names the formats or, for a GIF or HEIC, says why. A file whose contents aren't one of those formats gets `422 event/invalid-image` instead.
+
+    ```json
+    { "error": "Unsupported image type: image/bmp. Image fields take JPEG, PNG, WebP, AVIF or TIFF.", "code": "event/unsupported-file-type", "param": "images" }
+    ```
+
+    In `files`, a program, script, installer, disk image or Office file with macros, or a file that couldn't be checked (see [Accepted files](/v8/data-models/file#accepted-files)). `error` names the file:
+
+    ```json
+    { "error": "Programs, scripts and files with macros can't be uploaded: `invoice.exe`.", "code": "event/unsupported-file-type", "param": "files" }
+    ```
+
+    In `files`, a type that isn't among the [file types](/v8/sdk/storage/upload-settings#accepted-file-types) the project accepts for the `events` kind:
+
+    ```json
+    { "error": "This project doesn't accept application/zip files for events uploads.", "code": "event/unsupported-file-type", "param": "files" }
+    ```
   </Accordion>
-  <Accordion title="Not signed in — 401 / 403">
-    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired. Checked before any uploaded file is read, so a request with no credentials gets `401` rather than a body or acting-user error.
+  <Accordion title="Unexpected File Field — 400">
+    A file was sent in a field other than `coverFile`, `images` and `files` (the old `cover` and `gallery` fields included), or a second file in `coverFile`. `param` names the field. Malformed multipart bodies get the shared `request/*` errors ([Upload errors](/v8/api-reference/getting-started#upload-errors)).
+    ```json
+    { "error": "Unexpected file field `cover`: this endpoint doesn't take a file there, or not that many.", "code": "event/unexpected-file-field", "param": "cover" }
+    ```
   </Accordion>
   <Accordion title="Bundle Not Installed — 403">
     Returned when a cover, images or files are uploaded on a project without the files-images bundle, or when `spaceId` is sent on a project without the spaces bundle: `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
@@ -256,6 +294,17 @@ Returns `201` with the created [Event](/v8/data-models/event) object, including 
     ```
     ```json
     { "error": "Space-scoped events require the spaces bundle. Enable it for this project.", "code": "database/tables-not-available", "missingTables": ["Spaces", "SpaceMembers", "SpaceBans", "Rules"], "bundleId": "spaces", "dashboardUrl": "https://…/<projectId>/database" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The creator is suspended, also when a service key acts as them. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
     ```
   </Accordion>
   <Accordion title="Not a Space Member — 403">
@@ -295,11 +344,20 @@ Returns `201` with the created [Event](/v8/data-models/event) object, including 
     { "error": "This user isn't an active member of this space, or an admin or moderator of a space above it.", "code": "event/host-not-member" }
     ```
   </Accordion>
-  <Accordion title="Image Too Large — 413">
+  <Accordion title="Too Many Files — 413">
+    The request carries more than 20 files, counting `coverFile`, `images` and `files` together.
+    ```json
+    { "error": "A request takes at most 20 files, over all its file fields together.", "code": "event/too-many-files" }
+    ```
+  </Accordion>
+  <Accordion title="File Too Large — 413">
+    A file is over 50 MB, or over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `events` kind. `error` gives the limit and `param` the field. A whole body over 250 MB gets `413 request/body-too-large` instead.
     ```json
     { "error": "`coverFile` is over the 50 MB per-file limit.", "code": "event/file-too-large", "param": "coverFile" }
     ```
-    A file is over 50 MB. `param` names its field.
+    ```json
+    { "error": "`files` is over this project's 5 MB per-file limit for events uploads.", "code": "event/file-too-large", "param": "files" }
+    ```
   </Accordion>
   <Accordion title="Invalid Image — 422">
     ```json
@@ -339,5 +397,8 @@ Returns `201` with the created [Event](/v8/data-models/event) object, including 
 ## See Also
 
 - [useCreateEvent](/v8/hooks/events/use-create-event)
-- [node-sdk](/v8/node-sdk/events)
-- [js-sdk](/v8/js-sdk/events)
+- [Node SDK: createEvent](/v8/node-sdk/events#createevent)
+- [JS SDK: createEvent](/v8/js-sdk/events#createevent)
+- [Update Event](/v8/api-reference/events/update-event)
+- [Add Invite](/v8/api-reference/events/add-invite)
+- [Event data model](/v8/data-models/event)

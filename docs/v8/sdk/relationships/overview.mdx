@@ -1,21 +1,21 @@
 ---
 title: "Overview"
-description: "Add follows and connections to your app with Sublay's relationship hooks"
+description: "Follows, connections and blocks between users, and how they interact"
 ---
 
-Sublay provides two distinct kinds of relationship between users: **Follows** (one-directional) and **Connections** (mutual/bidirectional). You can use one or both, depending on how users in your app relate to each other.
+Sublay has two kinds of relationship between users, **follows** (one-way) and **connections** (two-way, accepted by both), and lets a user **block** another. Use whichever fit how users in your app relate to each other. This page says how each works and what a block changes, so you can pick and combine them.
 
 <Note>
-  **Requires the `follows` and/or `connections` bundles.** Follows need the `follows` bundle and connections need the `connections` bundle — install whichever you use. See [Bundles](/v8/bundles) to add them.
+  **Each needs its own bundle:** follows need `follows`, connections need `connections`, and blocks need `moderation`. Install only those you use. See [Bundles](/v8/bundles).
 </Note>
 
 ## Follows
 
-Follows are one-directional. A user can follow another user without requiring approval or reciprocation — similar to Twitter or Instagram's follow model.
+Follows are one-directional. A user can follow another user without approval or reciprocation. Nobody can follow themselves, and following again is harmless. A new follow sends the followed user a `new-follow` notification (with the `notifications` bundle). Suspended users can't follow. A block between two users prevents following and removes the follows between them in both directions. Only the follower can remove a follow. Anyone can read any user's followers and following lists, except that users with a block between them and the reader are left out; a block between the reader and the user whose lists they are, in either direction, doesn't hide the lists. See the [Follow data model](/v8/data-models/follow).
 
 ## Connections
 
-Connections are bidirectional and require mutual acceptance — similar to LinkedIn. One user sends a request; the other must accept before the two users are connected. Connections go through several states: `none`, `pending-sent`, `pending-received`, `accepted`, `declined-received`. A decline is silent: the requester keeps seeing their request as pending, and only the receiver sees it as declined. The receiver can still accept a request they declined.
+Connections are two-way and need the other user's acceptance. One user sends a request, with an optional note; the two are connected once the other accepts. Two users have at most one connection record, whoever sent it. Nobody can request themselves, and requesting again is harmless. A decline is silent: the requester keeps seeing their request as pending, only the receiver sees it as declined, and the receiver can still accept it later. Either user removes an accepted connection; only the requester withdraws a request. A new request sends the receiver a `connection-request` notification and an acceptance sends the requester a `connection-accepted` one (with the `notifications` bundle). Suspended users can't request, accept or decline. A block between two users prevents requests and deletes their connection record. Anyone can read any user's accepted connections, except that users with a block between them and the reader are left out, and the list is empty when the reader and that user have a block between them; requests are seen only by their two users. In `useConnectionManager` the states are `none`, `pending-sent`, `pending-received`, `accepted` and `declined-received`. See the [Connection data model](/v8/data-models/connection).
 
 ## Choosing Between Follows and Connections
 
@@ -28,7 +28,41 @@ Connections are bidirectional and require mutual acceptance — similar to Linke
 
 ## Blocking
 
-User-to-user **blocking** severs interaction between two users across every Sublay surface (follows, connections, DMs, content, mentions, notifications, discovery, and profiles). Blocking is a trust & safety primitive that ships with the **moderation bundle**, not the follows/connections bundles — see [Moderation — Blocking](/v8/sdk/moderation/overview#blocking) for the full enforcement behavior and the [`useBlockManager`](/v8/sdk/relationships/use-block-manager) hook.
+A user blocks another with [Block User](/v8/api-reference/users/blocks/block-user) and lifts it with [Unblock User](/v8/api-reference/users/blocks/unblock-user); [`useBlockManager`](/v8/sdk/relationships/use-block-manager) wires up a block button. Anyone may block any other user, space moderators included, and nobody can block themselves. Suspended users may block and unblock. Blocks need the `moderation` bundle: without it, nothing below applies.
+
+A block is stored one way, from the blocker, but most of its effects run both ways. They are worked out for the requesting user: the signed-in user, or the user a service key names in `actingUserId`. A signed-out request, or a service key that names nobody, sees everything as if there were no blocks.
+
+### What a Block Changes
+
+In this table, A blocked B.
+
+| Surface | What changes |
+|---|---|
+| **Follows** | The follows between A and B, in both directions, are deleted when the block is made. Neither can follow the other: `404 follow/user-not-found`. Follower and following lists and counts, the reader's own and any user's, leave out users with a block either way with the reader. A's lists stay readable to B. |
+| **Connections** | Their connection record is deleted, whatever its status. Neither can send a request: `404 connection/user-not-found`. The reader's own connections, count and pending requests leave out users with a block either way; another user's connections list is empty, and its count `0`, when the reader and that user have a block either way. |
+| **Profiles** | B fetching A, by ID, username or foreign ID, gets `404 user/not-found`. A can still fetch B's profile. |
+| **Finding users** | User suggestions (also used for mentions), user search and interest matching leave each one out of the other's results. |
+| **Entities** | B fetching one of A's entities gets `404 entity/not-found`, and so do its reactions list and B's own reaction on it; its files read as not found too. B can't react to A's entities or save them to a collection; one B saved before stays saved but isn't listed. Entity lists leave out entities whose author has a block either way with the reader; `blockedFilter: "include-outbound-blocked"` brings back the authors the reader blocked. |
+| **Comments** | B can't comment on A's entities, reply to or quote A's comments, or react to A's comments or to any comment on A's entities; these answer as not found. B can't edit B's own comments on A's entities or under A's comments either, though deleting them works. B sees no comments on A's entities: their thread is an empty page and fetching one answers not found, except B's own, which come back with A's entity and parent comment left out. In other threads, A sees B's comments marked `isAuthorBlocked: true`, and B sees A's as placeholders marked `isUnavailable: true`. A user's comment history leaves out authors with a block either way, unless `blockedFilter` asks for those the reader blocked, and an entity's `topComments` leave them out. A can still comment on B's entities and reply to, quote and react to B's comments. See [Comment — Blocked Authors](/v8/data-models/comment#blocked-authors). |
+| **Who reacted** | Lists of the users who reacted to an entity, a comment or a chat message leave out users with a block either way with the reader. |
+| **Notifications** | Neither is notified about something the other did: a follow, a connection request or acceptance, a comment, reply or reaction, a mention, an event invite, update or cancellation, or a reputation grant. Notifications that name nobody are still sent: a reaction milestone reaches the author as usual, with users who have a block either way with the author left out of its `lastThreeUsers`, and a space membership approval reaches the member whoever approved it. Notifications sent before the block stay. A mention is still saved; it just doesn't notify. |
+| **Direct conversations** | Neither can start one with the other: `404 chat/user-not-found`. One they already have stays readable to both, but sending, editing, deleting, reacting and granting reputation on its messages answer `403 chat/conversation-read-only`, and typing indicators aren't passed on. |
+| **Group conversations** | Neither can put the other in a group, on create or by adding them: `404 chat/user-not-found`. Groups and space conversations they already share are unchanged: both stay members and see each other's messages. |
+| **Spaces** | Neither can add the other to a space with [Add Member](/v8/api-reference/spaces/membership/add-member). |
+| **Reputation** | B can't grant reputation to A (`404 reputation-grant/user-not-found`), nor to anyone for A's entities, A's comments or comments on A's entities (`404 reputation-grant/target-not-found`). A can still grant to B, and B isn't notified. |
+| **Search and Ask** | Content by authors with a block either way, and comments on entities whose author blocked the reader, are left out of content search and Ask answers. |
+
+### What a Block Doesn't Change
+
+- **Nothing else is deleted.** Only follows and the connection record go. Comments, reactions, shared conversations, space memberships, saved entities and stored mentions stay, and unblocking restores none of what was deleted.
+- **Messages in group and space conversations** stay as they are, in both directions: message lists, live events and message pushes aren't filtered. Only content search and Ask leave out messages by users with a block either way with the reader. To hide the messages of users your user blocked, filter them in your app: the [`useBlockManager` guide](/v8/sdk/relationships/use-block-manager#hiding-what-sublay-leaves-visible) shows how.
+- **Spaces:** joining a space, membership lists, mutual spaces, bans and moderation. A blocked moderator still moderates the blocker's content and sees it in full in the space's reports, but, like any blocked user, can't fetch the blocker's entities, find them in entity lists or read their threads. A block doesn't stop the blocker being moderated.
+- **Events and workspaces:** hosts, RSVPs, invitee lists, workspace members and invites. For events, only the notifications are dropped.
+- **Reports**, and lists of reputation grants.
+
+### What the Blocked User Sees
+
+B isn't told: there is no notification or webhook, and nothing lists who has blocked a user. A request a block refuses answers as if the user or content didn't exist. B can still notice: A's profile reads as not found, and a direct conversation with A stops taking messages, with an answer that says neither why nor who.
 
 ## In This Section
 
@@ -54,3 +88,13 @@ User-to-user **blocking** severs interaction between two users across every Subl
     All individual connection hooks for custom UIs
   </Card>
 </CardGroup>
+
+## See Also
+
+- [Follow data model](/v8/data-models/follow)
+- [Connection data model](/v8/data-models/connection)
+- [Block data model](/v8/data-models/block)
+- [Moderation overview](/v8/sdk/moderation/overview)
+- [Block User](/v8/api-reference/users/blocks/block-user)
+- [Node SDK: users](/v8/node-sdk/users)
+- [JS SDK: users](/v8/js-sdk/users)

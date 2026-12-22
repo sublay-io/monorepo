@@ -10,11 +10,9 @@ description: "Check whether the acting user blocks a specific user"
 | **Bundle** | [`moderation`](/v8/bundles) |
 | **Rate limit** | 300 requests per 5 minutes per IP |
 
-Returns **only the acting user's outbound block state** — whether *I* block `:userId`. This powers a block/unblock toggle in your app's UI.
+Tells whether the signed-in user, or the user a service key names in `actingUserId`, blocks the user in the path, and returns the block when they do. Use it for a block or unblock button.
 
-<Warning>
-  This endpoint is **outbound-only by design**. It never reveals the inbound direction (whether `:userId` has blocked the caller). Exposing the inbound state would let a blocked user poll this endpoint to discover a block — the exact disclosure the feature exists to prevent.
-</Warning>
+It covers that one direction only: it never says whether the user in the path blocks the acting user, so a user's own token can't find out who blocked them. A service key can ask from the other side by naming the other user in `actingUserId`; keep that answer away from the user who was blocked. A user who doesn't exist reads as not blocked. Suspended users may call it.
 
 ## Path Parameters
 
@@ -25,7 +23,7 @@ Returns **only the acting user's outbound block state** — whether *I* block `:
 ## Query Parameters
 
 <ParamField query="include" type="string | string[]">
-  `files` — adds the user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  `files` — adds the user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is refused with `400 block/invalid-query`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 <ParamField query="actingUserId" type="string">
@@ -41,7 +39,7 @@ On success, returns HTTP `200`.
 </ResponseField>
 
 <ResponseField name="block" type="object">
-  The [block row](/v8/data-models/block#blockrow). Present only when `isBlocking` is `true`.
+  The [block row](/v8/data-models/block#blockrow). Present only when `isBlocking` is `true`; left out otherwise.
   <Expandable title="properties">
     <ResponseField name="id" type="string">
       ID of the block record.
@@ -59,8 +57,18 @@ On success, returns HTTP `200`.
 {
   "isBlocking": true,
   "block": {
-    "id": "b2c3d4e5-...",
-    "user": { "id": "9f8e7d6c-...", "username": "jane", "name": "Jane", "avatar": null },
+    "id": "c41d7a2e-9b3f-4e6a-8d15-2f7b0c9e4a61",
+    "user": {
+      "id": "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
+      "foreignId": null,
+      "role": "visitor",
+      "name": "Jane",
+      "username": "jane",
+      "avatar": null,
+      "avatarFileId": null,
+      "reputation": 12,
+      "metadata": {}
+    },
     "createdAt": "2026-03-01T12:00:00.000Z"
   }
 }
@@ -73,6 +81,26 @@ On success, returns HTTP `200`.
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Query — 400">
+    An unknown `include` value, or an `actingUserId` that isn't a UUID. `param` names the field.
+
+    ```json
+    {
+      "error": "include: Unknown include `avatar`. Allowed: files.",
+      "code": "block/invalid-query",
+      "param": "include"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Params — 400">
+    ```json
+    {
+      "error": "Invalid user id: expected a UUID.",
+      "code": "block/invalid-params",
+      "param": "userId"
+    }
+    ```
+  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -92,6 +120,8 @@ On success, returns HTTP `200`.
     ```
   </Accordion>
   <Accordion title="Self-Check — 400">
+    The user in the path is the acting user.
+
     ```json
     {
       "error": "Cannot check block status with yourself.",
@@ -110,5 +140,9 @@ On success, returns HTTP `200`.
 ## See Also
 
 - [`useFetchBlockStatus` hook](/v8/hooks/blocks/use-fetch-block-status)
+- [`useBlockManager` hook](/v8/hooks/blocks/use-block-manager), which loads this status for a block button
+- [Node SDK: `users.fetchBlockStatus`](/v8/node-sdk/users#fetchblockstatus)
+- [JS SDK: `users.fetchBlockStatus`](/v8/js-sdk/users#fetchblockstatus)
 - [Block User](/v8/api-reference/users/blocks/block-user)
+- [Unblock User](/v8/api-reference/users/blocks/unblock-user)
 - [Block data model](/v8/data-models/block)

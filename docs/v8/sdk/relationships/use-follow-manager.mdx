@@ -3,52 +3,54 @@ title: "useFollowManager"
 description: "High-level hook for managing follow state with a single user"
 ---
 
-`useFollowManager` is a convenience hook for building follow/unfollow buttons on a user profile. It automatically loads the current follow status on mount and exposes a `toggleFollow` function that handles both following and unfollowing.
+`useFollowManager` backs a follow button on a user's profile. It loads whether the signed-in user follows that user, and `toggleFollow` follows or unfollows. This guide builds a follow button and shows what the hook leaves to you. Follows need the `follows` bundle; the hook's own page, [`useFollowManager`](/v8/hooks/follows/use-follow-manager), lists every returned value.
 
-## Usage Example
+## A Follow Button
+
+The hook needs a signed-in user who isn't the profile's owner: signed out or on your own profile it never loads, and `loading` stays `true`. So check that before rendering the button, and give the component a `key` per account and profile, because the hook keeps its last value when either changes.
 
 ```tsx
-import { useFollowManager } from "@sublay/react-js";
+import { useState } from "react";
+import { useFollowManager, useUser } from "@sublay/react-js";
+
+export function ProfileFollowButton({ userId }: { userId: string }) {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to follow.</p>;
+  if (user.id === userId) return null;
+  return <FollowButton key={`${user.id}:${userId}`} userId={userId} />;
+}
 
 function FollowButton({ userId }: { userId: string }) {
   const { isFollowing, loading, toggleFollow } = useFollowManager({ userId });
+  const [busy, setBusy] = useState(false);
 
-  if (loading) return <button disabled>...</button>;
+  const onClick = async () => {
+    setBusy(true);
+    await toggleFollow();
+    setBusy(false);
+  };
 
   return (
-    <button onClick={toggleFollow}>
+    <button onClick={onClick} disabled={loading || busy || isFollowing === null}>
       {isFollowing ? "Unfollow" : "Follow"}
     </button>
   );
 }
 ```
 
-## Parameters
+## What the Hook Does and Doesn't Do
 
-<ParamField body="userId" type="string" required>
-  The ID of the user to follow or unfollow. The hook will not run if this equals the current user's ID.
-</ParamField>
-
-## Returns
-
-<ResponseField name="isFollowing" type="boolean | null">
-  Whether the current user is following the target user. `null` while the initial status check is in progress.
-</ResponseField>
-
-<ResponseField name="loading" type="boolean">
-  `true` while the initial follow status is being fetched.
-</ResponseField>
-
-<ResponseField name="toggleFollow" type="() => Promise<void>">
-  Follows the user if not currently following, or unfollows if currently following. No-ops if loading or if `userId` equals the current user's ID. A failed request doesn't reject: it is logged and `isFollowing` stays as it was.
-</ResponseField>
-
-<Note>
-  The current user must be signed in for this hook to function. The hook performs no action if the `userId` matches the authenticated user's own ID.
-</Note>
+- **No optimistic update.** `isFollowing` changes after the request succeeds. A failed toggle (the user is suspended, or there is a block between the two users) is only logged; `isFollowing` stays as it was and the promise resolves. To show the reason, call [`useFollowUser`](/v8/hooks/follows/use-follow-user) and [`useUnfollowUserByUserId`](/v8/hooks/follows/use-unfollow-user-by-user-id) instead: they reject with a [`SublayError`](/v8/hooks/overview#sublayerror).
+- **No double-click guard.** `toggleFollow` sets no flag while it runs, so keep your own, as above.
+- **A failed status load reads as not following** (`isFollowing: false`).
+- **No counts.** Pair it with [`useFetchFollowersCountByUserId`](/v8/hooks/follows/use-fetch-followers-count-by-user-id) and reload the count when `isFollowing` changes; the [hook page](/v8/hooks/follows/use-follow-manager#usage-example) has that example.
+- **What a follow does.** The followed user gets a `new-follow` notification (with the `notifications` bundle). Following again after unfollowing sends another. See [Follow User](/v8/api-reference/users/follows/follow-user).
 
 ## See Also
 
+- [`useFollowManager` hook](/v8/hooks/follows/use-follow-manager)
+- [Relationships overview](/v8/sdk/relationships/overview)
 - [useFollowUser](/v8/hooks/follows/use-follow-user)
 - [useUnfollowUserByUserId](/v8/hooks/follows/use-unfollow-user-by-user-id)
 - [useFetchFollowStatus](/v8/hooks/follows/use-fetch-follow-status)
+- [Follow data model](/v8/data-models/follow)

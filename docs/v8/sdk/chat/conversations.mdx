@@ -1,175 +1,329 @@
 ---
 title: "Conversations"
-description: "Create, list, and manage direct and group conversations"
+description: "List the user's conversations, start direct and group conversations, manage members, and open space chats"
 ---
 
-This guide covers how to work with conversations: listing the user's conversations, creating new ones, fetching a single conversation, and managing members.
+This guide covers the conversations a signed-in user takes part in: the inbox, starting a 1:1 or group conversation, one conversation's details, its members, muting, and a space's chat. Every hook here needs a signed-in user and the [`chat`](/v8/bundles) bundle (space chats also need `spaces`). They work under `SublayProvider`; with [`ChatProvider`](/v8/sdk/chat/setup) mounted, what they show stays current by itself.
+
+There are three types of conversation:
+
+| Type | Members | Roles |
+|------|---------|-------|
+| `direct` | Two users, fixed. It can't be updated, deleted or left. | None |
+| `group` | Whoever its admins add. | `admin` or `member` |
+| `space` | The members of a space who have opened its chat. | From the space |
 
 ## Listing Conversations
 
-`useConversations` fetches the authenticated user's conversation list with cursor-based pagination. The list is sorted by most recent activity.
+[`useConversations`](/v8/hooks/chat/conversations/use-conversations) loads the user's conversations, 20 at a time, most recent activity first. Each row is a [`ConversationPreview`](/v8/data-models/conversation#conversationpreview): the conversation with the user's `unreadCount`, `memberCount`, their mute state, a short `lastMessage`, and up to 5 `otherMembers` for direct and group rows. A direct or group conversation has no `name` unless one was set, so take the title from `otherMembers`.
 
 ```tsx
-import { useConversations } from "@sublay/react-js";
+import {
+  useConversations,
+  useUser,
+  type ConversationPreview,
+} from "@sublay/react-js";
 
-function ConversationList() {
-  const { conversations, loading, hasMore, loadMore } = useConversations();
+function rowTitle(conversation: ConversationPreview): string {
+  if (conversation.name) return conversation.name;
+  if (conversation.type === "space") return "Space chat";
+  const names = conversation.otherMembers.map(
+    (member) => member.name ?? member.username ?? "Someone"
+  );
+  return names.length > 0 ? names.join(", ") : "Just you";
+}
+
+export function Inbox({ onOpen }: { onOpen: (conversationId: string) => void }) {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to see your conversations.</p>;
+  // A new key for each account, so the list loads again for the user now signed in.
+  return <InboxList key={user.id} onOpen={onOpen} />;
+}
+
+function InboxList({ onOpen }: { onOpen: (conversationId: string) => void }) {
+  const { conversations, loading, error, hasMore, loadMore } = useConversations();
 
   return (
     <div>
-      {conversations.map((convo) => (
-        <div key={convo.id}>
-          <strong>{convo.name ?? "Direct Message"}</strong>
-          <span>{convo.unreadCount > 0 ? `${convo.unreadCount} unread` : ""}</span>
-        </div>
-      ))}
-      {hasMore && (
-        <button onClick={loadMore} disabled={loading}>
-          Load more
+      {conversations.map((conversation) => (
+        <button key={conversation.id} onClick={() => onOpen(conversation.id)}>
+          <strong>{rowTitle(conversation)}</strong>
+          {conversation.unreadCount > 0 && <span> ({conversation.unreadCount} unread)</span>}
         </button>
+      ))}
+      {!loading && conversations.length === 0 && !error && <p>No conversations yet.</p>}
+      {loading && <p>Loading…</p>}
+      {error && <p>Couldn't load your conversations.</p>}
+      {hasMore && !loading && (
+        <button onClick={() => loadMore()}>{error ? "Try again" : "Load more"}</button>
       )}
     </div>
   );
 }
 ```
 
-To filter by conversation type, pass a `types` array:
-
-```tsx
-// Only show direct and group conversations (no space chats)
-const { conversations } = useConversations({ types: ["direct", "group"] });
-```
-
-Each item in the list is a `ConversationPreview` — a `Conversation` extended with `unreadCount` and a truncated `lastMessage`.
+Pass `types` (`useConversations({ types: ["direct", "group"] })`) to load only some types. Every mounted `useConversations` shares one list, and the rows the SDK inserts by itself aren't checked against `types`, so use one `types` value at a time.
 
 <Note>
-  The list is **live**. It reorders on new messages, inserts conversations as they're created or added (including ones paginated out that receive a new message), removes conversations you leave or that are deleted, and self-heals on socket reconnect — across direct, group, and space chats. You don't need to refetch it manually. See [Real-time › Live Conversation List](/v8/sdk/chat/real-time#live-conversation-list).
+  With `ChatProvider` mounted, the list is **live**: a conversation moves to the top when a message arrives, a group the user is added to and a direct conversation's first message add it, a conversation the user leaves, is removed from or that is deleted is taken out, and the first page reloads after the socket reconnects. Without `ChatProvider`, call `refetch`. See [Real-time: Live Conversation List](/v8/sdk/chat/real-time#live-conversation-list).
 </Note>
 
-See [`useConversations`](/v8/hooks/chat/conversations/use-conversations) for the full API.
+## Starting a Direct Conversation
 
-## Creating a Direct Conversation
-
-Use `useCreateDirectConversation` to start a 1:1 conversation with another user. If a direct conversation between the two users already exists, the server returns the existing one; the hook resolves to `{ conversation, created }`, with `created` telling you which happened.
+[`useCreateDirectConversation`](/v8/hooks/chat/conversations/use-create-direct-conversation) returns the 1:1 conversation with another user, creating it when there is none; it resolves to `{ conversation, created }`. A conversation with yourself is refused, and so is one with a user you have blocked or who blocked you (`chat/user-not-found`). A suspended user can't start one.
 
 ```tsx
-import { useCreateDirectConversation } from "@sublay/react-js";
+import { useState } from "react";
+import { useCreateDirectConversation, useUser } from "@sublay/react-js";
 
-function StartChat({ userId }: { userId: string }) {
+export function MessageButton({
+  userId,
+  onOpen,
+}: {
+  userId: string;
+  onOpen: (conversationId: string) => void;
+}) {
+  const { user } = useUser();
   const createDirect = useCreateDirectConversation();
+  const [opening, setOpening] = useState(false);
+
+  if (!user || user.id === userId) return null;
 
   const handleClick = async () => {
-    const { conversation } = await createDirect({ userId });
-    // Navigate to the conversation view
+    if (opening) return;
+    setOpening(true);
+    try {
+      const { conversation } = await createDirect({ userId });
+      onOpen(conversation.id);
+    } catch {
+      alert("You can't message this user right now.");
+    } finally {
+      setOpening(false);
+    }
   };
-
-  return <button onClick={handleClick}>Send a message</button>;
-}
-```
-
-See [`useCreateDirectConversation`](/v8/hooks/chat/conversations/use-create-direct-conversation).
-
-## Creating a Group Conversation
-
-Group conversations are created via `useConversations`, which exposes a `createGroup` function:
-
-```tsx
-import { useConversations } from "@sublay/react-js";
-
-function NewGroupButton() {
-  const { createGroup } = useConversations();
-
-  const handleCreate = async () => {
-    const conversation = await createGroup({
-      name: "Project Team",
-      metadata: { color: "#4f46e5" },
-    });
-    // Navigate to the new group
-  };
-
-  return <button onClick={handleCreate}>New Group</button>;
-}
-```
-
-`createGroup` resolves to the created conversation. The group's inbox row is then fetched and added to the conversation list. Pass `avatarFile: { file }` to upload the group's avatar with it, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars; `useConversation().update` replaces it the same way, and `removeFileIds: [conversation.avatarFileId]` removes it.
-
-## Accessing a Single Conversation
-
-`useConversation` fetches full details for one conversation and provides `update` and `deleteConversation` actions:
-
-```tsx
-import { useConversation } from "@sublay/react-js";
-
-function ConversationHeader({ conversationId }: { conversationId: string }) {
-  const { conversation, loading, update } = useConversation({ conversationId });
-
-  if (loading || !conversation) return <div>Loading...</div>;
 
   return (
-    <div>
-      <h2>{conversation.name ?? "Direct Message"}</h2>
-      <button onClick={() => update({ name: "New Name" })}>Rename</button>
-    </div>
+    <button onClick={handleClick} disabled={opening}>
+      Message
+    </button>
   );
 }
 ```
 
-The conversation is fetched once on mount if not already in Redux state. Real-time `conversation:updated` socket events keep it current automatically.
+A new direct conversation stays out of both users' inboxes until one of them sends a message, so opening it and leaving reveals nothing to the other user.
 
-See [`useConversation`](/v8/hooks/chat/conversations/use-conversation).
+## Creating a Group
+
+`createGroup` from [`useConversations`](/v8/hooks/chat/conversations/use-conversations) creates a group with the signed-in user as its `admin` and everyone in `memberIds` (at most 100, each existing and with no block either way with the creator) as members. It resolves to the conversation and adds the group's row to the inbox. Members who are connected get it in their inbox at once.
+
+```tsx
+import { useState, type FormEvent } from "react";
+import { useConversations, useUser } from "@sublay/react-js";
+
+export function NewGroupForm({
+  memberIds,
+  onCreated,
+}: {
+  memberIds: string[];
+  onCreated: (conversationId: string) => void;
+}) {
+  const { user } = useUser();
+  const { createGroup } = useConversations();
+  const [name, setName] = useState("");
+  const [creating, setCreating] = useState(false);
+
+  if (!user) return <p>Sign in to start a group.</p>;
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (creating) return;
+    setCreating(true);
+    try {
+      const group = await createGroup({ name: name.trim() || null, memberIds });
+      onCreated(group.id);
+    } catch {
+      alert("Couldn't create the group.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit}>
+      <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} placeholder="Group name" />
+      <button type="submit" disabled={creating}>Create group</button>
+    </form>
+  );
+}
+```
+
+Pass `avatarFile: { file }` to upload the group's avatar with it, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars (needs the `files-images` bundle). `update` from `useConversation` replaces it the same way, and `removeFileIds: [conversation.avatarFileId]` removes it.
+
+## One Conversation
+
+[`useConversation`](/v8/hooks/chat/conversations/use-conversation) loads one conversation with the user's own membership (`currentMember`) and `memberCount`, and returns `update` and `deleteConversation`. With `ChatProvider` mounted, another member's change is applied to it, and it becomes `null` when the conversation is deleted or the user leaves.
+
+```tsx
+import { useConversation, useUser } from "@sublay/react-js";
+
+export function ConversationHeader({ conversationId }: { conversationId: string }) {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to see this conversation.</p>;
+  // A new key for each account, so the conversation loads again for the user now signed in.
+  return <Header key={user.id} conversationId={conversationId} />;
+}
+
+function Header({ conversationId }: { conversationId: string }) {
+  const { conversation, loading } = useConversation({ conversationId });
+
+  if (!conversation) return <p>{loading ? "Loading…" : "This conversation isn't available."}</p>;
+
+  return (
+    <header>
+      <h2>{conversation.name ?? "Conversation"}</h2>
+      <span>{conversation.memberCount} members</span>
+    </header>
+  );
+}
+```
+
+Who may change a conversation:
+
+- **Group:** its active admins update, delete, add and remove members, and change roles.
+- **Space chat:** the space's admins and moderators update it (name, description, avatar, and `postingPermission`: `"members"` or `"team"`), and its admins delete it. Roles given in a space above count, but only for an active member of the space itself.
+
+Deleting is permanent and removes every message for everyone. [`useDeleteConversation`](/v8/hooks/chat/conversations/use-delete-conversation) has a complete delete button.
 
 ## Managing Members
 
-`useConversationMembers` loads the members 50 at a time and exposes add, remove, leave, and role-change actions. `hasMore` says whether there are more members, and `loadMore()` loads the next 50:
+[`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members) loads the active members 50 at a time, oldest first, and returns `addMember`, `removeMember`, `changeRole` and `leave`. Member management is for groups only, by an active admin who isn't suspended. An admin can demote any other admin, the creator included, but not themselves, and a group's last admin can't leave (they can delete the group instead). A removed member, or one who left, keeps read access to the history up to that point, and an admin can add them back.
 
 ```tsx
-import { useConversationMembers } from "@sublay/react-js";
+import { useConversation, useConversationMembers, useUser } from "@sublay/react-js";
 
-function MemberList({ conversationId }: { conversationId: string }) {
-  const { members, hasMore, loadMore, addMember, removeMember, changeRole, leave } =
+export function MemberList({ conversationId }: { conversationId: string }) {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to see the members.</p>;
+  // A new key for each account: the members are the hook's own state, not reloaded for a new user.
+  return <Members key={user.id} myId={user.id} conversationId={conversationId} />;
+}
+
+function Members({ conversationId, myId }: { conversationId: string; myId: string }) {
+  const { conversation } = useConversation({ conversationId });
+  const { members, hasMore, loading, loadMore, removeMember, changeRole } =
     useConversationMembers({ conversationId });
+
+  // A former admin's inactive row keeps `role: "admin"`, so check `isActive` too.
+  const iAmAdmin =
+    conversation?.type === "group" &&
+    conversation.currentMember?.isActive === true &&
+    conversation.currentMember.role === "admin";
 
   return (
     <ul>
       {members.map((member) => (
         <li key={member.userId}>
-          {member.user?.name} — {member.role}
-          <button onClick={() => removeMember({ userId: member.userId })}>
-            Remove
-          </button>
+          {member.user?.name ?? "Someone"} {member.role === "admin" && "(admin)"}
+          {iAmAdmin && member.userId !== myId && (
+            <>
+              <button onClick={() => changeRole({ userId: member.userId, role: member.role === "admin" ? "member" : "admin" })}>
+                {member.role === "admin" ? "Remove admin" : "Make admin"}
+              </button>
+              <button onClick={() => removeMember({ userId: member.userId })}>Remove</button>
+            </>
+          )}
         </li>
       ))}
-      {hasMore && <button onClick={loadMore}>Show more</button>}
+      {hasMore && !loading && <button onClick={() => loadMore()}>Show more</button>}
     </ul>
   );
 }
 ```
 
-See [`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members).
+The hook's page has the full version, with errors handled and a "Leave" button. The list doesn't follow changes other people make; inside a [`ConversationProvider`](#conversationprovider) the members it holds do.
 
 <Note>
-  **Your own membership and other members' are separate routes.** Your own membership is `/chat/conversations/:conversationId/members/me`: `GET` to check it ([`useCheckMyConversationMembership`](/v8/hooks/chat/conversations/use-check-my-conversation-membership)), `DELETE` to leave (`leave` above). `/chat/conversations/:conversationId/members/:userId` (remove, change role) is for acting on **another** member and refuses your own id with `400 chat/own-member-id`.
+  **Your own membership and other members' are separate routes.** Your own membership is `/chat/conversations/:conversationId/members/me`: `GET` to check it ([`useCheckMyConversationMembership`](/v8/hooks/chat/conversations/use-check-my-conversation-membership)), `DELETE` to leave (`leave`). `/chat/conversations/:conversationId/members/:userId` (remove, change role) is for acting on **another** member and refuses your own id with `400 chat/own-member-id`.
 </Note>
 
-## Space Conversations
+## Leaving and Deleting
 
-Every Space has a single associated conversation. Use `useSpaceConversation` to retrieve it:
+- **Leave** (`leave` from `useConversationMembers`): the user stops being a member. Groups and space chats can be left; direct conversations can't. Leaving a space chat doesn't leave the space, and opening the chat again rejoins it.
+- **Delete** ([`useDeleteConversation`](/v8/hooks/chat/conversations/use-delete-conversation), or `deleteConversation` from `useConversation`): the conversation and its messages are gone for everyone.
+
+With `ChatProvider` mounted, either one takes the conversation out of the inbox.
+
+## Muting
+
+[`useMuteConversation`](/v8/hooks/chat/conversations/use-mute-conversation) mutes a conversation's message push notifications for the user, for `"8h"`, `"24h"`, `"1w"` or `"forever"`, or clears the mute with `null`. Messages still arrive and count as unread. The new state is on the inbox row and on `currentMember` (`mutedForever`, `mutedUntil`).
 
 ```tsx
-import { useSpaceConversation } from "@sublay/react-js";
+import { useMuteConversation } from "@sublay/react-js";
 
-function SpaceChat({ spaceId }: { spaceId: string }) {
-  const { conversation, loading } = useSpaceConversation({ spaceId });
+export function MuteButton({ conversationId, muted }: { conversationId: string; muted: boolean }) {
+  const { muteConversation, muting } = useMuteConversation();
 
-  if (!conversation) return null;
-
-  // Use conversation.id with message hooks
+  return (
+    <button
+      disabled={muting}
+      onClick={() => muteConversation({ conversationId, duration: muted ? null : "forever" }).catch(() => {})}
+    >
+      {muted ? "Unmute" : "Mute"}
+    </button>
+  );
 }
 ```
 
-See [`useSpaceConversation`](/v8/hooks/chat/conversations/use-space-conversation).
+## Space Conversations
+
+Every space has one chat. [`useSpaceConversation`](/v8/hooks/chat/conversations/use-space-conversation) gets it and opens it for the user: the first open by any member creates it, and opening gives the user the membership that reading and sending messages need. Then use its `id` like any other conversation's.
+
+Only an active member of the space can open it. Power from a space above gives no access: an admin or moderator of a space above who hasn't joined this space can't open its chat, and every chat route answers them as if the conversation didn't exist. Someone whose space membership ends loses access to the chat.
+
+```tsx
+import { ConversationProvider, useSpaceConversation, useUser } from "@sublay/react-js";
+
+export function SpaceChatTab({ spaceId, isActiveMember }: { spaceId: string; isActiveMember: boolean }) {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to chat with this space.</p>;
+  if (!isActiveMember) return <p>Join this space to chat with its members.</p>;
+  return <SpaceChat key={user.id} spaceId={spaceId} />;
+}
+
+function SpaceChat({ spaceId }: { spaceId: string }) {
+  const { conversation, loading } = useSpaceConversation({ spaceId });
+  if (!conversation) return <p>{loading ? "Opening chat…" : "This chat isn't available."}</p>;
+
+  return (
+    <ConversationProvider conversationId={conversation.id}>
+      {/* Your message list and composer. See Chat: Messages. */}
+      <p>{conversation.memberCount} members have opened this chat</p>
+    </ConversationProvider>
+  );
+}
+```
+
+`isActiveMember` comes from your space data (the space's `userStatus` is `"active"`). The hook has no `error`: when the user can't open the chat, `conversation` is `null`.
+
+## ConversationProvider
+
+`ConversationProvider` is how a screen shows one open conversation: it loads the conversation's messages and members, joins its socket room so new messages arrive, marks it as read while it is mounted, and keeps its members current from `member:joined` and `member:left`. Read what it holds with `useConversationContext()`. Mount one only for a conversation that is on screen. [Chat: Messages](/v8/sdk/chat/messages) and [Real-time](/v8/sdk/chat/real-time) cover what it does with messages. It needs `ChatProvider` above it for anything live.
+
+<ParamField body="conversationId" type="string" required>
+  The UUID of the conversation to open.
+</ParamField>
+
+<ParamField body="onDeleted" type="() => void">
+  Called when a `conversation:deleted` event arrives for this conversation, whoever deleted it. Use it to leave the screen.
+</ParamField>
+
+<ParamField body="children" type="ReactNode" required>
+  The conversation's screen.
+</ParamField>
 
 ## See Also
 
-- [Messages](/v8/sdk/chat/messages): Send and receive messages in a conversation
-- [Real-time](/v8/sdk/chat/real-time): Typing indicators, unread counts, read receipts
+- [Messages](/v8/sdk/chat/messages): send and receive messages in a conversation
+- [Real-time](/v8/sdk/chat/real-time): the live inbox, typing indicators, unread counts, read receipts
+- [Conversation](/v8/data-models/conversation) and [ConversationMember](/v8/data-models/conversation-member): the data models
+- [Chat Setup](/v8/sdk/chat/setup)

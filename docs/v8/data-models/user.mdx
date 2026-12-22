@@ -1,38 +1,47 @@
 ---
 title: "User"
-description: "The User and AuthUser interface shapes returned by the API and SDK"
+description: "The User, UserSummary and AuthUser shapes returned by the API and SDK"
 ---
 
-Sublay returns a user in one of three shapes:
+Users are part of every project; no bundle is needed. Sublay returns a user in one of three shapes:
 
-- **`User`** (the full user): a profile read ([Fetch User](/v8/api-reference/users/fetch-user), by username, by foreign id), user search and user matching.
-- **`UserSummary`**: every person that appears inside another record or in a list of people — an entity's, event's or comment's author, a chat message's sender, a reacting user, a follow, a connection, a block, a space or chat member, an RSVP, a reported record's author, a reputation grant, a workspace member or inviter.
-- **`AuthUser`**: the signed-in user's own account record.
+- **`User`** (the full user, below): a profile read ([Fetch User](/v8/api-reference/users/fetch-user), by username, by foreign id, [Fetch or Create User by Foreign ID](/v8/api-reference/users/fetch-or-create-user-by-foreign-id)), user search and user matching. Every caller gets the same fields, the user themselves included.
+- **[`UserSummary`](#user-summary)**: every person that appears inside another record or in a list of people — an entity's, event's or comment's author, a chat message's sender, a reacting user, a follow, a connection, a block, a space or chat member, an RSVP, a reported record's author, a reputation grant, a workspace member or inviter, a [user suggestion](/v8/api-reference/users/fetch-user-suggestions).
+- **[`AuthUser`](#authuser)**: the signed-in user's own account record, the only shape with `email`, `isVerified` and the user's suspensions.
 
-## User
+No response ever returns `secureMetadata`, a password, or another user's email.
 
-The full user, returned by profile reads, user search and user matching. Sensitive and internal fields are excluded.
+## Properties
+
+The full `User`.
 
 | Property | Type | Description |
 |----------|------|-------------|
 | `id` | `string` | Unique user identifier (UUID). |
-| `foreignId` | `string \| null` | Your system's user ID if this user was created via external auth. |
-| `role` | `"admin" \| "moderator" \| "visitor"` | The user's role within the project. |
-| `name` | `string \| null` | Display name (max 255 characters). |
-| `username` | `string \| null` | Unique username handle, stored lowercase. |
-| `avatar` | `string \| null` | Avatar image URL. Writes take only an `http://` or `https://` link. |
-| `avatarFileId` | `string \| null` | ID of the managed avatar file record. Set by uploading `avatarFile` at sign-up or on update; cleared by listing it in `removeFileIds` on [Update User](/v8/api-reference/users/update-user). |
-| `bannerFileId` | `string \| null` | ID of the managed banner file record. Set and cleared like `avatarFileId`, with `bannerFile`. |
+| `foreignId` | `string \| null` | Your system's id for the user, set when the user was created from your backend ([Fetch or Create User by Foreign ID](/v8/api-reference/users/fetch-or-create-user-by-foreign-id), [external sign-in](/v8/sdk/authentication/external)). Unique in the project. `null` for users who signed up with Sublay's own sign-in. |
+| `role` | `"admin" \| "moderator" \| "visitor"` | The user's role in the project. New users are `"visitor"`. |
+| `name` | `string \| null` | Display name, up to 255 characters. |
+| `username` | `string \| null` | Unique in the project, stored lowercase: 3 to 30 characters, only letters (of any language), digits, `_` and `-`. `null` when the user has none. |
+| `avatar` | `string \| null` | Avatar image URL. Writes take only an `http://` or `https://` link. Separate from `avatarFileId`. |
+| `avatarFileId` | `string \| null` | ID of the uploaded avatar [File](/v8/data-models/file). Set by uploading `avatarFile` at sign-up or with [Update User](/v8/api-reference/users/update-user); cleared by listing it in `removeFileIds` there. |
+| `bannerFileId` | `string \| null` | ID of the uploaded banner file. Set and cleared like `avatarFileId`, with `bannerFile`. |
 | `avatarFile` | `File \| null` | Present only when `include` contains `"files"`: the avatar [File](/v8/data-models/file), or `null` when there is none or the `files-images` bundle isn't installed. |
-| `bannerFile` | `File \| null` | Present only when `include` contains `"files"`; same as `avatarFile`, for the banner. |
-| `bio` | `string \| null` | Short biography (max 300 characters). |
-| `birthdate` | `Date \| null` | User's date of birth. |
-| `location` | `GeoPoint \| null` | GeoJSON point representing the user's location. |
-| `metadata` | `Record<string, any>` | Custom key-value data for your project (up to 64 KB as JSON). |
-| `reputation` | `number` | The user's overall reputation total — the sum of all their reputation buckets across every space. Always present. See [Reputation](/v8/data-models/reputation). |
-| `spaceReputation` | `number` | Opt-in. The user's reputation in a specific space, added only when an endpoint is called with the `spaceReputation` object (over REST, the `spaceReputationId` param). A space the viewer can't read reads `0`. See [Reputation](/v8/data-models/reputation#who-sees-space-reputation). |
-| `createdAt` | `Date` | Timestamp when the account was created. |
-| `updatedAt` | `Date` | Timestamp when the account was last modified. |
+| `bannerFile` | `File \| null` | Present only when `include` contains `"files"`; as `avatarFile`, for the banner. |
+| `bio` | `string \| null` | Short biography, up to 300 characters. |
+| `birthdate` | `string \| null` | Date of birth, as an ISO date-time (a date sent as `"1990-05-01"` is stored as midnight UTC). |
+| `location` | `GeoPoint \| null` | The user's location as a [GeoJSON point](#geopoint). |
+| `metadata` | `Record<string, any>` | Custom data for your project, up to 64 KB as JSON. `{}` when there is none. Public: anyone who can read the user sees it. |
+| `reputation` | `number` | The user's overall reputation: the sum of their reputation across every space. Always present. See [Reputation](/v8/data-models/reputation). |
+| `spaceReputation` | `number` | Opt-in: present only when the request names a space with `spaceReputationId` (in the SDKs, the `spaceReputation` option). A space the viewer can't read reads `0`. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation). |
+| `createdAt` | `string` | When the user was created. |
+| `updatedAt` | `string` | When the user was last changed. |
+
+### GeoPoint
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `type` | `"Point"` | Always `"Point"`. |
+| `coordinates` | `[number, number]` | Longitude, then latitude. Writes send `{ latitude, longitude }` instead (see [Update User](/v8/api-reference/users/update-user#param-location)). |
 
 ## User Summary
 
@@ -41,90 +50,88 @@ The short form of a person, used wherever a person appears inside another record
 | Property | Type | Description |
 |----------|------|-------------|
 | `id` | `string` | Unique user identifier (UUID). |
-| `foreignId` | `string \| null` | Your system's user ID. |
-| `role` | `"admin" \| "moderator" \| "visitor"` | The user's role within the project. |
+| `foreignId` | `string \| null` | Your system's id for the user. |
+| `role` | `"admin" \| "moderator" \| "visitor"` | The user's role in the project. |
 | `name` | `string \| null` | Display name. |
-| `username` | `string \| null` | Unique username handle. |
+| `username` | `string \| null` | Unique username. |
 | `avatar` | `string \| null` | Avatar image URL. |
-| `avatarFileId` | `string \| null` | ID of the managed avatar file record. |
-| `reputation` | `number` | The user's overall reputation total. |
-| `metadata` | `Record<string, any>` | Custom key-value data for your project. |
+| `avatarFileId` | `string \| null` | ID of the uploaded avatar file. |
+| `reputation` | `number` | The user's overall reputation. |
+| `metadata` | `Record<string, any>` | Custom data for your project. |
 | `avatarFile` | `File \| null` | Present only when the request's `include` contains `"files"` (and always on live updates): the avatar [File](/v8/data-models/file), or `null` when there is none or the `files-images` bundle isn't installed. |
 | `spaceReputation` | `number` | Opt-in, as on `User`: present only when the request names a space with `spaceReputationId`. |
 
 ```json
 {
-  "id": "7c1e…",
+  "id": "7c1e2a4b-58d3-4f0e-9b6a-2d8f1c3e5a70",
   "foreignId": null,
   "role": "visitor",
   "name": "Ada",
   "username": "ada",
   "avatar": null,
-  "avatarFileId": "f3a9…",
+  "avatarFileId": "f3a91c2e-7b44-4d8a-a1e5-0c6b9d2f8e13",
   "reputation": 42,
   "metadata": {}
 }
 ```
 
-### GeoPoint
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `type` | `"Point"` | GeoJSON geometry type. Always `"Point"`. |
-| `coordinates` | `[number, number]` | Longitude and latitude, in that order. |
-
 ## AuthUser
 
-The `AuthUser` type is returned to the currently authenticated user about themselves: by sign-up, sign-in, token refresh, external-user verification and a profile update. It carries exactly these fields; the other `User` fields (`avatarFileId`, `bannerFileId`, `birthdate`, `location`, `updatedAt`, `spaceReputation`) are not on it.
+The signed-in user's own account record. It is returned by sign-up, sign-in, token refresh, external-user verification, OAuth sign-in and [Update User](/v8/api-reference/users/update-user), and it is what [`useUser`](/v8/hooks/user/use-user) holds. It carries exactly these fields; the other `User` fields (`avatarFileId`, `bannerFileId`, `birthdate`, `location`, `updatedAt`, `spaceReputation`) are not on it. To read those for the signed-in user, fetch their profile with [Fetch User](/v8/api-reference/users/fetch-user).
 
 | Property | Type | Description |
 |----------|------|-------------|
 | `id` | `string` | Unique user identifier (UUID). |
-| `foreignId` | `string \| null` | Your system's user ID if this user was created via external auth. |
-| `role` | `"admin" \| "moderator" \| "visitor"` | The user's role within the project. |
-| `email` | `string \| null` | The user's email address, stored trimmed and lowercase. |
-| `name` | `string \| null` | Display name (max 255 characters). |
-| `username` | `string \| null` | Unique username handle, stored lowercase. |
+| `foreignId` | `string \| null` | Your system's id for the user. |
+| `role` | `"admin" \| "moderator" \| "visitor"` | The user's role in the project. |
+| `email` | `string \| null` | The user's email address, stored trimmed and lowercase. `null` for users without one (for example, created from your backend). |
+| `name` | `string \| null` | Display name. |
+| `username` | `string \| null` | Unique username, stored lowercase. |
 | `avatar` | `string \| null` | Avatar image URL. |
-| `bio` | `string \| null` | Short biography (max 300 characters). |
-| `metadata` | `Record<string, any>` | Custom key-value data for your project. |
-| `reputation` | `number` | The user's overall reputation total. |
+| `bio` | `string \| null` | Short biography. |
+| `metadata` | `Record<string, any>` | Custom data for your project. |
+| `reputation` | `number` | The user's overall reputation. |
 | `isVerified` | `boolean` | Whether the user's email address has been verified. |
-| `isActive` | `boolean` | Whether the account is currently active. |
-| `lastActive` | `Date` | Timestamp of the user's last activity. |
-| `suspensions` | `Suspension[]` | The user's active suspensions; empty when there are none (and when the `moderation` bundle isn't installed). See [Suspensions](/v8/sdk/moderation/suspensions). |
-| `avatarFile` | `File \| null` | The managed avatar [File](/v8/data-models/file), always present (the account record takes no `include`): `null` when there is none or the `files-images` bundle isn't installed. |
-| `bannerFile` | `File \| null` | The managed banner file; same as `avatarFile`. |
-| `authMethods` | `string[]` | Authentication methods linked to this account (e.g. `["password", "google"]`). |
-| `createdAt` | `Date` | Timestamp when the account was created. |
+| `isActive` | `boolean` | Whether the account is active. |
+| `lastActive` | `string` | When the user was last active. |
+| `suspensions` | `Suspension[]` | The user's [suspensions](#suspension) in force when the record was returned; empty when there are none, and when the `moderation` bundle isn't installed. |
+| `avatarFile` | `File \| null` | The uploaded avatar [File](/v8/data-models/file), always present (the account record takes no `include`): `null` when there is none or the `files-images` bundle isn't installed. |
+| `bannerFile` | `File \| null` | The uploaded banner file; as `avatarFile`. |
+| `authMethods` | `string[]` | How the user can sign in: `"password"` when they have a password, plus each linked OAuth provider (for example `["password", "google"]`). |
+| `createdAt` | `string` | When the user was created. |
 
 ### Suspension
 
-An active suspension is an enforced, platform-wide timeout: it blocks all participation and content writes while leaving reads, sign-in, and account self-management open. Multiple active suspensions can coexist; the "effective" one is the furthest-reaching active row (an indefinite `endDate` of `null` reaches furthest). The [`useUser`](/v8/hooks/user/use-user) hook derives `isSuspended` and `activeSuspension` from this array. See [Suspensions](/v8/sdk/moderation/suspensions) for the full behavior and response contract.
+A suspension in force is a platform-wide timeout: it blocks the user's writes (posting, reacting, joining, reporting and the like) while leaving reads, sign-in and changes to their own account open. Several can be in force at once; the effective one is the furthest-reaching (an `endDate` of `null` reaches furthest). The [`useUser`](/v8/hooks/user/use-user) hook derives `isSuspended` and `activeSuspension` from this array. Suspensions are issued from the dashboard. See [Suspensions](/v8/sdk/moderation/suspensions) for the full behavior.
 
 | Property | Type | Description |
 |----------|------|-------------|
 | `id` | `string` | Unique suspension identifier (UUID). |
 | `userId` | `string` | The suspended user. |
-| `reason` | `string` | The reason provided for the suspension. |
-| `startDate` | `Date` | When the suspension began. |
-| `endDate` | `Date \| null` | When the suspension ends, or `null` for indefinite. |
-| `createdBy` | `string \| null` | Who issued the suspension, when recorded. |
-| `createdAt` | `Date` | When the suspension was created. |
-| `updatedAt` | `Date` | When the suspension was last modified. |
+| `reason` | `string` | The reason given for the suspension. |
+| `startDate` | `string` | When the suspension began. |
+| `endDate` | `string \| null` | When it ends, or `null` for a suspension with no end. |
+| `createdBy` | `string \| null` | The id of the project team member who issued it from the dashboard (not a user id), or `null`. |
+| `createdAt` | `string` | When the suspension was created. |
+| `updatedAt` | `string` | When it was last changed. |
 
 ## Includes
 
-User fetches by ID, foreign ID and username, user search and user matching accept `include`. Its only value is `"files"`, which adds `avatarFile` and `bannerFile` (`null` without the `files-images` bundle). Without it neither key is present. Endpoints that return user summaries take `include=files` too, which adds each summary's `avatarFile`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+User fetches by ID, foreign ID and username, fetch-or-create, user search and user matching accept `include`. Its only value is `"files"`, which adds `avatarFile` and `bannerFile` (`null` without the `files-images` bundle). Without it neither key is present. Endpoints that return user summaries take `include=files` too, which adds each summary's `avatarFile`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 
 ## Reputation
 
-Every user object always carries `reputation` — the maintained sum of the user's reputation across all spaces. When the optional `reputation` bundle is installed, [many requests](/v8/data-models/reputation#reading-space-scoped-reputation) can also return a user's reputation in a specific space: pass the `spaceReputation` object (over REST, the `spaceReputationId` param), and each returned user has a `spaceReputation` field. Only spaces the viewer can read count: a space they can't read reads `0` (see [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation)). See the [Reputation data model](/v8/data-models/reputation) for the full opt-in read contract.
+Every user object carries `reputation`, the user's total across all spaces. With the `reputation` bundle, [many requests](/v8/data-models/reputation#reading-space-scoped-reputation) can also return a user's reputation in one space: send `spaceReputationId` (in the SDKs, the `spaceReputation` option) and each returned user has a `spaceReputation` field. Only spaces the viewer can read count: a space they can't read reads `0` (see [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation)).
+
+## Deleting a User
+
+A user is deleted by your backend with [Delete User](/v8/api-reference/users/delete-user), or by the user themselves with [Request Account Deletion](/v8/api-reference/auth/request-account-deletion) and [Confirm Account Deletion](/v8/api-reference/auth/confirm-account-deletion). Both run the same deletion, which can't be undone. [Handling Erasure Requests](/v8/erasure-requests) says what it erases and what it keeps.
 
 ## See Also
 
-- [Reputation data model](/v8/data-models/reputation)
 - [Fetch User](/v8/api-reference/users/fetch-user)
 - [Update User](/v8/api-reference/users/update-user)
-- [useUser hook](/v8/hooks/user/use-user)
-- [useFetchUser hook](/v8/hooks/users/use-fetch-user)
+- [Delete User](/v8/api-reference/users/delete-user)
+- [`useUser` hook](/v8/hooks/user/use-user)
+- [`useFetchUser` hook](/v8/hooks/users/use-fetch-user)
+- [Reputation data model](/v8/data-models/reputation)

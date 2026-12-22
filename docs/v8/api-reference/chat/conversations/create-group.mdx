@@ -10,30 +10,32 @@ description: "Create a new multi-member group conversation"
 | **Bundle** | [`chat`](/v8/bundles) |
 | **Rate limit** | 20 requests per 5 minutes per IP |
 
-Creates a group conversation. The caller is automatically added as an `admin`. All provided `memberIds` are validated to belong to the project and added as `member`.
+Creates a group conversation. The acting user becomes its `admin`, and every user in `memberIds` joins as a `member`. Each listed user must exist, and no block may run either way between them and the creator; a block between two of the other members doesn't matter. A suspended acting user is refused, also when a service key acts as them.
 
-Send a JSON body, or `multipart/form-data` when uploading the group's avatar with it. On a multipart request every field is a string: send `memberIds` and `metadata` as JSON strings.
+Unlike a [direct conversation](/v8/api-reference/chat/conversations/create-direct), a group is in its members' [conversation lists](/v8/api-reference/chat/conversations/list-conversations) from the start. Each added member who is connected to chat receives a `conversation:created` socket event carrying the group's [preview](/v8/data-models/conversation#conversationpreview), and their sockets join the group's room. The creator gets no event. Nobody is notified otherwise.
+
+Send a JSON body, or `multipart/form-data` when uploading the group's avatar with it. On a multipart request every field is a string: send `memberIds` and `metadata` as JSON strings. A request with no credentials gets `401` before any uploaded file is read.
 
 ## Body Parameters
 
 <ParamField body="type" type="string" required>
-  Must be `"group"`.
+  Must be `"group"`. Anything else is refused with `400 chat/invalid-body`.
 </ParamField>
 
 <ParamField body="name" type="string | null">
-  Display name of the conversation. Trimmed; up to 100 characters. Optional. `null` or an empty string for none; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
+  Display name of the conversation. Trimmed; up to 100 characters. `null` or an empty string for none; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 <ParamField body="description" type="string | null">
-  Optional description for the conversation. Trimmed; up to 500 characters. `null` or an empty string for none.
+  Description of the conversation. Trimmed; up to 500 characters. `null` or an empty string for none.
 </ParamField>
 
-<ParamField body="memberIds" type="string[]">
-  Array of user IDs to add to the conversation. Defaults to `[]`. The caller's own ID is ignored if included — they are always added as admin. All IDs must belong to the same project. At most 100 items: more refuses the request with `400 chat/invalid-body`. More members can be added afterwards, one at a time, with no total limit.
+<ParamField body="memberIds" type="string[]" default="[]">
+  UUIDs of the users to add as members. The acting user's own id is ignored (they are always the admin), and repeated ids count once. At most 100 items: more refuses the request with `400 chat/invalid-body`. More members can be added afterwards, one at a time, with [Add Member](/v8/api-reference/chat/members/add-member), with no total limit. A user who doesn't exist, or with a block either way with the creator, refuses the whole request with `404 chat/user-not-found`.
 </ParamField>
 
 <ParamField body="metadata" type="object">
-  Custom key-value data to attach to the conversation, up to 64 KB as JSON; a larger object is refused with `400 chat/invalid-body`. Optional.
+  Custom key-value data to attach to the conversation, up to 64 KB as JSON; a larger object is refused with `400 chat/invalid-body`. Defaults to `{}`.
 </ParamField>
 
 <ParamField body="avatarFile" type="file">
@@ -54,11 +56,38 @@ Send a JSON body, or `multipart/form-data` when uploading the group's avatar wit
 
 ## Response
 
-Returns the created [Conversation](/v8/data-models/conversation) object with HTTP `201`. With `include=files` it includes `avatarFile`: the avatar's file, or `null` when the group was created without one or the `files-images` bundle isn't installed. To show an uploaded avatar without fetching the conversation again, send `include=files` with the upload.
+Returns the created [Conversation](/v8/data-models/conversation) with HTTP `201`. With `include=files` it includes `avatarFile`: the avatar's file, or `null` when the group was created without one or the `files-images` bundle isn't installed. To show an uploaded avatar without fetching the conversation again, send `include=files` with the upload. The response carries no `currentMember` or `memberCount`.
+
+```json
+{
+  "id": "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+  "type": "group",
+  "name": "Design team",
+  "description": null,
+  "avatarFileId": null,
+  "spaceId": null,
+  "directKey": null,
+  "createdById": "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
+  "lastMessageAt": null,
+  "postingPermission": null,
+  "metadata": {},
+  "createdAt": "2026-12-21T10:15:00.000Z",
+  "updatedAt": "2026-12-21T10:15:00.000Z"
+}
+```
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Body — 400">
+    A field is missing or has the wrong shape: `type` isn't `"group"`, `memberIds` holds more than 100 items or a value that isn't a UUID, `name` or `description` is too long, `metadata` is over 64 KB, or `actingUserId` isn't a UUID. `param` names the field.
+    ```json
+    { "error": "type: Invalid input: expected \"group\".", "code": "chat/invalid-body", "param": "type" }
+    ```
+    ```json
+    { "error": "memberIds: can hold at most 100 items.", "code": "chat/invalid-body", "param": "memberIds" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
@@ -78,7 +107,7 @@ Returns the created [Conversation](/v8/data-models/conversation) object with HTT
     }
     ```
 
-    With a user token, or with no credentials:
+    With a user token:
 
     ```json
     {
@@ -99,7 +128,7 @@ Returns the created [Conversation](/v8/data-models/conversation) object with HTT
     }
     ```
   </Accordion>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
@@ -109,6 +138,18 @@ Returns the created [Conversation](/v8/data-models/conversation) object with HTT
     The request sent `avatarFile.options`. Uploads take no options: how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not the file itself was sent, and nothing is stored. `param` names the field.
     ```json
     { "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.", "code": "chat/unsupported-param", "param": "avatarFile.options" }
+    ```
+  </Accordion>
+  <Accordion title="Unsupported File Type — 400">
+    The avatar was sent with a type other than JPEG, PNG, WebP, AVIF or TIFF. `param` names its field. `error` names the accepted formats or, for a GIF or HEIC, says why it isn't one. See [Accepted files](/v8/data-models/file#accepted-files).
+    ```json
+    { "error": "Unsupported image type: image/bmp. Image fields take JPEG, PNG, WebP, AVIF or TIFF.", "code": "chat/unsupported-file-type", "param": "avatarFile" }
+    ```
+  </Accordion>
+  <Accordion title="Unexpected File Field — 400">
+    A file was sent in a field other than `avatarFile`, or `avatarFile` holds more than one file. `param` names the field. Malformed multipart bodies get the shared `request/*` errors ([Upload errors](/v8/api-reference/getting-started#upload-errors)).
+    ```json
+    { "error": "Unexpected file field `photo`: this endpoint doesn't take a file there, or not that many.", "code": "chat/unexpected-file-field", "param": "photo" }
     ```
   </Accordion>
   <Accordion title="Client Folders Off — 400">
@@ -131,20 +172,25 @@ Returns the created [Conversation](/v8/data-models/conversation) object with HTT
     { "error": "Together with this project's base folder for conversations uploads, pathParts can take at most 500 bytes, joined by '/'.", "code": "chat/invalid-body", "param": "pathParts" }
     ```
   </Accordion>
-  <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `chat/unsupported-file-type` or `chat/unexpected-file-field` (a file in another field, or a second file in `avatarFile`), with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 chat/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 chat/invalid-image`. See [Accepted files](/v8/data-models/file#accepted-files). A file over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `conversations` kind gets `413 chat/file-too-large`, naming the limit.
-  </Accordion>
-  <Accordion title="Not signed in — 401 / 403">
-    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired. Checked before any uploaded file is read, so a request with no credentials gets `401` rather than a body or acting-user error.
-  </Accordion>
   <Accordion title="Bundle Not Installed — 403">
     Returned when an avatar is uploaded on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
     ```json
     { "error": "Conversation avatar uploads require the files-images bundle. Enable it for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+  <Accordion title="Suspended — 403">
+    The acting user is suspended, also when a service key acts as them. Nothing is created. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Acting User Not Found — 404">
+    A service key's `actingUserId` isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
@@ -152,12 +198,16 @@ Returns the created [Conversation](/v8/data-models/conversation) object with HTT
   <Accordion title="User Not Found — 404">
     A user in `memberIds` doesn't exist, or a block runs either way between them and the creator. Both get the same answer, naming that user, so it never reveals a block. Nothing is created. A block between two of the other members doesn't stop the create.
     ```json
-    { "error": "User '9b2f…' not found.", "code": "chat/user-not-found", "param": "memberIds" }
+    { "error": "User '9b2f4c6e-1a3d-4b5f-8e7a-0c2d4f6b8a19' not found.", "code": "chat/user-not-found", "param": "memberIds" }
     ```
   </Accordion>
-  <Accordion title="Image Too Large — 413">
+  <Accordion title="File Too Large — 413">
+    The avatar is over 50 MB, or over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `conversations` kind. `error` gives the limit. A whole body over 250 MB gets `413 request/body-too-large` instead.
     ```json
     { "error": "`avatarFile` is over the 50 MB per-file limit.", "code": "chat/file-too-large", "param": "avatarFile" }
+    ```
+    ```json
+    { "error": "`avatarFile` is over this project's 5 MB per-file limit for conversations uploads.", "code": "chat/file-too-large", "param": "avatarFile" }
     ```
   </Accordion>
   <Accordion title="Invalid Image — 422">
@@ -170,4 +220,23 @@ Returns the created [Conversation](/v8/data-models/conversation) object with HTT
     { "error": "Avatar file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "chat/invalid-image", "param": "avatarFile" }
     ```
   </Accordion>
+  <Accordion title="Storage Quota Reached — 429">
+    The avatar would take the project past its plan's file-storage limit. Nothing is created or stored.
+    ```json
+    {
+      "error": "Quota reached for storageFileBytes. Current: 1073000000, Action size: 2400000, Limit: 1073741824.",
+      "code": "project/quota-reached",
+      "details": { "current": 1073000000, "actionSize": 2400000, "limit": 1073741824, "metric": "storageFileBytes" }
+    }
+    ```
+  </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useConversations`](/v8/hooks/chat/conversations/use-conversations): the React hook, whose `createGroup` calls this endpoint
+- [`chat.createGroupConversation` in the Node SDK](/v8/node-sdk/chat#creategroupconversation)
+- [`chat.createGroupConversation` in the JS SDK](/v8/js-sdk/chat#creategroupconversation)
+- [Add Member](/v8/api-reference/chat/members/add-member)
+- [Update Conversation](/v8/api-reference/chat/conversations/update-conversation)
+- [Create Direct Conversation](/v8/api-reference/chat/conversations/create-direct)

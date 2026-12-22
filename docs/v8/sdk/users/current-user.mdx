@@ -3,36 +3,137 @@ title: "Current User"
 description: "Reading and updating the authenticated user's own profile"
 ---
 
-The Current User section covers everything related to the authenticated user's own data — reading their profile state and updating it. This is distinct from [User Profiles](/v8/sdk/users/user-profiles), which covers fetching other users' public profiles.
+The current user is the signed-in user of the app. Their account record is an [`AuthUser`](/v8/data-models/user#authuser): most of the public profile plus `email`, `isVerified`, `isActive`, `lastActive`, `authMethods` and `suspensions`, which only the user themselves sees. It has no `birthdate`, `location`, `avatarFileId`, `bannerFileId` or `updatedAt`; it always carries `avatarFile` and `bannerFile`. To read other users' profiles, see [User Profiles](/v8/sdk/users/user-profiles).
 
 ## Hooks
 
 <CardGroup cols={2}>
   <Card title="useUser" href="/v8/hooks/user/use-user">
-    Access the authenticated user's full profile state, including loading and error states. Provides an `updateUser` action for modifying profile data.
+    The signed-in user, an error, whether they are suspended, and `updateUser` to change their profile.
+  </Card>
+  <Card title="useUserActions" href="/v8/hooks/user/use-user-actions">
+    `updateUser`, plus `setUser` and `clearUser` to set the stored profile by hand.
+  </Card>
+  <Card title="useCheckUsernameAvailability" href="/v8/hooks/users/use-check-username-availability">
+    Whether a username is free, for an edit-profile or sign-up form.
+  </Card>
+  <Card title="useRequestAccountDeletion" href="/v8/hooks/auth/use-request-account-deletion">
+    Emails the user a code to delete their own account, with `useConfirmAccountDeletion`.
   </Card>
 </CardGroup>
 
-## What the Current User Can Do
+## What the Current User Can Change
 
-The authenticated user can update their own profile fields:
+[`updateUser`](/v8/hooks/user/use-user) changes the user's own profile. Each change is optional, but at least one is needed:
 
-- **Name** — display name shown across the platform, up to 255 characters
-- **Username** — unique handle (subject to availability)
-- **Avatar** — profile picture, uploaded as a file or set as a URL
-- **Banner** — profile banner image (file upload only)
-- **Bio** — short biography, up to 300 characters
-- **Birthdate** — optional date of birth
-- **Location** — optional geographic location (latitude/longitude)
-- **Metadata** — arbitrary JSON data for project-specific user properties
-- **Secure Metadata** — same as metadata but excluded from other users' views
+- **Name**: up to 255 characters.
+- **Username**: 3 to 30 letters (any language), digits, `_` or `-`, stored in lowercase, unique in the project.
+- **Avatar** and **banner**: an uploaded image, or removed. The avatar can also be a URL. Uploads need the `files-images` bundle.
+- **Bio**: up to 300 characters.
+- **Birthdate** and **location** (latitude and longitude).
+- **Metadata**: your own JSON object, which anyone can read on the user's public profile.
+- **Secure metadata**: a JSON object for your backend. No response returns it, the user's own included; it reaches your [webhooks](/v8/webhooks).
+
+A suspended user can still change their profile. A blank text value clears the field.
 
 ## User State
 
-The `useUser` hook returns an `AuthUser` object which contains the complete profile of the authenticated user, including fields that are not exposed in public profiles. See the [User data model](/v8/data-models/user) for the full field reference.
+`useUser` reads the profile stored by sign-in. It is set when the user signs in, signs up, switches account or gets a new access token, and is cleared on sign-out. `updateUser` shows the changes to name, username, bio, avatar and metadata at once and puts them back if the request fails.
 
-<Note>
-  The `AuthUser` type includes `authMethods` (e.g., `["password", "google"]`) and `suspensions` — fields only available for the authenticated user's own profile.
-</Note>
+`useUser` also gives `isSuspended` and `activeSuspension`, worked out from the user's `suspensions`, so you can show a suspended state. See [Suspensions](/v8/sdk/moderation/suspensions) for what a suspension blocks and the `SuspendedError` you can catch.
 
-`useUser` also derives `isSuspended` and `activeSuspension` from the user's suspensions, so you can render a suspended state ambiently. See [Suspensions](/v8/sdk/moderation/suspensions) for the full enforcement behavior and the catchable `SuspendedError`.
+## Deleting the Account
+
+A user with an email on file can delete their own account in two steps: [`useRequestAccountDeletion`](/v8/hooks/auth/use-request-account-deletion) emails a 6-digit code, valid for 10 minutes, and [`useConfirmAccountDeletion`](/v8/hooks/auth/use-confirm-account-deletion) deletes the account with it. The deletion is immediate and can't be undone; it removes and keeps the same data as [Delete User](/v8/api-reference/users/delete-user#what-is-deleted). The session then ends and no other stored account becomes active, so the app shows its signed-out screen.
+
+An account with no email (for example one created from your own user id) can't do this: your backend deletes it with [`deleteUser`](/v8/node-sdk/users#deleteuser) from `@sublay/node`.
+
+```tsx
+import { useState } from "react";
+import {
+  SublayError,
+  useConfirmAccountDeletion,
+  useRequestAccountDeletion,
+  useUser,
+} from "@sublay/react-js";
+
+export function DeleteAccount() {
+  const { user } = useUser();
+  if (!user) return null;
+  // Start again from the first step for each account.
+  return <DeleteAccountSteps key={user.id} hasEmail={!!user.email} />;
+}
+
+function DeleteAccountSteps({ hasEmail }: { hasEmail: boolean }) {
+  const requestAccountDeletion = useRequestAccountDeletion();
+  const confirmAccountDeletion = useConfirmAccountDeletion();
+  const [codeSent, setCodeSent] = useState<boolean>(false);
+  const [code, setCode] = useState<string>("");
+  const [busy, setBusy] = useState<boolean>(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  if (!hasEmail) {
+    return <p>To delete this account, contact support.</p>;
+  }
+
+  const sendCode = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await requestAccountDeletion();
+      setCodeSent(true);
+    } catch {
+      setMessage("Couldn't send the code. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirm = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await confirmAccountDeletion({ code });
+      // The account is gone and the user is signed out:
+      // this component unmounts with the rest of the signed-in screens.
+    } catch (err) {
+      setBusy(false);
+      if (err instanceof SublayError && err.code === "auth/invalid-or-expired-code") {
+        setMessage("That code is wrong or has expired. Check it, or send a new one.");
+      } else {
+        setMessage("Couldn't delete the account. Try again.");
+      }
+    }
+  };
+
+  if (!codeSent) {
+    return (
+      <button onClick={sendCode} disabled={busy}>
+        Delete my account
+      </button>
+    );
+  }
+
+  return (
+    <div>
+      <p>We emailed you a 6-digit code. Deleting your account can't be undone.</p>
+      <input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" />
+      <button onClick={confirm} disabled={busy || !code.trim()}>
+        Delete my account
+      </button>
+      <button onClick={sendCode} disabled={busy}>
+        Send a new code
+      </button>
+      {message && <p>{message}</p>}
+    </div>
+  );
+}
+```
+
+## See Also
+
+- [User data model](/v8/data-models/user)
+- [User Profiles](/v8/sdk/users/user-profiles)
+- [Update User](/v8/api-reference/users/update-user)
+- [Delete User](/v8/api-reference/users/delete-user)
+- [Erasure requests](/v8/erasure-requests)

@@ -12,30 +12,46 @@ icon: "plug"
 
 ## Overview
 
-`useFetchUserByForeignId` returns a function that fetches a user's public profile using their `foreignId` — the ID from your own system that was associated with this user during authentication.
-
-Use this when you have your own user ID and need to look up the corresponding Sublay user profile.
+`useFetchUserByForeignId` returns a function that fetches a user's public profile by their `foreignId`: the id from your own system that the user was created with, matched exactly as sent. Use it when your app knows its own user id and needs the Sublay profile. It only reads; creating a missing user takes a service key ([`fetchOrCreateUserByForeignId`](/v8/node-sdk/users#fetchorcreateuserbyforeignid) in the Node SDK). It works signed in or out; when signed in, the request carries the user's token, so the block rule below applies.
 
 <Note>
-  If the profile owner has blocked the signed-in caller, this returns `404` — the
-  same response as a user who does not exist. The reverse is not true: a user
-  *you* have blocked stays visible, so you keep a way to find and unblock them. Requires the `moderation` bundle.
+  If the user has blocked the signed-in user, this rejects with `user/not-found`, the same as for a user who doesn't exist. The reverse isn't true: a user *you* have blocked stays visible, so you keep a way to find and unblock them. Requires the `moderation` bundle.
 </Note>
 
 ## Usage Example
 
 ```tsx
-import { useFetchUserByForeignId } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useFetchUserByForeignId, useUser, SublayError, type User } from "@sublay/react-js";
 
-function UserCard({ myUserId }: { myUserId: string }) {
-  const fetchUser = useFetchUserByForeignId();
+export function LinkedProfile({ appUserId }: { appUserId: string }) {
+  const { user: me } = useUser();
+  const fetchUserByForeignId = useFetchUserByForeignId();
+  const [profile, setProfile] = useState<User | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
 
-  const load = async () => {
-    const user = await fetchUser({ foreignId: myUserId });
-    console.log(user);
-  };
+  useEffect(() => {
+    let cancelled = false;
+    setProfile(null);
+    setMessage(null);
+    fetchUserByForeignId({ foreignId: appUserId })
+      .then((u) => !cancelled && setProfile(u))
+      .catch((err) => {
+        if (cancelled) return;
+        setMessage(
+          err instanceof SublayError && err.code === "user/not-found"
+            ? "This person hasn't joined yet."
+            : "Couldn't load this profile. Try again later.",
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [appUserId, me?.id, fetchUserByForeignId]);
 
-  return <button onClick={load}>Load Profile</button>;
+  if (message) return <p>{message}</p>;
+  if (!profile) return <p>Loading...</p>;
+  return <p>{profile.name ?? profile.username}</p>;
 }
 ```
 
@@ -48,7 +64,7 @@ The hook returns a function. That function accepts:
 </ParamField>
 
 <ParamField body="include" type="UserIncludeParam">
-  Optional. A single value or an array; the only value is `"files"`. It adds the user's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Without it those keys are absent.
+  A single value or an array; the only value is `"files"`. It adds the user's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Without it those keys are absent.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
@@ -60,6 +76,22 @@ The hook returns a function. That function accepts:
 
 ## Returns
 
-<ResponseField name="User" type="User">
-  The user's public profile. When `spaceReputation` is requested, it carries an added `spaceReputation` number. See [User data model](/v8/data-models/user) and [Reputation](/v8/data-models/reputation).
-</ResponseField>
+The function resolves to the [User](/v8/data-models/user): the public profile, the same for every caller (never `email`, `isVerified`, suspensions or `secureMetadata`, even for the signed-in user's own profile; those are on [`useUser`](/v8/hooks/user/use-user)). With `include: "files"` it carries `avatarFile` and `bannerFile`; with `spaceReputation`, a `spaceReputation` number.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror):
+
+| Code | Meaning |
+|---|---|
+| `user/not-found` | No such user, or the user has blocked the signed-in user. |
+| `user/invalid-query` | `foreignId` is blank or over 255 characters. |
+
+It throws before sending anything when the `foreignId` is empty. The endpoint page lists every code.
+
+## See Also
+
+- [Fetch User by Foreign ID](/v8/api-reference/users/fetch-user-by-foreign-id)
+- [`useUser`](/v8/hooks/user/use-user), for the signed-in user's own account
+- [User Profiles guide](/v8/sdk/users/user-profiles)
+- [User data model](/v8/data-models/user)

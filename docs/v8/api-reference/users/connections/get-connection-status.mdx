@@ -1,7 +1,7 @@
 ---
 title: "Fetch Connection Status"
 api: "GET /v8/:projectId/users/:userId/connection"
-description: "Check the connection status between the authenticated user and another user"
+description: "Check the connection between the signed-in user and another user, in either direction"
 ---
 
 | Request | `GET /v8/:projectId/users/:userId/connection` |
@@ -10,9 +10,11 @@ description: "Check the connection status between the authenticated user and ano
 | **Bundle** | [`connections`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Returns the connection status between the authenticated user and the specified user. `isConnected` is `true` only for an accepted connection. Whenever a connection record exists between the two users, pending and declined included, the response also carries it under `connection`; whether a relationship exists at all is shown by the presence of `connection`, not by `isConnected`.
+Returns the connection between the signed-in user, or the user a service key names in `actingUserId`, and the user in the path, in either direction: a request you sent, one you received, or an accepted connection. `isConnected` is `true` only for an accepted connection. Whenever a connection record exists between the two users, pending and declined included, the response also carries it under `connection`; whether a relationship exists at all is shown by the presence of `connection`, not by `isConnected`. Use it to pick what a connect button shows.
 
-A decline is silent. Only the receiver sees a declined request as `status: "declined"`; the requester sees it as `status: "pending"` with `respondedAt: null`.
+A decline is silent. Only the receiver sees a declined request as `status: "declined"`; the requester sees it as `status: "pending"` with `respondedAt: null`. This is also where the receiver finds the ID of a request they declined, to [accept](/v8/api-reference/connections/accept-connection) it later: declined requests aren't in the received pending list.
+
+The answer is `{ "isConnected": false }` whenever there is no record: for a user who doesn't exist, and after a block between the two users (a block deletes the record). Reading the status changes nothing, and suspended users may read it.
 
 ## Path Parameters
 
@@ -23,7 +25,7 @@ A decline is silent. Only the receiver sees a declined request as `status: "decl
 ## Query Parameters
 
 <ParamField query="include" type="string | string[]">
-  `files` — adds the user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  `files` — adds the other user's `avatarFile` inside `connection`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is refused with `400 connection/invalid-query`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 <ParamField query="actingUserId" type="string">
@@ -39,7 +41,7 @@ On success, returns HTTP `200`:
 </ResponseField>
 
 <ResponseField name="connection" type="object">
-  The [connection row](/v8/data-models/connection#connectionrow) between the two users, seen from the authenticated user's side. Present whenever a connection record exists (pending, accepted or declined); absent when there is none.
+  The [connection row](/v8/data-models/connection#connectionrow) between the two users, seen from the acting user's side. Present whenever a connection record exists (pending, accepted or declined); absent when there is none.
   <Expandable title="properties">
     <ResponseField name="id" type="string">
       ID of the connection record.
@@ -48,7 +50,7 @@ On success, returns HTTP `200`:
       A [user summary](/v8/data-models/user#user-summary) of the other user (the user in the path); its `avatarFile` comes with `include=files`.
     </ResponseField>
     <ResponseField name="type" type="string">
-      `"sent"` if the authenticated user sent the request; `"received"` if they received it.
+      `"sent"` if the acting user sent the request; `"received"` if they received it. Kept after the request is accepted.
     </ResponseField>
     <ResponseField name="message" type="string | null">
       The note sent with the request, or `null`.
@@ -73,12 +75,22 @@ On success, returns HTTP `200`:
 | Declined, seen by the receiver | `false` | present, `status: "declined"`, `type: "received"` |
 | Declined, seen by the requester | `false` | present, `status: "pending"`, `type: "sent"`, `respondedAt: null` |
 
-```json A pending request the authenticated user sent
+```json A pending request the acting user sent
 {
   "isConnected": false,
   "connection": {
-    "id": "c3d4e5f6-...",
-    "user": { "id": "9f8e7d6c-...", "username": "jane", "name": "Jane", "avatar": null },
+    "id": "8f0c2d4e-6a1b-4c3d-9e2f-1a0b9c8d7e6f",
+    "user": {
+      "id": "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
+      "foreignId": null,
+      "role": "visitor",
+      "name": "Jane",
+      "username": "jane",
+      "avatar": null,
+      "avatarFileId": null,
+      "reputation": 12,
+      "metadata": {}
+    },
     "type": "sent",
     "message": "Great meeting you at the event!",
     "status": "pending",
@@ -95,6 +107,26 @@ On success, returns HTTP `200`:
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Params — 400">
+    ```json
+    {
+      "error": "Invalid user id: expected a UUID.",
+      "code": "connection/invalid-params",
+      "param": "userId"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Query — 400">
+    An unknown `include` value, or an `actingUserId` that isn't a UUID. `param` names it.
+
+    ```json
+    {
+      "error": "actingUserId: Invalid UUID format.",
+      "code": "connection/invalid-query",
+      "param": "actingUserId"
+    }
+    ```
+  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -114,6 +146,8 @@ On success, returns HTTP `200`:
     ```
   </Accordion>
   <Accordion title="Self-Check — 400">
+    The user in the path is the acting user.
+
     ```json
     {
       "error": "Cannot check connection status with yourself.",
@@ -132,4 +166,8 @@ On success, returns HTTP `200`:
 ## See Also
 
 - [`useFetchConnectionStatus` hook](/v8/hooks/connections/use-fetch-connection-status)
+- [`useConnectionManager` hook](/v8/hooks/connections/use-connection-manager), for a connect button
+- [Node SDK: `users.fetchConnectionStatus`](/v8/node-sdk/users#fetchconnectionstatus)
+- [JS SDK: `users.fetchConnectionStatus`](/v8/js-sdk/users#fetchconnectionstatus)
+- [Request Connection](/v8/api-reference/users/connections/request-connection)
 - [Connection data model](/v8/data-models/connection)

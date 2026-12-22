@@ -12,22 +12,69 @@ icon: "cube"
 
 ## Overview
 
-Combines follow status fetching and toggle actions into a single hook. On mount, loads whether the current user follows `userId`, then provides a `toggleFollow` function to follow or unfollow in one call.
+`useFollowManager` backs a follow button. On mount it loads whether the signed-in user follows `userId`, then `toggleFollow` follows or unfollows. It holds only that one flag: no follower count (see the example) and no follow ID (use [`useFetchFollowStatus`](/v8/hooks/follows/use-fetch-follow-status) for the follow row).
+
+It needs a signed-in user other than `userId`. Signed out, or on your own profile, it never loads: `loading` stays `true` and `isFollowing` stays `null`, so don't render the button there. For the rules a follow follows (blocks, suspension, the notification it sends), see [Follow User](/v8/api-reference/users/follows/follow-user).
 
 For integration guidance, see [Relationships — useFollowManager](/v8/sdk/relationships/use-follow-manager).
 
 ## Usage Example
 
-```tsx
-import { useFollowManager } from "@sublay/react-js";
+A follow button with the follower count. The count reloads whenever `isFollowing` changes, so it follows a successful toggle.
 
-function FollowButton({ userId }: { userId: string }) {
+```tsx
+import { useEffect, useState } from "react";
+import {
+  useFetchFollowersCountByUserId,
+  useFollowManager,
+  useUser,
+} from "@sublay/react-js";
+
+export function FollowSection({ userId }: { userId: string }) {
+  const { user } = useUser();
+  // The hook keeps its own state: start fresh for each account and profile.
+  return <FollowButtonWithCount key={`${user?.id ?? "signed-out"}:${userId}`} userId={userId} />;
+}
+
+function FollowButtonWithCount({ userId }: { userId: string }) {
+  const { user } = useUser();
   const { isFollowing, loading, toggleFollow } = useFollowManager({ userId });
+  const fetchFollowersCount = useFetchFollowersCountByUserId();
+  const [count, setCount] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchFollowersCount({ userId })
+      .then((n) => {
+        if (!cancelled) setCount(n);
+      })
+      .catch(() => {
+        if (!cancelled) setCount(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, user?.id, isFollowing, fetchFollowersCount]);
+
+  const countLabel = count === null ? null : <span>{count} followers</span>;
+
+  // Signed out or on your own profile: the hook never loads, so show no button.
+  if (!user || user.id === userId) return countLabel;
+
+  const onClick = async () => {
+    setBusy(true);
+    await toggleFollow(); // never rejects: on failure isFollowing stays as it was
+    setBusy(false);
+  };
 
   return (
-    <button onClick={toggleFollow} disabled={loading || isFollowing === null}>
-      {isFollowing ? "Unfollow" : "Follow"}
-    </button>
+    <div>
+      <button onClick={onClick} disabled={loading || busy || isFollowing === null}>
+        {isFollowing ? "Unfollow" : "Follow"}
+      </button>
+      {countLabel}
+    </div>
   );
 }
 ```
@@ -35,19 +82,34 @@ function FollowButton({ userId }: { userId: string }) {
 ## Parameters
 
 <ParamField body="userId" type="string" required>
-  The ID of the target user.
+  The ID of the user to follow or unfollow.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="isFollowing" type="boolean | null">
-  `true` if following, `false` if not, `null` while the initial status is loading.
+  `true` if the signed-in user follows `userId`, `false` if not. `null` until the status has loaded, and for good when the hook mounts signed out or with `userId` set to the signed-in user. After a sign-out, or a change of `userId` to your own, the last value stays (see Notes). If loading the status fails, it is `false`, the same as not following; the failure is only logged.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` while the initial status check is in progress.
+  `true` while the status loads. It starts `true` and stays `true` when the hook mounts signed out or with `userId` set to the signed-in user; after a sign-out it keeps its last value. Following or unfollowing doesn't set it.
 </ResponseField>
 
 <ResponseField name="toggleFollow" type="() => Promise<void>">
-  Follows the user if not currently following; unfollows if currently following. No-ops while loading or if `userId` is the current user's own ID. A failed request doesn't reject: it is logged and `isFollowing` stays as it was.
+  Follows `userId` when `isFollowing` is `false`; unfollows when it is `true`. Does nothing while `isFollowing` is `null`, while `loading`, or for your own ID. `isFollowing` changes only after the request succeeds: there is no optimistic update and nothing to roll back. A failed request (for example `user/suspended`, or a block, which reads as `follow/user-not-found`) doesn't reject: it is logged and `isFollowing` stays as it was. It has no in-progress flag, so guard against double clicks yourself, as the example does.
 </ResponseField>
+
+## Notes
+
+- **Changing account or `userId`.** The status reloads for a new signed-in user or a new `userId`, but the previous value stays until the new one arrives, and after signing out the last value stays. A late answer for a previous `userId` can also land last. Give the component a `key` built from the user ID and `userId`, as the example does.
+- **Counts and lists don't update.** The hook changes no other state: reload counts and follower lists yourself after a toggle.
+- **Catching errors.** To show why a follow failed, call [`useFollowUser`](/v8/hooks/follows/use-follow-user) and [`useUnfollowUserByUserId`](/v8/hooks/follows/use-unfollow-user-by-user-id), which reject.
+
+## See Also
+
+- [Relationships — useFollowManager](/v8/sdk/relationships/use-follow-manager)
+- [useFollowUser](/v8/hooks/follows/use-follow-user)
+- [useUnfollowUserByUserId](/v8/hooks/follows/use-unfollow-user-by-user-id)
+- [useFetchFollowStatus](/v8/hooks/follows/use-fetch-follow-status)
+- [useFetchFollowersCountByUserId](/v8/hooks/follows/use-fetch-followers-count-by-user-id)
+- [Follow data model](/v8/data-models/follow)

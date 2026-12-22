@@ -10,7 +10,7 @@ description: "Get the current user's conversations, ordered by most recent activ
 | **Bundle** | [`chat`](/v8/bundles) |
 | **Rate limit** | 120 requests per minute per IP |
 
-Returns a cursor-paginated list of `ConversationPreview` objects for the acting user. Only active memberships are included. A space chat is included only while the acting user is an active member of its space and can see it ([visibility](/v8/data-models/space#visibility)); a pending, rejected or banned member, or someone who left the space, doesn't get it even while they still hold a conversation membership. Results are ordered by `lastMessageAt` descending (conversations with no messages appear last), then by `createdAt` descending, then by `id`, so every conversation has one place in the order and no page skips or repeats one.
+Returns a cursor-paginated list of `ConversationPreview` objects for the acting user. Only active memberships are included. A space chat is included only while the acting user is an active member of its space and can see it ([visibility](/v8/data-models/space#visibility)); a pending, rejected or banned member, or someone who left the space, doesn't get it even while they still hold a conversation membership. Results are ordered by `lastMessageAt` descending (conversations with no messages appear last), then by `createdAt` descending, then by `id`, so every conversation has one place in the order and no page skips or repeats one. Any new message sets `lastMessageAt`, a thread reply included, so a reply moves its conversation up even though `lastMessage` stays the latest top-level message.
 
 <Note>
   A `direct` conversation stays out of both parties' lists until it has a first message, so an opened-but-never-sent DM is invisible to the other side. A DM whose messages were later [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages) stays listed, its last message the placeholder. `group` and `space` conversations appear from creation.
@@ -28,8 +28,8 @@ To fetch a single conversation in this same shape — one that was paginated out
   Continue after the last conversation of a previous response. Leave it out on the first request, then pass `pagination.nextCursor` from the previous response, unchanged. The cursor is opaque: don't build or parse it. One that can't be read returns `400 chat/invalid-cursor`. Keep `types` the same across the pages of one list.
 </ParamField>
 
-<ParamField query="limit" type="number">
-  Number of conversations to return per page. Defaults to `20`. Maximum `50`.
+<ParamField query="limit" type="number" default={20}>
+  Conversations per page: a whole number from `1` to `50`. Any other value returns `400 chat/invalid-query`.
 </ParamField>
 
 <ParamField query="include" type="string | string[]">
@@ -47,7 +47,7 @@ To fetch a single conversation in this same shape — one that was paginated out
 
   <Expandable title="ConversationPreview fields">
     <ResponseField name="unreadCount" type="number">
-      Number of unread messages in this conversation for the acting user.
+      Top-level messages from other users sent after the acting user's `lastReadAt` (all of them when it is `null`). Thread replies, deleted and removed messages and the user's own messages don't count.
     </ResponseField>
 
     <ResponseField name="memberCount" type="number">
@@ -62,7 +62,7 @@ To fetch a single conversation in this same shape — one that was paginated out
       Whether the acting user has muted this conversation indefinitely. A forever mute returns `mutedForever: true` with `mutedUntil: null` — the far-future storage sentinel is never exposed as a date. Read the boolean; never string-match a date.
     </ResponseField>
 
-    <ResponseField name="lastMessage" type="ChatMessage | null">
+    <ResponseField name="lastMessage" type="ConversationPreviewLastMessage | null">
       The most recent top-level [message](/v8/data-models/chat-message) in the conversation (thread replies are never the last message), or `null` if there is none. A [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages) last message is shown as its placeholder, by the same rules as everywhere else: `content`, `gif` and `files` are empty, and a removed one's `userId` and `user` are `null` unless it's the viewer's own. A preview with only the fields below, not the full message the `message:created` socket event delivers: `content` is cut to 100 characters, `user` is set only in group and space conversations, and fields such as `mentions`, `quotedMessage`, `reactionCounts` and `parentMessageId` are not included. Its timestamps are UTC ISO strings ending in `Z`.
 
       <Expandable title="lastMessage fields">
@@ -100,7 +100,7 @@ To fetch a single conversation in this same shape — one that was paginated out
     </ResponseField>
 
     <ResponseField name="otherMembers" type="object[]">
-      Up to 5 active members of the conversation other than the acting user, each as a [user summary](/v8/data-models/user#user-summary) (with `avatarFile` when `include` contains `files`). Populated for `direct` and `group` conversations only — a DM/group has no `name`, so the counterparty is how a client renders the title and avatar. Capped at 5 (a preview avatar stack needs a few, not all — use `memberCount` for the full group total). Always an empty array (`[]`) for `space` conversations, whose membership can be large and which carry their own `name`. Ordered by member join time.
+      Up to 5 active members of the conversation other than the acting user, each as a [user summary](/v8/data-models/user#user-summary) (with `avatarFile` when `include` contains `files`). Populated for `direct` and `group` conversations only: a direct conversation has no `name`, and a group may have none, so the other members are how a client titles and pictures the row. Capped at 5 (a preview avatar stack needs a few, not all — use `memberCount` for the full group total). Always an empty array (`[]`) for `space` conversations, whose membership can be large. A space chat has no `name` either until its space's admins or moderators set one with [Update Conversation](/v8/api-reference/chat/conversations/update-conversation), so title it from its space (`spaceId`). Ordered by member join time.
     </ResponseField>
   </Expandable>
 </ResponseField>
@@ -116,11 +116,52 @@ To fetch a single conversation in this same shape — one that was paginated out
   </Expandable>
 </ResponseField>
 
+```json
+{
+  "data": [
+    {
+      "id": "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+      "type": "group",
+      "name": "Design team",
+      "description": null,
+      "avatarFileId": null,
+      "spaceId": null,
+      "directKey": null,
+      "createdById": "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
+      "lastMessageAt": "2026-12-21T09:40:12.000Z",
+      "postingPermission": null,
+      "metadata": {},
+      "createdAt": "2026-12-01T08:00:00.000Z",
+      "updatedAt": "2026-12-01T08:00:00.000Z",
+      "unreadCount": 2,
+      "memberCount": 4,
+      "mutedUntil": null,
+      "mutedForever": false,
+      "lastMessage": {
+        "id": "e1a3c5e7-9b2d-4f6a-8c0e-2a4c6e8b0d13",
+        "conversationId": "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+        "content": "Shipping the new onboarding today",
+        "gif": null,
+        "userId": "8c2e4f6a-1b3d-4a5c-9e7f-0d2b4c6e8a17",
+        "moderationStatus": null,
+        "userDeletedAt": null,
+        "createdAt": "2026-12-21T09:40:12.000Z",
+        "user": { "id": "8c2e4f6a-1b3d-4a5c-9e7f-0d2b4c6e8a17", "foreignId": null, "role": "visitor", "name": "Maya Cohen", "username": "maya", "avatar": null, "avatarFileId": null, "reputation": 12, "metadata": {} }
+      },
+      "otherMembers": [
+        { "id": "8c2e4f6a-1b3d-4a5c-9e7f-0d2b4c6e8a17", "foreignId": null, "role": "visitor", "name": "Maya Cohen", "username": "maya", "avatar": null, "avatarFileId": null, "reputation": 12, "metadata": {} }
+      ]
+    }
+  ],
+  "pagination": { "nextCursor": "eyJ2IjoxLCJsYXN0TWVzc2FnZUF0Ijoi…", "hasMore": true }
+}
+```
+
 ## Error Responses
 
 <AccordionGroup>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
     ```
@@ -148,7 +189,7 @@ To fetch a single conversation in this same shape — one that was paginated out
     }
     ```
   </Accordion>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
@@ -171,9 +212,18 @@ To fetch a single conversation in this same shape — one that was paginated out
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useConversations`](/v8/hooks/chat/conversations/use-conversations): the React hook
+- [`chat.fetchConversations` in the Node SDK](/v8/node-sdk/chat#fetchconversations)
+- [`chat.fetchConversations` in the JS SDK](/v8/js-sdk/chat#fetchconversations)
+- [Fetch Conversation Preview](/v8/api-reference/chat/conversations/fetch-conversation-preview)
+- [Fetch Unread Count](/v8/api-reference/chat/conversations/unread-count)
+- [ConversationPreview](/v8/data-models/conversation#conversationpreview)

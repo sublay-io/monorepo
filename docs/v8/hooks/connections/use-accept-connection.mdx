@@ -12,20 +12,49 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that accepts an incoming connection request that is pending or that the current user declined earlier. The current user must be authenticated and must be the recipient of the request.
+Returns a function that accepts a connection request the signed-in user received, by the connection's ID. A pending request can be accepted, and so can one the signed-in user declined earlier. Only the receiver can accept. Take the ID from [`useFetchReceivedPendingConnections`](/v8/hooks/connections/use-fetch-received-pending-connections) for a pending request, or from [`useFetchConnectionStatus`](/v8/hooks/connections/use-fetch-connection-status) for one the user declined. Accepting sends the requester a [`connection-accepted`](/v8/data-models/app-notification#connection-accepted) notification (with the `notifications` bundle).
+
+The user must be signed in: signed out, it throws before sending anything. Nothing else reloads: remove the request from your pending list and refresh counts yourself. For accept and decline on a profile page, [`useConnectionManager`](/v8/hooks/connections/use-connection-manager) tracks the state for you.
 
 ## Usage Example
 
 ```tsx
-import { useAcceptConnection } from "@sublay/react-js";
+import { useState } from "react";
+import { SublayError, useAcceptConnection } from "@sublay/react-js";
 
-function PendingRequest({ connectionId }: { connectionId: string }) {
+export function AcceptButton({
+  connectionId,
+  onAccepted,
+}: {
+  connectionId: string;
+  onAccepted: () => void;
+}) {
   const acceptConnection = useAcceptConnection();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const handleAccept = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await acceptConnection({ connectionId });
+      onAccepted();
+    } catch (err) {
+      const code = err instanceof SublayError ? err.code : undefined;
+      if (code === "connection/not-pending") onAccepted(); // already accepted
+      else if (code === "connection/not-found") setMessage("This request was withdrawn.");
+      else if (code === "user/suspended") setMessage("Your account is suspended, so you can't accept requests.");
+      else setMessage("Couldn't accept. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <button onClick={() => acceptConnection({ connectionId })}>
-      Accept
-    </button>
+    <div>
+      <button onClick={handleAccept} disabled={busy}>Accept</button>
+      {message && <p>{message}</p>}
+    </div>
   );
 }
 ```
@@ -39,7 +68,7 @@ The hook returns a function. That function accepts:
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+  A single value or an array; the only value is `"files"`, which adds the requester's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
 ## Returns
@@ -47,11 +76,11 @@ The hook returns a function. That function accepts:
 A `Promise<ConnectionRow>` that resolves to the accepted connection, seen from the signed-in user's side (the receiver). See [ConnectionRow](/v8/data-models/connection#connectionrow).
 
 <ResponseField name="id" type="string">
-  The connection's ID. Accept, decline and remove take it.
+  The connection's ID. Either user passes it to [`useRemoveConnection`](/v8/hooks/connections/use-remove-connection) to disconnect.
 </ResponseField>
 
 <ResponseField name="user" type="UserSummary">
-  The user who sent the request. Public profile fields only.
+  The user who sent the request, as a [user summary](/v8/data-models/user#user-summary).
 </ResponseField>
 
 <ResponseField name="type" type='"sent" | "received"'>
@@ -74,7 +103,23 @@ A `Promise<ConnectionRow>` that resolves to the accepted connection, seen from t
   ISO timestamp of when the request was accepted.
 </ResponseField>
 
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror):
+
+| Code | Meaning |
+|---|---|
+| `connection/not-found` | No such request, the signed-in user isn't part of it, or it was withdrawn or deleted by a block. |
+| `connection/forbidden` | The signed-in user sent this request: only the receiver accepts. |
+| `connection/not-pending` | The request is already accepted. |
+| `user/suspended` | The signed-in user is suspended (a [`SuspendedError`](/v8/sdk/moderation/suspensions), with `reason` and `endDate`). |
+| `connection/invalid-params` | `connectionId` isn't a UUID. |
+
+It throws before sending anything, with no code, when signed out or when `connectionId` is empty. The endpoint page lists every code.
+
 ## See Also
 
+- [Accept Connection](/v8/api-reference/connections/accept-connection)
 - [useDeclineConnection](/v8/hooks/connections/use-decline-connection) — decline instead of accept
 - [useFetchReceivedPendingConnections](/v8/hooks/connections/use-fetch-received-pending-connections) — list pending requests to accept
+- [useConnectionManager](/v8/hooks/connections/use-connection-manager) — accept and decline with state

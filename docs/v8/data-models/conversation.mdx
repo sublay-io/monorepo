@@ -3,7 +3,7 @@ title: "Conversation"
 description: "The shape of a conversation object returned by the Chat API and SDK"
 ---
 
-A `Conversation` represents a messaging thread between two or more participants. Sublay supports three conversation types: **direct** (1:1 DMs), **group** (multi-member chat), and **space** (a single shared chat channel attached to a Space).
+A `Conversation` is a chat between users, in the [`chat`](/v8/bundles) bundle. There are three types: **direct** (two users), **group** (members an admin manages), and **space** (the one chat of a [space](/v8/data-models/space), which also needs the `spaces` bundle). Each user's participation is a [ConversationMember](/v8/data-models/conversation-member).
 
 ## Properties
 
@@ -11,20 +11,20 @@ A `Conversation` represents a messaging thread between two or more participants.
 |----------|------|-------------|
 | `id` | `string` | Unique conversation identifier (UUID). |
 | `type` | `"direct" \| "group" \| "space"` | Conversation type. |
-| `name` | `string \| null` | Display name (max 100 characters). Always `null` for direct conversations. |
-| `description` | `string \| null` | Optional description (max 500 characters). Used for group and space conversations. |
+| `name` | `string \| null` | Display name (max 100 characters). Set on a group when it is [created](/v8/api-reference/chat/conversations/create-group) or with [Update Conversation](/v8/api-reference/chat/conversations/update-conversation); a space conversation has none until its space's admins or moderators set one with Update Conversation. Always `null` for direct conversations. |
+| `description` | `string \| null` | Description (max 500 characters), set like `name`. Always `null` for direct conversations. |
 | `spaceId` | `string \| null` | The Space this conversation belongs to. Set only when `type` is `"space"`. |
 | `directKey` | `string \| null` | Identifies the pair of members of a `direct` conversation. Set on direct conversations only; `null` for group and space conversations. |
-| `createdById` | `string \| null` | ID of the user who created the conversation. `null` for auto-created space conversations. |
+| `createdById` | `string \| null` | ID of the user who created the conversation: for a direct conversation, the one who started it; for a space conversation, the first member who opened it. `null` once that user's account is deleted. |
 | `avatarFileId` | `string \| null` | ID of the conversation's avatar file: uploaded as `avatarFile` on [Create Group Conversation](/v8/api-reference/chat/conversations/create-group) or [Update Conversation](/v8/api-reference/chat/conversations/update-conversation), and removed with `removeFileIds` on the update. |
 | `avatarFile` | `File \| null \| undefined` | Present only when the request's `include` contains `"files"`, on every conversation read and write (previews included): the avatar [File](/v8/data-models/file), or `null` when the conversation has none or the `files-images` bundle isn't installed. Always sent to members in the [`conversation:updated`](/v8/sdk/chat/real-time) event when the avatar changes. |
-| `lastMessageAt` | `Date \| null` | Timestamp of the most recent message. Used for conversation list sorting. `null` if no messages have been sent. |
+| `lastMessageAt` | `string \| null` | When the most recent message was sent, a thread reply included (ISO timestamp). Conversation lists are sorted by it. `null` until the first message. |
 | `postingPermission` | `"members" \| "team" \| null` | Who can post in the conversation: any active member (`"members"`), or only the space's admins and moderators, including those of the spaces above it (`"team"`). Only set for `space` conversations. `null` for direct and group conversations. |
-| `metadata` | `Record<string, any>` | Custom key-value data. Limited to 64 KB. |
-| `memberCount` | `number \| undefined` | Total number of active members. Returned by Fetch Conversation and Fetch Space Conversation, and on every `ConversationPreview`. |
-| `currentMember` | `ConversationMember \| null \| undefined` | The requesting user's own membership row, with their mute state. Returned by Fetch Conversation and Fetch Space Conversation; `null` when they have no row. |
-| `createdAt` | `Date` | Timestamp when the conversation was created. |
-| `updatedAt` | `Date` | Timestamp of the last update. |
+| `metadata` | `Record<string, any>` | Custom key-value data, up to 64 KB. Set when a group is [created](/v8/api-reference/chat/conversations/create-group); no endpoint changes it afterwards. `{}` for direct and space conversations. |
+| `memberCount` | `number \| undefined` | Number of active members. Returned by [Fetch Conversation](/v8/api-reference/chat/conversations/fetch-conversation), [Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) and [Update Conversation](/v8/api-reference/chat/conversations/update-conversation), and on every `ConversationPreview`. |
+| `currentMember` | `ConversationMember \| null \| undefined` | The requesting user's own membership row, with their mute state. Returned by the same three endpoints (not on a preview); `null` when they have no row. |
+| `createdAt` | `string` | When the conversation was created (ISO timestamp). |
+| `updatedAt` | `string` | When the conversation was last changed (ISO timestamp). |
 
 ## ConversationPreview
 
@@ -32,12 +32,12 @@ When listing conversations (e.g. in an inbox), the API returns `ConversationPrev
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `unreadCount` | `number` | Number of messages sent after the current user's `lastReadAt`. |
+| `unreadCount` | `number` | Top-level messages from other users sent after the current user's `lastReadAt` (all of them when it is `null`). Thread replies, deleted and removed messages don't count. |
 | `memberCount` | `number` | Total number of active members. |
 | `mutedUntil` | `string \| null` | When the current user's timed mute of the conversation ends (ISO timestamp). `null` when they haven't muted it, or muted it with no end (see `mutedForever`). |
 | `mutedForever` | `boolean` | `true` when the current user muted the conversation with no end. |
 | `lastMessage` | `ConversationPreviewLastMessage \| null` | The most recent top-level message in the conversation (thread replies are never the last message), as a preview subset — see [ConversationPreviewLastMessage](#conversationpreviewlastmessage). `null` if there is no top-level message. A [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages) last message is shown as its placeholder. |
-| `otherMembers` | `UserSummary[]` | Up to 5 active members other than the current user, as [user summaries](/v8/data-models/user#user-summary) (each with `avatarFile` when `include` contains `"files"`). Populated for `direct` and `group` conversations (a DM/group has no `name`, so the counterparty supplies the title/avatar); capped at 5 (use `memberCount` for the group total); empty for `space` conversations. |
+| `otherMembers` | `UserSummary[]` | Up to 5 active members other than the current user, as [user summaries](/v8/data-models/user#user-summary) (each with `avatarFile` when `include` contains `"files"`). Populated for `direct` and `group` conversations (a direct conversation has no `name` and a group may have none, so the other members supply the title and avatar); capped at 5 (use `memberCount` for the group total); empty for `space` conversations, which have no `name` until one is set: title a space chat from its space (`spaceId`). |
 
 ### ConversationPreviewLastMessage
 
@@ -49,8 +49,8 @@ When listing conversations (e.g. in an inbox), the API returns `ConversationPrev
 | `gif` | `GifData \| null` | The GIF, if any. `null` on a placeholder. |
 | `userId` | `string \| null` | The sender's ID. `null` on a removed message for everyone but its author, and when the sender's account was deleted. |
 | `moderationStatus` | `"removed" \| null` | The message's moderation status. |
-| `userDeletedAt` | `Date \| null` | Set when the sender deleted the message, or their account was deleted. |
-| `createdAt` | `Date` | When the message was sent. |
+| `userDeletedAt` | `string \| null` | Set when the sender deleted the message, or their account was deleted (ISO timestamp). |
+| `createdAt` | `string` | When the message was sent (ISO timestamp). |
 | `files` | `File[] \| undefined` | The message's files. Present only when `include` contains `"files"`; `[]` on a placeholder and without the `files-images` bundle. |
 | `user` | `UserSummary \| null` | The sender as a user summary (its `avatarFile` with `include=files`), on `group` and `space` conversations only (a DM's counterparty is in `otherMembers`). `null` on `direct` conversations and whenever `userId` is `null`. |
 
@@ -60,12 +60,13 @@ The preview carries no mentions, quotes or reactions.
 
 | Type | Description |
 |------|-------------|
-| `direct` | A private 1:1 DM between two users. Only one direct conversation can exist per user pair per project. |
-| `group` | A multi-member chat created by a user. Members can have `admin` or `member` roles. |
-| `space` | The shared chat channel for a Space. Exactly one space conversation exists per Space. Created automatically when the Space is created. Only an active member of a space they can see ([visibility](/v8/data-models/space#visibility)) can use it: to anyone else it answers `404 chat/not-found`, like a conversation that doesn't exist (see [who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)). |
+| `direct` | Two users, at most one conversation per pair in a project ([Create Direct Conversation](/v8/api-reference/chat/conversations/create-direct) returns the existing one). Members have no role. It can't be updated, deleted or left, and no one can be added. It stays out of both users' conversation lists until its first message. |
+| `group` | Created by a user, who becomes its `admin`. Admins add and remove members, change roles, update and delete it; any member can leave, except the last admin. |
+| `space` | The one chat of a space. It is created when the first active member of the space opens it with [Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation), which also gives each member their row. Members have no role in it: the space's admins and moderators (also from a space above) update it and set `postingPermission`, and its admins delete it. Only an active member of a space they can see ([visibility](/v8/data-models/space#visibility)) can use it; power from a space above without membership here gives no access. To anyone else it answers `404 chat/not-found`, like a conversation that doesn't exist (see [who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)). Deleting the space deletes it. |
 
 ## See Also
 
 - [ConversationMember](/v8/data-models/conversation-member) — member rows linked to this conversation
 - [ChatMessage](/v8/data-models/chat-message) — messages that belong to this conversation
 - [Space](/v8/data-models/space) — the parent Space for `type: "space"` conversations
+- [List Conversations](/v8/api-reference/chat/conversations/list-conversations) — the `ConversationPreview` list

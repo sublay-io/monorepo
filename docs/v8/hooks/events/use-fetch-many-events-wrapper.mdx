@@ -1,5 +1,5 @@
 ---
-title: "useFetchManyEventsWrapper"
+title: "List events"
 description: "Stateful, paginated events list with sorting and load-more"
 icon: "plug"
 ---
@@ -12,35 +12,75 @@ icon: "plug"
 
 ## Overview
 
-`useFetchManyEventsWrapper` wraps [`useFetchManyEvents`](/v8/hooks/events/use-fetch-many-events) into a ready-to-render list: it holds the accumulated `events`, tracks `loading`/`hasMore`, manages sort state, and exposes `loadMore` and `refetch`. It mirrors `useFetchManyEntitiesWrapper`. Visibility is enforced server-side, so the list only contains events the current user may see. The space's active admins and moderators, and those of the spaces above it, see every event in their space, `invite` events included; a host who isn't an active member of the event's space sees only what a regular viewer would. See [Event visibility](/v8/data-models/event#visibility).
+`useFetchManyEventsWrapper` wraps [`useFetchManyEvents`](/v8/hooks/events/use-fetch-many-events) into a ready-to-render list: it holds the loaded `events`, tracks `loading`, `error` and `hasMore`, manages the sort, and exposes `loadMore` and `refetch`. It loads the first page on mount. Visibility is enforced server-side, so the list only holds events the current user may see, and works signed out too (signed-out viewers see `public` events). The space's active admins and moderators, and those of the spaces above it, see every event in their space, `invite` events included; a host who isn't an active member of the event's space sees only what a regular viewer would. See [Event visibility](/v8/data-models/event#visibility).
 
-Changing any filter prop (or calling `refetch`) reloads the list from page 1.
+By default the list holds `active` events that haven't ended, soonest first. Cancelled events need `status: "cancelled"`; finished ones `timeWindow: "past"` or `"any"`.
+
+**What reloads it.** A change to any filter prop, the sort, the project or the signed-in user empties the list and loads page 1 again. `refetch()` reloads page 1 and keeps the loaded events until the new page replaces them. Nothing else does: an event created, edited, cancelled or deleted elsewhere (even by this user, with the other event hooks) shows as it was loaded until you call `refetch`.
 
 ## Usage Example
 
-```tsx
-import { useFetchManyEventsWrapper } from "@sublay/react-js";
+A list with a type filter, a "my RSVPs" filter for signed-in users, and load-more. The button is hidden while a page loads, so a second click can't skip a page.
 
-function EventsList() {
-  const { events, loading, hasMore, loadMore, sortBy, setSortBy, refetch } =
-    useFetchManyEventsWrapper({
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      timeWindow: "upcoming",
-      limit: 20,
-      include: "userRsvp",
-    });
+```tsx
+import { useState } from "react";
+import { useFetchManyEventsWrapper, useUser, type Event, type EventType } from "@sublay/react-js";
+
+const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+function when(e: Event): string {
+  if (e.startTime) return new Date(e.startTime).toLocaleString();
+  // All-day: whole days, shown as stored.
+  return e.startDate === e.endDate ? `${e.startDate}` : `${e.startDate} – ${e.endDate}`;
+}
+
+export function EventList() {
+  const { user } = useUser();
+  const [type, setType] = useState<EventType | null>(null);
+  const [onlyMine, setOnlyMine] = useState<boolean>(false);
+
+  const { events, loading, error, hasMore, loadMore, sortBy, setSortBy } = useFetchManyEventsWrapper({
+    timezone,
+    type,
+    // `myRsvp` needs a signed-in user.
+    myRsvp: user && onlyMine ? ["going", "maybe"] : null,
+    limit: 20,
+    include: "userRsvp",
+  });
 
   return (
-    <>
-      <button onClick={() => setSortBy("going")}>Sort by popularity</button>
+    <section>
+      <select value={type ?? ""} onChange={(e) => setType((e.target.value || null) as EventType | null)}>
+        <option value="">All types</option>
+        <option value="online">Online</option>
+        <option value="physical">In person</option>
+        <option value="hybrid">Hybrid</option>
+      </select>
+      <button onClick={() => setSortBy(sortBy === "startTime" ? "going" : "startTime")}>
+        {sortBy === "startTime" ? "Sort by popularity" : "Sort by date"}
+      </button>
+      {user && (
+        <label>
+          <input type="checkbox" checked={onlyMine} onChange={(e) => setOnlyMine(e.target.checked)} />
+          Only events I'm going to
+        </label>
+      )}
+
       {events.map((e) => (
         <article key={e.id}>
           <h3>{e.title}</h3>
-          <span>{e.rsvpCounts.going} going</span>
+          <p>{when(e)}</p>
+          <p>
+            {e.rsvpCounts.going} going{e.userRsvp ? ` · you: ${e.userRsvp}` : ""}
+          </p>
         </article>
       ))}
-      {hasMore && <button disabled={loading} onClick={loadMore}>Load more</button>}
-    </>
+
+      {!loading && events.length === 0 && !error && <p>No events.</p>}
+      {loading && <p>Loading…</p>}
+      {error && <p role="alert">Events couldn't be loaded. Check your connection and try again.</p>}
+      {hasMore && !loading && <button onClick={loadMore}>{error ? "Try again" : "Load more"}</button>}
+    </section>
   );
 }
 ```
@@ -52,24 +92,24 @@ function EventsList() {
   Page size: a whole number from `1` to `100`. Defaults to `10`. A larger value is rejected with `400 event/invalid-query`, never lowered to `100`.
 </ParamField>
 <ParamField body="spaceId" type='string | "none" | null'>Only this space's events, or `"none"` for events not in any space. Left out or `null`: not filtered by space.</ParamField>
-<ParamField body="hostId" type="string | null">Only events this user hosts: events whose `hostIds` contain them, and events they own.</ParamField>
+<ParamField body="hostId" type="string | null">A user id. Only events this user hosts: events whose `hostIds` contain them, and events they own.</ParamField>
 <ParamField body="type" type='"online" | "physical" | "hybrid" | null'>Filter by type.</ParamField>
-<ParamField body="status" type='"active" | "cancelled" | null'>Filter by status.</ParamField>
+<ParamField body="status" type='"active" | "cancelled" | null'>`"active"` or `"cancelled"`. Left out or `null`: `"active"`, so cancelled events are left out. One list can't hold both.</ParamField>
 <ParamField body="timeWindow" type='"upcoming" | "ongoing" | "past" | "any" | null'>Derived time window: `"upcoming"`, `"ongoing"`, `"past"`, or `"any"` (every event, past ones included). Left out or `null`, only events that haven't ended (upcoming and ongoing). A `startsAfter` / `startsBefore` range narrows the window; it never brings back finished events, which need `"past"` or `"any"`.</ParamField>
-<ParamField body="startsAfter" type="string | null">ISO datetime: only events starting after this (an all-day event starts at its first midnight).</ParamField>
-<ParamField body="startsBefore" type="string | null">ISO datetime: only events starting before this (an all-day event starts at its first midnight).</ParamField>
-<ParamField body="myRsvp" type="RsvpStatus | RsvpStatus[] | null">Statuses the logged-in user RSVP'd with. With no signed-in user the request fails with `400 event/viewer-required`.</ParamField>
-<ParamField body="locationFilters" type="object | null">Proximity filter.</ParamField>
-<ParamField body="titleFilters" type="object | null">Free-text filter on `title`. An `includes` or `doesNotInclude` array holds at most 100 values.</ParamField>
-<ParamField body="descriptionFilters" type="object | null">Free-text filter on `description`. An `includes` or `doesNotInclude` array holds at most 100 values.</ParamField>
+<ParamField body="startsAfter" type="string | null">An ISO datetime in UTC ending in `Z` (`date.toISOString()`): only events starting after this (an all-day event starts at its first midnight).</ParamField>
+<ParamField body="startsBefore" type="string | null">An ISO datetime in UTC ending in `Z`: only events starting before this (an all-day event starts at its first midnight).</ParamField>
+<ParamField body="myRsvp" type="RsvpStatus | RsvpStatus[] | null">Only events the signed-in user RSVP'd to with one of these statuses: `"going"`, `"maybe"`, `"not-going"`. With no signed-in user every load fails with `event/viewer-required`, so pass `null` when nobody is signed in.</ParamField>
+<ParamField body="locationFilters" type="{ latitude: string | number; longitude: string | number; radius: string | number } | null">Only events whose `location` is within `radius` meters of the point; events with no `location` are left out. `radius` is greater than `0` and at most `20000000`.</ParamField>
+<ParamField body="titleFilters" type="{ hasTitle?: boolean; includes?: string | string[]; doesNotInclude?: string | string[] } | null">Free-text filter on `title`: `includes` keeps events whose title contains any of the values, `doesNotInclude` drops those containing any; both ignore case. An array holds at most 100 values.</ParamField>
+<ParamField body="descriptionFilters" type="{ hasDescription?: boolean; includes?: string | string[]; doesNotInclude?: string | string[] } | null">Free-text filter on `description`, like `titleFilters`. `hasDescription: true` keeps only events with a description, `false` only those without. An array holds at most 100 values.</ParamField>
 <ParamField body="include" type="EventIncludeParam">Associations to expand, as a single value or an array: `"user"`, `"space"`, `"files"`, `"userRsvp"`.</ParamField>
 <ParamField body="defaultSortBy" type='"startTime" | "going"'>Initial sort field. `"startTime"` orders by when each event starts for the viewer (an all-day event at its first midnight). Defaults to `"startTime"`.</ParamField>
 <ParamField body="defaultSortDir" type='"asc" | "desc" | null'>Initial sort direction. Defaults to `null`: no direction is sent, so the sort's natural one applies (soonest first for `"startTime"`, most going first for `"going"`).</ParamField>
 
 ## Returns
 
-<ResponseField name="events" type="Event[]">The accumulated events.</ResponseField>
-<ResponseField name="loading" type="boolean">`true` while fetching.</ResponseField>
+<ResponseField name="events" type="Event[]">The loaded events, page after page. Emptied when a filter, the sort or the user changes.</ResponseField>
+<ResponseField name="loading" type="boolean">`true` while a page is loading, the first one included.</ResponseField>
 <ResponseField name="error" type="SublayError | null">The last load failure, or `null`. Cleared when the next load starts; `loadMore()` retries it. A [`SublayError`](/v8/hooks/overview#sublayerror).</ResponseField>
 <ResponseField name="hasMore" type="boolean">`true` while `loadMore()` has something to fetch: a next page, or a load that failed.</ResponseField>
 <ResponseField name="sortBy" type='"startTime" | "going"'>Current sort field.</ResponseField>
@@ -79,7 +119,20 @@ function EventsList() {
 <ResponseField name="loadMore" type="() => Promise<void>">Load the next page and append it, or retry the load that failed. Does nothing while a load is running or when there is nothing more. Never rejects: a failure lands in `error`.</ResponseField>
 <ResponseField name="refetch" type="() => Promise<void>">Reload from page 1 with the current filters and sort. The loaded events stay until the new first page replaces them. Never rejects: a failure lands in `error`.</ResponseField>
 
+## Error Codes
+
+A failed load sets `error` (a [`SublayError`](/v8/hooks/overview#sublayerror)) and never throws.
+
+| Code | Meaning |
+|---|---|
+| `event/invalid-timezone` | `timezone` isn't a supported IANA name; pass `"UTC"` instead |
+| `event/viewer-required` | `myRsvp` with nobody signed in |
+| `event/invalid-query` | A filter is invalid (`param` names it), such as a `limit` over 100 or a `spaceId` that isn't a UUID |
+| `event/timezone-check-unavailable` | The timezone couldn't be checked at that moment: `loadMore()` retries |
+
 ## See Also
 
+- [Fetch Many Events](/v8/api-reference/events/fetch-many-events): the endpoint
+- [Fetch many events](/v8/hooks/events/use-fetch-many-events)
 - [Events Overview](/v8/sdk/events/overview)
-- [Fetch Many Events API](/v8/api-reference/events/fetch-many-events)
+- [EventProvider & useEvent](/v8/sdk/events/provider-and-hook)

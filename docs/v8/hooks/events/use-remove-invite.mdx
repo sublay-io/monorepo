@@ -1,6 +1,6 @@
 ---
-title: "useRemoveInvite"
-description: "Revoke a user's invite to an event (host-only)"
+title: "Remove invite"
+description: "Remove a user's invite to an event (the event's hosts only)"
 icon: "plug"
 ---
 
@@ -12,27 +12,63 @@ icon: "plug"
 
 ## Overview
 
-`useRemoveInvite` returns a callable that removes a user's invite. **Host-only**: the logged-in user must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member`); the admins and moderators of the space, or of a space above it, can't (`403 event/forbidden`). Removing the invite revokes access to an `invite` event. The user's RSVP is deleted (decrementing the count) only when an invite was actually removed and they can no longer RSVP to the event: on an `invite` event, a host with standing (an active member of the event's space, or an admin or moderator of a space above it, not banned there or above) keeps it, and anyone else (a space admin or moderator who isn't a host included) loses it; on `public` and `members` events the RSVP is never touched. Removing a non-invited user is an idempotent no-op. It sends `DELETE /events/:eventId/invites/:userId`, with the invitee in the path and no body.
+`useRemoveInvite` returns a function that removes a user's invite to an event, as the signed-in user. Only the event's hosts (its owner and everyone in `hostIds`) may, and, for an event in a space, only with standing there: an active member of the space or an admin or moderator of a space above it, not banned in it or a space above it (`event/not-space-member` otherwise). The space's admins and moderators can't (`event/forbidden`). A suspended user gets `user/suspended`.
+
+On an `invite` event, removing the invite takes away the user's access, and their RSVP is deleted (its count goes down by one) unless they are a host with standing in the event's space; a space admin or moderator who isn't a host loses it too. On `public` and `members` events it only takes them off the invite list, and the RSVP is never touched. Removing the invite of a user who isn't invited changes nothing. The user isn't notified.
+
+**What it updates locally:** nothing. Use the event the function returns for the new `rsvpCounts`, and drop the user from the invite list you hold. [Add invite](/v8/hooks/events/use-add-invite#usage-example) has an invite manager with both actions.
 
 ## Usage Example
 
-```tsx
-import { useRemoveInvite } from "@sublay/react-js";
+An uninvite button for one row of the [invite list](/v8/hooks/events/use-fetch-invitees), shown only to the event's hosts.
 
-function UninviteButton({ eventId }: { eventId: string }) {
+```tsx
+import { useState } from "react";
+import { isSublayError, useRemoveInvite, useUser, type Event, type EventInvite } from "@sublay/react-js";
+
+export function UninviteButton({
+  event,
+  invite,
+  onRemoved,
+}: {
+  event: Event;
+  invite: EventInvite;
+  onRemoved: (event: Event) => void;
+}) {
+  const { user } = useUser();
   const removeInvite = useRemoveInvite();
+  const [error, setError] = useState<string>("");
+
+  if (!user || !event.hostIds.includes(user.id)) return null;
+
+  const handleRemove = async () => {
+    setError("");
+    try {
+      const updated = await removeInvite({ eventId: event.id, userId: invite.userId });
+      onRemoved({ ...event, ...updated });
+    } catch (err) {
+      const code = isSublayError(err) ? err.code : undefined;
+      if (code === "event/not-space-member") setError("Rejoin the event's space to manage its invites.");
+      else if (code === "user/suspended") setError("Your account is suspended, so you can't manage invites.");
+      else setError("The invite wasn't removed. Check your connection and try again.");
+    }
+  };
+
   return (
-    <button onClick={() => removeInvite({ eventId, userId: "usr_guest" })}>
-      Remove invite
-    </button>
+    <>
+      <button onClick={handleRemove}>Remove invite</button>
+      {error && <p role="alert">{error}</p>}
+    </>
   );
 }
 ```
 
 ## Parameters
 
-<ParamField body="eventId" type="string" required>The event ID.</ParamField>
-<ParamField body="userId" type="string" required>The invitee to remove.</ParamField>
+Passed to the returned function, as one object.
+
+<ParamField body="eventId" type="string" required>The event's id (a UUID).</ParamField>
+<ParamField body="userId" type="string" required>The id (a UUID) of the user whose invite is removed.</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
@@ -40,9 +76,22 @@ function UninviteButton({ eventId }: { eventId: string }) {
 
 ## Returns
 
-Returns a `Promise<Event>` — the updated [Event](/v8/data-models/event) with refreshed `rsvpCounts`.
+The function resolves to the updated [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the signed-in user's `userRsvp`. It has no `space`, and `files` only with `include: "files"`.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it (no project) or when nobody is signed in (`401`).
+
+| Code | Meaning |
+|---|---|
+| `event/invalid-params` | `eventId` or `userId` isn't a UUID |
+| `user/suspended` | The signed-in user is suspended |
+| `event/forbidden` | The signed-in user isn't one of the event's hosts |
+| `event/not-space-member` | A host without standing in the event's space |
+| `event/not-found` | The event doesn't exist, or the user can't see it and isn't one of its hosts |
 
 ## See Also
 
-- [Remove Invite API](/v8/api-reference/events/remove-invite)
-- [useAddInvite](/v8/hooks/events/use-add-invite)
+- [Remove Invite](/v8/api-reference/events/remove-invite): the endpoint
+- [Add invite](/v8/hooks/events/use-add-invite)
+- [Fetch invitees](/v8/hooks/events/use-fetch-invitees)

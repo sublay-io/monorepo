@@ -1,6 +1,6 @@
 ---
 title: "Use conversations"
-description: "Fetch a paginated list of the current user's conversations"
+description: "Load the signed-in user's conversation list (inbox) and create group conversations"
 icon: "cube"
 ---
 
@@ -12,31 +12,63 @@ icon: "cube"
 
 ## Overview
 
-Fetches the authenticated user's conversation list with cursor-based pagination. Conversations are sorted by most recent activity. The hook also exposes a `createGroup` function to create new group conversations.
+`useConversations` loads the signed-in user's conversations, 20 at a time, most recent activity first, and returns `createGroup` to start a group conversation. Use it for the inbox. For one conversation's details use [`useConversation`](/v8/hooks/chat/conversations/use-conversation); to start a 1:1 conversation use [`useCreateDirectConversation`](/v8/hooks/chat/conversations/use-create-direct-conversation).
 
-<Note>Requires `ChatProvider` in the component tree.</Note>
+The user must be signed in. The list lives in the SDK's store, so every mounted `useConversations` shows the same list. It loads the first page on mount and when `projectId` or `types` changes. Signing out, or switching accounts, empties it; mount the inbox only for a signed-in user, with the user's id as its `key`, so it loads again for each account (the example does this).
+
+The hook works under `SublayProvider` alone. With [`ChatProvider`](/v8/sdk/chat/setup) mounted, the list stays current by itself: rows move up when a message arrives, a group you are added to and a conversation that gets a message while paginated out are inserted, a conversation you leave, are removed from or that is deleted is taken out, and the first page reloads when the socket reconnects. Without it, call `refetch`. A component that uses the hook only for `createGroup` still loads the first page. See [Live Conversation List](/v8/sdk/chat/real-time#live-conversation-list).
+
+What appears in the list:
+
+- A **direct** conversation appears once it has a first message, for both users; [`useCreateDirectConversation`](/v8/hooks/chat/conversations/use-create-direct-conversation) doesn't add it. With `ChatProvider`, the first message inserts it.
+- A **group** appears from its creation. `createGroup` adds it to the list itself.
+- A **space** chat appears once the user has opened it with [`useSpaceConversation`](/v8/hooks/chat/conversations/use-space-conversation), and only while they are an active member of the space.
 
 ## Usage Example
 
-```tsx
-import { useConversations } from "@sublay/react-js";
+An inbox. A direct or group conversation has no `name` unless one was set, so the row title falls back to the other members' names.
 
-function ConversationList() {
-  const { conversations, loading, hasMore, loadMore, refetch } =
-    useConversations({ types: ["direct", "group"] });
+```tsx
+import {
+  useConversations,
+  useUser,
+  type ConversationPreview,
+} from "@sublay/react-js";
+
+function rowTitle(conversation: ConversationPreview): string {
+  if (conversation.name) return conversation.name;
+  if (conversation.type === "space") return "Space chat";
+  const names = conversation.otherMembers.map(
+    (member) => member.name ?? member.username ?? "Someone"
+  );
+  return names.length > 0 ? names.join(", ") : "Just you";
+}
+
+export function Inbox({ onOpen }: { onOpen: (conversationId: string) => void }) {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to see your conversations.</p>;
+  // A new key for each account, so the list loads again for the user now signed in.
+  return <InboxList key={user.id} onOpen={onOpen} />;
+}
+
+function InboxList({ onOpen }: { onOpen: (conversationId: string) => void }) {
+  const { conversations, loading, error, hasMore, loadMore } = useConversations();
 
   return (
     <div>
-      {conversations.map((convo) => (
-        <div key={convo.id}>
-          <strong>{convo.name ?? "Direct Message"}</strong>
-          {convo.unreadCount > 0 && <span>{convo.unreadCount} unread</span>}
-        </div>
-      ))}
-      {hasMore && (
-        <button onClick={loadMore} disabled={loading}>
-          Load more
+      {conversations.map((conversation) => (
+        <button key={conversation.id} onClick={() => onOpen(conversation.id)}>
+          <strong>{rowTitle(conversation)}</strong>
+          {conversation.lastMessage?.content && <span> {conversation.lastMessage.content}</span>}
+          {conversation.unreadCount > 0 && <span> ({conversation.unreadCount} unread)</span>}
         </button>
+      ))}
+      {!loading && conversations.length === 0 && !error && <p>No conversations yet.</p>}
+      {loading && <p>Loading…</p>}
+      {error && <p>Couldn't load your conversations.</p>}
+      {/* `loadMore` also retries a failed load. */}
+      {hasMore && !loading && (
+        <button onClick={() => loadMore()}>{error ? "Try again" : "Load more"}</button>
       )}
     </div>
   );
@@ -46,17 +78,17 @@ function ConversationList() {
 ## Parameters
 
 <ParamField body="types" type="ConversationType[]">
-  Only conversations of these types: any of `"direct"`, `"group"`, `"space"`. If omitted, all types are returned.
+  Only conversations of these types: any of `"direct"`, `"group"`, `"space"`. Left out, all types are loaded. Rows the SDK inserts by itself (a group from `createGroup`, live inserts from `ChatProvider`) aren't checked against `types`, and every mounted `useConversations` shares one list, so mount the inbox with one `types` value at a time, and filter on `conversation.type` in your render when the list must hold only some types.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="conversations" type="ConversationPreview[]">
-  The loaded conversations sorted by most recent activity. Each item is a [Conversation](/v8/data-models/conversation) extended with `unreadCount`, a truncated `lastMessage`, and `otherMembers` — up to 5 active members other than the current user, as [user summaries](/v8/data-models/user#user-summary), populated for `direct`/`group` conversations so a DM/group row can render the counterparty's name and avatar. Capped at 5 (use `memberCount` for the group total); empty for `space` conversations. The hook always asks for `files`, so each row carries the conversation's, the members' and the last sender's `avatarFile` and the last message's `files`, as a live `conversation:created` row does.
+  The loaded conversations, most recent activity first. Each is a [ConversationPreview](/v8/data-models/conversation#conversationpreview): the [Conversation](/v8/data-models/conversation) with the signed-in user's `unreadCount`, `memberCount` (active members), their own mute state (`mutedUntil`, `mutedForever`), `lastMessage` (the latest top-level message, its `content` cut to 100 characters) and `otherMembers` (up to 5 active members besides the user, as [user summaries](/v8/data-models/user#user-summary), for `direct` and `group` conversations; empty for `space`). The hook always asks for `files`, so each row carries the conversation's, the other members' and the last sender's `avatarFile` and the last message's `files`.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` while a fetch is in progress.
+  `true` while a page is loading.
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
@@ -72,15 +104,103 @@ function ConversationList() {
 </ResponseField>
 
 <ResponseField name="refetch" type="() => Promise<void>">
-  Reloads the first page of conversations. The loaded conversations stay until the new first page replaces them. Never rejects: a failure lands in `error`.
+  Reloads the first page of conversations. The loaded conversations stay until the new first page replaces them; pages loaded beyond the first are dropped. Never rejects: a failure lands in `error`.
 </ResponseField>
 
-<ResponseField name="createGroup" type="(params: { name?: string | null; description?: string | null; metadata?: Record<string, unknown>; memberIds?: string[]; avatarFile?: { file: UploadFileInput }; pathParts?: string[] }) => Promise<Conversation>">
-  Creates a new group conversation and resolves to the created [`Conversation`](/v8/data-models/conversation). The group's inbox row (its `ConversationPreview`) is then fetched and added to `conversations`; if that fetch fails, the group is still created and the next `refetch` lists it. `name` is trimmed and 1 to 100 characters, and `description` is trimmed and up to 500; `null` or an empty string on either is the same as leaving it out (see [Saying "no value"](/v8/authentication#no-value-in-fields-you-set)). Pass `memberIds` to add initial members in the same request, at most 100 — the server creates their member rows in one transaction. The creator is added as admin automatically and is de-duplicated if also present in `memberIds`. Pass `avatarFile` (`{ file }`, the file a browser `File` or `Blob`, or a React Native `{ uri, name, type }`) to give the group its avatar in the same request, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars: it is then sent as `multipart/form-data`, and needs the `files-images` bundle. `pathParts` picks sub-folders for it under the `conversations` base folder, when the project allows client sub-folders for that kind ([Folders](/v8/sdk/storage/upload-settings#folders)).
+<ResponseField name="createGroup" type="(params: CreateGroupParams) => Promise<Conversation>">
+  Creates a group conversation and resolves to it, a [`Conversation`](/v8/data-models/conversation) without `currentMember` or `memberCount`. The signed-in user becomes its `admin`. The group's inbox row is then fetched and added to `conversations`; if that fetch fails, the group is still created and the next `refetch` lists it. Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the create fails. Takes one object:
+
+  - `name` (`string | null`): trimmed; up to 100 characters. `null` or an empty string for none (see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set)).
+  - `description` (`string | null`): trimmed; up to 500 characters. `null` or an empty string for none.
+  - `memberIds` (`string[]`): UUIDs of the users to add as members, at most 100; the signed-in user's own id is ignored and repeated ids count once. Each must exist and have no block either way with the signed-in user. More can be added later with `addMember` from [`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members). Each added member connected to chat gets the group in their list at once.
+  - `metadata` (`Record<string, unknown>`): your own data, up to 64 KB as JSON. Defaults to `{}`.
+  - `avatarFile` (`{ file: UploadFileInput }`): the group's avatar, a browser `File` or `Blob`, or a React Native `{ uri, name, type }`; JPEG, PNG, WebP, AVIF or TIFF, up to 50 MB. Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. The request is then sent as `multipart/form-data`, and needs the `files-images` bundle.
+  - `pathParts` (`string[]`): sub-folders for the avatar under the `conversations` base folder, when the project allows client sub-folders for it ([Folders](/v8/sdk/storage/upload-settings#folders)). Checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules) even without a file.
 </ResponseField>
 
-## Notes
+## Error Codes
 
-- The initial fetch runs on mount. Re-runs automatically when the authenticated project changes, and the first page reloads by itself after the chat socket reconnects.
-- New messages received via socket update the `lastMessage` and `lastMessageAt` of the relevant conversation in the list automatically — no `refetch` needed.
-- For integration guidance, see [Chat: Conversations](/v8/sdk/chat/conversations).
+`createGroup` rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). A suspended user gets a `SuspendedError` (`code` `user/suspended`, with `reason` and `endDate`).
+
+| Code | Meaning |
+|---|---|
+| `chat/invalid-body` | A field is invalid: `name` over 100 characters, more than 100 `memberIds`, `metadata` over 64 KB, or bad `pathParts` |
+| `chat/user-not-found` | A user in `memberIds` doesn't exist, or a block runs either way between them and the signed-in user |
+| `chat/client-folders-off` | `pathParts` was sent but the project turns client sub-folders off for conversations |
+| `user/suspended` | The signed-in user is suspended |
+
+See [Create Group Conversation](/v8/api-reference/chat/conversations/create-group#error-responses) for the full list, including the avatar's file errors.
+
+## Example: Create a Group
+
+```tsx
+import { useState, type FormEvent } from "react";
+import { isSublayError, useConversations, useUser } from "@sublay/react-js";
+
+export function NewGroupForm({
+  memberIds,
+  onCreated,
+}: {
+  memberIds: string[]; // UUIDs of the users picked to join
+  onCreated: (conversationId: string) => void;
+}) {
+  const { user } = useUser();
+  const { createGroup } = useConversations();
+  const [name, setName] = useState("");
+  const [avatar, setAvatar] = useState<File | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [message, setMessage] = useState("");
+
+  if (!user) return <p>Sign in to start a group.</p>;
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (creating) return;
+    setCreating(true);
+    setMessage("");
+    try {
+      const group = await createGroup({
+        name: name.trim() || null,
+        memberIds,
+        ...(avatar ? { avatarFile: { file: avatar } } : {}),
+      });
+      onCreated(group.id);
+    } catch (err) {
+      if (isSublayError(err) && err.code === "chat/user-not-found") {
+        setMessage("One of the people you picked can't be added. Remove them and try again.");
+      } else if (isSublayError(err) && err.code === "user/suspended") {
+        setMessage("Your account is suspended, so you can't start groups right now.");
+      } else {
+        setMessage("Couldn't create the group. Try again.");
+      }
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit}>
+      <input
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        maxLength={100}
+        placeholder="Group name (optional)"
+      />
+      <input type="file" accept="image/*" onChange={(e) => setAvatar(e.target.files?.[0] ?? null)} />
+      <button type="submit" disabled={creating}>
+        {creating ? "Creating…" : "Create group"}
+      </button>
+      {message && <p>{message}</p>}
+    </form>
+  );
+}
+```
+
+## See Also
+
+- [List Conversations](/v8/api-reference/chat/conversations/list-conversations) and [Create Group Conversation](/v8/api-reference/chat/conversations/create-group): the endpoints
+- [Use conversation](/v8/hooks/chat/conversations/use-conversation): one conversation's details
+- [Create direct conversation](/v8/hooks/chat/conversations/use-create-direct-conversation)
+- [Use conversation members](/v8/hooks/chat/conversations/use-conversation-members): add members to the group
+- [Chat: Conversations](/v8/sdk/chat/conversations)
+- [Real-time: Live Conversation List](/v8/sdk/chat/real-time#live-conversation-list)

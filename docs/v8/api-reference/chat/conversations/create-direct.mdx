@@ -10,14 +10,14 @@ description: "Get or create a 1:1 direct conversation with another user"
 | **Bundle** | [`chat`](/v8/bundles) |
 | **Rate limit** | 30 requests per 5 minutes per IP |
 
-Returns an existing DM between the caller and the target user, or creates one if it does not yet exist. Only one direct conversation can exist per user pair per project — this endpoint is idempotent.
+Returns the direct conversation between the acting user and the user in `userId`, and creates it when there is none. A project holds at most one direct conversation per pair of users, so calling it again returns the same conversation: `201` when this call created it, `200` when it already existed. Both users are members, with no role (`role: null`).
 
-Returns `201` when a new conversation was created, `200` when an existing one was found.
+A suspended acting user is refused, also when a service key acts as them. Nobody is notified.
 
 ## Body Parameters
 
 <ParamField body="userId" type="string" required>
-  The ID of the user to start a direct conversation with. Must belong to the same project.
+  UUID of the other user. Must be a user of this project other than the acting user: your own id is refused with `400 chat/invalid-direct-target`.
 </ParamField>
 
 <ParamField body="include" type="string | string[]">
@@ -28,39 +28,91 @@ Returns `201` when a new conversation was created, `200` when an existing one wa
   Service key only, and required with one: the user this request acts as. One side of the conversation; `userId` is the other. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
 
+## Direct Conversations
+
+- **Not listed until its first message.** A new direct conversation stays out of both users' [conversation lists](/v8/api-reference/chat/conversations/list-conversations) and previews until one of them [sends a message](/v8/api-reference/chat/messages/send-message), so opening a compose window and leaving reveals nothing to the other user. No `conversation:created` socket event is sent; both users' connected sockets join the conversation's room, so the other user receives the first `message:created`.
+- **Blocks.** A block either way between the two users answers `404 chat/user-not-found`, as for a user who doesn't exist, even when the conversation already exists.
+- **Fixed membership.** A direct conversation can't be [updated](/v8/api-reference/chat/conversations/update-conversation), [deleted](/v8/api-reference/chat/conversations/delete-conversation) or [left](/v8/api-reference/chat/members/leave-conversation), and no member can be added. When one user's account is deleted, their membership goes with it and the other user keeps the conversation.
+
 ## Response
 
-Returns a [Conversation](/v8/data-models/conversation) object with `type: "direct"`; `avatarFile` only with `include=files`.
+`201` when the conversation was created, `200` when it already existed. Returns the [Conversation](/v8/data-models/conversation), with `avatarFile` only with `include=files`. It carries no `currentMember` or `memberCount`; [Fetch Conversation](/v8/api-reference/chat/conversations/fetch-conversation) returns those.
 
-<Note>
-  Direct conversations cannot be updated or deleted, and members cannot leave them. They persist as long as either user's account exists.
-</Note>
+```json
+{
+  "id": "5d1c7e2a-8f3b-4c6d-9a1e-2b7f4c8d0e13",
+  "type": "direct",
+  "name": null,
+  "description": null,
+  "avatarFileId": null,
+  "spaceId": null,
+  "directKey": "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64:8c2e4f6a-1b3d-4a5c-9e7f-0d2b4c6e8a17",
+  "createdById": "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
+  "lastMessageAt": null,
+  "postingPermission": null,
+  "metadata": {},
+  "createdAt": "2026-12-21T10:15:00.000Z",
+  "updatedAt": "2026-12-21T10:15:00.000Z"
+}
+```
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Body — 400">
+    `userId` is missing or isn't a UUID, or `actingUserId` isn't a UUID. `param` names the field.
+    ```json
+    { "error": "userId: Invalid UUID format.", "code": "chat/invalid-body", "param": "userId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Direct Target — 400">
+    `userId` is the acting user.
+    ```json
+    { "error": "Cannot create a direct conversation with yourself.", "code": "chat/invalid-direct-target" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+  <Accordion title="Suspended — 403">
+    The acting user is suspended, also when a service key acts as them. Nothing is created. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Acting User Not Found — 404">
+    A service key's `actingUserId` isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    The target user doesn't exist, or one of the two users has blocked the other. Both get the same answer, so it never reveals a block.
+    The user in `userId` doesn't exist, or one of the two users has blocked the other. Both get the same answer, so it never reveals a block.
     ```json
     { "error": "User not found.", "code": "chat/user-not-found", "param": "userId" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useCreateDirectConversation`](/v8/hooks/chat/conversations/use-create-direct-conversation): the React hook
+- [`chat.createDirectConversation` in the Node SDK](/v8/node-sdk/chat#createdirectconversation)
+- [`chat.createDirectConversation` in the JS SDK](/v8/js-sdk/chat#createdirectconversation)
+- [Send Message](/v8/api-reference/chat/messages/send-message)
+- [Fetch Conversation](/v8/api-reference/chat/conversations/fetch-conversation)
+- [Create Group Conversation](/v8/api-reference/chat/conversations/create-group)

@@ -1,6 +1,6 @@
 ---
 title: "Edit message"
-description: "Edit the content of an existing chat message"
+description: "Edit the text, GIF, mentions or metadata of your own chat message"
 icon: "plug"
 ---
 
@@ -12,35 +12,59 @@ icon: "plug"
 
 ## Overview
 
-Returns an async function that patches an existing message's content. The updated message is dispatched to Redux on success. The `editedAt` field is set by the server and reflects the time of the most recent edit.
+`useEditMessage` returns a function that edits a message the signed-in user sent: its text, GIF, mentions or metadata. Files can't be changed. Only the sender can edit, while an active member of the conversation, not suspended and not banned from the chat's space or a space above it; a deleted or removed message can't be edited. A team-only space chat (`postingPermission` `"team"`) doesn't stop its members from editing what they sent.
 
-<Note>Requires `ChatProvider` in the component tree.</Note>
+Send only the fields to change. The server sets `editedAt` when something changed; an edit that changes nothing returns the message as it is.
+
+**What it updates locally.** Nothing changes until the server answers (not optimistic). Then the loaded message takes the new fields, keeping its reactions. Under [`ChatProvider`](/v8/sdk/chat/setup), every member, the signed-in user included, gets the `message:updated` event, which also updates the copies quoted inside other messages and the conversation's last-message preview; without it, those copies keep the old text. A failed edit leaves the loaded message as it was and rejects.
 
 ## Usage Example
 
-```tsx
-import { useEditMessage } from "@sublay/react-js";
+An edit form for the signed-in user's own messages. Render it for a message only when `message.userId === user.id`, the message isn't deleted or removed, and it isn't a copy still sending (its `id` starts with `temp-`).
 
-function EditMessageForm({
-  conversationId,
-  messageId,
-  currentContent,
+```tsx
+import { useState } from "react";
+import { useEditMessage, isSublayError, type ChatMessage } from "@sublay/react-js";
+
+export function EditMessageForm({
+  message,
+  onDone,
 }: {
-  conversationId: string;
-  messageId: string;
-  currentContent: string;
+  message: ChatMessage;
+  onDone: () => void;
 }) {
   const edit = useEditMessage();
-  const [text, setText] = useState(currentContent);
+  const [text, setText] = useState<string>(message.content ?? "");
+  const [saving, setSaving] = useState<boolean>(false);
+  const [error, setError] = useState<string>("");
 
-  const handleSave = async () => {
-    await edit({ conversationId, messageId, content: text });
+  const save = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      await edit({
+        conversationId: message.conversationId,
+        messageId: message.id,
+        content: text,
+      });
+      onDone();
+    } catch (err) {
+      const code = isSublayError(err) ? err.code : undefined;
+      if (code === "chat/empty-message") setError("A message needs text, a GIF or a file. Delete it instead.");
+      else if (code === "chat/message-not-found") setError("This message was deleted.");
+      else if (code === "chat/not-a-member") setError("You're no longer in this conversation.");
+      else setError("Couldn't save your edit. Try again.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <div>
-      <input value={text} onChange={(e) => setText(e.target.value)} />
-      <button onClick={handleSave}>Save</button>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} />
+      <button onClick={save} disabled={saving}>Save</button>
+      <button onClick={onDone} disabled={saving}>Cancel</button>
+      {error && <p role="alert">{error}</p>}
     </div>
   );
 }
@@ -48,41 +72,63 @@ function EditMessageForm({
 
 ## Parameters
 
-The hook returns a function. That function accepts:
+Passed to the returned function, as one object. Leave a field out to keep it.
 
 <ParamField body="conversationId" type="string" required>
-  The ID of the conversation that contains the message.
+  The UUID of the conversation that holds the message.
 </ParamField>
 
 <ParamField body="messageId" type="string" required>
-  The ID of the message to edit.
+  The UUID of the message to edit.
 </ParamField>
 
 <ParamField body="content" type="string | null">
-  New text content. `null` or an empty string removes the text; the message must still have text, a GIF or a file. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
+  The new text. Trimmed, and at most 4,000 characters. `null` or a blank string removes the text; the message must still have text, a GIF or a file. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 <ParamField body="gif" type="GifData | null">
-  New or cleared GIF attachment. Its `url`, `gifUrl` and `gifPreviewUrl` must start with `http://` or `https://`.
+  A new [GIF](/v8/data-models/chat-message#gifdata), with all six fields, or `null` to remove it. Its `url`, `gifUrl` and `gifPreviewUrl` must start with `http://` or `https://`.
 </ParamField>
 
 <ParamField body="mentions" type="Mention[]">
-  Updated mentions list.
-
-  At most 50.
+  Replaces the mentions, at most 50. `[]` removes them all.
 </ParamField>
 
 <ParamField body="metadata" type="Record<string, any>">
-  Replaces the message's metadata. Send `{}` to clear it; `null` isn't accepted (`400 chat/invalid-body`).
+  Replaces the message's metadata, at most 64 KB as JSON. Send `{}` to clear it; `null` isn't accepted (`400 chat/invalid-body`).
 </ParamField>
 
 ## Returns
 
-<ResponseField name="SentChatMessage" type="SentChatMessage">
-  The updated [ChatMessage](/v8/data-models/chat-message) returned by the server, without `reactionCounts`, `userReactions` and `grants`. The hook always asks for `files`, so it carries its `files` and its sender's `avatarFile`. The stored copy keeps the reactions it already had.
+<ResponseField name="edit" type="(params: EditMessageParams) => Promise<SentChatMessage>">
+  Saves the edit and resolves to the updated [ChatMessage](/v8/data-models/chat-message), without `reactionCounts`, `userReactions` and `grants`. The hook always asks for `files`, so it carries its `files` and the `avatarFile` of its sender and of the quoted message's sender. The loaded copies keep the reactions they had.
 </ResponseField>
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror), and logs the failure to the console. It has no `code` when no project is set, or when nobody is signed in (`401`).
+
+| Code | Meaning |
+|---|---|
+| `chat/invalid-params` | `conversationId` or `messageId` isn't a UUID |
+| `chat/invalid-body` | A field is invalid: text over 4,000 characters, an incomplete GIF, more than 50 mentions, or metadata `null` or over 64 KB |
+| `chat/empty-message` | The edit would leave no text, GIF or file |
+| `chat/forbidden` | The user didn't send this message |
+| `chat/not-a-member` | The user isn't an active member of the conversation |
+| `chat/conversation-read-only` | A direct conversation where one user blocks the other |
+| `chat/banned` | The user is banned from the chat's space or a space above it |
+| `user/suspended` | The user is suspended |
+| `chat/not-found` | The conversation doesn't exist, or the user can't see it |
+| `chat/message-not-found` | The message doesn't exist in this conversation, or is deleted or removed |
 
 ## Notes
 
-- Other participants see the update in real-time via the `message:updated` socket event, which is handled automatically by `ChatProvider`.
-- For integration guidance, see [Chat: Messages](/v8/sdk/chat/messages).
+- An edit doesn't change the conversation's `lastMessageAt`, its unread counts or its place in the inbox, and sends no push or webhook.
+- The `message:updated` event carries the message's `content`, `gif`, `mentions` and `metadata`, changed or not, and `editedAt`; see [Real-time](/v8/sdk/chat/real-time).
+
+## See Also
+
+- [Edit Message](/v8/api-reference/chat/messages/edit-message): the endpoint
+- [Use delete message](/v8/hooks/chat/messages/use-delete-message)
+- [Chat: Messages](/v8/sdk/chat/messages)
+- [ChatMessage](/v8/data-models/chat-message)

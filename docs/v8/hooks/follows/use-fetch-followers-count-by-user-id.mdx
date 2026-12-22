@@ -1,6 +1,6 @@
 ---
 title: "Fetch followers count by user ID"
-description: "Get the total follower count for any user by their ID"
+description: "Get the follower count of any user by their ID"
 icon: "plug"
 ---
 
@@ -12,22 +12,38 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that fetches the total follower count of any user, identified by `userId`. Authentication is optional — the endpoint works without a token. When the caller is signed in, any user with a block between them and the caller, in either direction, is excluded from the count. Block filtering requires the `moderation` bundle.
+Returns a function that fetches the number of users who follow **any user**, identified by `userId`. For the signed-in user's own count, [`useFetchFollowersCount`](/v8/hooks/follows/use-fetch-followers-count) needs no ID.
+
+It works signed in or out. When signed in, users with a block between them and the signed-in user, in either direction, aren't counted (with the `moderation` bundle), so two viewers can see different numbers; suspended users are counted. A `userId` that matches no user counts `0`. Nothing reloads it after a follow or unfollow: fetch it again.
 
 ## Usage Example
 
 ```tsx
-import { useFetchFollowersCountByUserId } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useFetchFollowersCountByUserId, useUser } from "@sublay/react-js";
 
-function UserStats({ userId }: { userId: string }) {
+export function FollowerCount({ userId }: { userId: string }) {
+  const { user } = useUser();
   const fetchFollowersCountByUserId = useFetchFollowersCountByUserId();
   const [count, setCount] = useState<number | null>(null);
 
   useEffect(() => {
-    fetchFollowersCountByUserId({ userId }).then(setCount);
-  }, [userId]);
+    setCount(null);
+    let cancelled = false;
+    fetchFollowersCountByUserId({ userId })
+      .then((n) => {
+        if (!cancelled) setCount(n);
+      })
+      .catch(() => {
+        if (!cancelled) setCount(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, user?.id, fetchFollowersCountByUserId]);
 
-  return <span>{count ?? "..."} followers</span>;
+  if (count === null) return null;
+  return <span>{count} followers</span>;
 }
 ```
 
@@ -41,9 +57,15 @@ The hook returns a function. That function accepts:
 
 ## Returns
 
-Returns a `number`: the total number of followers for the specified user.
+The function resolves to a `number`: the count. (The Node and JS SDKs return `{ count }` instead.)
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror); the server's likely refusal is `follow/invalid-params`, for a `userId` that isn't a UUID. It throws before sending anything, with no code, when `userId` is empty. The endpoint page lists every code.
 
 ## See Also
 
-- [useFetchFollowersCount](/v8/hooks/follows/use-fetch-followers-count) — get count for the current user
-- [useFetchFollowersByUserId](/v8/hooks/follows/use-fetch-followers-by-user-id) — fetch the full list
+- [Fetch Followers Count by User ID](/v8/api-reference/users/follows/get-followers-count)
+- [useFetchFollowersCount](/v8/hooks/follows/use-fetch-followers-count): the signed-in user's own count
+- [useFetchFollowersByUserId](/v8/hooks/follows/use-fetch-followers-by-user-id): the list
+- [useFollowManager](/v8/hooks/follows/use-follow-manager#usage-example): a follow button with the count

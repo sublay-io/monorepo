@@ -7,7 +7,9 @@ An Event is a scheduled happening — online, physical, or hybrid — that users
 
 Events belong to the `events` bundle. They work standalone, but some behaviors depend on other bundles: space-scoping and `members` visibility require the `spaces` bundle, the cover, images and files require the `files-images` bundle, and invite/update/cancel notifications require the `notifications` bundle. When a dependency is absent, that specific behavior is rejected or skipped — the rest of the events surface keeps working.
 
-## Event
+The SDKs export this type as `Event`. Dates are ISO 8601 strings in UTC, for example `"2026-09-01T18:00:00.000Z"`.
+
+## Properties
 
 | Property | Type | Description |
 |----------|------|-------------|
@@ -17,8 +19,8 @@ Events belong to the `events` bundle. They work standalone, but some behaviors d
 | `user` | `UserSummary \| null` | The owner as a [`UserSummary`](/v8/data-models/user#user-summary). Present when `include` contains `"user"` on reads, and always on Create Event, Update Event and the event actions (cancel, RSVP, hosts, invites); its `avatarFile` comes with `"files"`. |
 | `title` | `string` | Event title (1–300 characters). |
 | `description` | `string \| null` | Optional description. Empty strings are normalized to `null`. |
-| `startTime` | `string \| null` | A timed event's start, as an ISO datetime. `null` on an all-day event. See [Event times](#event-times). |
-| `endTime` | `string \| null` | A timed event's end, as an ISO datetime, after `startTime`. `null` on an all-day event. |
+| `startTime` | `string \| null` | A timed event's start, as an ISO datetime in UTC. `null` on an all-day event. See [Event times](#event-times). |
+| `endTime` | `string \| null` | A timed event's end, as an ISO datetime in UTC, after `startTime`. `null` on an all-day event. |
 | `startDate` | `string \| null` | An all-day event's first day, as `YYYY-MM-DD`. `null` on a timed event. |
 | `endDate` | `string \| null` | An all-day event's last day, as `YYYY-MM-DD`, on or after `startDate`. `null` on a timed event. |
 | `timezone` | `string \| null` | An IANA timezone name (e.g. `"America/New_York"`). Always set on timed events created or switched through v8; may be empty or free text on events written by other API versions. On an all-day event, the place whose days the event follows, or `null` for a [floating](#event-times) event. |
@@ -30,15 +32,15 @@ Events belong to the `events` bundle. They work standalone, but some behaviors d
 | `spaceId` | `string \| null` | Optional soft reference to a Space. Required when `visibility` is `"members"`. No enforced cross-bundle FK. |
 | `space` | `SpaceSummary \| null` | The event's space as a [`SpaceSummary`](/v8/data-models/space#space-summary) (with the viewer's `isMember` and `userStatus`). Only present when `include` contains `"space"`; its `avatarFile` comes with `"files"`. `null` when the event has no space. An event in a space the viewer can't read isn't returned at all (see [Visibility](#visibility)), so it's never hidden here. |
 | `visibility` | `"public" \| "members" \| "invite"` | Who can see the event. See [Visibility](#visibility) below. Defaults to `"public"`. |
-| `status` | `"active" \| "cancelled"` | Lifecycle status. A cancelled event stays fetchable but rejects new RSVPs. Defaults to `"active"`. |
+| `status` | `"active" \| "cancelled"` | Lifecycle status. Defaults to `"active"`. [Cancelling](/v8/api-reference/events/cancel-event) sets `"cancelled"` for good: a cancelled event stays fetchable by id and editable by its hosts, but refuses new and changed RSVPs and is left out of lists unless they ask for `status=cancelled`. |
 | `allowMaybe` | `boolean` | Whether a `"maybe"` RSVP is permitted. Defaults to `true`. |
 | `guestListVisible` | `boolean` | Whether everyone who can see the event can see the named RSVP/guest list (counts are always public). When `false`, the list is visible only to hosts who are active members of the event's space (or admins or moderators of a space above it) and not banned in it or a space above it (any host, for an event with no space) and to the space's admins and moderators. Defaults to `true`. |
-| `capacity` | `number \| null` | Maximum number of `going` RSVPs. `null` means unlimited. Enforced under a row lock so it can't be oversold. |
+| `capacity` | `number \| null` | Maximum number of `going` RSVPs. `null` means unlimited. Enforced under a row lock so it can't be oversold. Lowering it below the current `going` count removes no one; new `going` RSVPs are refused (`409 event/full`) until the count is below it. |
 | `hostIds` | `string[]` | UUIDs of the event's hosts. Always includes the owner (`userId`) when the event has one, and always has at least one entry. |
 | `coverImageId` | `string \| null` | File ID of the cover image, which is one of the event's `files`. Requires the `files-images` bundle. See [Cover and files](#cover-and-files). |
 | `files` | `File[]` | The event's files: the cover, then its images and files in upload order. Find the cover by `coverImageId`. Present only when the request's `include` contains `"files"`, on reads, the create, the update and the event actions alike (`[]` for none and without the `files-images` bundle). |
 | `rsvpCounts` | `{ going: number; maybe: number; "not-going": number }` | Denormalized RSVP totals, always returned. |
-| `userRsvp` | `"going" \| "maybe" \| "not-going" \| null` | The requesting user's own RSVP status. Only populated when `include` contains `"userRsvp"` and the caller is authenticated; otherwise `null`. |
+| `userRsvp` | `"going" \| "maybe" \| "not-going" \| null` | The viewer's own RSVP status, or `null` when they have none. On reads, filled only when `include` contains `"userRsvp"` and there is a viewer (a user token, or a service key with `actingUserId`); otherwise `null`. Create Event, Update Event and the event actions always fill it for the acting user. |
 | `metadata` | `Record<string, any>` | Arbitrary key-value data. Up to 64 KB. Use this for ticketing, tags, or any custom fields. |
 | `createdAt` | `string` | ISO timestamp when the event was created. |
 | `updatedAt` | `string` | ISO timestamp when the event was last updated. |
@@ -113,7 +115,7 @@ Visibility is enforced **server-side** on every read — an event you can't see 
 | Value | Who can see it |
 |-------|----------------|
 | `"public"` | Anyone, including anonymous callers. |
-| `"members"` | Active members of the event's `spaceId`. Requires a `spaceId` and the `spaces` bundle. |
+| `"members"` | Active members of the event's `spaceId`. Requires a `spaceId` and the `spaces` bundle. Create Event refuses it without a `spaceId`; Update Event doesn't, and an event with no space set to `"members"` is visible only to its hosts. |
 | `"invite"` | Users with an `EventInvite` row for the event. |
 
 Two more groups see an event whatever its `visibility`:

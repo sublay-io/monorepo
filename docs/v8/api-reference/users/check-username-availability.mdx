@@ -10,13 +10,19 @@ description: "Check whether a username is already taken in this project"
 | **Bundle** | None |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Checks whether the specified username is already in use within the project. Returns a simple availability flag. Use this before prompting users to set a username to give instant feedback.
+Checks whether a user in the project already holds a username. Anyone may call it, with or without a token; it reads nothing else and changes nothing. Use it for instant feedback while a user picks a username.
+
+It checks only whether the name is taken:
+
+- **No format check.** A name that breaks the username rules (3 to 30 characters, only letters, numbers, `_` and `-`) can come back `available: true`, and saving it is then refused with `400 user/invalid-body`. Check the rules in your form too.
+- **No trimming.** Send the name as you will save it: saving trims surrounding spaces, this check doesn't, so `" ada"` can read as available while `ada` is taken.
+- **Not a reservation.** Another user can take the name before you save it; [Update User](/v8/api-reference/users/update-user) then answers `409 user/username-taken`.
+- **Your own name reads as taken.** The signed-in user's current username returns `available: false`; compare with their own before showing "taken".
 
 ## Query Parameters
 
 <ParamField query="username" type="string" required>
-  The username to check. Capitalization doesn't matter: usernames are stored
-  lowercase, so `Alice` is unavailable when `alice` is taken.
+  The username to check, without a leading `@`. Capitalization doesn't matter: usernames are stored lowercase, so `Alice` is unavailable when `alice` is taken. A missing or empty value is refused with `400 user/invalid-query`.
 </ParamField>
 
 ## Response
@@ -41,19 +47,13 @@ On success, returns HTTP `200` with:
 
 <AccordionGroup>
   <Accordion title="Invalid Query — 400">
+    `username` is missing or empty.
+
     ```json
     {
-      "error": "...",
+      "error": "username: Username is required.",
       "code": "user/invalid-query",
       "param": "username"
-    }
-    ```
-  </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    {
-      "error": "An error occurred while checking username availability.",
-      "code": "user/server-error"
     }
     ```
   </Accordion>
@@ -62,3 +62,6 @@ On success, returns HTTP `200` with:
 ## See Also
 
 - [`useCheckUsernameAvailability` hook](/v8/hooks/users/use-check-username-availability)
+- [Node SDK: `checkUsernameAvailability`](/v8/node-sdk/users#checkusernameavailability)
+- [JS SDK: `checkUsernameAvailability`](/v8/js-sdk/users#checkusernameavailability)
+- [Update User](/v8/api-reference/users/update-user)

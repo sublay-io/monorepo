@@ -1,7 +1,7 @@
 ---
 title: "Fetch Blocked Users"
 api: "GET /v8/:projectId/blocks"
-description: "Get the acting user's own paginated list of blocked users"
+description: "Fetch the users the acting user has blocked, a page at a time"
 ---
 
 | Request | `GET /v8/:projectId/blocks` |
@@ -10,11 +10,9 @@ description: "Get the acting user's own paginated list of blocked users"
 | **Bundle** | [`moderation`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Returns a paginated list of the users the acting user has blocked (their **outbound** blocks), each row carrying a public summary of the blocked user. This is the private "manage / way back to unblock" surface.
+Returns the users that the signed-in user, or the user a service key names in `actingUserId`, has blocked, newest block first, a page at a time. Use it for a "blocked users" screen, where the user can unblock each one.
 
-<Warning>
-  A block list is **private** — only the blocker can read their own list. It exposes only the caller's outbound blocks; there is no way to read who has blocked the caller.
-</Warning>
+The list is private: it holds only the acting user's own blocks, and no endpoint lists the users who blocked someone. Suspended users may read their list.
 
 ## Query Parameters
 
@@ -27,25 +25,48 @@ Returns a paginated list of the users the acting user has blocked (their **outbo
 </ParamField>
 
 <ParamField query="include" type="string | string[]">
-  `files` — adds each user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  `files` — adds each user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is refused with `400 block/invalid-query`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 <ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Their own block list (as the blocker) is returned. A user token always acts as its own user and must not send it (`400 block/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, whose own block list is returned. A user token always acts as its own user and must not send it (`400 block/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-On success, returns HTTP `200` with a paginated response:
+Returns HTTP `200` with a page of [block rows](/v8/data-models/block#blockrow), newest block first:
+
+```json
+{
+  "data": [
+    {
+      "id": "c41d7a2e-9b3f-4e6a-8d15-2f7b0c9e4a61",
+      "user": {
+        "id": "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
+        "foreignId": null,
+        "role": "visitor",
+        "name": "Jane",
+        "username": "jane",
+        "avatar": null,
+        "avatarFileId": null,
+        "reputation": 12,
+        "metadata": {}
+      },
+      "createdAt": "2026-03-01T12:00:00.000Z"
+    }
+  ],
+  "pagination": { "page": 1, "pageSize": 20, "totalPages": 1, "totalItems": 1, "hasMore": false }
+}
+```
 
 <ResponseField name="data" type="array">
   Array of [block rows](/v8/data-models/block#blockrow).
   <Expandable title="item properties">
     <ResponseField name="id" type="string">
-      ID of the block record.
+      ID of the block record (UUID).
     </ResponseField>
     <ResponseField name="user" type="object">
-      A [user summary](/v8/data-models/user#user-summary) of the blocked user; its `avatarFile` comes with `include=files`. May be `null` if the user is unavailable.
+      A [user summary](/v8/data-models/user#user-summary) of the blocked user; its `avatarFile` comes with `include=files`. Pass its `id` to [Unblock User](/v8/api-reference/users/blocks/unblock-user).
     </ResponseField>
     <ResponseField name="createdAt" type="string">
       ISO timestamp of when the block was created.
@@ -77,6 +98,17 @@ On success, returns HTTP `200` with a paginated response:
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Query — 400">
+    A `page`, `limit` or `include` value that breaks its rule, or an `actingUserId` that isn't a UUID. `param` names it.
+
+    ```json
+    {
+      "error": "limit: Limit must be at most 100.",
+      "code": "block/invalid-query",
+      "param": "limit"
+    }
+    ```
+  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -129,5 +161,8 @@ On success, returns HTTP `200` with a paginated response:
 ## See Also
 
 - [`useFetchBlockedUsers` hook](/v8/hooks/blocks/use-fetch-blocked-users)
+- [Node SDK: `users.fetchBlockedUsers`](/v8/node-sdk/users#fetchblockedusers)
+- [JS SDK: `users.fetchBlockedUsers`](/v8/js-sdk/users#fetchblockedusers)
+- [Unblock User](/v8/api-reference/users/blocks/unblock-user)
 - [Block User](/v8/api-reference/users/blocks/block-user)
 - [Block data model](/v8/data-models/block)

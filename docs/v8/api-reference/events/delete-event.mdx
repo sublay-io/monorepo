@@ -10,18 +10,20 @@ description: "Permanently delete an event and clean up its children (the owner o
 | **Bundle** | [`events`](/v8/bundles) |
 | **Rate limit** | 10 requests per 5 minutes per IP |
 
-Permanently deletes an event. Allowed for the event's **owner** (also when they are no longer an active member of its space) and for an active admin or moderator of the event's space or of a space above it. Other hosts can't delete an event that has an owner. When the owner's account was deleted, any of its hosts may delete it — for an event in a space, only while an active member of that space (an event kept after the `spaces` bundle was uninstalled counts as having no space here). A service key acts as the user it names in `actingUserId`, with that user's powers. The event's RSVPs, invites and files, its cover included, are deleted with it. A deleted event can't be restored.
+Permanently deletes an event. Allowed for the event's **owner** (also when they are no longer an active member of its space) and for an active admin or moderator of the event's space or of a space above it. Other hosts can't delete an event that has an owner. When the owner's account was deleted, any of its hosts may delete it — for an event in a space, only while an active member of that space (an event kept after the `spaces` bundle was uninstalled counts as having no space here). A service key acts as the user it names in `actingUserId`, with that user's powers. A suspended user can't delete (`403 user/suspended`). The event's RSVPs, invites and files, its cover included, are deleted with it. A deleted event can't be restored, and afterwards every request for it answers `404`.
+
+Deleting sends no notification and no webhook: people who RSVP'd aren't told. To tell them, [cancel](/v8/api-reference/events/cancel-event) the event instead, or first; a cancelled event stays readable and notifies its `going` and `maybe` RSVPs.
 
 ## Path Parameters
 
 <ParamField path="eventId" type="string" required>
-  UUID of the event to delete.
+  UUID of the event to delete. Anything else returns `400 event/invalid-params`.
 </ParamField>
 
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Required with a service key: the user this request acts as. It has exactly that user's powers, so it is refused unless they are the event's owner, an active admin or moderator of its space or of a space above it, or (on an event with no owner) one of its hosts, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 event/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. It has exactly that user's powers, so it is refused unless they are the event's owner, an active admin or moderator of its space or of a space above it, or (on an event with no owner) one of its hosts, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 event/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -31,6 +33,12 @@ Returns `204 No Content` on success.
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Event Id — 400">
+    `eventId` isn't a UUID.
+    ```json
+    { "error": "Invalid event id: expected a UUID.", "code": "event/invalid-params", "param": "eventId" }
+    ```
+  </Accordion>
   <Accordion title="Missing Acting User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -59,6 +67,17 @@ Returns `204 No Content` on success.
     }
     ```
   </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting user is suspended, also when a service key acts as them. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
   <Accordion title="Forbidden — 403">
     The caller isn't the owner or an admin or moderator of the event's space or of a space above it (other hosts included), and the event has an owner — or the event has no owner and the caller isn't one of its hosts.
     ```json
@@ -84,6 +103,7 @@ Returns `204 No Content` on success.
     ```
   </Accordion>
   <Accordion title="Already Deleted — 404">
+    Another request deleted the event while this one was being handled.
     ```json
     { "error": "Event not found or already deleted.", "code": "event/delete-failed" }
     ```
@@ -93,3 +113,7 @@ Returns `204 No Content` on success.
 ## See Also
 
 - [useDeleteEvent](/v8/hooks/events/use-delete-event)
+- [Node SDK: deleteEvent](/v8/node-sdk/events#deleteevent)
+- [JS SDK: deleteEvent](/v8/js-sdk/events#deleteevent)
+- [Cancel Event](/v8/api-reference/events/cancel-event)
+- [Event data model](/v8/data-models/event)

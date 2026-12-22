@@ -1,6 +1,6 @@
 ---
 title: "Fetch following count"
-description: "Get the total number of users the current user is following"
+description: "Get the number of users the signed-in user follows"
 icon: "plug"
 ---
 
@@ -12,29 +12,39 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that fetches the total count of users the currently authenticated user follows.
+Returns a function that fetches the number of users followed by the **signed-in user**. For anyone else's count, use [`useFetchFollowingCountByUserId`](/v8/hooks/follows/use-fetch-following-count-by-user-id).
 
-For getting another user's following count, see `useFetchFollowingCountByUserId`.
-
-<Note>
-  Users with a block between them and you, in either direction, are excluded
-  from the count. Requires the `moderation` bundle.
-</Note>
+The user must be signed in. Users with a block between them and the signed-in user, in either direction, aren't counted (with the `moderation` bundle); suspended users are. The count matches what [`useFetchFollowing`](/v8/hooks/follows/use-fetch-following) lists. Nothing reloads it after a follow or unfollow: fetch it again.
 
 ## Usage Example
 
 ```tsx
-import { useFetchFollowingCount } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useFetchFollowingCount, useUser } from "@sublay/react-js";
 
-function FollowingCount() {
+export function MyFollowingCount() {
+  const { user } = useUser();
   const fetchFollowingCount = useFetchFollowingCount();
   const [count, setCount] = useState<number | null>(null);
 
   useEffect(() => {
-    fetchFollowingCount().then(setCount);
-  }, []);
+    setCount(null);
+    if (!user) return; // signed out: nothing to count
+    let cancelled = false;
+    fetchFollowingCount()
+      .then((n) => {
+        if (!cancelled) setCount(n);
+      })
+      .catch(() => {
+        if (!cancelled) setCount(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, fetchFollowingCount]);
 
-  return <span>{count ?? "..."} following</span>;
+  if (!user || count === null) return null;
+  return <span>{count} following</span>;
 }
 ```
 
@@ -44,9 +54,15 @@ The hook returns a function that takes no parameters.
 
 ## Returns
 
-Returns a `number`: the total number of users the current user is following.
+The function resolves to a `number`: the count. (The Node and JS SDKs return `{ count }` instead.)
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the request fails. It throws before sending anything, with no code, when signed out. The endpoint page lists every code.
 
 ## See Also
 
-- [useFetchFollowingCountByUserId](/v8/hooks/follows/use-fetch-following-count-by-user-id) — get count for any user
-- [useFetchFollowing](/v8/hooks/follows/use-fetch-following) — fetch the full list
+- [Fetch Following Count](/v8/api-reference/follows/fetch-following-count)
+- [useFetchFollowingCountByUserId](/v8/hooks/follows/use-fetch-following-count-by-user-id): any user's count by ID
+- [useFetchFollowing](/v8/hooks/follows/use-fetch-following): the list
+- [useFollowManager](/v8/hooks/follows/use-follow-manager#usage-example): a follow button with the count

@@ -1,6 +1,6 @@
 ---
 title: "Create direct conversation"
-description: "Create or retrieve a 1:1 direct conversation with another user"
+description: "Get or create the 1:1 direct conversation with another user"
 icon: "plug"
 ---
 
@@ -12,47 +12,103 @@ icon: "plug"
 
 ## Overview
 
-Returns an async function that returns the direct (1:1) conversation with a given user, creating it when there is none. A direct conversation between the two users that already exists is returned rather than duplicated. The conversation is also stored in Redux state.
+`useCreateDirectConversation` returns a function that returns the direct (1:1) conversation between the signed-in user and another user, creating it when there is none. A project holds one direct conversation per pair of users, so calling it again returns the same one. Use it behind a "Message" button; for a conversation with more people, use `createGroup` from [`useConversations`](/v8/hooks/chat/conversations/use-conversations).
+
+The user must be signed in and not suspended. Both users become members, with no role. Nobody is notified.
+
+A new direct conversation stays out of both users' inboxes until one of them sends a message, so opening it and leaving reveals nothing to the other user. The function puts the conversation in the SDK's store, where [`useConversation`](/v8/hooks/chat/conversations/use-conversation) finds it, but doesn't add it to the inbox; with [`ChatProvider`](/v8/sdk/chat/setup) mounted, the first message adds it for both users.
 
 Most hooks resolve to the plain record. This one resolves to `{ conversation, created }`, because whether the call created the conversation is part of its answer.
 
-<Note>Requires `ChatProvider` in the component tree.</Note>
-
 ## Usage Example
 
+A "Message" button on a profile. It is hidden on the user's own profile, since a conversation with yourself is refused.
+
 ```tsx
-import { useCreateDirectConversation } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useCreateDirectConversation, useUser } from "@sublay/react-js";
 
-function UserCard({ userId }: { userId: string }) {
+export function MessageButton({
+  userId,
+  onOpen,
+}: {
+  userId: string; // The profile's user id (a UUID)
+  onOpen: (conversationId: string) => void;
+}) {
+  const { user } = useUser();
   const createDirect = useCreateDirectConversation();
+  const [opening, setOpening] = useState(false);
+  const [message, setMessage] = useState("");
 
-  const handleMessage = async () => {
-    const { conversation, created } = await createDirect({ userId });
-    // Navigate to the conversation, e.g. router.push(`/chat/${conversation.id}`)
+  if (!user || user.id === userId) return null;
+
+  const handleClick = async () => {
+    if (opening) return;
+    setOpening(true);
+    setMessage("");
+    try {
+      const { conversation } = await createDirect({ userId });
+      onOpen(conversation.id); // Open the chat screen, e.g. router.push(`/chat/${conversation.id}`)
+    } catch (err) {
+      if (isSublayError(err) && err.code === "chat/user-not-found") {
+        setMessage("You can't message this user.");
+      } else if (isSublayError(err) && err.code === "user/suspended") {
+        setMessage("Your account is suspended, so you can't start conversations right now.");
+      } else {
+        setMessage("Couldn't open the conversation. Try again.");
+      }
+    } finally {
+      setOpening(false);
+    }
   };
 
-  return <button onClick={handleMessage}>Message</button>;
+  return (
+    <div>
+      <button onClick={handleClick} disabled={opening}>
+        {opening ? "Opening…" : "Message"}
+      </button>
+      {message && <p>{message}</p>}
+    </div>
+  );
 }
 ```
 
 ## Parameters
 
-The hook returns a function. That function accepts:
+Passed to the returned function, as one object.
 
 <ParamField body="userId" type="string" required>
-  The ID of the user to start a conversation with.
+  The UUID of the other user. It must be a user of this project other than the signed-in user.
 </ParamField>
 
 ## Returns
 
+The function resolves to `{ conversation, created }`:
+
 <ResponseField name="conversation" type="Conversation">
-  The direct [Conversation](/v8/data-models/conversation), existing or just created, with its `avatarFile` (the hook always asks for `files`).
+  The direct [Conversation](/v8/data-models/conversation), existing or just created, with its `avatarFile` (the hook always asks for `files`). It has no `currentMember` or `memberCount`; [`useConversation`](/v8/hooks/chat/conversations/use-conversation) fetches them when it opens it.
 </ResponseField>
 
 <ResponseField name="created" type="boolean">
   `true` when this call created the conversation (HTTP `201`), `false` when it already existed (HTTP `200`).
 </ResponseField>
 
-## Notes
+## Error Codes
 
-- For integration guidance, see [Chat: Conversations](/v8/sdk/chat/conversations).
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror), and logs the failure to the console. A suspended user gets a `SuspendedError` (`code` `user/suspended`, with `reason` and `endDate`).
+
+| Code | Meaning |
+|---|---|
+| `chat/invalid-direct-target` | `userId` is the signed-in user's own id |
+| `chat/user-not-found` | The user doesn't exist, or a block runs either way between the two users, even when the conversation already exists |
+| `chat/invalid-body` | `userId` is missing or not a UUID |
+| `user/suspended` | The signed-in user is suspended |
+
+See [Create Direct Conversation](/v8/api-reference/chat/conversations/create-direct#error-responses) for the full list.
+
+## See Also
+
+- [Create Direct Conversation](/v8/api-reference/chat/conversations/create-direct): the endpoint
+- [Use conversations](/v8/hooks/chat/conversations/use-conversations): the inbox, and `createGroup`
+- [Use conversation](/v8/hooks/chat/conversations/use-conversation)
+- [Send message](/v8/hooks/chat/messages/use-send-message)

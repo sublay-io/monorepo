@@ -20,14 +20,10 @@ A conversation the acting user can't see answers `404 chat/not-found`, exactly l
   This is distinct from [Fetch Conversation](/v8/api-reference/chat/conversations/fetch-conversation), which returns a different shape — the conversation plus `currentMember` and `memberCount`. Reach for this endpoint when you are inserting a row into a conversation list, and for Fetch Conversation when you are opening a conversation.
 </Note>
 
-**Acting-user-scoped:** an end-user token (`Authorization: Bearer <accessToken>`) reads its own view of the conversation. A service key acts on behalf of a named user via the query `actingUserId`, which it must send; an end-user token must not send it.
-
-Membership is enforced by the query itself. A conversation the caller is not a member of, and a conversation that does not exist, both return `404` — no `lastMessage`, `otherMembers` or `unreadCount` is exposed in either case.
-
 ## Path Parameters
 
 <ParamField path="conversationId" type="string" required>
-  UUID of the conversation to fetch.
+  UUID of the conversation.
 </ParamField>
 
 ## Query Parameters
@@ -42,17 +38,17 @@ Membership is enforced by the query itself. A conversation the caller is not a m
 
 ## Response
 
-Returns a [Conversation](/v8/data-models/conversation) extended with the following fields.
+Returns a [ConversationPreview](/v8/data-models/conversation#conversationpreview): every [Conversation](/v8/data-models/conversation) field (no `currentMember`), plus the following.
 
 <ResponseField name="unreadCount" type="number">
-  Number of unread messages in this conversation for the acting user.
+  Top-level messages from other users sent after the acting user's `lastReadAt` (all of them when it is `null`). Thread replies, deleted and removed messages and the user's own messages don't count.
 </ResponseField>
 
 <ResponseField name="memberCount" type="number">
   Number of currently active members.
 </ResponseField>
 
-<ResponseField name="lastMessage" type="ChatMessage | null">
+<ResponseField name="lastMessage" type="ConversationPreviewLastMessage | null">
   The most recent top-level [message](/v8/data-models/chat-message) in the conversation (thread replies are never the last message), with its `content` truncated to 100 characters, its sender (`user`) as a [user summary](/v8/data-models/user#user-summary) on `group` and `space` conversations, and its `files` (images with their variants) only with `include=files`; `null` when the conversation has none. A [deleted or removed](/v8/data-models/chat-message#deleted-and-removed-messages) last message is its placeholder: `content`, `gif` and `files` empty, and a removed one's sender (`userId`, `user`) `null` unless it's the viewer's own.
 </ResponseField>
 
@@ -68,11 +64,47 @@ Returns a [Conversation](/v8/data-models/conversation) extended with the followi
   Up to 5 active members other than the acting user, each as a [user summary](/v8/data-models/user#user-summary) (with `avatarFile` when `include` contains `files`). Populated for `direct` and `group` conversations only — a DM or group has no `name`, so the counterparty is how a client renders the title and avatar. Capped at 5; use `memberCount` for the full group total. Always an empty array (`[]`) for `space` conversations, which carry their own `name`. Ordered by member join time.
 </ResponseField>
 
+```json
+{
+  "id": "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+  "type": "group",
+  "name": "Design team",
+  "description": null,
+  "avatarFileId": null,
+  "spaceId": null,
+  "directKey": null,
+  "createdById": "3f9a2c1e-6b4d-4e8f-a1c2-7d5e9b0f3a64",
+  "lastMessageAt": "2026-12-21T09:40:12.000Z",
+  "postingPermission": null,
+  "metadata": {},
+  "createdAt": "2026-12-01T08:00:00.000Z",
+  "updatedAt": "2026-12-01T08:00:00.000Z",
+  "unreadCount": 2,
+  "memberCount": 4,
+  "mutedUntil": null,
+  "mutedForever": false,
+  "lastMessage": {
+    "id": "e1a3c5e7-9b2d-4f6a-8c0e-2a4c6e8b0d13",
+    "conversationId": "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+    "content": "Shipping the new onboarding today",
+    "gif": null,
+    "userId": "8c2e4f6a-1b3d-4a5c-9e7f-0d2b4c6e8a17",
+    "moderationStatus": null,
+    "userDeletedAt": null,
+    "createdAt": "2026-12-21T09:40:12.000Z",
+    "user": { "id": "8c2e4f6a-1b3d-4a5c-9e7f-0d2b4c6e8a17", "foreignId": null, "role": "visitor", "name": "Maya Cohen", "username": "maya", "avatar": null, "avatarFileId": null, "reputation": 12, "metadata": {} }
+  },
+  "otherMembers": [
+    { "id": "8c2e4f6a-1b3d-4a5c-9e7f-0d2b4c6e8a17", "foreignId": null, "role": "visitor", "name": "Maya Cohen", "username": "maya", "avatar": null, "avatarFileId": null, "reputation": 12, "metadata": {} }
+  ]
+}
+```
+
 ## Error Responses
 
 <AccordionGroup>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
     ```
@@ -101,27 +133,29 @@ Returns a [Conversation](/v8/data-models/conversation) extended with the followi
     ```
   </Accordion>
 
-  <Accordion title="Missing User — 400">
+  <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
 
-  <Accordion title="Invalid Parameters — 400">
+  <Accordion title="Invalid Params — 400">
+    `conversationId` isn't a UUID.
     ```json
     { "error": "Invalid conversation id: expected a UUID.", "code": "chat/invalid-params", "param": "conversationId" }
     ```
   </Accordion>
 
   <Accordion title="Invalid Query — 400">
+    `include` has a value other than `files`, or `actingUserId` isn't a UUID. `param` names the field.
     ```json
     { "error": "include: Unknown include `nope`. Allowed: files.", "code": "chat/invalid-query", "param": "include" }
     ```
   </Accordion>
 
   <Accordion title="Not a Member — 403">
-    The acting user can see the conversation but has no active membership row in it: a former member of the group (who left or was removed), or an active member of the space who hasn't opened its chat yet or left it while staying in the space ([Get Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it again).
+    The acting user can see the conversation but has no active membership row in it: a former member of the group (who left or was removed), or an active member of the space who hasn't opened its chat yet or left it while staying in the space ([Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it again).
 
     ```json
     { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
@@ -129,7 +163,7 @@ Returns a [Conversation](/v8/data-models/conversation) extended with the followi
   </Accordion>
 
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
@@ -143,12 +177,11 @@ Returns a [Conversation](/v8/data-models/conversation) extended with the followi
     ```
   </Accordion>
 
-  <Accordion title="Server Error — 500">
-    ```json
-    {
-      "error": "Internal server error.",
-      "code": "chat/server-error"
-    }
-    ```
-  </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useConversations`](/v8/hooks/chat/conversations/use-conversations): the React hook, which calls this endpoint to insert a row it doesn't hold. The Node and JS SDKs have no function for it.
+- [List Conversations](/v8/api-reference/chat/conversations/list-conversations)
+- [Fetch Conversation](/v8/api-reference/chat/conversations/fetch-conversation)
+- [ConversationPreview](/v8/data-models/conversation#conversationpreview)

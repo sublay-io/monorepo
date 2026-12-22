@@ -10,7 +10,7 @@ description: "Permanently delete a user and cascade cleanup across all of their 
 | **Bundle** | None |
 | **Rate limit** | 25 requests per 5 minutes per IP |
 
-Permanently deletes the specified user and cascades cleanup across all of their related records. Reactions, files, follows, connections, notifications, collections and the user's own report filings are removed (a report others also filed stays open, one reporter fewer). Open reports on the user's content are closed (`status: "auto-closed"`, `actionTaken: "Its author's account was deleted."`) and kept as history. The user's drafts are deleted, with everything attached to them (files, reactions, comments, collection entries, reports). Their published entities and comments stay, with no author (`userId: null`) and stripped of everything they wrote: title, content, attachments, mentions and metadata, and on an entity also its keywords and location. Their published entities are marked deleted (`userDeletedAt` set) and read as [deleted entities](/v8/data-models/entity#deleted-entities): left out of entity lists, returned as deleted when fetched directly, and closed to new reactions, reports and reputation grants, while their comments stay open. These entities can't be edited or deleted through the API, whatever the project's deletion mode. An update answers `404 entity/not-found` to every caller. They have no author, so a delete answers `404 entity/delete-failed` to a service key naming nobody, and any other caller gets the usual refusal for an entity with no author (`403 entity/forbidden`, or `404 entity/not-found` without read access to its space). Only deleting their space, or the dashboard's **Database** editor, erases them. An entity left by an account deletion without `userDeletedAt` (accounts deleted before entities were marked) reads as an author-less entity with its content cleared instead. Their comments are marked deleted (`userDeletedAt` set) and read as [deleted placeholders](/v8/data-models/comment#placeholders): like any deleted comment, they take no new replies, quotes, reactions or reports. Reputation grants they sent stay (the recipients keep their reputation) but lose their `note` and `metadata`. Their chat messages are deleted the way a user [deleting their own message](/v8/api-reference/chat/messages/delete-message) deletes it: content, GIF, mentions and metadata are cleared, attached files are removed and `userDeletedAt` is set, and each message stays in its conversation as a [deleted placeholder](/v8/data-models/chat-message#deleted-and-removed-messages) with its `userId` set to `null`, so replies and quotes still point at it. Each conversation's connected clients get the `message:deleted` event for every message this deletes, as they do when a user deletes their own. The [AI search](/v8/semantic-search-ai) entries of their entities, comments and chat messages, and of their profile, are removed. Mentions of the user in other entities, comments and chat messages keep their text, but their `id` and `foreignId` become `null`. Spaces the user owns pass to someone else: each space tree goes to its top-level space's longest-serving active admin, or, with none, its longest-serving active moderator, who is made an admin; with nobody to take it, the spaces are left with no owner (see [Owner](/v8/data-models/space#owner)). This is the same full-cascade delete performed from the dashboard.
+Permanently deletes a user and cleans up everything tied to their account, in one step. **Service key only**: it acts as your app, so it takes no `actingUserId`. A user deletes their own account with [Request Account Deletion](/v8/api-reference/auth/request-account-deletion) and [Confirm Account Deletion](/v8/api-reference/auth/confirm-account-deletion), which run this same deletion. It runs as one transaction: when the `204` comes back everything below is done, and when it fails nothing is deleted. Only the stored file contents are removed a moment after. [Handling Erasure Requests](/v8/erasure-requests) sets out what this does and doesn't reach.
 
 <Warning>
   This is a hard, irreversible delete. It cannot be undone.
@@ -22,13 +22,40 @@ Permanently deletes the specified user and cascades cleanup across all of their 
   The Sublay user ID (UUID) to delete.
 </ParamField>
 
+## What Is Deleted
+
+- **The account:** the profile, its avatar and banner files, the user's sessions (their refresh tokens, so no device can get a new access token; an access token already issued still verifies until it expires, up to 30 minutes: reads made with it answer as for any signed-in viewer, and writes are refused, most with a `404` such as `user/not-found` or `<area>/user-not-found`), linked OAuth identities, push devices, notification settings, their suspensions, their reputation, the reputation grants they received, and their [AI search](/v8/semantic-search-ai) profile entry and matching interests.
+- **What they did:** their reactions (the counts on entities and comments go down; the authors keep the reputation those reactions gave them), follows and connections in both directions, blocks in both directions, collections, the in-app notifications addressed to them, and their own report filings (the report stays, one reporter fewer; a report only they filed stays open with `reporterCount: 0`).
+- **Their memberships:** in spaces (bans included), chat conversations and workspaces, their pending workspace invitations, and their event RSVPs (the events' counts go down) and event invitations.
+- **Their drafts**, with everything attached to them (files, reactions, comments, collection entries, reports).
+
+## What Is Kept
+
+- **Published entities** stay, with no author (`userId: null`) and stripped of everything they wrote: title, content, attachments, mentions and metadata, keywords and location. They are marked deleted (`userDeletedAt` set) and read as [deleted entities](/v8/data-models/entity#deleted-entities): left out of entity lists, returned as deleted when fetched directly, and closed to new reactions, reports and reputation grants, while their comments stay open. Their files are deleted. These entities can't be edited or deleted through the API, whatever the project's deletion mode. An update answers `404 entity/not-found` to every caller. They have no author, so a delete answers `404 entity/delete-failed` to a service key naming nobody, and any other caller gets the usual refusal for an entity with no author (`403 entity/forbidden`, or `404 entity/not-found` without read access to its space). Only deleting their space, or the dashboard's **Database** editor, erases them. An entity left by an account deletion without `userDeletedAt` (accounts deleted before entities were marked) reads as an author-less entity with its content cleared instead.
+- **Comments** stay in their threads as [deleted placeholders](/v8/data-models/comment#placeholders) (`userDeletedAt` set, no author, content, GIF, attachments, mentions and metadata cleared, files deleted): like any deleted comment, they take no new replies, quotes, reactions or reports. Replies other users wrote stay.
+- **Chat messages** are deleted the way a user [deleting their own message](/v8/api-reference/chat/messages/delete-message) deletes it: content, GIF, mentions and metadata are cleared, attached files are removed and `userDeletedAt` is set, and each message stays in its conversation as a [deleted placeholder](/v8/data-models/chat-message#deleted-and-removed-messages) with its `userId` set to `null`, so replies and quotes still point at it. Each conversation's connected clients get the `message:deleted` event for every message this deletes, as they do when a user deletes their own.
+- **Reputation grants they sent** stay, so the recipients keep their reputation, but lose their `note` and `metadata` and their sender.
+- **Mentions of the user** in other users' entities, comments and chat messages keep their text, but their `id` and `foreignId` become `null`.
+- **Records that name them** keep the record and lose the name: content they moderated loses `moderatedById`, a space rule loses `lastApprovedBy`, a space ban record loses who banned or unbanned, a conversation they created loses `createdById`, an event they created loses its owner (`userId`), and files they uploaded elsewhere lose their uploader.
+- **Open reports on their content** are closed (`status: "auto-closed"`, `actionTaken: "Its author's account was deleted."`) and kept as history.
+- The [AI search](/v8/semantic-search-ai) entries of their entities, comments and chat messages are removed.
+
+## Spaces, Workspaces, Events and Chat
+
+- **Spaces they own** pass to someone else: each space tree goes to its top-level space's longest-serving active admin, or, with none, its longest-serving active moderator, who is made an admin. Members banned in the tree or suspended are passed over. With nobody to take it, the spaces are left with no owner. See [Owner](/v8/data-models/space#owner).
+- **Workspaces they own** pass to the nearest owner above that remains or, with none, to the workspace's most senior member. A workspace with no other members is deleted, with all its sub-workspaces. See [Ownership](/v8/data-models/workspace#ownership).
+- **Events:** the user is removed from every event's hosts. An active event whose only host they were is cancelled; nobody is notified.
+- **Chat:** the user's membership in each conversation is deleted, and the conversation stays for the others. A group whose only admin they were is left with no admin.
+
+Nobody is notified of the deletion, and no `user.*` webhook is sent. The [workspace webhooks](/v8/sdk/workspaces/webhooks) are: `workspace.member.removed` for each membership that ends and `workspace.deleted` for each workspace deleted, with `actingUserId` `null` (the deleted user's own id when they deleted their account themselves).
+
 ## Authentication
 
-Requires a **service key**. User auth tokens are rejected with a `403`. The key deletes the user as the app; the user the request is about is the one in the path, so sending `actingUserId` is refused (`400 user/unsupported-param`).
+Requires a **service key**. A user token, or a request with no credentials, gets `403 auth/elevated-auth-required`. The key deletes the user as the app; the user the request is about is the one in the path, so sending `actingUserId` is refused (`400 user/unsupported-param`).
 
 ## Response
 
-On success, returns HTTP `204 No Content` with an empty body.
+Returns HTTP `204 No Content` with an empty body.
 
 ## Error Responses
 
@@ -54,6 +81,8 @@ On success, returns HTTP `204 No Content` with an empty body.
     ```
   </Accordion>
   <Accordion title="Elevated Auth Required — 403">
+    A user token, or a request with no credentials. Nothing is deleted.
+
     ```json
     {
       "error": "Service key required.",
@@ -69,11 +98,13 @@ On success, returns HTTP `204 No Content` with an empty body.
     }
     ```
   </Accordion>
-  <Accordion title="Server Error — 500">
+  <Accordion title="Already Deleted — 404">
+    Another request deleted the user while this one was running.
+
     ```json
     {
-      "error": "Failed to delete the user.",
-      "code": "user/server-error"
+      "error": "User not found or already deleted.",
+      "code": "user/delete-failed"
     }
     ```
   </Accordion>
@@ -84,3 +115,4 @@ On success, returns HTTP `204 No Content` with an empty body.
 - [Node SDK: `deleteUser`](/v8/node-sdk/users#deleteuser)
 - [User data model](/v8/data-models/user)
 - [Handling erasure requests](/v8/erasure-requests)
+- [Confirm Account Deletion](/v8/api-reference/auth/confirm-account-deletion)

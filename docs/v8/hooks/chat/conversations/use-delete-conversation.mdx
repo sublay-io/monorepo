@@ -1,6 +1,6 @@
 ---
-title: "Use delete conversation"
-description: "Delete a conversation"
+title: "Delete conversation"
+description: "Delete a group or space conversation with all its messages"
 icon: "plug"
 ---
 
@@ -12,40 +12,94 @@ icon: "plug"
 
 ## Overview
 
-Returns an async function that deletes a conversation via the API. This is a low-level hook — it makes the DELETE request without touching Redux state. The caller is responsible for navigating away or removing the conversation from any local lists after deletion.
+`useDeleteConversation` returns a function that permanently deletes a `group` or `space` conversation for everyone, with its messages and their reactions, files and reports, its members and its avatar. It can't be undone. Direct conversations can't be deleted. To leave a conversation without deleting it, use `leave` from [`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members).
 
-<Note>Requires `ChatProvider` in the component tree.</Note>
+Who may delete it:
+
+- **Group:** an active member whose `role` is `admin`.
+- **Space chat:** an active member of the space whose role there is `admin`, given in that space or coming from an admin role in a space above it. Moderators can't. Power from above counts only for an active member of the space itself, and a ban here or above cancels it. Deleting a space chat doesn't delete the space: the next [`useSpaceConversation`](/v8/hooks/chat/conversations/use-space-conversation) creates a new, empty one.
+
+A suspended user can still delete.
+
+The function changes nothing in the SDK's store itself. Every member connected to chat, the signed-in user included, gets `conversation:deleted`; with [`ChatProvider`](/v8/sdk/chat/setup) mounted, that takes the conversation out of the inbox and out of [`useConversation`](/v8/hooks/chat/conversations/use-conversation), and calls the `onDeleted` of a mounted [`ConversationProvider`](/v8/sdk/chat/conversations#conversationprovider). Without `ChatProvider`, call the inbox's `refetch`. Navigate away when the function resolves.
 
 ## Usage Example
 
 ```tsx
-import { useDeleteConversation } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useDeleteConversation } from "@sublay/react-js";
 
-function DeleteButton({ conversationId }: { conversationId: string }) {
+export function DeleteConversationButton({
+  conversationId,
+  onDeleted,
+}: {
+  conversationId: string;
+  onDeleted: () => void;
+}) {
   const deleteConversation = useDeleteConversation();
+  const [deleting, setDeleting] = useState(false);
+  const [message, setMessage] = useState("");
 
   const handleDelete = async () => {
-    await deleteConversation({ conversationId });
-    // Navigate away or update local state here
+    if (deleting) return;
+    if (!window.confirm("Delete this conversation and all its messages for everyone?")) return;
+    setDeleting(true);
+    setMessage("");
+    try {
+      await deleteConversation({ conversationId });
+      onDeleted(); // For example, go back to the inbox.
+    } catch (err) {
+      if (isSublayError(err) && err.code === "chat/not-found") {
+        onDeleted(); // Already deleted, or no longer visible to this user.
+      } else if (isSublayError(err) && err.code === "chat/forbidden") {
+        setMessage("Only an admin can delete this conversation.");
+      } else {
+        setMessage("Couldn't delete the conversation. Try again.");
+      }
+    } finally {
+      setDeleting(false);
+    }
   };
 
-  return <button onClick={handleDelete}>Delete</button>;
+  // Render it only for a group admin (or a space admin for a space chat).
+  return (
+    <div>
+      <button onClick={handleDelete} disabled={deleting}>
+        {deleting ? "Deleting…" : "Delete conversation"}
+      </button>
+      {message && <p>{message}</p>}
+    </div>
+  );
 }
 ```
 
 ## Parameters
 
-The hook returns a function. That function accepts:
+Passed to the returned function, as one object.
 
 <ParamField body="conversationId" type="string" required>
-  The ID of the conversation to delete.
+  The UUID of the conversation to delete.
 </ParamField>
 
 ## Returns
 
-`Promise<void>`
+The function resolves with nothing once the conversation is deleted.
 
-## Notes
+## Error Codes
 
-- This hook does not update Redux state. After deletion, navigate away or remove the conversation from any local lists manually.
-- For integration guidance, see [Chat: Conversations](/v8/sdk/chat/conversations).
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as a missing `conversationId`.
+
+| Code | Meaning |
+|---|---|
+| `chat/cannot-delete-dm` | The conversation is a direct conversation |
+| `chat/forbidden` | The user isn't a group admin, or in a space chat isn't an admin of the space |
+| `chat/not-a-member` | The user left or was removed from the group |
+| `chat/not-found` | The conversation doesn't exist, or the user can't see it |
+
+See [Delete Conversation](/v8/api-reference/chat/conversations/delete-conversation#error-responses) for the full list.
+
+## See Also
+
+- [Delete Conversation](/v8/api-reference/chat/conversations/delete-conversation): the endpoint
+- [Use conversation](/v8/hooks/chat/conversations/use-conversation): `deleteConversation` for a loaded conversation
+- [Use conversation members](/v8/hooks/chat/conversations/use-conversation-members): `leave` instead of deleting

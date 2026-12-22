@@ -10,33 +10,15 @@ description: "Edit an event's mutable fields and curate its files (host-only)"
 | **Bundle** | [`events`](/v8/bundles) |
 | **Rate limit** | 200 requests per 5 minutes per IP |
 
-Updates an event. **Host-only**: the caller must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it. The space's admins and moderators can't edit events they don't host. A service key acts as the host it names in `actingUserId`. Every provided field is updated; omitted fields are left untouched.
+Updates an event. **Host-only**: the caller must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it. The space's admins and moderators can't edit events they don't host. A suspended user can't edit (`403 user/suspended`). A service key acts as the host it names in `actingUserId`. Every provided field is updated; omitted fields are left untouched. A cancelled event can still be edited; it stays cancelled.
 
 Whenever the update sends `type`, `url`, `address` or `location`, the online/in-person rule is checked on the event as it will be saved: its stored values with the update applied. An `online` event needs a `url`, a `physical` one an `address` or `location`, and a `hybrid` one both. So clearing the `url` of an online event, or changing a physical event to `online` without a `url` stored or sent, is refused with `400 event/invalid-body` naming the missing field. An update that sends none of these four fields isn't checked.
 
 `hostIds`, `status`, and `spaceId` are **not** editable here — manage hosts via the [host endpoints](/v8/api-reference/events/add-host), cancel via [Cancel Event](/v8/api-reference/events/cancel-event); the space is immutable.
 
-Files can be curated in one request: a new `coverFile` **replaces** the existing cover, `images` and `files` are **appended** after the event's existing files, and `removeFileIds` deletes existing event files by File ID. Any file operation requires the `files-images` bundle.
+Files can be curated in one request: a new `coverFile` **replaces** the existing cover, `images` and `files` are **appended** after the event's existing files, and `removeFileIds` deletes existing event files by File ID. Any file operation requires the `files-images` bundle. A request with no credentials gets `401` before any uploaded file is read.
 
-When the event's times change (its kind, `startTime`, `endTime`, `startDate`, `endDate` or `timezone`) or a location field (`location`/`url`/`venueName`/`address`) actually changes, an `event-updated` notification is fanned out to the `going`/`maybe` RSVP holders who can still see the event (best-effort, requires the `notifications` bundle).
-
-## Times, Dates and Timezone
-
-An event is [timed or all-day](/v8/data-models/event#event-times), and each kind edits its own fields:
-
-- **A timed event** edits `startTime`, `endTime` and `timezone`. Its `timezone` can't be cleared (`null` or an empty string is refused). A timed event whose stored `timezone` is empty or free text (written by another API version) keeps it on updates that don't send one.
-- **An all-day event** edits `startDate`, `endDate` and `timezone`. Clearing its `timezone` (`null` or an empty string) makes it floating; a new one must be a [supported timezone name](/v8/data-models/event#timezone-names).
-
-The order rule is checked on the event as it will be saved: moving only `startTime` past the stored `endTime` is refused with `400 event/end-before-start`, so move both together. A timed event's `endTime` must be after its `startTime` whenever the update sends a time or switches the kind; an update that leaves the times alone isn't refused for times already stored. An all-day event's `endDate` must be on or after its `startDate`.
-
-### Switching Kind
-
-Send the other kind's full pair to switch an event's kind. The old pair is cleared; it can be left out, or sent as `null` or empty strings.
-
-- **Timed → all-day:** send `startDate` and `endDate`. The stored `timezone` is kept (the event stays anchored to it) unless the update sends one. A stored `timezone` that isn't a supported timezone name can't be kept: the update is refused with `400 event/invalid-timezone` until it sends a `timezone`, a supported name or `null` for a floating event.
-- **All-day → timed:** send `startTime` and `endTime`, and a `timezone` unless the event already has a supported one.
-
-Half of the other kind's pair, values for both kinds, or `null` / an empty string on a pair without the other kind's full pair is refused with `400 event/invalid-body`: an event never loses its times or dates.
+When the event's times change (its kind, `startTime`, `endTime`, `startDate`, `endDate` or `timezone`) or a location field (`location`/`url`/`venueName`/`address`) actually changes, an [`event-updated` notification](/v8/data-models/app-notification#event-updated) goes to the users with a `going` or `maybe` RSVP who can still see the event, after the response is sent. Its `changedFields` says which: `"time"`, `"location"` or both. The host who made the change, and users with a block between them and that host, get none. Like every notification, it sends the `notification.created` [webhook](/v8/webhooks) and, where push is set up, a [push notification](/v8/push-notifications). It needs the `notifications` bundle; without it, or if sending fails, the update still succeeds. Other changes (title, description, capacity, visibility, files) notify no one.
 
 ## Path Parameters
 
@@ -48,10 +30,10 @@ Half of the other kind's pair, values for both kinds, or `null` / an empty strin
 
 On `description`, `url`, `venueName`, `address`, `location` and `capacity`, and on an all-day event's `timezone`, `null` or an empty string clears the field; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 
-<ParamField body="title" type="string">Event title. 1–300 characters.</ParamField>
+<ParamField body="title" type="string">Event title, trimmed: 1–300 characters. Can't be cleared: `null` or a blank title is refused with `400 event/invalid-body`.</ParamField>
 <ParamField body="description" type="string | null">New description. `null` or an empty string clears it.</ParamField>
-<ParamField body="startTime" type="string | null">A timed event's new start, as an ISO datetime. On an all-day event, sent with `endTime` to [switch it to timed](#switching-kind). `null` or an empty string only when switching to all-day.</ParamField>
-<ParamField body="endTime" type="string | null">A timed event's new end, as an ISO datetime, after its start. `null` or an empty string only when switching to all-day.</ParamField>
+<ParamField body="startTime" type="string | null">A timed event's new start, as an ISO datetime in UTC ending in `Z`, such as `"2026-09-01T18:00:00.000Z"` (an offset or no zone is refused with `400 event/invalid-body`). On an all-day event, sent with `endTime` to [switch it to timed](#switching-kind). `null` or an empty string only when switching to all-day.</ParamField>
+<ParamField body="endTime" type="string | null">A timed event's new end, as an ISO datetime in UTC ending in `Z`, after its start. `null` or an empty string only when switching to all-day.</ParamField>
 <ParamField body="startDate" type="string | null">An all-day event's new first day, as `YYYY-MM-DD`. On a timed event, sent with `endDate` to [switch it to all-day](#switching-kind). `null` or an empty string only when switching to timed.</ParamField>
 <ParamField body="endDate" type="string | null">An all-day event's new last day, as `YYYY-MM-DD`, on or after its first day. `null` or an empty string only when switching to timed.</ParamField>
 <ParamField body="timezone" type="string | null">A [supported IANA timezone name](/v8/data-models/event#timezone-names). Up to 255 characters. `null` or an empty string clears it on an all-day event (floating); a timed event's can't be cleared.</ParamField>
@@ -60,11 +42,11 @@ On `description`, `url`, `venueName`, `address`, `location` and `capacity`, and 
 <ParamField body="venueName" type="string | null">Venue name. `null` or an empty string clears it.</ParamField>
 <ParamField body="address" type="string | null">Street address. `null` or an empty string clears it, unless a `physical` or `hybrid` event would then have neither an `address` nor a `location`.</ParamField>
 <ParamField body="location" type="{ latitude: number; longitude: number } | null">New coordinates. On multipart requests, send as a JSON string. `null` or an empty string clears it (in a multipart request, so does the text `null`), unless a `physical` or `hybrid` event would then have neither an `address` nor a `location`.</ParamField>
-<ParamField body="visibility" type="string">`"public"`, `"members"`, or `"invite"`.</ParamField>
-<ParamField body="capacity" type="number | null">New capacity (positive integer). `null` or an empty string clears it: no capacity means unlimited.</ParamField>
+<ParamField body="visibility" type="string">`"public"`, `"members"`, or `"invite"`; see [Visibility](/v8/data-models/event#visibility). Existing RSVPs and invites stay when it changes. On an event with no space, `"members"` isn't refused, and the event is then visible only to its hosts.</ParamField>
+<ParamField body="capacity" type="number | null">New capacity: a whole number, `1` or more. `null` or an empty string clears it: no capacity means unlimited. Lowering it below the current `going` count removes no one; new `going` RSVPs are refused until the count is below it.</ParamField>
 <ParamField body="allowMaybe" type="boolean">Whether `"maybe"` RSVPs are allowed.</ParamField>
 <ParamField body="guestListVisible" type="boolean">Whether everyone who can see the event can view the guest list. When `false`, only hosts who are active members of the event's space (or admins or moderators of a space above it) and not banned in it or a space above it and the space's admins and moderators can.</ParamField>
-<ParamField body="metadata" type="object">Arbitrary key-value data. Up to 64 KB.</ParamField>
+<ParamField body="metadata" type="object">Arbitrary key-value data, replacing the stored object whole. Up to 64 KB. On multipart requests, send as a JSON string.</ParamField>
 
 <ParamField body="removeFileIds" type="string[]">
   Files to remove from the event: files in its `files` and/or the current cover (`coverImageId`). Removing the cover clears it (`coverImageId` becomes `null`). Each file and its blobs are deleted. Works alone or with uploads in the same request; uploading a new cover while listing the old one is a plain replace. On a multipart request, send it as a JSON string (`'["<fileId>"]'`). Any id that isn't one of this event's files refuses the whole request with `400 event/invalid-remove-file-ids`. At most 100 items: more refuses the request with `400 event/invalid-body`.
@@ -93,8 +75,26 @@ New files come after the event's existing ones, images first and then files, eac
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Required with a service key: the user this request acts as. It has exactly that user's powers, so it is refused unless they are a host of the event with standing in its space (active membership, or admin or moderator power from a space above it), and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 event/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. It has exactly that user's powers, so it is refused unless they are a host of the event with standing in its space (active membership, or admin or moderator power from a space above it), and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 event/acting-user-not-allowed`).
 </ParamField>
+
+## Times, Dates and Timezone
+
+An event is [timed or all-day](/v8/data-models/event#event-times), and each kind edits its own fields:
+
+- **A timed event** edits `startTime`, `endTime` and `timezone`. Its `timezone` can't be cleared (`null` or an empty string is refused). A timed event whose stored `timezone` is empty or free text (written by another API version) keeps it on updates that don't send one.
+- **An all-day event** edits `startDate`, `endDate` and `timezone`. Clearing its `timezone` (`null` or an empty string) makes it floating; a new one must be a [supported timezone name](/v8/data-models/event#timezone-names).
+
+The order rule is checked on the event as it will be saved: moving only `startTime` past the stored `endTime` is refused with `400 event/end-before-start`, so move both together. A timed event's `endTime` must be after its `startTime` whenever the update sends a time or switches the kind; an update that leaves the times alone isn't refused for times already stored. An all-day event's `endDate` must be on or after its `startDate`.
+
+### Switching Kind
+
+Send the other kind's full pair to switch an event's kind. The old pair is cleared; it can be left out, or sent as `null` or empty strings.
+
+- **Timed → all-day:** send `startDate` and `endDate`. The stored `timezone` is kept (the event stays anchored to it) unless the update sends one. A stored `timezone` that isn't a supported timezone name can't be kept: the update is refused with `400 event/invalid-timezone` until it sends a `timezone`, a supported name or `null` for a floating event.
+- **All-day → timed:** send `startTime` and `endTime`, and a `timezone` unless the event already has a supported one.
+
+Half of the other kind's pair, values for both kinds, or `null` / an empty string on a pair without the other kind's full pair is refused with `400 event/invalid-body`: an event never loses its times or dates.
 
 ## Response
 
@@ -119,6 +119,12 @@ Returns the updated [Event](/v8/data-models/event) object. With `include: "files
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "event/acting-user-not-allowed" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Event Id — 400">
+    `eventId` isn't a UUID.
+    ```json
+    { "error": "Invalid event id: expected a UUID.", "code": "event/invalid-params", "param": "eventId" }
     ```
   </Accordion>
   <Accordion title="Missing URL or Address — 400">
@@ -234,13 +240,46 @@ Returns the updated [Event](/v8/data-models/event) object. With `include: "files
     { "error": "Together with this project's base folder for events uploads, pathParts can take at most 500 bytes, joined by '/'.", "code": "event/invalid-body", "param": "pathParts" }
     ```
   </Accordion>
-  <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `event/unsupported-file-type` or `event/unexpected-file-field` (a file in another field, the old `cover` and `gallery` included, or a second file in `coverFile`), with `param` naming the field when there is one, or `413 event/too-many-files` for more than 20 files in the request. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 event/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 event/invalid-image`. A file in `files` that is a program, script, installer, disk image or Office file with macros, or that couldn't be checked, refuses the whole request with `400 event/unsupported-file-type`, `param` `files` and `error` naming the file (for example ``"Programs, scripts and files with macros can't be uploaded: `invoice.exe`."``). See [Accepted files](/v8/data-models/file#accepted-files). A file over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `events` kind gets `413 event/file-too-large`, naming the limit. A file in `files` that isn't among the [file types](/v8/sdk/storage/upload-settings#accepted-file-types) the project accepts for the `events` kind gets `400 event/unsupported-file-type` ("This project doesn't accept application/zip files for events uploads.").
+  <Accordion title="Unsupported File Type — 400">
+    One file of a type that isn't accepted refuses the whole request. Nothing is changed or stored. `param` names its field.
+
+    In `coverFile` or `images`, a file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF. `error` names the formats or, for a GIF or HEIC, says why. A file whose contents aren't one of those formats gets `422 event/invalid-image` instead.
+
+    ```json
+    { "error": "Unsupported image type: image/bmp. Image fields take JPEG, PNG, WebP, AVIF or TIFF.", "code": "event/unsupported-file-type", "param": "images" }
+    ```
+
+    In `files`, a program, script, installer, disk image or Office file with macros, or a file that couldn't be checked (see [Accepted files](/v8/data-models/file#accepted-files)). `error` names the file:
+
+    ```json
+    { "error": "Programs, scripts and files with macros can't be uploaded: `invoice.exe`.", "code": "event/unsupported-file-type", "param": "files" }
+    ```
+
+    In `files`, a type that isn't among the [file types](/v8/sdk/storage/upload-settings#accepted-file-types) the project accepts for the `events` kind:
+
+    ```json
+    { "error": "This project doesn't accept application/zip files for events uploads.", "code": "event/unsupported-file-type", "param": "files" }
+    ```
   </Accordion>
-  <Accordion title="Not signed in — 401 / 403">
-    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired. Checked before any uploaded file is read, so a request with no credentials gets `401` rather than a body or acting-user error.
+  <Accordion title="Unexpected File Field — 400">
+    A file was sent in a field other than `coverFile`, `images` and `files` (the old `cover` and `gallery` fields included), or a second file in `coverFile`. `param` names the field. Malformed multipart bodies get the shared `request/*` errors ([Upload errors](/v8/api-reference/getting-started#upload-errors)).
+    ```json
+    { "error": "Unexpected file field `cover`: this endpoint doesn't take a file there, or not that many.", "code": "event/unexpected-file-field", "param": "cover" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting user is suspended, also when a service key acts as them. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
   </Accordion>
   <Accordion title="Forbidden (not a host) — 403">
+    The caller can see the event but isn't its owner or in its `hostIds`, the space's admins and moderators included.
     ```json
     { "error": "Only a host of this event may update it.", "code": "event/forbidden" }
     ```
@@ -269,17 +308,20 @@ Returns the updated [Event](/v8/data-models/event) object. With `include: "files
     { "error": "Event not found.", "code": "event/not-found" }
     ```
   </Accordion>
-  <Accordion title="Conflict — 409">
-    The event changed while the update was being handled, and the result would have broken the event-time rules. Nothing was saved; fetch the event and try again.
+  <Accordion title="Too Many Files — 413">
+    The request carries more than 20 files, counting `coverFile`, `images` and `files` together.
     ```json
-    { "error": "The event changed while this request was being handled. Try again.", "code": "event/conflict" }
+    { "error": "A request takes at most 20 files, over all its file fields together.", "code": "event/too-many-files" }
     ```
   </Accordion>
-  <Accordion title="Image Too Large — 413">
+  <Accordion title="File Too Large — 413">
+    A file is over 50 MB, or over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `events` kind. `error` gives the limit and `param` the field. A whole body over 250 MB gets `413 request/body-too-large` instead.
     ```json
     { "error": "`coverFile` is over the 50 MB per-file limit.", "code": "event/file-too-large", "param": "coverFile" }
     ```
-    A file is over 50 MB. `param` names its field.
+    ```json
+    { "error": "`files` is over this project's 5 MB per-file limit for events uploads.", "code": "event/file-too-large", "param": "files" }
+    ```
   </Accordion>
   <Accordion title="Invalid Image — 422">
     ```json
@@ -319,3 +361,8 @@ Returns the updated [Event](/v8/data-models/event) object. With `include: "files
 ## See Also
 
 - [useUpdateEvent](/v8/hooks/events/use-update-event)
+- [Node SDK: updateEvent](/v8/node-sdk/events#updateevent)
+- [JS SDK: updateEvent](/v8/js-sdk/events#updateevent)
+- [Add Host](/v8/api-reference/events/add-host)
+- [Cancel Event](/v8/api-reference/events/cancel-event)
+- [Event data model](/v8/data-models/event)

@@ -12,20 +12,22 @@ description: "Add a user to a group conversation"
 
 Adds a user to a group conversation. Only group conversations support explicit member management — this endpoint returns a 400 for direct and space conversations. A conversation the acting user can't see answers `404 chat/not-found`, exactly like one that doesn't exist, ahead of that and every other check ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
 
-The caller must be an active `admin` of the conversation. The target user must belong to the same project.
+The acting user must be an active `admin` of the group, and not suspended (also when a service key acts as them). The added user must exist in the project, and no block may run either way between them and the admin; blocks with other members don't matter. The added user isn't asked: they become a member at once.
 
-If the user was previously a member who left or was removed, they are re-activated as a `member` (their `isActive` is set back to `true`, `lastReadAt` is reset to now, and any role they held before, such as `admin`, is not restored).
+- **New members** join as `member`, with `lastReadAt: null`, so every message already in the group counts as unread for them.
+- **Former members**, who left or were removed, are added back as `member`: `isActive` is `true` again, `leftAt` is cleared, `lastReadAt` is set to now (so earlier messages don't count as unread), and a role they held before, such as `admin`, isn't restored.
+- **Current members** are returned unchanged with `200`.
 
 ## Path Parameters
 
 <ParamField path="conversationId" type="string" required>
-  The ID of the conversation.
+  UUID of the conversation.
 </ParamField>
 
 ## Body Parameters
 
 <ParamField body="userId" type="string" required>
-  The ID of the user to add. Must belong to the same project.
+  UUID of the user to add. A user who doesn't exist, or with a block either way with the acting admin, gets `404 chat/user-not-found`.
 </ParamField>
 
 <ParamField body="include" type="string | string[]">
@@ -36,26 +38,58 @@ If the user was previously a member who left or was removed, they are re-activat
   Service key only, and required with one: the user this request acts as. Must be an active `admin` of the conversation. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
 
+## Real-time Events
+
+When the call makes someone a member, the group's connected members receive a `member:joined` socket event, `{ conversationId, member }`, where `member` is the new row with its `user` (always with `avatarFile`). The added user, if connected, receives `conversation:created` with the group's [preview](/v8/data-models/conversation#conversationpreview), and their sockets join the group's room. Nobody is notified otherwise.
+
 ## Response
 
-Returns the [ConversationMember](/v8/data-models/conversation-member) record for the user, with its `user` (the same fields as [List Members](/v8/api-reference/chat/members/list-members)): HTTP `201` when this call made them a member (a first-time member, or one re-activated after leaving or being removed), `200` when they were already an active member and nothing changed.
+Returns the [ConversationMember](/v8/data-models/conversation-member) record for the user, with its `user` as a [user summary](/v8/data-models/user#user-summary) (`avatarFile` with `include=files`): HTTP `201` when this call made them a member (a first-time member, or one added back after leaving or being removed), `200` when they were already an active member and nothing changed. Their mute state isn't included: it is shown only to the member themselves.
+
+```json
+{
+  "id": "d5f7b9c1-3e5a-4b7d-9f1b-2c4e6a8d0b32",
+  "conversationId": "7a3e5c1d-2b4f-4d6a-8c0e-1f3a5b7d9c24",
+  "userId": "8c2e4f6a-1b3d-4a5c-9e7f-0d2b4c6e8a17",
+  "role": "member",
+  "lastReadAt": null,
+  "isActive": true,
+  "leftAt": null,
+  "createdAt": "2026-12-21T10:20:00.000Z",
+  "updatedAt": "2026-12-21T10:20:00.000Z",
+  "user": { "id": "8c2e4f6a-1b3d-4a5c-9e7f-0d2b4c6e8a17", "foreignId": null, "role": "visitor", "name": "Maya Cohen", "username": "maya", "avatar": null, "avatarFileId": null, "reputation": 12, "metadata": {} }
+}
+```
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Params — 400">
+    `conversationId` isn't a UUID. Checked before sign-in and the endpoint's other checks.
+    ```json
+    { "error": "Invalid conversation id: expected a UUID.", "code": "chat/invalid-params", "param": "conversationId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Body — 400">
+    `userId` is missing or isn't a UUID, or `actingUserId` isn't a UUID. `param` names the field.
+    ```json
+    { "error": "userId: Invalid UUID format.", "code": "chat/invalid-body", "param": "userId" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
   <Accordion title="Invalid Type — 400">
+    The conversation is a direct or space conversation. A space chat's members are the space's members who open it ([Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation)).
     ```json
     { "error": "Members can only be added to group conversations.", "code": "chat/invalid-type" }
     ```
@@ -72,8 +106,19 @@ Returns the [ConversationMember](/v8/data-models/conversation-member) record for
     { "error": "Only group admins can add members.", "code": "chat/forbidden" }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+  <Accordion title="Suspended — 403">
+    The acting admin is suspended, also when a service key acts as them. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Acting User Not Found — 404">
+    A service key's `actingUserId` isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
@@ -91,3 +136,12 @@ Returns the [ConversationMember](/v8/data-models/conversation-member) record for
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members): the React hook, whose `addMember` calls this endpoint
+- [`chat.addMember` in the Node SDK](/v8/node-sdk/chat#addmember)
+- [`chat.addMember` in the JS SDK](/v8/js-sdk/chat#addmember)
+- [Remove Member](/v8/api-reference/chat/members/remove-member)
+- [Update Member Role](/v8/api-reference/chat/members/update-member-role)
+- [Create Group Conversation](/v8/api-reference/chat/conversations/create-group)

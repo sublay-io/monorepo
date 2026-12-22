@@ -1,5 +1,5 @@
 ---
-title: "useFetchEvent"
+title: "Fetch event"
 description: "Fetch a single event by ID"
 icon: "plug"
 ---
@@ -12,16 +12,57 @@ icon: "plug"
 
 ## Overview
 
-`useFetchEvent` returns a callable that fetches one event by ID. Visibility is enforced server-side: if the event doesn't exist or the logged-in user can't see it (including an event in a space they can't read), the request returns `404`. The space's active admins and moderators, and those of the spaces above it, see every event in their space, `invite` events included; a host who isn't an active member of the event's space sees only what a regular viewer would. See [Event visibility](/v8/data-models/event#visibility). Pass `include` to expand associations and populate `userRsvp`.
+`useFetchEvent` returns a function that fetches one event by id, as the signed-in user, or as a signed-out viewer when nobody is. Visibility is enforced server-side: if the event doesn't exist or the user can't see it (including an event in a space they can't read), the request fails with `event/not-found`. The space's active admins and moderators, and those of the spaces above it, see every event in their space, `invite` events included; a host who isn't an active member of the event's space sees only what a regular viewer would. See [Event visibility](/v8/data-models/event#visibility). A cancelled event is returned, with `status: "cancelled"`.
+
+Pass `include` to expand associations; `"userRsvp"` fills the user's own RSVP. What a user may see depends on who they are, so fetch again when the user changes, as the example does. For an event page with RSVP and management actions that stay in sync, use [`EventProvider`](/v8/sdk/events/provider-and-hook) instead.
 
 ## Usage Example
 
 ```tsx
-import { useFetchEvent } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { isSublayError, useFetchEvent, useUser, type Event } from "@sublay/react-js";
 
-function useLoadEvent(eventId: string) {
+export function EventSummary({ eventId }: { eventId: string }) {
+  const { user } = useUser();
   const fetchEvent = useFetchEvent();
-  return () => fetchEvent({ eventId, include: ["user", "files", "userRsvp"] });
+  const [event, setEvent] = useState<Event | null>(null);
+  const [notFound, setNotFound] = useState<boolean>(false);
+  const [failed, setFailed] = useState<boolean>(false);
+
+  // Runs again when the user signs in, signs out or switches accounts.
+  useEffect(() => {
+    setEvent(null);
+    setNotFound(false);
+    setFailed(false);
+    let cancelled = false;
+    fetchEvent({ eventId, include: ["user", "userRsvp"] })
+      .then((result) => {
+        if (!cancelled) setEvent(result);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        if (isSublayError(err) && err.code === "event/not-found") setNotFound(true);
+        else setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchEvent, eventId, user?.id]);
+
+  if (notFound) return <p>This event doesn't exist, or you can't see it.{!user && " Sign in to see more events."}</p>;
+  if (failed) return <p>The event couldn't be loaded. Check your connection and reload.</p>;
+  if (!event) return <p>Loading…</p>;
+
+  return (
+    <article>
+      <h2>{event.title}</h2>
+      {event.status === "cancelled" && <p>Cancelled</p>}
+      <p>Hosted by {event.user?.name ?? "a deleted account"}</p>
+      <p>
+        {event.rsvpCounts.going} going · your RSVP: {event.userRsvp ?? "none"}
+      </p>
+    </article>
+  );
 }
 ```
 
@@ -34,9 +75,21 @@ function useLoadEvent(eventId: string) {
 
 ## Returns
 
-Returns a `Promise<Event>` — the [Event](/v8/data-models/event).
+The function resolves to the [Event](/v8/data-models/event), as a `Promise<Event>`. `userRsvp` is filled only with `include: "userRsvp"` and a signed-in user; otherwise it is `null`.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it (no project or no `eventId`).
+
+| Code | Meaning |
+|---|---|
+| `event/not-found` | The event doesn't exist, or the user can't see it |
+| `event/invalid-params` | `eventId` isn't a UUID |
+| `event/invalid-query` | An unknown `include` value |
 
 ## See Also
 
-- [Fetch Event API](/v8/api-reference/events/fetch-event)
+- [Fetch Event](/v8/api-reference/events/fetch-event): the endpoint
 - [EventProvider & useEvent](/v8/sdk/events/provider-and-hook)
+- [Fetch many events wrapper](/v8/hooks/events/use-fetch-many-events-wrapper)
+- [Event data model](/v8/data-models/event)

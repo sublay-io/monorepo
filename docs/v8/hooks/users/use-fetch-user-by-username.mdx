@@ -12,31 +12,66 @@ icon: "plug"
 
 ## Overview
 
-`useFetchUserByUsername` returns a function that fetches a user's public profile by their username. Use this for public profile pages where the URL contains a username slug.
+`useFetchUserByUsername` returns a function that fetches a user's public profile by their username. Use it for profile pages whose URL holds the username. Letter case doesn't matter, and surrounding spaces are trimmed; leave out the `@`. It works signed in or out; when signed in, the request carries the user's token, so the block rule below applies.
 
 <Note>
-  If the profile owner has blocked the signed-in caller, this returns `404` — the
-  same response as a user who does not exist. The reverse is not true: a user
-  *you* have blocked stays visible, so you keep a way to find and unblock them. Requires the `moderation` bundle.
+  If the user has blocked the signed-in user, this rejects with `user/not-found`, the same as for a user who doesn't exist. The reverse isn't true: a user *you* have blocked stays visible, so you keep a way to find and unblock them. Requires the `moderation` bundle.
 </Note>
 
 ## Usage Example
 
-```tsx
-import { useFetchUserByUsername } from "@sublay/react-js";
-import { useEffect, useState } from "react";
-import type { User } from "@sublay/react-js";
+A profile page reached at `/u/:username`:
 
-function ProfilePage({ username }: { username: string }) {
-  const fetchUser = useFetchUserByUsername();
-  const [user, setUser] = useState<User | null>(null);
+```tsx
+import { useEffect, useState } from "react";
+import { useFetchUserByUsername, useFileLinks, useUser, SublayError, type User } from "@sublay/react-js";
+
+export function ProfilePage({ username }: { username: string }) {
+  const { user: me } = useUser();
+  const fetchUserByUsername = useFetchUserByUsername();
+  const [profile, setProfile] = useState<User | null>(null);
+  const [status, setStatus] = useState<"loading" | "ready" | "missing" | "failed">("loading");
+  // An uploaded avatar is `avatarFile` (it comes with `include: "files"`); `avatar` is only a URL set by hand.
+  const avatarFile = useFileLinks(profile?.avatarFile ?? null);
 
   useEffect(() => {
-    fetchUser({ username }).then(setUser);
-  }, [username]);
+    let cancelled = false;
+    setProfile(null);
+    setStatus("loading");
+    fetchUserByUsername({ username: username.replace(/^@/, ""), include: "files" })
+      .then((u) => {
+        if (cancelled) return;
+        setProfile(u);
+        setStatus("ready");
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const code = err instanceof SublayError ? err.code : undefined;
+        // A name that can't be a username is a 400, not a 404: treat both as "no such user".
+        setStatus(code === "user/not-found" || code === "user/invalid-query" ? "missing" : "failed");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [username, me?.id, fetchUserByUsername]);
 
-  if (!user) return null;
-  return <p>{user.name}</p>;
+  if (status === "loading") return <p>Loading...</p>;
+  if (status === "missing") return <p>No user called @{username}.</p>;
+  if (status === "failed" || !profile) return <p>Couldn't load this profile. Try again later.</p>;
+
+  const avatarUrl = avatarFile
+    ? avatarFile.image?.variants.small?.publicPath ?? avatarFile.originalPath
+    : profile.avatar;
+  return (
+    <section>
+      {avatarUrl && <img src={avatarUrl} alt="" width={64} height={64} />}
+      <h1>{profile.name ?? `@${profile.username}`}</h1>
+      <p>@{profile.username}</p>
+      {profile.bio && <p>{profile.bio}</p>}
+      <p>Reputation: {profile.reputation}</p>
+      {me?.id === profile.id && <a href="/settings/profile">Edit profile</a>}
+    </section>
+  );
 }
 ```
 
@@ -49,7 +84,7 @@ The hook returns a function. That function accepts:
 </ParamField>
 
 <ParamField body="include" type="UserIncludeParam">
-  Optional. A single value or an array; the only value is `"files"`. It adds the user's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Without it those keys are absent.
+  A single value or an array; the only value is `"files"`. It adds the user's `avatarFile` and `bannerFile` (`null` when there is none or the files-images bundle isn't installed). Without it those keys are absent.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
@@ -61,6 +96,22 @@ The hook returns a function. That function accepts:
 
 ## Returns
 
-<ResponseField name="User" type="User">
-  The user's public profile. When `spaceReputation` is requested, it carries an added `spaceReputation` number. See [User data model](/v8/data-models/user) and [Reputation](/v8/data-models/reputation).
-</ResponseField>
+The function resolves to the [User](/v8/data-models/user): the public profile, the same for every caller (never `email`, `isVerified`, suspensions or `secureMetadata`, even for the signed-in user's own profile; those are on [`useUser`](/v8/hooks/user/use-user)). With `include: "files"` it carries `avatarFile` and `bannerFile`; with `spaceReputation`, a `spaceReputation` number.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror):
+
+| Code | Meaning |
+|---|---|
+| `user/not-found` | No such user, or the user has blocked the signed-in user. |
+| `user/invalid-query` | The name breaks the username rules (fewer than 3 or more than 30 characters, or a character other than a letter, number, `_` or `-`, such as `@`). |
+
+It throws before sending anything when the `username` is empty. The endpoint page lists every code.
+
+## See Also
+
+- [Fetch User by Username](/v8/api-reference/users/fetch-user-by-username)
+- [`useUser`](/v8/hooks/user/use-user), for the signed-in user's own account
+- [User Profiles guide](/v8/sdk/users/user-profiles)
+- [User data model](/v8/data-models/user)

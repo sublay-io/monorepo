@@ -18,6 +18,8 @@ Everything goes in the JSON request body, so the profile, `secureMetadata` inclu
 - **No user:** the user is created with the body's profile, `201`.
 - **Two concurrent calls for the same new `foreignId`:** one user is created. The call that loses the race answers `200` with that user.
 
+A created user has the role `visitor`, no email and no password; the profile fields are all it gets. Creating sends no webhook and no notification, and isn't held back by the project's stored-records limit.
+
 <Note>
   If the user exists and has blocked the viewer — the user named in `actingUserId` — this returns `404`, the same response as the read. Nothing is created. Requires the `moderation` bundle.
 </Note>
@@ -45,11 +47,11 @@ Everything goes in the JSON request body, so the profile, `secureMetadata` inclu
 </ParamField>
 
 <ParamField body="metadata" type="object">
-  Public custom data, a JSON object, up to 64 KB as JSON. Used only when the user is created. A JSON string is refused (`400 user/invalid-body`).
+  Public custom data, a JSON object, up to 64 KB as JSON. Used only when the user is created. A JSON string or `null` is refused (`400 user/invalid-body`); leave it out for none.
 </ParamField>
 
 <ParamField body="secureMetadata" type="object">
-  Private custom data, a JSON object, up to 64 KB as JSON. Never returned by the API. Used only when the user is created.
+  Private custom data, a JSON object, up to 64 KB as JSON. No API response returns it, to anyone; your backend receives it in [webhooks](/v8/webhooks). Used only when the user is created. `null` is refused, as on `metadata`.
 </ParamField>
 
 <ParamField body="include" type="string | string[]">
@@ -57,10 +59,6 @@ Everything goes in the JSON request body, so the profile, `secureMetadata` inclu
   - `files` — the user's `avatarFile` and `bannerFile` (`null` when there is none or without the `files-images` bundle)
 
   Matching ignores case. An unknown value returns `400 user/invalid-body`.
-</ParamField>
-
-<ParamField body="actingUserId" type="string">
-  The user the response is read as: a user who has blocked them comes back as `404`, as on the read. It never changes who creates: a user this request creates is always created by your app. Leave it out for the anonymous view.
 </ParamField>
 
 ### Space-scoped Reputation
@@ -81,24 +79,30 @@ This endpoint has no space in context, so the opt-in `spaceReputationId` accepts
   `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
 </ParamField>
 
+### Acting User
+
+<ParamField body="actingUserId" type="string">
+  Service key only: the user this request acts as. Without it, the user is read anonymously. It shapes only the read: with it, an existing user who has blocked them comes back as `404`, as on the read, and nothing is created. It never changes who creates: a user this request creates is always created by your app. An id that matches no user gets `404 user/user-not-found`.
+</ParamField>
+
 <Note>
   Every field goes in the body. Any of them sent in the query string returns `400 user/wrong-location`.
 </Note>
 
 ## Response
 
-Returns HTTP `200` (an existing user) or `201` (a user this request created), with the same user object as the read:
+Returns HTTP `200` (an existing user) or `201` (a user this request created), with the [User](/v8/data-models/user), the same fields as the read:
 
 <ResponseField name="id" type="string">
   Unique user ID (UUID).
 </ResponseField>
 
 <ResponseField name="foreignId" type="string | null">
-  The foreign ID you provided.
+  Your system's id for the user, or `null`.
 </ResponseField>
 
-<ResponseField name="projectId" type="string">
-  Project this user belongs to.
+<ResponseField name="role" type="string">
+  The user's role in the project: `admin`, `moderator` or `visitor`.
 </ResponseField>
 
 <ResponseField name="name" type="string | null">
@@ -106,37 +110,59 @@ Returns HTTP `200` (an existing user) or `201` (a user this request created), wi
 </ResponseField>
 
 <ResponseField name="username" type="string | null">
-  Unique username within the project.
+  Unique username, lowercase.
 </ResponseField>
 
 <ResponseField name="avatar" type="string | null">
   Avatar image URL.
 </ResponseField>
 
+<ResponseField name="avatarFileId" type="string | null">
+  ID of the uploaded avatar file.
+</ResponseField>
+
+<ResponseField name="bannerFileId" type="string | null">
+  ID of the uploaded banner file.
+</ResponseField>
+
 <ResponseField name="bio" type="string | null">
   Short bio text.
 </ResponseField>
 
+<ResponseField name="birthdate" type="string | null">
+  Date of birth, as an ISO date-time.
+</ResponseField>
+
+<ResponseField name="location" type="object | null">
+  A GeoJSON point: `{ type: "Point", coordinates: [longitude, latitude] }`.
+</ResponseField>
+
 <ResponseField name="metadata" type="object">
-  Public custom key-value data. `{}` when there is none.
+  Public custom data. `{}` when there is none.
 </ResponseField>
 
 <ResponseField name="reputation" type="number">
-  Reputation score.
+  The user's overall reputation, across every space.
+</ResponseField>
+
+<ResponseField name="spaceReputation" type="number">
+  Only with `spaceReputationId`: the user's reputation in that space.
 </ResponseField>
 
 <ResponseField name="avatarFile" type="object | null">
-  Processed avatar image with variants. Only present when `include=files` is
-  requested.
+  Only with `include=files`: the avatar [File](/v8/data-models/file) with its variants, or `null` when there is none or the `files-images` bundle isn't installed.
 </ResponseField>
 
 <ResponseField name="bannerFile" type="object | null">
-  Processed banner image with variants. Only present when `include=files` is
-  requested.
+  Only with `include=files`: the banner file, as `avatarFile`.
 </ResponseField>
 
 <ResponseField name="createdAt" type="string">
-  ISO timestamp of account creation.
+  When the user was created.
+</ResponseField>
+
+<ResponseField name="updatedAt" type="string">
+  When the user was last changed.
 </ResponseField>
 
 <Note>
@@ -220,5 +246,5 @@ Returns HTTP `200` (an existing user) or `201` (a user this request created), wi
 ## See Also
 
 - [Fetch User by Foreign ID](/v8/api-reference/users/fetch-user-by-foreign-id)
-- [`fetchOrCreateUserByForeignId` (Node SDK)](/v8/node-sdk/users), which returns `{ user, created }`, with `created` true on `201`
+- [Node SDK: `fetchOrCreateUserByForeignId`](/v8/node-sdk/users#fetchorcreateuserbyforeignid), which returns `{ user, created }`, with `created` true on `201`
 - [User data model](/v8/data-models/user)

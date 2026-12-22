@@ -12,22 +12,47 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that deletes a connection record by its `connectionId`. It withdraws a request the current user sent (pending, or declined by the receiver), or disconnects an accepted connection (either user can). A request the current user received can't be removed: it rejects with `403 connection/forbidden`; decline it with [useDeclineConnection](/v8/hooks/connections/use-decline-connection). The current user must be authenticated.
+Returns a function that deletes a connection record by its `connectionId`. It withdraws a request the signed-in user sent (pending, or declined by the receiver), or disconnects an accepted connection (either user can). A request the signed-in user received can't be removed: it rejects with `403 connection/forbidden`; decline it with [`useDeclineConnection`](/v8/hooks/connections/use-decline-connection). Nobody is notified. After a withdrawal, a new request notifies the receiver again.
 
-If you don't have the connection ID, use `useRemoveConnectionByUserId` instead.
+The ID comes from [`useFetchConnections`](/v8/hooks/connections/use-fetch-connections) for an accepted connection, or [`useFetchSentPendingConnections`](/v8/hooks/connections/use-fetch-sent-pending-connections) for a request. If you have only the other user's ID, use [`useRemoveConnectionByUserId`](/v8/hooks/connections/use-remove-connection-by-user-id). The user must be signed in: signed out, it throws before sending anything. Suspended users can remove. Nothing else reloads: drop the row from your list yourself.
 
 ## Usage Example
 
 ```tsx
-import { useRemoveConnection } from "@sublay/react-js";
+import { useState } from "react";
+import { SublayError, useRemoveConnection } from "@sublay/react-js";
 
-function DisconnectButton({ connectionId }: { connectionId: string }) {
+export function DisconnectButton({
+  connectionId,
+  onRemoved,
+}: {
+  connectionId: string;
+  onRemoved: () => void;
+}) {
   const removeConnection = useRemoveConnection();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const handleRemove = async () => {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await removeConnection({ connectionId });
+      onRemoved();
+    } catch (err) {
+      const code = err instanceof SublayError ? err.code : undefined;
+      if (code === "connection/not-found") onRemoved(); // already gone
+      else setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <button onClick={() => removeConnection({ connectionId })}>
-      Disconnect
-    </button>
+    <div>
+      <button onClick={handleRemove} disabled={busy}>Disconnect</button>
+      {failed && <p>Couldn't disconnect. Try again.</p>}
+    </div>
   );
 }
 ```
@@ -44,7 +69,22 @@ The hook returns a function. That function accepts:
 
 A `Promise<void>`. It resolves with no value once the connection is removed (the server answers `204 No Content`), and rejects if the request fails.
 
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror):
+
+| Code | Meaning |
+|---|---|
+| `connection/not-found` | No such connection, the signed-in user isn't part of it, or it was already removed. |
+| `connection/forbidden` | It is a request the signed-in user received: only the requester withdraws it. |
+| `connection/not-pending` | The request was accepted while it was being withdrawn. |
+| `connection/invalid-params` | `connectionId` isn't a UUID. |
+
+It throws before sending anything, with no code, when signed out or when `connectionId` is empty. The endpoint page lists every code.
+
 ## See Also
 
+- [Remove Connection](/v8/api-reference/connections/remove-connection)
 - [useRemoveConnectionByUserId](/v8/hooks/connections/use-remove-connection-by-user-id) — remove by user ID instead
-- [useFetchConnections](/v8/hooks/connections/use-fetch-connections) — returns `id` on each connection entry
+- [useFetchConnections](/v8/hooks/connections/use-fetch-connections) — returns `id` on each connection
+- [useConnectionManager](/v8/hooks/connections/use-connection-manager) — withdraw and disconnect with state

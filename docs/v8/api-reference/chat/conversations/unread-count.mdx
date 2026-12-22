@@ -1,7 +1,7 @@
 ---
-title: "Get Unread Count"
+title: "Fetch Unread Count"
 api: "GET /v8/:projectId/chat/conversations/unread-count"
-description: "Get the total unread message count and unread conversation count for the current user"
+description: "Fetch the acting user's total unread messages and the number of conversations with unread messages"
 ---
 
 | Request | `GET /v8/:projectId/chat/conversations/unread-count` |
@@ -10,11 +10,7 @@ description: "Get the total unread message count and unread conversation count f
 | **Bundle** | [`chat`](/v8/bundles) |
 | **Rate limit** | 120 requests per minute per IP |
 
-Returns two aggregate counts across all of the current user's active conversations: the total number of unread messages and the number of conversations that have at least one unread message.
-
-Thread replies are excluded from unread counts. Only main-stream messages are counted.
-
-A space chat counts only while the user is an active member of its space and can see it ([visibility](/v8/data-models/space#visibility)); a pending, rejected or banned member, or someone who left the space, gets no unread count from it even while they still hold a conversation membership.
+Returns two totals across every conversation the acting user is an active member of: how many messages are unread, and how many conversations have at least one. Reading changes nothing; use it for a badge. A conversation's own count is the `unreadCount` on its row in [List Conversations](/v8/api-reference/chat/conversations/list-conversations), counted by the same rule.
 
 ## Query Parameters
 
@@ -22,21 +18,37 @@ A space chat counts only while the user is an active member of its space and can
   Service key only, and required with one: the user this request acts as. Their unread counts are returned. A user token always acts as its own user and must not send it (`400 chat/acting-user-not-allowed`).
 </ParamField>
 
+## What Counts as Unread
+
+A message counts when it was sent after the acting user's read position in its conversation (their membership's `lastReadAt`; every message when it is `null`), and it is:
+
+- a top-level message: thread replies never count;
+- from another user: the user's own messages never count;
+- not deleted by its author and not removed by a moderator or group admin.
+
+Muting a conversation doesn't change its count. A conversation counts only through an active membership row: a group the user left or was removed from counts nothing. A space chat counts once the user has opened it with [Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation), and only while they are an active member of its space and can see it ([visibility](/v8/data-models/space#visibility)); a pending, rejected or banned member, or someone who left the space, gets nothing from it even while they still hold a conversation membership. On a user's first open of a space chat, and when someone is first added to a group or starts a direct conversation, the read position is empty, so every earlier message counts. Being added back to a group, or reopening a space chat after leaving it, sets the read position to that moment.
+
+[Mark as Read](/v8/api-reference/chat/messages/mark-as-read) moves the read position forward.
+
 ## Response
 
+```json
+{ "totalUnread": 7, "unreadConversationCount": 2 }
+```
+
 <ResponseField name="totalUnread" type="number">
-  Total number of unread messages across all conversations.
+  Unread messages across all of the acting user's conversations. `0` when there are none.
 </ResponseField>
 
 <ResponseField name="unreadConversationCount" type="number">
-  Number of conversations with at least one unread message.
+  Conversations with at least one unread message.
 </ResponseField>
 
 ## Error Responses
 
 <AccordionGroup>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "chat/acting-user-not-allowed" }
     ```
@@ -64,16 +76,30 @@ A space chat counts only while the user is an active member of its space and can
     }
     ```
   </Accordion>
-  <Accordion title="Missing User — 400">
+  <Accordion title="Invalid Query — 400">
+    A service key's `actingUserId` isn't a UUID.
+    ```json
+    { "error": "actingUserId: Invalid UUID format.", "code": "chat/invalid-query", "param": "actingUserId" }
+    ```
+  </Accordion>
+  <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "chat/user-not-found" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useTotalUnreadCount`](/v8/hooks/chat/use-total-unread-count) and [`useUnreadConversationCount`](/v8/hooks/chat/use-unread-conversation-count): the React hooks, which read the totals `ChatProvider` fetches from this endpoint
+- [`chat.fetchUnreadCount` in the Node SDK](/v8/node-sdk/chat#fetchunreadcount)
+- [`chat.fetchUnreadCount` in the JS SDK](/v8/js-sdk/chat#fetchunreadcount)
+- [Mark as Read](/v8/api-reference/chat/messages/mark-as-read)
+- [List Conversations](/v8/api-reference/chat/conversations/list-conversations): `unreadCount` per conversation

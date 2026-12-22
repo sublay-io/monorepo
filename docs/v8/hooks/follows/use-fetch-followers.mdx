@@ -1,6 +1,6 @@
 ---
 title: "Fetch followers"
-description: "Fetch the current user's followers with pagination"
+description: "Fetch the signed-in user's own followers, a page at a time"
 icon: "plug"
 ---
 
@@ -12,36 +12,80 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that fetches the paginated list of users who follow the currently authenticated user. Each entry is a follow row: the follow record's `id`, the follower as `user`, and `createdAt`.
+Returns a function that fetches the users who follow the **signed-in user**, a page at a time. It takes no user ID; for anyone else's list, use [`useFetchFollowersByUserId`](/v8/hooks/follows/use-fetch-followers-by-user-id). Each entry is a follow row: the follow's `id`, the follower as `user`, and `createdAt`.
 
-For fetching another user's followers, see `useFetchFollowersByUserId`.
+The user must be signed in. The hook returns a fetch function and keeps no list: your component holds the rows, loads more pages and reloads when the signed-in user changes, as the example does. Nothing reloads by itself after a follow or unfollow.
 
 <Note>
-  Users with a block between them and you, in either direction, are excluded
-  from the results. Requires the `moderation` bundle.
+  Users with a block between them and you, in either direction, are left out of the results. Requires the `moderation` bundle. Suspended users are listed like anyone else.
 </Note>
 
 ## Usage Example
 
-```tsx
-import { useFetchFollowers } from "@sublay/react-js";
+A list with a "Load more" button that stays hidden while a page loads:
 
-function FollowersList() {
+```tsx
+import { useEffect, useRef, useState } from "react";
+import { useFetchFollowers, useUser, type FollowRow } from "@sublay/react-js";
+
+const PAGE_SIZE = 20;
+
+export function MyFollowers() {
+  const { user } = useUser();
   const fetchFollowers = useFetchFollowers();
-  const [followers, setFollowers] = useState([]);
+  const [rows, setRows] = useState<FollowRow[]>([]);
+  const [nextPage, setNextPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const requestRef = useRef(0);
+
+  const loadPage = async (page: number) => {
+    const request = ++requestRef.current;
+    setLoading(true);
+    setFailed(false);
+    setHasMore(false); // hide "Load more" until this page is in
+    try {
+      const res = await fetchFollowers({ page, limit: PAGE_SIZE });
+      if (request !== requestRef.current) return; // a newer load started
+      // New follows shift the pages, so skip rows already shown.
+      setRows((prev) =>
+        page === 1 ? res.data : [...prev, ...res.data.filter((r) => !prev.some((p) => p.id === r.id))]
+      );
+      setNextPage(page + 1);
+      setHasMore(res.pagination.hasMore);
+    } catch {
+      if (request === requestRef.current) setFailed(true);
+    } finally {
+      if (request === requestRef.current) setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    fetchFollowers({ page: 1, limit: 20 }).then((res) => {
-      setFollowers(res.data);
-    });
-  }, []);
+    // Reload when the account changes.
+    requestRef.current++;
+    setRows([]);
+    setNextPage(1);
+    setHasMore(false);
+    setFailed(false);
+    if (!user) return; // signed out: nothing to list
+    void loadPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
 
+  if (!user) return <p>Sign in to see this list.</p>;
   return (
-    <ul>
-      {followers.map(({ id, user }) => (
-        <li key={id}>{user.name}</li>
-      ))}
-    </ul>
+    <div>
+      <ul>
+        {rows.map((row) => (
+          <li key={row.id}>{row.user.name ?? row.user.username ?? "Unnamed user"}</li>
+        ))}
+      </ul>
+      {loading && <p>Loading...</p>}
+      {failed && <button onClick={() => void loadPage(nextPage)}>Couldn't load. Try again</button>}
+      {hasMore && !loading && <button onClick={() => void loadPage(nextPage)}>Load more</button>}
+      {!loading && !failed && rows.length === 0 && <p>No followers yet.</p>}
+    </div>
   );
 }
 ```
@@ -50,10 +94,10 @@ function FollowersList() {
 
 Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
 
-The hook returns a function. That function accepts:
+The hook returns a function. That function accepts one object, or nothing:
 
 <ParamField body="page" type="number">
-  Page number to fetch. Defaults to `1`.
+  Page number to fetch: a whole number, `1` or more. Defaults to `1`. Any other value is refused with `400 follow/invalid-query`.
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -61,11 +105,11 @@ The hook returns a function. That function accepts:
 </ParamField>
 
 <ParamField body="query" type="string">
-  Optional search term. Filters the list to users whose username or name contains this text (case-insensitive). When omitted or blank, no filtering is applied: a blank `query` is left out of the request, and `searchFields` with it.
+  Search term. Keeps only the users whose username or name contains this text, ignoring case. `%` and `_` act as wildcards. When omitted or blank, no filtering is applied: a blank `query` is left out of the request, and `searchFields` with it.
 </ParamField>
 
 <ParamField body="searchFields" type="string">
-  Restricts which field `query` matches against — `username` or `name`. When omitted, `query` matches either field.
+  Which field `query` matches: `username` or `name`. When omitted, `query` matches either field.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
@@ -81,16 +125,16 @@ The hook returns a function. That function accepts:
 
 ## Returns
 
-Returns a `PaginatedResponse<FollowRow>`. Each entry is a [`FollowRow`](/v8/data-models/follow#followrow):
+The function resolves to a `PaginatedResponse<FollowRow>`, newest follow first. Each entry is a [`FollowRow`](/v8/data-models/follow#followrow):
 
 <ResponseField name="data" type="FollowRow[]">
-  Array of follower entries.
+  The page of follows.
   <Expandable title="FollowRow properties">
     <ResponseField name="id" type="string">
       ID of the follow record.
     </ResponseField>
     <ResponseField name="user" type="UserSummary">
-      The follower's user profile. When `spaceReputation` is requested, it carries an added `spaceReputation` number. See [user summary](/v8/data-models/user#user-summary) and [Reputation](/v8/data-models/reputation).
+      The follower. When `spaceReputation` is requested, it carries an added `spaceReputation` number. See [user summary](/v8/data-models/user#user-summary) and [Reputation](/v8/data-models/reputation).
     </ResponseField>
     <ResponseField name="createdAt" type="string">
       ISO timestamp of when the follow was created.
@@ -99,10 +143,68 @@ Returns a `PaginatedResponse<FollowRow>`. Each entry is a [`FollowRow`](/v8/data
 </ResponseField>
 
 <ResponseField name="pagination" type="object">
-  Pagination metadata: `page`, `pageSize`, `totalPages`, `totalItems` and `hasMore`.
+  `page`, `pageSize`, `totalPages`, `totalItems` (after the block rule and `query`) and `hasMore`. Ask for `page + 1` while `hasMore` is `true`.
 </ResponseField>
 
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). The server's likely refusal is `follow/invalid-query`, for a `page`, `limit`, `searchFields`, `include` or `spaceReputation` value that breaks its rule (`param` names it). It throws before sending anything, with no code, when signed out. The endpoint page lists every code.
+
+## Follows You
+
+There is no "does this user follow me" call for a signed-in user: [`useFetchFollowStatus`](/v8/hooks/follows/use-fetch-follow-status) answers the other direction. Search your own followers for the other user's username (or their name when they have no username) and check for their ID. The search matches part of a name, so other users can match too: page through until the ID turns up or the pages run out. A user with neither a username nor a name, or with a backslash in the name, can't be searched for; your server can ask with a service key instead ([`users.fetchFollowStatus`](/v8/node-sdk/users#fetchfollowstatus) with `actingUserId` set to the other user).
+
+```tsx
+import { useEffect, useState } from "react";
+import { useFetchFollowers, useUser, type UserSummary } from "@sublay/react-js";
+
+export function FollowsYouBadge({ other }: { other: UserSummary }) {
+  const { user } = useUser();
+  const fetchFollowers = useFetchFollowers();
+  const [followsYou, setFollowsYou] = useState(false);
+
+  useEffect(() => {
+    setFollowsYou(false);
+    if (!user || user.id === other.id) return;
+    // Search by username, or by name when there is none. A backslash changes
+    // what the server matches, so a name with one can't be searched.
+    const search = other.username
+      ? { query: other.username, searchFields: "username" as const }
+      : other.name && !other.name.includes("\\")
+        ? { query: other.name, searchFields: "name" as const }
+        : null;
+    if (!search) return; // nothing to search by: ask from your server instead
+    let cancelled = false;
+
+    const check = async () => {
+      // The search matches part of a name, so page until the ID turns up.
+      for (let page = 1; !cancelled; page++) {
+        const res = await fetchFollowers({ ...search, page, limit: 100 });
+        if (res.data.some((row) => row.user.id === other.id)) return true;
+        if (!res.pagination.hasMore) return false;
+      }
+      return false;
+    };
+
+    check()
+      .then((result) => {
+        if (!cancelled) setFollowsYou(result);
+      })
+      .catch(() => {
+        if (!cancelled) setFollowsYou(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, other.id, other.username, other.name, fetchFollowers]);
+
+  return followsYou ? <span>Follows you</span> : null;
+}
+```
 ## See Also
 
-- [useFetchFollowersByUserId](/v8/hooks/follows/use-fetch-followers-by-user-id) — fetch another user's followers
-- [useFetchFollowersCount](/v8/hooks/follows/use-fetch-followers-count) — get total follower count
+- [Fetch Followers](/v8/api-reference/follows/fetch-followers)
+- [useFetchFollowersByUserId](/v8/hooks/follows/use-fetch-followers-by-user-id): any user's list by ID
+- [useFetchFollowersCount](/v8/hooks/follows/use-fetch-followers-count): the total
+- [Follows you](#follows-you): check whether a user follows the signed-in user
+- [Follow data model](/v8/data-models/follow)

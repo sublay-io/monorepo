@@ -12,34 +12,48 @@ icon: "plug"
 
 ## Overview
 
-`useFetchConversationMessagesWrapper` is a stateful wrapper around [`useFetchConversationMessages`](/v8/hooks/chat/messages/use-fetch-conversation-messages) that manages the message list and cursor pagination for you. It keeps results in local component state — **not** Redux — and never receives socket updates.
+`useFetchConversationMessagesWrapper` loads a conversation's messages, or one thread's replies, page by page, and keeps them in the component's own state: not in the SDK's store, and not updated by socket events. Call `refetch` to pick up new messages.
 
-Use it for a read-only or **filtered** list of messages that should not be touched by live traffic — for example, a "messages with replies" panel, an admin/moderation view, or any custom message list outside the live conversation stream. For the live canonical conversation view, use [`useLiveChatMessages`](/v8/hooks/chat/messages/use-live-chat-messages) instead.
+Use it for a list that live traffic shouldn't change: the messages that have replies, a moderation view, or a search-like panel next to the conversation. For the conversation itself, live, use [`useLiveChatMessages`](/v8/hooks/chat/messages/use-live-chat-messages). It works under `SublayProvider` alone; `ChatProvider` doesn't change it.
 
-<Note>This is a point-in-time query: it does not auto-update from socket events. Call `refetch` (e.g. on a refresh button, or on a socket signal of your choosing) to pick up new matches. It does not require `ChatProvider`.</Note>
+Who may read is as on [List Messages](/v8/api-reference/chat/messages/list-messages): anyone with a membership row in a direct or group conversation (a former member up to when they left), and an active member of a space who opened its chat. Deleted and removed messages come as [placeholders](/v8/data-models/chat-message#deleted-and-removed-messages).
+
+The list starts over when any parameter changes, and when the signed-in user or the project changes: the results are the signed-in user's (their reactions, their view of removed messages). Inline `filters` objects and `include` arrays don't restart it.
 
 ## Usage Example
 
-```tsx
-import { useFetchConversationMessagesWrapper } from "@sublay/react-js";
+The messages that have thread replies, newest first, with older ones on demand.
 
-function MessagesWithReplies({ conversationId }: { conversationId: string }) {
-  const { messages, loading, hasMore, loadMore, refetch } =
+```tsx
+import { useFetchConversationMessagesWrapper, useUser } from "@sublay/react-js";
+
+export function MessagesWithReplies({ conversationId }: { conversationId: string }) {
+  const { user } = useUser();
+  const { messages, loading, error, hasMore, loadMore, refetch } =
     useFetchConversationMessagesWrapper({
       conversationId,
       filters: { hasReplies: true },
     });
+
+  if (!user) return <p>Sign in to see this conversation.</p>;
 
   return (
     <div>
       <button onClick={refetch} disabled={loading}>Refresh</button>
       {messages.map((m) => (
         <div key={m.id}>
-          {m.content} · {m.threadReplyCount} replies
+          {m.userDeletedAt
+            ? "Message deleted"
+            : m.moderationStatus === "removed" && !m.user
+              ? "Message removed"
+              : m.content ?? (m.gif ? "GIF" : "Attachment")}{" "}
+          · {m.threadReplyCount} replies
         </div>
       ))}
-      {hasMore && (
-        <button onClick={loadMore} disabled={loading}>Load more</button>
+      {loading && <p>Loading…</p>}
+      {error && <p role="alert">Couldn't load the messages.</p>}
+      {!loading && hasMore && (
+        <button onClick={loadMore}>{error ? "Try again" : "Load older"}</button>
       )}
     </div>
   );
@@ -48,16 +62,18 @@ function MessagesWithReplies({ conversationId }: { conversationId: string }) {
 
 ## Parameters
 
+Passed to the hook, as one object.
+
 <ParamField body="conversationId" type="string" required>
-  The ID of the conversation to query.
+  The UUID of the conversation to read.
 </ParamField>
 
 <ParamField body="parentMessageId" type="string | null">
-  Restrict to thread replies of this message.
+  The UUID of a message: lists its thread replies instead of the conversation's top-level messages.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Page size. Defaults to `50`.
+<ParamField body="limit" type="number" default={50}>
+  Page size, 1 to 100.
 </ParamField>
 
 <ParamField body="sortDir" type='"asc" | "desc"'>
@@ -71,19 +87,26 @@ function MessagesWithReplies({ conversationId }: { conversationId: string }) {
 </ParamField>
 
 <ParamField body="filters" type="MessageFilters">
-  Optional filters. `filters.hasReplies` (boolean): when `true`, returns only messages that have thread replies (`threadReplyCount > 0`); when `false`, only messages with none. Filters by thread replies, not quotings.
+  `filters.hasReplies` (boolean): when `true`, returns only messages that have thread replies (`threadReplyCount > 0`); when `false`, only messages with none. Filters by thread replies, not quotings.
 
   <Note>Threads are one level deep, so `hasReplies: true` together with `parentMessageId` always yields an empty list. This wrapper exposes only `messages`; use the lower-level [`useFetchConversationMessages`](/v8/hooks/chat/messages/use-fetch-conversation-messages) if you want the `notice` explaining why.</Note>
+</ParamField>
+
+<ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
+  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+
+  - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
+  - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="messages" type="ChatMessage[]">
-  The loaded messages. See [ChatMessage](/v8/data-models/chat-message).
+  The messages loaded so far, in `sortDir` order, each with its `reactionCounts` and `userReactions`. See [ChatMessage](/v8/data-models/chat-message).
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` while a fetch is in progress.
+  `true` while a page is loading, the first one included.
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
@@ -101,3 +124,14 @@ function MessagesWithReplies({ conversationId }: { conversationId: string }) {
 <ResponseField name="refetch" type="() => Promise<void>">
   Reloads the first page (e.g. to pick up new matches). The loaded messages stay until the new first page replaces them. Never rejects: a failure lands in `error`.
 </ResponseField>
+
+## Error Codes
+
+Loading never rejects: a failure lands in `error` and is logged to the console. Its codes are those of [`useFetchConversationMessages`](/v8/hooks/chat/messages/use-fetch-conversation-messages#error-codes), such as `chat/not-a-member` (never a member, or the space chat not opened) and `chat/not-found` (the conversation doesn't exist or the user can't see it).
+
+## See Also
+
+- [List Messages](/v8/api-reference/chat/messages/list-messages): the endpoint
+- [Use fetch conversation messages](/v8/hooks/chat/messages/use-fetch-conversation-messages)
+- [Use live chat messages](/v8/hooks/chat/messages/use-live-chat-messages)
+- [Chat: Messages](/v8/sdk/chat/messages#filtered-queries)

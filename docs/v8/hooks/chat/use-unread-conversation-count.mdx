@@ -1,6 +1,6 @@
 ---
 title: "Use unread conversation count"
-description: "Get the number of conversations with at least one unread message"
+description: "Read how many of the signed-in user's conversations have unread messages"
 icon: "cube"
 ---
 
@@ -12,32 +12,44 @@ icon: "cube"
 
 ## Overview
 
-Returns the number of conversations that have at least one unread message. This value is fetched from the server on `ChatProvider` mount and kept in sync via socket events.
+Returns how many of the signed-in user's conversations have at least one unread message, such as "3 conversations" on an inbox tab. It reads the count [`ChatProvider`](/v8/sdk/chat/setup) keeps, so it is right before the conversation list is ever loaded. For the number of unread messages, use [`useTotalUnreadCount`](/v8/hooks/chat/use-total-unread-count).
 
-<Note>Requires `ChatProvider` in the component tree.</Note>
+A conversation counts when it has at least one message that counts as unread: a top-level message from another user, sent after the user's read position, not deleted or removed. Thread replies and the user's own messages never count; muted conversations do. See [Fetch Unread Count](/v8/api-reference/chat/conversations/unread-count#what-counts-as-unread).
+
+It needs `ChatProvider` and a signed-in user: without them it is always `0`. How the count is fetched and kept live is under [Unread Counts](/v8/sdk/chat/real-time#unread-counts).
 
 ## Usage Example
 
 ```tsx
-import { useUnreadConversationCount } from "@sublay/react-js";
+import { useUnreadConversationCount, useUser } from "@sublay/react-js";
 
-function InboxBadge() {
+export function InboxTab() {
+  const { user } = useUser();
   const count = useUnreadConversationCount();
 
+  if (!user) return null;
+
   return (
-    <div>
-      Inbox {count > 0 && <span>({count})</span>}
-    </div>
+    <span>
+      Inbox
+      {count > 0 && <span className="ms-1 text-sm text-gray-500">({count})</span>}
+    </span>
   );
 }
 ```
 
 ## Returns
 
-Returns a `number`: how many conversations have at least one unread message. It is `0` before the first fetch completes.
+A `number`: the conversations with at least one unread message. `0` until `ChatProvider` has fetched it, and again right after the signed-in user changes, until the new user's count arrives.
 
 ## Notes
 
-- When an event touches a conversation not currently loaded in the list (e.g. paginated out), this count reconciles automatically against the server's authoritative unread summary — no remount required. It also reconciles on socket reconnect.
-- To get the total number of unread messages (not conversations), use [`useTotalUnreadCount`](/v8/hooks/chat/use-total-unread-count).
-- For integration guidance, see [Chat: Real-time](/v8/sdk/chat/real-time).
+- A new message in a conversation that isn't in the loaded conversation list (paginated out, or never loaded) makes `ChatProvider` fetch the counts from the server again, so this count is right there too.
+- Opening a conversation in a `ConversationProvider`, or calling [`useMarkConversationAsRead`](/v8/hooks/chat/use-mark-conversation-as-read), lowers the count at once only when the conversation is in the loaded list. Otherwise it catches up at the next refetch.
+- A message deleted or removed after it arrived, a conversation read on another device, and the user's own message, sent from any device (this one included) into a loaded conversation that isn't open in a `ConversationProvider`, aren't applied live; the count catches up at the next refetch (after a reconnect or an access-token refresh).
+
+## See Also
+
+- [`useTotalUnreadCount`](/v8/hooks/chat/use-total-unread-count)
+- [Real-time Features: Unread Counts](/v8/sdk/chat/real-time#unread-counts)
+- [Fetch Unread Count](/v8/api-reference/chat/conversations/unread-count): the endpoint `ChatProvider` calls

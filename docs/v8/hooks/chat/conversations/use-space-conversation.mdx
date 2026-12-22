@@ -1,7 +1,7 @@
 ---
 title: "Use space conversation"
-description: "Fetch the chat conversation associated with a space"
-icon: "plug"
+description: "Open a space's chat for the signed-in user and get its conversation"
+icon: "cube"
 ---
 
 | Import | `import { useSpaceConversation } from "@sublay/react-js"` |
@@ -12,42 +12,85 @@ icon: "plug"
 
 ## Overview
 
-Fetches the single `Conversation` that is tied to a Space. Each Space has exactly one conversation of type `"space"`. Use this hook to retrieve the conversation ID before rendering message components.
+`useSpaceConversation` gets a space's chat conversation and opens it for the signed-in user. Each space has one chat, of type `"space"`. Use the conversation's `id` with [`ConversationProvider`](/v8/sdk/chat/conversations#conversationprovider) and the message hooks, as for any other conversation.
 
-<Note>Requires `ChatProvider` in the component tree.</Note>
+Only an active member of the space can open its chat. Power from a space above isn't membership: an admin or moderator of a space above who hasn't joined this space can't open it. A pending or rejected request to join, or a ban, is refused too.
+
+Opening has effects, which happen on mount:
+
+- The chat is created the first time any active member opens it.
+- The user gets a membership in it, which reading and sending messages, listing members, muting and leaving need. On the first open, every message already in the chat counts as unread; after leaving the chat, opening it again counts only new messages.
+- The chat appears in the user's inbox ([`useConversations`](/v8/hooks/chat/conversations/use-conversations)) once it has been opened: with [`ChatProvider`](/v8/sdk/chat/setup) mounted, when its next message arrives after a [`ConversationProvider`](/v8/sdk/chat/conversations#conversationprovider) has opened it (opening it with this hook alone doesn't subscribe the socket to it; that happens at the next reconnect), or on the inbox's next load.
+
+Mount it only where the user means to open the chat, and only while signed in.
+
+The conversation is kept in the SDK's store and read from there, so a change made with [`useConversation`](/v8/hooks/chat/conversations/use-conversation) or applied from a socket event shows here too. The hook fetches on mount, and again when `spaceId` changes or the signed-in user changes. It doesn't fetch again when the user joins the space: remount it then, for example with a `key`.
+
+There is no `error`: a refusal or a failed request is logged to the console, and `conversation` is `null` with `loading` `false`.
 
 ## Usage Example
 
-```tsx
-import { useSpaceConversation } from "@sublay/react-js";
+A space's chat tab. It shows only to signed-in users and remounts when the user joins the space.
 
-function SpaceChatPanel({ spaceId }: { spaceId: string }) {
+```tsx
+import {
+  ConversationProvider,
+  useSpaceConversation,
+  useUser,
+} from "@sublay/react-js";
+
+export function SpaceChatTab({
+  spaceId,
+  isActiveMember, // From your space data, e.g. the space's `userStatus === "active"`
+}: {
+  spaceId: string;
+  isActiveMember: boolean;
+}) {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to chat with this space.</p>;
+  if (!isActiveMember) return <p>Join this space to chat with its members.</p>;
+  // Opens the chat only for active members; the key remounts it for each account.
+  return <SpaceChat key={user.id} spaceId={spaceId} />;
+}
+
+function SpaceChat({ spaceId }: { spaceId: string }) {
   const { conversation, loading } = useSpaceConversation({ spaceId });
 
-  if (loading) return <div>Loading...</div>;
-  if (!conversation) return null;
+  if (!conversation) return <p>{loading ? "Opening chat…" : "This chat isn't available."}</p>;
 
-  return <MessageList conversationId={conversation.id} />;
+  return (
+    <ConversationProvider conversationId={conversation.id}>
+      <h2>{conversation.name ?? "Space chat"}</h2>
+      {/* Your message list and composer go here. See Chat: Messages. */}
+    </ConversationProvider>
+  );
 }
 ```
 
 ## Parameters
 
 <ParamField body="spaceId" type="string" required>
-  The ID of the space whose conversation to fetch.
+  The UUID of the space whose chat to open.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="conversation" type="Conversation | null">
-  The [Conversation](/v8/data-models/conversation) associated with the space (fetched with `files`, so it carries `avatarFile`), or `null` while loading or when the user is not an active member of the space (a pending or rejected request, or a ban).
+  The space's [Conversation](/v8/data-models/conversation) (`type: "space"`, with `avatarFile`, since the hook always asks for `files`), with `currentMember` (the signed-in user's own [membership row](/v8/data-models/conversation-member), whose `role` is always `null`: in a space chat, roles come from the space) and `memberCount` (the members who have opened the chat, not every member of the space). `null` while loading, when the user isn't an active member of the space or can't see it, and when the request failed.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` while the fetch is in progress.
+  `true` while the request is in progress.
 </ResponseField>
 
 ## Notes
 
-- The conversation is fetched on mount (and again when `spaceId` changes), stored in Redux, and read from there, so live updates from the `ChatProvider` socket and changes made through other chat hooks show up here.
-- For integration guidance, see [Chat: Conversations](/v8/sdk/chat/conversations).
+- Who may post is the conversation's `postingPermission`: `"members"` (any active member; a new chat starts with this) or `"team"` (only the space's admins and moderators, including those of the spaces above it). The space's admins and moderators change it with [`useUpdateConversation`](/v8/hooks/chat/conversations/use-update-conversation).
+- Someone whose space membership ends loses access to the chat and its history.
+
+## See Also
+
+- [Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation): the endpoint
+- [Chat: Conversations](/v8/sdk/chat/conversations#space-conversations)
+- [Chat: Messages](/v8/sdk/chat/messages)
+- [Use conversation members](/v8/hooks/chat/conversations/use-conversation-members): `leave` the chat without leaving the space

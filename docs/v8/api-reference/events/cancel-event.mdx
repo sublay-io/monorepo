@@ -10,16 +10,16 @@ description: "Cancel an event without deleting it (the owner or the admins and m
 | **Bundle** | [`events`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Cancels an event by setting its `status` to `"cancelled"`. The event remains fetchable, but new and changed RSVPs are rejected. Allowed for the event's **owner** (also when they are no longer an active member of its space) and for an active admin or moderator of the event's space or of a space above it. Other hosts can't cancel an event that has an owner. When the owner's account was deleted, any of its hosts may cancel it — for an event in a space, only while an active member of that space (an event kept after the `spaces` bundle was uninstalled counts as having no space here). A service key acts as the user it names in `actingUserId`, with that user's powers.
+Cancels an event by setting its `status` to `"cancelled"`. Nothing else changes: its RSVPs, `rsvpCounts`, invites, hosts and files stay. It remains fetchable by id, but [Fetch Many Events](/v8/api-reference/events/fetch-many-events) leaves it out unless the request sends `status=cancelled`. New and changed RSVPs are refused with `409 event/cancelled`; withdrawing an RSVP still works, and hosts can still edit the event. A cancel can't be undone: no endpoint sets `status` back to `"active"`. Allowed for the event's **owner** (also when they are no longer an active member of its space) and for an active admin or moderator of the event's space or of a space above it. Other hosts can't cancel an event that has an owner. When the owner's account was deleted, any of its hosts may cancel it — for an event in a space, only while an active member of that space (an event kept after the `spaces` bundle was uninstalled counts as having no space here). A service key acts as the user it names in `actingUserId`, with that user's powers. A suspended user can't cancel (`403 user/suspended`).
 
-On cancel, an `event-cancelled` notification is fanned out to the `going`/`maybe` RSVP holders who can still see the event (best-effort, requires the `notifications` bundle).
+After the response, an [`event-cancelled` notification](/v8/data-models/app-notification#event-cancelled) goes to the users with a `going` or `maybe` RSVP who can still see the event, except the user who cancelled it and users with a block between them and that user. Like every notification, it sends the `notification.created` [webhook](/v8/webhooks) and, where push is set up, a [push notification](/v8/push-notifications). It needs the `notifications` bundle; without it, or if sending fails, the cancel still succeeds. Cancelling an event that is already cancelled succeeds again and sends the notification again, so hide the cancel button once `status` is `"cancelled"`.
 
 To remove an event entirely, use [Delete Event](/v8/api-reference/events/delete-event).
 
 ## Path Parameters
 
 <ParamField path="eventId" type="string" required>
-  UUID of the event to cancel.
+  UUID of the event to cancel. Anything else returns `400 event/invalid-params`.
 </ParamField>
 
 ## Body Parameters
@@ -29,7 +29,7 @@ To remove an event entirely, use [Delete Event](/v8/api-reference/events/delete-
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Required with a service key: the user this request acts as. It has exactly that user's powers, so it is refused unless they are the event's owner, an active admin or moderator of its space or of a space above it, or (on an event with no owner) one of its hosts, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 event/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. It has exactly that user's powers, so it is refused unless they are the event's owner, an active admin or moderator of its space or of a space above it, or (on an event with no owner) one of its hosts, and it is recorded as theirs. A user token always acts as its own user and must not send it (`400 event/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -55,6 +55,18 @@ Returns the updated [Event](/v8/data-models/event) object with `status: "cancell
     { "error": "actingUserId must be a user id.", "code": "event/invalid-body", "param": "actingUserId" }
     ```
   </Accordion>
+  <Accordion title="Invalid Event Id — 400">
+    `eventId` isn't a UUID.
+    ```json
+    { "error": "Invalid event id: expected a UUID.", "code": "event/invalid-params", "param": "eventId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Include — 400">
+    `include` names a value other than `files`.
+    ```json
+    { "error": "include: Unknown include `user`. Allowed: files.", "code": "event/invalid-body", "param": "include" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
@@ -68,6 +80,17 @@ Returns the updated [Event](/v8/data-models/event) object with `status: "cancell
       "error": "`actingUserId` goes in the request body on this endpoint.",
       "code": "event/wrong-location",
       "param": "actingUserId"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting user is suspended, also when a service key acts as them. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
     }
     ```
   </Accordion>
@@ -100,3 +123,7 @@ Returns the updated [Event](/v8/data-models/event) object with `status: "cancell
 ## See Also
 
 - [useCancelEvent](/v8/hooks/events/use-cancel-event)
+- [Node SDK: cancelEvent](/v8/node-sdk/events#cancelevent)
+- [JS SDK: cancelEvent](/v8/js-sdk/events#cancelevent)
+- [Delete Event](/v8/api-reference/events/delete-event)
+- [Event data model](/v8/data-models/event)

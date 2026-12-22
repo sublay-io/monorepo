@@ -3,115 +3,213 @@ title: "Message Threads"
 description: "Threading replies under a parent message"
 ---
 
-Threads allow users to reply to a specific message in a focused side-conversation without cluttering the main message stream. Each top-level message can have replies, and the `threadReplyCount` field on the message shows how many replies exist.
+Threads let users reply to one message in a side conversation without filling the main message stream. This guide shows how to open a thread panel, send replies, and show a message's reply count.
 
 ## How Threads Work
 
-- Any message can be the root of a thread (a `parentMessageId` of `null`).
-- Thread replies have `parentMessageId` set to the root message's ID.
-- Threads are one level deep — replies cannot have their own threads.
-- The `threadReplyCount` on a root message is updated in real-time via the `thread:reply_count` socket event.
+- A thread hangs off a top-level message (one whose `parentMessageId` is `null`). Its replies have `parentMessageId` set to that message's id.
+- Threads are one level deep: a reply can't have replies of its own.
+- A deleted or removed message takes no new replies (`400 chat/invalid-parent`); the replies it already has stay readable.
+- The parent's `threadReplyCount` counts its replies. Deleting a reply doesn't lower it.
+- Replies live only in their thread. The main message stream holds top-level messages, and shows a thread through its parent's `threadReplyCount`.
+- A reply updates the conversation's `lastMessageAt`, but the conversation's `lastMessage` stays the newest top-level message, and a reply doesn't count as unread.
+- Who may read and reply is as in the main stream: see [Messages](/v8/sdk/chat/messages).
 
 ## Using useMessageThread
 
-`useMessageThread` is a convenience hook that combines message loading and sending for a specific message thread:
+[`useMessageThread`](/v8/hooks/chat/messages/use-message-thread) loads one thread's replies and returns `sendReply`, which sends a reply to it. Replies come oldest first, 50 at a time; `loadMore` fetches newer replies, or retries a load that failed (the failure is in `error`); `refetch` reloads the thread from its first reply.
+
+A thread panel for a top-level message. The thread doesn't reload by itself when the signed-in user changes, so mount it with `key={user.id}`:
 
 ```tsx
-import { useMessageThread } from "@sublay/react-js";
+import { useState, type FormEvent } from "react";
+import { useMessageThread, useUser, type ChatMessage } from "@sublay/react-js";
 
-function ThreadPanel({
-  conversationId,
-  parentMessageId,
-}: {
-  conversationId: string;
-  parentMessageId: string;
-}) {
-  const { replies, loading, hasMore, loadMore, sendReply } = useMessageThread({
-    conversationId,
-    parentMessageId,
+export function ThreadSidebar({ parent }: { parent: ChatMessage }) {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to see this thread.</p>;
+  return <ThreadPanel key={user.id} parent={parent} />;
+}
+
+function ThreadPanel({ parent }: { parent: ChatMessage }) {
+  const { replies, loading, error, hasMore, loadMore, sendReply } = useMessageThread({
+    conversationId: parent.conversationId,
+    parentMessageId: parent.id,
   });
-  const [text, setText] = useState("");
+  const [text, setText] = useState<string>("");
+  const [sendError, setSendError] = useState<string>("");
 
-  const handleReply = async () => {
+  const parentGone = parent.userDeletedAt !== null || parent.moderationStatus === "removed";
+
+  const handleReply = async (e: FormEvent) => {
+    e.preventDefault();
     if (!text.trim()) return;
-    await sendReply({ content: text });
+    const draft = text;
     setText("");
+    setSendError("");
+    try {
+      await sendReply({ content: draft });
+    } catch {
+      setText(draft);
+      setSendError("Your reply wasn't sent. Try again.");
+    }
   };
 
   return (
-    <div>
+    <aside>
       <h3>Thread</h3>
+      <p>
+        {parent.moderationStatus === "removed" && !parent.user ? (
+          <em>Message removed</em>
+        ) : (
+          <>
+            <strong>{parent.user?.name ?? "Deleted user"}</strong>:{" "}
+            {parent.userDeletedAt ? <em>Message deleted</em> : parent.content ?? <em>{parent.gif ? "GIF" : "Attachment"}</em>}
+          </>
+        )}
+      </p>
       {replies.map((reply) => (
-        <div key={reply.id}>
-          <strong>{reply.user?.name}</strong>: {reply.content}
-        </div>
+        <p key={reply.id}>
+          {reply.moderationStatus === "removed" && !reply.user ? (
+            <em>Reply removed</em>
+          ) : (
+            <>
+              <strong>{reply.user?.name ?? "Deleted user"}</strong>:{" "}
+              {reply.userDeletedAt ? <em>Reply deleted</em> : reply.content ?? <em>{reply.gif ? "GIF" : "Attachment"}</em>}
+            </>
+          )}
+          {reply.sendFailed && <small> (not sent)</small>}
+        </p>
       ))}
-      {hasMore && <button onClick={loadMore}>Load more</button>}
-      <input
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        placeholder="Reply..."
-      />
-      <button onClick={handleReply}>Reply</button>
-    </div>
+      {loading && <p>Loading replies…</p>}
+      {error && <p role="alert">Couldn't load the replies.</p>}
+      {/* hasMore is true before the first page arrives: wait for replies or an error. */}
+      {!loading && hasMore && (replies.length > 0 || error) && (
+        <button onClick={loadMore}>{error ? "Try again" : "Show newer replies"}</button>
+      )}
+      {parentGone ? (
+        <p>This message was deleted, so it takes no new replies.</p>
+      ) : (
+        <form onSubmit={handleReply}>
+          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Reply…" maxLength={4000} />
+          <button type="submit">Reply</button>
+          {sendError && <p role="alert">{sendError}</p>}
+        </form>
+      )}
+    </aside>
   );
 }
 ```
 
-Replies are loaded in ascending order (oldest first) and `loadMore` fetches newer replies, or retries a load that failed (the failure is in `error`); `refetch` reloads the thread from its first reply.
+`sendReply` takes everything [`useSendMessage`](/v8/hooks/chat/messages/use-send-message#parameters) does except `parentMessageId`: a quote, a GIF, images and files included.
+
+## MessageThreadProvider
+
+`MessageThreadProvider` runs `useMessageThread` for one thread and shares it with the components inside it, which read it with [`useMessageThreadContext()`](/v8/hooks/chat/messages/use-message-thread#usemessagethreadcontext). Its values can be `undefined` (all of them outside a provider), so give them defaults.
+
+<ParamField body="parentMessageId" type="string" required>
+  The UUID of the top-level message whose thread to load.
+</ParamField>
+
+<ParamField body="conversationId" type="string" required>
+  The UUID of the conversation that holds it.
+</ParamField>
+
+<ParamField body="children" type="ReactNode" required>
+  The thread's components.
+</ParamField>
+
+```tsx
+import { MessageThreadProvider, useMessageThreadContext } from "@sublay/react-js";
+
+export function Thread({ conversationId, parentMessageId }: { conversationId: string; parentMessageId: string }) {
+  return (
+    <MessageThreadProvider conversationId={conversationId} parentMessageId={parentMessageId}>
+      <ReplyList />
+    </MessageThreadProvider>
+  );
+}
+
+function ReplyList() {
+  const { replies = [], loading = false } = useMessageThreadContext();
+  if (loading && replies.length === 0) return <p>Loading replies…</p>;
+  return (
+    <ul>
+      {replies.map((reply) => (
+        <li key={reply.id}>
+          {reply.userDeletedAt
+            ? "Reply deleted"
+            : reply.moderationStatus === "removed" && !reply.user
+              ? "Reply removed"
+              : reply.content ?? (reply.gif ? "GIF" : "Attachment")}
+        </li>
+      ))}
+    </ul>
+  );
+}
+```
 
 ## Live Updates
 
-An open thread stays current without refetching:
+Under [`ChatProvider`](/v8/sdk/chat/setup), an open thread stays current without refetching:
 
-- New replies from anyone, including your own sends (shown optimistically, then confirmed), appear in the thread as they arrive.
-- Edits, deletions, moderator removals and reactions on a reply update it in place.
+- New replies from anyone appear in the thread as they arrive. Your own show at once, then are confirmed.
+- Edits, deletions, removals and reactions on a reply update it in place.
 - After a dropped connection comes back, the thread loads the replies sent while it was offline (see [Missed Messages After a Reconnect](/v8/sdk/chat/real-time#missed-messages-after-a-reconnect)).
 
-Replies live only in their thread. The main message stream holds top-level messages, the same ones the server returns for it, and shows a thread through its parent's `threadReplyCount`.
-
-See [`useMessageThread`](/v8/hooks/chat/messages/use-message-thread).
+Without `ChatProvider`, the thread shows what was loaded and what this user sent; call `refetch` to see the rest.
 
 ## Using useLiveChatMessages Directly
 
-For more control, use `useLiveChatMessages` with a `parentMessageId` to load thread replies:
+For more control, use `useLiveChatMessages` with a `parentMessageId` to load thread replies, and `useSendMessage` with the same `parentMessageId` to send one. It is the same store as `useMessageThread`, so both show the same replies.
 
 ```tsx
 import { useLiveChatMessages, useSendMessage } from "@sublay/react-js";
 
-const { messages: replies, loading, hasMore, loadMore } = useLiveChatMessages({
-  conversationId,
-  parentMessageId: messageId,   // pass parentMessageId to load thread replies
-});
-// In a thread, loadMore() fetches newer replies.
+export function useThread(conversationId: string, parentMessageId: string) {
+  const { messages: replies, loading, error, hasMore, loadMore } = useLiveChatMessages({
+    conversationId,
+    parentMessageId, // load this message's replies; loadMore() fetches newer ones
+  });
+  const send = useSendMessage({ conversationId });
 
-const send = useSendMessage({ conversationId });
+  const reply = (content: string) => send({ content, parentMessageId });
 
-// Send a thread reply
-await send({
-  content: "My reply",
-  parentMessageId: messageId,
-});
+  return { replies, loading, error, hasMore, loadMore, reply };
+}
 ```
+
+A reply sent while its thread isn't loaded (no `useMessageThread` or `useLiveChatMessages` open on it) isn't shown anywhere until the thread is opened.
 
 ## Showing the Reply Count
 
-The root message object includes a `threadReplyCount` field. Use it to render a "View thread" button:
+Each top-level message carries `threadReplyCount`. Use it for a "View thread" button:
 
 ```tsx
-function Message({ message, onOpenThread }) {
+import type { ChatMessage } from "@sublay/react-js";
+
+export function ThreadButton({
+  message,
+  onOpenThread,
+}: {
+  message: ChatMessage;
+  onOpenThread: (message: ChatMessage) => void;
+}) {
+  if (message.parentMessageId !== null || message.threadReplyCount === 0) return null;
   return (
-    <div>
-      <p>{message.content}</p>
-      {message.threadReplyCount > 0 && (
-        <button onClick={() => onOpenThread(message.id)}>
-          {message.threadReplyCount}{" "}
-          {message.threadReplyCount === 1 ? "reply" : "replies"}
-        </button>
-      )}
-    </div>
+    <button onClick={() => onOpenThread(message)}>
+      {message.threadReplyCount} {message.threadReplyCount === 1 ? "reply" : "replies"}
+    </button>
   );
 }
 ```
 
-`threadReplyCount` is kept in sync automatically by `ChatProvider` when a new reply is sent by any participant.
+`ChatProvider` keeps `threadReplyCount` current from the `thread:reply_count` event when anyone replies, the signed-in user included. Without it, the count is as loaded.
+
+## See Also
+
+- [Use message thread](/v8/hooks/chat/messages/use-message-thread)
+- [Messages](/v8/sdk/chat/messages): the main message stream
+- [List Messages](/v8/api-reference/chat/messages/list-messages): `parentMessageId` lists a thread
+- [Send Message](/v8/api-reference/chat/messages/send-message): `parentMessageId` sends a reply
+- [Real-time](/v8/sdk/chat/real-time)

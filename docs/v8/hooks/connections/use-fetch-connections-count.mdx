@@ -1,6 +1,6 @@
 ---
 title: "Fetch connections count"
-description: "Get the total number of accepted connections for the current user"
+description: "Count the signed-in user's own accepted connections"
 icon: "plug"
 ---
 
@@ -12,26 +12,38 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that fetches the total count of accepted connections for the currently authenticated user.
+Returns a function that counts the signed-in user's own accepted connections. Pending requests aren't counted. For any other user's count, use [`useFetchConnectionsCountByUserId`](/v8/hooks/connections/use-fetch-connections-count-by-user-id). Users with a block between them and the signed-in user, in either direction, aren't counted (with the `moderation` bundle). The count matches `pagination.totalItems` of [`useFetchConnections`](/v8/hooks/connections/use-fetch-connections) without `query`.
 
-<Note>
-  Users with a block between them and you, in either direction, are excluded
-  from the count. Requires the `moderation` bundle.
-</Note>
+The user must be signed in: signed out, it throws before sending anything. Nothing reloads it for you: fetch it again after accepting or removing a connection, and when the signed-in user changes, as the example does.
 
 ## Usage Example
 
 ```tsx
-import { useFetchConnectionsCount } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useFetchConnectionsCount, useUser } from "@sublay/react-js";
 
-function ConnectionCount() {
+export function MyConnectionCount() {
+  const { user } = useUser();
   const fetchConnectionsCount = useFetchConnectionsCount();
   const [count, setCount] = useState<number | null>(null);
 
   useEffect(() => {
-    fetchConnectionsCount().then(setCount);
-  }, []);
+    setCount(null); // don't show the previous account's count
+    if (!user) return;
+    let cancelled = false;
+    fetchConnectionsCount()
+      .then((n) => {
+        if (!cancelled) setCount(n);
+      })
+      .catch(() => {
+        if (!cancelled) setCount(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, fetchConnectionsCount]);
 
+  if (!user) return null;
   return <span>{count ?? "..."} connections</span>;
 }
 ```
@@ -42,9 +54,14 @@ The hook returns a function that takes no parameters.
 
 ## Returns
 
-Returns a `number`: the total number of accepted connections for the current user.
+The function resolves to a `number`: the signed-in user's accepted connections, after the block rule. It reads `count` from the response for you.
+
+## Error Codes
+
+It throws a [`SublayError`](/v8/hooks/overview#sublayerror) before sending anything, with no code, when signed out. The endpoint page lists every code.
 
 ## See Also
 
-- [useFetchConnectionsCountByUserId](/v8/hooks/connections/use-fetch-connections-count-by-user-id) — get count for any user
-- [useFetchConnections](/v8/hooks/connections/use-fetch-connections) — fetch the full list
+- [Fetch Connections Count](/v8/api-reference/connections/fetch-connections-count)
+- [useFetchConnectionsCountByUserId](/v8/hooks/connections/use-fetch-connections-count-by-user-id) — any user's count
+- [useFetchConnections](/v8/hooks/connections/use-fetch-connections) — the full list

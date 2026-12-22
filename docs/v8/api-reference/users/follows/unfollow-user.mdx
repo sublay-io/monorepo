@@ -10,7 +10,9 @@ description: "Unfollow a user by their user ID"
 | **Bundle** | [`follows`](/v8/bundles) |
 | **Rate limit** | 75 requests per 5 minutes per IP |
 
-Removes the follow relationship between the authenticated user and the specified user. This is a convenience alternative to [Delete Follow](/v8/api-reference/follows/delete-follow) — it looks up the follow record by user ID rather than requiring the follow ID.
+Makes the signed-in user, or the user a service key names in `actingUserId`, stop following the user in the path. It does the same as [Delete Follow](/v8/api-reference/follows/delete-follow), but finds the follow by the followed user's ID, so you don't need the follow's own ID.
+
+It removes only the acting user's own follow: to stop someone else following you, there is no unfollow on their behalf, but [blocking them](/v8/api-reference/users/blocks/block-user) removes the follows in both directions. Suspended users may unfollow. Nobody is notified, and the `new-follow` notification the follow sent stays.
 
 ## Path Parameters
 
@@ -31,6 +33,26 @@ On success, returns HTTP `204` with no body.
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Params — 400">
+    ```json
+    {
+      "error": "Invalid user id: expected a UUID.",
+      "code": "follow/invalid-params",
+      "param": "userId"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Query — 400">
+    A service key sent an `actingUserId` that isn't a UUID.
+
+    ```json
+    {
+      "error": "actingUserId: Invalid UUID format.",
+      "code": "follow/invalid-query",
+      "param": "actingUserId"
+    }
+    ```
+  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -56,6 +78,8 @@ On success, returns HTTP `204` with no body.
     ```
   </Accordion>
   <Accordion title="Not Following — 404">
+    The acting user doesn't follow the user in the path: they never did, already unfollowed, the user doesn't exist, or the path names the acting user. Treat it as already done.
+
     ```json
     {
       "error": "Follow relationship does not exist.",
@@ -68,4 +92,8 @@ On success, returns HTTP `204` with no body.
 ## See Also
 
 - [`useUnfollowUserByUserId` hook](/v8/hooks/follows/use-unfollow-user-by-user-id)
+- [`useFollowManager` hook](/v8/hooks/follows/use-follow-manager), for a follow button
+- [Node SDK: `users.deleteFollow`](/v8/node-sdk/users#deletefollow)
+- [JS SDK: `users.deleteFollow`](/v8/js-sdk/users#deletefollow)
 - [Delete Follow](/v8/api-reference/follows/delete-follow) — remove by follow ID instead
+- [Follow User](/v8/api-reference/users/follows/follow-user)

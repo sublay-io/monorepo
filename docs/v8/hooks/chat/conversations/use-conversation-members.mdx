@@ -1,6 +1,6 @@
 ---
 title: "Use conversation members"
-description: "Fetch and manage the members of a conversation"
+description: "Load a conversation's members, add and remove members, change roles, and leave"
 icon: "cube"
 ---
 
@@ -12,54 +12,149 @@ icon: "cube"
 
 ## Overview
 
-Fetches the member list for a conversation on mount and provides actions to add members, remove members, change roles, and leave the conversation. Also exposes `upsertMember` and `removeMemberLocally` for real-time socket-driven updates.
+`useConversationMembers` loads a conversation's active members, 50 at a time, oldest member first, and returns functions to add and remove members, change roles, and leave. It works for every conversation type: the two people of a direct conversation, a group's members, and the members of a space chat who have opened it (not every member of the space).
 
-<Note>Requires `ChatProvider` in the component tree.</Note>
+The user must be signed in and an active member of the conversation; a former member, or a member of the space who hasn't opened its chat, gets `chat/not-a-member` in `error`. The list loads on mount and again when `conversationId` or `spaceReputation` changes. It is the hook's own state: it doesn't reload when the signed-in user changes, so give the component the user's id as its `key` (the example does).
+
+Member management is for **group** conversations only, and only a group's active `admin` may add, remove or change roles; a direct conversation's members are fixed and a space chat's come from the space. A suspended admin can't add, remove or change roles, but anyone can leave.
+
+What keeps the list current: `addMember`, `removeMember` and `changeRole` update it when they succeed. `leave` doesn't change it. Changes other people make don't reach this hook: call `refetch`, or read the members of a mounted [`ConversationProvider`](/v8/sdk/chat/conversations#conversationprovider), whose list follows `member:joined` and `member:left` socket events. No event is sent for a role change; other members see it on their next load.
 
 `removeMember` and `changeRole` act on **other** members and refuse your own user id (`400 chat/own-member-id`). Your own membership is `…/members/me`: `leave` removes it, and [`useCheckMyConversationMembership`](/v8/hooks/chat/conversations/use-check-my-conversation-membership) reads it.
 
 ## Usage Example
 
+A group's member list with admin controls and a "Leave" button. The signed-in user's own role comes from [`useConversation`](/v8/hooks/chat/conversations/use-conversation), since their own row may not be on the first page.
+
 ```tsx
-import { useConversationMembers } from "@sublay/react-js";
+import { useState } from "react";
+import {
+  isSublayError,
+  useConversation,
+  useConversationMembers,
+  useUser,
+} from "@sublay/react-js";
 
-function MemberList({ conversationId }: { conversationId: string }) {
-  const {
-    members,
-    loading,
-    addMember,
-    removeMember,
-    changeRole,
-    leave,
-  } = useConversationMembers({ conversationId });
+export function GroupMembers({
+  conversationId,
+  onLeft,
+}: {
+  conversationId: string;
+  onLeft: () => void;
+}) {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to see the members.</p>;
+  // A new key for each account, so the members load again for the user now signed in.
+  return <MemberList key={user.id} myId={user.id} conversationId={conversationId} onLeft={onLeft} />;
+}
 
-  if (loading) return <div>Loading members...</div>;
+function MemberList({
+  myId,
+  conversationId,
+  onLeft,
+}: {
+  myId: string;
+  conversationId: string;
+  onLeft: () => void;
+}) {
+  const { conversation } = useConversation({ conversationId });
+  const { members, loading, error, hasMore, loadMore, removeMember, changeRole, leave } =
+    useConversationMembers({ conversationId });
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  const isGroup = conversation?.type === "group";
+  const iAmAdmin =
+    isGroup && conversation?.currentMember?.isActive === true && conversation.currentMember.role === "admin";
+
+  const run = async (action: () => Promise<unknown>, onError: (err: unknown) => string) => {
+    if (busy) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      await action();
+    } catch (err) {
+      setMessage(onError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLeave = () =>
+    run(
+      async () => {
+        await leave();
+        onLeft();
+      },
+      (err) =>
+        isSublayError(err) && err.code === "chat/last-admin"
+          ? "You're the only admin. Make another member admin first, or delete the group."
+          : "Couldn't leave the conversation."
+    );
+
+  if (error && members.length === 0) {
+    return (
+      <p>
+        {error.code === "chat/not-a-member" ? "You're no longer a member of this conversation." : "Couldn't load the members."}
+      </p>
+    );
+  }
 
   return (
-    <ul>
-      {members.map((m) => (
-        <li key={m.userId}>
-          {m.user?.name} — {m.role}
-          <button onClick={() => removeMember({ userId: m.userId })}>Remove</button>
-          <button onClick={() => changeRole({ userId: m.userId, role: "admin" })}>
-            Make Admin
-          </button>
-        </li>
-      ))}
-      <button onClick={leave}>Leave conversation</button>
-    </ul>
+    <div>
+      <ul>
+        {members.map((member) => (
+          <li key={member.userId}>
+            {member.user?.name ?? member.user?.username ?? "Someone"}
+            {member.role === "admin" && " (admin)"}
+            {iAmAdmin && member.userId !== myId && (
+              <>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    run(
+                      () => changeRole({ userId: member.userId, role: member.role === "admin" ? "member" : "admin" }),
+                      () => "Couldn't change the role."
+                    )
+                  }
+                >
+                  {member.role === "admin" ? "Remove admin" : "Make admin"}
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() => run(() => removeMember({ userId: member.userId }), () => "Couldn't remove the member.")}
+                >
+                  Remove
+                </button>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {loading && <p>Loading…</p>}
+      {/* `loadMore` also retries a failed page. */}
+      {hasMore && !loading && <button onClick={() => loadMore()}>{error ? "Try again" : "Show more"}</button>}
+      {isGroup && (
+        <button disabled={busy} onClick={handleLeave}>
+          Leave group
+        </button>
+      )}
+      {message && <p>{message}</p>}
+    </div>
   );
 }
 ```
 
+A space chat is left the same way with `leave`; that leaves the chat, not the space. A direct conversation can't be left.
+
 ## Parameters
 
 <ParamField body="conversationId" type="string" required>
-  The ID of the conversation whose members to fetch.
+  The UUID of the conversation whose members to load.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
-  Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
+  Adds a `spaceReputation` number to each loaded member's `user`: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
   - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
   - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
@@ -68,7 +163,7 @@ function MemberList({ conversationId }: { conversationId: string }) {
 ## Returns
 
 <ResponseField name="members" type="ConversationMember[]">
-  The members loaded so far: the pages loaded, oldest first, with members added live (`addMember`, `upsertMember`) at the end. Each member's `user` is a [user summary](/v8/data-models/user#user-summary) with its `avatarFile` (the hook always asks for `files`). When `spaceReputation` is requested, each embedded user carries an added `spaceReputation` number. See [ConversationMember](/v8/data-models/conversation-member) and [Reputation](/v8/data-models/reputation).
+  The members loaded so far: the pages loaded, oldest first, with members added by `addMember` or `upsertMember` at the end. Each is a [ConversationMember](/v8/data-models/conversation-member) with its `user` as a [user summary](/v8/data-models/user#user-summary), with its `avatarFile` (the hook always asks for `files`), and its `spaceReputation` when `spaceReputation` is set. `role` is `"admin"` or `"member"` in a group and `null` in direct and space conversations. Mute state (`mutedUntil`, `mutedForever`) is only on the signed-in user's own row.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
@@ -76,7 +171,7 @@ function MemberList({ conversationId }: { conversationId: string }) {
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The last failure loading members, as a [`SublayError`](/v8/hooks/overview#sublayerror). Cleared when the next load starts.
+  The last failure loading members, as a [`SublayError`](/v8/hooks/overview#sublayerror). Cleared when the next load starts. `chat/not-a-member` for a former member or a member of the space who hasn't opened its chat; `chat/not-found` for a conversation the user can't see.
 </ResponseField>
 
 <ResponseField name="hasMore" type="boolean">
@@ -91,31 +186,58 @@ function MemberList({ conversationId }: { conversationId: string }) {
   Reloads the members from the first page. What is loaded stays until the first page replaces it. Never rejects.
 </ResponseField>
 
-<ResponseField name="addMember" type="({ userId: string }) => Promise<ConversationMember>">
-  Adds a user to the conversation and resolves to their member row, with its `user`. Updates the local member list on success.
+<ResponseField name="addMember" type="({ userId }: { userId: string }) => Promise<ConversationMember>">
+  Adds a user to a group and resolves to their member row, with its `user`, without their mute state. The user must exist and have no block either way with the signed-in admin. They aren't asked: they become a member at once, and get the group in their inbox. A former member is added back as `member` (a role they held before isn't restored) with earlier messages counted as read; a current member is returned unchanged. Updates `members` on success. Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror).
 </ResponseField>
 
-<ResponseField name="removeMember" type="({ userId: string }) => Promise<void>">
-  Removes another user from the conversation. Updates the local member list on success.
+<ResponseField name="removeMember" type="({ userId }: { userId: string }) => Promise<void>">
+  Removes another member from a group, another admin included. Their membership stays, inactive: they still read the history up to their removal, and an admin can add them back. Takes them out of `members` on success. Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror).
 </ResponseField>
 
 <ResponseField name="leave" type="() => Promise<void>">
-  Removes the current user from the conversation (`DELETE /chat/conversations/:conversationId/members/me`).
+  The signed-in user leaves the conversation. Their membership stays, inactive: a former group member still reads the history up to `leftAt`, and only an admin can add them back. Leaving a space chat doesn't leave the space, and [`useSpaceConversation`](/v8/hooks/chat/conversations/use-space-conversation) opens it again. A group's last admin can't leave (`chat/last-admin`); an admin alone in a group can delete it instead. Changes nothing in `members`; with [`ChatProvider`](/v8/sdk/chat/setup) connected, the `member:left` event takes the conversation out of the inbox. Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror).
 </ResponseField>
 
-<ResponseField name="changeRole" type="({ userId: string; role: 'admin' | 'member' }) => Promise<ConversationMember>">
-  Updates another member's role and resolves to their member row, with its `user`. Updates the local member list on success.
+<ResponseField name="changeRole" type="({ userId, role }: { userId: string; role: 'admin' | 'member' }) => Promise<ConversationMember>">
+  Sets another group member's role to `"admin"` or `"member"` and resolves to their member row, with its `user`, without their mute state. An admin can demote any other admin, the group's creator included, but not themselves. Setting the role a member already has changes nothing. Updates the member in `members` when they are loaded. Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror).
 </ResponseField>
 
 <ResponseField name="upsertMember" type="(member: ConversationMember | SocketConversationMember) => void">
-  Inserts a member into the local list, or merges it into the listed member with the same `userId` (keeping fields the incoming row lacks, such as `user`). Intended for use with real-time socket event handlers: a `member:joined` row carries no `user`.
+  Adds a member to the local list, or merges it into the listed member with the same `userId`, without a request. For your own socket handling: a `member:joined` row carries the member's `user` with its `avatarFile` but no `spaceReputation`, so a merge keeps the `spaceReputation` the list loaded.
 </ResponseField>
 
-<ResponseField name="removeMemberLocally" type="({ userId: string }) => void">
-  Removes a member from the local list by `userId` without making an API call. Intended for use with real-time socket event handlers.
+<ResponseField name="removeMemberLocally" type="({ userId }: { userId: string }) => void">
+  Removes a member from the local list by `userId`, without a request. For your own socket handling (`member:left`).
 </ResponseField>
+
+## Error Codes
+
+`addMember`, `removeMember`, `changeRole` and `leave` reject with a [`SublayError`](/v8/hooks/overview#sublayerror), and log the failure to the console. A suspended admin gets a `SuspendedError` (`code` `user/suspended`) from `addMember`, `removeMember` and `changeRole`.
+
+| Code | Meaning |
+|---|---|
+| `chat/forbidden` | The signed-in user isn't an admin of the group |
+| `chat/invalid-type` | Adding, removing or changing roles in a direct or space conversation |
+| `chat/own-member-id` | `removeMember` or `changeRole` was given the signed-in user's own id |
+| `chat/user-not-found` | `addMember`: the user doesn't exist, or a block runs either way with the signed-in user |
+| `chat/member-not-found` | `removeMember` or `changeRole`: the user isn't an active member |
+| `chat/cannot-leave-dm` | `leave` in a direct conversation |
+| `chat/last-admin` | `leave` by a group's last admin |
+| `chat/not-a-member` | The signed-in user left or was removed from the conversation |
+| `chat/not-found` | The conversation doesn't exist, or the user can't see it |
+| `user/suspended` | The signed-in admin is suspended |
+
+See each endpoint for the full list: [Add Member](/v8/api-reference/chat/members/add-member#error-responses), [Remove Member](/v8/api-reference/chat/members/remove-member#error-responses), [Update Member Role](/v8/api-reference/chat/members/update-member-role#error-responses), [Leave Conversation](/v8/api-reference/chat/members/leave-conversation#error-responses).
 
 ## Notes
 
 - Members load 50 at a time, oldest first. A member removed while you page can shift the next page by one, so a later page may skip a member; the list is merged by `userId`, so none appears twice.
-- For integration guidance, see [Chat: Conversations](/v8/sdk/chat/conversations).
+- `removeMember` and `leave` do nothing, and resolve, when `conversationId` is empty.
+
+## See Also
+
+- [List Members](/v8/api-reference/chat/members/list-members): the endpoint, and the other member endpoints linked above
+- [Check my conversation membership](/v8/hooks/chat/conversations/use-check-my-conversation-membership)
+- [Use conversation](/v8/hooks/chat/conversations/use-conversation): the signed-in user's own role, in `currentMember`
+- [Delete conversation](/v8/hooks/chat/conversations/use-delete-conversation)
+- [Chat: Conversations](/v8/sdk/chat/conversations)

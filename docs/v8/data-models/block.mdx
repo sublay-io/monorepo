@@ -3,21 +3,23 @@ title: "Block"
 description: "The block row and block status shapes for one user blocking another"
 ---
 
-A block record represents a directed edge where one user (the blocker) has blocked another (the blocked). A block simply exists or doesn't — there is no status column. Blocks are part of the trust & safety [moderation bundle](/v8/sdk/moderation/overview#blocking); the table is provisioned only in projects that have that bundle installed.
+A block is one user (the blocker) blocking another (the blocked user). It is one-way: it simply exists or doesn't, with no status, and only the blocker can remove it. Blocks need the `moderation` bundle. What a block does on each surface is in [Relationships — Blocking](/v8/sdk/relationships/overview#blocking).
 
-Blocks are **private to the blocker** — only the blocker can read their own block list, and the block-status read is outbound-only, so the block is never disclosed to the blocked user. A request a block refuses answers exactly as if the user or content didn't exist. The exception is a write in a frozen 1:1 conversation, which both users can still read: it answers `403 chat/conversation-read-only` (see [Non-disclosure](/v8/sdk/moderation/overview#non-disclosure)).
+## Properties
 
-## BlockRow
+### BlockRow
 
 Every block the API returns has this shape: the block create, the block status check and the block list.
 
 | Property | Type | Description |
 |----------|------|-------------|
 | `id` | `string` | The block record's ID (UUID). |
-| `user` | `UserSummary` | The blocked user. A [`UserSummary`](/v8/data-models/user#user-summary); its `avatarFile` comes with `include=files`. |
+| `user` | `UserSummary` | The blocked user. A [`UserSummary`](/v8/data-models/user#user-summary); its `avatarFile` comes with `include=files`. Unblock by its `id` with [Unblock User](/v8/api-reference/users/blocks/unblock-user). |
 | `createdAt` | `string` | ISO timestamp of when the block was created. |
 
-## BlockStatus
+The block list comes in the standard [page envelope](/v8/api-reference/getting-started#pagination), `{ data: BlockRow[], pagination }`, newest block first.
+
+### BlockStatus
 
 Returned by [Fetch Block Status](/v8/api-reference/users/blocks/get-block-status): whether the acting user blocks the user in the path. It covers that one direction only.
 
@@ -27,13 +29,22 @@ type BlockStatus =
   | { isBlocking: true; block: BlockRow };
 ```
 
-<Note>
-  A user can block another user only once. Blocking someone already blocked is an idempotent no-op. Deleting either user removes their block edges in both directions.
-</Note>
+## Rules
+
+- **Anyone may block any other user** in the project, without prior contact, space moderators included. **Nobody blocks themselves** (`400 block/self-block`).
+- **One block per pair and direction.** Blocking again answers `200` with the existing block. Two users can block each other: that is two blocks.
+- **Suspended users may block and unblock.**
+- **A new block deletes** the follows between the two users in both directions and their connection record, whatever its status. Unblocking restores none of it. Nothing else is deleted.
+- **Only the blocker sees the block.** The block list and the block status hold only the acting user's own blocks; nothing tells a user who has blocked them. The blocked user gets no notification or webhook.
+- **Deleting a user** removes every block to and from them.
 
 ## See Also
 
-- [Moderation — Blocking](/v8/sdk/moderation/overview#blocking) — enforcement behavior
-- [useBlockManager hook](/v8/hooks/blocks/use-block-manager)
+- [Relationships — Blocking](/v8/sdk/relationships/overview#blocking), what a block does
+- [`useBlockManager` hook](/v8/hooks/blocks/use-block-manager)
 - [Block User](/v8/api-reference/users/blocks/block-user)
+- [Unblock User](/v8/api-reference/users/blocks/unblock-user)
+- [Fetch Block Status](/v8/api-reference/users/blocks/get-block-status)
 - [Fetch Blocked Users](/v8/api-reference/blocks/fetch-blocks)
+- [Node SDK: users](/v8/node-sdk/users#createblock)
+- [JS SDK: users](/v8/js-sdk/users#createblock)

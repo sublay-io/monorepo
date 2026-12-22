@@ -12,46 +12,87 @@ icon: "plug"
 
 ## Overview
 
-`useFetchConversationMessages` returns a function that fetches a single page of conversation messages and resolves to the raw response. It stores nothing — no Redux, no socket subscription — so you own the resulting state.
+`useFetchConversationMessages` returns a function that fetches one page of a conversation's messages, or of one thread's replies, and resolves to the response. It keeps nothing: no store, no socket updates. You hold the results, and call it again to refresh.
 
-This is the low-level fetcher shared by [`useLiveChatMessages`](/v8/hooks/chat/messages/use-live-chat-messages) (the live store-backed view) and [`useFetchConversationMessagesWrapper`](/v8/hooks/chat/messages/use-fetch-conversation-messages-wrapper) (a batteries-included paginated list). Use it directly when you need full control; most apps will prefer the wrapper.
+Use it for a list that live traffic shouldn't change, such as the messages that have replies, or when you want full control of paging. [`useFetchConversationMessagesWrapper`](/v8/hooks/chat/messages/use-fetch-conversation-messages-wrapper) does the paging and state for you. For the conversation itself, live, use [`useLiveChatMessages`](/v8/hooks/chat/messages/use-live-chat-messages).
 
-<Note>Because results never enter the live store, this is the right tool for **filtered** or read-only queries (e.g. only messages that have replies) that should not be polluted by live socket traffic. It is a point-in-time query — call it again to refresh.</Note>
+The signed-in user must be able to read the conversation, as on [List Messages](/v8/api-reference/chat/messages/list-messages): anyone with a membership row in a direct or group conversation (a former member up to when they left), and an active member of a space who opened its chat. A suspended user can read. Listing doesn't mark messages read. Deleted and removed messages come as [placeholders](/v8/data-models/chat-message#deleted-and-removed-messages).
 
 ## Usage Example
 
-```tsx
-import { useFetchConversationMessages } from "@sublay/react-js";
-import { useState, useEffect } from "react";
+The messages of a conversation that have thread replies, newest first, with older ones on demand. The results belong to the signed-in user (their reactions, their view of removed messages), so the list starts over when the user changes, and a page that arrives for an earlier user or conversation is dropped.
 
-function MessagesWithReplies({ conversationId }: { conversationId: string }) {
+```tsx
+import { useEffect, useRef, useState } from "react";
+import { useFetchConversationMessages, useUser, type ChatMessage } from "@sublay/react-js";
+
+export function MessagesWithReplies({ conversationId }: { conversationId: string }) {
+  const { user } = useUser();
   const fetchMessages = useFetchConversationMessages();
-  const [messages, setMessages] = useState([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [hasMore, setHasMore] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string>("");
+  const request = useRef(0);
+
+  const load = async (before: string | null) => {
+    const id = ++request.current;
+    setLoading(true);
+    setError("");
+    try {
+      const page = await fetchMessages({ conversationId, before, filters: { hasReplies: true } });
+      if (id !== request.current) return; // a newer load replaced this one
+      setMessages((prev) => (before ? [...prev, ...page.data] : page.data));
+      setHasMore(page.pagination.hasMore);
+    } catch {
+      if (id === request.current) setError("Couldn't load the messages. Try again.");
+    } finally {
+      if (id === request.current) setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    fetchMessages({ conversationId, filters: { hasReplies: true } }).then((res) =>
-      setMessages(res.data)
-    );
-  }, [conversationId]);
+    setMessages([]);
+    setHasMore(false); // hidden until the first page says there is more
+    if (user) load(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationId, user?.id]);
+
+  if (!user) return <p>Sign in to see this conversation.</p>;
 
   return (
-    <ul>
-      {messages.map((m) => <li key={m.id}>{m.content}</li>)}
-    </ul>
+    <div>
+      <ul>
+        {messages.map((m) => (
+          <li key={m.id}>
+            {m.userDeletedAt
+              ? "Message deleted"
+              : m.moderationStatus === "removed" && !m.user
+                ? "Message removed"
+                : m.content ?? (m.gif ? "GIF" : "Attachment")}{" "}
+            · {m.threadReplyCount} replies
+          </li>
+        ))}
+      </ul>
+      {error && <p role="alert">{error}</p>}
+      {hasMore && !loading && (
+        <button onClick={() => load(messages[messages.length - 1].id)}>Load older</button>
+      )}
+    </div>
   );
 }
 ```
 
 ## Parameters
 
-Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
+Passed to the returned function, as one object. Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
 
 <ParamField body="conversationId" type="string" required>
-  The ID of the conversation to query.
+  The UUID of the conversation to read.
 </ParamField>
 
 <ParamField body="parentMessageId" type="string | null">
-  Restrict to thread replies of this message.
+  The UUID of a message: lists its thread replies instead of the conversation's top-level messages.
 </ParamField>
 
 <ParamField body="before" type="string | null">
@@ -62,8 +103,8 @@ Every optional parameter also takes `null`, meaning not set: it is left out of t
   A message id: the `limit` messages just after it. Pass the newest message you hold to load newer ones. Same rules as `before`. Mutually exclusive with `before`.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Page size (1–100). Defaults to `50`.
+<ParamField body="limit" type="number" default={50}>
+  Page size, 1 to 100.
 </ParamField>
 
 <ParamField body="sortDir" type='"asc" | "desc"'>
@@ -76,17 +117,17 @@ Every optional parameter also takes `null`, meaning not set: it is left out of t
   - `"grants"` — the [reputation-grant summary](/v8/data-models/reputation-grant#grantsummary) at `message.grants`: `{ total, count, viewerTotal }` over positive grants. Populated by the `reputation` bundle; on a project without it the summary comes back zero-filled rather than missing.
 </ParamField>
 
+<ParamField body="filters" type="MessageFilters">
+  `filters.hasReplies` (boolean): when `true`, returns only messages that have thread replies (`threadReplyCount > 0`); when `false`, only messages with none. Filters by thread replies, not quotings.
+
+  <Note>Threads are one level deep, so `hasReplies: true` together with `parentMessageId` always returns an empty list — the response's `notice` field explains why.</Note>
+</ParamField>
+
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
   Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
 
   - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
   - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
-</ParamField>
-
-<ParamField body="filters" type="MessageFilters">
-  Optional filters. `filters.hasReplies` (boolean): when `true`, returns only messages that have thread replies (`threadReplyCount > 0`); when `false`, only messages with none. Filters by thread replies, not quotings.
-
-  <Note>Threads are one level deep, so `hasReplies: true` together with `parentMessageId` always returns an empty list — the response's `notice` field explains why.</Note>
 </ParamField>
 
 ## Returns
@@ -104,3 +145,23 @@ A `Promise` resolving to:
 <ResponseField name="notice" type="string">
   Present only when a filter combination can't return results — e.g. `hasReplies: true` together with `parentMessageId`. Explains why the list is empty.
 </ResponseField>
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it (no project, or no `conversationId`) or when nobody is signed in (`401`).
+
+| Code | Meaning |
+|---|---|
+| `chat/invalid-params` | `conversationId` isn't a UUID |
+| `chat/invalid-query` | A parameter is invalid: `limit` outside 1–100, both `before` and `after`, an unknown `include`, or an id that isn't a UUID |
+| `chat/invalid-cursor` | `before` or `after` isn't a message of this conversation at the same thread level, or, for a former member, was sent after they left |
+| `chat/not-a-member` | The user was never a member, or hasn't opened the space chat |
+| `chat/not-found` | The conversation doesn't exist, or the user can't see it |
+
+## See Also
+
+- [List Messages](/v8/api-reference/chat/messages/list-messages): the endpoint
+- [Use fetch conversation messages (wrapper)](/v8/hooks/chat/messages/use-fetch-conversation-messages-wrapper)
+- [Use live chat messages](/v8/hooks/chat/messages/use-live-chat-messages)
+- [Chat: Messages](/v8/sdk/chat/messages)
+- [ChatMessage](/v8/data-models/chat-message)

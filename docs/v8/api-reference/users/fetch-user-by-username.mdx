@@ -10,25 +10,16 @@ description: "Look up a user by their username"
 | **Bundle** | None |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Finds a user within the project by their `username`. Optionally includes file associations for avatar and banner images.
+Finds a user by their `username`. Anyone may call it, signed in or not; the profile is the same for every caller. Usernames are stored lowercase, and the lookup finds a name in any letter case.
 
 <Note>
-  If the profile owner has blocked the viewer — the signed-in user, or the user a service key names in `actingUserId` — this returns `404` — the
-  same response as a user who does not exist. The reverse is not true: a user
-  *you* have blocked stays visible, so you keep a way to find and unblock them. Requires the `moderation` bundle.
+  If the user has blocked the viewer (the signed-in user, or the user a service key names in `actingUserId`), this returns `404`, the same response as a user who doesn't exist. The reverse isn't true: a user *you* have blocked stays visible, so you keep a way to find and unblock them. Requires the `moderation` bundle; a signed-out read never hits it.
 </Note>
 
 ## Query Parameters
 
-### Acting User
-
-<ParamField query="actingUserId" type="string">
-  Service key only: the user to read as. The response is exactly what that user's own access token would get — a profile whose owner blocked them returns `404`. Leave it out for the anonymous view. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 user/acting-user-not-allowed`).
-</ParamField>
-
 <ParamField query="username" type="string" required>
-  The username to look up. Capitalization doesn't matter: usernames are stored
-  lowercase, so `Alice` finds the user `alice`.
+  The username to look up, without a leading `@`. Capitalization doesn't matter: usernames are stored lowercase, so `Alice` finds the user `alice`. Surrounding spaces are trimmed. It is checked like a username: 3 to 30 characters, only letters, numbers, `_` and `-`. Anything else is refused with `400 user/invalid-query` (`param: "username"`), not answered `404`.
 </ParamField>
 
 <ParamField query="include" type="string">
@@ -56,20 +47,26 @@ This endpoint has no space in context, so the opt-in `spaceReputationId` accepts
   `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
 </ParamField>
 
+### Acting User
+
+<ParamField query="actingUserId" type="string">
+  Service key only: the user this request acts as. Without it, the request reads anonymously: no block applies. With it, the response is exactly what that user's own access token would get, so a user who blocked them comes back as `404`. An id that matches no user gets `404 user/user-not-found`. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 user/acting-user-not-allowed`).
+</ParamField>
+
 ## Response
 
-On success, returns HTTP `200` with the user object:
+Returns HTTP `200` with the [User](/v8/data-models/user). Every caller gets the same fields, the user themselves included: never `email`, `isVerified`, suspensions or `secureMetadata` (the signed-in user reads those from their own [account record](/v8/data-models/user#authuser)).
 
 <ResponseField name="id" type="string">
   Unique user ID (UUID).
 </ResponseField>
 
 <ResponseField name="foreignId" type="string | null">
-  External identifier from your system.
+  Your system's id for the user, or `null`.
 </ResponseField>
 
-<ResponseField name="projectId" type="string">
-  Project this user belongs to.
+<ResponseField name="role" type="string">
+  The user's role in the project: `admin`, `moderator` or `visitor`.
 </ResponseField>
 
 <ResponseField name="name" type="string | null">
@@ -77,49 +74,71 @@ On success, returns HTTP `200` with the user object:
 </ResponseField>
 
 <ResponseField name="username" type="string | null">
-  The user's username.
+  Unique username, lowercase.
 </ResponseField>
 
 <ResponseField name="avatar" type="string | null">
   Avatar image URL.
 </ResponseField>
 
+<ResponseField name="avatarFileId" type="string | null">
+  ID of the uploaded avatar file.
+</ResponseField>
+
+<ResponseField name="bannerFileId" type="string | null">
+  ID of the uploaded banner file.
+</ResponseField>
+
 <ResponseField name="bio" type="string | null">
   Short bio text.
 </ResponseField>
 
+<ResponseField name="birthdate" type="string | null">
+  Date of birth, as an ISO date-time.
+</ResponseField>
+
+<ResponseField name="location" type="object | null">
+  A GeoJSON point: `{ type: "Point", coordinates: [longitude, latitude] }`.
+</ResponseField>
+
 <ResponseField name="metadata" type="object">
-  Public custom key-value data. `{}` when there is none.
+  Public custom data. `{}` when there is none.
 </ResponseField>
 
 <ResponseField name="reputation" type="number">
-  Reputation score.
+  The user's overall reputation, across every space.
+</ResponseField>
+
+<ResponseField name="spaceReputation" type="number">
+  Only with `spaceReputationId`: the user's reputation in that space.
 </ResponseField>
 
 <ResponseField name="avatarFile" type="object | null">
-  Processed avatar image with variants. Only present when `include=files` is
-  requested.
+  Only with `include=files`: the avatar [File](/v8/data-models/file) with its variants, or `null` when there is none or the `files-images` bundle isn't installed.
 </ResponseField>
 
 <ResponseField name="bannerFile" type="object | null">
-  Processed banner image with variants. Only present when `include=files` is
-  requested.
+  Only with `include=files`: the banner file, as `avatarFile`.
 </ResponseField>
 
 <ResponseField name="createdAt" type="string">
-  ISO timestamp of account creation.
+  When the user was created.
+</ResponseField>
+
+<ResponseField name="updatedAt" type="string">
+  When the user was last changed.
 </ResponseField>
 
 ## Error Responses
 
 <AccordionGroup>
   <Accordion title="Invalid Query — 400">
-    Returned for an invalid query, including an unknown `include` value.
+    Returned for a `username` that breaks the username rules (too short, too long, or a character other than a letter, number, `_` or `-`, such as a leading `@`), or an unknown `include` value. The `error` names the field.
 
     ```json
     {
-      "error": "include: Unknown include `avatar`. Allowed: files.",
-      "code": "user/invalid-query", "param": "include"
+      "error": "username: Username can only contain letters, numbers, underscores, and hyphens.",
+      "code": "user/invalid-query", "param": "username"
     }
     ```
   </Accordion>
@@ -153,4 +172,6 @@ On success, returns HTTP `200` with the user object:
 ## See Also
 
 - [`useFetchUserByUsername` hook](/v8/hooks/users/use-fetch-user-by-username)
+- [Node SDK: `fetchUserByUsername`](/v8/node-sdk/users#fetchuserbyusername)
+- [JS SDK: `fetchUserByUsername`](/v8/js-sdk/users#fetchuserbyusername)
 - [User data model](/v8/data-models/user)

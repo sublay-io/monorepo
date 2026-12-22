@@ -1,6 +1,6 @@
 ---
 title: "Toggle reaction"
-description: "Add or remove an emoji reaction on a chat message"
+description: "Add or take back an emoji reaction on a chat message"
 icon: "plug"
 ---
 
@@ -12,77 +12,116 @@ icon: "plug"
 
 ## Overview
 
-Returns an async function that toggles an emoji reaction on a message. If the current user has not reacted with this emoji, it adds the reaction. If they have, it removes it. The `reactionCounts` and `userReactions` on the message in Redux are updated after the server confirms the toggle.
+`useToggleReaction` returns a function that toggles one emoji reaction of the signed-in user on a message: it adds the reaction if they haven't reacted with that emoji, and takes it back if they have. A user can react with several different emojis on the same message. The emoji is any single character (one grapheme, at most 10 code points), not a fixed list.
 
-A [deleted or removed message](/v8/data-models/chat-message#deleted-and-removed-messages) takes no new reaction: adding one answers `404 chat/message-not-found`, while taking back your own still works. On such a message, offer only the reactions in `userReactions`, to take back.
+The user must be an active member of the conversation, not suspended and not banned from the chat's space or a space above it. A team-only space chat (`postingPermission` `"team"`) doesn't limit reactions. A [deleted or removed message](/v8/data-models/chat-message#deleted-and-removed-messages) takes no new reaction (`404 chat/message-not-found`), while taking back your own still works: on such a message, offer only the emojis in `userReactions`.
 
-<Note>Requires `ChatProvider` in the component tree.</Note>
+**What it updates locally.** Nothing changes until the server answers (not optimistic). Then every loaded copy of the message takes the new `reactionCounts`, and the emoji is added to or taken from its `userReactions`. Under [`ChatProvider`](/v8/sdk/chat/setup), the other members get the `message:reaction` event and their copies update too. A failed toggle leaves the message as it was and rejects. Reactions send no notification.
 
 ## Usage Example
 
-```tsx
-import { useToggleReaction } from "@sublay/react-js";
+Reaction chips under a message, each showing its count and marked when the signed-in user reacted with it. Disable a chip while its toggle is in flight, since a second tap before the answer would toggle it back.
 
-function ReactionPicker({
-  conversationId,
-  messageId,
-  reactionCounts,
-  userReactions,
-}: {
-  conversationId: string;
-  messageId: string;
-  reactionCounts: Record<string, number>;
-  userReactions: string[];
-}) {
+```tsx
+import { useState } from "react";
+import { useToggleReaction, isSublayError, type ChatMessage } from "@sublay/react-js";
+
+const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮"];
+
+export function ReactionChips({ message }: { message: ChatMessage }) {
   const toggle = useToggleReaction();
+  const [pending, setPending] = useState<string | null>(null);
+  const [error, setError] = useState<string>("");
+
+  const isGone = message.userDeletedAt !== null || message.moderationStatus === "removed";
+  const counts = message.reactionCounts ?? {};
+  const mine = message.userReactions ?? [];
+  // Emojis already on the message first, then the quick picks. On a deleted or
+  // removed message, only the user's own reactions, to take back.
+  const emojis = isGone
+    ? mine
+    : Array.from(new Set([...Object.keys(counts), ...QUICK_REACTIONS]));
+
+  const handleToggle = async (emoji: string) => {
+    setPending(emoji);
+    setError("");
+    try {
+      await toggle({ conversationId: message.conversationId, messageId: message.id, emoji });
+    } catch (err) {
+      const code = isSublayError(err) ? err.code : undefined;
+      if (code === "chat/message-not-found") setError("This message was deleted.");
+      else if (code === "chat/not-a-member") setError("Join the conversation to react.");
+      else setError("Couldn't update your reaction. Try again.");
+    } finally {
+      setPending(null);
+    }
+  };
 
   return (
     <div>
-      {["👍", "❤️", "😂", "😮"].map((emoji) => (
+      {emojis.map((emoji) => (
         <button
           key={emoji}
-          onClick={() => toggle({ conversationId, messageId, emoji })}
-          style={{ fontWeight: userReactions.includes(emoji) ? "bold" : "normal" }}
+          onClick={() => handleToggle(emoji)}
+          disabled={pending === emoji}
+          aria-pressed={mine.includes(emoji)}
         >
-          {emoji} {reactionCounts[emoji] ?? 0}
+          {emoji} {counts[emoji] ?? 0}
         </button>
       ))}
+      {error && <p role="alert">{error}</p>}
     </div>
   );
 }
 ```
 
+To show who reacted with an emoji, see [Reactions](/v8/sdk/chat/messages#reactions) in the guide.
+
 ## Parameters
 
-The hook returns a function. That function accepts:
+Passed to the returned function, as one object.
 
 <ParamField body="conversationId" type="string" required>
-  The ID of the conversation that contains the message.
+  The UUID of the conversation that holds the message.
 </ParamField>
 
 <ParamField body="messageId" type="string" required>
-  The ID of the message to react to.
+  The UUID of the message to react to.
 </ParamField>
 
 <ParamField body="emoji" type="string" required>
-  The emoji to toggle (e.g. `"👍"`, `"❤️"`).
+  The emoji to toggle, such as `"👍"` or `"❤️"`: exactly one grapheme, at most 10 code points. A blank string or one with a NUL character is refused.
 </ParamField>
 
 ## Returns
 
-<ResponseField name="reactionCounts" type="Record<string, number>">
-  Updated map of emoji to total count for this message.
+<ResponseField name="toggle" type="(params: ToggleReactionParams) => Promise<ToggleReactionResult>">
+  Toggles the reaction and resolves to:
+
+  - `reactionCounts` (`Record<string, number>`): every emoji on the message with its count, after the toggle. Reactions of users the viewer blocked are counted too.
+  - `userReactions` (`string[]`): the emojis the signed-in user has on the message, after the toggle.
+  - `delta` (`1 | -1`): `1` when the toggle added the reaction, `-1` when it took it back.
 </ResponseField>
 
-<ResponseField name="userReactions" type="string[]">
-  Updated list of emojis the current user has reacted with on this message.
-</ResponseField>
+## Error Codes
 
-<ResponseField name="delta" type="1 | -1">
-  `1` when the toggle added the reaction, `-1` when it removed it.
-</ResponseField>
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror), and logs the failure to the console. It has no `code` when no project is set, or when nobody is signed in (`401`).
 
-## Notes
+| Code | Meaning |
+|---|---|
+| `chat/invalid-params` | `conversationId` or `messageId` isn't a UUID |
+| `chat/invalid-body` | `emoji` is blank, has a NUL character, or is over 10 code points |
+| `chat/invalid-emoji` | `emoji` is more than one grapheme |
+| `chat/not-a-member` | The user isn't an active member of the conversation |
+| `chat/conversation-read-only` | A direct conversation where one user blocks the other |
+| `chat/banned` | The user is banned from the chat's space or a space above it |
+| `user/suspended` | The user is suspended |
+| `chat/not-found` | The conversation doesn't exist, or the user can't see it |
+| `chat/message-not-found` | The message doesn't exist in this conversation, or is deleted or removed and the toggle would add a reaction |
 
-- Other participants see the reaction update in real-time via the `message:reaction` socket event, handled automatically by `ChatProvider`.
-- For integration guidance, see [Chat: Messages](/v8/sdk/chat/messages).
+## See Also
+
+- [Toggle Reaction](/v8/api-reference/chat/messages/toggle-reaction): the endpoint
+- [Fetch Reaction Users](/v8/api-reference/chat/messages/fetch-reaction-users): who reacted with an emoji
+- [Chat: Messages](/v8/sdk/chat/messages#reactions)
+- [ChatMessage](/v8/data-models/chat-message#reactions)

@@ -3,76 +3,83 @@ title: "Chat Setup"
 description: "Add ChatProvider to your app to enable real-time messaging"
 ---
 
-`ChatProvider` is the root component for the entire chat system. It establishes and manages the Socket.io connection, fetches initial unread counts, and provides the shared socket instance to all hooks that need it.
+`ChatProvider` connects the signed-in user to Sublay's chat socket and keeps the chat state in the SDK's store current: the inbox, unread counts, loaded conversations and messages. Add it once, near the root of your app, and the chat hooks below it update by themselves.
 
-<Note>
-  `ChatProvider` must be placed inside `SublayProvider` and above any component that uses chat hooks.
-</Note>
+The chat hooks can call the API without it, but nothing they show changes until you reload it. Live updates, typing indicators and `ConversationProvider`'s live messages need it.
 
 ## Adding ChatProvider
 
-<Steps>
-  <Step title="Import and wrap your app">
-    Place `ChatProvider` inside `SublayProvider` but outside your conversation UI:
+Place `ChatProvider` inside `SublayProvider`, above every component that uses chat:
 
-    ```tsx
-    import { SublayProvider, ChatProvider } from "@sublay/react-js";
+```tsx
+import type { ReactNode } from "react";
+import { SublayProvider, ChatProvider } from "@sublay/react-js";
 
-    function App() {
-      return (
-        <SublayProvider projectId="your-project-id">
-          <ChatProvider>
-            <YourApp />
-          </ChatProvider>
-        </SublayProvider>
-      );
-    }
-    ```
-  </Step>
-  <Step title="Authentication">
-    `ChatProvider` only connects the socket when a user is authenticated. If no access token is available, no connection is attempted. The socket reconnects automatically when the user signs in and disconnects when they sign out.
-  </Step>
-</Steps>
+export function App({ children }: { children: ReactNode }) {
+  return (
+    <SublayProvider projectId="your-project-id">
+      <ChatProvider>{children}</ChatProvider>
+    </SublayProvider>
+  );
+}
+```
+
+The same goes for `@sublay/react-native` and `@sublay/expo`.
+
+<ParamField body="children" type="ReactNode" required>
+  Your app, or the part of it that uses chat.
+</ParamField>
+
+## Signing In and Out
+
+`ChatProvider` connects only while a user is signed in; with no access token it makes no connection and fetches nothing.
+
+- **Signing in** opens the socket for that user.
+- **Signing out** closes it. The chat state in the store is emptied whenever the signed-in user changes, so the next user never sees the last one's conversations.
+- **Switching accounts** reconnects the same socket with the new user's token.
+
+A hook's data loaded for the previous user is gone after an account change; mount your chat screens with the user's id as their `key` so they load again for the new one (see [Conversations](/v8/sdk/chat/conversations#listing-conversations)).
 
 ## What ChatProvider Does
 
-When a user is authenticated, `ChatProvider`:
+While a user is signed in, `ChatProvider`:
 
-1. **Opens a Socket.io connection** to the Sublay server, authenticated with the user's access token
-2. **Fetches initial unread counts** (total unread messages and count of conversations with unread messages) so badges are accurate before the conversation list is loaded
-3. **Listens for real-time events** — new messages, message edits, deletions, reactions, typing indicators, and conversation updates
-4. **Updates Redux state** automatically as events arrive, so all components using chat hooks stay in sync
+1. **Opens a Socket.io connection** to the Sublay server, with the user's access token. The server puts it in the room of every conversation the user is an active member of.
+2. **Fetches the unread counts** (unread messages, and conversations with unread messages), so badges are right before the inbox loads.
+3. **Applies live events** to the store: new, edited, deleted and removed messages, reactions, thread reply counts, typing, conversation updates, conversations created or deleted, and members leaving.
+4. **Keeps the inbox live**: see [Live Conversation List](/v8/sdk/chat/real-time#live-conversation-list).
 
-## Token Rotation
+## Token Rotation and Reconnects
 
-When the access token rotates (e.g. after a refresh), `ChatProvider` updates the socket's auth credentials and forces a re-handshake. The socket is not torn down — room memberships are preserved.
+When the access token is refreshed, `ChatProvider` reconnects the same socket with the new token. After any reconnect, the server puts it back in the rooms of the user's conversations, the unread counts are fetched again, the inbox reloads its first page, and each mounted `ConversationProvider` loads the messages sent while it was offline ([Missed Messages After a Reconnect](/v8/sdk/chat/real-time#missed-messages-after-a-reconnect)).
 
 ## Checking Connection State
 
-Use [`useChatSocket`](/v8/hooks/chat/use-chat-socket) to read the connection state in your UI:
+Use [`useChatSocket`](/v8/hooks/chat/use-chat-socket) to read the connection state:
 
 ```tsx
-import { useChatSocket } from "@sublay/react-js";
+import { useChatSocket, useUser } from "@sublay/react-js";
 
-function ConnectionBadge() {
+export function ConnectionBadge() {
+  const { user } = useUser();
   const { connected } = useChatSocket();
-  return <span>{connected ? "Online" : "Connecting..."}</span>;
+  // Signed out, there is no connection to wait for.
+  if (!user) return null;
+  return <span>{connected ? "Online" : "Connecting…"}</span>;
 }
 ```
 
 ## Unread Counts
 
-Two hooks expose the unread counts fetched on mount:
+Two hooks read the unread counts `ChatProvider` keeps:
 
-- [`useTotalUnreadCount`](/v8/hooks/chat/use-total-unread-count) — total number of unread messages across all conversations
-- [`useUnreadConversationCount`](/v8/hooks/chat/use-unread-conversation-count) — number of conversations with at least one unread message
-
-These are useful for badges in navigation:
+- [`useTotalUnreadCount`](/v8/hooks/chat/use-total-unread-count): unread messages across all conversations, `0` until loaded
+- [`useUnreadConversationCount`](/v8/hooks/chat/use-unread-conversation-count): conversations with at least one unread message
 
 ```tsx
 import { useTotalUnreadCount } from "@sublay/react-js";
 
-function NavBadge() {
+export function NavBadge() {
   const unread = useTotalUnreadCount();
   if (unread === 0) return null;
   return <span className="badge">{unread}</span>;
@@ -81,5 +88,6 @@ function NavBadge() {
 
 ## See Also
 
-- [Conversations](/v8/sdk/chat/conversations): Create and list conversations
-- [Messages](/v8/sdk/chat/messages): Send and receive messages
+- [Conversations](/v8/sdk/chat/conversations): list and create conversations
+- [Messages](/v8/sdk/chat/messages): send and receive messages
+- [Real-time](/v8/sdk/chat/real-time)

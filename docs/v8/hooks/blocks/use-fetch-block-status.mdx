@@ -1,6 +1,6 @@
 ---
 title: "Fetch block status"
-description: "Check whether the current user blocks a specific user"
+description: "Check whether the signed-in user blocks a specific user"
 icon: "plug"
 ---
 
@@ -12,23 +12,42 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that checks whether the current authenticated user blocks a given `userId`. The result reports the current user's **outbound** state only — whether *I* block this user. It never reveals whether the other user has blocked the current user (the inbound direction is deliberately hidden for non-disclosure).
+Returns a function that checks whether the signed-in user blocks a user, and returns the block when they do. It covers that one direction only: nothing tells a user whether someone has blocked them. A user who doesn't exist reads as not blocked.
+
+For a block button, [`useBlockManager`](/v8/hooks/blocks/use-block-manager) loads this for you. Use this hook when you need the block row, such as when the block was made.
+
+The function throws a `SublayError` before sending when no user is signed in, when `userId` is empty, or when `userId` is the signed-in user's own ID. It keeps no state: your component holds the result and reloads it when the signed-in user changes, as the example does.
 
 ## Usage Example
 
 ```tsx
-import { useFetchBlockStatus } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useFetchBlockStatus, useUser, type BlockStatus } from "@sublay/react-js";
 
-function ProfilePage({ userId }: { userId: string }) {
+export function BlockedSince({ userId }: { userId: string }) {
+  const { user } = useUser();
   const fetchBlockStatus = useFetchBlockStatus();
+  const [status, setStatus] = useState<BlockStatus | null>(null);
 
   useEffect(() => {
-    fetchBlockStatus({ userId }).then((status) => {
-      if (status.isBlocking) {
-        console.log("Blocked since", status.block.createdAt);
-      }
-    });
-  }, [userId]);
+    setStatus(null); // clear the last account's or profile's answer
+    if (!user || user.id === userId) return;
+    let cancelled = false;
+    fetchBlockStatus({ userId })
+      .then((result) => {
+        if (!cancelled) setStatus(result);
+      })
+      .catch(() => {
+        if (!cancelled) setStatus(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, user?.id]);
+
+  if (!status?.isBlocking) return null;
+  return <p>You blocked this user on {new Date(status.block.createdAt).toLocaleDateString()}.</p>;
 }
 ```
 
@@ -37,7 +56,7 @@ function ProfilePage({ userId }: { userId: string }) {
 The hook returns a function. That function accepts:
 
 <ParamField body="userId" type="string" required>
-  The ID of the user to check. Cannot be the current user's own ID.
+  The ID of the user to check. Can't be the signed-in user's own ID. A value that isn't a UUID is refused with `400 block/invalid-params`.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
@@ -49,7 +68,7 @@ The hook returns a function. That function accepts:
 The function resolves to a [`BlockStatus`](/v8/data-models/block#blockstatus):
 
 <ResponseField name="isBlocking" type="boolean">
-  Whether the current user blocks the target user.
+  Whether the signed-in user blocks the target user.
 </ResponseField>
 
 <ResponseField name="block" type="BlockRow | undefined">
@@ -69,4 +88,6 @@ The function resolves to a [`BlockStatus`](/v8/data-models/block#blockstatus):
 
 ## See Also
 
-- [useBlockManager](/v8/hooks/blocks/use-block-manager) — loads this status automatically on mount
+- [useBlockManager](/v8/hooks/blocks/use-block-manager), which loads this status for a block button
+- [Fetch Block Status](/v8/api-reference/users/blocks/get-block-status)
+- [Block data model](/v8/data-models/block#blockstatus)

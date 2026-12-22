@@ -1,6 +1,6 @@
 ---
 title: "Use block manager"
-description: "Manage block state between the current user and another user in a single hook"
+description: "Load and toggle whether the signed-in user blocks another user"
 icon: "cube"
 ---
 
@@ -12,22 +12,67 @@ icon: "cube"
 
 ## Overview
 
-Combines block-status fetching and toggle actions into a single hook. On mount, loads whether the current user blocks `userId`, then provides a `toggleBlock` function to block or unblock in one call. This is the hook to wire to a block/unblock button.
+`useBlockManager` backs a block button. On mount it loads whether the signed-in user blocks `userId`, then `toggleBlock` blocks or unblocks. It holds only that one flag; for the block row itself use [`useFetchBlockStatus`](/v8/hooks/blocks/use-fetch-block-status). It says only whether the signed-in user blocks `userId`, never whether `userId` blocks them.
 
-Blocking is part of the trust & safety (moderation) bundle. See [Moderation — Blocking](/v8/sdk/moderation/overview#blocking) for what a block prevents and hides.
+It needs a signed-in user other than `userId`. Signed out, or on your own profile, it never loads: `loading` stays `true` and `isBlocking` stays `null`, so don't render the button there. For what a block does (the follows and connection it deletes, what it hides), see [Relationships — Blocking](/v8/sdk/relationships/overview#blocking).
+
+For integration guidance, see [Relationships — useBlockManager](/v8/sdk/relationships/use-block-manager).
 
 ## Usage Example
 
-```tsx
-import { useBlockManager } from "@sublay/react-js";
+A "Block" menu item that asks for confirmation first. "Unblock" needs none.
 
-function BlockButton({ userId }: { userId: string }) {
+```tsx
+import { useState } from "react";
+import { useBlockManager, useUser } from "@sublay/react-js";
+
+export function BlockMenuItem({ userId, userName }: { userId: string; userName: string }) {
+  const { user } = useUser();
+  // Signed out or on your own profile: the hook never loads, so show nothing.
+  if (!user || user.id === userId) return null;
+  // The hook keeps its own state: start fresh for each account and profile.
+  return <BlockItem key={`${user.id}:${userId}`} userId={userId} userName={userName} />;
+}
+
+function BlockItem({ userId, userName }: { userId: string; userName: string }) {
   const { isBlocking, loading, toggleBlock } = useBlockManager({ userId });
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const run = async () => {
+    setBusy(true);
+    await toggleBlock(); // never rejects: on failure isBlocking stays as it was
+    setBusy(false);
+    setConfirming(false);
+  };
+
+  if (loading || isBlocking === null) return <button disabled>Block</button>;
+
+  if (isBlocking) {
+    return (
+      <button onClick={run} disabled={busy}>
+        Unblock {userName}
+      </button>
+    );
+  }
+
+  if (!confirming) {
+    return <button onClick={() => setConfirming(true)}>Block {userName}</button>;
+  }
 
   return (
-    <button onClick={toggleBlock} disabled={loading || isBlocking === null}>
-      {isBlocking ? "Unblock" : "Block"}
-    </button>
+    <div role="alertdialog">
+      <p>
+        Block {userName}? You'll stop following each other and any connection between you is
+        removed. They won't be told.
+      </p>
+      <button onClick={run} disabled={busy}>
+        Block
+      </button>
+      <button onClick={() => setConfirming(false)} disabled={busy}>
+        Cancel
+      </button>
+    </div>
   );
 }
 ```
@@ -35,26 +80,35 @@ function BlockButton({ userId }: { userId: string }) {
 ## Parameters
 
 <ParamField body="userId" type="string" required>
-  The ID of the target user.
+  The ID of the user to block or unblock.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="isBlocking" type="boolean | null">
-  `true` if the current user blocks the target, `false` if not, `null` while the initial status is loading.
+  `true` if the signed-in user blocks `userId`, `false` if not. `null` until the status has loaded, and for good when the hook mounts signed out or with `userId` set to the signed-in user. After a sign-out, or a change of `userId` to your own, the last value stays (see Notes). If loading the status fails, it is `false`, the same as not blocking; the failure is only logged.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` while the initial status check is in progress.
+  `true` while the status loads. It starts `true` and stays `true` when the hook mounts signed out or with `userId` set to the signed-in user; after a sign-out it keeps its last value. Blocking or unblocking doesn't set it.
 </ResponseField>
 
 <ResponseField name="toggleBlock" type="() => Promise<void>">
-  Blocks the target user if the current user does not block them; unblocks them if they do. No-ops while loading or if `userId` is the current user's own ID. A failed request doesn't reject: it is logged and `isBlocking` stays as it was.
+  Blocks `userId` when `isBlocking` is `false`; unblocks when it is `true`. Does nothing while `isBlocking` is `null`, while `loading`, or for your own ID. `isBlocking` changes only after the request succeeds: there is no optimistic update. A failed request (for example a user who no longer exists, `block/user-not-found`) doesn't reject: it is logged and `isBlocking` stays as it was. It has no in-progress flag, so guard against double clicks yourself, as the example does.
 </ResponseField>
+
+## Notes
+
+- **Changing account or `userId`.** The status reloads for a new signed-in user or a new `userId`, but the previous value stays until the new one arrives, and after signing out the last value stays. A late answer for a previous `userId` can also land last. Give the component a `key` built from the user ID and `userId`, as the example does.
+- **Nothing else updates.** Blocking deletes follows and the connection between the two users, and hides content, but the hook changes no other state: reload follow and connection buttons, counts and lists yourself, or leave the blocked user's profile.
+- **Catching errors.** To show why a block failed, call [`useBlockUser`](/v8/hooks/blocks/use-block-user) and [`useUnblockUser`](/v8/hooks/blocks/use-unblock-user), which reject.
 
 ## See Also
 
+- [Relationships — useBlockManager](/v8/sdk/relationships/use-block-manager)
+- [Relationships — Blocking](/v8/sdk/relationships/overview#blocking)
 - [useBlockUser](/v8/hooks/blocks/use-block-user)
 - [useUnblockUser](/v8/hooks/blocks/use-unblock-user)
 - [useFetchBlockStatus](/v8/hooks/blocks/use-fetch-block-status)
 - [useFetchBlockedUsers](/v8/hooks/blocks/use-fetch-blocked-users)
+- [Block data model](/v8/data-models/block)

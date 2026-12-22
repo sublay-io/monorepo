@@ -1,5 +1,5 @@
 ---
-title: "useCancelEvent"
+title: "Cancel event"
 description: "Cancel an event without deleting it (owner or the admins and moderators of the space or a space above it)"
 icon: "plug"
 ---
@@ -12,18 +12,67 @@ icon: "plug"
 
 ## Overview
 
-`useCancelEvent` returns a callable that cancels an event by setting its `status` to `"cancelled"`. The event stays fetchable but rejects new RSVPs. When the `notifications` bundle is enabled, the `going`/`maybe` attendees who can still see the event receive an `event-cancelled` notification.
+`useCancelEvent` returns a function that cancels an event as the signed-in user by setting its `status` to `"cancelled"`. Its RSVPs, invites, hosts and files stay; it stays fetchable by id but drops out of event lists unless they ask for `status: "cancelled"`; new and changed RSVPs are refused (`event/cancelled`). A cancel can't be undone. To remove the event instead, use [`useDeleteEvent`](/v8/hooks/events/use-delete-event).
 
-Allowed for the event's [owner](/v8/data-models/event#owner-and-hosts) (also when they are no longer an active member of its space) and for the active admins and moderators of its space and of the spaces above it. Other hosts can't cancel an event that has an owner (`403 event/forbidden`). When the owner's account was deleted (`userId` is `null`), any of its hosts may cancel it — for an event in a space, only while an active member of that space and not banned in it or a space above it (`403 event/not-space-member` otherwise). A user who can't see the event and isn't one of its hosts gets `404 event/not-found`.
+Allowed for the event's [owner](/v8/data-models/event#owner-and-hosts) (also when they are no longer an active member of its space) and for the active admins and moderators of its space and of the spaces above it. Other hosts can't cancel an event that has an owner (`403 event/forbidden`). When the owner's account was deleted (`userId` is `null`), any of its hosts may cancel it — for an event in a space, only while an active member of that space and not banned in it or a space above it (`403 event/not-space-member` otherwise). A user who can't see the event and isn't one of its hosts gets `404 event/not-found`. A suspended user gets `user/suspended`.
+
+When the `notifications` bundle is installed, the users with a `going` or `maybe` RSVP who can still see the event get an [`event-cancelled` notification](/v8/data-models/app-notification#event-cancelled), the user who cancelled excepted. Cancelling an event that is already cancelled succeeds again and notifies them again, so hide the button once `status` is `"cancelled"`.
+
+**What it updates locally:** nothing. Under [`EventProvider`](/v8/sdk/events/provider-and-hook), use its `cancelEvent`, which updates the provider's event; otherwise use the event the function returns, and `refetch` any list.
 
 ## Usage Example
 
-```tsx
-import { useCancelEvent } from "@sublay/react-js";
+The button is shown only to users who may cancel: the owner, a host of an event with no owner, and the admins and moderators of its space. The space role isn't on the event; pass `canModerateSpace` from the space's `memberPermissions.canModerate` ([`useFetchSpace`](/v8/hooks/spaces/use-fetch-space)) when the event is in a space.
 
-function CancelButton({ eventId }: { eventId: string }) {
+```tsx
+import { useState } from "react";
+import { isSublayError, useCancelEvent, useUser, type Event } from "@sublay/react-js";
+
+export function CancelEventButton({
+  event,
+  canModerateSpace = false,
+  onCancelled,
+}: {
+  event: Event;
+  canModerateSpace?: boolean;
+  onCancelled: (event: Event) => void;
+}) {
+  const { user } = useUser();
   const cancelEvent = useCancelEvent();
-  return <button onClick={() => cancelEvent({ eventId })}>Cancel event</button>;
+  const [busy, setBusy] = useState<boolean>(false);
+  const [error, setError] = useState<string>("");
+
+  if (!user || event.status === "cancelled") return null;
+  const isOwner = event.userId === user.id;
+  const isHostOfOwnerless = event.userId === null && event.hostIds.includes(user.id);
+  if (!isOwner && !isHostOfOwnerless && !canModerateSpace) return null;
+
+  const handleCancel = async () => {
+    if (!window.confirm(`Cancel "${event.title}"? People who RSVP'd will be told. This can't be undone.`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await cancelEvent({ eventId: event.id });
+      // A short body means the user can no longer see the event.
+      onCancelled("shortId" in result ? result : { ...event, status: "cancelled" });
+    } catch (err) {
+      const code = isSublayError(err) ? err.code : undefined;
+      if (code === "event/not-space-member") setError("Rejoin the event's space to cancel it.");
+      else if (code === "event/forbidden") setError("Only the event's owner or the space's admins and moderators can cancel it.");
+      else if (code === "event/not-found") setError("This event was deleted.");
+      else if (code === "user/suspended") setError("Your account is suspended, so you can't cancel events.");
+      else setError("The event wasn't cancelled. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <button onClick={handleCancel} disabled={busy}>Cancel event</button>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
 }
 ```
 
@@ -37,8 +86,23 @@ function CancelButton({ eventId }: { eventId: string }) {
 
 ## Returns
 
-Returns a `Promise<CancelEventResponse>`: the [Event](/v8/data-models/event) with `status: "cancelled"`, or, when the logged-in user can't see the event (for example its owner who is no longer an active member of its space), only `{ id, status: "cancelled" }`.
+The function resolves to a `CancelEventResponse`: the [Event](/v8/data-models/event) with `status: "cancelled"`, or, when the user can't see the event (for example its owner who is no longer an active member of its space), only `{ id, status: "cancelled" }`. Tell them apart by `shortId`, which only the full event has.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it (no project or no `eventId`) or when nobody is signed in (`401`).
+
+| Code | Meaning |
+|---|---|
+| `event/invalid-params` | `eventId` isn't a UUID |
+| `user/suspended` | The user is suspended |
+| `event/forbidden` | The user isn't the owner or on the space's team, and the event has an owner (or, with no owner, isn't a host) |
+| `event/not-space-member` | On an event with no owner: a host without standing in its space |
+| `event/not-found` | The event doesn't exist, or the user can't see it and isn't a host |
 
 ## See Also
 
-- [Cancel Event API](/v8/api-reference/events/cancel-event)
+- [Cancel Event](/v8/api-reference/events/cancel-event): the endpoint
+- [Delete event](/v8/hooks/events/use-delete-event)
+- [EventProvider & useEvent](/v8/sdk/events/provider-and-hook)
+- [Event data model](/v8/data-models/event)

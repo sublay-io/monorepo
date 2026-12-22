@@ -1,6 +1,6 @@
 ---
 title: "Fetch connection status"
-description: "Check the connection status between the current user and another user"
+description: "Check the connection between the signed-in user and another user, in either direction"
 icon: "plug"
 ---
 
@@ -12,30 +12,50 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that fetches the connection between the current authenticated user and a target user. The result says whether the two users are connected and, whenever a connection record exists between them (pending, accepted or declined), includes it.
+Returns a function that fetches the connection between the signed-in user and another user, in either direction: whether they are connected and, whenever a connection record exists between them (pending, accepted or declined), the record itself. Its `status` and `type` say which button to show; its `id` is what accept, decline and remove take. This is where the signed-in user finds a request they declined, to accept it later.
 
-`useConnectionManager` calls this automatically on mount. Use this hook directly when you need one-off status checks without managing state.
+For a connect button, [`useConnectionManager`](/v8/hooks/connections/use-connection-manager) calls this for you and keeps the state. Use this hook directly for one-off checks.
+
+The user must be signed in, and `userId` must be someone else: otherwise it throws before sending anything. A user who doesn't exist, or one with a block between the two users, reads as `{ isConnected: false }`. The hook keeps no state: your component holds the result and reloads it for a new `userId` or a new signed-in user, as the example does.
 
 ## Usage Example
 
 ```tsx
-import { useFetchConnectionStatus } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useFetchConnectionStatus, useUser, type ConnectionStatus } from "@sublay/react-js";
 
-function ProfilePage({ userId }: { userId: string }) {
+export function ConnectionBadge({ userId }: { userId: string }) {
+  const { user } = useUser();
   const fetchConnectionStatus = useFetchConnectionStatus();
+  const [status, setStatus] = useState<ConnectionStatus | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    fetchConnectionStatus({ userId }).then((result) => {
-      if (result.isConnected) {
-        console.log("Connected since", result.connection.respondedAt);
-      } else if ("connection" in result) {
-        // A pending or declined request; `type` says who sent it.
-        console.log(result.connection.status, result.connection.type);
-      } else {
-        console.log("No connection");
-      }
-    });
-  }, [userId]);
+    setStatus(null); // don't show the previous account's or profile's answer
+    setFailed(false);
+    if (!user || user.id === userId) return;
+    let cancelled = false;
+    fetchConnectionStatus({ userId })
+      .then((result) => {
+        if (!cancelled) setStatus(result);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, user?.id, fetchConnectionStatus]);
+
+  if (!user) return <p>Sign in to connect.</p>;
+  if (user.id === userId) return null;
+  if (failed) return <p>Couldn't load the connection.</p>;
+  if (!status) return <p>Loading...</p>;
+  if (status.isConnected) return <p>Connected</p>;
+  if (!("connection" in status)) return <p>Not connected</p>;
+  const { connection } = status;
+  if (connection.type === "sent") return <p>Request sent</p>;
+  return <p>{connection.status === "declined" ? "You declined their request" : "Wants to connect with you"}</p>;
 }
 ```
 
@@ -44,11 +64,11 @@ function ProfilePage({ userId }: { userId: string }) {
 The hook returns a function. That function accepts:
 
 <ParamField body="userId" type="string" required>
-  The ID of the user to check. Cannot be the current user's own ID.
+  The ID of the other user. The signed-in user's own ID throws before sending anything.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+  A single value or an array; the only value is `"files"`, which adds the other user's `avatarFile` inside `connection` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
 ## Returns
@@ -70,9 +90,16 @@ type ConnectionStatus =
 </ResponseField>
 
 <ResponseField name="connection" type="ConnectionRow | undefined">
-  Present whenever a connection record exists between the two users, pending and declined included. `user` is the target user; `type` is `"sent"` when the current user sent the request and `"received"` when the target did; `status` is `"pending"`, `"accepted"` or `"declined"`. Only the receiver sees `"declined"`; a request the current user sent that the target declined reads as `"pending"`. Absent when there is no connection record. See [ConnectionRow](/v8/data-models/connection#connectionrow).
+  Present whenever a connection record exists between the two users, pending and declined included. `user` is the target user; `type` is `"sent"` when the signed-in user sent the request and `"received"` when the target did; `status` is `"pending"`, `"accepted"` or `"declined"`. Only the receiver sees `"declined"`; a request the signed-in user sent that the target declined reads as `"pending"`. Absent when there is no connection record. See [ConnectionRow](/v8/data-models/connection#connectionrow).
 </ResponseField>
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). The only code a caller is likely to meet is `connection/invalid-params`, when `userId` isn't a UUID. It throws before sending anything, with no code, when signed out, when `userId` is empty, or when it is the signed-in user's own ID. The endpoint page lists every code.
 
 ## See Also
 
-- [useConnectionManager](/v8/hooks/connections/use-connection-manager) — loads this status automatically
+- [Fetch Connection Status](/v8/api-reference/users/connections/get-connection-status)
+- [useConnectionManager](/v8/hooks/connections/use-connection-manager) — loads this status and keeps the state
+- [useAcceptConnection](/v8/hooks/connections/use-accept-connection) — accept a request found here
+- [Connection data model](/v8/data-models/connection#connectionstatus)

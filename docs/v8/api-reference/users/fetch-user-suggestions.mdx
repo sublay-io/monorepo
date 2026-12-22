@@ -1,7 +1,7 @@
 ---
 title: "Fetch User Suggestions"
 api: "GET /v8/:projectId/users/suggestions"
-description: "Search for users by username prefix — for @mention autocomplete"
+description: "Find up to 5 users whose username contains a text — for @mention autocomplete"
 ---
 
 | Request | `GET /v8/:projectId/users/suggestions` |
@@ -10,29 +10,20 @@ description: "Search for users by username prefix — for @mention autocomplete"
 | **Bundle** | None |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Returns up to 5 users whose usernames contain the provided query string, ranked by prefix match first, then alphabetically. Designed for `@mention` autocomplete and user search UIs. When the request has a viewer — the signed-in user, or the user a service key names in `actingUserId` — users with a block between them and the viewer, in either direction, are left out. Block filtering requires the `moderation` bundle.
+Returns up to 5 users whose **username** contains the query, ignoring case: users whose username starts with it first, then the rest, each group in alphabetical order of username. Names aren't searched, and users with no username never appear. Designed for `@mention` autocomplete. Anyone may call it, signed in or not.
 
-<Note>
-  Sensitive fields (email, hash, salt, `isVerified`, `isActive`,
-  `lastActive`) are excluded from suggestions results.
-</Note>
+When the request has a viewer (the signed-in user, or the user a service key names in `actingUserId`), users with a block between them and the viewer, in either direction, are left out; this needs the `moderation` bundle. The viewer themselves isn't left out, and neither are suspended users. There is no paging: refine the query to find others.
+
+`%` and `_` in the query act as wildcards (`%` any run of characters, `_` any one character), so a query containing them can match more than its text.
 
 ## Query Parameters
 
-### Acting User
+<ParamField query="query" type="string" required>
+  The text to look for in usernames, without the `@`. Case-insensitive. Required and not empty: a missing or empty `query` is refused with `400 user/invalid-query`.
+</ParamField>
 
 <ParamField query="include" type="string | string[]">
   `files` — adds each suggested user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
-</ParamField>
-
-<ParamField query="actingUserId" type="string">
-  Service key only: the user to read as. The response is exactly what that user's own access token would get — users block-edged with them are left out. Leave it out for the anonymous view. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 user/acting-user-not-allowed`).
-</ParamField>
-
-<ParamField query="query" type="string" required>
-  The search string. Matches usernames that contain this value
-  (case-insensitive). Users whose usernames start with `query` are ranked
-  first.
 </ParamField>
 
 ### Space-scoped Reputation
@@ -53,9 +44,33 @@ This endpoint has no space in context, so the opt-in `spaceReputationId` accepts
   `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
 </ParamField>
 
+### Acting User
+
+<ParamField query="actingUserId" type="string">
+  Service key only: the user this request acts as. Without it, the request reads anonymously and no block applies. With it, the response is exactly what that user's own access token would get: users with a block between them and that user are left out. An id that matches no user gets `404 user/user-not-found`. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 user/acting-user-not-allowed`).
+</ParamField>
+
 ## Response
 
-On success, returns HTTP `200` with up to 5 user summaries under `data`:
+Returns HTTP `200` with up to 5 user summaries under `data` (an empty array when nothing matches):
+
+```json
+{
+  "data": [
+    {
+      "id": "7c1e2a4b-58d3-4f0e-9b6a-2d8f1c3e5a70",
+      "foreignId": null,
+      "role": "visitor",
+      "name": "Ada",
+      "username": "ada",
+      "avatar": null,
+      "avatarFileId": null,
+      "reputation": 42,
+      "metadata": {}
+    }
+  ]
+}
+```
 
 <ResponseField name="data" type="UserSummary[]">
   The suggested users, as [user summaries](/v8/data-models/user#user-summary).
@@ -106,10 +121,13 @@ On success, returns HTTP `200` with up to 5 user summaries under `data`:
 
 <AccordionGroup>
   <Accordion title="Invalid Query — 400">
+    A missing or empty `query`, an unknown `include` value, or an invalid `spaceReputationId`.
+
     ```json
     {
-      "error": "...",
-      "code": "user/invalid-query"
+      "error": "query: Query parameter is required.",
+      "code": "user/invalid-query",
+      "param": "query"
     }
     ```
   </Accordion>
@@ -123,7 +141,7 @@ On success, returns HTTP `200` with up to 5 user summaries under `data`:
     }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
+  <Accordion title="Acting User Not Found — 404">
     Returned when a service key names an `actingUserId` that isn't a user in this project.
 
     ```json
@@ -135,4 +153,6 @@ On success, returns HTTP `200` with up to 5 user summaries under `data`:
 ## See Also
 
 - [`useFetchUserSuggestions` hook](/v8/hooks/users/use-fetch-user-suggestions)
+- [Node SDK: `fetchUserSuggestions`](/v8/node-sdk/users#fetchusersuggestions)
+- [JS SDK: `fetchUserSuggestions`](/v8/js-sdk/users#fetchusersuggestions)
 - [`useUserMentions` hook](/v8/hooks/users/use-user-mentions)

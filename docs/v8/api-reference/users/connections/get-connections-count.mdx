@@ -1,7 +1,7 @@
 ---
 title: "Fetch Connections Count by User ID"
 api: "GET /v8/:projectId/users/:userId/connections-count"
-description: "Get the number of accepted connections for a user"
+description: "Count any user's accepted connections"
 ---
 
 | Request | `GET /v8/:projectId/users/:userId/connections-count` |
@@ -10,7 +10,9 @@ description: "Get the number of accepted connections for a user"
 | **Bundle** | [`connections`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Returns the total number of accepted connections for the specified user. When the request has a viewer — the signed-in user, or the user a service key names in `actingUserId` — any user with a block between them and the viewer, in either direction, is excluded from the count. Block filtering requires the `moderation` bundle.
+Counts the accepted connections of the user in the path. Anyone may read it, signed in or not. Pending requests aren't counted. For the signed-in user's own count, [Fetch Connections Count](/v8/api-reference/connections/fetch-connections-count) needs no user ID.
+
+When the request has a viewer (the signed-in user, or the user a service key names in `actingUserId`), connections aren't counted when either of their two users has a block with the viewer, in either direction; this needs the `moderation` bundle. So users with a block between them and the viewer aren't counted, and when the viewer and the user in the path have a block between them, in either direction, the count is `0`. Two viewers can see different counts for the same user; signed out, or with a service key and no `actingUserId`, every connection is counted. Suspended users are counted. An unknown user ID counts `0`. The count is always the `totalItems` of [Fetch Connections by User ID](/v8/api-reference/users/connections/get-connections) for the same viewer without `query`.
 
 ## Path Parameters
 
@@ -21,20 +23,44 @@ Returns the total number of accepted connections for the specified user. When th
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Service key only: the user to read as. The response is exactly what that user's own access token would get — users block-edged with them are left out. Leave it out for the anonymous view. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 connection/acting-user-not-allowed`).
+  Service key only: the user this request acts as. Without it, the request reads anonymously and no block applies. With it, the response is exactly what that user's own access token would get. An id that matches no user gets `404 connection/user-not-found`. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 connection/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
 On success, returns HTTP `200`:
 
+```json
+{ "count": 45 }
+```
+
 <ResponseField name="count" type="number">
-  Total number of accepted connections for this user.
+  The number of accepted connections of the user in the path, after the block rule.
 </ResponseField>
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Query — 400">
+    A service key sent an `actingUserId` that isn't a UUID.
+
+    ```json
+    {
+      "error": "actingUserId: Invalid UUID format.",
+      "code": "connection/invalid-query",
+      "param": "actingUserId"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Params — 400">
+    ```json
+    {
+      "error": "Invalid user id: expected a UUID.",
+      "code": "connection/invalid-params",
+      "param": "userId"
+    }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
 
@@ -57,3 +83,7 @@ On success, returns HTTP `200`:
 ## See Also
 
 - [`useFetchConnectionsCountByUserId` hook](/v8/hooks/connections/use-fetch-connections-count-by-user-id)
+- [Node SDK: `users.fetchConnectionsCountByUserId`](/v8/node-sdk/users#fetchconnectionscountbyuserid)
+- [JS SDK: `users.fetchConnectionsCountByUserId`](/v8/js-sdk/users#fetchconnectionscountbyuserid)
+- [Fetch Connections Count](/v8/api-reference/connections/fetch-connections-count), the signed-in user's own count
+- [Fetch Connections by User ID](/v8/api-reference/users/connections/get-connections)

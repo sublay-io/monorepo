@@ -12,22 +12,46 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that follows a target user. The current user must be authenticated. Use `useFollowManager` if you need status tracking and toggle behavior; use this hook directly when you need fine-grained control.
+Returns a function that makes the signed-in user follow another user. Use [`useFollowManager`](/v8/hooks/follows/use-follow-manager) for a ready follow/unfollow toggle; use this hook when you want the result or the error, which `useFollowManager` only logs.
+
+The user must be signed in: signed out, the request is refused with a `401`. Following again is safe: it resolves with the existing follow. A new follow sends the followed user a `new-follow` notification (with the `notifications` bundle); the rules are on [Follow User](/v8/api-reference/users/follows/follow-user). The hook updates nothing else: reload follower counts and lists yourself.
 
 ## Usage Example
 
 ```tsx
-import { useFollowUser } from "@sublay/react-js";
+import { useState } from "react";
+import { SublayError, useFollowUser, useUser } from "@sublay/react-js";
 
-function FollowButton({ userId }: { userId: string }) {
+export function FollowButton({ userId }: { userId: string }) {
+  const { user } = useUser();
   const followUser = useFollowUser();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  if (!user || user.id === userId) return null;
 
   const handleFollow = async () => {
-    const follow = await followUser({ userId });
-    console.log("Followed", follow.user.username);
+    setBusy(true);
+    setMessage(null);
+    try {
+      const follow = await followUser({ userId });
+      setMessage(`You follow ${follow.user.name ?? follow.user.username ?? "this user"}.`);
+    } catch (err) {
+      const code = err instanceof SublayError ? err.code : undefined;
+      if (code === "user/suspended") setMessage("Your account is suspended, so you can't follow anyone.");
+      else if (code === "follow/user-not-found") setMessage("This user isn't available.");
+      else setMessage("Couldn't follow. Try again.");
+    } finally {
+      setBusy(false);
+    }
   };
 
-  return <button onClick={handleFollow}>Follow</button>;
+  return (
+    <div>
+      <button onClick={handleFollow} disabled={busy}>Follow</button>
+      {message && <p>{message}</p>}
+    </div>
+  );
 }
 ```
 
@@ -36,7 +60,7 @@ function FollowButton({ userId }: { userId: string }) {
 The hook returns a function. That function accepts:
 
 <ParamField body="userId" type="string" required>
-  The ID of the user to follow.
+  The ID of the user to follow. Not the signed-in user's own ID.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
@@ -59,7 +83,22 @@ The function resolves to the follow row, a [`FollowRow`](/v8/data-models/follow#
   ISO timestamp of when the follow was created.
 </ResponseField>
 
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror):
+
+| Code | Meaning |
+|---|---|
+| `follow/self-follow` | `userId` is the signed-in user. |
+| `user/suspended` | The signed-in user is suspended (a [`SuspendedError`](/v8/sdk/moderation/suspensions), with `reason` and `endDate`). |
+| `follow/user-not-found` | The user doesn't exist, or there is a block between the two users, in either direction. |
+| `follow/invalid-params` | `userId` isn't a UUID. |
+
+Signed out, it rejects with status `401` and no code. It throws before sending anything when `userId` is empty. The endpoint page lists every code.
+
 ## See Also
 
+- [Follow User](/v8/api-reference/users/follows/follow-user)
+- [useFollowManager](/v8/hooks/follows/use-follow-manager) — a follow toggle with status
 - [useUnfollowUserByUserId](/v8/hooks/follows/use-unfollow-user-by-user-id) — unfollow by user ID
 - [useFetchFollowStatus](/v8/hooks/follows/use-fetch-follow-status) — check follow status before calling

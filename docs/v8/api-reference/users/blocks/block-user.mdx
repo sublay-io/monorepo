@@ -10,13 +10,9 @@ description: "Block a user by their ID"
 | **Bundle** | [`moderation`](/v8/bundles) |
 | **Rate limit** | 75 requests per 5 minutes per IP |
 
-Creates a block edge from the acting user (the blocker) to the specified user (the target). Blocking is **non-disclosing** — the blocked user is never notified and can never tell they've been blocked.
+Makes the signed-in user, or the user a service key names in `actingUserId`, block the user in the path. A block is one-way: it is stored from the blocker to the blocked user, and only the blocker can lift it, with [Unblock User](/v8/api-reference/users/blocks/unblock-user). Blocks need the `moderation` bundle.
 
-On a **new** block, Sublay retroactively tears down the existing relationship between the two users in one transaction: any follow in either direction is removed, and any connection or pending connection request in either direction is removed. Nothing is restored on unblock. See [Block enforcement](/v8/sdk/moderation/overview#blocking) for the full list of what a block prevents and hides.
-
-<Note>
-  Blocking ships with reporting and suspensions as part of the trust & safety package. A project without the moderation bundle returns `403 database/tables-not-available`. See [Bundles](/v8/bundles).
-</Note>
+The blocked user isn't told: no notification or webhook is sent, and they can't read the blocker's block list or block status. What the block then does, on each surface, is in [Relationships — Blocking](/v8/sdk/relationships/overview#blocking).
 
 ## Path Parameters
 
@@ -27,16 +23,51 @@ On a **new** block, Sublay retroactively tears down the existing relationship be
 ## Body Parameters
 
 <ParamField body="include" type="string | string[]">
-  `files` — adds the user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. In the body, as a string or an array; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  `files` — adds the user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. In the body, as a string or an array; matching ignores case. An unknown value is refused with `400 block/invalid-body`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as, who performs the block (the blocker). A user token always acts as its own user and must not send it (`400 block/acting-user-not-allowed`).
 </ParamField>
 
+## Who May Block Whom
+
+- **Anyone may block any other user** in the project, with no prior contact. That includes the admins and moderators of a space the blocker belongs to. A block doesn't limit their moderation actions (removing content, banning, handling reports), though the reads a block hides, such as the blocker's entities, are hidden from them too.
+- **Nobody blocks themselves** (`400 block/self-block`).
+- **Suspended users may block and unblock**, and a suspended user can be blocked.
+- **The user to block must exist** in the project (`404 block/user-not-found`). A blocker who no longer exists (a deleted user's token still works for a short while) gets the same answer.
+- **Blocking again is harmless.** It answers `200` with the existing block and removes nothing. Two blocks sent at the same time leave one block.
+
+## What a New Block Removes
+
+In the same transaction as the block, Sublay deletes:
+
+- **Follows** between the two users, in both directions (with the `follows` bundle).
+- **The connection record** between them, whatever its status and whoever sent it: an accepted connection, a pending request or a declined one (with the `connections` bundle).
+
+Nothing else is deleted: shared conversations, space memberships, comments, reactions and saved entities stay. Unblocking restores nothing.
+
 ## Response
 
-On a **new** block, returns HTTP `201` with the created [block row](/v8/data-models/block#blockrow). Re-blocking an already-blocked user is an idempotent success and returns HTTP `200` with the existing row.
+Returns HTTP `201` with the created [block row](/v8/data-models/block#blockrow), or HTTP `200` with the existing block row when the user is already blocked. The body is the same in both cases:
+
+```json
+{
+  "id": "c41d7a2e-9b3f-4e6a-8d15-2f7b0c9e4a61",
+  "user": {
+    "id": "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
+    "foreignId": null,
+    "role": "visitor",
+    "name": "Jane",
+    "username": "jane",
+    "avatar": null,
+    "avatarFileId": null,
+    "reputation": 12,
+    "metadata": {}
+  },
+  "createdAt": "2026-03-01T12:00:00.000Z"
+}
+```
 
 <ResponseField name="id" type="string">
   ID of the block record (UUID).
@@ -53,6 +84,26 @@ On a **new** block, returns HTTP `201` with the created [block row](/v8/data-mod
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Body — 400">
+    An unknown `include` value, or an `actingUserId` that isn't a UUID. `param` names the field.
+
+    ```json
+    {
+      "error": "include: Unknown include `avatar`. Allowed: files.",
+      "code": "block/invalid-body",
+      "param": "include"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Params — 400">
+    ```json
+    {
+      "error": "Invalid user id: expected a UUID.",
+      "code": "block/invalid-params",
+      "param": "userId"
+    }
+    ```
+  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -72,6 +123,8 @@ On a **new** block, returns HTTP `201` with the created [block row](/v8/data-mod
     ```
   </Accordion>
   <Accordion title="Self-Block — 400">
+    The user in the path is the blocker.
+
     ```json
     {
       "error": "A user cannot block themselves.",
@@ -86,7 +139,7 @@ On a **new** block, returns HTTP `201` with the created [block row](/v8/data-mod
     { "error": "No user with this actingUserId exists in this project.", "code": "block/user-not-found" }
     ```
 
-    Otherwise, the user to block doesn't exist:
+    Otherwise, the user to block doesn't exist, or the blocker no longer exists (a deleted user's token still works for a short while):
 
     ```json
     {
@@ -99,7 +152,12 @@ On a **new** block, returns HTTP `201` with the created [block row](/v8/data-mod
 
 ## See Also
 
-- [`useBlockManager` hook](/v8/hooks/blocks/use-block-manager)
+- [`useBlockUser` hook](/v8/hooks/blocks/use-block-user)
+- [`useBlockManager` hook](/v8/hooks/blocks/use-block-manager), for a block button
+- [Node SDK: `users.createBlock`](/v8/node-sdk/users#createblock)
+- [JS SDK: `users.createBlock`](/v8/js-sdk/users#createblock)
+- [Relationships — Blocking](/v8/sdk/relationships/overview#blocking), what a block does
 - [Unblock User](/v8/api-reference/users/blocks/unblock-user)
 - [Fetch Block Status](/v8/api-reference/users/blocks/get-block-status)
+- [Fetch Blocked Users](/v8/api-reference/blocks/fetch-blocks)
 - [Block data model](/v8/data-models/block)

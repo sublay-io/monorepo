@@ -3,9 +3,9 @@ title: "User Profiles"
 description: "Fetch and search public profiles of other users in your project"
 ---
 
-User Profiles covers fetching and searching for other users' public profiles. This is distinct from [Current User](/v8/sdk/users/current-user), which covers the authenticated user's own data.
+These hooks read other users' public profiles, look users up by username, and add `@` mentions. For the signed-in user's own profile, see [Current User](/v8/sdk/users/current-user).
 
-The profile reads (`useFetchUser`, `useFetchUserByForeignId`, `useFetchUserByUsername`) return `User` objects — the public-facing profile type. `useFetchUserSuggestions` and `useUserMentions` return [user summaries](/v8/data-models/user#user-summary), the shorter shape used wherever a person appears in a list. Unlike `AuthUser`, `User` omits private fields such as `email`, `isVerified`, `isActive`, and `lastActive`. Neither type includes `secureMetadata`: no API response returns it.
+The profile reads (`useFetchUser`, `useFetchUserByForeignId`, `useFetchUserByUsername`) return a `User`, the public profile, and work signed in or out. A user who has blocked the signed-in user reads as not found. `useFetchUserSuggestions` and `useUserMentions` return [user summaries](/v8/data-models/user#user-summary), the shorter shape used wherever a person appears in a list. Unlike `AuthUser`, `User` omits private fields such as `email`, `isVerified`, `isActive`, and `lastActive`. Neither type includes `secureMetadata`: no API response returns it.
 
 ## Hooks
 
@@ -20,23 +20,28 @@ The profile reads (`useFetchUser`, `useFetchUserByForeignId`, `useFetchUserByUse
     Fetch a user's public profile by their username.
   </Card>
   <Card title="useFetchUserSuggestions" href="/v8/hooks/users/use-fetch-user-suggestions">
-    Search for users by a query string. Useful for autocomplete and user lookup.
+    Up to 5 users whose username contains a text, for autocomplete. Names aren't searched.
   </Card>
   <Card title="useCheckUsernameAvailability" href="/v8/hooks/users/use-check-username-availability">
-    Check whether a username is available before setting it.
+    Whether a username is free, before setting it.
   </Card>
   <Card title="useUserMentions" href="/v8/hooks/users/use-user-mentions">
-    Full mention flow: detects `@` triggers, fetches suggestions, inserts the username into content, and tracks mentioned users.
+    `@` mentions in a text input: looks users up as the user types, puts the chosen username in the text and collects the mentions to send.
   </Card>
 </CardGroup>
 
 ## The `include` Parameter
 
-Several hooks accept an optional `include` parameter. Passing `"files"` (or `["files"]`) adds the user's `avatarFile` and `bannerFile` as full `File` objects on the profile reads (`null` when there is none or the files-images bundle isn't installed), and each suggested user's `avatarFile` on `useFetchUserSuggestions`. Without it those keys are absent and only the ids (`avatarFileId`, `bannerFileId`) come back.
+Several hooks accept an optional `include` parameter. Passing `"files"` (or `["files"]`) adds the user's `avatarFile` and `bannerFile` as full `File` objects on the profile reads (`null` when there is none or the files-images bundle isn't installed), and each suggested user's `avatarFile` on `useFetchUserSuggestions`. Without it those keys are absent and only the ids (`avatarFileId`, `bannerFileId`) come back. `useFetchUserSuggestions` is the exception: it asks for `"files"` unless you pass another `include` (`[]` leaves it out).
 
 ```tsx
-const user = await fetchUser({ userId, include: "files" });
-// user.avatarFile is now populated
+import { useFetchUser } from "@sublay/react-js";
+
+function useProfileWithImages() {
+  const fetchUser = useFetchUser();
+  return (userId: string) => fetchUser({ userId, include: "files" });
+  // The user it resolves with has avatarFile and bannerFile.
+}
 ```
 
 ## User vs AuthUser
@@ -48,5 +53,13 @@ const user = await fetchUser({ userId, include: "files" });
 | `authMethods` | — | ✓ |
 | `suspensions` | — | ✓ |
 | `isVerified`, `isActive`, `lastActive` | — | ✓ |
+| `birthdate`, `location` | ✓ | — |
+| `secureMetadata` | — | — |
 
 See the [User data model](/v8/data-models/user) for the complete field reference.
+
+## See Also
+
+- [Current User](/v8/sdk/users/current-user)
+- [Fetch User](/v8/api-reference/users/fetch-user)
+- [Fetch User Suggestions](/v8/api-reference/users/fetch-user-suggestions)

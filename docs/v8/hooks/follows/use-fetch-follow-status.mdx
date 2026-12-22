@@ -12,23 +12,42 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that checks whether the current authenticated user follows a given `userId`. Resolves to a [`FollowStatus`](/v8/data-models/follow#followstatus): `isFollowing`, plus the follow row when they do.
+Returns a function that checks whether the signed-in user follows a given `userId`. It resolves to a [`FollowStatus`](/v8/data-models/follow#followstatus): `isFollowing`, plus the follow row (with the follow's ID) when they do. Reading changes nothing.
+
+It answers one direction only. To show "follows you" on a profile, check your followers list instead: see [useFetchFollowers](/v8/hooks/follows/use-fetch-followers#follows-you). For a follow button, [`useFollowManager`](/v8/hooks/follows/use-follow-manager) loads this status for you.
+
+The user must be signed in. A user who doesn't exist, or with a block between the two of you, reads as `{ isFollowing: false }`.
 
 ## Usage Example
 
 ```tsx
-import { useFetchFollowStatus } from "@sublay/react-js";
+import { useEffect, useState } from "react";
+import { useFetchFollowStatus, useUser, type FollowStatus } from "@sublay/react-js";
 
-function ProfilePage({ userId }: { userId: string }) {
+export function FollowingSince({ userId }: { userId: string }) {
+  const { user } = useUser();
   const fetchFollowStatus = useFetchFollowStatus();
+  const [status, setStatus] = useState<FollowStatus | null>(null);
 
   useEffect(() => {
-    fetchFollowStatus({ userId }).then((status) => {
-      if (status.isFollowing) {
-        console.log("Following since", status.follow.createdAt);
-      }
-    });
-  }, [userId]);
+    setStatus(null);
+    // Signed out, or your own profile: there is nothing to check.
+    if (!user || user.id === userId) return;
+    let cancelled = false;
+    fetchFollowStatus({ userId })
+      .then((result) => {
+        if (!cancelled) setStatus(result);
+      })
+      .catch(() => {
+        if (!cancelled) setStatus(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, user?.id, fetchFollowStatus]);
+
+  if (!status?.isFollowing) return null;
+  return <p>Following since {new Date(status.follow.createdAt).toLocaleDateString()}</p>;
 }
 ```
 
@@ -37,7 +56,7 @@ function ProfilePage({ userId }: { userId: string }) {
 The hook returns a function. That function accepts:
 
 <ParamField body="userId" type="string" required>
-  The ID of the user to check. Cannot be the current user's own ID.
+  The ID of the user who may be followed. Not the signed-in user's own ID: that throws before sending anything.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
@@ -49,7 +68,7 @@ The hook returns a function. That function accepts:
 The function resolves to a `FollowStatus`:
 
 <ResponseField name="isFollowing" type="boolean">
-  Whether the current user is following the target user.
+  Whether the signed-in user follows `userId`.
 </ResponseField>
 
 <ResponseField name="follow" type="FollowRow | undefined">
@@ -67,6 +86,12 @@ The function resolves to a `FollowStatus`:
   </Expandable>
 </ResponseField>
 
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). The server's only likely refusal is `follow/invalid-params`, for a `userId` that isn't a UUID. It throws before sending anything, with no code, when signed out, when `userId` is empty, and when `userId` is the signed-in user. The endpoint page lists every code.
+
 ## See Also
 
+- [Fetch Follow Status](/v8/api-reference/users/follows/get-follow-status)
 - [useFollowManager](/v8/hooks/follows/use-follow-manager) — loads this status automatically on mount
+- [useUnfollowByFollowId](/v8/hooks/follows/use-unfollow-by-follow-id) — takes the follow's ID

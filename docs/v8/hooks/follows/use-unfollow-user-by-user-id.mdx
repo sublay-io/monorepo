@@ -12,20 +12,45 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that unfollows a target user by their user ID. The current user must be authenticated. This is the simpler alternative to `useUnfollowByFollowId` when you don't have the follow record ID.
+Returns a function that makes the signed-in user stop following another user, found by that user's ID. Use it when you don't have the follow's own ID; with it, [`useUnfollowByFollowId`](/v8/hooks/follows/use-unfollow-by-follow-id) does the same.
+
+The user must be signed in. Suspended users may unfollow. Nobody is notified. The hook updates nothing else: reload follower counts and lists yourself.
 
 ## Usage Example
 
 ```tsx
-import { useUnfollowUserByUserId } from "@sublay/react-js";
+import { useState } from "react";
+import { SublayError, useUnfollowUserByUserId, useUser } from "@sublay/react-js";
 
-function UnfollowButton({ userId }: { userId: string }) {
+export function UnfollowButton({ userId, onDone }: { userId: string; onDone: () => void }) {
+  const { user } = useUser();
   const unfollowUserByUserId = useUnfollowUserByUserId();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  // Signed out, or your own profile: there is nothing to unfollow.
+  if (!user || user.id === userId) return null;
+
+  const handleUnfollow = async () => {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await unfollowUserByUserId({ userId });
+      onDone();
+    } catch (err) {
+      // Not following any more (or never was): the result the user wanted.
+      if (err instanceof SublayError && err.code === "follow/not-found") onDone();
+      else setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <button onClick={() => unfollowUserByUserId({ userId })}>
-      Unfollow
-    </button>
+    <div>
+      <button onClick={handleUnfollow} disabled={busy}>Unfollow</button>
+      {failed && <p>Couldn't unfollow. Try again.</p>}
+    </div>
   );
 }
 ```
@@ -42,7 +67,20 @@ The hook returns a function. That function accepts:
 
 The function returns `Promise<void>`.
 
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror):
+
+| Code | Meaning |
+|---|---|
+| `follow/not-found` | The signed-in user doesn't follow this user, or the user doesn't exist. |
+| `follow/invalid-params` | `userId` isn't a UUID. |
+
+It throws before sending anything, with no code, when signed out, when `userId` is empty, and when `userId` is the signed-in user. The endpoint page lists every code.
+
 ## See Also
 
+- [Unfollow User](/v8/api-reference/users/follows/unfollow-user)
+- [useFollowManager](/v8/hooks/follows/use-follow-manager) — a follow toggle with status
 - [useFollowUser](/v8/hooks/follows/use-follow-user) — follow a user
 - [useUnfollowByFollowId](/v8/hooks/follows/use-unfollow-by-follow-id) — unfollow by follow record ID

@@ -10,7 +10,9 @@ description: "Remove a follow relationship by its follow ID"
 | **Bundle** | [`follows`](/v8/bundles) |
 | **Rate limit** | 75 requests per 5 minutes per IP |
 
-Removes a follow relationship by the follow record ID. Only the follower (the user who created the follow) can delete it. Use [Unfollow User](/v8/api-reference/users/follows/unfollow-user) instead if you only have the target user's ID.
+Removes a follow by the follow record's ID: the `id` of a [follow row](/v8/data-models/follow#followrow), from a follow, a status check or a list. Only the follower may delete it: the signed-in user, or the user a service key names in `actingUserId`. Use [Unfollow User](/v8/api-reference/users/follows/unfollow-user) instead if you have the followed user's ID.
+
+The followed user can't delete a follow that points at them (`403 follow/forbidden`); [blocking](/v8/api-reference/users/blocks/block-user) the follower removes it. Suspended users may delete their follows. Nobody is notified, and the `new-follow` notification the follow sent stays.
 
 ## Path Parameters
 
@@ -31,6 +33,26 @@ On success, returns HTTP `204` with no body.
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Params — 400">
+    ```json
+    {
+      "error": "Invalid follow id: expected a UUID.",
+      "code": "follow/invalid-params",
+      "param": "followId"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Query — 400">
+    A service key sent an `actingUserId` that isn't a UUID.
+
+    ```json
+    {
+      "error": "actingUserId: Invalid UUID format.",
+      "code": "follow/invalid-query",
+      "param": "actingUserId"
+    }
+    ```
+  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -73,6 +95,8 @@ On success, returns HTTP `204` with no body.
     ```
   </Accordion>
   <Accordion title="Forbidden — 403">
+    The acting user isn't the follower, for example the followed user.
+
     ```json
     {
       "error": "You do not have permission to delete this follow relationship.",
@@ -81,6 +105,8 @@ On success, returns HTTP `204` with no body.
     ```
   </Accordion>
   <Accordion title="Follow Not Found — 404">
+    No follow has this ID: it was already deleted (by an unfollow, a block, or the deletion of either user), or never existed. Treat it as already done.
+
     ```json
     {
       "error": "Follow relationship does not exist.",
@@ -99,4 +125,7 @@ On success, returns HTTP `204` with no body.
 ## See Also
 
 - [`useUnfollowByFollowId` hook](/v8/hooks/follows/use-unfollow-by-follow-id)
+- [Node SDK: `follows.deleteFollow`](/v8/node-sdk/follows#deletefollow)
+- [JS SDK: `follows.deleteFollow`](/v8/js-sdk/follows#deletefollow)
 - [Unfollow User (by user ID)](/v8/api-reference/users/follows/unfollow-user)
+- [Fetch Following](/v8/api-reference/follows/fetch-following), whose rows carry the follow IDs

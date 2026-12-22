@@ -1,6 +1,6 @@
 ---
 title: "Fetch received pending connections"
-description: "Fetch connection requests received by the current user that are still pending"
+description: "Fetch the connection requests the signed-in user received and hasn't answered"
 icon: "plug"
 ---
 
@@ -12,39 +12,110 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that fetches the paginated list of connection requests that other users have sent to the current authenticated user and that are still pending. Requests the current user declined are not listed.
+Returns a function that fetches the pending connection requests other users sent the signed-in user, a page at a time, newest first: the inbox to [accept](/v8/hooks/connections/use-accept-connection) or [decline](/v8/hooks/connections/use-decline-connection) from. Each entry is a connection row with the requester as `user` and their note as `message`. Requests the signed-in user declined aren't listed; [`useFetchConnectionStatus`](/v8/hooks/connections/use-fetch-connection-status) still finds them. Requests with a block between the requester and the signed-in user are left out (with the `moderation` bundle); a block deletes them anyway.
 
-<Note>
-  Users with a block between them and you, in either direction, are excluded
-  from the results. Requires the `moderation` bundle.
-</Note>
+The user must be signed in: signed out, it throws before sending anything. The hook keeps no list and nothing reloads it: your component holds the rows, drops a request once it is answered, and reloads when the signed-in user changes, as the example does.
 
 ## Usage Example
 
-```tsx
-import { useFetchReceivedPendingConnections } from "@sublay/react-js";
-import { useAcceptConnection } from "@sublay/react-js";
+An inbox with accept and decline. Answering a request removes it from the server's list and shifts the later pages, so the example loads the first page again after each answer instead of keeping a page number.
 
-function IncomingRequests() {
-  const fetchReceivedPendingConnections = useFetchReceivedPendingConnections();
+```tsx
+import { useEffect, useRef, useState } from "react";
+import {
+  SublayError,
+  useAcceptConnection,
+  useDeclineConnection,
+  useFetchReceivedPendingConnections,
+  useUser,
+  type ConnectionRow,
+} from "@sublay/react-js";
+
+const PAGE_SIZE = 20;
+
+export function ConnectionRequestsInbox() {
+  const { user } = useUser();
+  const fetchReceived = useFetchReceivedPendingConnections();
   const acceptConnection = useAcceptConnection();
-  const [requests, setRequests] = useState([]);
+  const declineConnection = useDeclineConnection();
+  const [rows, setRows] = useState<ConnectionRow[]>([]);
+  const [nextPage, setNextPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const requestRef = useRef(0);
+
+  const loadPage = async (page: number) => {
+    const request = ++requestRef.current;
+    setLoading(true);
+    setFailed(false);
+    setHasMore(false); // hide "Load more" until this page is in
+    try {
+      const res = await fetchReceived({ page, limit: PAGE_SIZE });
+      if (request !== requestRef.current) return; // a newer load started
+      setRows((prev) =>
+        page === 1 ? res.data : [...prev, ...res.data.filter((r) => !prev.some((p) => p.id === r.id))]
+      );
+      setNextPage(page + 1);
+      setHasMore(res.pagination.hasMore);
+    } catch {
+      if (request === requestRef.current) setFailed(true);
+    } finally {
+      if (request === requestRef.current) setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    fetchReceivedPendingConnections({ page: 1 }).then((res) => {
-      setRequests(res.data);
-    });
-  }, []);
+    // Start over on an account switch: the inbox belongs to the signed-in user.
+    requestRef.current++;
+    setRows([]);
+    setNextPage(1);
+    setHasMore(false);
+    setFailed(false);
+    setNotice(null);
+    if (user) void loadPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+
+  const answer = async (row: ConnectionRow, accept: boolean) => {
+    setBusyId(row.id); // one answer at a time: no double clicks
+    setNotice(null);
+    try {
+      if (accept) await acceptConnection({ connectionId: row.id });
+      else await declineConnection({ connectionId: row.id });
+    } catch (err) {
+      const code = err instanceof SublayError ? err.code : undefined;
+      if (code === "user/suspended") setNotice("Your account is suspended, so you can't answer requests.");
+      else if (code === "connection/not-found") setNotice("That request was withdrawn.");
+      else if (code !== "connection/not-pending") setNotice("Couldn't answer. Try again.");
+    } finally {
+      setBusyId(null);
+      void loadPage(1);
+    }
+  };
+
+  if (!user) return <p>Sign in to see your connection requests.</p>;
 
   return (
-    <ul>
-      {requests.map(({ id, user }) => (
-        <li key={id}>
-          {user.name} wants to connect
-          <button onClick={() => acceptConnection({ connectionId: id })}>Accept</button>
-        </li>
-      ))}
-    </ul>
+    <div>
+      {notice && <p>{notice}</p>}
+      <ul>
+        {rows.map((row) => (
+          <li key={row.id}>
+            <strong>{row.user.name ?? row.user.username ?? "Unnamed user"}</strong>
+            {row.message && <p>{row.message}</p>}
+            <button onClick={() => void answer(row, true)} disabled={busyId !== null}>Accept</button>
+            <button onClick={() => void answer(row, false)} disabled={busyId !== null}>Decline</button>
+          </li>
+        ))}
+      </ul>
+      {loading && <p>Loading...</p>}
+      {failed && <button onClick={() => void loadPage(nextPage)}>Couldn't load. Try again</button>}
+      {hasMore && !loading && <button onClick={() => void loadPage(nextPage)}>Load more</button>}
+      {!loading && !failed && rows.length === 0 && <p>No pending requests.</p>}
+    </div>
   );
 }
 ```
@@ -56,7 +127,7 @@ Every optional parameter also takes `null`, meaning not set: it is left out of t
 The hook returns a function. That function accepts:
 
 <ParamField body="page" type="number">
-  Page number to fetch. Defaults to `1`.
+  Page number to fetch: a whole number, `1` or more. Defaults to `1`. Any other value is refused with `400 connection/invalid-query`.
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -69,16 +140,16 @@ The hook returns a function. That function accepts:
 
 ## Returns
 
-A `PaginatedResponse<ConnectionRow>`:
+The function resolves to a `PaginatedResponse<ConnectionRow>`, newest request first:
 
 <ResponseField name="data" type="ConnectionRow[]">
   Array of pending requests. See [ConnectionRow](/v8/data-models/connection#connectionrow).
   <Expandable title="ConnectionRow properties">
     <ResponseField name="id" type="string">
-      ID of the connection record.
+      ID of the connection record. [`useAcceptConnection`](/v8/hooks/connections/use-accept-connection) and [`useDeclineConnection`](/v8/hooks/connections/use-decline-connection) take it.
     </ResponseField>
     <ResponseField name="user" type="UserSummary">
-      The user who sent the request. Public profile fields only. See [user summary](/v8/data-models/user#user-summary).
+      The user who sent the request. See [user summary](/v8/data-models/user#user-summary).
     </ResponseField>
     <ResponseField name="type" type='"received"'>
       Always `"received"` in this list.
@@ -99,11 +170,16 @@ A `PaginatedResponse<ConnectionRow>`:
 </ResponseField>
 
 <ResponseField name="pagination" type="object">
-  Pagination metadata including `page`, `pageSize`, `totalPages`, `totalItems`, and `hasMore`.
+  `page`, `pageSize`, `totalPages`, `totalItems` and `hasMore`. Ask for `page + 1` while `hasMore` is `true`.
 </ResponseField>
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). The code a caller may meet is `connection/invalid-query`, for a `page`, `limit` or `include` value that breaks its rule (`param` names it). It throws before sending anything, with no code, when signed out. The endpoint page lists every code.
 
 ## See Also
 
+- [Fetch Received Pending Connections](/v8/api-reference/connections/fetch-received-pending)
 - [useFetchSentPendingConnections](/v8/hooks/connections/use-fetch-sent-pending-connections) — outgoing requests
 - [useAcceptConnection](/v8/hooks/connections/use-accept-connection) — accept a received request
 - [useDeclineConnection](/v8/hooks/connections/use-decline-connection) — decline a received request

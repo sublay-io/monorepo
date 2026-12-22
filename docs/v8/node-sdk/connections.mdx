@@ -1,13 +1,13 @@
 ---
 title: "Connections"
-description: "Query and respond to a user's mutual connections from your server"
+description: "List a user's connections and requests and answer or remove them, acting as that user"
 ---
 
-The `connections` module reads and manages a user's mutual connections (bidirectional relationships, similar to "friends"). Use it to list accepted connections, inspect pending requests, and accept, decline, or remove connections.
+The `connections` module works on one user's own connections: it lists their accepted connections and their sent and received requests, counts their connections, and accepts, declines or removes by the connection's ID. Connections are two-way: one user requests, the other accepts. It needs the `connections` bundle. See the [Connection data model](/v8/data-models/connection) for the rules.
 
 <Note>
-  Every function acts on behalf of a named user. Pass that user's Sublay ID as
-  [`actingUserId`](/v8/node-sdk/overview#acting-on-behalf-of-a-user), the user your service key acts as.
+  Every function acts as one user: pass their Sublay ID as
+  [`actingUserId`](/v8/node-sdk/overview#acting-on-behalf-of-a-user). It is required: without it the server answers `400 connection/missing-user-id`, and an ID that matches no user gets `404 connection/user-not-found`. Lists and counts leave out users with a block between that user and the people listed, in either direction (with the `moderation` bundle). Accepting and declining are refused for a suspended user (`403 user/suspended`), as in the app.
 </Note>
 
 <Tip>
@@ -17,28 +17,65 @@ The `connections` module reads and manages a user's mutual connections (bidirect
   `fetchConnectionStatus`, `removeConnectionByUserId`).
 </Tip>
 
+## Example: Connecting on a User's Behalf
+
+A server-side sketch: the user's request to connect arrives through your own backend, which sends it as them and handles the case where the other user already sent one.
+
+```typescript
+import { SublayClient } from "@sublay/node";
+
+const sublay = await SublayClient.init({
+  projectId: process.env.SUBLAY_PROJECT_ID!,
+  apiKey: process.env.SUBLAY_SERVICE_KEY!,
+});
+
+export async function connect(requesterId: string, targetId: string, note?: string) {
+  try {
+    const row = await sublay.users.requestConnection({
+      userId: targetId,
+      actingUserId: requesterId,
+      message: note ?? null,
+    });
+    return { state: row.status === "accepted" ? "connected" : "requested" };
+  } catch (error: any) {
+    const code: string | undefined = error.response?.data?.code;
+    if (code === "connection/request-received") {
+      // The target asked first: accept their request instead.
+      const theirs: { id: string } = error.response.data.connection;
+      await sublay.connections.acceptConnection({ connectionId: theirs.id, actingUserId: requesterId });
+      return { state: "connected" };
+    }
+    if (code === "connection/user-not-found") return { state: "unavailable" };
+    if (code === "user/suspended") return { state: "suspended" };
+    throw error;
+  }
+}
+```
+
+## Functions
+
 ---
 
 ### fetchConnections
 
-Fetches a paginated list of a user's accepted connections.
+Lists the accepted connections of `actingUserId`, newest request first (by when the request was sent). For any user's list without acting as them, use [`users.fetchConnectionsByUserId`](/v8/node-sdk/users#fetchconnectionsbyuserid).
 
 **Endpoint:** [`GET /connections`](/v8/api-reference/connections/fetch-connections)
 
 ```typescript
 const { data, pagination } = await sublay.connections.fetchConnections({
-  actingUserId: "usr_abc123",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
   page: 1,
   limit: 20,
 });
 ```
 
 <ParamField body="actingUserId" type="string" required>
-  The user the service key acts as, whose connections to fetch.
+  The user the service key acts as, whose connections to fetch. Their blocks apply.
 </ParamField>
 
 <ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
+  Page number (1-indexed): a whole number, `1` or more. Defaults to `1`.
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -46,11 +83,11 @@ const { data, pagination } = await sublay.connections.fetchConnections({
 </ParamField>
 
 <ParamField body="query" type="string">
-  Optional search term. Filters the list to connections whose other user's username or name contains this text (case-insensitive). When omitted, no filtering is applied.
+  Search term. Keeps only the connections whose other user's username or name contains this text, ignoring case. `%` and `_` act as wildcards. Leave it out to list everyone: an empty or all-space `query` is refused with `400 connection/invalid-query`.
 </ParamField>
 
 <ParamField body="searchFields" type="string">
-  Restricts which field `query` matches against — `username` or `name`. When omitted, `query` matches either field.
+  Which field `query` matches: `username` or `name`. When omitted, `query` matches either field.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
@@ -66,22 +103,24 @@ const { data, pagination } = await sublay.connections.fetchConnections({
 
 **Returns:** `Promise<PaginatedResponse<AcceptedConnectionRow>>`, where [`AcceptedConnectionRow`](/v8/data-models/connection#acceptedconnectionrow) is `{ id, user, status: "accepted", createdAt, respondedAt }` and `user` is the other user in the connection.
 
+**Errors:** `400 connection/invalid-query` for a `page`, `limit`, `query`, `searchFields`, `include` or `spaceReputation` value that breaks its rule.
+
 ---
 
 ### fetchConnectionsCount
 
-Returns the number of accepted connections for a user.
+Counts the accepted connections of `actingUserId`, after their blocks. Pending requests aren't counted. The count matches `pagination.totalItems` of `fetchConnections` without `query`.
 
 **Endpoint:** [`GET /connections/connections-count`](/v8/api-reference/connections/fetch-connections-count)
 
 ```typescript
 const { count } = await sublay.connections.fetchConnectionsCount({
-  actingUserId: "usr_abc123",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
 });
 ```
 
 <ParamField body="actingUserId" type="string" required>
-  The user the service key acts as.
+  The user the service key acts as, whose connections to count.
 </ParamField>
 
 **Returns:** `Promise<{ count: number }>`
@@ -90,14 +129,14 @@ const { count } = await sublay.connections.fetchConnectionsCount({
 
 ### fetchSentPendingConnections
 
-Returns a paginated list of connection requests the user has sent that are still pending. A decline is silent, so a request the receiver declined is listed too, as pending.
+Lists the requests `actingUserId` sent that haven't been accepted or withdrawn, newest first. A decline is silent, so a request the receiver declined is listed too, as pending.
 
 **Endpoint:** [`GET /connections/pending/sent`](/v8/api-reference/connections/fetch-sent-pending)
 
 ```typescript
 const { data, pagination } =
   await sublay.connections.fetchSentPendingConnections({
-    actingUserId: "usr_abc123",
+    actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
     page: 1,
     limit: 20,
   });
@@ -108,7 +147,7 @@ const { data, pagination } =
 </ParamField>
 
 <ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
+  Page number (1-indexed): a whole number, `1` or more. Defaults to `1`.
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -121,18 +160,20 @@ const { data, pagination } =
 
 **Returns:** `Promise<PaginatedResponse<ConnectionRow>>`, where [`ConnectionRow`](/v8/data-models/connection#connectionrow) is `{ id, user, type, message, status, createdAt, respondedAt }`. Here `user` is the user the request was sent to, `type` is `"sent"`, `status` is `"pending"` and `respondedAt` is `null`.
 
+**Errors:** `400 connection/invalid-query` for a `page`, `limit` or `include` value that breaks its rule.
+
 ---
 
 ### fetchReceivedPendingConnections
 
-Returns a paginated list of pending connection requests the user has received. Requests the user declined are not listed.
+Lists the pending requests other users sent `actingUserId`, newest first: the ones to accept or decline. Requests they declined are not listed; [`users.fetchConnectionStatus`](/v8/node-sdk/users#fetchconnectionstatus) still finds them.
 
 **Endpoint:** [`GET /connections/pending/received`](/v8/api-reference/connections/fetch-received-pending)
 
 ```typescript
 const { data, pagination } =
   await sublay.connections.fetchReceivedPendingConnections({
-    actingUserId: "usr_abc123",
+    actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
     page: 1,
     limit: 20,
   });
@@ -143,7 +184,7 @@ const { data, pagination } =
 </ParamField>
 
 <ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
+  Page number (1-indexed): a whole number, `1` or more. Defaults to `1`.
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -156,18 +197,20 @@ const { data, pagination } =
 
 **Returns:** `Promise<PaginatedResponse<ConnectionRow>>`. Here `user` is the user who sent the request, `type` is `"received"`, `status` is `"pending"` and `respondedAt` is `null`.
 
+**Errors:** `400 connection/invalid-query` for a `page`, `limit` or `include` value that breaks its rule.
+
 ---
 
 ### acceptConnection
 
-Accepts a connection request received by the user that is pending or that the user declined earlier.
+Accepts a request `actingUserId` received, pending or one they declined earlier. The requester gets a [`connection-accepted`](/v8/data-models/app-notification#connection-accepted) notification (with the `notifications` bundle).
 
 **Endpoint:** [`POST /connections/:connectionId/accept`](/v8/api-reference/connections/accept-connection)
 
 ```typescript
 const result = await sublay.connections.acceptConnection({
-  connectionId: "con_xyz789",
-  actingUserId: "usr_abc123",
+  connectionId: "8f0c2d4e-6a1b-4c3d-9e2f-1a0b9c8d7e6f",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
 });
 ```
 
@@ -176,27 +219,29 @@ const result = await sublay.connections.acceptConnection({
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user the service key acts as: the recipient accepting the request.
+  The user the service key acts as: the receiver of the request.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+  A single value or an array; the only value is `"files"`, which adds the requester's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
 **Returns:** `Promise<ConnectionRow>`: the accepted connection from the acting user's side (`user` is the requester, `type` is `"received"`, `status` is `"accepted"`). See [ConnectionRow](/v8/data-models/connection#connectionrow).
+
+**Errors:** `403 connection/forbidden` when `actingUserId` sent the request; `403 user/suspended` when they are suspended; `404 connection/not-found` when no request has this ID, `actingUserId` isn't part of it, or it was withdrawn; `409 connection/not-pending` when it is already accepted; `400 connection/invalid-params` for a `connectionId` that isn't a UUID.
 
 ---
 
 ### declineConnection
 
-Declines a pending connection request received by the user. A decline is silent: the requester keeps seeing the request as pending and is not notified.
+Declines a pending request `actingUserId` received. A decline is silent: the requester keeps seeing the request as pending and is not notified. The receiver can still accept it later.
 
 **Endpoint:** [`POST /connections/:connectionId/decline`](/v8/api-reference/connections/decline-connection)
 
 ```typescript
 const result = await sublay.connections.declineConnection({
-  connectionId: "con_xyz789",
-  actingUserId: "usr_abc123",
+  connectionId: "8f0c2d4e-6a1b-4c3d-9e2f-1a0b9c8d7e6f",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
 });
 ```
 
@@ -205,27 +250,29 @@ const result = await sublay.connections.declineConnection({
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user the service key acts as: the recipient declining the request.
+  The user the service key acts as: the receiver of the request.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+  A single value or an array; the only value is `"files"`, which adds the requester's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
 **Returns:** `Promise<ConnectionRow>`: the declined connection from the acting user's side (`user` is the requester, `type` is `"received"`, `status` is `"declined"`). See [ConnectionRow](/v8/data-models/connection#connectionrow).
+
+**Errors:** `403 connection/forbidden` when `actingUserId` sent the request; `403 user/suspended` when they are suspended; `404 connection/not-found` when no request has this ID, `actingUserId` isn't part of it, or it was withdrawn; `409 connection/not-pending` when it is already declined or accepted; `400 connection/invalid-params` for a `connectionId` that isn't a UUID.
 
 ---
 
 ### removeConnection
 
-Removes a connection by its connection ID: withdraws a request the user sent (pending, or declined by the receiver), or disconnects an accepted connection (either user can). A request the user received can't be removed: it rejects with `403 connection/forbidden`; decline it with `declineConnection` instead.
+Removes a connection by its ID: withdraws a request `actingUserId` sent (pending, or declined by the receiver), or disconnects an accepted connection (either user can). Both delete the record, and nobody is notified. A request `actingUserId` received can't be removed: decline it with `declineConnection` instead if it is still pending. Suspended users can remove.
 
 **Endpoint:** [`DELETE /connections/:connectionId`](/v8/api-reference/connections/remove-connection)
 
 ```typescript
 await sublay.connections.removeConnection({
-  connectionId: "con_xyz789",
-  actingUserId: "usr_abc123",
+  connectionId: "8f0c2d4e-6a1b-4c3d-9e2f-1a0b9c8d7e6f",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
 });
 ```
 
@@ -234,7 +281,9 @@ await sublay.connections.removeConnection({
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user the service key acts as, on whose behalf the connection is removed.
+  The user the service key acts as: the requester of a request, or either user of an accepted connection.
 </ParamField>
 
 **Returns:** `Promise<void>`. It resolves with no value once the connection is removed (the server answers `204 No Content`).
+
+**Errors:** `403 connection/forbidden` when it is a request `actingUserId` received; `404 connection/not-found` when no connection has this ID, `actingUserId` isn't part of it, or it was already removed; `409 connection/not-pending` when a request was accepted while being withdrawn; `400 connection/invalid-params` for a `connectionId` that isn't a UUID.

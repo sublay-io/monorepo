@@ -1,6 +1,6 @@
 ---
-title: "useAddInvite"
-description: "Invite a user to an event (host-only)"
+title: "Add invite"
+description: "Invite a user to an event (the event's hosts only)"
 icon: "plug"
 ---
 
@@ -12,29 +12,177 @@ icon: "plug"
 
 ## Overview
 
-`useAddInvite` returns a callable that invites a user to an event. **Host-only**: the logged-in user must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member`); the admins and moderators of the space, or of a space above it, can't (`403 event/forbidden`). Re-inviting an already-invited user who can still be invited is a no-op.
+`useAddInvite` returns a function that invites a user to an event, as the signed-in user. Only the event's hosts (its owner and everyone in `hostIds`) may, and, for an event in a space, only with standing there: an active member of the space or an admin or moderator of a space above it, not banned in it or a space above it (`event/not-space-member` otherwise). The space's admins and moderators can see the invite list but can't invite (`event/forbidden`). A suspended user gets `user/suspended`.
 
-For an event in a space, the invitee must be able to take part in that space: able to read it and not banned in it or in any space above it, and — when the space is private or members-only, or sits under such a space, or the event itself is `members`-only — an active member of the **event's space itself** (members of a space above must join the event's space first). One refusal covers every case, `409 event/invitee-not-invitable`, also for re-inviting someone already invited who no longer qualifies (their invite is kept). Events with no space accept any invitee. For an `invite`-visibility event, the invited user can now see and RSVP to it; when the `notifications` bundle is enabled, the invitee receives an `event-invite` notification.
+**What an invite gives.** On an `invite` event, the invitee can now see the event and RSVP to it. On `public` and `members` events it changes nothing about access: it puts the user on the invite list and notifies them.
+
+**Who can be invited.** For an event in a space, the invitee must be able to read the space and not be banned in it or in any space above it; when the space is private or members-only, or sits under such a space, or the event itself is `members`-only, they must also be an active member of the **event's space itself** (members of a space above must join it first). One refusal covers every case, `event/invitee-not-invitable`. Events with no space accept any user of the project.
+
+**Inviting again** someone already invited adds no second invite, but sends the notification again. Someone already invited who no longer qualifies is refused, and keeps their invite.
+
+**The notification.** Each successful call sends the invitee an [`event-invite` notification](/v8/data-models/app-notification#event-invite) when the `notifications` bundle is installed, except when they invited themselves or a block stands between the two users (the invite is still created).
+
+**What it updates locally:** nothing. The function resolves to the event, not the invite: reload the [invite list](/v8/hooks/events/use-fetch-invitees) to show it.
 
 ## Usage Example
 
-```tsx
-import { useAddInvite } from "@sublay/react-js";
+An invite picker with the invite list. Hosts see both and can invite and uninvite; the admins and moderators of the event's space see only the list (pass `canModerateSpace` from the space's `memberPermissions.canModerate`, [`useFetchSpace`](/v8/hooks/spaces/use-fetch-space)). `people` are the users to pick from, such as the active members of the event's space ([`useFetchSpaceMembers`](/v8/hooks/spaces/use-fetch-space-members)). Users already on the loaded list are left out of the picker so nobody is notified twice. The list reloads from the first page when the signed-in user changes.
 
-function InviteButton({ eventId }: { eventId: string }) {
+```tsx
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  isSublayError,
+  useAddInvite,
+  useFetchInvitees,
+  useRemoveInvite,
+  useUser,
+  type Event,
+  type EventInvite,
+  type UserSummary,
+} from "@sublay/react-js";
+
+const REFUSALS: Record<string, string> = {
+  "event/invitee-not-invitable": "This person can't be invited. They may need to join the event's space first.",
+  "event/not-space-member": "Rejoin the event's space to manage its invites.",
+  "event/forbidden": "Only the event's hosts can manage invites.",
+  "event/not-found": "This event isn't available anymore.",
+  "user/suspended": "Your account is suspended, so you can't manage invites.",
+};
+
+function refusal(err: unknown, fallback: string): string {
+  const code = isSublayError(err) ? err.code : undefined;
+  return (code && REFUSALS[code]) || fallback;
+}
+
+export function InviteManager({
+  event,
+  people,
+  canModerateSpace = false,
+  onChange,
+}: {
+  event: Event;
+  people: UserSummary[];
+  canModerateSpace?: boolean;
+  onChange: (event: Event) => void;
+}) {
+  const { user } = useUser();
+  const fetchInvitees = useFetchInvitees();
   const addInvite = useAddInvite();
+  const removeInvite = useRemoveInvite();
+  const [invites, setInvites] = useState<EventInvite[]>([]);
+  const [page, setPage] = useState<number>(1);
+  const [hasMore, setHasMore] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [pick, setPick] = useState<string>("");
+  const [message, setMessage] = useState<string>("");
+  const request = useRef<number>(0);
+
+  const isHost = !!user && event.hostIds.includes(user.id);
+  const canView = isHost || canModerateSpace;
+
+  const loadPage = useCallback(
+    async (nextPage: number) => {
+      const id = ++request.current;
+      setLoading(true);
+      setHasMore(false); // hidden until this page is in
+      try {
+        const { data, pagination } = await fetchInvitees({ eventId: event.id, page: nextPage, limit: 20 });
+        if (id !== request.current) return;
+        setInvites((prev) => {
+          const kept = nextPage === 1 ? [] : prev;
+          const seen = new Set(kept.map((invite) => invite.id));
+          return [...kept, ...data.filter((invite) => !seen.has(invite.id))];
+        });
+        setPage(nextPage);
+        setHasMore(pagination.hasMore);
+      } catch (err) {
+        if (id === request.current) setMessage(refusal(err, "The invite list didn't load. Try again."));
+      } finally {
+        if (id === request.current) setLoading(false);
+      }
+    },
+    [fetchInvitees, event.id],
+  );
+
+  useEffect(() => {
+    request.current += 1; // drop answers meant for the previous user
+    setInvites([]);
+    setHasMore(false);
+    setMessage("");
+    if (canView) loadPage(1);
+  }, [loadPage, canView, user?.id]);
+
+  if (!user || !canView) return null;
+
+  const invitedIds = new Set(invites.map((invite) => invite.userId));
+  const candidates = people.filter((p) => !invitedIds.has(p.id) && !event.hostIds.includes(p.id));
+
+  const invite = async () => {
+    setMessage("");
+    try {
+      const updated = await addInvite({ eventId: event.id, userId: pick });
+      onChange({ ...event, ...updated });
+      setPick("");
+      loadPage(1);
+    } catch (err) {
+      setMessage(refusal(err, "The invite wasn't sent. Check your connection and try again."));
+    }
+  };
+
+  const uninvite = async (userId: string) => {
+    setMessage("");
+    try {
+      // On an `invite` event this also drops their RSVP, so take the new counts.
+      const updated = await removeInvite({ eventId: event.id, userId });
+      onChange({ ...event, ...updated });
+      loadPage(1); // a removed row shifts the later pages, so start again
+    } catch (err) {
+      setMessage(refusal(err, "The invite wasn't removed. Check your connection and try again."));
+    }
+  };
+
   return (
-    <button onClick={() => addInvite({ eventId, userId: "usr_guest" })}>
-      Invite
-    </button>
+    <section>
+      <h3>Invited</h3>
+      {isHost && (
+        <div>
+          <select value={pick} onChange={(e) => setPick(e.target.value)}>
+            <option value="">Choose someone to invite…</option>
+            {candidates.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name ?? p.username ?? "Unnamed user"}
+              </option>
+            ))}
+          </select>
+          <button onClick={invite} disabled={!pick}>
+            Invite
+          </button>
+        </div>
+      )}
+      <ul>
+        {invites.map((invite) => (
+          <li key={invite.id}>
+            {invite.user?.name ?? invite.user?.username ?? "Unnamed user"} · invited{" "}
+            {new Date(invite.invitedAt).toLocaleDateString()}
+            {isHost && <button onClick={() => uninvite(invite.userId)}>Remove</button>}
+          </li>
+        ))}
+      </ul>
+      {!loading && invites.length === 0 && !message && <p>Nobody is invited yet.</p>}
+      {loading && <p>Loading…</p>}
+      {hasMore && <button onClick={() => loadPage(page + 1)}>Load more</button>}
+      {message && <p role="alert">{message}</p>}
+    </section>
   );
 }
 ```
 
 ## Parameters
 
-<ParamField body="eventId" type="string" required>The event ID.</ParamField>
-<ParamField body="userId" type="string" required>The user to invite (userId only — never a foreign ID).</ParamField>
+Passed to the returned function, as one object.
+
+<ParamField body="eventId" type="string" required>The event's id (a UUID).</ParamField>
+<ParamField body="userId" type="string" required>The id (a UUID) of the user to invite: a Sublay user id, never a foreign id.</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
@@ -42,9 +190,25 @@ function InviteButton({ eventId }: { eventId: string }) {
 
 ## Returns
 
-Returns a `Promise<Event>` — the updated [Event](/v8/data-models/event).
+The function resolves to the [Event](/v8/data-models/event), with `rsvpCounts` and the signed-in user's `userRsvp`. The invite itself isn't in it. It has no `space`, and `files` only with `include: "files"`.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it (no project) or when nobody is signed in (`401`).
+
+| Code | Meaning |
+|---|---|
+| `event/invalid-params` | `eventId` isn't a UUID |
+| `event/invalid-body` | `userId` isn't a UUID |
+| `user/suspended` | The signed-in user is suspended |
+| `event/forbidden` | The signed-in user isn't one of the event's hosts |
+| `event/not-space-member` | A host without standing in the event's space |
+| `event/not-found` | The event doesn't exist, or the user can't see it and isn't one of its hosts |
+| `event/invitee-not-invitable` | The user can't be invited (see above) |
 
 ## See Also
 
-- [Add Invite API](/v8/api-reference/events/add-invite)
-- [useRemoveInvite](/v8/hooks/events/use-remove-invite)
+- [Add Invite](/v8/api-reference/events/add-invite): the endpoint
+- [Remove invite](/v8/hooks/events/use-remove-invite)
+- [Fetch invitees](/v8/hooks/events/use-fetch-invitees)
+- [EventInvite data model](/v8/data-models/event-invite)

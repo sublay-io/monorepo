@@ -1,6 +1,6 @@
 ---
-title: "useSetRsvp"
-description: "Set or change the logged-in user's RSVP to an event"
+title: "Set RSVP"
+description: "Set or change the signed-in user's RSVP to an event"
 icon: "plug"
 ---
 
@@ -12,42 +12,134 @@ icon: "plug"
 
 ## Overview
 
-`useSetRsvp` returns a callable that sets or changes the logged-in user's RSVP. The event's `rsvpCounts` update atomically. A transition into `going` is capacity-checked. RSVPs are rejected on cancelled events, and `"maybe"` is rejected when `allowMaybe` is `false`. RSVPs close when the event starts: a timed event at `startTime`, an all-day event at midnight starting its first day in its `timezone`, or for a [floating](/v8/data-models/event#event-times) one in the `timezone` passed here (without one, when that day begins anywhere on earth); then the request is refused with `409 event/rsvp-closed`.
+`useSetRsvp` returns a function that sets or changes the signed-in user's RSVP to an event: `"going"`, `"maybe"` or `"not-going"`. A user has one RSVP per event; the event's `rsvpCounts` move with it. Sending the status the user already has changes nothing. To take the RSVP back entirely, use [`useWithdrawRsvp`](/v8/hooks/events/use-withdraw-rsvp). The user must be signed in. Nobody is notified, hosts included.
 
-The request is refused when:
+Anyone who can [see the event](/v8/data-models/event#visibility) may RSVP, except:
 
-- the logged-in user can't [see the event](/v8/data-models/event#visibility) — `404 event/not-found` (for example a `members` event once a ban ends their active membership);
-- they can see it but are banned in its space or a space above it — `403 space/posting-not-allowed`;
-- it's an `invite` event they see only as an admin or moderator of its space or of a space above it, without an invite — `403 event/not-invited`.
+- a suspended user (`user/suspended`);
+- a user banned in the event's space or a space above it (`space/posting-not-allowed`);
+- on an `invite` event, anyone who isn't invited or one of its hosts; the admins and moderators of its space see it but can't RSVP unless invited (`event/not-invited`).
+
+The RSVP is refused on a cancelled event (`event/cancelled`), once the event has started (`event/rsvp-closed`), for `"maybe"` when `allowMaybe` is `false` (`event/maybe-disabled`), and for `"going"` when `rsvpCounts.going` has reached `capacity` (`event/full`). There is no waiting list. RSVPs close at a timed event's `startTime`, and at midnight starting an all-day event's first day in its `timezone`, or, for a [floating](/v8/data-models/event#event-times) event, in the `timezone` passed here (without one, when that day begins anywhere on earth).
+
+**What it updates locally:** nothing. Under [`EventProvider`](/v8/sdk/events/provider-and-hook), its `setRsvp` updates the provider's event but resolves to `undefined` on failure, with no code; use this hook when you need the reason, and merge its result into the provider's event (`setEvent((prev) => (prev ? { ...prev, ...updated } : prev))`, since the response leaves out the `space` the provider loaded), or into whatever holds the event, as below. If the provider loads files, call this hook with `include: "files"` too: the merge replaces `user` whole, so without it the owner's `avatarFile` is dropped. Lists such as [`useFetchManyEventsWrapper`](/v8/hooks/events/use-fetch-many-events-wrapper) keep the old counts until they reload.
 
 ## Usage Example
 
-```tsx
-import { useSetRsvp } from "@sublay/react-js";
+An RSVP control for an event the parent component holds. It hides the buttons on a cancelled event or after a timed event has started, shows "Maybe" only when the event allows it, disables "Going" when the event is full, and explains every refusal. The event it's given must carry the signed-in user's `userRsvp` (fetched with the `userRsvp` include, and fetched again when the user changes).
 
-function GoingButton({ eventId }: { eventId: string }) {
+```tsx
+import { useState } from "react";
+import {
+  isSublayError,
+  useSetRsvp,
+  useUser,
+  useWithdrawRsvp,
+  type Event,
+  type RsvpStatus,
+} from "@sublay/react-js";
+
+const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+const REFUSALS: Record<string, string> = {
+  "event/full": "The event is full. Try again if someone gives up their place.",
+  "event/cancelled": "This event was cancelled.",
+  "event/rsvp-closed": "RSVPs closed when the event started.",
+  "event/maybe-disabled": "This event doesn't take \"maybe\" answers.",
+  "event/not-invited": "Only invited guests can RSVP to this event.",
+  "space/posting-not-allowed": "You can't take part in this space's events.",
+  "event/not-found": "This event isn't available to you anymore.",
+  "user/suspended": "Your account is suspended, so you can't RSVP.",
+};
+
+const LABELS: Record<RsvpStatus, string> = { going: "Going", maybe: "Maybe", "not-going": "Can't go" };
+
+export function RsvpControl({ event, onChange }: { event: Event; onChange: (event: Event) => void }) {
+  const { user } = useUser();
   const setRsvp = useSetRsvp();
+  const withdrawRsvp = useWithdrawRsvp();
+  const [busy, setBusy] = useState<boolean>(false);
+  const [message, setMessage] = useState<string>("");
+
+  if (!user) return <p>Sign in to RSVP.</p>;
+  if (event.status === "cancelled") return <p>This event was cancelled.</p>;
+  if (event.startTime && new Date(event.startTime).getTime() <= Date.now()) {
+    return <p>RSVPs are closed: the event has started.</p>;
+  }
+
+  const full = event.capacity !== null && event.rsvpCounts.going >= event.capacity && event.userRsvp !== "going";
+  const statuses: RsvpStatus[] = event.allowMaybe ? ["going", "maybe", "not-going"] : ["going", "not-going"];
+
+  const explain = (err: unknown) => {
+    const code = isSublayError(err) ? err.code : undefined;
+    setMessage((code && REFUSALS[code]) || "Your RSVP wasn't saved. Check your connection and try again.");
+  };
+
+  const choose = async (status: RsvpStatus) => {
+    setBusy(true);
+    setMessage("");
+    try {
+      const updated = await setRsvp({ eventId: event.id, status, timezone });
+      // Keep what this response leaves out, such as `space`.
+      onChange({ ...event, ...updated });
+    } catch (err) {
+      explain(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const withdraw = async () => {
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = await withdrawRsvp({ eventId: event.id });
+      // A short body: the user can no longer see the event.
+      if ("shortId" in result) onChange({ ...event, ...result });
+      else setMessage("Your RSVP was withdrawn. You can no longer see this event.");
+    } catch (err) {
+      explain(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <button
-      onClick={() =>
-        setRsvp({
-          eventId,
-          status: "going",
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        })
-      }
-    >
-      Going
-    </button>
+    <div>
+      <p>
+        {event.rsvpCounts.going} going
+        {event.capacity !== null && ` of ${event.capacity}`}
+        {event.allowMaybe && ` · ${event.rsvpCounts.maybe} maybe`}
+      </p>
+      {statuses.map((status) => (
+        <button
+          key={status}
+          onClick={() => choose(status)}
+          disabled={busy || event.userRsvp === status || (status === "going" && full)}
+          aria-pressed={event.userRsvp === status}
+        >
+          {LABELS[status]}
+        </button>
+      ))}
+      {event.userRsvp && (
+        <button onClick={withdraw} disabled={busy}>
+          Withdraw my RSVP
+        </button>
+      )}
+      {full && <p>The event is full.</p>}
+      {message && <p role="alert">{message}</p>}
+    </div>
   );
 }
 ```
 
 ## Parameters
 
-<ParamField body="eventId" type="string" required>The event ID.</ParamField>
-<ParamField body="status" type='"going" | "maybe" | "not-going"' required>The RSVP response.</ParamField>
-<ParamField body="timezone" type="string | null">The logged-in user's IANA timezone name, e.g. `Intl.DateTimeFormat().resolvedOptions().timeZone` (see [Timezone names](/v8/data-models/event#timezone-names)). Optional. Read only for a floating all-day event: RSVPs to it close at midnight starting its first day in this timezone. An unsupported name is refused with `400 event/invalid-timezone`.</ParamField>
+Passed to the returned function, as one object.
+
+<ParamField body="eventId" type="string" required>The event's id (a UUID).</ParamField>
+<ParamField body="status" type='"going" | "maybe" | "not-going"' required>The answer: `"going"` (counts toward `capacity`), `"maybe"` (only when the event's `allowMaybe` is `true`) or `"not-going"` (the user declined; they stay on the guest list).</ParamField>
+<ParamField body="timezone" type="string | null">The signed-in user's IANA timezone name, e.g. `Intl.DateTimeFormat().resolvedOptions().timeZone` (see [Timezone names](/v8/data-models/event#timezone-names)). Optional. Read only for a floating all-day event: RSVPs to it close at midnight starting its first day in this timezone. An unsupported name is refused with `400 event/invalid-timezone`, on any event.</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
@@ -55,9 +147,31 @@ function GoingButton({ eventId }: { eventId: string }) {
 
 ## Returns
 
-Returns a `Promise<Event>` — the [Event](/v8/data-models/event) with refreshed `rsvpCounts` and `userRsvp`.
+The function resolves to the [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the user's new `userRsvp`. Its owner (`user`) is a user summary; it has no `space`, and `files` only with `include: "files"`.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it (no project) or when nobody is signed in (`401`).
+
+| Code | Meaning |
+|---|---|
+| `event/invalid-params` | `eventId` isn't a UUID |
+| `event/invalid-body` | `status` isn't one of the three values |
+| `event/invalid-timezone` | `timezone` isn't a supported name |
+| `user/suspended` | The user is suspended |
+| `space/posting-not-allowed` | The user is banned in the event's space or a space above it |
+| `event/not-invited` | An `invite` event the user sees only as an admin or moderator of its space, without an invite |
+| `event/not-found` | The event doesn't exist, or the user can't see it |
+| `event/cancelled` | The event is cancelled |
+| `event/rsvp-closed` | The event has started |
+| `event/maybe-disabled` | `"maybe"` on an event whose `allowMaybe` is `false` |
+| `event/full` | `"going"` on an event whose `rsvpCounts.going` has reached `capacity` |
+| `event/timezone-check-unavailable` | `503`: the timezone couldn't be checked right now; nothing changed, so try again shortly |
 
 ## See Also
 
-- [Set RSVP API](/v8/api-reference/events/set-rsvp)
-- [useWithdrawRsvp](/v8/hooks/events/use-withdraw-rsvp)
+- [Set RSVP](/v8/api-reference/events/set-rsvp): the endpoint
+- [Withdraw RSVP](/v8/hooks/events/use-withdraw-rsvp)
+- [Fetch event RSVPs](/v8/hooks/events/use-fetch-event-rsvps)
+- [EventProvider & useEvent](/v8/sdk/events/provider-and-hook)
+- [EventRsvp data model](/v8/data-models/event-rsvp)

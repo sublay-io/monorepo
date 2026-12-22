@@ -1,7 +1,7 @@
 ---
 title: "Fetch Followers Count"
 api: "GET /v8/:projectId/follows/followers-count"
-description: "Get the number of followers the authenticated user has"
+description: "Count the signed-in user's own followers"
 ---
 
 | Request | `GET /v8/:projectId/follows/followers-count` |
@@ -10,33 +10,45 @@ description: "Get the number of followers the authenticated user has"
 | **Bundle** | [`follows`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Returns the total number of users following the authenticated user.
+Counts the users who follow the acting user: the signed-in user, or the user a service key names in `actingUserId`. It takes no user ID: to count another user's, use [Fetch Followers Count by User ID](/v8/api-reference/users/follows/get-followers-count).
 
-<Note>
-  Users with a block between them and the acting user (the signed-in user, or the
-  user a service key names in `actingUserId`), in either direction, are excluded
-  from the count. Requires the `moderation` bundle.
-</Note>
+Users with a block between them and the acting user, in either direction, aren't counted; this needs the `moderation` bundle. Suspended users are counted. The count is always the `totalItems` of [Fetch Followers](/v8/api-reference/follows/fetch-followers) without `query`.
 
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Their followers are counted. A user token always acts as its own user and must not send it (`400 follow/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. Their followers are counted, with their blocks applied. A user token always acts as its own user and must not send it (`400 follow/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
 On success, returns HTTP `200`:
 
+```json
+{ "count": 45 }
+```
+
 <ResponseField name="count" type="number">
-  Total number of users following the authenticated user.
+  The number of users following the acting user.
 </ResponseField>
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Query — 400">
+    A service key sent an `actingUserId` that isn't a UUID.
+
+    ```json
+    {
+      "error": "actingUserId: Invalid UUID format.",
+      "code": "follow/invalid-query",
+      "param": "actingUserId"
+    }
+    ```
+  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
+
     ```json
     {
       "error": "A service key must send actingUserId: the user this request acts as.",
@@ -46,6 +58,7 @@ On success, returns HTTP `200`:
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+
     ```json
     {
       "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.",
@@ -78,6 +91,7 @@ On success, returns HTTP `200`:
   </Accordion>
   <Accordion title="User Not Found — 404">
     Returned when a service key names an `actingUserId` that isn't a user in this project.
+
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "follow/user-not-found" }
     ```
@@ -87,3 +101,7 @@ On success, returns HTTP `200`:
 ## See Also
 
 - [`useFetchFollowersCount` hook](/v8/hooks/follows/use-fetch-followers-count)
+- [Node SDK: `follows.fetchFollowersCount`](/v8/node-sdk/follows#fetchfollowerscount)
+- [JS SDK: `follows.fetchFollowersCount`](/v8/js-sdk/follows#fetchfollowerscount)
+- [Fetch Followers](/v8/api-reference/follows/fetch-followers)
+- [Fetch Followers Count by User ID](/v8/api-reference/users/follows/get-followers-count), for any user

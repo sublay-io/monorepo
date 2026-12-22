@@ -1,6 +1,6 @@
 ---
 title: "Send message"
-description: "Send a message to a conversation with optimistic updates"
+description: "Send a message to a conversation, shown at once and confirmed by the server"
 icon: "plug"
 ---
 
@@ -12,74 +12,124 @@ icon: "plug"
 
 ## Overview
 
-Returns an async function that sends a message to a conversation. An optimistic entry is inserted into Redux immediately — with a temporary ID — and replaced by the server-confirmed message on success. If the request fails, the optimistic message is flagged with `sendFailed: true`.
+`useSendMessage` takes a conversation and returns a function that sends a message to it as the signed-in user: text, a GIF, mentions, a quote, images and files. Pass a `parentMessageId` to send a thread reply; [`useMessageThread`](/v8/hooks/chat/messages/use-message-thread) sets it for you.
 
-<Note>Requires `ChatProvider` in the component tree.</Note>
+Who may send is decided by the server, as on [Send Message](/v8/api-reference/chat/messages/send-message): an active member of the conversation, not suspended, not banned from the chat's space or a space above it, not in a direct conversation with a block between the two users, and in a team-only space chat (`postingPermission` `"team"`) only an admin or moderator of the space or a space above it.
+
+**What it updates locally.** The message is shown at once: before the request goes out, a copy with the id `temp-<localId>` is added at the end of the conversation's loaded messages, the ones [`useLiveChatMessages`](/v8/hooks/chat/messages/use-live-chat-messages), [`ConversationProvider`](/v8/sdk/chat/conversations#conversationprovider) and [`useConversationData`](/v8/hooks/chat/use-conversation-data) show. Its sender is the signed-in user; it has no files yet, so show a pending state for attachments. A thread reply gets a copy only when that thread is loaded (an open [`useMessageThread`](/v8/hooks/chat/messages/use-message-thread)). When the server answers, the copy becomes the confirmed message (matched by `localId`). The parent's `threadReplyCount` is updated by `ChatProvider` from the `thread:reply_count` event, so without `ChatProvider` it stays as loaded.
+
+**When it fails**, the copy stays in the list with `sendFailed: true`, and the function rejects. Show those messages as "not sent" with a way to retry: a retry calls the function again, which adds a new copy, so hide the failed one yourself (keep its `localId`). A failed copy stays until the signed-in user changes or the page reloads; a [refetch](/v8/hooks/chat/messages/use-live-chat-messages) keeps it.
+
+Hooks work under `SublayProvider` alone; under [`ChatProvider`](/v8/sdk/chat/setup) the other members see the message as it arrives.
 
 ## Usage Example
 
+A composer that quotes a message and attaches images. Mount it with `key={user.id}` so a different account starts with an empty draft.
+
 ```tsx
-import { useSendMessage } from "@sublay/react-js";
+import { useState, type FormEvent } from "react";
+import { useSendMessage, useUser, isSublayError, type ChatMessage } from "@sublay/react-js";
 
-function MessageInput({ conversationId }: { conversationId: string }) {
+export function Composer({
+  conversationId,
+  quoting,
+  onClearQuote,
+}: {
+  conversationId: string;
+  quoting: ChatMessage | null;
+  onClearQuote: () => void;
+}) {
+  const { user } = useUser();
   const send = useSendMessage({ conversationId });
-  const [text, setText] = useState("");
+  const [text, setText] = useState<string>("");
+  const [photos, setPhotos] = useState<File[]>([]);
+  const [error, setError] = useState<string>("");
 
-  const handleSend = async () => {
-    if (!text.trim()) return;
-    await send({ content: text });
+  if (!user) return <p>Sign in to send messages.</p>;
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!text.trim() && photos.length === 0) return;
+    setError("");
+    // Clear the draft at once: the message is already in the list.
+    const draft = text;
+    const draftPhotos = photos;
     setText("");
-  };
-
-  const handlePhoto = async (photo: File) => {
-    await send({
-      images: { files: [photo] },
-    });
+    setPhotos([]);
+    onClearQuote();
+    try {
+      await send({
+        content: draft,
+        quotedMessageId: quoting?.id ?? null,
+        images: draftPhotos.length > 0 ? { files: draftPhotos } : undefined,
+      });
+    } catch (err) {
+      setText(draft);
+      setPhotos(draftPhotos);
+      const code = isSublayError(err) ? err.code : undefined;
+      if (code === "chat/forbidden") setError("Only the space team can post here.");
+      else if (code === "chat/conversation-read-only") setError("You can't send messages in this conversation.");
+      else if (code === "user/suspended") setError("Your account is suspended.");
+      else if (code === "chat/file-too-large" || code === "chat/too-many-files")
+        setError("Those images are too large or too many. Remove some and try again.");
+      else setError("Your message wasn't sent. Check your connection and try again.");
+    }
   };
 
   return (
-    <div>
-      <input value={text} onChange={(e) => setText(e.target.value)} />
-      <button onClick={handleSend}>Send</button>
-    </div>
+    <form onSubmit={handleSubmit}>
+      {quoting && (
+        <div>
+          Quoting {quoting.user?.name ?? "a message"}: {quoting.content}
+          <button type="button" onClick={onClearQuote}>Cancel</button>
+        </div>
+      )}
+      <input
+        type="file"
+        accept="image/*"
+        multiple
+        onChange={(e) => setPhotos(Array.from(e.target.files ?? []))}
+      />
+      <input value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} />
+      <button type="submit">Send</button>
+      {error && <p role="alert">{error}</p>}
+    </form>
   );
 }
 ```
 
-## Props
-
-<ParamField body="conversationId" type="string" required>
-  The ID of the conversation to send the message to.
-</ParamField>
+The failed copy of the message stays in the list with `sendFailed: true`. This sample puts the draft back in the composer, so the list can hide failed copies (`messages.filter((m) => !m.sendFailed)`) or mark them as not sent.
 
 ## Parameters
 
-The hook returns a function. That function accepts:
+`conversationId` is passed to the hook. The rest are passed to the returned function, as one object.
+
+<ParamField body="conversationId" type="string" required>
+  The UUID of the conversation to send to. Passed to the hook: `useSendMessage({ conversationId })`.
+</ParamField>
 
 <ParamField body="content" type="string | null">
-  Plain text content of the message. `null` or an empty string for no text; a message needs text, a GIF or a file. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
+  The message text. Trimmed, and at most 4,000 characters. `null` or a blank string for no text; a message needs text, a GIF or a file. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 <ParamField body="gif" type="GifData | null">
-  GIF attachment data. `null` sends no GIF. Its `url`, `gifUrl` and `gifPreviewUrl` must start with `http://` or `https://`.
+  A [GIF](/v8/data-models/chat-message#gifdata), with all six fields. `null` sends no GIF. Its `url`, `gifUrl` and `gifPreviewUrl` must start with `http://` or `https://`.
 </ParamField>
 
 <ParamField body="mentions" type="Mention[]">
-  User mentions to embed in the message.
-
-  At most 50.
+  The users and spaces the text mentions, at most 50. Stored as sent and not checked; mentions send no notification.
 </ParamField>
 
 <ParamField body="metadata" type="Record<string, any>">
-  Arbitrary key-value data attached to the message.
+  Your own data on the message, at most 64 KB as JSON.
 </ParamField>
 
 <ParamField body="quotedMessageId" type="string | null">
-  ID of the message being quoted. Populates `quotedMessage` on the server-confirmed message. Set at creation only: leave it out or pass `null` for none; an empty string is refused. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
+  The UUID of a message to quote: one in this conversation that isn't deleted or removed. The confirmed message carries it as `quotedMessage`. Set at creation only: leave it out or pass `null` for none; an empty string is refused. See [Placement and parent ids](/v8/authentication#placement-and-parent-ids).
 </ParamField>
 
 <ParamField body="parentMessageId" type="string | null">
-  ID of the parent message when sending a thread reply. Set at creation only: leave it out or pass `null` for none; an empty string is refused.
+  The UUID of the message to reply to in a thread: a top-level message of this conversation that isn't deleted or removed. Set at creation only: leave it out or pass `null` for none; an empty string is refused.
 </ParamField>
 
 <ParamField body="images" type="{ files: UploadFileInput[] }">
@@ -103,11 +153,43 @@ The hook returns a function. That function accepts:
 
 ## Returns
 
-<ResponseField name="SendMessageResult" type="SentChatMessage & { localId?: string }">
-  The server-confirmed [ChatMessage](/v8/data-models/chat-message), without `reactionCounts`, `userReactions` and `grants` (a new message has none), and with `localId` echoed back. The hook always asks for `files`, so it carries its `files` and the `avatarFile` of its sender (a [user summary](/v8/data-models/user#user-summary)) and of the quoted message's sender. The optimistic copy's sender is the signed-in user as a user summary. When `spaceReputation` is requested, its embedded sender carries an added `spaceReputation` number. See [Reputation](/v8/data-models/reputation).
+<ResponseField name="send" type="(params: SendMessageParams) => Promise<SendMessageResult>">
+  Sends the message and resolves to the confirmed [ChatMessage](/v8/data-models/chat-message), without `reactionCounts`, `userReactions` and `grants` (a new message has none), with the `localId` this send generated. The hook always asks for `files`, so it carries its `files` and the `avatarFile` of its sender (a [user summary](/v8/data-models/user#user-summary)) and of the quoted message's sender. With `spaceReputation`, the sender carries a `spaceReputation` number.
 </ResponseField>
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror), and logs the failure to the console. It has no `code` when the SDK stopped the call before sending it (no project, or no `conversationId`) or when nobody is signed in (`401`).
+
+| Code | Meaning |
+|---|---|
+| `chat/invalid-params` | `conversationId` isn't a UUID |
+| `chat/invalid-body` | A field is invalid: text over 4,000 characters, an incomplete GIF, more than 50 mentions, metadata over 64 KB, or bad `pathParts` |
+| `chat/empty-message` | No text, GIF or file |
+| `chat/invalid-parent` | `parentMessageId` isn't a top-level message of this conversation, or it's deleted or removed |
+| `chat/invalid-quote` | `quotedMessageId` isn't a message of this conversation, or it's deleted or removed |
+| `chat/webhook-validation-failed` | The project's `message.created` webhook refused the message |
+| `chat/not-a-member` | The user isn't an active member: they left, were removed, or haven't opened the space chat |
+| `chat/conversation-read-only` | A direct conversation where one user blocks the other |
+| `chat/forbidden` | A team-only space chat, and the user isn't an admin or moderator of the space or a space above it |
+| `chat/banned` | The user is banned from the chat's space or a space above it |
+| `user/suspended` | The user is suspended |
+| `chat/not-found` | The conversation doesn't exist, or the user can't see it |
+| `database/tables-not-available` | Images or files, and the `files-images` bundle isn't installed |
+| `chat/unsupported-file-type`, `chat/file-too-large`, `chat/too-many-files`, `chat/invalid-image` | An upload was refused; see [the endpoint](/v8/api-reference/chat/messages/send-message#error-responses) |
+| `chat/client-folders-off` | `pathParts` sent while client sub-folders are off for chat uploads |
+| `project/quota-reached` | The project's storage is full |
 
 ## Notes
 
-- A message needs at least one of `content`, `gif`, `images` or `files`; otherwise the server refuses it with `400 chat/empty-message`.
-- For integration guidance, see [Chat: Messages](/v8/sdk/chat/messages).
+- A message needs at least one of `content`, `gif`, `images` or `files`.
+- Mentions are stored for display only: they send no notification and aren't checked against real users or spaces.
+- Sending sets the conversation's `lastMessageAt`, counts as unread for the other members (a thread reply doesn't), and sends them a push notification; see [What Sending Does](/v8/api-reference/chat/messages/send-message#what-sending-does).
+
+## See Also
+
+- [Send Message](/v8/api-reference/chat/messages/send-message): the endpoint
+- [Use message thread](/v8/hooks/chat/messages/use-message-thread)
+- [Use live chat messages](/v8/hooks/chat/messages/use-live-chat-messages)
+- [Chat: Messages](/v8/sdk/chat/messages)
+- [ChatMessage](/v8/data-models/chat-message)

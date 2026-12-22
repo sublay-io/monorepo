@@ -1,5 +1,5 @@
 ---
-title: "useUpdateEvent"
+title: "Update event"
 description: "Edit an event's fields and curate its cover, images and files (host-only)"
 icon: "plug"
 ---
@@ -12,56 +12,128 @@ icon: "plug"
 
 ## Overview
 
-`useUpdateEvent` returns a callable that edits an event. **Host-only** (`403 event/forbidden`): the logged-in user must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member`). The space's admins and moderators can't edit events they don't host. The changes go next to `eventId`; `hostIds`, `status`, and `spaceId` are not editable here. Pass `coverFile` to **replace** the cover, `images` and `files` to **append** to the event's files, and `removeFileIds` to remove the event's files (list files and/or the cover). Uploads send `multipart/form-data`; any file operation requires the `files-images` bundle.
+`useUpdateEvent` returns a function that edits an event as the signed-in user. **Host-only** (`403 event/forbidden`): the user must be the owner or in `hostIds`, and, for an event in a space, an active member of that space (or an admin or moderator of a space above it) who isn't banned in it or a space above it (`403 event/not-space-member`). The space's admins and moderators can't edit events they don't host. A suspended user gets `user/suspended`. A cancelled event can still be edited.
+
+The changes go next to `eventId`; fields left out are kept. `hostIds`, `status`, and `spaceId` are not editable here: hosts change with [`useAddHost`](/v8/hooks/events/use-add-host) and [`useRemoveHost`](/v8/hooks/events/use-remove-host), and [`useCancelEvent`](/v8/hooks/events/use-cancel-event) cancels. Pass `coverFile` to **replace** the cover, `images` and `files` to **append** to the event's files, and `removeFileIds` to remove the event's files (list files and/or the cover). Uploads send `multipart/form-data`; any file operation requires the `files-images` bundle.
+
+A change to the event's times or place notifies the users with a `going` or `maybe` RSVP ([`event-updated`](/v8/data-models/app-notification#event-updated)); see [Update Event](/v8/api-reference/events/update-event).
+
+**What it updates locally:** nothing. An event shown by [`EventProvider`](/v8/sdk/events/provider-and-hook) or a list keeps its old values; use the provider's `updateEvent`, which merges the result, or call the list's `refetch`.
 
 ## Usage Example
 
+An edit form shown only to the event's hosts. New times are read in the device's timezone, which becomes the event's `timezone`; an all-day event edits its dates. Mount it with `key={user.id}` so a different account starts from the event, not the last user's draft.
+
 ```tsx
-import { useUpdateEvent } from "@sublay/react-js";
+import { useState, type FormEvent } from "react";
+import { isSublayError, useUpdateEvent, useUser, type Event } from "@sublay/react-js";
 
-function EditEvent({ eventId }: { eventId: string }) {
+const deviceTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+// An ISO moment as the value of a datetime-local input, in the device's time.
+function toLocalInput(iso: string): string {
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+export function EditEventForm({ event, onSaved }: { event: Event; onSaved: (event: Event) => void }) {
+  const { user } = useUser();
   const updateEvent = useUpdateEvent();
+  const allDay = event.startDate !== null;
+  const [title, setTitle] = useState<string>(event.title);
+  const [start, setStart] = useState<string>(
+    allDay ? event.startDate ?? "" : event.startTime ? toLocalInput(event.startTime) : "",
+  );
+  const [end, setEnd] = useState<string>(
+    allDay ? event.endDate ?? "" : event.endTime ? toLocalInput(event.endTime) : "",
+  );
+  const [capacity, setCapacity] = useState<string>(event.capacity?.toString() ?? "");
+  const [error, setError] = useState<string>("");
 
-  const handleSave = async (newCover: File) => {
-    const event = await updateEvent({
-      eventId,
-      capacity: 150,
-      description: "Now with more space!",
-      coverFile: { file: newCover },
-    });
-    console.log("Updated:", event.id);
+  // hostIds always lists the owner.
+  if (!user || !event.hostIds.includes(user.id)) return null;
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError("");
+    try {
+      const times = allDay
+        ? { startDate: start, endDate: end }
+        : { startTime: new Date(start), endTime: new Date(end), timezone: deviceTimezone };
+      const saved = await updateEvent({
+        eventId: event.id,
+        title,
+        capacity: capacity === "" ? null : Number(capacity),
+        ...times,
+      });
+      onSaved(saved);
+    } catch (err) {
+      const code = isSublayError(err) ? err.code : undefined;
+      if (code === "event/end-before-start") setError("The end must be after the start.");
+      else if (code === "event/not-space-member")
+        setError("Rejoin the event's space to edit it.");
+      else if (code === "event/forbidden") setError("You're no longer a host of this event.");
+      else if (code === "event/not-found") setError("This event was deleted.");
+      else if (code === "user/suspended") setError("Your account is suspended, so you can't edit events.");
+      else if (code === "event/invalid-body" && isSublayError(err)) setError(`Check the ${err.param ?? "form"} field.`);
+      else setError("Your changes weren't saved. Check your connection and try again.");
+    }
   };
 
-  const removeCover = async (coverImageId: string) => {
-    await updateEvent({ eventId, removeFileIds: [coverImageId] });
-  };
+  return (
+    <form onSubmit={handleSubmit}>
+      <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} />
+      <input type={allDay ? "date" : "datetime-local"} value={start} onChange={(e) => setStart(e.target.value)} />
+      <input type={allDay ? "date" : "datetime-local"} value={end} onChange={(e) => setEnd(e.target.value)} />
+      {!allDay && <p>Times are in {deviceTimezone}.</p>}
+      <input type="number" min={1} value={capacity} onChange={(e) => setCapacity(e.target.value)} placeholder="No limit" />
+      <button type="submit">Save</button>
+      {error && <p role="alert">{error}</p>}
+    </form>
+  );
 }
 ```
+
+The form sends the times on every save; the people with an RSVP are notified only when the times actually change. Sending the same times (or the device's timezone when it already is the event's) notifies no one.
 
 ## Parameters
 
 <ParamField body="eventId" type="string" required>The event to update.</ParamField>
 The changes go next to `eventId`, all optional, not inside an `update` object (an `update` key throws a `SublayError` before anything is sent).
 
-<ParamField body="title, description, type, url, venueName, address, visibility, capacity, allowMaybe, guestListVisible, metadata">
-  The event's mutable fields, as on [Update Event](/v8/api-reference/events/update-event). `description`, `url`, `venueName` and `address` are typed `string | null`: `null` or an empty string clears them. `capacity` is typed `number | null`: `null` clears it, leaving no limit. `url` must start with `http://` or `https://`. An online or hybrid event needs a `url`; a physical or hybrid event needs an `address` or a `location`. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
+<ParamField body="title" type="string">Event title, trimmed: 1–300 characters. Can't be cleared.</ParamField>
+<ParamField body="description" type="string | null">`null` or an empty string clears it. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).</ParamField>
+<ParamField body="startTime" type="string | Date | null">
+  A timed event's new start: an ISO 8601 datetime in UTC ending in `Z`, or a `Date` (sent as its ISO string). The end stays after the start: move both together when the new start is after the stored end. On an all-day event, sending `startTime` and `endTime` switches it to timed. `null` only when switching to all-day.
 </ParamField>
-
-<ParamField body="startTime, endTime" type="string | Date | null">
-  A timed event's start and end: an ISO 8601 datetime in UTC, or a `Date` (sent as its ISO string). The end stays after the start. On an all-day event, sending both switches it to timed. `null` only when switching to all-day.
+<ParamField body="endTime" type="string | Date | null">
+  A timed event's new end, after its start: an ISO 8601 datetime in UTC, or a `Date`. `null` only when switching to all-day.
 </ParamField>
-
-<ParamField body="startDate, endDate" type="string | null">
-  An all-day event's first and last day, as `YYYY-MM-DD`. On a timed event, sending both switches it to all-day. `null` only when switching to timed.
+<ParamField body="startDate" type="string | null">
+  An all-day event's new first day, as `YYYY-MM-DD`. On a timed event, sending `startDate` and `endDate` switches it to all-day. `null` only when switching to timed.
 </ParamField>
-
+<ParamField body="endDate" type="string | null">
+  An all-day event's new last day, as `YYYY-MM-DD`, on or after its first day. `null` only when switching to timed.
+</ParamField>
 <ParamField body="timezone" type="string | null">
-  An IANA timezone name (see [Timezone names](/v8/data-models/event#timezone-names)). `null` or an empty string clears an all-day event's timezone (it becomes floating); a timed event's can't be cleared. Switching to timed needs one, sent or already stored. See [Times, dates and timezone](/v8/api-reference/events/update-event#times-dates-and-timezone).
+  An IANA timezone name (see [Timezone names](/v8/data-models/event#timezone-names)); an unsupported one is refused with `event/invalid-timezone`. `null` or an empty string clears an all-day event's timezone (it becomes floating); a timed event's can't be cleared. Switching to timed needs one, sent or already stored. See [Times, dates and timezone](/v8/api-reference/events/update-event#times-dates-and-timezone).
 </ParamField>
-
+<ParamField body="type" type='"online" | "physical" | "hybrid"'>
+  The event's format. An online or hybrid event needs a `url`; a physical or hybrid event needs an `address` or a `location`, counting what is already stored.
+</ParamField>
+<ParamField body="url" type="string | null">Join/stream URL. Must start with `http://` or `https://`. `null` or an empty string clears it, unless the event is online or hybrid.</ParamField>
+<ParamField body="venueName" type="string | null">Venue name. `null` or an empty string clears it.</ParamField>
+<ParamField body="address" type="string | null">Street address. `null` or an empty string clears it, unless a physical or hybrid event would then have neither an `address` nor a `location`.</ParamField>
 <ParamField body="location" type="{ latitude: number; longitude: number } | null">
-  New coordinates. `null` clears them.
+  New coordinates. `null` clears them, with the same rule as `address`.
 </ParamField>
+<ParamField body="visibility" type='"public" | "members" | "invite"'>
+  Who can see the event; see [Visibility](/v8/data-models/event#visibility). On an event with no space, `"members"` isn't refused, and only the hosts see it then.
+</ParamField>
+<ParamField body="capacity" type="number | null">The most `going` RSVPs: a whole number, `1` or more. `null` clears it, leaving no limit. Lowering it removes no one.</ParamField>
+<ParamField body="allowMaybe" type="boolean">Whether `"maybe"` RSVPs are allowed.</ParamField>
+<ParamField body="guestListVisible" type="boolean">Whether everyone who can see the event can see its named guest list.</ParamField>
+<ParamField body="metadata" type="Record<string, any>">Your own data, replacing the stored object whole. Up to 64 KB.</ParamField>
 
 <ParamField body="coverFile" type="{ file: UploadFileInput }">
   New cover image, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for event covers — replaces the existing cover, whose file is deleted. `file` is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. Sends multipart.
@@ -93,9 +165,32 @@ Pass `null` to clear a field, with or without a file. With a file, the SDK sends
 
 ## Returns
 
-Returns a `Promise<Event>` — the updated [Event](/v8/data-models/event).
+The function resolves to the updated [Event](/v8/data-models/event), as a `Promise<Event>`, with its owner (`user`) and the user's own `userRsvp`. It carries `files` only with `include: "files"`, sent automatically when the update uploads or removes files.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it (no project, or the changes wrapped in an `update` object) or when nobody is signed in (`401`).
+
+| Code | Meaning |
+|---|---|
+| `event/invalid-params` | `eventId` isn't a UUID |
+| `event/invalid-body` | A field is invalid (`param` names it): a missing `url` or `address` for the type, a datetime that isn't in UTC, a timed event's `timezone` cleared, half a pair when switching kind |
+| `event/end-before-start` | The event as it will be saved ends before it starts |
+| `event/invalid-timezone` | `timezone` isn't a supported IANA name, or a switch to all-day would keep a stored one that isn't |
+| `event/invalid-remove-file-ids` | `removeFileIds` names a file that isn't the event's |
+| `user/suspended` | The user is suspended |
+| `event/forbidden` | The user isn't a host of the event |
+| `event/not-space-member` | A host without standing in the event's space |
+| `event/not-found` | The event doesn't exist, or the user can't see it and isn't a host |
+| `database/tables-not-available` | A file change without the `files-images` bundle |
+| `event/unsupported-file-type`, `event/unexpected-file-field`, `event/file-too-large`, `event/too-many-files`, `event/invalid-image` | An upload was refused; see [the endpoint](/v8/api-reference/events/update-event#error-responses) |
+| `project/quota-reached` | The project's file storage is full |
+| `event/timezone-check-unavailable` | The timezone couldn't be checked at that moment: try again shortly |
 
 ## See Also
 
-- [Update Event API](/v8/api-reference/events/update-event)
+- [Update Event](/v8/api-reference/events/update-event): the endpoint
 - [EventProvider & useEvent](/v8/sdk/events/provider-and-hook)
+- [Create event](/v8/hooks/events/use-create-event)
+- [Cancel event](/v8/hooks/events/use-cancel-event)
+- [Event data model](/v8/data-models/event)

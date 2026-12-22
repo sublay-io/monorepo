@@ -1,5 +1,5 @@
 ---
-title: "useFetchInvitees"
+title: "Fetch invitees"
 description: "Fetch an event's invited users (hosts and the admins and moderators of the space or a space above it)"
 icon: "plug"
 ---
@@ -12,25 +12,95 @@ icon: "plug"
 
 ## Overview
 
-`useFetchInvitees` returns a callable that fetches the paginated invitee (guest) list for an event. Open to the event's hosts — for an event in a space, while they are active members of it (or admins or moderators of a space above it) and not banned in it or a space above it (otherwise `403 event/not-space-member`) — and to the space's active admins and moderators. Anyone else who can see the event receives `403 event/forbidden`, and anyone who can't see it `404`. Each item is an [EventInvite](/v8/data-models/event-invite) with the invited `user` populated.
+`useFetchInvitees` returns a function that fetches one page of an event's invites, each an [EventInvite](/v8/data-models/event-invite) with the invited `user`, newest first. The user must be signed in and be one of the event's hosts — for an event in a space, with standing there: an active member of the space or an admin or moderator of a space above it, not banned in it or a space above it (`event/not-space-member` otherwise) — or an active admin or moderator of its space or of a space above it. Anyone else who can see the event gets `event/forbidden`, and anyone who can't see it `event/not-found`. Suspended users can still read it.
+
+The list holds every invite of the event, also those of users who could no longer be invited; blocks hide no one. To change it, use [`useAddInvite`](/v8/hooks/events/use-add-invite) and [`useRemoveInvite`](/v8/hooks/events/use-remove-invite).
+
+**What it keeps:** nothing; each call fetches one page. Keep the rows in your component, and load them again when the signed-in user changes, as below.
 
 ## Usage Example
 
-```tsx
-import { useFetchInvitees } from "@sublay/react-js";
+A read-only invite list with load more, shown to hosts and to the space's admins and moderators (`canModerateSpace`, from the space's `memberPermissions.canModerate`). [Add invite](/v8/hooks/events/use-add-invite#usage-example) has a version with invite and uninvite buttons.
 
-function useInvitees(eventId: string) {
+```tsx
+import { useCallback, useEffect, useRef, useState } from "react";
+import { isSublayError, useFetchInvitees, useUser, type Event, type EventInvite } from "@sublay/react-js";
+
+export function InviteList({ event, canModerateSpace = false }: { event: Event; canModerateSpace?: boolean }) {
+  const { user } = useUser();
   const fetchInvitees = useFetchInvitees();
-  return () => fetchInvitees({ eventId, page: 1, limit: 20 });
+  const [invites, setInvites] = useState<EventInvite[]>([]);
+  const [page, setPage] = useState<number>(1);
+  const [hasMore, setHasMore] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string>("");
+  const request = useRef<number>(0);
+
+  const canView = !!user && (event.hostIds.includes(user.id) || canModerateSpace);
+
+  const loadPage = useCallback(
+    async (nextPage: number) => {
+      const id = ++request.current;
+      setLoading(true);
+      setHasMore(false); // hidden until this page is in
+      setError("");
+      try {
+        const { data, pagination } = await fetchInvitees({ eventId: event.id, page: nextPage, limit: 20, include: "files" });
+        if (id !== request.current) return;
+        setInvites((prev) => {
+          const kept = nextPage === 1 ? [] : prev;
+          const seen = new Set(kept.map((invite) => invite.id));
+          return [...kept, ...data.filter((invite) => !seen.has(invite.id))];
+        });
+        setPage(nextPage);
+        setHasMore(pagination.hasMore);
+      } catch (err) {
+        if (id !== request.current) return;
+        const code = isSublayError(err) ? err.code : undefined;
+        if (code === "event/not-space-member") setError("Rejoin the event's space to see who is invited.");
+        else setError("The invite list didn't load. Try again.");
+      } finally {
+        if (id === request.current) setLoading(false);
+      }
+    },
+    [fetchInvitees, event.id],
+  );
+
+  useEffect(() => {
+    request.current += 1; // drop answers meant for the previous user
+    setInvites([]);
+    setHasMore(false);
+    if (canView) loadPage(1);
+  }, [loadPage, canView, user?.id]);
+
+  if (!canView) return null;
+
+  return (
+    <section>
+      <h3>Invited</h3>
+      <ul>
+        {invites.map((invite) => (
+          <li key={invite.id}>
+            {invite.user?.avatarFile && <img src={invite.user.avatarFile.originalPath} alt="" width={24} height={24} />}
+            {invite.user?.name ?? invite.user?.username ?? "Unnamed user"}
+          </li>
+        ))}
+      </ul>
+      {!loading && !error && invites.length === 0 && <p>Nobody is invited yet.</p>}
+      {loading && <p>Loading…</p>}
+      {hasMore && <button onClick={() => loadPage(page + 1)}>Load more</button>}
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
 }
 ```
 
 ## Parameters
 
-Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
+Passed to the returned function, as one object. Every optional parameter also takes `null`, meaning not set: it is left out of the request, the same as leaving it out.
 
-<ParamField body="eventId" type="string" required>The event ID.</ParamField>
-<ParamField body="page" type="number">Page number (1-indexed). Defaults to `1`.</ParamField>
+<ParamField body="eventId" type="string" required>The event's id (a UUID).</ParamField>
+<ParamField body="page" type="number">Page number: a whole number, `1` or more. Defaults to `1`.</ParamField>
 <ParamField body="limit" type="number">
   Results per page: a whole number from `1` to `100`. Defaults to `10`. A larger value is rejected with `400 event/invalid-query`, never lowered to `100`.
 </ParamField>
@@ -41,9 +111,23 @@ Every optional parameter also takes `null`, meaning not set: it is left out of t
 
 ## Returns
 
-Returns a `Promise<PaginatedResponse<EventInvite>>` — `{ data, pagination }`.
+The function resolves to a `PaginatedResponse<EventInvite>`: `data`, the invites of the page, and `pagination` (`page`, `pageSize`, `totalPages`, `totalItems`, `hasMore`). Each `user` is a [user summary](/v8/data-models/user#user-summary). Ask for `page + 1` while `hasMore` is `true`.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it (no project) or when nobody is signed in (`401`).
+
+| Code | Meaning |
+|---|---|
+| `event/invalid-params` | `eventId` isn't a UUID |
+| `event/invalid-query` | `page` or `limit` is out of range |
+| `event/forbidden` | The user isn't one of the event's hosts or an admin or moderator of its space or a space above it |
+| `event/not-space-member` | A host without standing in the event's space |
+| `event/not-found` | The event doesn't exist, or the user can't see it and isn't one of its hosts |
 
 ## See Also
 
-- [Fetch Invitees API](/v8/api-reference/events/fetch-invitees)
-- [useFetchEventRsvps](/v8/hooks/events/use-fetch-event-rsvps)
+- [Fetch Invitees](/v8/api-reference/events/fetch-invitees): the endpoint
+- [Add invite](/v8/hooks/events/use-add-invite)
+- [Remove invite](/v8/hooks/events/use-remove-invite)
+- [Fetch event RSVPs](/v8/hooks/events/use-fetch-event-rsvps)

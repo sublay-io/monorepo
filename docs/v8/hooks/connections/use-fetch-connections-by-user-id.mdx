@@ -1,6 +1,6 @@
 ---
 title: "Fetch connections by user ID"
-description: "Fetch accepted connections for any user by their ID"
+description: "Fetch any user's accepted connections by their ID, a page at a time"
 icon: "plug"
 ---
 
@@ -12,31 +12,74 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that fetches the paginated list of accepted connections for any user, identified by `userId`. Authentication is optional — the endpoint works without a token. When the caller is signed in, any user with a block between them and the caller, in either direction, is excluded from the results. Block filtering requires the `moderation` bundle.
+Returns a function that fetches the accepted connections of **any user**, identified by `userId`, a page at a time, newest request first. For the signed-in user's own list, [`useFetchConnections`](/v8/hooks/connections/use-fetch-connections) needs no ID. Each entry is an accepted connection row: the connection's `id`, the other user (from `userId`'s side) as `user`, and its timestamps. Requests not yet accepted are never listed.
 
-For fetching your own connections, see `useFetchConnections`.
+It works signed in or out; connection lists are public. When signed in, the request carries the user's token, so connections are left out when either of their users has a block with the signed-in user, in either direction (with the `moderation` bundle). That includes `userId` itself: if the signed-in user and `userId` have a block between them, the list is empty. Suspended users are listed. A `userId` that matches no user gives an empty list. The hook returns a fetch function and keeps no list: your component holds the rows and reloads them for a new `userId` or a new signed-in user, as the example does.
 
 ## Usage Example
 
-```tsx
-import { useFetchConnectionsByUserId } from "@sublay/react-js";
+A list with a "Load more" button that stays hidden while a page loads:
 
-function UserConnections({ userId }: { userId: string }) {
+```tsx
+import { useEffect, useRef, useState } from "react";
+import { useFetchConnectionsByUserId, useUser, type AcceptedConnectionRow } from "@sublay/react-js";
+
+const PAGE_SIZE = 20;
+
+export function UserConnections({ userId }: { userId: string }) {
+  const { user } = useUser();
   const fetchConnectionsByUserId = useFetchConnectionsByUserId();
-  const [connections, setConnections] = useState([]);
+  const [rows, setRows] = useState<AcceptedConnectionRow[]>([]);
+  const [nextPage, setNextPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const requestRef = useRef(0);
+
+  const loadPage = async (page: number) => {
+    const request = ++requestRef.current;
+    setLoading(true);
+    setFailed(false);
+    setHasMore(false); // hide "Load more" until this page is in
+    try {
+      const res = await fetchConnectionsByUserId({ userId, page, limit: PAGE_SIZE });
+      if (request !== requestRef.current) return; // a newer load started
+      // New connections shift the pages, so skip rows already shown.
+      setRows((prev) =>
+        page === 1 ? res.data : [...prev, ...res.data.filter((r) => !prev.some((p) => p.id === r.id))]
+      );
+      setNextPage(page + 1);
+      setHasMore(res.pagination.hasMore);
+    } catch {
+      if (request === requestRef.current) setFailed(true);
+    } finally {
+      if (request === requestRef.current) setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    fetchConnectionsByUserId({ userId, page: 1 }).then((res) => {
-      setConnections(res.data);
-    });
-  }, [userId]);
+    // Reload for another user, and on an account switch: blocks depend on who is signed in.
+    requestRef.current++;
+    setRows([]);
+    setNextPage(1);
+    setHasMore(false);
+    setFailed(false);
+    void loadPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, user?.id]);
 
   return (
-    <ul>
-      {connections.map(({ id, user }) => (
-        <li key={id}>{user.name}</li>
-      ))}
-    </ul>
+    <div>
+      <ul>
+        {rows.map((row) => (
+          <li key={row.id}>{row.user.name ?? row.user.username ?? "Unnamed user"}</li>
+        ))}
+      </ul>
+      {loading && <p>Loading...</p>}
+      {failed && <button onClick={() => void loadPage(nextPage)}>Couldn't load. Try again</button>}
+      {hasMore && !loading && <button onClick={() => void loadPage(nextPage)}>Load more</button>}
+      {!loading && !failed && rows.length === 0 && <p>No connections yet.</p>}
+    </div>
   );
 }
 ```
@@ -52,7 +95,7 @@ The hook returns a function. That function accepts:
 </ParamField>
 
 <ParamField body="page" type="number">
-  Page number to fetch. Defaults to `1`.
+  Page number to fetch: a whole number, `1` or more. Defaults to `1`. Any other value is refused with `400 connection/invalid-query`.
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -60,7 +103,7 @@ The hook returns a function. That function accepts:
 </ParamField>
 
 <ParamField body="query" type="string">
-  Optional search term. Filters the list to connections whose connected user's username or name contains this text (case-insensitive). When omitted or blank, no filtering is applied: a blank `query` is left out of the request, and `searchFields` with it.
+  Search term. Keeps only the connections whose connected user's username or name contains this text, ignoring case. `%` and `_` act as wildcards. When omitted or blank, no filtering is applied: a blank `query` is left out of the request, and `searchFields` with it.
 </ParamField>
 
 <ParamField body="searchFields" type="string">
@@ -80,7 +123,7 @@ The hook returns a function. That function accepts:
 
 ## Returns
 
-A `PaginatedResponse<AcceptedConnectionRow>`:
+The function resolves to a `PaginatedResponse<AcceptedConnectionRow>`, newest request first (by when the request was sent):
 
 <ResponseField name="data" type="AcceptedConnectionRow[]">
   Array of accepted connections. See [AcceptedConnectionRow](/v8/data-models/connection#acceptedconnectionrow).
@@ -89,7 +132,7 @@ A `PaginatedResponse<AcceptedConnectionRow>`:
       ID of the connection record.
     </ResponseField>
     <ResponseField name="user" type="UserSummary">
-      The other user in the connection, from `userId`'s side. Public profile fields only. When `spaceReputation` is requested, it carries an added `spaceReputation` number. See [user summary](/v8/data-models/user#user-summary) and [Reputation](/v8/data-models/reputation).
+      The other user in the connection, from `userId`'s side. When `spaceReputation` is requested, it carries an added `spaceReputation` number. See [user summary](/v8/data-models/user#user-summary) and [Reputation](/v8/data-models/reputation).
     </ResponseField>
     <ResponseField name="status" type='"accepted"'>
       Always `"accepted"` in this list.
@@ -104,10 +147,23 @@ A `PaginatedResponse<AcceptedConnectionRow>`:
 </ResponseField>
 
 <ResponseField name="pagination" type="object">
-  Pagination metadata including `page`, `pageSize`, `totalPages`, `totalItems`, and `hasMore`.
+  `page`, `pageSize`, `totalPages`, `totalItems` (after the block rule and `query`) and `hasMore`. Ask for `page + 1` while `hasMore` is `true`.
 </ResponseField>
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror):
+
+| Code | Meaning |
+|---|---|
+| `connection/invalid-query` | A `page`, `limit`, `searchFields`, `include` or `spaceReputation` value that breaks its rule; `param` names it. |
+| `connection/invalid-params` | `userId` isn't a UUID. |
+
+It throws before sending anything, with no code, when `userId` is empty. The endpoint page lists every code.
 
 ## See Also
 
-- [useFetchConnections](/v8/hooks/connections/use-fetch-connections) — fetch the current user's own connections
-- [useFetchConnectionsCountByUserId](/v8/hooks/connections/use-fetch-connections-count-by-user-id) — get count for any user
+- [Fetch Connections by User ID](/v8/api-reference/users/connections/get-connections)
+- [useFetchConnections](/v8/hooks/connections/use-fetch-connections) — the signed-in user's own list
+- [useFetchConnectionsCountByUserId](/v8/hooks/connections/use-fetch-connections-count-by-user-id) — the total
+- [Connection data model](/v8/data-models/connection)

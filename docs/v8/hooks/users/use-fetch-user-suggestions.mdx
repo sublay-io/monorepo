@@ -12,30 +12,56 @@ icon: "plug"
 
 ## Overview
 
-`useFetchUserSuggestions` returns a function that searches for users by a query string. This is the underlying hook used by [`useUserMentions`](/v8/hooks/users/use-user-mentions) for `@mention` autocomplete, but it can also be used for any user search or autocomplete UI.
+`useFetchUserSuggestions` returns a function that finds up to 5 users whose **username** contains a query, ignoring case: usernames that start with it first, then the rest, each group alphabetically. Names aren't searched, users with no username never appear, and there is no paging. It is the lookup behind [`useUserMentions`](/v8/hooks/users/use-user-mentions); use it directly for a "find a person" box.
 
-<Note>This hook uses an authenticated request. The user must be signed in.</Note>
+It works signed in or out. When signed in, users with a block between them and the signed-in user, in either direction, are left out (with the `moderation` bundle). The signed-in user and suspended users are not left out. `%` and `_` in the query act as wildcards.
 
 ## Usage Example
 
 ```tsx
-import { useFetchUserSuggestions } from "@sublay/react-js";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useFetchUserSuggestions, useUser, type UserSummary } from "@sublay/react-js";
 
-function UserSearch() {
+export function UserSearch({ onPick }: { onPick: (user: UserSummary) => void }) {
+  const { user: me } = useUser();
   const fetchSuggestions = useFetchUserSuggestions();
-  const [results, setResults] = useState([]);
+  const [query, setQuery] = useState<string>("");
+  const [results, setResults] = useState<UserSummary[]>([]);
+  const [failed, setFailed] = useState<boolean>(false);
 
-  const handleSearch = async (query: string) => {
-    const { data: users } = await fetchSuggestions({ query });
-    setResults(users);
-  };
+  useEffect(() => {
+    setResults([]);
+    setFailed(false);
+    const q = query.trim().replace(/^@/, "");
+    if (q.length < 2) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      fetchSuggestions({ query: q })
+        .then(({ data }) => !cancelled && setResults(data))
+        .catch(() => !cancelled && setFailed(true));
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query, me?.id, fetchSuggestions]);
 
   return (
-    <input
-      onChange={(e) => handleSearch(e.target.value)}
-      placeholder="Search users..."
-    />
+    <div>
+      <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by username" />
+      {failed && <p>Search isn't working right now.</p>}
+      <ul>
+        {results
+          .filter((u) => u.id !== me?.id)
+          .map((u) => (
+            <li key={u.id}>
+              <button onClick={() => onPick(u)}>
+                {u.name ?? u.username} @{u.username}
+              </button>
+            </li>
+          ))}
+      </ul>
+    </div>
   );
 }
 ```
@@ -45,7 +71,7 @@ function UserSearch() {
 The hook returns a function. That function accepts:
 
 <ParamField body="query" type="string" required>
-  The search string. Matched against usernames and names.
+  The text to look for in usernames, without the `@`. An empty value is refused with `user/invalid-query`.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
@@ -62,3 +88,12 @@ The hook returns a function. That function accepts:
 ## Returns
 
 Returns `{ data: UserSummary[] }`, the server's response as is: under `data`, the matching users as [user summaries](/v8/data-models/user#user-summary), with their `avatarFile` unless you passed an `include` without `"files"`. When `spaceReputation` is requested, each carries an added `spaceReputation` number. See [User data model](/v8/data-models/user) and [Reputation](/v8/data-models/reputation).
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the request fails.
+
+## See Also
+
+- [Fetch User Suggestions](/v8/api-reference/users/fetch-user-suggestions)
+- [`useUserMentions`](/v8/hooks/users/use-user-mentions)
+- [`useFetchUser`](/v8/hooks/users/use-fetch-user)
+- [User data model](/v8/data-models/user#user-summary)

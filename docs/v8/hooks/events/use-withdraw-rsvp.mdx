@@ -1,6 +1,6 @@
 ---
-title: "useWithdrawRsvp"
-description: "Remove the logged-in user's RSVP from an event"
+title: "Withdraw RSVP"
+description: "Remove the signed-in user's RSVP from an event"
 icon: "plug"
 ---
 
@@ -12,22 +12,53 @@ icon: "plug"
 
 ## Overview
 
-`useWithdrawRsvp` returns a callable that removes the logged-in user's RSVP. The RSVP row is deleted and the matching count decremented. The user can always withdraw their own RSVP, also from an event they can no longer [see](/v8/data-models/event#visibility) (for example after leaving its space). Withdrawing with no RSVP succeeds and changes nothing if they can see the event, and answers `404` if they can't.
+`useWithdrawRsvp` returns a function that removes the signed-in user's RSVP: it is deleted and its `rsvpCounts` entry goes down by one, freeing a `going` place. To switch to another answer instead, use [`useSetRsvp`](/v8/hooks/events/use-set-rsvp). The user must be signed in. Nobody is notified.
+
+A user can always withdraw their own RSVP: from a cancelled event, after the event has started, and from an event they can no longer [see](/v8/data-models/event#visibility) (for example after leaving its space). Only a suspended user can't (`user/suspended`). Withdrawing with no RSVP succeeds and changes nothing if they can see the event, and is refused with `event/not-found` if they can't.
+
+**What it updates locally:** nothing. Under [`EventProvider`](/v8/sdk/events/provider-and-hook), its `withdrawRsvp` updates the provider's event; otherwise use the event the function returns. [Set RSVP](/v8/hooks/events/use-set-rsvp#usage-example) has a control with both actions.
 
 ## Usage Example
 
 ```tsx
-import { useWithdrawRsvp } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useUser, useWithdrawRsvp, type Event } from "@sublay/react-js";
 
-function WithdrawButton({ eventId }: { eventId: string }) {
+export function WithdrawButton({ event, onChange }: { event: Event; onChange: (event: Event | null) => void }) {
+  const { user } = useUser();
   const withdrawRsvp = useWithdrawRsvp();
-  return <button onClick={() => withdrawRsvp({ eventId })}>Withdraw RSVP</button>;
+  const [error, setError] = useState<string>("");
+
+  if (!user || !event.userRsvp) return null;
+
+  const handleWithdraw = async () => {
+    setError("");
+    try {
+      const result = await withdrawRsvp({ eventId: event.id });
+      // `{ id, userRsvp: null }` alone: the user can no longer see the event.
+      onChange("shortId" in result ? { ...event, ...result } : null);
+    } catch (err) {
+      const code = isSublayError(err) ? err.code : undefined;
+      if (code === "user/suspended") setError("Your account is suspended, so you can't change your RSVP.");
+      else if (code === "event/not-found") onChange(null);
+      else setError("Your RSVP wasn't withdrawn. Check your connection and try again.");
+    }
+  };
+
+  return (
+    <>
+      <button onClick={handleWithdraw}>Withdraw my RSVP ({event.userRsvp})</button>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
 }
 ```
 
 ## Parameters
 
-<ParamField body="eventId" type="string" required>The event ID.</ParamField>
+Passed to the returned function, as one object.
+
+<ParamField body="eventId" type="string" required>The event's id (a UUID).</ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
   A single value or an array; the only value is `"files"`, which adds the event's `files` (cover first) and its owner's `avatarFile`. Without the files-images bundle those come back empty (`files: []`, `avatarFile: null`); without `"files"` the keys are absent.
@@ -35,9 +66,20 @@ function WithdrawButton({ eventId }: { eventId: string }) {
 
 ## Returns
 
-Returns a `Promise<WithdrawRsvpResponse>`: the [Event](/v8/data-models/event) with refreshed `rsvpCounts`, or, when the logged-in user can no longer see the event, only `{ id, userRsvp: null }`.
+The function resolves to a `WithdrawRsvpResponse`: the [Event](/v8/data-models/event) with refreshed `rsvpCounts` and `userRsvp: null`, or, when the user can no longer see the event, only `{ id, userRsvp: null }`. Tell them apart by `shortId`, which only the full event has.
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it (no project) or when nobody is signed in (`401`).
+
+| Code | Meaning |
+|---|---|
+| `event/invalid-params` | `eventId` isn't a UUID |
+| `user/suspended` | The user is suspended |
+| `event/not-found` | The event doesn't exist, or the user has no RSVP to it and can't see it |
 
 ## See Also
 
-- [Withdraw RSVP API](/v8/api-reference/events/withdraw-rsvp)
-- [useSetRsvp](/v8/hooks/events/use-set-rsvp)
+- [Withdraw RSVP](/v8/api-reference/events/withdraw-rsvp): the endpoint
+- [Set RSVP](/v8/hooks/events/use-set-rsvp)
+- [EventProvider & useEvent](/v8/sdk/events/provider-and-hook)

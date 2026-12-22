@@ -12,50 +12,116 @@ icon: "cube"
 
 ## Overview
 
-`useUser` is the primary hook for interacting with the currently authenticated user's profile. It provides the user's full data (as an `AuthUser`), loading and error states, an `updateUser` action, and derived [suspension](/v8/sdk/moderation/suspensions) state (`isSuspended` / `activeSuspension`).
+`useUser` reads and updates the signed-in user's own account. It holds the user's [account record](/v8/data-models/user#authuser) (`AuthUser`: their profile plus `email`, `isVerified`, `authMethods` and suspensions), an `updateUser` action, and the [suspension](/v8/sdk/moderation/suspensions) state derived from it (`isSuspended`, `activeSuspension`). It needs no bundle; uploading an avatar or banner needs `files-images`.
 
-Updates are applied optimistically — the UI reflects changes immediately, and reverts automatically if the server request fails.
+`user` is `null` while nobody is signed in. It is set by sign-up, sign-in (OAuth and [external sign-in](/v8/sdk/authentication/external) included) and an account switch, replaced by the server's copy at every access-token refresh and every `updateUser`, and cleared by sign-out and account deletion. Nothing else reloads it, so a change made elsewhere (from another device, your backend or the dashboard, such as a new suspension or role) shows at the next token refresh. `AuthUser` has no `birthdate`, `location` or file ids; to show those, fetch the user's profile with [`useFetchUser`](/v8/hooks/users/use-fetch-user).
+
+`updateUser` changes local state first and reverts it if the request fails (see [Optimistic Updates](#optimistic-updates)). A suspended user can still update their profile. To edit another user, use [`updateUser`](/v8/node-sdk/users#updateuser) in the Node SDK from your backend.
 
 ## Usage Example
 
+An edit-profile form with an avatar upload and a username check. The form is keyed by the user's id, so switching accounts starts a fresh form with that account's values.
+
 ```tsx
-import { useUser } from "@sublay/react-js";
+import { useEffect, useState, type FormEvent } from "react";
+import {
+  useUser,
+  useCheckUsernameAvailability,
+  SublayError,
+  type AuthUser,
+} from "@sublay/react-js";
 
-function ProfileEditor() {
-  const { user, updating, updateUser } = useUser();
+// The username rules, checked before asking the server.
+const USERNAME_RULE = /^[\p{L}0-9_-]{3,30}$/u;
 
-  const handleSave = async () => {
-    await updateUser({ name: "Jane Doe", bio: "Building cool things." });
+export function EditProfilePage() {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to edit your profile.</p>;
+  return <EditProfileForm key={user.id} user={user} />;
+}
+
+function EditProfileForm({ user }: { user: AuthUser }) {
+  const { updateUser, updating } = useUser();
+  const checkUsername = useCheckUsernameAvailability();
+  const [name, setName] = useState<string>(user.name ?? "");
+  const [username, setUsername] = useState<string>(user.username ?? "");
+  const [avatar, setAvatar] = useState<File | null>(null);
+  const [usernameNote, setUsernameNote] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const typed = username.trim();
+  // The user's own current name reads as taken, so only check a new one.
+  const usernameChanged = typed.toLowerCase() !== (user.username ?? "");
+
+  useEffect(() => {
+    setUsernameNote(null);
+    if (!usernameChanged || typed === "") return;
+    if (!USERNAME_RULE.test(typed)) {
+      setUsernameNote("Use 3 to 30 letters, numbers, _ or -.");
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const available = await checkUsername({ username: typed });
+        if (!cancelled) setUsernameNote(available ? "Available" : "Already taken");
+      } catch {
+        if (!cancelled) setUsernameNote("Couldn't check the name right now.");
+      }
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [typed, usernameChanged, checkUsername]);
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setMessage(null);
+    try {
+      await updateUser({
+        name: name.trim() === "" ? null : name,
+        // Left out unless changed: an empty username would free the name.
+        ...(usernameChanged ? { username: typed === "" ? null : typed } : {}),
+        ...(avatar ? { avatarFile: { file: avatar } } : {}),
+      });
+      setAvatar(null);
+      setMessage("Saved.");
+    } catch (err) {
+      const code = err instanceof SublayError ? err.code : undefined;
+      if (code === "user/username-taken") setMessage("That username was just taken. Pick another.");
+      else if (code === "user/invalid-image" || code === "user/unsupported-file-type")
+        setMessage("Use a JPEG, PNG, WebP, AVIF or TIFF image.");
+      else if (code === "user/file-too-large") setMessage("That image is too large.");
+      else setMessage("Couldn't save your profile. Try again.");
+    }
   };
-
-  if (!user) return null;
 
   return (
-    <div>
-      <p>{user.name}</p>
-      <button onClick={handleSave} disabled={updating}>
-        Save
+    <form onSubmit={save}>
+      <label>
+        Name
+        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={255} />
+      </label>
+      <label>
+        Username
+        <input value={username} onChange={(e) => setUsername(e.target.value)} />
+      </label>
+      {usernameNote && <p>{usernameNote}</p>}
+      <label>
+        Avatar
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/avif,image/tiff"
+          onChange={(e) => setAvatar(e.target.files?.[0] ?? null)}
+        />
+      </label>
+      <button type="submit" disabled={updating}>
+        {updating ? "Saving..." : "Save"}
       </button>
-    </div>
+      {message && <p>{message}</p>}
+    </form>
   );
-}
-```
-
-### Uploading an Avatar
-
-```tsx
-import { useUser } from "@sublay/react-js";
-
-function AvatarUpload({ file }: { file: File }) {
-  const { updateUser } = useUser();
-
-  const handleUpload = async () => {
-    await updateUser({
-      avatarFile: { file },
-    });
-  };
-
-  return <button onClick={handleUpload}>Upload Avatar</button>;
 }
 ```
 
@@ -64,21 +130,31 @@ function AvatarUpload({ file }: { file: File }) {
 List the current file's id in `removeFileIds`. It clears the user's avatar file and deletes it.
 
 ```tsx
-const { user, updateUser } = useUser();
+import { useUser } from "@sublay/react-js";
 
-if (user?.avatarFile) {
-  await updateUser({ removeFileIds: [user.avatarFile.id] });
+export function RemoveAvatarButton() {
+  const { user, updateUser, updating } = useUser();
+  const avatarFileId = user?.avatarFile?.id;
+  if (!avatarFileId) return null;
+
+  return (
+    <button disabled={updating} onClick={() => updateUser({ removeFileIds: [avatarFileId] }).catch(() => {})}>
+      Remove avatar
+    </button>
+  );
 }
 ```
+
+The failure is also in `error`, so the button can stay this short.
 
 ## Returns
 
 <ResponseField name="user" type="AuthUser | null">
-  The authenticated user's full profile. Returns `null` while loading or when no user is authenticated. See [User data model](/v8/data-models/user).
+  The signed-in user's [account record](/v8/data-models/user#authuser), or `null` when nobody is signed in (also while a session is being restored at startup: check `initialized` from [`useAuth`](/v8/hooks/auth/use-auth) to tell the two apart).
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` while the user's profile is being fetched for the first time.
+  Always `false`: nothing sets it. Use `initialized` from [`useAuth`](/v8/hooks/auth/use-auth) to know when the session has been restored.
 </ResponseField>
 
 <ResponseField name="updating" type="boolean">
@@ -86,11 +162,11 @@ if (user?.avatarFile) {
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The error if an `updateUser` call fails. `null` when there is no error. A [`SublayError`](/v8/hooks/overview#sublayerror).
+  The error of the last `updateUser` call that failed, a [`SublayError`](/v8/hooks/overview#sublayerror) (its `code` is the server's, such as `user/username-taken`). `null` when there is none; cleared by the next `updateUser`, `clearError`, sign-in and sign-out.
 </ResponseField>
 
 <ResponseField name="isSuspended" type="boolean">
-  `true` while the authenticated user has an active [suspension](/v8/sdk/moderation/suspensions). Derived from the user's `suspensions` using the same effective definition as the server.
+  `true` while the signed-in user has a [suspension](/v8/sdk/moderation/suspensions) in force. Worked out from `user.suspensions` with the server's rule, each time `user` changes: a suspension issued after `user` was last loaded shows at the next token refresh, and one that ends shows as ended at the next change of `user`. A refused write rejects with a `SuspendedError` either way.
 </ResponseField>
 
 <ResponseField name="activeSuspension" type="UserSuspension | null">
@@ -98,51 +174,51 @@ if (user?.avatarFile) {
 </ResponseField>
 
 <ResponseField name="updateUser" type="(update: UpdateUserParams) => Promise<AuthUser>">
-  Updates the authenticated user's profile. Takes the changes alone, e.g. `updateUser({ name })`. Applies optimistic updates immediately and reverts on failure.
+  Updates the signed-in user's profile and resolves to their updated `AuthUser`, which also replaces `user`. Takes the changes alone, e.g. `updateUser({ name })`; an `update` key throws before anything is sent. Throws a `SublayError` when nobody is signed in. On failure it restores `user`, stores the error in `error` and rejects with it. The server's rules and refusals are on [Update User](/v8/api-reference/users/update-user).
 
   Pass `null` to clear an optional field, with or without a file. With `avatarFile` or `bannerFile`, the SDK sends a cleared field as an empty value; the result is the same. Leave a field out to keep it unchanged. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 
   <Expandable title="UpdateUserParams fields">
-    <ResponseField name="name" type="string | null">
-      Display name. Limited to 255 characters. `null` or an empty string clears it.
-    </ResponseField>
-    <ResponseField name="username" type="string | null">
-      Unique username. Must be available. `null` or an empty string clears it.
+    <ParamField body="name" type="string | null">
+      Display name, up to 255 characters, trimmed. `null` or an empty string clears it.
+    </ParamField>
+    <ParamField body="username" type="string | null">
+      Unique username: 3 to 30 characters after trimming, only letters, numbers, `_` and `-`, stored lowercase. Another user's name rejects with `user/username-taken`, a name that breaks the rules with `user/invalid-body`. `null` or an empty string clears it.
 
       <Warning>
         An empty value clears the username, and another user can then take it. Leave the field out if you don't mean to change it.
       </Warning>
-    </ResponseField>
-    <ResponseField name="bio" type="string | null">
-      Short biography. Limited to 300 characters. `null` or an empty string clears it.
-    </ResponseField>
-    <ResponseField name="birthdate" type="string | Date | null">
+    </ParamField>
+    <ParamField body="bio" type="string | null">
+      Short biography, up to 300 characters, trimmed. `null` or an empty string clears it.
+    </ParamField>
+    <ParamField body="birthdate" type="string | Date | null">
       Date of birth: a `Date`, an ISO date such as `"1990-05-17"` (stored as midnight UTC), or a UTC timestamp string such as `"1990-05-17T00:00:00.000Z"`. `null` or an empty string clears it. Not applied optimistically: it isn't part of `AuthUser`.
-    </ResponseField>
-    <ResponseField name="avatar" type="string | null">
+    </ParamField>
+    <ParamField body="avatar" type="string | null">
       Avatar image URL. Must start with `http://` or `https://`. `null` or an empty string clears it. Separate from `avatarFile`, which uploads an image.
-    </ResponseField>
-    <ResponseField name="avatarFile" type="{ file: UploadFileInput }">
+    </ParamField>
+    <ParamField body="avatarFile" type="{ file: UploadFileInput }">
       New avatar image to upload, replacing the current one (up to 50 MB). `file` is a `File` or `Blob`, or a React Native file `{ uri, name, type? }`. Processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. With a file, the update is sent as `multipart/form-data`.
-    </ResponseField>
-    <ResponseField name="bannerFile" type="{ file: UploadFileInput }">
+    </ParamField>
+    <ParamField body="bannerFile" type="{ file: UploadFileInput }">
       New banner image to upload, replacing the current one; same shape as `avatarFile`, processed as the project's upload settings set for banners.
-    </ResponseField>
-    <ResponseField name="pathParts" type="string[]">
+    </ParamField>
+    <ParamField body="pathParts" type="string[]">
       Sub-folders for the uploaded images, under the project's base folder for the `users` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 user/client-folders-off` when the project's settings turn client sub-folders off for that kind; not used when the update uploads nothing.
-    </ResponseField>
-    <ResponseField name="removeFileIds" type="string[]">
+    </ParamField>
+    <ParamField body="removeFileIds" type="string[]">
       Files to remove: the id of `user.avatarFile` and/or `user.bannerFile`. Removing one clears that image. Any other id refuses the whole update (`400 user/invalid-remove-file-ids`).
-    </ResponseField>
-    <ResponseField name="location" type="{ latitude: number; longitude: number } | null">
+    </ParamField>
+    <ParamField body="location" type="{ latitude: number; longitude: number } | null">
       User's geographic location. `null` clears it.
-    </ResponseField>
-    <ResponseField name="metadata" type="Record<string, any>">
-      Arbitrary project-specific data. Up to 64 KB as JSON. Visible to other users (embedded in entity and comment data).
-    </ResponseField>
-    <ResponseField name="secureMetadata" type="Record<string, any>">
-      Never present: custom fields excluded from every client-facing response, including the authenticated user's own profile. The user can still write them (at sign-up and when updating their profile), so don't use them for data your app needs to trust.
-    </ResponseField>
+    </ParamField>
+    <ParamField body="metadata" type="Record<string, any>">
+      Custom data for your project, up to 64 KB as JSON. Replaces the stored object whole. Public: anyone who can read the user sees it.
+    </ParamField>
+    <ParamField body="secureMetadata" type="Record<string, any>">
+      Custom data no response returns, to this user or anyone else; your backend receives it in webhooks. Replaces the stored object whole. The user can write it themselves, so don't store anything your app needs to trust here.
+    </ParamField>
   </Expandable>
 </ResponseField>
 
@@ -152,10 +228,19 @@ if (user?.avatarFile) {
 
 ## Optimistic Updates
 
-`updateUser` applies changes to local state before the server responds. This makes the UI feel instant. Fields that cannot be optimistically applied (file uploads, location, birthdate) wait for the server response.
+`updateUser` writes `name`, `username`, `bio`, `avatar` and `metadata` into `user` before the server answers (a blank value as `null`), then replaces `user` with the server's copy, which has the stored form (a username in lowercase, trimmed text). `location` and `birthdate` aren't on `AuthUser`, so nothing local changes for them. If the request fails, `user` goes back to what it was.
 
-If the server returns an error, the hook automatically reverts the user state to its pre-update value.
+Don't switch accounts while an update is in flight: the update's result, or the restore after a failure, is written over the newly signed-in user's `user` until the next token refresh.
 
 <Note>
   File uploads (`avatarFile`, `bannerFile`) and `removeFileIds` are not applied optimistically: the new file fields are known only once the server answers.
 </Note>
+
+## See Also
+
+- [Update User](/v8/api-reference/users/update-user)
+- [`useCheckUsernameAvailability`](/v8/hooks/users/use-check-username-availability)
+- [`useAuth`](/v8/hooks/auth/use-auth)
+- [`useConfirmAccountDeletion`](/v8/hooks/auth/use-confirm-account-deletion)
+- [Current User guide](/v8/sdk/users/current-user)
+- [User data model](/v8/data-models/user)

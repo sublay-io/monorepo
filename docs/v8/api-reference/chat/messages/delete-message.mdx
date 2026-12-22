@@ -13,18 +13,20 @@ description: "Delete or moderate a chat message"
 Deletes a message. The behavior differs based on who is deleting:
 
 - **Author self-delete**: erases what the author wrote (see [What an author's delete erases](#what-deleting-your-own-message-erases)). The message stays in the conversation as a placeholder that still shows its sender.
-- **Group admin moderation delete**: The message is marked `moderationStatus: "removed"`. This is moderation, not erasure: nothing is cleared, its text stays stored, its author still sees it in full, and everyone else gets a placeholder with the sender hidden too. To erase a removed message's text, its author deletes it.
+- **Group admin moderation delete**: an active `admin` of a group conversation deleting another member's message. The message is marked `moderationStatus: "removed"`, with `moderatedByType: "user"`, `moderatedById` the admin's id and no `moderationReason`. This is moderation, not erasure: nothing is cleared, its text stays stored, its author still sees it in full, and everyone else gets a placeholder with the sender hidden too. To erase a removed message's text, its author deletes it.
+
+Direct conversations and space chats have no admins, so there only the author can delete a message. A space's admins and moderators remove messages from its chat with [Moderate Message](/v8/api-reference/spaces/moderation/moderate-message), which can record a reason.
 
 See [Deleted and removed messages](/v8/data-models/chat-message#deleted-and-removed-messages) for exactly what a placeholder carries.
 
 ## Path Parameters
 
 <ParamField path="conversationId" type="string" required>
-  The ID of the conversation.
+  The UUID of the conversation.
 </ParamField>
 
 <ParamField path="messageId" type="string" required>
-  The ID of the message to delete.
+  The UUID of the message to delete. It must be a message of this conversation.
 </ParamField>
 
 ## Query Parameters
@@ -53,7 +55,7 @@ A delete doesn't reach copies of the text that already left the message: push no
 
 A message that's already deleted can't be deleted or removed again, and a removed one can't be removed again: both answer `404 chat/message-not-found`, as for a missing message. A removed message's author can still delete it, which clears its content as above. A former member (who left or was removed) reads the conversation only up to when they left, so a message sent after that answers `404 chat/message-not-found` too.
 
-The caller must be either the message author or an active group `admin`. An admin who left or was removed can still delete their own messages, but not other members'.
+The caller must be either the message author or an active group `admin`. Deleting your own message needs only a membership row, active or former: someone who left or was removed can still delete their own messages, up to when they left, and an admin who left can no longer remove other members'. A suspended user can't delete (`403 user/suspended`), also when a service key acts as them. A ban in a space above a space chat doesn't stop deleting your own messages there.
 
 A conversation the caller can't see answers `404 chat/not-found`, exactly like one that doesn't exist ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)). In a space conversation, someone with a membership row in it can still delete their own messages after their space membership ends, as long as they can still see the space.
 
@@ -63,11 +65,28 @@ In a direct conversation where one of the two users has blocked the other, delet
 
 `204 No Content` on success, with no body, for an author self-delete and for an admin moderation delete alike.
 
-An author self-delete also [closes](/v8/api-reference/reports/create-report) the message's open report, if any (`status: "auto-closed"`, kept as history), and the deleted message can't be reported again.
+What else happens:
+
+- **Real-time:** every connected socket in the conversation's room gets `message:deleted` (`messageId`, `conversationId`, `userDeletedAt`) after an author's delete, or `message:removed` (`messageId`, `conversationId`) after an admin's removal. See [Real-time](/v8/sdk/chat/real-time).
+- **Reports:** an author self-delete [closes](/v8/api-reference/reports/create-report) the message's open report, if any (`status: "auto-closed"`, kept as history), and the deleted message can't be reported again. An admin's removal leaves reports as they are.
+- **Counts:** the parent's `threadReplyCount` isn't lowered when a thread reply is deleted. A deleted or removed message no longer counts as unread, and the conversation's `lastMessageAt` doesn't change.
+- No webhook is sent, and nobody is notified.
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Params — 400">
+    `conversationId` or `messageId` isn't a UUID. `param` names it. Checked before sign-in and the endpoint's other checks.
+    ```json
+    { "error": "Invalid message id: expected a UUID.", "code": "chat/invalid-params", "param": "messageId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Query — 400">
+    A service key's `actingUserId` isn't a UUID.
+    ```json
+    { "error": "actingUserId: Invalid UUID format.", "code": "chat/invalid-query", "param": "actingUserId" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
@@ -103,8 +122,8 @@ An author self-delete also [closes](/v8/api-reference/reports/create-report) the
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "chat/missing-user-id" }
     ```
   </Accordion>
-  <Accordion title="Forbidden — 403 (not a member)">
-    The acting user can see the conversation but has no membership row in it: an active member of the space who hasn't opened its chat yet ([Get Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it).
+  <Accordion title="Not a Member — 403">
+    The acting user can see the conversation but has no membership row in it: an active member of the space who hasn't opened its chat yet ([Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) opens it).
     ```json
     { "error": "You are not an active member of this conversation.", "code": "chat/not-a-member" }
     ```
@@ -115,9 +134,21 @@ An author self-delete also [closes](/v8/api-reference/reports/create-report) the
     { "error": "Messages can't be sent in this conversation.", "code": "chat/conversation-read-only" }
     ```
   </Accordion>
-  <Accordion title="Forbidden — 403 (no permission)">
+  <Accordion title="Forbidden — 403">
+    The caller isn't the message's author, and isn't an active admin of the group.
     ```json
     { "error": "You do not have permission to delete this message.", "code": "chat/forbidden" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting user is suspended, also when a service key acts as them. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">
@@ -132,10 +163,19 @@ An author self-delete also [closes](/v8/api-reference/reports/create-report) the
     { "error": "Conversation not found.", "code": "chat/not-found" }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
+  <Accordion title="Message Not Found — 404">
     No message has this ID in the conversation, or it was already deleted, or it was already removed and the caller isn't its author, or the caller is a former member and it was sent after they left.
     ```json
     { "error": "Message not found.", "code": "chat/message-not-found" }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useDeleteMessage`](/v8/hooks/chat/messages/use-delete-message): the React hook
+- [`chat.deleteMessage` in the Node SDK](/v8/node-sdk/chat#deletemessage)
+- [`chat.deleteMessage` in the JS SDK](/v8/js-sdk/chat#deletemessage)
+- [Moderate Message](/v8/api-reference/spaces/moderation/moderate-message): remove a message from a space chat
+- [Handling erasure requests](/v8/erasure-requests)
+- [ChatMessage](/v8/data-models/chat-message)

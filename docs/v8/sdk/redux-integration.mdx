@@ -50,13 +50,10 @@ Integration mode needs your store to hold Sublay's two reducers and its middlewa
       **Import it from your platform package** — `@sublay/react-js`,
       `@sublay/react-native` or `@sublay/expo` — **not from `@sublay/core`.**
 
-      Account persistence is carried by an `AccountManager` component that only
-      the platform packages can supply, because the storage adapter is
-      platform-specific. Core's own `SublayIntegrationProvider` has no
-      `AccountManager`: it works, but the account map lives only in memory, so
-      stored accounts (and the per-device push state that rides on the same
-      map) do not survive a relaunch. The platform packages' version wraps
-      core's and mounts the right adapter for you.
+      Only the platform package's provider keeps the device's signed-in
+      accounts between launches. Imported from `@sublay/core`, it works, but
+      every account (and its push setting) is forgotten when the app restarts.
+      Don't install `@sublay/core`: every platform package exports all of it.
     </Warning>
 
     ```tsx
@@ -77,6 +74,41 @@ Integration mode needs your store to hold Sublay's two reducers and its middlewa
     ```
 
     Everything else works as with `SublayProvider`: every hook, signing in and out, and [several accounts on one device](/v8/sdk/authentication/multi-account) with switching between them.
+
+    On Next.js with the App Router, render both providers from a file that starts with `"use client"`, and create the store once per mount rather than at module level, so requests the server renders don't share one store:
+
+    ```tsx
+    "use client";
+
+    import { useRef, type ReactNode } from "react";
+    import { configureStore } from "@reduxjs/toolkit";
+    import { Provider } from "react-redux";
+    import {
+      SublayIntegrationProvider,
+      sublayReducers,
+      sublayApiReducer,
+      sublayMiddleware,
+    } from "@sublay/react-js";
+
+    const makeStore = () =>
+      configureStore({
+        reducer: { sublay: sublayReducers, sublayApi: sublayApiReducer },
+        middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(...sublayMiddleware),
+      });
+
+    export function StoreProvider({ children }: { children: ReactNode }) {
+      const storeRef = useRef<ReturnType<typeof makeStore> | null>(null);
+      if (!storeRef.current) storeRef.current = makeStore();
+
+      return (
+        <Provider store={storeRef.current}>
+          <SublayIntegrationProvider projectId={process.env.NEXT_PUBLIC_SUBLAY_PROJECT_ID!}>
+            {children}
+          </SublayIntegrationProvider>
+        </Provider>
+      );
+    }
+    ```
   </Step>
 </Steps>
 

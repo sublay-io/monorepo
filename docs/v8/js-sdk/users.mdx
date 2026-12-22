@@ -477,13 +477,13 @@ const { count } = await sublay.users.fetchFollowingCountByUserId({
 
 ### fetchConnectionsByUserId
 
-Returns a paginated list of the target user's accepted connections.
+Lists the accepted connections of `userId`, newest request first (by when the request was sent). Connection lists are public: any user's can be read. Requests not yet accepted are never listed. Connections are left out when either of their users has a block with the signed-in user; if the signed-in user and `userId` have a block between them, the list is empty. A `userId` that matches no user gives an empty list.
 
 **Endpoint:** [`GET /users/:userId/connections`](/v8/api-reference/users/connections/get-connections)
 
 ```typescript
 const { data, pagination } = await sublay.users.fetchConnectionsByUserId({
-  userId: "usr_abc123",
+  userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
   page: 1,
   limit: 20,
 });
@@ -494,7 +494,7 @@ const { data, pagination } = await sublay.users.fetchConnectionsByUserId({
 </ParamField>
 
 <ParamField body="page" type="number">
-  Page number (1-indexed). Defaults to `1`.
+  Page number (1-indexed): a whole number, `1` or more. Defaults to `1`.
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -502,11 +502,11 @@ const { data, pagination } = await sublay.users.fetchConnectionsByUserId({
 </ParamField>
 
 <ParamField body="query" type="string">
-  Optional search term. Filters the list to connections whose other user's username or name contains this text (case-insensitive). When omitted, no filtering is applied.
+  Search term. Keeps only the connections whose other user's username or name contains this text, ignoring case. `%` and `_` act as wildcards. Leave it out to list everyone: an empty or all-space `query` is refused with `400 connection/invalid-query`.
 </ParamField>
 
 <ParamField body="searchFields" type="string">
-  Restricts which field `query` matches against — `username` or `name`. When omitted, `query` matches either field.
+  Which field `query` matches: `username` or `name`. When omitted, `query` matches either field.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
@@ -520,19 +520,21 @@ const { data, pagination } = await sublay.users.fetchConnectionsByUserId({
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
-**Returns:** `Promise<PaginatedResponse<AcceptedConnectionRow>>` — each [`AcceptedConnectionRow`](/v8/data-models/connection#acceptedconnectionrow) is `{ id, user, status, createdAt, respondedAt }`, where `user` is the target user's connection.
+**Returns:** `Promise<PaginatedResponse<AcceptedConnectionRow>>` — each [`AcceptedConnectionRow`](/v8/data-models/connection#acceptedconnectionrow) is `{ id, user, status, createdAt, respondedAt }`, where `user` is the other user, from `userId`'s side.
+
+**Errors:** `400 connection/invalid-query` for a `page`, `limit`, `query`, `searchFields`, `include` or `spaceReputation` value that breaks its rule; `400 connection/invalid-params` for a `userId` that isn't a UUID.
 
 ---
 
 ### fetchConnectionsCountByUserId
 
-Returns the number of accepted connections for the target user.
+Counts the accepted connections of `userId`. Connections are left out when either of their users has a block with the signed-in user, so the count is `0` when the two have a block between them. A `userId` that matches no user counts `0`.
 
 **Endpoint:** [`GET /users/:userId/connections-count`](/v8/api-reference/users/connections/get-connections-count)
 
 ```typescript
 const { count } = await sublay.users.fetchConnectionsCountByUserId({
-  userId: "usr_abc123",
+  userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
 });
 ```
 
@@ -541,6 +543,8 @@ const { count } = await sublay.users.fetchConnectionsCountByUserId({
 </ParamField>
 
 **Returns:** `Promise<{ count: number }>`
+
+**Errors:** `400 connection/invalid-params` for a `userId` that isn't a UUID.
 
 ---
 
@@ -631,13 +635,13 @@ type FollowStatus =
 
 ### requestConnection
 
-Sends a connection request from the logged-in user to the target user.
+Sends a connection request from the signed-in user to `userId`. The receiver gets a [`connection-request`](/v8/data-models/app-notification#connection-request) notification (with the `notifications` bundle).
 
 **Endpoint:** [`POST /users/:userId/connection`](/v8/api-reference/users/connections/request-connection)
 
 ```typescript
 const connection = await sublay.users.requestConnection({
-  userId: "usr_target",
+  userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
   message: "Let's connect!",
 });
 ```
@@ -647,29 +651,34 @@ const connection = await sublay.users.requestConnection({
 </ParamField>
 
 <ParamField body="message" type="string | null">
-  Optional message to include with the request. `null` or an empty string for none.
+  A note to send with the request, up to 500 characters. It is stored trimmed. `null` or an empty string for none. A longer value is refused with `400 connection/invalid-body`.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+  A single value or an array; the only value is `"files"`, which adds the receiver's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
 **Returns:** `Promise<ConnectionRow>` — the pending request, with `type: "sent"` and `user` = the target. See [ConnectionRow](/v8/data-models/connection#connectionrow).
 
-When a connection already exists, a request the logged-in user sent, or an accepted connection, resolves to that row, so a repeat is safe (the stored message is kept, and the target is not notified again). A decline is silent: a request the target declined resolves as pending, like any other sent request. A request the target already sent the logged-in user, pending or declined by the logged-in user, rejects with `409 connection/request-received`; the error body carries that request as `connection`, so you can accept it instead.
+When a connection already exists, a request the signed-in user sent, or an accepted connection, resolves to that row, so a repeat is safe (the stored message is kept, and the target is not notified again). A decline is silent: a request the target declined resolves as pending, like any other sent request. A request the target already sent the signed-in user, pending or declined by the signed-in user, rejects with `409 connection/request-received`; the error body carries that request as `connection`, so you can accept it instead.
+
+**Errors:** `409 connection/request-received` as above; `400 connection/self-request` when `userId` is the signed-in user; `403 user/suspended` when the signed-in user is suspended; `404 connection/user-not-found` when `userId` doesn't exist or there is a block between the two users, in either direction; `400 connection/invalid-body` for a `message` over 500 characters.
 
 ---
 
 ### fetchConnectionStatus
 
-Returns the connection status between the logged-in user and the target user.
+Returns the connection between the signed-in user and `userId`, in either direction: whether they are connected, and the connection record whenever one exists (pending, accepted or declined). A user who doesn't exist, or one with a block between the two (a block deletes the record), reads as `{ isConnected: false }`.
 
 **Endpoint:** [`GET /users/:userId/connection`](/v8/api-reference/users/connections/get-connection-status)
 
 ```typescript
 const status = await sublay.users.fetchConnectionStatus({
-  userId: "usr_target",
+  userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
 });
+if ("connection" in status) {
+  console.log(status.connection.type, status.connection.status);
+}
 ```
 
 <ParamField body="userId" type="string" required>
@@ -677,7 +686,7 @@ const status = await sublay.users.fetchConnectionStatus({
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+  A single value or an array; the only value is `"files"`, which adds the other user's `avatarFile` inside `connection` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
 **Returns:** `Promise<ConnectionStatus>`
@@ -692,19 +701,21 @@ type ConnectionStatus =
   | { isConnected: true; connection: ConnectionRow & { status: "accepted" } };
 ```
 
-`isConnected` is `true` only once the connection is accepted. `connection` is present whenever a connection exists between the two users, pending and declined included; read its `status` and `type` to tell a request the logged-in user sent from one they received. Only the receiver sees `status: "declined"`; a request the logged-in user sent that the target declined reads as `"pending"`. See [ConnectionStatus](/v8/data-models/connection#connectionstatus).
+`isConnected` is `true` only once the connection is accepted. `connection` is present whenever a connection exists between the two users, pending and declined included; read its `status` and `type` to tell a request the signed-in user sent from one they received. Only the receiver sees `status: "declined"`; a request the signed-in user sent that the target declined reads as `"pending"`. See [ConnectionStatus](/v8/data-models/connection#connectionstatus).
+
+**Errors:** `400 connection/self-check` when `userId` is the signed-in user; `400 connection/invalid-params` for a `userId` that isn't a UUID.
 
 ---
 
 ### removeConnectionByUserId
 
-Removes the connection with the target user: disconnects an accepted connection, or withdraws a request the logged-in user sent (pending, or declined by the target). Both delete the connection. A request the logged-in user received can't be removed this way: it rejects with `403 connection/forbidden`. To decline it, use [`connections.declineConnection`](/v8/js-sdk/connections#declineconnection).
+Removes the connection with the target user: disconnects an accepted connection, or withdraws a request the signed-in user sent (pending, or declined by the target). Both delete the connection record, and nobody is notified. A request the signed-in user received can't be removed this way: it rejects with `403 connection/forbidden`. To decline it, use [`connections.declineConnection`](/v8/js-sdk/connections#declineconnection).
 
 **Endpoint:** [`DELETE /users/:userId/connection`](/v8/api-reference/users/connections/remove-connection)
 
 ```typescript
 await sublay.users.removeConnectionByUserId({
-  userId: "usr_target",
+  userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
 });
 ```
 
@@ -713,6 +724,8 @@ await sublay.users.removeConnectionByUserId({
 </ParamField>
 
 **Returns:** `Promise<void>`. It resolves with no value on success.
+
+**Errors:** `403 connection/forbidden` for a request `userId` sent; `404 connection/not-found` when there is no connection record between the two; `409 connection/not-pending` when a request was accepted while being withdrawn; `400 connection/self-disconnect` when `userId` is the signed-in user.
 
 ## Blocking
 

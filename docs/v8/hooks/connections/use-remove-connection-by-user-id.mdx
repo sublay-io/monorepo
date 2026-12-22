@@ -12,28 +12,50 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that removes a connection with another user by their `userId`, without needing the connection record ID. The server picks the action from the current state. The current user must be authenticated.
+Returns a function that removes the connection record between the signed-in user and another user, by that user's `userId`, without needing the connection ID. What happens depends on the current state:
 
-- **Accepted** — disconnects both users (the record is deleted).
-- **A request the current user sent** (pending, or declined by the other user) — withdraws the request (the record is deleted).
-- **A request the other user sent** (pending or declined) — rejects with `403 connection/forbidden`: only the requester can withdraw a request. To decline it, use [useDeclineConnection](/v8/hooks/connections/use-decline-connection).
+- **Accepted** — disconnects the two users (the record is deleted).
+- **A request the signed-in user sent** (pending, or declined by the other user) — withdraws it (the record is deleted). A new request after that notifies the other user again.
+- **A request the other user sent** (pending or declined) — rejects with `403 connection/forbidden`: only the requester can withdraw a request. To decline it, use [`useDeclineConnection`](/v8/hooks/connections/use-decline-connection).
+- **No record** — rejects with `404 connection/not-found`.
 
-<Note>
-  This hook is used internally by `useConnectionManager`'s `removeConnectionSmart` function.
-</Note>
+Nobody is notified. The user must be signed in: signed out, it throws before sending anything. Suspended users can remove. [`useConnectionManager`](/v8/hooks/connections/use-connection-manager) calls it as `removeConnectionSmart`.
 
 ## Usage Example
 
 ```tsx
-import { useRemoveConnectionByUserId } from "@sublay/react-js";
+import { useState } from "react";
+import { SublayError, useRemoveConnectionByUserId, useUser } from "@sublay/react-js";
 
-function RemoveButton({ userId }: { userId: string }) {
+export function RemoveConnectionButton({ userId }: { userId: string }) {
+  const { user } = useUser();
   const removeConnectionByUserId = useRemoveConnectionByUserId();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  if (!user || user.id === userId) return null;
+
+  const handleRemove = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await removeConnectionByUserId({ userId });
+      setMessage("Removed.");
+    } catch (err) {
+      const code = err instanceof SublayError ? err.code : undefined;
+      if (code === "connection/forbidden") setMessage("They sent you this request. Decline it instead.");
+      else if (code === "connection/not-found") setMessage("You have no connection with this user.");
+      else setMessage("Couldn't remove. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <button onClick={() => removeConnectionByUserId({ userId })}>
-      Remove Connection
-    </button>
+    <div>
+      <button onClick={handleRemove} disabled={busy}>Remove connection</button>
+      {message && <p>{message}</p>}
+    </div>
   );
 }
 ```
@@ -43,14 +65,28 @@ function RemoveButton({ userId }: { userId: string }) {
 The hook returns a function. That function accepts:
 
 <ParamField body="userId" type="string" required>
-  The ID of the user to disconnect from. Cannot be the current user's own ID.
+  The ID of the other user. The signed-in user's own ID throws before sending anything.
 </ParamField>
 
 ## Returns
 
 A `Promise<void>`. It resolves with no value once the connection is removed (the server answers `204 No Content`), and rejects if the request fails.
 
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror):
+
+| Code | Meaning |
+|---|---|
+| `connection/not-found` | There is no connection record between the two users. |
+| `connection/forbidden` | It is a request the other user sent: only they can withdraw it. |
+| `connection/not-pending` | The request was accepted while it was being withdrawn. |
+| `connection/invalid-params` | `userId` isn't a UUID. |
+
+It throws before sending anything, with no code, when signed out, when `userId` is empty, or when it is the signed-in user's own ID. The endpoint page lists every code.
+
 ## See Also
 
+- [Remove Connection (by user ID)](/v8/api-reference/users/connections/remove-connection)
 - [useRemoveConnection](/v8/hooks/connections/use-remove-connection) — remove by connection ID
 - [useConnectionManager](/v8/hooks/connections/use-connection-manager) — wraps this as `removeConnectionSmart`

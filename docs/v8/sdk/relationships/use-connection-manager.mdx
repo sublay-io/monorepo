@@ -3,14 +3,40 @@ title: "useConnectionManager"
 description: "High-level hook for managing the full connection lifecycle with a single user"
 ---
 
-`useConnectionManager` is the recommended way to implement connection UIs. It loads the connection status with a specific user on mount and exposes named actions for every state transition: send, accept, decline, withdraw, and disconnect.
+`useConnectionManager` backs a connect button on a user's profile. It loads the connection between the signed-in user and that user, in either direction, and exposes one action per step: send, accept, decline, withdraw and disconnect. This guide builds the button, the inbox of received requests, and the connections list, and shows what the hook leaves to you. Connections need the `connections` bundle; the hook's own page, [`useConnectionManager`](/v8/hooks/connections/use-connection-manager), lists every returned value.
 
-## Usage Example
+## How Connections Work
+
+One user sends a request; the two are connected once the other accepts. Two users have at most one connection record, whoever sent it. A decline is silent: the requester keeps seeing their request as pending and isn't notified, and the receiver can still accept it later. Either user removes an accepted connection; only the requester withdraws a request. A block between the two users deletes the record and prevents new requests. See the [Connection data model](/v8/data-models/connection) for every rule.
+
+From the signed-in user's side, the hook's `connectionStatus` is one of:
+
+| `connectionStatus` | Meaning | Actions that work |
+|---|---|---|
+| `"none"` | No connection record | `sendConnectionRequest` |
+| `"pending-sent"` | You sent a request (also when they declined it) | `withdrawConnectionRequest`, `removeConnectionSmart` |
+| `"pending-received"` | They sent you a request | `acceptConnectionRequest`, `declineConnectionRequest` |
+| `"declined-received"` | You declined their request | `acceptConnectionRequest` |
+| `"accepted"` | Connected | `disconnectUser`, `removeConnectionSmart` |
+
+Any other action does nothing and resolves.
+
+## A Connect Button
+
+The hook needs a signed-in user who isn't the profile's owner: signed out or on your own profile it reads `"none"`, and sending would fail. So check that before rendering the button, and give the component a `key` per account and profile, because the hook keeps its last value when either changes. The hook has no in-progress flag, so the button keeps its own.
 
 ```tsx
-import { useConnectionManager } from "@sublay/react-js";
+import { useState } from "react";
+import { SublayError, useConnectionManager, useUser } from "@sublay/react-js";
 
-function ConnectionButton({ userId }: { userId: string }) {
+export function ProfileConnectButton({ userId }: { userId: string }) {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to connect.</p>;
+  if (user.id === userId) return null;
+  return <ConnectButton key={`${user.id}:${userId}`} userId={userId} />;
+}
+
+function ConnectButton({ userId }: { userId: string }) {
   const {
     connectionStatus,
     loading,
@@ -19,117 +45,92 @@ function ConnectionButton({ userId }: { userId: string }) {
     declineConnectionRequest,
     withdrawConnectionRequest,
     disconnectUser,
+    refreshConnectionStatus,
   } = useConnectionManager({ userId });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+    } catch (err) {
+      const code = err instanceof SublayError ? err.code : undefined;
+      if (code === "connection/request-received") {
+        setError("They just sent you a request. Accept or decline it below.");
+      } else if (code === "user/suspended") {
+        setError("Your account is suspended, so you can't do that.");
+      } else if (code === "connection/user-not-found") {
+        setError("This user isn't available.");
+      } else {
+        setError("Something went wrong. Try again.");
+        await refreshConnectionStatus(); // the other user may have changed it
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const disabled = loading || busy;
   if (loading) return <button disabled>Loading...</button>;
 
-  switch (connectionStatus) {
-    case "none":
-      return <button onClick={() => sendConnectionRequest()}>Connect</button>;
-    case "pending-sent":
-      return <button onClick={withdrawConnectionRequest}>Withdraw Request</button>;
-    case "pending-received":
-      return (
+  return (
+    <div>
+      {connectionStatus === "none" && (
+        <button disabled={disabled} onClick={() => run(() => sendConnectionRequest({ message: "Let's connect!" }))}>
+          Connect
+        </button>
+      )}
+      {connectionStatus === "pending-sent" && (
+        <button disabled={disabled} onClick={() => run(withdrawConnectionRequest)}>Withdraw request</button>
+      )}
+      {(connectionStatus === "pending-received" || connectionStatus === "declined-received") && (
         <>
-          <button onClick={acceptConnectionRequest}>Accept</button>
-          <button onClick={declineConnectionRequest}>Decline</button>
+          <button disabled={disabled} onClick={() => run(acceptConnectionRequest)}>Accept</button>
+          {connectionStatus === "pending-received" && (
+            <button disabled={disabled} onClick={() => run(declineConnectionRequest)}>Decline</button>
+          )}
         </>
-      );
-    case "accepted":
-      return <button onClick={disconnectUser}>Disconnect</button>;
-    case "declined-received":
-      return (
-        <>
-          <span>You declined this request</span>
-          <button onClick={acceptConnectionRequest}>Accept</button>
-        </>
-      );
-  }
+      )}
+      {connectionStatus === "accepted" && (
+        <button disabled={disabled} onClick={() => run(disconnectUser)}>Remove connection</button>
+      )}
+      {error && <p>{error}</p>}
+    </div>
+  );
 }
 ```
 
-## Parameters
+## What the Hook Does and Doesn't Do
 
-<ParamField body="userId" type="string" required>
-  The ID of the user whose connection relationship to manage.
-</ParamField>
+- **No optimistic update.** `connectionStatus` changes after the server answers, to the row it returns.
+- **Actions reject on failure** with a [`SublayError`](/v8/hooks/overview#sublayerror): `user/suspended` for a suspended user, `connection/user-not-found` for a user who doesn't exist or a block. One exception changes the state too: when the other user sent a request first, `sendConnectionRequest` rejects with `connection/request-received` and the state becomes their request, ready to accept.
+- **No double-click guard**, so keep your own busy flag, as above.
+- **The state isn't live.** The hook doesn't hear when the other user answers or withdraws; call `refreshConnectionStatus` (it never rejects) to catch up, as the example does after an unexpected failure.
+- **Lists, counts and notifications.** The hook reloads no list or count. A request sends the receiver a [`connection-request`](/v8/data-models/app-notification#connection-request) notification, and an acceptance sends the requester a [`connection-accepted`](/v8/data-models/app-notification#connection-accepted) one (with the `notifications` bundle); the notification's `metadata.connectionId` is the record's ID.
 
-## Returns
+## The Inbox of Requests
 
-<ResponseField name="connectionStatus" type="ConnectionState">
-  The current relationship state. One of: `"none"` | `"pending-sent"` | `"pending-received"` | `"accepted"` | `"declined-received"`. It is the connection's `status`, joined with its `type` while pending or declined (`"pending-sent"`: the current user sent the request), or `"none"` when no connection exists. A decline is silent, so a requester whose request was declined still sees `"pending-sent"`; only the receiver sees `"declined-received"`, and can still accept the request.
-</ResponseField>
+Received requests are listed by [`useFetchReceivedPendingConnections`](/v8/hooks/connections/use-fetch-received-pending-connections); answer them with [`useAcceptConnection`](/v8/hooks/connections/use-accept-connection) and [`useDeclineConnection`](/v8/hooks/connections/use-decline-connection), by the row's `id`. That page has a complete inbox with accept and decline. Requests the user declined leave the inbox; the profile button above still shows them as `"declined-received"` with an Accept button. The requester's own outbox is [`useFetchSentPendingConnections`](/v8/hooks/connections/use-fetch-sent-pending-connections), which lists declined requests as pending.
 
-<ResponseField name="connectionId" type="string | null">
-  The ID of the connection record, if one exists.
-</ResponseField>
+## Connection Lists and Counts
 
-<ResponseField name="connection" type="ConnectionRow | null">
-  The connection record seen from the current user's side, or `null` when there is none. See [ConnectionRow](/v8/data-models/connection#connectionrow).
-  <Expandable title="properties">
-    <ResponseField name="id" type="string">
-      ID of the connection record (the same value as `connectionId`).
-    </ResponseField>
-    <ResponseField name="user" type="UserSummary">
-      The target user, as a [user summary](/v8/data-models/user#user-summary).
-    </ResponseField>
-    <ResponseField name="type" type='"sent" | "received"'>
-      Whether the current user sent or received the request.
-    </ResponseField>
-    <ResponseField name="message" type="string | null">
-      The note sent with the request, or `null`.
-    </ResponseField>
-    <ResponseField name="status" type='"pending" | "accepted" | "declined"'>
-      The connection's stored state.
-    </ResponseField>
-    <ResponseField name="createdAt" type="string">
-      ISO timestamp of when the request was sent.
-    </ResponseField>
-    <ResponseField name="respondedAt" type="string | null">
-      ISO timestamp of when the request was accepted or declined; `null` while pending.
-    </ResponseField>
-  </Expandable>
-</ResponseField>
+- The signed-in user's own connections: [`useFetchConnections`](/v8/hooks/connections/use-fetch-connections) and [`useFetchConnectionsCount`](/v8/hooks/connections/use-fetch-connections-count).
+- Any user's connections, readable signed out: [`useFetchConnectionsByUserId`](/v8/hooks/connections/use-fetch-connections-by-user-id) and [`useFetchConnectionsCountByUserId`](/v8/hooks/connections/use-fetch-connections-count-by-user-id). When the signed-in user and that user have a block between them, the list is empty and the count `0`.
 
-<ResponseField name="loading" type="boolean">
-  `true` while the initial status is being fetched.
-</ResponseField>
+Each list hook page has a complete list with "Load more".
 
-<ResponseField name="sendConnectionRequest" type="(props?: { message?: string }) => Promise<void>">
-  Sends a connection request to the target user. Takes an optional `message` to send with the request: `sendConnectionRequest({ message: "Hi!" })`. Only active when status is `"none"`. When the server answers with an existing row (you had already sent a request, or you were connected meanwhile), the state takes that row. When the other user sent you a request meanwhile (`409 connection/request-received`), the call fails and the state takes their request from the error body, so `connectionStatus` becomes `"pending-received"` (or `"declined-received"` for a request you declined) and `acceptConnectionRequest` works.
-</ResponseField>
+## From Your Server
 
-<ResponseField name="acceptConnectionRequest" type="() => Promise<void>">
-  Accepts an incoming connection request. Only active when status is `"pending-received"` or `"declined-received"`.
-</ResponseField>
-
-<ResponseField name="declineConnectionRequest" type="() => Promise<void>">
-  Declines an incoming connection request. Only active when status is `"pending-received"`.
-</ResponseField>
-
-<ResponseField name="withdrawConnectionRequest" type="() => Promise<void>">
-  Withdraws a pending outgoing request. Only active when status is `"pending-sent"`.
-</ResponseField>
-
-<ResponseField name="disconnectUser" type="() => Promise<void>">
-  Removes an accepted connection. Only active when status is `"accepted"`.
-</ResponseField>
-
-<ResponseField name="removeConnectionSmart" type="() => Promise<void>">
-  Removes the connection by user ID: disconnects when status is `"accepted"`, and withdraws the request when status is `"pending-sent"`. Does nothing when status is `"none"`, `"pending-received"` or `"declined-received"`: only the requester can withdraw a request, so to decline a received request call `declineConnectionRequest`. Useful as a generic "remove" action when the exact state doesn't matter.
-</ResponseField>
-
-<ResponseField name="refreshConnectionStatus" type="() => Promise<void>">
-  Re-fetches the connection status from the server. A failed request doesn't reject: it is logged and `connectionStatus` becomes `"none"`.
-</ResponseField>
-
-<Note>
-  The current user must be signed in. The hook performs no action if `userId` matches the authenticated user's own ID.
-</Note>
+With a service key, the Node SDK acts as any user through `actingUserId`: [`users.requestConnection`](/v8/node-sdk/users#requestconnection) sends a request on a user's behalf (the receiver gets the same notification), and the [`connections`](/v8/node-sdk/connections) module lists, accepts, declines and removes.
 
 ## See Also
 
+- [`useConnectionManager` hook](/v8/hooks/connections/use-connection-manager)
+- [Relationships overview](/v8/sdk/relationships/overview)
 - [useRequestConnection](/v8/hooks/connections/use-request-connection)
 - [useAcceptConnection](/v8/hooks/connections/use-accept-connection)
 - [useDeclineConnection](/v8/hooks/connections/use-decline-connection)
 - [useFetchConnectionStatus](/v8/hooks/connections/use-fetch-connection-status)
+- [Connection data model](/v8/data-models/connection)

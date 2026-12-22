@@ -10,12 +10,12 @@ description: "Withdraw a pending request or disconnect an accepted connection by
 | **Bundle** | [`connections`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Removes a connection record by its ID. The behavior depends on the connection's current status:
+Removes a connection record by its ID, acting as the signed-in user or the user a service key names in `actingUserId`. What happens depends on the connection's status:
 
-- **Accepted** — either connected user can disconnect (record is deleted).
-- **A request** (pending, or declined by the receiver) — only the requester can withdraw it (record is deleted). A new request after that notifies the receiver again. The receiver gets `403 connection/forbidden`; to decline a pending request, use [Decline Connection](/v8/api-reference/connections/decline-connection). To stop hearing from the requester, the receiver blocks them: blocking deletes requests in both directions.
+- **Accepted** — either connected user can disconnect (the record is deleted).
+- **A request** (pending, or declined by the receiver) — only the requester can withdraw it (the record is deleted). A new request after that notifies the receiver again. The receiver gets `403 connection/forbidden`; to decline a pending request, use [Decline Connection](/v8/api-reference/connections/decline-connection). To stop hearing from the requester, the receiver blocks them: blocking deletes requests in both directions.
 
-A connection the acting user isn't part of answers exactly like one that doesn't exist (`404 connection/not-found`), whatever its status.
+A connection the acting user isn't part of answers exactly like one that doesn't exist (`404 connection/not-found`), whatever its status. Suspended users may remove and withdraw. Nobody is notified, and nothing changes reputation; notifications already sent stay.
 
 Use [Remove Connection (by user ID)](/v8/api-reference/users/connections/remove-connection) if you only have the other user's ID.
 
@@ -38,6 +38,26 @@ On success, returns HTTP `204 No Content` with no body.
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Params — 400">
+    ```json
+    {
+      "error": "Invalid connection id: expected a UUID.",
+      "code": "connection/invalid-params",
+      "param": "connectionId"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Query — 400">
+    A service key sent an `actingUserId` that isn't a UUID.
+
+    ```json
+    {
+      "error": "actingUserId: Invalid UUID format.",
+      "code": "connection/invalid-query",
+      "param": "actingUserId"
+    }
+    ```
+  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -117,4 +137,8 @@ On success, returns HTTP `204 No Content` with no body.
 ## See Also
 
 - [`useRemoveConnection` hook](/v8/hooks/connections/use-remove-connection)
+- [`useConnectionManager` hook](/v8/hooks/connections/use-connection-manager)
+- [Node SDK: `connections.removeConnection`](/v8/node-sdk/connections#removeconnection)
+- [JS SDK: `connections.removeConnection`](/v8/js-sdk/connections#removeconnection)
 - [Remove Connection (by user ID)](/v8/api-reference/users/connections/remove-connection)
+- [Connection data model](/v8/data-models/connection)

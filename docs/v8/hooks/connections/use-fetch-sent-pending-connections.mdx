@@ -1,6 +1,6 @@
 ---
 title: "Fetch sent pending connections"
-description: "Fetch connection requests sent by the current user that are still pending"
+description: "Fetch the connection requests the signed-in user sent that aren't accepted yet"
 icon: "plug"
 ---
 
@@ -12,34 +12,97 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that fetches the paginated list of connection requests the current authenticated user has sent that have not yet been accepted. A decline is silent, so a request the receiver declined is listed too, as pending.
+Returns a function that fetches the connection requests the signed-in user sent that haven't been accepted or withdrawn, a page at a time, newest first. Each entry is a connection row with the receiver as `user`. A decline is silent, so a request the receiver declined is listed too, as pending: the requester can't tell the two apart. Requests with a block between the receiver and the signed-in user are left out (with the `moderation` bundle); a block deletes them anyway.
 
-<Note>
-  Users with a block between them and you, in either direction, are excluded
-  from the results. Requires the `moderation` bundle.
-</Note>
+The user must be signed in: signed out, it throws before sending anything. To withdraw a request, pass its `id` to [`useRemoveConnection`](/v8/hooks/connections/use-remove-connection). The hook keeps no list: your component holds the rows and reloads them when the signed-in user changes, as the example does.
 
 ## Usage Example
 
-```tsx
-import { useFetchSentPendingConnections } from "@sublay/react-js";
+Sent requests with a withdraw button. Withdrawing removes the request from the server's list and shifts the later pages, so the example loads the first page again after each withdrawal.
 
-function SentRequests() {
-  const fetchSentPendingConnections = useFetchSentPendingConnections();
-  const [requests, setRequests] = useState([]);
+```tsx
+import { useEffect, useRef, useState } from "react";
+import {
+  useFetchSentPendingConnections,
+  useRemoveConnection,
+  useUser,
+  type ConnectionRow,
+} from "@sublay/react-js";
+
+const PAGE_SIZE = 20;
+
+export function SentRequests() {
+  const { user } = useUser();
+  const fetchSent = useFetchSentPendingConnections();
+  const removeConnection = useRemoveConnection();
+  const [rows, setRows] = useState<ConnectionRow[]>([]);
+  const [nextPage, setNextPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const requestRef = useRef(0);
+
+  const loadPage = async (page: number) => {
+    const request = ++requestRef.current;
+    setLoading(true);
+    setFailed(false);
+    setHasMore(false); // hide "Load more" until this page is in
+    try {
+      const res = await fetchSent({ page, limit: PAGE_SIZE });
+      if (request !== requestRef.current) return; // a newer load started
+      setRows((prev) =>
+        page === 1 ? res.data : [...prev, ...res.data.filter((r) => !prev.some((p) => p.id === r.id))]
+      );
+      setNextPage(page + 1);
+      setHasMore(res.pagination.hasMore);
+    } catch {
+      if (request === requestRef.current) setFailed(true);
+    } finally {
+      if (request === requestRef.current) setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    fetchSentPendingConnections({ page: 1 }).then((res) => {
-      setRequests(res.data);
-    });
-  }, []);
+    // Start over on an account switch: the list belongs to the signed-in user.
+    requestRef.current++;
+    setRows([]);
+    setNextPage(1);
+    setHasMore(false);
+    setFailed(false);
+    if (user) void loadPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+
+  const withdraw = async (row: ConnectionRow) => {
+    setBusyId(row.id); // one withdrawal at a time: no double clicks
+    try {
+      await removeConnection({ connectionId: row.id });
+    } catch {
+      // Already accepted or withdrawn: the reload below shows where it stands.
+    } finally {
+      setBusyId(null);
+      void loadPage(1);
+    }
+  };
+
+  if (!user) return <p>Sign in to see your sent requests.</p>;
 
   return (
-    <ul>
-      {requests.map(({ id, user }) => (
-        <li key={id}>Pending request to {user.name}</li>
-      ))}
-    </ul>
+    <div>
+      <ul>
+        {rows.map((row) => (
+          <li key={row.id}>
+            Request to {row.user.name ?? row.user.username ?? "Unnamed user"}
+            <button onClick={() => void withdraw(row)} disabled={busyId !== null}>Withdraw</button>
+          </li>
+        ))}
+      </ul>
+      {loading && <p>Loading...</p>}
+      {failed && <button onClick={() => void loadPage(nextPage)}>Couldn't load. Try again</button>}
+      {hasMore && !loading && <button onClick={() => void loadPage(nextPage)}>Load more</button>}
+      {!loading && !failed && rows.length === 0 && <p>No pending requests.</p>}
+    </div>
   );
 }
 ```
@@ -51,7 +114,7 @@ Every optional parameter also takes `null`, meaning not set: it is left out of t
 The hook returns a function. That function accepts:
 
 <ParamField body="page" type="number">
-  Page number to fetch. Defaults to `1`.
+  Page number to fetch: a whole number, `1` or more. Defaults to `1`. Any other value is refused with `400 connection/invalid-query`.
 </ParamField>
 
 <ParamField body="limit" type="number">
@@ -64,16 +127,16 @@ The hook returns a function. That function accepts:
 
 ## Returns
 
-A `PaginatedResponse<ConnectionRow>`:
+The function resolves to a `PaginatedResponse<ConnectionRow>`, newest request first:
 
 <ResponseField name="data" type="ConnectionRow[]">
   Array of pending requests. See [ConnectionRow](/v8/data-models/connection#connectionrow).
   <Expandable title="ConnectionRow properties">
     <ResponseField name="id" type="string">
-      ID of the connection record.
+      ID of the connection record. [`useRemoveConnection`](/v8/hooks/connections/use-remove-connection) takes it to withdraw the request.
     </ResponseField>
     <ResponseField name="user" type="UserSummary">
-      The user the request was sent to. Public profile fields only. See [user summary](/v8/data-models/user#user-summary).
+      The user the request was sent to. See [user summary](/v8/data-models/user#user-summary).
     </ResponseField>
     <ResponseField name="type" type='"sent"'>
       Always `"sent"` in this list.
@@ -82,22 +145,27 @@ A `PaginatedResponse<ConnectionRow>`:
       The note sent with the request, or `null`.
     </ResponseField>
     <ResponseField name="status" type='"pending"'>
-      Always `"pending"` in this list.
+      Always `"pending"` in this list, including for a request the receiver declined.
     </ResponseField>
     <ResponseField name="createdAt" type="string">
       ISO timestamp of when the request was sent.
     </ResponseField>
     <ResponseField name="respondedAt" type="null">
-      Always `null` while the request is pending.
+      Always `null` in this list.
     </ResponseField>
   </Expandable>
 </ResponseField>
 
 <ResponseField name="pagination" type="object">
-  Pagination metadata including `page`, `pageSize`, `totalPages`, `totalItems`, and `hasMore`.
+  `page`, `pageSize`, `totalPages`, `totalItems` and `hasMore`. Ask for `page + 1` while `hasMore` is `true`.
 </ResponseField>
+
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). The code a caller may meet is `connection/invalid-query`, for a `page`, `limit` or `include` value that breaks its rule (`param` names it). It throws before sending anything, with no code, when signed out. The endpoint page lists every code.
 
 ## See Also
 
+- [Fetch Sent Pending Connections](/v8/api-reference/connections/fetch-sent-pending)
 - [useFetchReceivedPendingConnections](/v8/hooks/connections/use-fetch-received-pending-connections) — incoming requests
 - [useRemoveConnection](/v8/hooks/connections/use-remove-connection) — withdraw a sent request

@@ -10,53 +10,85 @@ description: "Send a connection request to a user"
 | **Bundle** | [`connections`](/v8/bundles) |
 | **Rate limit** | 25 requests per 5 minutes per IP |
 
-Sends a connection request from the authenticated user to the specified user. An optional message can be included. A notification is sent to the receiving user.
+Sends a connection request from the signed-in user, or the user a service key names in `actingUserId`, to the user in the path. The two users are connected once the receiver [accepts](/v8/api-reference/connections/accept-connection) it. Any user may request any other user; nobody can request themselves.
 
-When a connection between the two users already exists:
+Two users have at most one connection record between them, whoever sent it. When one already exists:
 
-- **You already sent a request**, or **you are already connected**: `200` with the existing connection row. The stored message is kept (a new `message` is ignored) and no second notification is sent. This includes a request the other user declined: a decline is silent, so the requester always sees their request as pending (`status: "pending"`, `respondedAt: null`).
+- **You already sent a request**, or **you are already connected**: `200` with the existing [connection row](/v8/data-models/connection#connectionrow). The stored message is kept (a new `message` is ignored) and no second notification is sent. This includes a request the other user declined: a decline is silent, so the requester always sees their request as pending (`status: "pending"`, `respondedAt: null`), and repeating it changes nothing. To send a fresh request, withdraw the old one with [Remove Connection](/v8/api-reference/users/connections/remove-connection) first.
 - **The other user already sent you a request**, pending or declined by you: `409 connection/request-received`, with their request in the body as `connection`, so your app can offer to [accept it](/v8/api-reference/connections/accept-connection).
 
-When the two users send each other a request through this endpoint at the same time, one request is created: one call gets `201`, the other `409 connection/request-received`.
+When the two users send each other a request at the same time, one request is created: one call gets `201`, the other `409 connection/request-received`.
 
 ## Path Parameters
 
 <ParamField path="userId" type="string" required>
-  The Sublay user ID (UUID) of the user to send a connection request to.
+  The Sublay user ID (UUID) of the user to send the request to.
 </ParamField>
 
 ## Body Parameters
 
 <ParamField body="message" type="string | null">
-  Optional message to include with the connection request, up to 500 characters. `null` or an empty string for no message; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
+  A note to send with the request, up to 500 characters (an emoji counts as one). It is stored trimmed. `null`, an empty string or only spaces for no message; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set). A longer value, or one that isn't a string, is refused with `400 connection/invalid-body` and `param: "message"`. Only the two users ever see it.
 </ParamField>
 
 <ParamField body="include" type="string | string[]">
-  `files` — adds the user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. In the body, as a string or an array; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  `files` — adds the receiver's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. In the body, as a string or an array; matching ignores case. An unknown value is refused with `400 connection/invalid-body`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as, who sends the connection request. A user token always acts as its own user and must not send it (`400 connection/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, who sends the request. A user token always acts as its own user and must not send it (`400 connection/acting-user-not-allowed`).
 </ParamField>
+
+## Who May Request Whom
+
+- The requester must not be [suspended](/v8/sdk/moderation/suspensions): a suspended user gets `403 user/suspended`, also when a service key acts as them. Requesting a suspended user is allowed.
+- If either user has blocked the other, the answer is `404 connection/user-not-found`, the same as for a user who doesn't exist, so a block isn't revealed. Blocks need the `moderation` bundle. Blocking someone also deletes the connection record between the two users, whatever its status.
+- The user in the path must exist in the project. Deleting a user deletes every connection and request to and from them.
+
+## Notification
+
+A new request sends the receiver a [`connection-request`](/v8/data-models/app-notification#connection-request) notification (action `open-profile`), naming the requester, with the request's `connectionId` in its metadata. It needs the `notifications` bundle; with it, the notification also sends the [`notification.created` webhook](/v8/webhooks) and, where the project has push set up, a [push](/v8/push-notifications). Repeating a request sends nothing. Withdrawing a request and sending it again is a new request, so it sends a new notification. Requests change no one's reputation.
 
 ## Response
 
-Returns HTTP `201` with the created [connection row](/v8/data-models/connection#connectionrow), or HTTP `200` with the existing row when your request is already pending or the two of you are already connected. The body is the same in both cases:
+Returns HTTP `201` with the created [connection row](/v8/data-models/connection#connectionrow), or HTTP `200` with the existing row when your request is already there or the two of you are already connected. The body has the same shape in both cases:
+
+```json
+{
+  "id": "8f0c2d4e-6a1b-4c3d-9e2f-1a0b9c8d7e6f",
+  "user": {
+    "id": "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
+    "foreignId": null,
+    "role": "visitor",
+    "name": "Jane",
+    "username": "jane",
+    "avatar": null,
+    "avatarFileId": null,
+    "reputation": 12,
+    "metadata": {}
+  },
+  "type": "sent",
+  "message": "Great meeting you at the event!",
+  "status": "pending",
+  "createdAt": "2026-03-01T12:00:00.000Z",
+  "respondedAt": null
+}
+```
 
 <ResponseField name="id" type="string">
-  ID of the connection record. Pass it to [Remove Connection](/v8/api-reference/connections/remove-connection) to withdraw the request.
+  ID of the connection record (UUID). The requester passes it to [Remove Connection](/v8/api-reference/connections/remove-connection) to withdraw the request.
 </ResponseField>
 
 <ResponseField name="user" type="object">
-  A [user summary](/v8/data-models/user#user-summary) of the user the request was sent to (the user in the path); its `avatarFile` comes with `include=files`.
+  A [user summary](/v8/data-models/user#user-summary) of the user in the path; its `avatarFile` comes with `include=files`.
 </ResponseField>
 
 <ResponseField name="type" type="string">
-  `"sent"` when the authenticated user sent the request, `"received"` when the other user did. Always `"sent"` on a `201`; an existing accepted connection the other user started answers `"received"`.
+  `"sent"` when you sent the request, `"received"` when the other user did. Always `"sent"` on a `201`; an existing accepted connection the other user started answers `"received"`.
 </ResponseField>
 
 <ResponseField name="message" type="string | null">
-  The note sent with the request, or `null`.
+  The note stored with the request, or `null`. On a `200` it is the original note.
 </ResponseField>
 
 <ResponseField name="status" type="string">
@@ -68,12 +100,32 @@ Returns HTTP `201` with the created [connection row](/v8/data-models/connection#
 </ResponseField>
 
 <ResponseField name="respondedAt" type="string | null">
-  When the request was accepted, or `null` while it is pending.
+  When the request was accepted, or `null` while it reads as pending.
 </ResponseField>
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Body — 400">
+    A `message` that is too long or not a string, an unknown `include` value, or an `actingUserId` that isn't a UUID. `param` names the field.
+
+    ```json
+    {
+      "error": "message: Too big: expected string to have <=500 characters.",
+      "code": "connection/invalid-body",
+      "param": "message"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Params — 400">
+    ```json
+    {
+      "error": "Invalid user id: expected a UUID.",
+      "code": "connection/invalid-params",
+      "param": "userId"
+    }
+    ```
+  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -93,10 +145,24 @@ Returns HTTP `201` with the created [connection row](/v8/data-models/connection#
     ```
   </Accordion>
   <Accordion title="Self-Request — 400">
+    The user in the path is the requester.
+
     ```json
     {
       "error": "A user cannot send a connection request to themselves.",
       "code": "connection/self-request"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The requester is suspended, also when a service key acts as them. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
     }
     ```
   </Accordion>
@@ -107,7 +173,7 @@ Returns HTTP `201` with the created [connection row](/v8/data-models/connection#
     { "error": "No user with this actingUserId exists in this project.", "code": "connection/user-not-found" }
     ```
 
-    Otherwise, the user to connect with doesn't exist, or one of the two users has blocked the other. Both get the same answer:
+    Otherwise, the user in the path doesn't exist, the requester no longer exists (a deleted user's token still works for a short while), or one of the two users has blocked the other. All get the same answer:
 
     ```json
     {
@@ -117,18 +183,29 @@ Returns HTTP `201` with the created [connection row](/v8/data-models/connection#
     ```
   </Accordion>
   <Accordion title="Request Received — 409">
-    The other user already sent you a connection request, still pending or one you declined. `connection` is that request, as a [connection row](/v8/data-models/connection#connectionrow) seen from your side (`type: "received"`, `status` `"pending"` or `"declined"`); accept it with [Accept Connection](/v8/api-reference/connections/accept-connection).
+    The other user already sent you a connection request, still pending or one you declined. `connection` is that request, as a [connection row](/v8/data-models/connection#connectionrow) seen from your side (`type: "received"`, `status` `"pending"` or `"declined"`, `user` the other user); accept it with [Accept Connection](/v8/api-reference/connections/accept-connection) using `connection.id`. Your `message` is not stored.
+
     ```json
     {
       "error": "This user has already sent you a connection request.",
       "code": "connection/request-received",
       "connection": {
-        "id": "8f0c…",
-        "user": { "id": "…", "username": "…" },
+        "id": "8f0c2d4e-6a1b-4c3d-9e2f-1a0b9c8d7e6f",
+        "user": {
+          "id": "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
+          "foreignId": null,
+          "role": "visitor",
+          "name": "Jane",
+          "username": "jane",
+          "avatar": null,
+          "avatarFileId": null,
+          "reputation": 12,
+          "metadata": {}
+        },
         "type": "received",
         "message": "Hi!",
         "status": "pending",
-        "createdAt": "2026-11-18T10:00:00.000Z",
+        "createdAt": "2026-03-01T12:00:00.000Z",
         "respondedAt": null
       }
     }
@@ -139,4 +216,9 @@ Returns HTTP `201` with the created [connection row](/v8/data-models/connection#
 ## See Also
 
 - [`useRequestConnection` hook](/v8/hooks/connections/use-request-connection)
+- [`useConnectionManager` hook](/v8/hooks/connections/use-connection-manager), for a connect button
+- [Node SDK: `users.requestConnection`](/v8/node-sdk/users#requestconnection)
+- [JS SDK: `users.requestConnection`](/v8/js-sdk/users#requestconnection)
+- [Fetch Connection Status](/v8/api-reference/users/connections/get-connection-status)
+- [Remove Connection (by user ID)](/v8/api-reference/users/connections/remove-connection)
 - [Connection data model](/v8/data-models/connection)

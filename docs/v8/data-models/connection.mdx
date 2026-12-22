@@ -1,39 +1,45 @@
 ---
 title: "Connection"
-description: "The connection row and connection status shapes for bidirectional user relationships"
+description: "The connection row and connection status shapes for two-way user relationships"
 ---
 
-A connection is a bidirectional relationship between two users that requires mutual acceptance. The connection lifecycle goes through request → accept/decline. A decline is silent: only the receiver sees a request as `"declined"`, and the requester keeps seeing it as `"pending"`. The receiver can still accept a request they declined. Every connection the API returns uses one row shape, seen from one user's side; lists of accepted connections use a shorter version of it.
+A connection is a two-way relationship between two users: one user sends a request, and the two are connected once the other accepts. Connections need the `connections` bundle. Unlike a [follow](/v8/data-models/follow), nothing happens without the other user's answer. A decline is silent: only the receiver sees a request as `"declined"`, and the requester keeps seeing it as `"pending"`. The receiver can still accept a request they declined.
 
-## ConnectionRow
+Every connection the API returns is seen from one user's side: `user` is always the other user. Requests carry their direction (`type`) and note (`message`); lists of accepted connections leave those out.
 
-Returned wherever a connection is read as a request by one of its two users: [Request Connection](/v8/api-reference/users/connections/request-connection), [Accept Connection](/v8/api-reference/connections/accept-connection), [Decline Connection](/v8/api-reference/connections/decline-connection), the [received](/v8/api-reference/connections/fetch-received-pending) and [sent](/v8/api-reference/connections/fetch-sent-pending) pending lists, and the [connection status check](/v8/api-reference/users/connections/get-connection-status).
+## Properties
+
+### ConnectionRow
+
+Returned wherever one of the two users reads a connection as a request: [Request Connection](/v8/api-reference/users/connections/request-connection), [Accept Connection](/v8/api-reference/connections/accept-connection), [Decline Connection](/v8/api-reference/connections/decline-connection), the [received](/v8/api-reference/connections/fetch-received-pending) and [sent](/v8/api-reference/connections/fetch-sent-pending) pending lists, the [connection status check](/v8/api-reference/users/connections/get-connection-status), and the `connection` in a `409 connection/request-received` body.
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `id` | `string` | The connection record's ID (UUID). Accept, decline and remove-by-ID take it. |
-| `user` | `UserSummary` | The other user in the connection (the counterpart of the caller). A [`UserSummary`](/v8/data-models/user#user-summary); its `avatarFile` comes with `include=files`. |
-| `type` | `"sent" \| "received"` | Whether the caller sent or received the request. |
-| `message` | `string \| null` | The note sent with the request, or `null`. |
-| `status` | `ConnectionRowStatus` | The connection's state: `"pending"`, `"accepted"` or `"declined"`. Only the receiver sees `"declined"`; for the requester a declined request reads `"pending"`. |
+| `id` | `string` | The connection record's ID (UUID). Accept, decline and [Remove Connection](/v8/api-reference/connections/remove-connection) take it. |
+| `user` | `UserSummary` | The other user in the connection, seen from the caller. A [`UserSummary`](/v8/data-models/user#user-summary); its `avatarFile` comes with `include=files`. |
+| `type` | `"sent" \| "received"` | Whether the caller sent or received the request. Kept after the request is accepted. |
+| `message` | `string \| null` | The note sent with the request, trimmed, or `null`. |
+| `status` | `"pending" \| "accepted" \| "declined"` | The connection's state. Only the receiver sees `"declined"`; for the requester a declined request reads `"pending"`. |
 | `createdAt` | `string` | ISO timestamp of when the request was sent. |
 | `respondedAt` | `string \| null` | ISO timestamp of when the receiver accepted or declined; `null` while pending, and for the requester of a declined request. |
 
-## AcceptedConnectionRow
+### AcceptedConnectionRow
 
-Returned by the accepted-connection lists, [Fetch Connections](/v8/api-reference/connections/fetch-connections) and [Fetch Connections by User ID](/v8/api-reference/users/connections/get-connections), for every caller. It is the `ConnectionRow` without `type` and `message`.
+Returned by the accepted-connection lists, [Fetch Connections](/v8/api-reference/connections/fetch-connections) and [Fetch Connections by User ID](/v8/api-reference/users/connections/get-connections), for every caller. It is the `ConnectionRow` without `type` and `message`: the note stays private to the two users.
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `id` | `string` | The connection record's ID (UUID). |
-| `user` | `UserSummary` | The connected user: the caller's counterpart on Fetch Connections, the counterpart of `:userId` on Fetch Connections by User ID. A [`UserSummary`](/v8/data-models/user#user-summary); its `avatarFile` comes with `include=files`. |
+| `id` | `string` | The connection record's ID (UUID). Only the two connected users may pass it to [Remove Connection](/v8/api-reference/connections/remove-connection). |
+| `user` | `UserSummary` | The connected user: the caller's counterpart on Fetch Connections, the counterpart of the user in the path on Fetch Connections by User ID. A [`UserSummary`](/v8/data-models/user#user-summary); its `avatarFile` comes with `include=files`, and a `spaceReputation` number with `spaceReputationId`. |
 | `status` | `"accepted"` | Always `"accepted"` in these lists. |
-| `createdAt` | `string` | ISO timestamp of when the request was sent. |
+| `createdAt` | `string` | ISO timestamp of when the request was sent. The lists are ordered by it, newest first. |
 | `respondedAt` | `string` | ISO timestamp of when the connection was accepted. |
 
-## ConnectionStatus
+Lists come in the standard [page envelope](/v8/api-reference/getting-started#pagination), `{ data, pagination }`, newest request first (by `createdAt`). The count endpoints answer `{ count: number }`.
 
-Returned by the [connection status check](/v8/api-reference/users/connections/get-connection-status).
+### ConnectionStatus
+
+Returned by [Fetch Connection Status](/v8/api-reference/users/connections/get-connection-status): the acting user's connection with the user in the path, whichever of the two sent the request.
 
 ```ts
 type ConnectionStatus =
@@ -45,23 +51,40 @@ type ConnectionStatus =
   | { isConnected: true; connection: ConnectionRow & { status: "accepted" } };
 ```
 
-`isConnected` is `true` only when `connection.status` is `"accepted"`. A pending or declined request comes back as `isConnected: false` **with** a `connection`, so check for `connection` to tell whether the two users have any connection record; read its `status` and `type` to tell a request you sent from one you received.
+`isConnected` is `true` only when `connection.status` is `"accepted"`. A pending or declined request comes back as `isConnected: false` **with** a `connection`, so check for `connection` to tell whether the two users have any connection record, and read its `status` and `type` to tell a request you sent from one you received.
 
-## Pagination
+| State | `isConnected` | `connection` |
+|-------|---------------|--------------|
+| No connection record | `false` | absent |
+| You sent a pending request | `false` | `status: "pending"`, `type: "sent"` |
+| You received a pending request | `false` | `status: "pending"`, `type: "received"` |
+| You declined their request | `false` | `status: "declined"`, `type: "received"` |
+| They declined your request | `false` | `status: "pending"`, `type: "sent"`, `respondedAt: null` |
+| Connected | `true` | `status: "accepted"` |
 
-Connection list responses include a `pagination` object:
+## Rules
 
-| Property | Type | Description |
-|----------|------|-------------|
-| `page` | `number` | The current page number. |
-| `pageSize` | `number` | The page size used for this response. |
-| `totalPages` | `number` | Total number of pages. |
-| `totalItems` | `number` | Total number of connections in the list. |
-| `hasMore` | `boolean` | Whether more pages exist after this one. |
+- **Nobody connects with themselves** (`400 connection/self-request`).
+- **One connection record per pair.** Requesting again answers `200` with your existing request or connection, keeps the stored message and sends no second notification. If the other user already sent you a request, pending or declined by you, your request is refused with `409 connection/request-received`, and the body carries their request so you can accept it. Two users requesting each other at the same time end up with one request.
+- **Only the receiver answers.** The receiver accepts or declines (`403 connection/forbidden` for the requester). A declined request can still be accepted; an accepted one can't be declined.
+- **Declines are silent.** The requester is never told: their request keeps reading as pending, repeating it changes nothing, and it stays in their sent list. The receiver no longer sees it in their received list, only in the status check.
+- **Removing.** Either user removes an accepted connection. Only the requester withdraws a request (pending or declined), and the receiver can't remove it (`403 connection/forbidden`). Both delete the record, so the two users can start again: a new request notifies the receiver again.
+- **Suspended users** can't request, accept or decline (`403 user/suspended`), also when a service key acts as them. They can withdraw, disconnect, read their lists, and receive requests.
+- **Blocks.** A user can't request someone they have blocked or who has blocked them (`404 connection/user-not-found`, the same as for a user who doesn't exist). Blocking deletes the connection record between the two users, whatever its status. The lists and counts leave out users with a block between them and the viewer. Blocks need the `moderation` bundle.
+- **Deleting a user** deletes every connection and request to and from them.
+- **Accepted lists are public.** Anyone may read any user's accepted connections and count, signed in or not. Requests are only ever shown to their two users.
+
+## Notifications
+
+With the `notifications` bundle, a new request sends the receiver a [`connection-request`](/v8/data-models/app-notification#connection-request) notification, and an acceptance sends the requester a [`connection-accepted`](/v8/data-models/app-notification#connection-accepted) one. Each also sends the [`notification.created` webhook](/v8/webhooks) and, where the project has push set up, a [push](/v8/push-notifications). Declining, withdrawing and removing send nothing. Connections don't change reputation.
 
 ## See Also
 
-- [useConnectionManager hook](/v8/hooks/connections/use-connection-manager)
-- [useRequestConnection hook](/v8/hooks/connections/use-request-connection)
-- [Fetch Connections](/v8/api-reference/connections/fetch-connections)
+- [Relationships overview](/v8/sdk/relationships/overview)
+- [`useConnectionManager` hook](/v8/hooks/connections/use-connection-manager)
+- [Request Connection](/v8/api-reference/users/connections/request-connection)
 - [Fetch Connection Status](/v8/api-reference/users/connections/get-connection-status)
+- [Fetch Connections](/v8/api-reference/connections/fetch-connections)
+- [Fetch Connections by User ID](/v8/api-reference/users/connections/get-connections)
+- [Node SDK: connections](/v8/node-sdk/connections)
+- [JS SDK: connections](/v8/js-sdk/connections)

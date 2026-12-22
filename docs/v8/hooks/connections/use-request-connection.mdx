@@ -12,22 +12,49 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that sends a connection request to another user. An optional message can be included with the request. The current user must be authenticated.
+Returns a function that sends a connection request from the signed-in user to another user, with an optional note. The two are connected once the other user accepts. For a connect button that also tracks the state (sent, received, connected), use [`useConnectionManager`](/v8/hooks/connections/use-connection-manager) instead.
+
+The user must be signed in: signed out, the call rejects with status `401`. A new request sends the receiver a [`connection-request`](/v8/data-models/app-notification#connection-request) notification (with the `notifications` bundle). For the rules (blocks, suspension, repeats), see [Request Connection](/v8/api-reference/users/connections/request-connection).
 
 ## Usage Example
 
-```tsx
-import { useRequestConnection } from "@sublay/react-js";
+A connect button that handles a request the other user already sent:
 
-function ConnectButton({ userId }: { userId: string }) {
+```tsx
+import { useState } from "react";
+import { SublayError, useRequestConnection, useUser } from "@sublay/react-js";
+
+export function ConnectButton({ userId }: { userId: string }) {
+  const { user } = useUser();
   const requestConnection = useRequestConnection();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  if (!user || user.id === userId) return null;
 
   const handleConnect = async () => {
-    const result = await requestConnection({ userId, message: "Let's connect!" });
-    console.log("Request sent:", result.id);
+    setBusy(true);
+    setMessage(null);
+    try {
+      const row = await requestConnection({ userId, message: "Let's connect!" });
+      setMessage(row.status === "accepted" ? "You're connected." : "Request sent.");
+    } catch (err) {
+      const code = err instanceof SublayError ? err.code : undefined;
+      if (code === "connection/request-received") setMessage("They already sent you a request. Check your pending requests to accept it.");
+      else if (code === "user/suspended") setMessage("Your account is suspended, so you can't send requests.");
+      else if (code === "connection/user-not-found") setMessage("This user isn't available.");
+      else setMessage("Couldn't send the request. Try again.");
+    } finally {
+      setBusy(false);
+    }
   };
 
-  return <button onClick={handleConnect}>Connect</button>;
+  return (
+    <div>
+      <button onClick={handleConnect} disabled={busy}>Connect</button>
+      {message && <p>{message}</p>}
+    </div>
+  );
 }
 ```
 
@@ -40,11 +67,11 @@ The hook returns a function. That function accepts:
 </ParamField>
 
 <ParamField body="message" type="string | null">
-  An optional message to include with the connection request. `null` or an empty string for none.
+  A note to send with the request, up to 500 characters. It is stored trimmed. `null`, an empty string or only spaces for none. A longer value is refused with `400 connection/invalid-body`.
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+  A single value or an array; the only value is `"files"`, which adds the receiver's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
 ## Returns
@@ -53,14 +80,14 @@ A `Promise<ConnectionRow>` that resolves to the connection, seen from the signed
 
 - A new request resolves to the new pending row.
 - When the signed-in user already sent a request, or the two are already connected, it resolves to that existing row, so a repeat is safe. The stored message is kept and no second notification is sent. A decline is silent: a request the other user declined resolves as pending too.
-- When the other user already sent the signed-in user a request (pending, or declined by the signed-in user), it rejects with `409 connection/request-received`. The error body carries their request as `connection`, so you can offer [to accept it](/v8/hooks/connections/use-accept-connection).
+- When the other user already sent the signed-in user a request (pending, or declined by the signed-in user), it rejects with `409 connection/request-received`. The error's `body.connection` carries their request (a `ConnectionRow` with `type: "received"`), so you can offer [to accept it](/v8/hooks/connections/use-accept-connection) with its `id`.
 
 <ResponseField name="id" type="string">
   The connection's ID. Accept, decline and remove take it.
 </ResponseField>
 
 <ResponseField name="user" type="UserSummary">
-  The user the request was sent to. Public profile fields only.
+  The user the request was sent to, as a [user summary](/v8/data-models/user#user-summary).
 </ResponseField>
 
 <ResponseField name="type" type='"sent" | "received"'>
@@ -83,7 +110,24 @@ A `Promise<ConnectionRow>` that resolves to the connection, seen from the signed
   When the request was accepted; `null` while it is pending.
 </ResponseField>
 
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror):
+
+| Code | Meaning |
+|---|---|
+| `connection/request-received` | The other user already sent the signed-in user a request; `body.connection` is that request. |
+| `connection/self-request` | `userId` is the signed-in user. |
+| `user/suspended` | The signed-in user is suspended (a [`SuspendedError`](/v8/sdk/moderation/suspensions), with `reason` and `endDate`). |
+| `connection/user-not-found` | The user doesn't exist, or there is a block between the two users, in either direction. |
+| `connection/invalid-body` | `message` is longer than 500 characters; `param` names it. |
+| `connection/invalid-params` | `userId` isn't a UUID. |
+
+Signed out, it rejects with status `401` and no code. It throws before sending anything when `userId` is empty. The endpoint page lists every code.
+
 ## See Also
 
-- [useConnectionManager](/v8/hooks/connections/use-connection-manager) — handles this with state tracking
-- [useAcceptConnection](/v8/hooks/connections/use-accept-connection) — for the recipient to accept
+- [Request Connection](/v8/api-reference/users/connections/request-connection)
+- [useConnectionManager](/v8/hooks/connections/use-connection-manager) — a connect button with state
+- [useAcceptConnection](/v8/hooks/connections/use-accept-connection) — for the receiver to accept
+- [useRemoveConnectionByUserId](/v8/hooks/connections/use-remove-connection-by-user-id) — withdraw the request

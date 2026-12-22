@@ -10,7 +10,11 @@ description: "Accept a pending or declined connection request"
 | **Bundle** | [`connections`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Accepts a connection request that is pending or that the receiver declined earlier. Only the receiver of the original request can accept it. A notification is sent to the original requester.
+Accepts a connection request, making the two users connected. Only the request's receiver can accept it: the signed-in user, or the user a service key names in `actingUserId`. A request that is pending or that the receiver declined earlier can be accepted; an accepted one can't be accepted again.
+
+The ID comes from the [received pending list](/v8/api-reference/connections/fetch-received-pending) for a pending request, and from the [connection status check](/v8/api-reference/users/connections/get-connection-status) or a `409 connection/request-received` body for one the receiver declined (declined requests aren't in the received list).
+
+The receiver must not be [suspended](/v8/sdk/moderation/suspensions) (`403 user/suspended`, also when a service key acts as them). A block between the two users, or the deletion of either, deletes the request, so accepting it then answers `404 connection/not-found`.
 
 ## Path Parameters
 
@@ -21,19 +25,45 @@ Accepts a connection request that is pending or that the receiver declined earli
 ## Body Parameters
 
 <ParamField body="include" type="string | string[]">
-  `files` — adds the user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. In the body, as a string or an array; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  `files` — adds the requester's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. In the body, as a string or an array; matching ignores case. An unknown value is refused with `400 connection/invalid-body`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as. Must be the receiver of the request. A user token always acts as its own user and must not send it (`400 connection/acting-user-not-allowed`).
 </ParamField>
 
+## Notification
+
+Accepting sends the requester a [`connection-accepted`](/v8/data-models/app-notification#connection-accepted) notification (action `open-profile`), naming the receiver, with the `connectionId` in its metadata. It needs the `notifications` bundle; with it, the notification also sends the [`notification.created` webhook](/v8/webhooks) and, where the project has push set up, a [push](/v8/push-notifications). Accepting changes no one's reputation.
+
 ## Response
 
-On success, returns HTTP `200` with the accepted [connection row](/v8/data-models/connection#connectionrow), seen from the authenticated user's side:
+On success, returns HTTP `200` with the accepted [connection row](/v8/data-models/connection#connectionrow), seen from the receiver's side:
+
+```json
+{
+  "id": "8f0c2d4e-6a1b-4c3d-9e2f-1a0b9c8d7e6f",
+  "user": {
+    "id": "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
+    "foreignId": null,
+    "role": "visitor",
+    "name": "Jane",
+    "username": "jane",
+    "avatar": null,
+    "avatarFileId": null,
+    "reputation": 12,
+    "metadata": {}
+  },
+  "type": "received",
+  "message": "Great meeting you at the event!",
+  "status": "accepted",
+  "createdAt": "2026-03-01T12:00:00.000Z",
+  "respondedAt": "2026-03-02T09:30:00.000Z"
+}
+```
 
 <ResponseField name="id" type="string">
-  ID of the connection record. Pass it to [Remove Connection](/v8/api-reference/connections/remove-connection) to disconnect.
+  ID of the connection record. Either user passes it to [Remove Connection](/v8/api-reference/connections/remove-connection) to disconnect.
 </ResponseField>
 
 <ResponseField name="user" type="object">
@@ -41,7 +71,7 @@ On success, returns HTTP `200` with the accepted [connection row](/v8/data-model
 </ResponseField>
 
 <ResponseField name="type" type="string">
-  Always `"received"` here: the authenticated user received the request.
+  Always `"received"` here: the caller received the request.
 </ResponseField>
 
 <ResponseField name="message" type="string | null">
@@ -63,6 +93,26 @@ On success, returns HTTP `200` with the accepted [connection row](/v8/data-model
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Body — 400">
+    An unknown `include` value, or an `actingUserId` that isn't a UUID. `param` names the field.
+
+    ```json
+    {
+      "error": "include: Unknown include `avatar`. Allowed: files.",
+      "code": "connection/invalid-body",
+      "param": "include"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Params — 400">
+    ```json
+    {
+      "error": "Invalid connection id: expected a UUID.",
+      "code": "connection/invalid-params",
+      "param": "connectionId"
+    }
+    ```
+  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -113,8 +163,20 @@ On success, returns HTTP `200` with the accepted [connection row](/v8/data-model
     }
     ```
   </Accordion>
+  <Accordion title="Suspended — 403">
+    The receiver is suspended, also when a service key acts as them. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
   <Accordion title="Not Found — 404">
-    No connection request has this ID, or the acting user is neither its requester nor its receiver. A request the requester withdrew no longer exists, so it answers the same, including one withdrawn while this request is in flight.
+    No connection request has this ID, or the acting user is neither its requester nor its receiver. A request that was withdrawn, or deleted by a block or a user's deletion, no longer exists, so it answers the same, including one withdrawn while this request is in flight.
     ```json
     {
       "error": "Connection request not found.",
@@ -142,4 +204,9 @@ On success, returns HTTP `200` with the accepted [connection row](/v8/data-model
 ## See Also
 
 - [`useAcceptConnection` hook](/v8/hooks/connections/use-accept-connection)
+- [`useConnectionManager` hook](/v8/hooks/connections/use-connection-manager)
+- [Node SDK: `connections.acceptConnection`](/v8/node-sdk/connections#acceptconnection)
+- [JS SDK: `connections.acceptConnection`](/v8/js-sdk/connections#acceptconnection)
 - [Decline Connection](/v8/api-reference/connections/decline-connection)
+- [Fetch Received Pending Connections](/v8/api-reference/connections/fetch-received-pending)
+- [Connection data model](/v8/data-models/connection)

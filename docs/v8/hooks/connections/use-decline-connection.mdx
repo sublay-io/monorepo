@@ -12,20 +12,51 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that declines a pending incoming connection request. The connection stays, with `status: "declined"`; in [useConnectionManager](/v8/hooks/connections/use-connection-manager) it reads as `"declined-received"`. A decline is silent: the requester is not notified and keeps seeing the request as pending. The current user can still accept it later with [useAcceptConnection](/v8/hooks/connections/use-accept-connection). The current user must be authenticated and must be the recipient.
+Returns a function that declines a pending connection request the signed-in user received, by the connection's ID (from [`useFetchReceivedPendingConnections`](/v8/hooks/connections/use-fetch-received-pending-connections)). Only the receiver can decline, and only a pending request. The record stays, with `status: "declined"`; in [`useConnectionManager`](/v8/hooks/connections/use-connection-manager) it reads as `"declined-received"`.
+
+A decline is silent: the requester is not notified, keeps seeing the request as pending, and their repeat requests change nothing. The request leaves the signed-in user's received list. They can still accept it later with [`useAcceptConnection`](/v8/hooks/connections/use-accept-connection), taking its ID from [`useFetchConnectionStatus`](/v8/hooks/connections/use-fetch-connection-status). To stop hearing from the requester for good, block them ([`useBlockUser`](/v8/hooks/blocks/use-block-user)).
+
+The user must be signed in: signed out, it throws before sending anything.
 
 ## Usage Example
 
 ```tsx
-import { useDeclineConnection } from "@sublay/react-js";
+import { useState } from "react";
+import { SublayError, useDeclineConnection } from "@sublay/react-js";
 
-function PendingRequest({ connectionId }: { connectionId: string }) {
+export function DeclineButton({
+  connectionId,
+  onDeclined,
+}: {
+  connectionId: string;
+  onDeclined: () => void;
+}) {
   const declineConnection = useDeclineConnection();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const handleDecline = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await declineConnection({ connectionId });
+      onDeclined();
+    } catch (err) {
+      const code = err instanceof SublayError ? err.code : undefined;
+      if (code === "connection/not-pending") onDeclined(); // already answered
+      else if (code === "connection/not-found") setMessage("This request was withdrawn.");
+      else if (code === "user/suspended") setMessage("Your account is suspended, so you can't answer requests.");
+      else setMessage("Couldn't decline. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <button onClick={() => declineConnection({ connectionId })}>
-      Decline
-    </button>
+    <div>
+      <button onClick={handleDecline} disabled={busy}>Decline</button>
+      {message && <p>{message}</p>}
+    </div>
   );
 }
 ```
@@ -39,7 +70,7 @@ The hook returns a function. That function accepts:
 </ParamField>
 
 <ParamField body="include" type="FilesIncludeParam">
-  A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
+  A single value or an array; the only value is `"files"`, which adds the requester's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
 ## Returns
@@ -47,11 +78,11 @@ The hook returns a function. That function accepts:
 A `Promise<ConnectionRow>` that resolves to the declined connection, seen from the signed-in user's side (the receiver). See [ConnectionRow](/v8/data-models/connection#connectionrow).
 
 <ResponseField name="id" type="string">
-  The connection's ID. Accept, decline and remove take it.
+  The connection's ID. [`useAcceptConnection`](/v8/hooks/connections/use-accept-connection) takes it to accept the request later.
 </ResponseField>
 
 <ResponseField name="user" type="UserSummary">
-  The user who sent the request. Public profile fields only.
+  The user who sent the request, as a [user summary](/v8/data-models/user#user-summary).
 </ResponseField>
 
 <ResponseField name="type" type='"sent" | "received"'>
@@ -74,7 +105,23 @@ A `Promise<ConnectionRow>` that resolves to the declined connection, seen from t
   ISO timestamp of when the request was declined.
 </ResponseField>
 
+## Error Codes
+
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror):
+
+| Code | Meaning |
+|---|---|
+| `connection/not-found` | No such request, the signed-in user isn't part of it, or it was withdrawn or deleted by a block. |
+| `connection/forbidden` | The signed-in user sent this request: only the receiver declines. |
+| `connection/not-pending` | The request is already declined or accepted. |
+| `user/suspended` | The signed-in user is suspended (a [`SuspendedError`](/v8/sdk/moderation/suspensions), with `reason` and `endDate`). |
+| `connection/invalid-params` | `connectionId` isn't a UUID. |
+
+It throws before sending anything, with no code, when signed out or when `connectionId` is empty. The endpoint page lists every code.
+
 ## See Also
 
+- [Decline Connection](/v8/api-reference/connections/decline-connection)
 - [useAcceptConnection](/v8/hooks/connections/use-accept-connection) — accept instead of decline
 - [useFetchReceivedPendingConnections](/v8/hooks/connections/use-fetch-received-pending-connections) — list pending requests
+- [useConnectionManager](/v8/hooks/connections/use-connection-manager) — accept and decline with state

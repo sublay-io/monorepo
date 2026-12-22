@@ -1,5 +1,5 @@
 ---
-title: "Remove Connection"
+title: "Remove Connection by User ID"
 api: "DELETE /v8/:projectId/users/:userId/connection"
 description: "Withdraw a connection request or disconnect a connection by user ID"
 ---
@@ -10,11 +10,14 @@ description: "Withdraw a connection request or disconnect a connection by user I
 | **Bundle** | [`connections`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Removes the connection relationship between the authenticated user and the specified user. The behavior depends on the current connection state:
+Removes the connection record between the signed-in user, or the user a service key names in `actingUserId`, and the user in the path, whichever of the two sent the request. Use it when you have the other user's ID; with the connection's ID, [Remove Connection](/v8/api-reference/connections/remove-connection) does the same. What happens depends on the connection's state:
 
-- **Accepted** — either user can disconnect (record is deleted).
-- **A request the authenticated user sent** (pending, or declined by the receiver) — withdraws it (record is deleted). A new request after that notifies the receiver again.
-- **A request the authenticated user received** (pending or declined) — refused with `403 connection/forbidden`. To decline a pending request, use [Decline Connection](/v8/api-reference/connections/decline-connection). To stop hearing from the requester, block them: blocking deletes requests in both directions.
+- **Accepted** — either user can disconnect (the record is deleted).
+- **A request you sent** (pending, or declined by the receiver) — withdraws it (the record is deleted). A new request after that notifies the receiver again.
+- **A request you received** (pending or declined) — refused with `403 connection/forbidden`. To decline a pending request, use [Decline Connection](/v8/api-reference/connections/decline-connection). To stop hearing from the requester, block them: blocking deletes the connection record between the two users.
+- **No record** — `404 connection/not-found`, also for a user in the path who doesn't exist.
+
+Suspended users may remove and withdraw. Nobody is notified, and nothing changes reputation; notifications already sent stay.
 
 ## Path Parameters
 
@@ -35,6 +38,26 @@ On success, returns HTTP `204 No Content` with no body, for a withdrawal and a d
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Params — 400">
+    ```json
+    {
+      "error": "Invalid user id: expected a UUID.",
+      "code": "connection/invalid-params",
+      "param": "userId"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Query — 400">
+    A service key sent an `actingUserId` that isn't a UUID.
+
+    ```json
+    {
+      "error": "actingUserId: Invalid UUID format.",
+      "code": "connection/invalid-query",
+      "param": "actingUserId"
+    }
+    ```
+  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -54,6 +77,8 @@ On success, returns HTTP `204 No Content` with no body, for a withdrawal and a d
     ```
   </Accordion>
   <Accordion title="Self-Disconnect — 400">
+    The user in the path is the acting user.
+
     ```json
     {
       "error": "Cannot disconnect from yourself.",
@@ -77,6 +102,8 @@ On success, returns HTTP `204 No Content` with no body, for a withdrawal and a d
     ```
   </Accordion>
   <Accordion title="No Connection Found — 404">
+    There is no connection record between the two users, or it was removed while this request was in flight.
+
     ```json
     {
       "error": "No connection found between these users that can be removed.",
@@ -98,4 +125,8 @@ On success, returns HTTP `204 No Content` with no body, for a withdrawal and a d
 ## See Also
 
 - [`useRemoveConnectionByUserId` hook](/v8/hooks/connections/use-remove-connection-by-user-id)
-- [Remove Connection by ID](/v8/api-reference/connections/remove-connection) — remove by connection ID instead
+- [`useConnectionManager` hook](/v8/hooks/connections/use-connection-manager)
+- [Node SDK: `users.removeConnectionByUserId`](/v8/node-sdk/users#removeconnectionbyuserid)
+- [JS SDK: `users.removeConnectionByUserId`](/v8/js-sdk/users#removeconnectionbyuserid)
+- [Remove Connection](/v8/api-reference/connections/remove-connection), by connection ID
+- [Connection data model](/v8/data-models/connection)

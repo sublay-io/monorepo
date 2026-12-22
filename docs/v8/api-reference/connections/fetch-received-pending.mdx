@@ -1,7 +1,7 @@
 ---
 title: "Fetch Received Pending Connections"
 api: "GET /v8/:projectId/connections/pending/received"
-description: "Get connection requests received by the authenticated user that are still pending"
+description: "List the connection requests the signed-in user received and hasn't answered"
 ---
 
 | Request | `GET /v8/:projectId/connections/pending/received` |
@@ -10,13 +10,7 @@ description: "Get connection requests received by the authenticated user that ar
 | **Bundle** | [`connections`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Returns a paginated list of connection requests that other users have sent to the authenticated user and that are still pending. Requests the authenticated user declined are not listed; the [connection status check](/v8/api-reference/users/connections/get-connection-status) shows them with `status: "declined"`.
-
-<Note>
-  Users with a block between them and the acting user (the signed-in user, or the
-  user a service key names in `actingUserId`), in either direction, are excluded
-  from the results. Requires the `moderation` bundle.
-</Note>
+Lists the pending connection requests other users sent to the signed-in user, or to the user a service key names in `actingUserId`: their inbox of requests to [accept](/v8/api-reference/connections/accept-connection) or [decline](/v8/api-reference/connections/decline-connection). Only those two users ever see a request. Requests they declined are not listed; the [connection status check](/v8/api-reference/users/connections/get-connection-status) shows them with `status: "declined"`, with the ID to accept them later. A request leaves the list once it is accepted, declined, withdrawn by its sender, or deleted by a block or a user's deletion. Reading the list changes nothing, and suspended users may read it.
 
 ## Query Parameters
 
@@ -29,16 +23,49 @@ Returns a paginated list of connection requests that other users have sent to th
 </ParamField>
 
 <ParamField query="include" type="string | string[]">
-  `files` — adds each user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
+  `files` — adds each user's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're `avatarFile: null`. The only value. A comma-separated value or repeated params; matching ignores case. An unknown value is refused with `400 connection/invalid-query`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
+
+### Acting User
 
 <ParamField query="actingUserId" type="string">
   Service key only, and required with one: the user this request acts as. The pending requests they received are listed. A user token always acts as its own user and must not send it (`400 connection/acting-user-not-allowed`).
 </ParamField>
 
+## Blocks
+
+Requests with a block between their other user and the acting user are left out; this needs the `moderation` bundle. Blocking someone also deletes the requests between the two users, in both directions.
+
 ## Response
 
-On success, returns HTTP `200` with a paginated response:
+On success, returns HTTP `200` with a paginated response, newest request first:
+
+```json
+{
+  "data": [
+    {
+      "id": "8f0c2d4e-6a1b-4c3d-9e2f-1a0b9c8d7e6f",
+      "user": {
+        "id": "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
+        "foreignId": null,
+        "role": "visitor",
+        "name": "Jane",
+        "username": "jane",
+        "avatar": null,
+        "avatarFileId": null,
+        "reputation": 12,
+        "metadata": {}
+      },
+      "type": "received",
+      "message": "Great meeting you at the event!",
+      "status": "pending",
+      "createdAt": "2026-03-01T12:00:00.000Z",
+      "respondedAt": null
+    }
+  ],
+  "pagination": { "page": 1, "pageSize": 20, "totalPages": 1, "totalItems": 3, "hasMore": false }
+}
+```
 
 <ResponseField name="data" type="array">
   Array of [connection rows](/v8/data-models/connection#connectionrow).
@@ -91,6 +118,17 @@ On success, returns HTTP `200` with a paginated response:
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Query — 400">
+    A `page`, `limit` or `include` value that breaks its rule, or an `actingUserId` that isn't a UUID. `param` names it.
+
+    ```json
+    {
+      "error": "limit: Limit must be at most 100.",
+      "code": "connection/invalid-query",
+      "param": "limit"
+    }
+    ```
+  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -143,4 +181,7 @@ On success, returns HTTP `200` with a paginated response:
 ## See Also
 
 - [`useFetchReceivedPendingConnections` hook](/v8/hooks/connections/use-fetch-received-pending-connections)
+- [Node SDK: `connections.fetchReceivedPendingConnections`](/v8/node-sdk/connections#fetchreceivedpendingconnections)
+- [JS SDK: `connections.fetchReceivedPendingConnections`](/v8/js-sdk/connections#fetchreceivedpendingconnections)
 - [Fetch Sent Pending Connections](/v8/api-reference/connections/fetch-sent-pending)
+- [Connection data model](/v8/data-models/connection)

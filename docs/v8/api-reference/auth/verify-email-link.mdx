@@ -14,29 +14,47 @@ The page a verification email's link opens: emails sent by [Send Verification Em
 
 The confirm step exists because work email scanners open every link in incoming mail. If opening the link verified the account, a scanner could verify an account someone else created with that person's email.
 
-You don't call this endpoint from your app: it's the target of the button in the email.
+You don't call this endpoint from your app, and you don't build a page for it: it's the target of the button in the email.
 
 ## Query Parameters
 
 <ParamField query="token" type="string" required>
-  The verification token embedded in the link by the server.
+  The verification token the server put in the link.
 </ParamField>
 
-## Behaviour
+## The Confirm Step
 
-| Outcome | `redirectUrl` was given | No `redirectUrl` |
-|---------|------------------------|------------------|
-| Link opened | Confirm page | Confirm page |
-| Confirmed | Success page, then on to `{redirectUrl}` with `verified=true` added to its query after 5 seconds (or at once with **Continue now**) | Success page |
-| Invalid / expired token | Hosted error page | Hosted error page |
-| Server error | Hosted error page | Hosted error page |
-| Rate limit exceeded (10 requests per 15 minutes per IP) | `429` with a plain-text sentence (`Too many verification attempts, please wait 15 minutes`), not JSON | Same |
+The **Confirm my email** button sends a form back to the same address: `POST /v8/:projectId/auth/verify-email-link`, with the token as the form field `token` (URL-encoded). That request does the verifying and answers with the success or error page below. It has its own rate limit of 10 requests per 15 minutes per IP, counted apart from the page's. Your app never sends it.
+
+## Response
+
+Every answer is an HTML page for a person in a browser, never JSON, so your app never reads it.
+
+| Outcome | What the user sees |
+|---------|--------------------|
+| Link opened with a working token | The confirm page, with a `200` |
+| Confirmed, with a `redirectUrl` | A success page (`200`), then on to `{redirectUrl}` with `verified=true` added to its query after 5 seconds (or at once with **Continue now**) |
+| Confirmed, no `redirectUrl` | A success page (`200`) that stays |
+| No `token` in the link or the form | An error page (`Missing verification token.`), with a `400` |
+| Token wrong, expired, replaced by a newer sign-up link, or already used; or its user was deleted | An error page (`This verification link is invalid or has expired.`), with a `400`. Checked both when the link is opened and when **Confirm my email** is clicked. The user asks for a new email |
+| More than 10 requests in 15 minutes from one IP, counted separately for opening the page and for confirming | `429` with a plain-text sentence (`Too many verification attempts, please wait 15 minutes`), not JSON |
+| Server error | An error page (`Something went wrong. Please try again.`), with a `500`. The token still works |
 
 The destination is the `redirectUrl` you passed to Send Verification Email, or in `emailVerification` to Sign Up or Sign In, stored with the token when the email was sent. The link itself carries no destination, so it can't be edited to send someone elsewhere. Only a `redirectUrl` on one of your project's Verified Domains is accepted, and a stored one is checked again when a later email uses it: if it's no longer on the list, the link shows the hosted success page instead. A failed verification always shows the hosted page.
+
+The app learns about the change when it next loads the user: the session's next refresh or sign-in returns `isVerified: true`, or the page at `redirectUrl` can read `verified=true`.
+
+## Error Responses
+
+This page never answers with a JSON error: every failure is a page or a plain-text sentence, listed under [Response](#response).
+
+<AccordionGroup>
+</AccordionGroup>
 
 ## See Also
 
 - [Send Verification Email endpoint](/v8/api-reference/auth/send-verification-email)
+- [Verify Email endpoint](/v8/api-reference/auth/verify-email)
 - [Sign Up endpoint](/v8/api-reference/auth/sign-up)
 - [`useSendVerificationEmail` hook](/v8/hooks/auth/use-send-verification-email)
-- [Built-in Auth guide](/v8/sdk/authentication/built-in)
+- [Built-in Auth guide](/v8/sdk/authentication/built-in#link-mode)

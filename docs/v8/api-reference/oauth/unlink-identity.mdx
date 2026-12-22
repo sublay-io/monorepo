@@ -1,7 +1,7 @@
 ---
 title: "Unlink OAuth Identity"
 api: "DELETE /v8/:projectId/oauth/identities/:identityId"
-description: "Remove a linked OAuth identity from the current user"
+description: "Remove a connected sign-in from the signed-in user"
 ---
 
 | Request | `DELETE /v8/:projectId/oauth/identities/:identityId` |
@@ -10,39 +10,39 @@ description: "Remove a linked OAuth identity from the current user"
 | **Bundle** | None |
 | **Rate limit** | None |
 
-Unlinks an OAuth identity from the authenticated user's account. The identity is permanently deleted, and that provider account can no longer sign in to this one. This is how a user removes a connection they don't recognise: list them with [List Identities](/v8/api-reference/oauth/list-identities), then unlink the one that isn't theirs.
+Removes one of the signed-in user's connected sign-ins, so that provider account no longer signs in to this user. This is how a user removes a connection they don't recognise: list them with [List OAuth Identities](/v8/api-reference/oauth/list-identities), then unlink the one that isn't theirs. Signing in with that provider account later creates a new connection the usual way (to a user with its email, or a new user; see [Which Account a Sign-In Reaches](/v8/api-reference/oauth/authorize#which-account-a-sign-in-reaches)).
 
-Requires the user's own access token; a service key is refused. The identity must belong to the authenticated user.
+Only the user's own access token works: a service key is refused (`403 oauth/user-token-required`) and `actingUserId` is refused (`400 oauth/acting-user-not-allowed`). The connection must belong to that user.
+
+A user with no password can't remove their last connection: every connection counts, `external` included. Unlinking ends no session and changes nothing else on the account, with one exception: when the project requires email verification before sign-in, an account with a password and an unconfirmed email is exempt only while it keeps its `external` connection. Unlinking that connection makes its sign-ins and token refreshes refused with `403 auth/email-not-verified` until the email is confirmed or your login signs the user in again. Unlinking an `external` connection doesn't stop your own login from signing the user in: the next [external sign-in](/v8/sdk/authentication/external) finds the user by the ID your login sent and connects it again.
 
 ## Headers
 
 <ParamField header="Authorization" type="string" required>
-  `Bearer {accessToken}` — a valid access token for the authenticated user.
+  `Bearer {accessToken}`: the signed-in user's access token.
 </ParamField>
 
 ## Path Parameters
 
 <ParamField path="identityId" type="string" required>
-  UUID of the identity to unlink. Retrieve identity IDs from the
-  [List Identities](/v8/api-reference/oauth/list-identities) endpoint.
+  The connection's ID (UUID), from [List OAuth Identities](/v8/api-reference/oauth/list-identities). Anything other than a UUID is refused with `400 oauth/invalid-params`.
 </ParamField>
 
 ## Response
 
-`204 No Content` on success, with no body.
+`204 No Content`, with no body.
 
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Identity Not Found — 404">
+  <Accordion title="Invalid Identity ID — 400">
     ```json
     {
-      "error": "Identity not found.",
-      "code": "oauth/identity-not-found"
+      "error": "Invalid identity id: expected a UUID.",
+      "code": "oauth/invalid-params",
+      "param": "identityId"
     }
     ```
-    Returned when the identity does not exist or does not belong to the
-    authenticated user.
   </Accordion>
   <Accordion title="Last Identity — 400">
     ```json
@@ -51,16 +51,15 @@ Requires the user's own access token; a service key is refused. The identity mus
       "code": "oauth/last-identity"
     }
     ```
-    Returned when this is the only identity on the account and the user
-    has no password set. Unlinking would lock the user out. Have the user
-    [set a password](/v8/api-reference/auth/set-password) or link another
-    provider first.
+    This is the user's only connection and they have no password, so they would have no way to sign in. Have the user [set a password](/v8/api-reference/auth/set-password) or [link another provider](/v8/api-reference/oauth/link) first.
   </Accordion>
-  <Accordion title="User Not Found — 404">
+  <Accordion title="Acting User Not Allowed — 400">
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. A user token always acts as its own user. (A service key gets the `403` below instead.)
+
     ```json
     {
-      "error": "User not found.",
-      "code": "oauth/user-not-found"
+      "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.",
+      "code": "oauth/acting-user-not-allowed"
     }
     ```
   </Accordion>
@@ -74,21 +73,30 @@ Requires the user's own access token; a service key is refused. The identity mus
     }
     ```
   </Accordion>
-  <Accordion title="Acting User Not Allowed — 400">
-    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. A user token always acts as its own user. (A service key gets the `403` above instead.)
-
+  <Accordion title="Identity Not Found — 404">
     ```json
     {
-      "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.",
-      "code": "oauth/acting-user-not-allowed"
+      "error": "Identity not found.",
+      "code": "oauth/identity-not-found"
     }
     ```
+    No connection with this ID belongs to the signed-in user: it doesn't exist, was already unlinked, or is another user's.
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    ```json
+    {
+      "error": "User not found.",
+      "code": "oauth/user-not-found"
+    }
+    ```
+    The connection was found but its user no longer exists, for example when the account is being deleted at the same moment. A deleted user's connections are deleted with it, so a later request gets `oauth/identity-not-found` instead.
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
-- [`useOAuthIdentities` hook](/v8/hooks/auth/use-oauth-identities)
-- [List Identities](/v8/api-reference/oauth/list-identities)
+- [`useOAuthIdentities` hook](/v8/hooks/auth/use-oauth-identities) — `unlinkIdentity`
+- [`oauth.unlinkIdentity`](/v8/js-sdk/oauth#unlinkidentity) in `@sublay/js`
+- [List OAuth Identities](/v8/api-reference/oauth/list-identities)
 - [Set Password](/v8/api-reference/auth/set-password)
-- [OAuth integration guide](/v8/sdk/authentication/oauth)
+- [OAuth guide](/v8/sdk/authentication/oauth)

@@ -10,26 +10,24 @@ description: "Add a column to an existing custom table"
 | **Bundle** | None |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Adds one column to a custom table.
+Adds one column to the end of a custom table. Rows already in the table get the column's `defaultValue`, or `null` when it has none. Row requests that reach the table after the answer can use the new column at once.
 
-<Warning>
-  The request always acts as your app, so `actingUserId` is refused (`400 database/unsupported-param`).
-</Warning>
+Only the service key can call it, and the request always acts as your app: `actingUserId` is refused (`400 database/unsupported-param`). To add a `userId` author column, turn on [owned rows](/v8/custom-tables#owned-rows) with [Update Table Access](/v8/api-reference/custom-tables/update-table-access) instead: a column you add yourself is an ordinary column until owned rows adopt it.
 
 ## Path Parameters
 
 <ParamField path="tableName" type="string" required>
-  Logical name of the table — pass `orders`, not `custom_orders`.
+  The table's name, exactly as it was created (names are case-sensitive).
 </ParamField>
 
 ## Body Parameters
 
 <ParamField body="columnName" type="string" required>
-  Matches `^[a-zA-Z_][a-zA-Z0-9_]{0,62}$`. Cannot be one of the managed column names (`id`, `createdAt`, `updatedAt`, `deletedAt`).
+  Letters, digits and underscores, not starting with a digit, at most 63 characters, case-sensitive (`400 database/invalid-body` otherwise). It can't be one of the managed column names (`id`, `createdAt`, `updatedAt`, `deletedAt`), even on a table without timestamps or soft delete (`400 database/reserved-column`), or the name of a column the table already has (`409 database/column-conflict`).
 </ParamField>
 
 <ParamField body="dataType" type="string" required>
-  One of `text`, `integer`, `float`, `boolean`, `timestamp`, `json`, `decimal`, `date`, `uuid`.
+  One of `text`, `integer`, `float`, `decimal`, `boolean`, `date`, `timestamp`, `uuid`, `json`. See [Column types](/v8/custom-tables#column-types).
 </ParamField>
 
 <ParamField body="nullable" type="boolean" required>
@@ -60,7 +58,14 @@ Returns `201 Created`.
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Parameters — 400">
+    `tableName` isn't a valid name.
+    ```json
+    { "error": "tableName: Must match ^[a-zA-Z_][a-zA-Z0-9_]{0,62}$.", "code": "database/invalid-params", "param": "tableName" }
+    ```
+  </Accordion>
   <Accordion title="Invalid Body — 400">
+    A missing or malformed field, or an unknown `dataType`. `param` names the failing field.
     ```json
     { "error": "nullable: Invalid input: expected boolean, received undefined.", "code": "database/invalid-body", "param": "nullable" }
     ```
@@ -85,14 +90,13 @@ Returns `201 Created`.
     ```
   </Accordion>
   <Accordion title="Elevated Auth Required — 403">
+    The request was made with a user token, or with no token.
     ```json
-    {
-      "error": "Service key required.",
-      "code": "auth/elevated-auth-required"
-    }
+    { "error": "Service key required.", "code": "auth/elevated-auth-required" }
     ```
   </Accordion>
   <Accordion title="Table Not Found — 404">
+    No custom table has this exact name.
     ```json
     { "error": "Table \"orders\" not found.", "code": "database/table-not-found" }
     ```
@@ -122,7 +126,7 @@ Returns `201 Created`.
     ```
   </Accordion>
   <Accordion title="Table Busy — 409">
-    The table is being changed by another request and the change didn't get its turn within 5 seconds. Nothing was changed; retry.
+    Another change to the table, or row requests in progress on it, held it for more than 5 seconds. Nothing was changed; retry.
     ```json
     { "error": "The table is being changed. Retry the request.", "code": "database/table-busy" }
     ```
@@ -133,3 +137,11 @@ Returns `201 Created`.
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [Node SDK: `addColumn`](/v8/node-sdk/tables-management#addcolumn)
+- [Column defaults](/v8/custom-tables#column-defaults)
+- [Drop Column](/v8/api-reference/custom-tables/drop-column)
+- [Fetch Table](/v8/api-reference/custom-tables/get-table)
+- [Create Table](/v8/api-reference/custom-tables/create-table)

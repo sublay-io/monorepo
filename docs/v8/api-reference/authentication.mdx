@@ -14,7 +14,7 @@ GET /v8/:projectId/app-notifications
 Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 ```
 
-Access tokens expire after **30 minutes**.
+Access tokens expire after **30 minutes**. An access token is a JWT that only Sublay can verify; its `sub` claim is the user's ID and `exp` its expiry, which you can read to refresh ahead of time. Your own server can't verify it, so don't use it to authenticate requests to your server.
 
 ## Service Keys and `actingUserId`
 
@@ -44,17 +44,20 @@ Tokens are issued by the auth endpoints. Depending on your auth setup:
 | External user (JWT-verified) | [POST `/auth/verify-external-user`](/v8/api-reference/auth/verify-external-user) |
 | OAuth (Google, GitHub, etc.) | [POST `/oauth/authorize`](/v8/api-reference/oauth/authorize) |
 
-All of these return the same token structure:
+All of these start a new session and return the same structure: a new access token, a new refresh token and the signed-in user, an [`AuthUser`](/v8/data-models/user#authuser). Sign-up answers `201`; the others `200`. OAuth returns the tokens to your redirect URL instead.
 
 ```json
 {
-  "accessToken": "eyJ...",
-  "refreshToken": "eyJ...",
-  "user": { ... }
+  "success": true,
+  "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "user": { "id": "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8", "email": "alice@example.com", "suspensions": [], "authMethods": ["password"] }
 }
 ```
 
-When the project requires email verification before sign-in (Dashboard → Settings → SDK), sign-up returns `202 { "success": true, "emailVerificationRequired": true }` with no tokens instead, and an account with a password and an unconfirmed email is refused tokens by every method — sign-in and token refresh with `403 auth/email-not-verified`, OAuth with `error=account_email_not_confirmed`. See [Require Email Verification](/v8/sdk/authentication/built-in#require-email-verification).
+The `user` above is shortened; see [Sign In](/v8/api-reference/auth/sign-in#response) for every field. Each sign-in is its own session: signing in on a second device, or again on the same one, doesn't end the first.
+
+When the project requires email verification before sign-in (Dashboard → Settings → SDK), sign-up returns `202 { "success": true, "emailVerificationRequired": true }` with no tokens instead, and an account with a password and an unconfirmed email is refused tokens by sign-in and token refresh (`403 auth/email-not-verified`) and by OAuth (`error=account_email_not_confirmed`). External sign-in isn't checked, and an account connected to your own login (it has an `external` connection) is never refused. See [Require Email Verification](/v8/sdk/authentication/built-in#require-email-verification).
 
 ## Refreshing Tokens
 
@@ -69,15 +72,35 @@ Content-Type: application/json
 }
 ```
 
-The response includes a new `accessToken` and a rotated `refreshToken`. Always store and use the latest refresh token — reusing a revoked one will invalidate the entire session. Each rotated refresh token is valid for another **30 days**, so active users stay signed in indefinitely. Only if a refresh token goes unused for 30 days will it expire and require the user to sign in again.
+The response includes a new `accessToken` and a rotated `refreshToken`. Always store and use the latest refresh token: sending a spent one again more than 30 seconds after it was exchanged ends that session (`401 auth/token-reuse-detected`). Within those 30 seconds, a second refresh with the same token gets the same replacement, so two tabs refreshing at once both succeed. Each rotated refresh token is valid for another **30 days**, so active users stay signed in indefinitely. Only if a refresh token goes unused for 30 days will it expire and require the user to sign in again.
 
-See [Request New Access Token](/v8/api-reference/auth/request-access-token) for full details.
+Refresh before the access token expires (a minute ahead of its `exp` works well), and again whenever a request that needs sign-in gets a bare `401` or `403` (see [Unauthenticated Requests](#unauthenticated-requests)).
+
+See [Request Access Token](/v8/api-reference/auth/request-access-token) for full details.
+
+## When a Session Ends
+
+A session is one sign-in and every refresh token rotated from it. It ends, and its refresh token is refused, when:
+
+| Event | Sessions ended |
+|---|---|
+| [Sign Out](/v8/api-reference/auth/sign-out) | That session |
+| A refresh token reused more than 30 seconds after it was exchanged | That session |
+| 30 days without a refresh | That session |
+| [Change Password](/v8/api-reference/auth/change-password) | Every session of the user except the one that made the change |
+| [Reset Password](/v8/api-reference/auth/reset-password) | Every session of the user |
+| The user is deleted ([self-service](/v8/api-reference/auth/confirm-account-deletion) or [Delete User](/v8/api-reference/users/delete-user)) | Every session of the user |
+| An OAuth or external sign-in proves the email of an account that never verified it | Every session of that account |
+
+A suspension ends no session: a suspended user stays signed in and is refused, with `403 user/suspended`, only what the suspension blocks. When the project requires email verification before sign-in, an account with a password and an unconfirmed email keeps its session but can't refresh it (`403 auth/email-not-verified`). Accounts connected to [your own login](/v8/api-reference/auth/verify-external-user) (an `external` connection) are exempt.
+
+An access token isn't revoked when its session ends: it keeps working until it expires, up to 30 minutes. The exceptions are setting a password, linking an OAuth provider and registering a push device, which check that the session is still live and otherwise answer `401 auth/session-ended` (`This session has ended. Sign in again.`).
 
 ## SDK Token Management
 
 If you are using the Sublay SDK (`@sublay/react-js`, `@sublay/react-native`, etc.), **you do not need to manage tokens manually**. The SDK stores tokens, attaches them to every request, and automatically refreshes them before they expire.
 
-Token management is only relevant when calling the REST API directly — for example, from a server-side environment using the [Node SDK](/v8/sdk/getting-started) or a custom HTTP client.
+Token management is only relevant when calling the REST API directly — for example, from a custom HTTP client, the [JS SDK](/v8/js-sdk/overview) in host-managed mode, or a server holding a user's tokens. A server acting for users usually needs no user tokens at all: the [Node SDK](/v8/node-sdk/overview) uses a service key and names the user in `actingUserId`. See [Authentication overview](/v8/sdk/authentication/overview) for where the React SDKs store tokens.
 
 ## Unauthenticated Requests
 
@@ -115,3 +138,11 @@ filtering are all absent, with nothing in the response to signal it.
 If you are integrating directly, refresh proactively rather than waiting for an
 error on these routes. The React, React Native and Expo SDKs do this for you;
 [`@sublay/js`](/v8/js-sdk/overview#errors) refreshes only after a request is refused.
+
+## See Also
+
+- [Authentication](/v8/authentication) — the auth models, acting as a user, and where each input goes
+- [Request Access Token](/v8/api-reference/auth/request-access-token)
+- [Sign In](/v8/api-reference/auth/sign-in), [Sign Up](/v8/api-reference/auth/sign-up), [Sign Out](/v8/api-reference/auth/sign-out)
+- [Verify External User](/v8/api-reference/auth/verify-external-user)
+- [`useAuth`](/v8/hooks/auth/use-auth)

@@ -10,7 +10,9 @@ description: "Sign out the current user, invalidate the refresh token family, an
 | **Bundle** | None |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Signs out a user by invalidating their refresh token and the entire token family associated with it. All rotated tokens from the same session are revoked, preventing future token refreshes.
+Ends one session: the refresh token sent and every token rotated from the same sign-in stop working, so the session can't be refreshed again. No sign-in is needed; the refresh token is the credential.
+
+Only that session ends. The user's other sessions (other devices, other sign-ins) stay signed in; a [password change](/v8/api-reference/auth/change-password) or [password reset](/v8/api-reference/auth/reset-password) ends those. An access token already issued for the session keeps working until it expires, up to 30 minutes, except on the few requests that check the session is still live (setting a password, linking an OAuth provider, registering a push device), which answer `401 auth/session-ended`. Discard the access token on the client when you sign out.
 
 A plain sign-out — a body carrying only `refreshToken` — always returns `204 No Content`, even if the refresh token is missing, invalid, or already expired. This keeps sign-out safe to call unconditionally: a user must always be able to end their session locally, whatever state their credential is in.
 
@@ -18,9 +20,10 @@ Supplying the optional `pushDevice` object changes that in one narrowly scoped w
 
 ## Body Parameters
 
-<ParamField body="refreshToken" type="string">
-  The refresh token JWT to invalidate. If omitted or `null`, the server returns
-  `204` without performing any revocation.
+<ParamField body="refreshToken" type="string | null">
+  The refresh token of the session to end. If omitted or `null`, the server returns
+  `204` without ending anything. A token that is expired, malformed, already
+  ended or from another project also gets `204` and ends nothing.
 </ParamField>
 
 <ParamField body="pushDevice" type="object">
@@ -89,9 +92,36 @@ Because that promise is what clients act on, the body rides only on a committed 
 
 ## Error Responses
 
-The first two `500`s below are reachable only when `pushDevice` is supplied; the generic one is reachable with or without it. Every `500` means **nothing was committed** — the session, and the push binding when there was one at stake, are both still in place, and the request can be retried. Everything after them is decided before the handler runs and can be returned with or without a `pushDevice`.
+The `400`, `423`, `429` and `503` below are decided before the sign-out runs and can be returned with or without a `pushDevice`. Of the three `500`s, `auth/device-deregistration-failed` and `auth/sign-out-failed` are reachable only when `pushDevice` is supplied; the generic one is reachable with or without it. Every `500` means **nothing was committed** — the session, and the push binding when there was one at stake, are both still in place, and the request can be retried.
 
 <AccordionGroup>
+  <Accordion title="Invalid Body — 400">
+    ```json
+    { "error": "...", "code": "auth/invalid-body" }
+    ```
+    Returned when `pushDevice` is malformed — for example `platform: "ios"` with no
+    `token`, or `platform: "web"` with no `subscription`.
+  </Accordion>
+  <Accordion title="Project Pending Deletion — 423">
+    ```json
+    {
+      "error": "This project is pending deletion and is not available.",
+      "code": "project/pending-deletion"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Quota Reached — 429">
+    ```json
+    {
+      "error": "Quota reached for apiCallsPerMonth. Current: …, Action size: …, Limit: ….",
+      "code": "project/quota-reached",
+      "details": { "current": 0, "actionSize": 0, "limit": 0, "metric": "apiCallsPerMonth" }
+    }
+    ```
+    Returned when the project has spent its monthly API-call allowance and is on
+    a plan that hard-blocks at the limit. Distinct from the rate-limit `429`
+    (`request/rate-limited`).
+  </Accordion>
   <Accordion title="Push Deregistration Failed — 500">
     ```json
     {
@@ -124,33 +154,6 @@ The first two `500`s below are reachable only when `pushDevice` is supplied; the
     A generic fault, raised on a path where no unbind was ever attempted and so
     no push binding is at stake. Nothing was committed; retry.
   </Accordion>
-  <Accordion title="Invalid Body — 400">
-    ```json
-    { "error": "...", "code": "auth/invalid-body" }
-    ```
-    Returned when `pushDevice` is malformed — for example `platform: "ios"` with no
-    `token`, or `platform: "web"` with no `subscription`.
-  </Accordion>
-  <Accordion title="Quota Reached — 429">
-    ```json
-    {
-      "error": "Quota reached for apiCallsPerMonth. Current: …, Action size: …, Limit: ….",
-      "code": "project/quota-reached",
-      "details": { "current": 0, "actionSize": 0, "limit": 0, "metric": "apiCallsPerMonth" }
-    }
-    ```
-    Returned when the project has spent its monthly API-call allowance and is on
-    a plan that hard-blocks at the limit. Distinct from the rate-limit `429`
-    below (`request/rate-limited`).
-  </Accordion>
-  <Accordion title="Project Pending Deletion — 423">
-    ```json
-    {
-      "error": "This project is pending deletion and is not available.",
-      "code": "project/pending-deletion"
-    }
-    ```
-  </Accordion>
   <Accordion title="Project Migrating — 503">
     ```json
     { "error": "...", "code": "project/migrating" }
@@ -180,5 +183,7 @@ The budget is sized for a fan-out: signing out of every stored account issues on
 
 - [`useAuth` hook](/v8/hooks/auth/use-auth) — `signOut`
 - [`useSignOutAll` hook](/v8/hooks/auth/use-sign-out-all)
+- [`signOut`](/v8/node-sdk/auth#signout) in `@sublay/node`
+- [`signOut`](/v8/js-sdk/auth#signout) in `@sublay/js`
 - [Deregister Device](/v8/api-reference/push-notifications/deregister-device)
 - [Built-in Auth guide](/v8/sdk/authentication/built-in)

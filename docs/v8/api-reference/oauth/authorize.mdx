@@ -1,7 +1,7 @@
 ---
 title: "Authorize OAuth"
 api: "POST /v8/:projectId/oauth/authorize"
-description: "Initiate an OAuth sign-in or sign-up flow"
+description: "Start a sign-in or sign-up with Google, GitHub, Apple or Facebook"
 ---
 
 | Request | `POST /v8/:projectId/oauth/authorize` |
@@ -10,70 +10,116 @@ description: "Initiate an OAuth sign-in or sign-up flow"
 | **Bundle** | None |
 | **Rate limit** | 20 requests per 5 minutes per IP |
 
-Initiates an OAuth 2.0 authorization flow for unauthenticated users (sign-in or sign-up). Returns an authorization URL that the client should redirect the browser to. Sublay sends the browser on to the provider, and after the user authenticates there, back to the `redirectAfterAuth` URL with tokens in the URL fragment.
+Starts a sign-in with an OAuth provider and returns the URL to open in the user's browser. The same call signs in an existing user and signs up a new one. Anyone can call it: an `Authorization` header is ignored, so this call never connects a provider to the signed-in user (use [Link OAuth Provider](/v8/api-reference/oauth/link) for that). Nothing is created until the user comes back from the provider; then Sublay redirects the browser to your `redirectAfterAuth` with a new session in the URL fragment, or with an error in the query.
 
-<Note>
-  The OAuth provider must be configured and enabled in the Sublay dashboard
-  before this endpoint can be used. The `redirectAfterAuth` URL must be in
-  the provider's allowed redirect URI list.
-</Note>
+The provider must be set up first: register `https://api.sublay.io/oauth/callback` in the provider's console, then add the provider with your `redirectAfterAuth` URLs in the dashboard under **Authentication → Providers**. See [Configuring OAuth Providers](/v8/sdk/authentication/oauth-providers/overview).
 
 ## Body Parameters
 
 <ParamField body="provider" type="string" required>
-  The OAuth provider to use. Must be one of: `"google"`, `"github"`, `"apple"`,
-  `"facebook"`.
+  The provider to sign in with: `"google"`, `"github"`, `"apple"` or `"facebook"`. A provider that isn't added, or is turned off, in the dashboard is refused with `400 oauth/provider-not-configured`.
 </ParamField>
 
 <ParamField body="redirectAfterAuth" type="string" required>
-  The URL to redirect the user to after authentication. Must be a valid URL
-  of up to 2,000 characters and must be present in the provider's configured
-  allowed redirect URIs.
+  Where Sublay sends the browser when the sign-in ends, on success or failure. A URL of up to 2,000 characters; a custom scheme such as `myapp://auth/callback` is fine. It must equal, character for character, one of the **Allowed Redirect URIs** of this provider in the dashboard (no wildcards; a trailing slash or a different letter case doesn't match), or the call is refused with `400 oauth/invalid-redirect-uri`. Leave out any `#fragment`: Sublay appends the tokens as the fragment. A query string is kept.
 </ParamField>
 
-## Callback
+## The Flow
 
-After the user authorizes with the provider, they are redirected to `redirectAfterAuth` with one of:
+1. Your app calls this endpoint and opens `authorizationUrl` in the browser (or auth session) that should end up signed in.
+2. `authorizationUrl` points to Sublay. It works once: Sublay ties the sign-in to that browser with a cookie and sends it on to the provider.
+3. The user signs in at the provider, which sends the browser back to `https://api.sublay.io/oauth/callback`.
+4. Sublay checks that the same browser came back, exchanges the provider's code, finds or creates the user (see [Which Account a Sign-In Reaches](#which-account-a-sign-in-reaches)) and starts a session.
+5. Sublay redirects to `redirectAfterAuth`.
 
-**On success** — Tokens in the URL fragment:
+The browser must open `authorizationUrl` within 10 minutes of this call, and then return from the provider within 10 minutes. The cookie only works on the browser that opened the URL, so the return is refused (`error=state_mismatch`) when it reaches a different browser, and also for the older of two sign-ins started at the same time in one browser (in any app that uses Sublay). An Apple sign-in and a sign-in with another provider don't affect each other.
+
+`GET https://api.sublay.io/oauth/start` (the address in `authorizationUrl`) and the callback each allow 30 requests per 5 minutes per IP; past that, the browser gets a `429` with a plain-text message, not JSON. An `authorizationUrl` opened a second time shows a short page saying the sign-in link has expired.
+
+## The Return to Your App
+
+**On success**, the tokens of a new session are in the URL fragment, which never reaches a server:
+
 ```
-https://yourapp.com/callback#accessToken=...&refreshToken=...
+https://yourapp.com/auth/callback#accessToken=eyJhbGciOi...&refreshToken=eyJhbGciOi...
 ```
 
-**On error** — Error details in query parameters:
+The access token lasts 30 minutes and the refresh token 30 days, as for [Sign In](/v8/api-reference/auth/sign-in). The redirect carries no user: fetch it with the access token, or use the SDK, which does this for you. The user's other sessions are left as they are.
+
+**On failure**, `error` and `error_description` are added to the query, and no session is created. `error_description` is written to be shown to the user:
+
 ```
-https://yourapp.com/callback?error=access_denied&error_description=...
+https://yourapp.com/auth/callback?error=access_denied&error_description=...
 ```
 
-`error=state_mismatch` means the browser that returned from the provider isn't the one that opened `authorizationUrl` (for example, the return link was opened somewhere else), so the sign-in is refused. Start the sign-in again. `error=state_expired` means the sign-in took too long (10 minutes at the provider; for a link, at most 30 minutes in all).
+| `error` | When |
+|---|---|
+| `access_denied`, or another value from the provider | The user declined at the provider, which sent its own `error` and `error_description` (Sublay uses "OAuth authorization failed" when there is no description). |
+| `state_mismatch` | The browser that returned isn't the one that opened `authorizationUrl`, or a newer sign-in started in the same browser replaced this one. Start again. |
+| `state_expired` | More than 10 minutes passed at one of the two steps above. Start again. |
+| `email_not_verified` | The provider's email belongs to an existing user, but the provider hasn't verified it, so the sign-in can't be connected to that user. `error_description` tells the user to verify the email with the provider, or sign in the way they originally signed up. |
+| `account_email_not_confirmed` | The project requires email verification before sign-in, and the user this sign-in leads to has a password and an email that isn't confirmed (the REST equivalent is `403 auth/email-not-verified`). A confirmation link is emailed to the address on the account (unless a confirmation email, sign-up's included, went out in the last 10 minutes; at most five every 24 hours for that address), and `error_description` says so: "Confirm your email to sign in. We've sent a confirmation link to the email on this account." |
+| `link_needs_confirmed_email` | Only from [linking](/v8/api-reference/oauth/link#the-return-to-your-app). |
+| `missing_code` | The provider returned without a code. |
+| `provider_not_configured` | The provider was removed or turned off in the dashboard while the sign-in was in progress. |
+| `project_unavailable` | The project is pending deletion. |
+| `project_not_found` | The project no longer exists. |
+| `server_error` | Anything else, such as a failed exchange with the provider or a [`user.created` webhook](/v8/webhooks) refusing the new user. `error_description` is "An error occurred during authentication. Please try again." |
 
-`error=email_not_verified` means the provider's email belongs to an existing user but the provider hasn't verified it, so the sign-in can't be connected to that account. `error_description` says so in words you can show the user: verify the email with the provider, or sign in the way they originally signed up.
+`email_not_verified` is about the provider's email; `account_email_not_confirmed` is about the Sublay account's own email.
 
-`error=account_email_not_confirmed` means the project requires email verification before sign-in and the Sublay account this sign-in leads to has a password and an email that isn't confirmed yet (the REST equivalent is `403 auth/email-not-verified`). No session is created. A confirmation link is emailed to the address on the account (unless one went out in the last 10 minutes), and `error_description` says so: "Confirm your email to sign in. We've sent a confirmation link to the email on this account." The two are different: `email_not_verified` is about the provider's email, `account_email_not_confirmed` about the Sublay account's own email.
+A request to the callback with no `state`, or with one that is unknown or already used (for example a reload of a finished sign-in), can't be sent anywhere: the browser shows a JSON `400` with `oauth/missing-state` or `oauth/invalid-state`.
 
-`error=link_needs_confirmed_email` comes from [linking](/v8/api-reference/oauth/link) a provider, not from a sign-in; see that page.
+## Which Account a Sign-In Reaches
+
+Sublay looks for the user in this order:
+
+1. **The provider account is already connected to a user.** That user is signed in. The connection's email, name and avatar are updated from the provider; the user's own profile isn't changed.
+2. **A user has the provider's email** (compared trimmed and lowercase). The sign-in is connected to that user only when the provider has verified the email; otherwise it's refused with `error=email_not_verified`. If that user never confirmed their email, the provider sign-in takes the account over: its password, pending password reset, other connected sign-ins, sessions, push bindings and unfinished provider links are all removed (see [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends)). A user whose email is confirmed keeps everything.
+3. **Otherwise a new user is created** with the provider's email (stored lowercase), name and avatar, and no username, after your [`user.created` webhook](/v8/webhooks) approves it. `user.created.complete` is sent, and with the `workspaces` bundle, pending workspace invitations to that email are attached to the new user.
+
+When the provider has verified an email that equals the user's own email, the user's email becomes verified (`isVerified: true`). Then, if the project requires email verification before sign-in, a user who has a password and an unconfirmed email is refused with `error=account_email_not_confirmed`. Users with no password, with no email, or with an `external` connection are never refused this way.
+
+A suspended user can sign in, as with [Sign In](/v8/api-reference/auth/sign-in): the requests a suspension blocks are refused with `403 user/suspended`.
+
+### What Each Provider Gives
+
+| Provider | Email | Treated as verified | Name | Avatar |
+|---|---|---|---|---|
+| Google | The Google account's email | When Google says so | None | None |
+| GitHub | The primary email if GitHub verified it; else the public profile email; else none | Only the verified primary email | The GitHub name, else the login | The GitHub avatar |
+| Apple | Apple's email, which is a private relay address when the user hides their email | Yes | First and last name, sent by Apple only the first time the user signs in to your app | None |
+| Facebook | The email, when the user shares one | Yes, whenever there is one | The Facebook name | The profile picture |
+
+A sign-in with no email creates a user without one. Such a user can't [reset a password](/v8/api-reference/auth/request-password-reset) or [delete their own account](/v8/api-reference/auth/request-account-deletion), which both work by email. A user who hides their email at Apple gets a relay address, so they won't match a user who signed up with their real email.
+
+The scopes set in the dashboard change what the provider is asked for, not what Sublay reads: only the fields above are used. Removing the email scope means sign-ins arrive with no email, except on GitHub, which still gives the public profile email (not treated as verified). Google needs `openid`: without it, every Google sign-in ends with `error=server_error`.
 
 ## Response
 
 <ResponseField name="authorizationUrl" type="string">
-  The URL to send the user's browser to, to begin the OAuth flow. It is a
-  one-time Sublay URL that redirects to the provider; it expires after 10
-  minutes.
+  The Sublay URL to open in the browser, of the form `https://api.sublay.io/oauth/start?t=…`. It works once and must be opened within 10 minutes. Open it as it is, in the browser or auth session that should end up signed in.
 </ResponseField>
 
-<Note>
-  Open `authorizationUrl` as-is, in the browser (or auth session) that should
-  end up signed in. It points to Sublay first, which ties the sign-in to that
-  browser and then sends it on to the provider. A sign-in that returns to a
-  different browser is refused with `error=state_mismatch`, and so is the
-  older of two sign-ins started at the same time in one browser (in any app
-  that uses Sublay). An Apple sign-in doesn't affect one with another
-  provider, or the other way round.
-</Note>
+```json
+{
+  "authorizationUrl": "https://api.sublay.io/oauth/start?t=a3f1c2d4-5e6f-8a7b-9c0d-1e2f3a4b5c6d"
+}
+```
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Malformed Body — 400">
+    ```json
+    {
+      "error": "redirectAfterAuth must be a valid URL",
+      "code": "oauth/invalid-body",
+      "param": "redirectAfterAuth"
+    }
+    ```
+    `provider` isn't one of the four values, or `redirectAfterAuth` is missing, isn't a URL or is longer than 2,000 characters. `param` names the field.
+  </Accordion>
   <Accordion title="Provider Not Configured — 400">
     ```json
     {
@@ -81,6 +127,7 @@ https://yourapp.com/callback?error=access_denied&error_description=...
       "code": "oauth/provider-not-configured"
     }
     ```
+    The provider hasn't been added in the dashboard, or it's turned off.
   </Accordion>
   <Accordion title="Invalid Redirect URI — 400">
     ```json
@@ -89,10 +136,15 @@ https://yourapp.com/callback?error=access_denied&error_description=...
       "code": "oauth/invalid-redirect-uri"
     }
     ```
+    `redirectAfterAuth` isn't exactly one of this provider's Allowed Redirect URIs.
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
-- [OAuth integration guide](/v8/sdk/authentication/oauth)
+- [`useOAuthSignIn` hook](/v8/hooks/auth/use-oauth-sign-in) — `initiateOAuth`, which also finishes the sign-in
+- [`oauth.authorize`](/v8/js-sdk/oauth#authorize) in `@sublay/js`
+- [OAuth guide](/v8/sdk/authentication/oauth)
+- [Configuring OAuth Providers](/v8/sdk/authentication/oauth-providers/overview)
 - [Link OAuth Provider](/v8/api-reference/oauth/link)
+- [List OAuth Identities](/v8/api-reference/oauth/list-identities)

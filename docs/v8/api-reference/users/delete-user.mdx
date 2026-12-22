@@ -24,7 +24,7 @@ Permanently deletes a user and cleans up everything tied to their account, in on
 
 ## What Is Deleted
 
-- **The account:** the profile, its avatar and banner files, the user's sessions (their refresh tokens, so no device can get a new access token; an access token already issued still verifies until it expires, up to 30 minutes: reads made with it answer as for any signed-in viewer, and writes are refused, most with a `404` such as `user/not-found` or `<area>/user-not-found`), linked OAuth identities, push devices, notification settings, their suspensions, their reputation, the reputation grants they received, and their [AI search](/v8/semantic-search-ai) profile entry and matching interests.
+- **The account:** the profile, its avatar and banner files, the user's sessions (their refresh tokens, so no device can get a new access token; an access token already issued still verifies until it expires, up to 30 minutes: reads made with it answer as for any signed-in viewer, and writes are refused, most with a `404` such as `user/not-found` or `<area>/user-not-found`, except [custom table](/v8/custom-tables) row writes its table's access settings allow), linked OAuth identities, push devices, notification settings, their suspensions, their reputation, the reputation grants they received, and their [AI search](/v8/semantic-search-ai) profile entry and matching interests.
 - **What they did:** their reactions (the counts on entities and comments go down; the authors keep the reputation those reactions gave them), follows and connections in both directions, blocks in both directions, collections, the in-app notifications addressed to them, and their own report filings (the report stays, one reporter fewer; a report only they filed stays open with `reporterCount: 0`).
 - **Their memberships:** in spaces (bans included), chat conversations and workspaces, their pending workspace invitations, and their event RSVPs (the events' counts go down) and event invitations.
 - **Their drafts**, with everything attached to them (files, reactions, comments, collection entries, reports).
@@ -39,6 +39,7 @@ Permanently deletes a user and cleans up everything tied to their account, in on
 - **Records that name them** keep the record and lose the name: content they moderated loses `moderatedById`, a space rule loses `lastApprovedBy`, a space ban record loses who banned or unbanned, a conversation they created loses `createdById`, an event they created loses its owner (`userId`), and files they uploaded elsewhere lose their uploader.
 - **Open reports on their content** are closed (`status: "auto-closed"`, `actionTaken: "Its author's account was deleted."`) and kept as history.
 - The [AI search](/v8/semantic-search-ai) entries of their entities, comments and chat messages are removed.
+- **Custom table rows** are left as they are: on a table with [owned rows](/v8/custom-tables#owned-rows), the rows they wrote keep their id in `userId`. Delete or reassign them from your server if you need to.
 
 ## Spaces, Workspaces, Events and Chat
 

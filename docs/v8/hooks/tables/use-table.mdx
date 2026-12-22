@@ -12,52 +12,160 @@ icon: "table"
 
 ## Overview
 
-`useTable` is the React/React Native hook for a custom table's rows, backed by RTK Query against the `/db` surface. It returns the current page of rows plus loading/refetch state, query controls, and row CRUD actions. The query knobs (page, limit, sort, filters, `includeDeleted`) are stored in the `tables` Redux slice keyed by table name, so multiple consumers of the same table share one view.
+`useTable` reads one page of a custom table's rows and gives you the functions to insert, update, delete and restore rows. Use [`useTableRow`](/v8/hooks/tables/use-table-row) to show one row by its id.
 
-See [Custom Tables — Overview](/v8/sdk/tables/overview) for a guide, and [Custom Tables](/v8/custom-tables) for the feature concept.
+The hook acts as the signed-in user, or as a caller with no token when no one is signed in, so the table's [access settings](/v8/custom-tables#access-control) decide what it may read and write. With `readAccess: owner`, `rows` holds only the user's own rows. A table created through the v8 API, the Node SDK or the dashboard is locked to the service key until you choose its settings; until then, every call here fails with `403 database/access-denied`.
 
-The hook acts as the signed-in user (or as a caller with no token when no one is signed in), so what it may read and write follows the table's [access settings](/v8/custom-tables#access-control). With `readAccess: owner`, `rows` holds only the user's own rows.
+**When it loads.** On mount, and again when `tableName` or the view (`page`, `limit`, sort, filters, `includeDeleted`) changes, when you call `refetch`, and after any row write made through `useTable` on the same table. Writes don't change `rows` locally: each one refetches the table's pages from the server. When the signed-in account changes (sign-in, sign-out or a switch), the loaded rows are dropped, the view goes back to the `options` this call passes, and the hook loads again as the new account. The first view change after that (`setPage`, `setSort`, `setFilters`, `setIncludeDeleted` or `setView`) starts from the defaults rather than from `options`, keeping only what it sets.
+
+**One view per table.** The view is stored per table name in the SDK's Redux store, so every component that calls `useTable` with the same name shares it: a `setPage` in one moves the other too. `options` only sets the view the first time the table is read; later calls with other options get the stored view. React runs a child's effects before its parent's, so when a component inside your list calls `useTable` with the same name (a form that only needs `createRow`, say), its call sets the view first and the list's `options` are dropped after its first request. Pass the same `options` to every `useTable` call for a table, or call it once and pass its functions down.
+
+**Writing without reading.** `useTable` is also the only way to write rows from React, and it always loads a page when it mounts; there is no option to skip that read. On a table the user may write but not read, such as a contact form with `insertAccess: public` and `readAccess: service`, the read fails with `403 database/access-denied` in `error` while `createRow` still works (and resolves to `{ id }`). Ignore `error` in such a form.
 
 ## Usage Example
+
+A signed-in user's bookmarks, with add, remove and a pager. The table was created with owned rows, `readAccess: owner`, `insertAccess: signedIn` and `modifyAccess: owner`, as in the [Custom Tables quick start](/v8/custom-tables#quick-start).
+
+```tsx
+import { useState } from "react";
+import { useTable, useUser, isSublayError } from "@sublay/react-js";
+
+type Bookmark = {
+  id: string;
+  url: string;
+  title: string | null;
+  userId: string | null;
+  createdAt: string;
+};
+
+export function BookmarksPage() {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to see your bookmarks.</p>;
+  // A new key per account, so the form's text doesn't carry over to the next user.
+  return <Bookmarks key={user.id} />;
+}
+
+function Bookmarks() {
+  const { rows, pagination, loading, error, view, setPage, createRow, deleteRow } =
+    useTable<Bookmark>("bookmarks", { limit: 20 });
+  const [url, setUrl] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function add() {
+    const value = url.trim();
+    if (!value) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      // Don't send `userId`: Sublay sets it to the signed-in user.
+      await createRow({ data: { url: value } });
+      setUrl("");
+    } catch (err) {
+      setMessage(
+        isSublayError(err) && err.code === "database/table-busy"
+          ? "The list is being updated. Try again in a moment."
+          : "Couldn't save the bookmark. Try again.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove(rowId: string) {
+    setMessage(null);
+    try {
+      await deleteRow({ rowId });
+    } catch {
+      setMessage("Couldn't remove the bookmark. Try again.");
+    }
+  }
+
+  if (loading) return <p>Loading…</p>;
+  if (error && rows.length === 0) return <p>Couldn't load your bookmarks.</p>;
+
+  return (
+    <div>
+      <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />
+      <button onClick={add} disabled={saving}>
+        Save
+      </button>
+      {message && <p>{message}</p>}
+      <ul>
+        {rows.map((b) => (
+          <li key={b.id}>
+            <a href={b.url}>{b.title ?? b.url}</a>
+            <button onClick={() => remove(b.id)}>Remove</button>
+          </li>
+        ))}
+      </ul>
+      {/* Page numbers come from `view.page` (the page asked for), not `pagination.page`. */}
+      {view.page > 1 && <button onClick={() => setPage(view.page - 1)}>Previous</button>}
+      {pagination && view.page < pagination.totalPages && (
+        <button onClick={() => setPage(view.page + 1)}>Next</button>
+      )}
+    </div>
+  );
+}
+```
+
+### Filtered and Sorted
+
+A catalog table anyone can read (`readAccess: public`), filtered by a price limit the user picks and sorted by price. Each `setFilters` or `setSort` goes back to page 1; the previous rows stay on screen while the new ones load. Because the view is shared, `options` only applies the first time `products` is read.
 
 ```tsx
 import { useTable } from "@sublay/react-js";
 
-type EventRow = {
+type Product = {
   id: string;
   name: string;
-  capacity: number;
-  createdAt: string;
+  price: string; // a decimal column reads back as a string
+  inStock: boolean;
 };
 
-function Events() {
-  const {
-    rows,
-    pagination,
-    loading,
-    view,
-    setPage,
-    setSort,
-    setFilters,
-    createRow,
-    updateRow,
-    deleteRow,
-  } = useTable<EventRow>("Events");
+export function ProductCatalog() {
+  const { rows, pagination, loading, error, view, setPage, setFilters, setSort } = useTable<Product>(
+    "products",
+    {
+      limit: 24,
+      sortBy: "price",
+      sortDir: "asc",
+      filters: [{ column: "inStock", operator: "eq", value: true }],
+    },
+  );
+
+  function showUnder(maxPrice: string | null) {
+    setFilters([
+      { column: "inStock", operator: "eq", value: true },
+      ...(maxPrice ? [{ column: "price", operator: "lte" as const, value: maxPrice }] : []),
+    ]);
+  }
+
+  if (loading) return <p>Loading…</p>;
+  if (error) return <p>Couldn't load products ({error.code ?? error.status}).</p>;
 
   return (
-    <>
-      {loading && <Spinner />}
-      {rows.map((e) => (
-        <Row key={e.id} event={e} onSave={(d) => updateRow({ rowId: e.id, data: d })} onDelete={() => deleteRow({ rowId: e.id })} />
-      ))}
-      {/* Both halves come off `view.page` (what you asked for) rather than
-          `pagination` (what is on screen) — see the note below. `totalPages`
-          is safe to read because it describes the whole result set, not the
-          page. */}
-      {pagination && view.page < pagination.totalPages && (
-        <button onClick={() => setPage(view.page + 1)}>Next</button>
+    <div>
+      <button onClick={() => showUnder("20")}>Under $20</button>
+      <button onClick={() => showUnder(null)}>Any price</button>
+      <button onClick={() => setSort({ sortBy: "price", sortDir: view.sortDir === "asc" ? "desc" : "asc" })}>
+        Price {view.sortDir === "asc" ? "↑" : "↓"}
+      </button>
+      <ul>
+        {rows.map((p) => (
+          <li key={p.id}>
+            {p.name}: ${p.price}
+          </li>
+        ))}
+      </ul>
+      {pagination && (
+        <p>
+          Page {view.page} of {Math.max(pagination.totalPages, 1)}
+          {view.page > 1 && <button onClick={() => setPage(view.page - 1)}>Previous</button>}
+          {view.page < pagination.totalPages && <button onClick={() => setPage(view.page + 1)}>Next</button>}
+        </p>
       )}
-    </>
+    </div>
   );
 }
 ```
@@ -65,17 +173,17 @@ function Events() {
 ## Parameters
 
 <ParamField body="tableName" type="string" required>
-  The **logical** custom-table name (without the `custom_` prefix). It may change between renders: the hook never shows the previous table's rows under the new name. It loads the new table from scratch, or shows that table's own rows straight away if they are still cached.
+  The table's name, exactly as it was created (names are case-sensitive). It may change between renders: the hook never shows the previous table's rows under the new name. It loads the new table from scratch, or shows that table's own rows straight away if they are still cached.
 </ParamField>
 
 <ParamField body="options" type="Partial<TableViewState>">
-  Optional initial view — any of `page`, `limit`, `sortBy`, `sortDir`, `filters`, `includeDeleted`. Used to seed the stored view the first time this table is read. Left out: `page` `1`, `limit` `20`, the server's default sort, no filters, deleted rows excluded.
+  Optional initial view: any of `page`, `limit` (1 to 100), `sortBy`, `sortDir`, `filters`, `includeDeleted`, with the same meaning as on [Fetch Rows](/v8/api-reference/custom-tables/fetch-many-rows). Used only when no view is stored for this table name yet (the first `useTable` for it, or the first after an account change). Left out: `page` `1`, `limit` `20`, the server's default sort (`createdAt` newest first on a table with timestamps), no filters, deleted rows excluded.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="rows" type="T[]">
-  The current page of rows.
+  The current page of rows, each with its managed columns and values in their read-back form ([Column types](/v8/custom-tables#column-types)). An empty array before the first load and when the request failed with nothing loaded.
 </ResponseField>
 
 <ResponseField name="pagination" type="PaginationMetadata | null">
@@ -100,11 +208,11 @@ function Events() {
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The query error, or `null`. A [`SublayError`](/v8/hooks/overview#sublayerror).
+  The read's error, or `null`, as a [`SublayError`](/v8/hooks/overview#sublayerror) (`code`, `status`, `param`). The hook never throws for a failed read. The hook doesn't retry a refused read: an expired session gives a `403` with no `code` here, and `refetch` tries again. Errors from the write functions are not put here; they reject.
 </ResponseField>
 
 <ResponseField name="refetch" type="() => void">
-  Re-runs the current query.
+  Loads the current page again.
 </ResponseField>
 
 <ResponseField name="view" type="TableViewState">
@@ -112,19 +220,19 @@ function Events() {
 </ResponseField>
 
 <ResponseField name="setView" type="(view: Partial<TableViewState>) => void">
-  Merge-updates the stored view.
+  Merges the given fields into the stored view, for every component using this table. Doesn't reset the page.
 </ResponseField>
 
 <ResponseField name="setPage" type="(page: number) => void">
-  Changes the current page.
+  Changes the page. The previous rows stay on screen until the new page loads.
 </ResponseField>
 
 <ResponseField name="setFilters" type="(filters: DbFilter[]) => void">
-  Replaces the filter clauses (and resets to page 1). Each clause is `{ column, operator, value }`; operators are `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `contains`, `like`, `isNull`, AND-combined.
+  Replaces the filter clauses (and resets to page 1). Each clause is `{ column, operator, value }`, AND-combined, up to 50; operators are `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `contains`, `like`, `isNull`. Values are checked against the column's type: a bad one puts `400 database/invalid-filter` in `error`. See [Filtering rows](/v8/custom-tables#filtering-rows).
 </ResponseField>
 
 <ResponseField name="setSort" type="(sort: { sortBy: string | undefined; sortDir?: 'asc' | 'desc' }) => void">
-  Sets the sort column/direction (and resets to page 1).
+  Sets the sort column and direction (and resets to page 1). `sortBy: undefined` returns to the default column. A column the table doesn't have puts `400 database/invalid-sort-column` in `error`.
 </ResponseField>
 
 <ResponseField name="setIncludeDeleted" type="(includeDeleted: boolean) => void">
@@ -132,17 +240,46 @@ function Events() {
 </ResponseField>
 
 <ResponseField name="createRow" type="({ data }: { data: Record<string, unknown> }) => Promise<T>">
-  Inserts a row, under the table's `insertAccess`. Managed columns (`id`/`createdAt`/`updatedAt`/`deletedAt`) are server-set and rejected from the body. On a table with [owned rows](/v8/custom-tables#owned-rows), Sublay sets `userId` to the signed-in user; sending `userId` fails with `400 database/managed-column`. When the user can't read the new row under `readAccess`, it resolves to `{ id }` only.
+  Inserts a row, under the table's `insertAccess`, and resolves to it; then the table's pages reload. Every key must be a column and every value must fit its column's type (`400 database/unknown-column`, `invalid-value`, `missing-value`). Managed columns (`id`, `createdAt`, `updatedAt`, `deletedAt`) are set by the server and refused (`400 database/managed-column`). On a table with [owned rows](/v8/custom-tables#owned-rows), Sublay sets `userId` to the signed-in user (`null` with no one signed in); sending `userId` fails with `400 database/managed-column`. When the user can't read the new row under `readAccess`, it resolves to `{ id }` only, although the type says `T`. Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) on failure.
 </ResponseField>
 
 <ResponseField name="updateRow" type="({ rowId, data }: { rowId: string; data: Record<string, unknown> }) => Promise<T>">
-  Updates a row, under the table's `modifyAccess`; `updatedAt` is bumped automatically on a timestamped table. With `modifyAccess: owner`, someone else's row fails with `404`. On a table with owned rows, sending `userId` fails with `400 database/managed-column`. When the user can't read the row under `readAccess`, it resolves to `{ id }` only.
+  Changes only the columns in `data`, under the table's `modifyAccess`, and resolves to the whole updated row; then the table's pages and any [`useTableRow`](/v8/hooks/tables/use-table-row) for that row reload. `updatedAt` is set on a table with timestamps. Values are checked as in `createRow`. With `modifyAccess: owner`, someone else's row, like a soft-deleted one, fails with `404 database/row-not-found`. On a table with owned rows, sending `userId` fails with `400 database/managed-column`. When the user can't read the row under `readAccess`, it resolves to `{ id }` only, although the type says `T`.
 </ResponseField>
 
 <ResponseField name="deleteRow" type="({ rowId, force }: { rowId: string; force?: boolean }) => Promise<void>">
-  Deletes a row, under the table's `modifyAccess`. Soft-deletes on a paranoid table by default. `force: true` hard-deletes, and needs the service key, so from the hook it works only on a legacy-open table.
+  Deletes a row, under the table's `modifyAccess`, and resolves to nothing; then the table's pages and any `useTableRow` for that row reload. Soft-deletes on a paranoid table, so the row drops out of `rows`; deletes permanently otherwise. With `modifyAccess: owner`, someone else's row fails with `404 database/row-not-found`. `force: true` deletes permanently and needs the service key, so from the hook it works only on a [legacy-open](/v8/custom-tables#legacy-open-tables) table; elsewhere it fails with `403 database/access-denied`.
 </ResponseField>
 
 <ResponseField name="restoreRow" type="({ rowId }: { rowId: string }) => Promise<T>">
-  Clears `deletedAt` on a soft-deleted row (paranoid tables only). Needs the service key, so from the hook it works only on a legacy-open table; elsewhere it fails with `403 database/access-denied`.
+  Clears `deletedAt` on a soft-deleted row (paranoid tables only) and resolves to the row. Needs the service key, so from the hook it works only on a legacy-open table; elsewhere it fails with `403 database/access-denied`. Restore rows from your server with the Node SDK's [`restore`](/v8/node-sdk/tables#restore).
 </ResponseField>
+
+## Error Codes
+
+The write functions reject, and a failed read sets `error`, with a [`SublayError`](/v8/hooks/overview#sublayerror):
+
+| Code | Meaning |
+|---|---|
+| `database/access-denied` | The table's settings don't let this user do it, or it needs the service key (`force`, restore, `includeDeleted`). |
+| *(none)*, status `401` | The setting needs a signed-in user and no one is signed in. |
+| `database/table-not-found` | No custom table has this name. Names are case-sensitive. |
+| `database/row-not-found` | No such row, it is soft-deleted, or with `owner` it is someone else's. |
+| `database/unknown-column` | A key in `data` is not a column of the table. `param` names it. |
+| `database/invalid-value` | A value doesn't fit its column's type. `param` names the column. |
+| `database/missing-value` | A required column was left out of `createRow`, or set to `null`. |
+| `database/managed-column` | `data` writes `id`, `createdAt`, `updatedAt`, `deletedAt`, or `userId` on a table with owned rows. |
+| `database/invalid-filter`, `database/invalid-filter-column`, `database/invalid-sort-column` | A filter or sort in the view doesn't fit the table. |
+| `database/table-busy` | The table's settings or columns were being changed for over 5 seconds. Nothing was written; retry. |
+| `user/suspended` | The signed-in user is suspended and can't write. |
+| `project/quota-reached` | `createRow` when the project is at its stored-records limit. |
+
+Each endpoint page lists the rest: [Fetch Rows](/v8/api-reference/custom-tables/fetch-many-rows#error-responses), [Insert Row](/v8/api-reference/custom-tables/insert-row#error-responses), [Update Row](/v8/api-reference/custom-tables/update-row#error-responses), [Delete Row](/v8/api-reference/custom-tables/delete-row#error-responses), [Restore Row](/v8/api-reference/custom-tables/restore-row#error-responses).
+
+## See Also
+
+- [`useTableRow`](/v8/hooks/tables/use-table-row)
+- [Custom Tables: React and React Native](/v8/sdk/tables/overview)
+- [Custom Tables](/v8/custom-tables)
+- [Fetch Rows](/v8/api-reference/custom-tables/fetch-many-rows)
+- [JS SDK: rows](/v8/js-sdk/tables)

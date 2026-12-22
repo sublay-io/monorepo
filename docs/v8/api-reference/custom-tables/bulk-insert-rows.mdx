@@ -10,22 +10,20 @@ description: "Insert up to 100 rows into a custom table in one request"
 | **Bundle** | None |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Inserts many rows in a single request and returns them.
+Inserts up to 100 rows into a custom table in one request and returns them, in the order sent. The table's `insertAccess` setting decides who may call ([access control](/v8/custom-tables#access-control)); the service key always may. The request is all or nothing: if any row is refused, no row is written. Inserting rows sends no webhook and no notification.
 
-<Note>
-  Needs the table's `insertAccess` ([access control](/v8/custom-tables#access-control)). On a table with [owned rows](/v8/custom-tables#owned-rows), Sublay writes every row's author (`userId`), as in [Insert Row](/v8/api-reference/custom-tables/insert-row). Only the service key may send `userId`.
-</Note>
+On a table with [owned rows](/v8/custom-tables#owned-rows), Sublay writes every row's author (`userId`), as in [Insert Row](/v8/api-reference/custom-tables/insert-row): the signed-in user's id, `null` for a caller with no token, or the `userId` the service key sends for that row (`null` when it sends none). Only the service key may send `userId`.
 
 ## Path Parameters
 
 <ParamField path="tableName" type="string" required>
-  Logical name of the custom table — pass `orders`, not `custom_orders`.
+  The table's name, exactly as it was created (names are case-sensitive). A name that isn't one of your custom tables answers `404 database/table-not-found`.
 </ParamField>
 
 ## Body Parameters
 
 <ParamField body="rows" type="object[]" required>
-  Between 1 and 100 rows. Each entry is a free-form column map, following the same rules as [Insert Row](/v8/api-reference/custom-tables/insert-row): managed and unknown columns are rejected, and each value must fit its column's type ([Column types](/v8/custom-tables#column-types)). The first problem found fails the whole request, nothing is written, and `param` names it as `rows.<index>.<column>`.
+  Between 1 and 100 rows. Each entry is a free-form column map, following the same rules as [Insert Row](/v8/api-reference/custom-tables/insert-row): managed and unknown columns are rejected, each value must fit its column's type ([Column types](/v8/custom-tables#column-types)), and every column that is not nullable and has no default must be sent. A row can't be empty (`{}`). The first problem found fails the whole request, nothing is written, and `param` names it as `rows.<index>.<column>` (a managed column is named by its column alone).
 </ParamField>
 
 ```json
@@ -41,19 +39,47 @@ Inserts many rows in a single request and returns them.
   A column named `projectId` is writable in each row like any other column: the rows are your column maps, nested under `rows`, so `projectId` in them is not refused. A top-level `projectId` in the body, or `?projectId=` in the query, is `400 project/wrong-location`, as everywhere outside the custom-table row bodies (Insert Row, Bulk Insert Rows and Update Row).
 </Note>
 
+## Access
+
+| Caller | `insertAccess: public` | `signedIn` | `service` |
+|---|---|---|---|
+| Service key | Allowed | Allowed | Allowed |
+| Signed-in user | Allowed | Allowed | `403 database/access-denied` |
+| No token | Allowed | Plain-text `401`, no `code` | `403 database/access-denied` |
+
+- A token that doesn't verify (expired, or for another project) gets a plain-text `403` with no `code`, on every table. The JS SDK refreshes the session and retries on this answer; the React hooks refresh a token shortly before it expires. See [Missing or bad token](/v8/api-reference/getting-started#missing-or-bad-token).
+- On a [legacy-open](/v8/custom-tables#legacy-open-tables) table, every caller may insert.
+- A suspended user gets `403 user/suspended`.
+- [What callers get back](/v8/custom-tables#what-callers-get-back) explains each answer.
+
 ## Response
 
 Returns `201 Created`.
 
 <ResponseField name="data" type="object[]">
-  The inserted rows, each including its generated managed columns. A row the caller isn't allowed to read (under the table's `readAccess`) comes back as `{ "id": "…" }` only.
+  The inserted rows, in the order sent, each including its generated managed columns. Values come back in their type's read-back form ([Column types](/v8/custom-tables#column-types)). A row the caller isn't allowed to read (under the table's `readAccess`) comes back as `{ "id": "…" }` only.
 </ResponseField>
+
+```json
+{
+  "data": [
+    { "id": "5b0e7c2a-9f1d-4c3e-8a6b-2d4f6e8a0c1e", "status": "open", "total": 42, "createdAt": "2026-11-10T09:00:00.000Z", "updatedAt": "2026-11-10T09:00:00.000Z" },
+    { "id": "8c1f2d3e-4a5b-4c6d-9e7f-0a1b2c3d4e5f", "status": "closed", "total": 7, "createdAt": "2026-11-10T09:00:00.000Z", "updatedAt": "2026-11-10T09:00:00.000Z" }
+  ]
+}
+```
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Parameters — 400">
+    `tableName` isn't a valid name.
+    ```json
+    { "error": "tableName: Must match ^[a-zA-Z_][a-zA-Z0-9_]{0,62}$.", "code": "database/invalid-params", "param": "tableName" }
+    ```
+  </Accordion>
   <Accordion title="Invalid Body — 400">
-    Missing `rows`, an empty array, or more than 100 entries.
+    Missing `rows`, an empty array, more than 100 entries, or an entry that isn't an object.
     ```json
     { "error": "rows: Too small: expected array to have >=1 items.", "code": "database/invalid-body", "param": "rows" }
     ```
@@ -64,7 +90,7 @@ Returns `201 Created`.
     ```
   </Accordion>
   <Accordion title="No Writable Columns — 400">
-    A row is empty, `{}`.
+    A row is empty, `{}`. Nothing is written.
     ```json
     { "error": "A row contained no recognized columns for this table.", "code": "database/no-writable-columns" }
     ```
@@ -93,14 +119,8 @@ Returns `201 Created`.
     { "error": "rows.3.price must be a number, or a decimal string such as \"19.99\".", "code": "database/invalid-value", "param": "rows.3.price" }
     ```
   </Accordion>
-  <Accordion title="Unauthorized — 401">
-    The setting needs a signed-in user (`owner` or `signedIn`) and the request has no token. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
-  </Accordion>
-  <Accordion title="Forbidden — 403">
-    The request's token doesn't verify (it expired, or belongs to another project). The SDKs refresh the session and retry on this answer. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
-  </Accordion>
   <Accordion title="Access Denied — 403">
-    A valid caller that `insertAccess` doesn't allow — for example a caller with no token on `insertAccess: service`.
+    A valid caller that `insertAccess` doesn't allow: a signed-in user or a caller with no token on `insertAccess: service`.
     ```json
     { "error": "Inserting rows into this table needs the service key.", "code": "database/access-denied" }
     ```
@@ -122,6 +142,7 @@ Returns `201 Created`.
     ```
   </Accordion>
   <Accordion title="Foreign Key Violation — 409">
+    Only on a table given a foreign key directly in the database: a value references a row that does not exist. Sublay's own table routes never create foreign keys.
     ```json
     { "error": "Row is referenced by another table.", "code": "database/foreign-key-violation", "constraintName": "...", "referencingTable": null }
     ```
@@ -148,3 +169,11 @@ Returns `201 Created`.
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [Node SDK: `bulkCreate`](/v8/node-sdk/tables#bulkcreate)
+- [JS SDK: `bulkCreate`](/v8/js-sdk/tables#bulkcreate)
+- [Insert Row](/v8/api-reference/custom-tables/insert-row)
+- [Bulk Delete Rows](/v8/api-reference/custom-tables/bulk-delete-rows)
+- [Custom Tables](/v8/custom-tables)

@@ -1,122 +1,104 @@
 ---
 title: "OAuth"
-description: "Google, GitHub, Apple, and Facebook OAuth provider integration"
+description: "Sign users in with Google, GitHub, Apple and Facebook, and let them connect more than one"
 ---
 
-Sublay supports OAuth 2.0 sign-in with Google, GitHub, Apple, and Facebook. The flow is redirect-based: the user is sent to the provider's authorization page and returns to a callback URL in your app with tokens embedded in the URL fragment.
+This guide adds "Sign in with Google" (or GitHub, Apple, Facebook) to a web app or an Expo app, and a settings screen where users connect and remove providers. One sign-in both signs in an existing user and signs up a new one. The hooks are [`useOAuthSignIn`](/v8/hooks/auth/use-oauth-sign-in) (in `@sublay/react-js` and `@sublay/expo`; not in `@sublay/react-native`) and [`useOAuthIdentities`](/v8/hooks/auth/use-oauth-identities).
 
-<Note>
-  OAuth providers must be configured in the Sublay dashboard before use. Each
-  provider requires a client ID, client secret, and a list of allowed redirect
-  URIs.
-</Note>
+## Before You Start
 
-## Web Integration
+Set each provider up once: register Sublay's callback, `https://api.sublay.io/oauth/callback`, in the provider's console, then add the provider in the dashboard under **Authentication → Providers**, with every URL your app passes as `redirectAfterAuth` in its **Allowed Redirect URIs**. Sublay compares those exactly, character for character. See [Configuring OAuth Providers](/v8/sdk/authentication/oauth-providers/overview).
 
-The `useOAuthSignIn` hook (from `@sublay/react-js`) handles the full web OAuth flow.
+## How It Works
 
-```tsx
-import { useOAuthSignIn } from "@sublay/react-js";
+```
+Your app  →  Sublay  →  the provider  →  Sublay  →  your app (redirectAfterAuth)
 ```
 
-### Initiating Sign-In
+The hook asks Sublay for a one-time URL and opens it. Sublay ties the sign-in to that browser and sends it to the provider; the provider sends it back to Sublay, which finds or creates the user and redirects to your `redirectAfterAuth`, with the tokens of a new session in the URL fragment (`#accessToken=…&refreshToken=…`) or an error in the query (`?error=…&error_description=…`). The hook reads that, stores the session, loads the user and adds the account to the device's [stored accounts](/v8/sdk/authentication/multi-account) as the active one.
 
-Call `initiateOAuth` with the provider name and the URL your app will redirect back to after authentication.
+The browser has 10 minutes to open the URL and 10 more to return, and the return must reach the same browser. [Authorize OAuth](/v8/api-reference/oauth/authorize) has the details.
+
+## Web
+
+### Sign-In Buttons
 
 ```tsx
 import { useOAuthSignIn } from "@sublay/react-js";
 
-function SignInWithGoogle() {
+const redirectAfterAuth = "https://yourapp.com/auth/callback";
+
+export function SignInButtons() {
   const { initiateOAuth, loading, error } = useOAuthSignIn();
 
-  const handleClick = async () => {
-    // The user will be redirected to Google's authorization page.
-    // loading stays true during the redirect.
-    await initiateOAuth({ provider: "google", redirectAfterAuth: "https://yourapp.com/auth/callback" });
-  };
-
   return (
-    <button onClick={handleClick} disabled={loading}>
-      {loading ? "Redirecting..." : "Sign in with Google"}
-    </button>
+    <div>
+      <button disabled={loading} onClick={() => initiateOAuth({ provider: "google", redirectAfterAuth })}>
+        Sign in with Google
+      </button>
+      <button disabled={loading} onClick={() => initiateOAuth({ provider: "github", redirectAfterAuth })}>
+        Sign in with GitHub
+      </button>
+      {error && <p>{error.message}</p>}
+    </div>
   );
 }
 ```
 
-Supported provider values: `"google"`, `"github"`, `"apple"`, `"facebook"`.
+`initiateOAuth` navigates the page away; `loading` stays `true` until it does. If the request fails (for example `oauth/invalid-redirect-uri`), `error` is set and the page stays. Leaving out `redirectAfterAuth` returns to the current page's full URL, which then has to be on the Allowed Redirect URIs list.
 
-### Handling the Callback
+### The Callback Page
 
-On the page your app redirects back to, call `handleOAuthCallback` once on mount. It reads the tokens from the URL fragment, stores them in the SDK, and cleans the URL.
+The provider returns to `redirectAfterAuth` as a new page load. That page, inside `SublayProvider`, calls `handleOAuthCallback` once:
 
 ```tsx
-import { useEffect } from "react";
-import { useOAuthSignIn } from "@sublay/react-js";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useAccounts, useOAuthSignIn, useUser } from "@sublay/react-js";
 
-function AuthCallbackPage() {
+export function OAuthCallbackPage() {
   const { handleOAuthCallback, error } = useOAuthSignIn();
+  const { user } = useUser();
+  const { accountLimitReached } = useAccounts();
   const navigate = useNavigate();
+  const [hadTokens, setHadTokens] = useState<boolean | null>(null);
+  const handled = useRef(false);
 
   useEffect(() => {
-    const success = handleOAuthCallback();
-    if (success) {
-      navigate("/dashboard");
-    }
-  }, []);
+    // Run it once: it clears the URL, so a second call finds nothing.
+    if (handled.current) return;
+    handled.current = true;
+    setHadTokens(handleOAuthCallback());
+  }, [handleOAuthCallback]);
 
-  if (error) return <p>Authentication failed: {error.message}</p>;
+  useEffect(() => {
+    // The user is loaded a moment after the tokens are stored.
+    if (hadTokens && user) navigate("/", { replace: true });
+  }, [hadTokens, user, navigate]);
 
-  return <p>Authenticating...</p>;
+  if (error) return <p>{error.message} <a href="/sign-in">Try again</a></p>;
+  if (accountLimitReached) {
+    return <p>This device already remembers 5 accounts. Remove one to add another.</p>;
+  }
+  if (hadTokens === false) return <p>There is no sign-in to finish. <a href="/sign-in">Sign in</a></p>;
+  return <p>Signing you in…</p>;
 }
 ```
 
-`handleOAuthCallback` returns `true` if tokens were found in the URL fragment and `false` otherwise. If the provider returned an error (for example, the user denied access), the error is surfaced through the `error` field.
+`handleOAuthCallback` returns `true` when the URL had tokens. When it finds tokens or an error, it removes the query and fragment from the address bar; a URL with neither is left as it is. When the URL had an error, it sets `error`: `message` is the `error_description`, written to be shown to the user, and `code` is the `error` value to branch on, such as `access_denied` (the user declined), `email_not_verified` or `account_email_not_confirmed`. The full list is on [Authorize OAuth](/v8/api-reference/oauth/authorize#the-return-to-your-app).
 
-`error` is a [`SublayError`](/v8/hooks/overview#sublayerror) whose `message` is the redirect's `error_description`, written to be shown to the user, and whose `code` is the redirect's `error` value (for example `"access_denied"`), to branch on. When the project requires email verification before sign-in and the account has a password and an unconfirmed email, the sign-in is refused (`error=account_email_not_confirmed`) and a confirmation link is emailed to the account's address (unless one went out in the last 10 minutes); when an account with an unconfirmed email links a provider with a different email, the link is refused (`error=link_needs_confirmed_email`). See [Authorize OAuth](/v8/api-reference/oauth/authorize#callback) for every error.
+## Expo
 
-### Linking an Additional Provider
-
-Authenticated users can link additional OAuth providers to their account using `linkOAuthProvider`. This requires the user to already be signed in.
-
-```tsx
-import { useOAuthSignIn } from "@sublay/react-js";
-
-function LinkGitHubButton() {
-  const { linkOAuthProvider } = useOAuthSignIn();
-
-  return (
-    <button onClick={() => linkOAuthProvider({ provider: "github", redirectAfterAuth: "https://yourapp.com/settings/callback" })}>
-      Connect GitHub
-    </button>
-  );
-}
-```
-
-Before going to the provider, Sublay shows a page naming the account the provider will be connected to, with **Continue** and **Cancel**. Cancel returns to `redirectAfterAuth` with `error=access_denied`, which `handleOAuthCallback` surfaces through `error`.
-
-The callback page logic is identical for both sign-in and link flows — `handleOAuthCallback` handles both cases.
-
-## Expo Integration
-
-`@sublay/expo` ships its own `useOAuthSignIn` hook with the **same API** as the web hook (`initiateOAuth`, `linkOAuthProvider`, `handleOAuthCallback`, `loading`, `error`). Instead of a full-page redirect, it opens the Sublay-brokered consent screen in the system browser and returns to your app through a custom-scheme deep link.
-
-<Note>
-  Deep links don't work reliably in **Expo Go**. You need a [custom dev client](https://docs.expo.dev/develop/development-builds/introduction/) (`npx expo run:ios` / `npx expo run:android`) or an [EAS Build](https://docs.expo.dev/build/introduction/).
-</Note>
-
-### Setup
+`@sublay/expo` opens the provider in the system browser with `expo-web-browser` and finishes by itself when the browser returns to your app through a deep link. There is no callback page, and `handleOAuthCallback` does nothing.
 
 <Steps>
-  <Step title="Install the peer dependencies">
-    The Expo hook relies on `expo-web-browser` (to open the auth session) and `expo-linking` (to parse the return URL).
-
+  <Step title="Install the browser and linking packages">
     ```bash
     npx expo install expo-web-browser expo-linking
     ```
   </Step>
   <Step title="Register a URL scheme">
-    Add a custom `scheme` to your `app.json` (or `app.config.js`). This is the scheme your `redirectAfterAuth` deep link uses.
+    Add a `scheme` to `app.json` (or `app.config.js`). Your deep links start with it.
 
     ```json app.json
     {
@@ -126,154 +108,157 @@ The callback page logic is identical for both sign-in and link flows — `handle
     }
     ```
   </Step>
-  <Step title="Allow the redirect URI in the dashboard">
-    In your Sublay project's OAuth provider settings, add the exact deep link you'll pass as `redirectAfterAuth` (e.g. `myapp://auth/callback`) to the provider's **Allowed Redirect URIs**.
+  <Step title="Allow the deep links in the dashboard">
+    Add each deep link you pass as `redirectAfterAuth` (for example `myapp://auth/callback`) to the provider's **Allowed Redirect URIs** under **Authentication → Providers**.
   </Step>
 </Steps>
 
-### Initiating Sign-In
+<Note>
+  Custom schemes don't work in **Expo Go**: use a [development build](https://docs.expo.dev/develop/development-builds/introduction/) (`npx expo run:ios` / `npx expo run:android`) or an [EAS Build](https://docs.expo.dev/build/introduction/).
+</Note>
 
-`redirectAfterAuth` is **required** on mobile — there is no `window.location` to fall back to. Pass the deep link you registered above.
+### Sign-In Buttons
+
+`redirectAfterAuth` is required on Expo.
 
 ```tsx
-import { useOAuthSignIn } from "@sublay/expo";
+import { Button, Text, View } from "react-native";
+import { useAccounts, useOAuthSignIn } from "@sublay/expo";
 
-function SignInWithGoogle() {
+const redirectAfterAuth = "myapp://auth/callback";
+
+export function SignInButtons() {
   const { initiateOAuth, loading, error } = useOAuthSignIn();
-
-  const handlePress = () =>
-    initiateOAuth({
-      provider: "google",
-      redirectAfterAuth: "myapp://auth/callback",
-    });
-
-  return (
-    <Button
-      title={loading ? "Signing in..." : "Sign in with Google"}
-      onPress={handlePress}
-      disabled={loading}
-    />
-  );
-}
-```
-
-On a successful return, tokens are parsed from the deep link and stored automatically. There is **no separate callback page** — the result is resolved inline. `handleOAuthCallback` exists for API parity but is a no-op that always returns `false`, so you never need to call it on mobile.
-
-If the user cancels or dismisses the browser, the flow resolves quietly: `loading` resets to `false` and `error` stays `null`. `error` is only set on a server failure, a provider `error` in the redirect, or when no tokens are returned.
-
-### Linking an Additional Provider
-
-`linkOAuthProvider` works exactly like the web flow and requires the user to already be signed in. The browser shows Sublay's page naming the account first; pressing its **Cancel** returns through your deep link with `error=access_denied`, so `error` is set (unlike dismissing the browser, which resolves quietly).
-
-```tsx
-import { useOAuthSignIn } from "@sublay/expo";
-
-function LinkGitHubButton() {
-  const { linkOAuthProvider } = useOAuthSignIn();
-
-  return (
-    <Button
-      title="Connect GitHub"
-      onPress={() =>
-        linkOAuthProvider({
-          provider: "github",
-          redirectAfterAuth: "myapp://settings",
-        })
-      }
-    />
-  );
-}
-```
-
-### Persistence
-
-Tokens dispatched by the hook are picked up by the `SublayProvider`'s account manager and written to `SecureStore`, so the session survives app relaunches automatically. You don't need to add any storage code.
-
-### Web vs. Expo at a Glance
-
-| | Web (`@sublay/react-js`) | Expo (`@sublay/expo`) |
-| --- | --- | --- |
-| Browser handoff | Full-page redirect via `window.location` | System browser via `expo-web-browser` |
-| `redirectAfterAuth` | Optional (defaults to current URL) | **Required** (a custom-scheme deep link) |
-| Callback handling | Call `handleOAuthCallback` on the callback page | Resolved inline; `handleOAuthCallback` is a no-op |
-| Token persistence | `localStorage` | `SecureStore` |
-| Account limit reached | `accountLimitReached` (never throws) | `accountLimitReached` (never throws) |
-
-### The Account Limit
-
-A device stores at most **5 accounts** ([Multi-Account](/v8/sdk/authentication/multi-account)). Signing in a sixth through OAuth is refused — but **on both platforms the limit surfaces as state, not as a thrown error**, unlike email sign-up/sign-in and external auth, which reject the call.
-
-Read it from `useAccounts` (or `useAddAccount`) rather than from the hook's `error` field, which stays reserved for failures the provider itself reported:
-
-```tsx
-import { useOAuthSignIn, useAccounts } from "@sublay/react-js";
-
-function OAuthCallbackPage() {
-  const { handleOAuthCallback, error } = useOAuthSignIn();
   const { accountLimitReached } = useAccounts();
 
-  useEffect(() => {
-    handleOAuthCallback();
-  }, []);
-
-  if (accountLimitReached) return <p>You're signed in to 5 accounts already. Sign out of one to add another.</p>;
-  if (error) return <p>{error.message}</p>;
-  return <p>Signing you in...</p>;
+  return (
+    <View>
+      <Button
+        title="Sign in with Google"
+        disabled={loading}
+        onPress={() => initiateOAuth({ provider: "google", redirectAfterAuth })}
+      />
+      <Button
+        title="Sign in with GitHub"
+        disabled={loading}
+        onPress={() => initiateOAuth({ provider: "github", redirectAfterAuth })}
+      />
+      {error && <Text>{error.message}</Text>}
+      {accountLimitReached && (
+        <Text>This device already remembers 5 accounts. Remove one to add another.</Text>
+      )}
+    </View>
+  );
 }
 ```
 
-**Why it cannot throw.** `handleOAuthCallback` is synchronous and shared by both platform packages. It returns as soon as it has read the redirect's tokens — before your app knows whose they are — and on the web the page that called `initiateOAuth` was torn down by the redirect, so there is no promise left to reject. Making it reject would mean changing the shape of a function both packages depend on.
+`initiateOAuth` resolves when the browser closes. By then the session is stored and the user is loading, and your signed-in screens take over once [`useAuth`](/v8/hooks/auth/use-auth) has an `accessToken`. If the user closed the browser, it resolves with no `error` and nothing changed; if the provider or Sublay refused, `error` is set as on the web. The session is saved to the device's secure storage with the other stored accounts, so it survives a relaunch.
 
-**What happens instead.** The identity is resolved, found to be new, and refused. The session that was just created is signed back out on the server, so nothing is orphaned, and the account that was active before is re-*selected* — but its session is **not** re-established, because the redirect had already replaced its tokens before the identity was known. The app renders signed-out with that account selected and the user picks it again from the switcher. Starting the flow from `addAccount()` changes nothing here — that call leaves the selection in place — so the account the user came from is the one restored. Only a device with no account selected at all stays on the sign-in screen.
+## Which Account Signs In
 
-An OAuth sign-in for an account the device **already stores** is never refused — the check is keyed on the resolved account id.
+A provider account already connected to a user signs in that user. Otherwise Sublay connects it to the user who has the provider's email, but only when the provider has verified that email (else `error=email_not_verified`); and if that user never confirmed their email, the provider sign-in takes the account over and its password, other sign-ins and sessions are removed. Otherwise a new user is created with the provider's email, name and avatar. Google gives no name or avatar, Apple gives a name only the first time, and GitHub's email may be missing. [Which Account a Sign-In Reaches](/v8/api-reference/oauth/authorize#which-account-a-sign-in-reaches) has the rules and what each provider gives.
 
-## How Tokens Are Returned
+When the project requires email verification before sign-in, a user with a password and an unconfirmed email is refused (`account_email_not_confirmed`) and emailed a confirmation link. Suspended users can sign in, as with a password.
 
-After the provider callback, Sublay redirects to your `redirectAfterAuth` URL with tokens in the **URL fragment** (not query parameters):
+## A Connected-Accounts Screen
 
-```
-https://yourapp.com/auth/callback#accessToken=...&refreshToken=...
-```
+`linkOAuthProvider` connects another provider to the signed-in user. Before the provider, the browser shows a Sublay page naming the account, with **Continue** and **Cancel** (Cancel returns with `error=access_denied`). The session must still be live. `useOAuthIdentities` lists the connections and unlinks one; a user with no password can't unlink their only one.
 
-Fragments are not sent to servers and do not appear in server access logs, which prevents token leakage. `handleOAuthCallback` extracts them automatically.
+Two outcomes to plan for:
 
-## Managing Linked Identities
+- When the provider account is already connected to **a different user**, nothing is connected and the return signs the app in as that user, who becomes the active account. The screen below shows that user's list; tell the user what happened if you show anything else.
+- An account whose email isn't confirmed can only connect a provider with the same, provider-verified email; any other is refused with `error=link_needs_confirmed_email`.
 
-Use `useOAuthIdentities` to list and unlink OAuth identities on the current user's account.
+The web version is on the [`useOAuthIdentities` page](/v8/hooks/auth/use-oauth-identities#usage-example): the link returns to the settings page, which calls `handleOAuthCallback` and then loads the list. On Expo, the link finishes inside `linkOAuthProvider`, so reload the list after it:
 
 ```tsx
-import { useOAuthIdentities } from "@sublay/react-js";
+import { useEffect } from "react";
+import { Button, Text, View } from "react-native";
+import {
+  useOAuthIdentities,
+  useOAuthSignIn,
+  useUser,
+  type OAuthProvider,
+} from "@sublay/expo";
 
-function LinkedAccounts() {
-  const { identities, fetchIdentities, unlinkIdentity, loading } = useOAuthIdentities();
+const PROVIDERS: OAuthProvider[] = ["google", "github", "apple", "facebook"];
+// Added to each provider's Allowed Redirect URIs.
+const redirectAfterAuth = "myapp://settings/sign-in";
+
+function ConnectedAccounts() {
+  const { identities, hasPassword, fetchIdentities, unlinkIdentity, loading, error } =
+    useOAuthIdentities();
+  const { linkOAuthProvider, loading: linking, error: linkError } = useOAuthSignIn();
 
   useEffect(() => {
     fetchIdentities();
-  }, []);
+  }, [fetchIdentities]);
+
+  const connect = async (provider: OAuthProvider) => {
+    await linkOAuthProvider({ provider, redirectAfterAuth });
+    await fetchIdentities();
+  };
+
+  const isLast = identities.length === 1 && !hasPassword;
+  const connected = new Set(identities.map((identity) => identity.provider));
 
   return (
-    <ul>
+    <View>
+      {hasPassword && <Text>Email and password</Text>}
       {identities.map((identity) => (
-        <li key={identity.id}>
-          {identity.provider} — {identity.email}
-          <button onClick={() => unlinkIdentity(identity.id)}>Unlink</button>
-        </li>
+        <View key={identity.id}>
+          <Text>
+            {identity.provider} {identity.email ?? ""}
+          </Text>
+          <Button
+            title="Unlink"
+            disabled={loading || isLast}
+            onPress={() => unlinkIdentity({ identityId: identity.id })}
+          />
+        </View>
       ))}
-    </ul>
+      {isLast && <Text>Add a password or connect another provider before removing your only sign-in.</Text>}
+      {PROVIDERS.filter((provider) => !connected.has(provider)).map((provider) => (
+        <Button
+          key={provider}
+          title={`Connect ${provider}`}
+          disabled={linking}
+          onPress={() => connect(provider)}
+        />
+      ))}
+      {error && <Text>{error.message}</Text>}
+      {linkError && <Text>{linkError.message}</Text>}
+    </View>
   );
+}
+
+export function ConnectedAccountsScreen() {
+  const { user } = useUser();
+  if (!user) return <Text>Sign in to manage how you sign in.</Text>;
+  // A new key per account, so one account's list never shows under another.
+  return <ConnectedAccounts key={user.id} />;
 }
 ```
 
-<Warning>
-  Unlinking an identity is blocked if it is the last identity on the account and
-  the user has no password set. This prevents the user from being locked out.
-</Warning>
+A user without a password adds one with [`useAuth().setPassword`](/v8/hooks/auth/use-auth); fetch the list again afterwards, since `hasPassword` doesn't update by itself.
+
+## The Account Limit
+
+A device stores at most **5 accounts** ([Multi-Account](/v8/sdk/authentication/multi-account)). A provider sign-in that would add a sixth is refused, and on both platforms the refusal shows only as `accountLimitReached` on [`useAccounts`](/v8/hooks/auth/use-accounts) or [`useAddAccount`](/v8/hooks/auth/use-add-account), never as `error` or a rejected promise. The samples above render it. Email sign-up, email sign-in and external sign-in reject their call instead.
+
+The limit is found out only after the provider returns, when the account's ID is known, and by then the redirect has replaced the active session. So the SDK signs the new session out on the server and ends it locally, but doesn't bring the previous session back: the account that was selected stays selected, with no session, and the app renders signed out. The user picks that account again from your switcher ([`useSwitchAccount`](/v8/hooks/auth/use-switch-account) re-activates it). If no account was selected, none is. A provider sign-in into an account the device already stores is never refused.
+
+## Without the React SDK
+
+`@sublay/js` has [`oauth.authorize`](/v8/js-sdk/oauth#authorize) and [`oauth.linkIdentity`](/v8/js-sdk/oauth#linkidentity), which return the URL to open; your callback page reads the tokens from the fragment itself. Over REST, see [Authorize OAuth](/v8/api-reference/oauth/authorize).
 
 ## See Also
 
-- [`useOAuthIdentities` hook reference](/v8/hooks/auth/use-oauth-identities)
-- [OAuth Authorize API reference](/v8/api-reference/oauth/authorize)
-- [OAuth Link API reference](/v8/api-reference/oauth/link)
-- [List Identities API reference](/v8/api-reference/oauth/list-identities)
-- [Unlink Identity API reference](/v8/api-reference/oauth/unlink-identity)
+- [`useOAuthSignIn` hook](/v8/hooks/auth/use-oauth-sign-in)
+- [`useOAuthIdentities` hook](/v8/hooks/auth/use-oauth-identities)
+- [Configuring OAuth Providers](/v8/sdk/authentication/oauth-providers/overview)
+- [Multi-Account](/v8/sdk/authentication/multi-account)
+- [Authorize OAuth](/v8/api-reference/oauth/authorize)
+- [Link OAuth Provider](/v8/api-reference/oauth/link)
+- [List OAuth Identities](/v8/api-reference/oauth/list-identities)
+- [Unlink OAuth Identity](/v8/api-reference/oauth/unlink-identity)

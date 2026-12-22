@@ -12,9 +12,11 @@ description: "Retrieve a file and fresh signed links by file ID"
 
 Returns a [File](/v8/data-models/file): the same shape [Upload File](/v8/api-reference/storage/upload-file) and [Upload Image](/v8/api-reference/storage/upload-image) return, and the same as a File embedded in any record. For a processed image it includes the image data and every variant.
 
-A file comes back only to a viewer who can see it: a file that belongs to a record goes to whoever can see that record, and a file that belongs to nothing to any signed-in user (see [who can see a file](/v8/data-models/file#who-can-see-a-file)). A file the viewer can't see answers exactly like a missing one, `404 storage/file-not-found`.
+A file comes back only to a viewer who can see it: a file that belongs to a record goes to whoever can see that record, and a file that belongs to nothing (an upload through [Upload File](/v8/api-reference/storage/upload-file) or [Upload Image](/v8/api-reference/storage/upload-image)) to any signed-in user, not only its owner (see [who can see a file](/v8/data-models/file#who-can-see-a-file)). A file the viewer can't see answers exactly like a missing one, `404 storage/file-not-found`.
 
-Requires an authenticated user, or a service key. A service key sees what the user named in `actingUserId` sees; naming nobody, it sees files that belong to nothing and those anyone can see.
+Requires a signed-in user or a service key; to read without signing in, use [Refresh File Links](/v8/api-reference/storage/refresh-file-links). A service key sees what the user named in `actingUserId` sees; naming nobody, it sees files that belong to nothing and those anyone can see.
+
+Every read signs the File's links again ([File links](/v8/data-models/file#file-links)). Reading changes nothing.
 
 ## Path Parameters
 
@@ -25,7 +27,7 @@ Requires an authenticated user, or a service key. A service key sees what the us
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Service key only: the user this read acts as. The answer is exactly what that user's own access token gets. A user token always acts as its own user and must not send it (`400 storage/acting-user-not-allowed`).
+  Service key only: the user this request acts as. Without it, the key sees files that belong to nothing and those anyone can see. With it, the answer is exactly what that user's own access token gets. A user token always acts as its own user and must not send it (`400 storage/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -46,15 +48,15 @@ Requires an authenticated user, or a service key. A service key sees what the us
   "position": 0,
   "metadata": { "originalFilename": "photo.png", "originalFormat": "png", "originalDimensions": { "width": 4000, "height": 3000 } },
   "image": {
-    "originalWidth": 3840,
-    "originalHeight": 2880,
+    "originalWidth": 2560,
+    "originalHeight": 1920,
     "variants": {
       "thumbnail": {
-        "width": 64,
-        "height": 64,
-        "size": 3200,
+        "width": 320,
+        "height": 240,
+        "size": 9200,
         "format": "webp",
-        "publicPath": "https://api.sublay.io/files/<projectId>/.../thumbnail.webp?exp=1764201600&sig=..."
+        "publicPath": "https://api.sublay.io/files/<projectId>/.../thumbnail_photo.webp?exp=1764201600&sig=..."
       }
     },
     "processingStatus": "completed",
@@ -134,7 +136,7 @@ Requires an authenticated user, or a service key. A service key sees what the us
       Pixel height of the stored original (after it is shrunk to its `originalMaxSize`).
     </ResponseField>
     <ResponseField name="variants" type="object">
-      Named variants. Each key maps to `{ publicPath, width, height, size, format }`, `publicPath` being the variant's signed link (it stops working at `linksExpireAt`).
+      Named variants, keyed by the variant names of the image area it was processed with. Each key maps to `{ publicPath, width, height, size, format }`, `publicPath` being the variant's signed link (it stops working at `linksExpireAt`).
     </ResponseField>
     <ResponseField name="processingStatus" type="string">
       `"completed"` or `"failed"`.
@@ -149,7 +151,7 @@ Requires an authenticated user, or a service key. A service key sees what the us
       Quality setting used during processing.
     </ResponseField>
     <ResponseField name="exifStripped" type="boolean">
-      Whether EXIF metadata was removed.
+      The image area's Strip EXIF setting when it was processed: `true` means the image was turned upright from its EXIF orientation. No processed image keeps EXIF data either way.
     </ResponseField>
     <ResponseField name="createdAt" type="string">
       ISO 8601 timestamp.
@@ -182,9 +184,9 @@ Requires an authenticated user, or a service key. A service key sees what the us
     ```
   </Accordion>
   <Accordion title="Invalid Query — 400">
-    Returned for a query parameter this endpoint doesn't take, or an `actingUserId` that isn't a UUID.
+    Returned for a query parameter this endpoint doesn't take, or an `actingUserId` that isn't a UUID. `error` names the field.
     ```json
-    { "error": "...", "code": "storage/invalid-query" }
+    { "error": "…", "code": "storage/invalid-query", "param": "actingUserId" }
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
@@ -201,15 +203,18 @@ Requires an authenticated user, or a service key. A service key sees what the us
     { "error": "No user with this actingUserId exists in this project.", "code": "storage/user-not-found" }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
+  <Accordion title="File Not Found — 404">
     Returned when no file has this id, or the viewer can't see it.
     ```json
     { "error": "File not found.", "code": "storage/file-not-found" }
     ```
   </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    { "error": "Failed to retrieve file.", "code": "storage/server-error" }
-    ```
-  </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [Node SDK: `fetchFile`](/v8/node-sdk/storage#fetchfile)
+- [JS SDK: `fetchFile`](/v8/js-sdk/storage#fetchfile)
+- [Refresh File Links](/v8/api-reference/storage/refresh-file-links)
+- [Delete File](/v8/api-reference/storage/delete-file)
+- [File data model](/v8/data-models/file)

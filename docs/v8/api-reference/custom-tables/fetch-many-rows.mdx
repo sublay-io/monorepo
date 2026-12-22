@@ -10,42 +10,38 @@ description: "Query rows from a custom table with filters, sorting and paginatio
 | **Bundle** | None |
 | **Rate limit** | 500 requests per 5 minutes per IP |
 
-Returns a paginated page of rows from a custom table.
+Returns one page of a custom table's rows, filtered and sorted as asked. The table's `readAccess` setting decides who may call ([access control](/v8/custom-tables#access-control)); the service key always may. With `readAccess: owner`, only the caller's own rows are returned, and `pagination` counts only those.
 
-<Note>
-  Needs the table's `readAccess` ([access control](/v8/custom-tables#access-control)). With `readAccess: owner`, only the caller's own rows are returned, and `pagination` counts only those. `includeDeleted=true` needs the service key, except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table.
-</Note>
+Soft-deleted rows are left out unless `includeDeleted=true`, which only the service key may send, except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table. The rows and the counts in `pagination` come from one consistent snapshot of the table.
 
-<Note>
-  `tableName` is the **logical** name. The server applies the `custom_` prefix itself, so pass `orders`, not `custom_orders`. Only custom tables are reachable here — a built-in or bundle table returns `database/table-not-found`, so the existence of built-in tables is never revealed through this surface.
-</Note>
+Each successful response adds its size (the JSON body, in bytes) to the project's [data egress](/v8/custom-tables#usage-and-quotas).
 
 ## Path Parameters
 
 <ParamField path="tableName" type="string" required>
-  Logical name of the custom table. Must match `^[a-zA-Z_][a-zA-Z0-9_]{0,62}$`.
+  The table's name, exactly as it was created (names are case-sensitive). Must match `^[a-zA-Z_][a-zA-Z0-9_]{0,62}$`. A name that isn't one of your custom tables, including one of Sublay's own tables, answers `404 database/table-not-found`.
 </ParamField>
 
 ## Query Parameters
 
-<ParamField query="page" type="number">
-  Page number (1-indexed): a whole number, `1` or more. Defaults to `1`. Any other value returns `400 database/invalid-query` with `param: "page"`.
+<ParamField query="page" type="number" default={1}>
+  Page number (1-indexed): a whole number, `1` or more. Any other value returns `400 database/invalid-query` with `param: "page"`.
 </ParamField>
 
-<ParamField query="limit" type="number">
-  Rows per page: a whole number from `1` to `100`. Defaults to `20`. A larger value returns `400 database/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
+<ParamField query="limit" type="number" default={20}>
+  Rows per page: a whole number from `1` to `100`. A larger value returns `400 database/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
 <ParamField query="sortBy" type="string">
-  Column to sort by. Must be a real column on the table, or the request fails with `database/invalid-sort-column` (`param: "sortBy"`). Left out: `createdAt` on a table with timestamps, otherwise `id`. Rows with the same value are ordered by `id` in the same direction, so pages neither repeat nor skip a row.
+  Column to sort by, including the managed columns (`id`, `createdAt`, `updatedAt`, `deletedAt`, and `userId` on a table with owned rows). Must be a real column on the table, or the request fails with `database/invalid-sort-column` (`param: "sortBy"`). Left out: `createdAt` on a table with timestamps, otherwise `id`. Rows with the same value are ordered by `id` in the same direction, so pages neither repeat nor skip a row.
 </ParamField>
 
 <ParamField query="sortDir" type="string">
   `asc` or `desc` (either case), with or without `sortBy`. Defaults to `desc`, except `asc` when neither is sent on a table without timestamps (`id` order).
 </ParamField>
 
-<ParamField query="includeDeleted" type="string">
-  `"true"` to include soft-deleted rows on a paranoid table. Defaults to `"false"`. `"true"` needs the service key, except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table.
+<ParamField query="includeDeleted" type="boolean" default={false}>
+  `true` to include soft-deleted rows on a paranoid table; they carry a `deletedAt` timestamp, live rows `null`. `true` from anyone but the service key answers `403 database/access-denied`, except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table. Send it as `true` or `false`; any other value returns `400 database/invalid-query`.
 </ParamField>
 
 <ParamField query="filters" type="string">
@@ -53,20 +49,15 @@ Returns a paginated page of rows from a custom table.
 
   Each clause is `{ "column": string, "operator": string, "value": unknown }`.
 
-  <Expandable title="Operators and their value shapes">
-    <ResponseField name="eq, ne, gt, gte, lt, lte" type="string | number | boolean">
-      A single value that fits the column's type, by the same rules as writing a row. A `timestamp` column also accepts a plain `YYYY-MM-DD` date, read as midnight UTC.
-    </ResponseField>
-    <ResponseField name="in" type="array">
-      An array of 1 to 100 values, each a string, number or boolean that fits the column's type.
-    </ResponseField>
-    <ResponseField name="contains, like" type="string | number | boolean">
-      Compared with the column's text form: `contains` matches a substring, ignoring case; `like` is a case-sensitive SQL `LIKE` pattern (`%` and `_` are wildcards, `\` escapes the next character; a pattern can't end with an unescaped `\`). Neither can contain U+0000 or an unpaired UTF-16 surrogate.
-    </ResponseField>
-    <ResponseField name="isNull" type="boolean">
-      `true` matches `IS NULL`, `false` matches `IS NOT NULL`.
-    </ResponseField>
-  </Expandable>
+  | Operator | Value |
+  |---|---|
+  | `eq`, `ne`, `gt`, `gte`, `lt`, `lte` | A single value that fits the column's type, by the same rules as writing a row. A `timestamp` column also accepts a plain `YYYY-MM-DD` date, read as midnight UTC. |
+  | `in` | An array of 1 to 100 values, each a string, number or boolean that fits the column's type. |
+  | `contains` | A string, number or boolean. Matches when the column's text form contains it, ignoring case. |
+  | `like` | A string, number or boolean used as a case-sensitive SQL `LIKE` pattern against the column's text form: `%` and `_` are wildcards, `\` escapes the next character, and a pattern can't end with an unescaped `\`. |
+  | `isNull` | `true` matches rows with no value, `false` rows with a value. |
+
+  `contains` and `like` values can't contain U+0000 or an unpaired UTF-16 surrogate. A `json` column takes only `contains`, `like` and `isNull`.
 
   The value, before encoding:
 
@@ -81,24 +72,52 @@ Returns a paginated page of rows from a custom table.
     --data-urlencode 'filters=[{"column":"status","operator":"eq","value":"open"}]'
   ```
 
-  A column that does not exist on the table fails with `database/invalid-filter-column`. A value that doesn't fit its column's type, or an operator other than `contains`, `like` or `isNull` on a `json` column, fails with `database/invalid-filter`. See [Filtering rows](/v8/custom-tables#filtering-rows) for the full rules.
+  The managed columns can be filtered too: `id` is a `uuid`, and `createdAt`, `updatedAt` and `deletedAt` are timestamps. A column that does not exist on the table fails with `database/invalid-filter-column`. A value that doesn't fit its column's type, or an operator other than `contains`, `like` or `isNull` on a `json` column, fails with `database/invalid-filter`. See [Filtering rows](/v8/custom-tables#filtering-rows) for the full rules.
 </ParamField>
+
+## Access
+
+| Caller | `readAccess: public` | `signedIn` | `owner` | `service` |
+|---|---|---|---|---|
+| Service key | Allowed | Allowed | Allowed | Allowed |
+| Signed-in user | Allowed | Allowed | Their own rows only | `403 database/access-denied` |
+| No token | Allowed | Plain-text `401`, no `code` | Plain-text `401`, no `code` | `403 database/access-denied` |
+
+- `includeDeleted=true` from anyone but the service key gets `403 database/access-denied`, whatever the setting, unless the table is legacy open.
+- A token that doesn't verify (expired, or for another project) gets a plain-text `403` with no `code`, on every table. The JS SDK refreshes the session and retries on this answer; the React hooks refresh a token shortly before it expires. See [Missing or bad token](/v8/api-reference/getting-started#missing-or-bad-token).
+- On a [legacy-open](/v8/custom-tables#legacy-open-tables) table, every caller may read, with `includeDeleted` too.
+- [What callers get back](/v8/custom-tables#what-callers-get-back) explains each answer.
 
 ## Response
 
 <ResponseField name="data" type="object[]">
-  The page of rows. Each row is a free-form column map, including the managed columns (`id`, and `createdAt` / `updatedAt` / `deletedAt` where the table has them). Values come back in their type's read-back form: `integer` as a number (a string of digits beyond 2^53 − 1), `decimal` as a string. See [Column types](/v8/custom-tables#column-types).
+  The page of rows. Each row is a free-form column map, including the managed columns (`id`, and `createdAt` / `updatedAt` / `deletedAt` where the table has them) and, on a table with owned rows, `userId`. Values come back in their type's read-back form: `integer` as a number (a string of digits beyond 2^53 − 1), `decimal` as a string. See [Column types](/v8/custom-tables#column-types).
 </ResponseField>
 
 <ResponseField name="pagination" type="object">
   <Expandable title="pagination fields">
     <ResponseField name="page" type="number">Current 1-indexed page.</ResponseField>
-    <ResponseField name="pageSize" type="number">Rows per page, as requested.</ResponseField>
-    <ResponseField name="totalPages" type="number">Total pages available.</ResponseField>
+    <ResponseField name="pageSize" type="number">Rows per page: the `limit` sent.</ResponseField>
+    <ResponseField name="totalPages" type="number">Total pages available; `0` when no row matches.</ResponseField>
     <ResponseField name="totalItems" type="number">Total matching rows.</ResponseField>
-    <ResponseField name="hasMore" type="boolean">Whether more pages follow.</ResponseField>
+    <ResponseField name="hasMore" type="boolean">Whether more pages follow. Ask for `page + 1` while it is `true`.</ResponseField>
   </Expandable>
 </ResponseField>
+
+```json
+{
+  "data": [
+    {
+      "id": "5b0e7c2a-9f1d-4c3e-8a6b-2d4f6e8a0c1e",
+      "status": "open",
+      "total": 42,
+      "createdAt": "2026-11-10T09:00:00.000Z",
+      "updatedAt": "2026-11-10T09:00:00.000Z"
+    }
+  ],
+  "pagination": { "page": 1, "pageSize": 20, "totalPages": 3, "totalItems": 45, "hasMore": true }
+}
+```
 
 ## Error Responses
 
@@ -110,7 +129,7 @@ Returns a paginated page of rows from a custom table.
     ```
   </Accordion>
   <Accordion title="Invalid Query — 400">
-    Malformed `filters` JSON, more than 50 filters, an unknown operator, a value of the wrong shape for its operator (including an `in` list that is empty or longer than 100), or an out-of-range `page` / `limit`. `param` names the failing field.
+    Malformed `filters` JSON, more than 50 filters, an unknown operator, a value of the wrong shape for its operator (including an `in` list that is empty or longer than 100), an out-of-range `page` / `limit`, a `sortDir` other than `asc` or `desc`, or an `includeDeleted` other than `true` or `false`. `param` names the failing field.
     ```json
     { "error": "limit: Limit must be at most 100.", "code": "database/invalid-query", "param": "limit" }
     ```
@@ -132,14 +151,8 @@ Returns a paginated page of rows from a custom table.
     { "error": "Sort column \"prio\" does not exist on this table.", "code": "database/invalid-sort-column", "param": "sortBy" }
     ```
   </Accordion>
-  <Accordion title="Unauthorized — 401">
-    The setting needs a signed-in user (`owner` or `signedIn`) and the request has no token. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
-  </Accordion>
-  <Accordion title="Forbidden — 403">
-    The request's token doesn't verify (it expired, or belongs to another project). The SDKs refresh the session and retry on this answer. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
-  </Accordion>
   <Accordion title="Access Denied — 403">
-    A valid caller that `readAccess` doesn't allow — for example a signed-in user on `readAccess: service` — or `includeDeleted=true` from anyone but the service key.
+    A valid caller that `readAccess` doesn't allow, such as a signed-in user on `readAccess: service`. `includeDeleted=true` from anyone but the service key gets the message `"Only the service key can read deleted rows."`.
     ```json
     { "error": "Reading rows of this table needs the service key.", "code": "database/access-denied" }
     ```
@@ -162,3 +175,12 @@ Returns a paginated page of rows from a custom table.
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useTable`](/v8/hooks/tables/use-table)
+- [Node SDK: `find`](/v8/node-sdk/tables#find)
+- [JS SDK: `find`](/v8/js-sdk/tables#find)
+- [Fetch Row](/v8/api-reference/custom-tables/fetch-row)
+- [Filtering rows](/v8/custom-tables#filtering-rows)
+- [Custom Tables](/v8/custom-tables)

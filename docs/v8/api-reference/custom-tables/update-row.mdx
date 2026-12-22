@@ -10,16 +10,14 @@ description: "Update columns on a single custom-table row"
 | **Bundle** | None |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Updates one row and returns it. Only the columns present in the body are changed.
+Updates one row of a custom table and returns it. Only the columns present in the body change; the others keep their values. On a table with timestamps, `updatedAt` is set to the time of the update. The table's `modifyAccess` setting decides who may call ([access control](/v8/custom-tables#access-control)); the service key always may. Updating a row sends no webhook and no notification.
 
-<Note>
-  Needs the table's `modifyAccess` ([access control](/v8/custom-tables#access-control)). With `modifyAccess: owner`, someone else's row answers `404 database/row-not-found`. On a table with [owned rows](/v8/custom-tables#owned-rows), only the service key may change `userId`.
-</Note>
+A soft-deleted row can't be updated: it answers `404 database/row-not-found` until it is [restored](/v8/api-reference/custom-tables/restore-row). With `modifyAccess: owner`, someone else's row answers the same `404`. On a table with [owned rows](/v8/custom-tables#owned-rows), only the service key may change `userId`, to a uuid or `null`.
 
 ## Path Parameters
 
 <ParamField path="tableName" type="string" required>
-  Logical name of the custom table — pass `orders`, not `custom_orders`.
+  The table's name, exactly as it was created (names are case-sensitive). A name that isn't one of your custom tables answers `404 database/table-not-found`.
 </ParamField>
 
 <ParamField path="rowId" type="string" required>
@@ -42,13 +40,42 @@ A free-form column map of the columns to change. At least one key is required.
   **Every key is checked.** Writing `id`, `createdAt`, `updatedAt` or `deletedAt` fails with `database/managed-column`. A key matching no column fails with `database/unknown-column`. Each value must fit its column's type, and a column that is not nullable can't be set to `null`. See [Column types](/v8/custom-tables#column-types).
 </Warning>
 
+## Access
+
+| Caller | `modifyAccess: owner` | `service` |
+|---|---|---|
+| Service key | Allowed | Allowed |
+| Signed-in user | Their own rows only | `403 database/access-denied` |
+| No token | Plain-text `401`, no `code` | `403 database/access-denied` |
+
+- A token that doesn't verify (expired, or for another project) gets a plain-text `403` with no `code`, on every table. The JS SDK refreshes the session and retries on this answer; the React hooks refresh a token shortly before it expires. See [Missing or bad token](/v8/api-reference/getting-started#missing-or-bad-token).
+- On a [legacy-open](/v8/custom-tables#legacy-open-tables) table, every caller may update any row.
+- A suspended user gets `403 user/suspended`.
+- [What callers get back](/v8/custom-tables#what-callers-get-back) explains each answer.
+
 ## Response
 
-Returns HTTP `200`. The body is the updated row itself, as a column map. When the table's `readAccess` doesn't let the caller read the row, the body is only its id, `{ "id": "…" }`.
+Returns HTTP `200`. The body is the whole updated row, as a column map, with values in their type's read-back form ([Column types](/v8/custom-tables#column-types)). When the table's `readAccess` doesn't let the caller read the row, the body is only its id, `{ "id": "…" }`.
+
+```json
+{
+  "id": "5b0e7c2a-9f1d-4c3e-8a6b-2d4f6e8a0c1e",
+  "status": "closed",
+  "total": 42,
+  "createdAt": "2026-11-10T09:00:00.000Z",
+  "updatedAt": "2026-11-12T16:30:00.000Z"
+}
+```
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Parameters — 400">
+    `rowId` isn't a UUID, or `tableName` isn't a valid name (it must match `^[a-zA-Z_][a-zA-Z0-9_]{0,62}$`). `param` names the failing one.
+    ```json
+    { "error": "Invalid row id: expected a UUID.", "code": "database/invalid-params", "param": "rowId" }
+    ```
+  </Accordion>
   <Accordion title="Invalid Body — 400">
     Returned when the body is empty or not an object.
     ```json
@@ -73,7 +100,7 @@ Returns HTTP `200`. The body is the updated row itself, as a column map. When th
     ```
   </Accordion>
   <Accordion title="Missing Value — 400">
-    The body sets a column that is not nullable to `null`. Nothing is written.
+    The body sets a column that is not nullable to `null`. Nothing is written. On a table with [owned rows](/v8/custom-tables#owned-rows) whose `userId` column is `NOT NULL`, the service key setting `userId` to `null` gets this too, with `"userId is required."`.
     ```json
     { "error": "title is required and can't be null.", "code": "database/missing-value", "param": "title" }
     ```
@@ -84,14 +111,8 @@ Returns HTTP `200`. The body is the updated row itself, as a column map. When th
     { "error": "Column \"userId\" is the row's author on this table and only the service key can write it.", "code": "database/managed-column", "param": "userId" }
     ```
   </Accordion>
-  <Accordion title="Unauthorized — 401">
-    The setting needs a signed-in user (`owner` or `signedIn`) and the request has no token. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
-  </Accordion>
-  <Accordion title="Forbidden — 403">
-    The request's token doesn't verify (it expired, or belongs to another project). The SDKs refresh the session and retry on this answer. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
-  </Accordion>
   <Accordion title="Access Denied — 403">
-    A valid caller that `modifyAccess` doesn't allow — for example a signed-in user on `modifyAccess: service`.
+    A valid caller that `modifyAccess` doesn't allow: a signed-in user or a caller with no token on `modifyAccess: service`.
     ```json
     { "error": "Changing or deleting rows of this table needs the service key.", "code": "database/access-denied" }
     ```
@@ -113,11 +134,13 @@ Returns HTTP `200`. The body is the updated row itself, as a column map. When th
     ```
   </Accordion>
   <Accordion title="Row Not Found — 404">
+    No row has this id, the row is soft-deleted, or, with `modifyAccess: owner`, it belongs to someone else. Nothing is written.
     ```json
     { "error": "Row not found in table \"orders\".", "code": "database/row-not-found" }
     ```
   </Accordion>
   <Accordion title="Foreign Key Violation — 409">
+    Only on a table given a foreign key directly in the database: a value references a row that does not exist. Sublay's own table routes never create foreign keys.
     ```json
     { "error": "Row is referenced by another table.", "code": "database/foreign-key-violation", "constraintName": "...", "referencingTable": null }
     ```
@@ -134,3 +157,12 @@ Returns HTTP `200`. The body is the updated row itself, as a column map. When th
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useTable`](/v8/hooks/tables/use-table) (`updateRow`)
+- [Node SDK: `update`](/v8/node-sdk/tables#update)
+- [JS SDK: `update`](/v8/js-sdk/tables#update)
+- [Fetch Row](/v8/api-reference/custom-tables/fetch-row)
+- [Delete Row](/v8/api-reference/custom-tables/delete-row)
+- [Custom Tables](/v8/custom-tables)

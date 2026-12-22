@@ -3,26 +3,24 @@ title: "Overview"
 description: "Upload, retrieve, and manage files and images in Sublay"
 ---
 
-## Overview
-
-Sublay's storage system lets you upload files and images on behalf of authenticated users. Uploaded assets are stored in managed cloud storage and served through signed links: each link works for 24 to 48 hours and comes only with a record the viewer can see, so storage credentials are never exposed and a link can't be reused for long ([File links](/v8/data-models/file#file-links)).
+Sublay's storage lets your app upload files and images for signed-in users (or, from your server, for any user or for the app itself), and serves them through signed links. Each link works until midnight UTC at the end of the day after it was read (24 to 48 hours) and comes only with a record the viewer can see, so storage credentials are never exposed and a link can't be reused for long ([File links](/v8/data-models/file#file-links)). Store a file's `id`; render a File through [`useFileLinks`](/v8/hooks/storage/use-file-links) so its links are refreshed when they expire.
 
 <Note>
   **Requires the `files-images` bundle.** File and image uploads are only available when the `files-images` bundle is installed on your project. See [Bundles](/v8/bundles) to add it.
 </Note>
 
-A file uploaded with these hooks isn't attached to anything: it has no entity, comment, space or event. A file that belongs to a record is sent with that record's own hook (for example, the images of [`useCreateEntity`](/v8/hooks/entities/use-create-entity)).
+A file uploaded with these hooks isn't attached to anything: it has no entity, comment, space or event, and nothing attaches it later. A file that belongs to a record is sent with that record's own hook (for example, the images of [`useCreateEntity`](/v8/hooks/entities/use-create-entity)). A file attached to nothing can be read by any signed-in user of the project who has its id, is deleted only by its owner ([Delete File](/v8/api-reference/storage/delete-file)), and is never deleted automatically; its bytes count toward the project's file storage until then ([Storage usage and deletion](/v8/data-models/file#storage-usage-and-deletion)).
 
 ## Upload Modes
 
 Sublay provides two hooks for uploading assets:
 
-- **Image upload** — server-side processing into named variants (resizing, format conversion, EXIF stripping) for JPEG, PNG, WebP, AVIF and TIFF images, as the project's [upload settings](/v8/sdk/storage/upload-settings) set. Returns the variants for responsive display.
+- **Image upload** — server-side processing into named variants (resizing, format conversion, turning photos upright; no EXIF data is kept) for JPEG, PNG, WebP, AVIF and TIFF images, as the project's [upload settings](/v8/sdk/storage/upload-settings) set. Returns the variants for responsive display.
 - **File upload** — any file except programs, scripts, installers, disk images and Office files with macros. No server-side processing — the file is stored as-is, and the returned File carries a signed link to it.
 
 ## Upload Settings
 
-How images are processed and where files are stored is set per project in the dashboard, not in the request: the variants each image is resized to, their format and quality, how large the stored original is kept, whether EXIF data is stripped, each kind of upload's base folder, which file types it accepts and its size limit. Every setting starts at a built-in default (avatars: `small`, `medium` and `large` squares; entity images: `thumbnail`, `medium` and `large`; all WebP at quality 85). [Upload settings](/v8/sdk/storage/upload-settings) lists every default and what each setting does. An upload carries only its files: a request that sends processing options (`file.options`, `avatarFile.options`, `images.options` and the like) is refused with `400 <area>/unsupported-param`.
+How images are processed and where files are stored is set per project in the dashboard, not in the request: the variants each image is resized to, their format and quality, how large the stored original is kept, whether photos are turned upright from their EXIF orientation, each kind of upload's base folder, which file types it accepts and its size limit. Every setting starts at a built-in default (avatars: `small`, `medium` and `large` squares; entity images: `thumbnail`, `medium` and `large`; all WebP at quality 85). [Upload settings](/v8/sdk/storage/upload-settings) lists every default and what each setting does. An upload carries only its files: a request that sends processing options (`file.options`, `avatarFile.options`, `images.options` and the like) is refused with `400 <area>/unsupported-param`.
 
 Both uploads, and every file embedded in a record, return the one [File](/v8/data-models/file) shape.
 
@@ -61,7 +59,12 @@ Every upload takes at most 50 MB per file, 20 files per request and 250 MB for t
   <Card title="useUploadFile" href="/v8/hooks/storage/use-upload-file">
     Upload a generic file and receive its File, with a signed link.
   </Card>
+  <Card title="useFileLinks" href="/v8/hooks/storage/use-file-links">
+    Render a File whose links may have expired; also `useReportFileLoadError` and the link helpers `fileIdFromLink`, `linkExpiresAt`, `fileLinksExpireAt` and `linksNeedRefresh`.
+  </Card>
 </CardGroup>
+
+The hooks have no cancel and no timeout: an upload runs until the server answers. Failures reject with a [`SublayError`](/v8/hooks/overview#sublayerror) carrying the server's `code`, or with a `SuspendedError` for a suspended user.
 
 ## API Reference
 
@@ -69,3 +72,13 @@ Every upload takes at most 50 MB per file, 20 files per request and 250 MB for t
 - [Upload File](/v8/api-reference/storage/upload-file) — `POST /v8/:projectId/storage`
 - [Fetch File](/v8/api-reference/storage/fetch-file) — `GET /v8/:projectId/storage/:fileId`
 - [Delete File](/v8/api-reference/storage/delete-file) — `DELETE /v8/:projectId/storage/:fileId`
+- [Refresh File Links](/v8/api-reference/storage/refresh-file-links) — `POST /v8/:projectId/files/links`
+
+From a server, use the [Node SDK's storage module](/v8/node-sdk/storage); from a browser without React, the [JS SDK's](/v8/js-sdk/storage).
+
+## See Also
+
+- [Upload settings](/v8/sdk/storage/upload-settings)
+- [File data model](/v8/data-models/file)
+- [Upload errors](/v8/api-reference/getting-started#upload-errors)
+- [Bundles](/v8/bundles)

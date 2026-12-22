@@ -10,16 +10,20 @@ description: "Authenticate a user with email and password"
 | **Bundle** | None |
 | **Rate limit** | 25 requests per 5 minutes per IP |
 
-Authenticates an existing user by email and password. Returns an access token, refresh token, and the user's profile.
+Signs in a user with their email and password and starts a new session: the response carries a new access token, a new refresh token and the user. Each sign-in is its own session; the user's other sessions (other devices, earlier sign-ins) are left as they are. Anyone can call it.
+
+The email is matched in any letter case. An unknown email, an account with no password (one created through OAuth or your own login) and a wrong password all get the same `401`, so sign-in never tells whether an email has an account.
+
+A suspended user can sign in: the response lists their active suspensions in `user.suspensions`, and the requests a suspension blocks are refused with `403 user/suspended` (see [Suspensions](/v8/sdk/moderation/suspensions)).
 
 ## Body Parameters
 
 <ParamField body="email" type="string" required>
-  User's registered email address, up to 255 characters.
+  User's registered email address, up to 255 characters. Matched in any letter case.
 </ParamField>
 
 <ParamField body="password" type="string" required>
-  User's password.
+  User's password. Must not be empty.
 </ParamField>
 
 <ParamField body="emailVerification" type="object">
@@ -40,25 +44,56 @@ When the project requires email verification before sign-in (Dashboard → Setti
 
 Accounts that have no password (they sign in only through a provider) and accounts that sign in through your own login ([external sign-in](/v8/sdk/authentication/external)) aren't affected.
 
-The emails sent to one address are limited to one every 10 minutes and five a day. Past that, sign-in still returns the `403` but sends nothing, and the link or code already in the inbox keeps working.
+Refused sign-ins (password or provider) send at most one confirmation email every 10 minutes and five a day per address, counted apart from sign-up's emails. Past that, sign-in still returns the `403` but sends nothing, and the link or code already in the inbox keeps working.
 
 ## Response
+
+Returns `200` with a new session and the user, an [`AuthUser`](/v8/data-models/user#authuser):
+
+```json
+{
+  "success": true,
+  "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "user": {
+    "id": "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
+    "foreignId": null,
+    "role": "visitor",
+    "email": "alice@example.com",
+    "name": "Alice",
+    "username": "alice",
+    "avatar": null,
+    "bio": null,
+    "metadata": {},
+    "reputation": 12,
+    "isVerified": true,
+    "isActive": true,
+    "lastActive": "2026-12-22T10:15:00.000Z",
+    "suspensions": [],
+    "avatarFile": null,
+    "bannerFile": null,
+    "authMethods": ["password", "google"],
+    "createdAt": "2026-11-02T08:30:00.000Z"
+  }
+}
+```
 
 <ResponseField name="success" type="boolean">
   `true` on successful authentication.
 </ResponseField>
 
 <ResponseField name="accessToken" type="string">
-  Short-lived JWT access token. Expires in 30 minutes.
+  Short-lived JWT access token, sent as `Authorization: Bearer <token>`. Expires in 30 minutes. See [Authentication](/v8/api-reference/authentication).
 </ResponseField>
 
 <ResponseField name="refreshToken" type="string">
-  Long-lived JWT refresh token. Expires in 30 days. Use it to request a new
-  access token when the current one expires.
+  Long-lived JWT refresh token. Expires in 30 days. Use it to
+  [request a new access token](/v8/api-reference/auth/request-access-token)
+  when the current one expires.
 </ResponseField>
 
 <ResponseField name="user" type="object">
-  The authenticated user's profile.
+  The signed-in user, an [`AuthUser`](/v8/data-models/user#authuser).
   <Expandable title="properties">
     <ResponseField name="id" type="string">Unique user ID (UUID).</ResponseField>
     <ResponseField name="foreignId" type="string | null">External user ID, if set.</ResponseField>
@@ -69,10 +104,10 @@ The emails sent to one address are limited to one every 10 minutes and five a da
     <ResponseField name="avatar" type="string | null">Avatar URL.</ResponseField>
     <ResponseField name="bio" type="string | null">Bio text.</ResponseField>
     <ResponseField name="metadata" type="object">Public custom data. `{}` when there is none.</ResponseField>
-    <ResponseField name="reputation" type="number | null">Reputation score.</ResponseField>
-    <ResponseField name="isVerified" type="boolean | null">Whether the user is verified.</ResponseField>
-    <ResponseField name="isActive" type="boolean | null">Whether the account is active.</ResponseField>
-    <ResponseField name="lastActive" type="string | null">ISO timestamp of last activity.</ResponseField>
+    <ResponseField name="reputation" type="number">Reputation score.</ResponseField>
+    <ResponseField name="isVerified" type="boolean">Whether the user's email address has been verified.</ResponseField>
+    <ResponseField name="isActive" type="boolean">Whether the account is active.</ResponseField>
+    <ResponseField name="lastActive" type="string">ISO timestamp of last activity.</ResponseField>
     <ResponseField name="suspensions" type="array">Active suspensions on the account.</ResponseField>
     <ResponseField name="avatarFile" type="object | null">Processed avatar file with variants.</ResponseField>
     <ResponseField name="bannerFile" type="object | null">Processed banner file with variants.</ResponseField>
@@ -84,15 +119,15 @@ The emails sent to one address are limited to one every 10 minutes and five a da
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Redirect URL Not Allowed — 400">
+  <Accordion title="Malformed Body — 400">
     ```json
     {
       "error": "...",
-      "code": "auth/redirect-url-not-allowed",
-      "param": "emailVerification.redirectUrl"
+      "code": "auth/invalid-body",
+      "param": "email"
     }
     ```
-    `emailVerification.redirectUrl` isn't on the project's Verified Domains. Only checked when the project requires email verification before sign-in.
+    A missing or malformed `email` or `password`. `param` names the field.
   </Accordion>
   <Accordion title="Invalid Email Verification Options — 400">
     ```json
@@ -104,15 +139,15 @@ The emails sent to one address are limited to one every 10 minutes and five a da
     ```
     `emailVerification` is malformed. Only checked when the project requires email verification before sign-in.
   </Accordion>
-  <Accordion title="Malformed Body — 400">
+  <Accordion title="Redirect URL Not Allowed — 400">
     ```json
     {
       "error": "...",
-      "code": "auth/invalid-body",
-      "param": "email"
+      "code": "auth/redirect-url-not-allowed",
+      "param": "emailVerification.redirectUrl"
     }
     ```
-    A missing or malformed `email` or `password`. `param` names the field.
+    `emailVerification.redirectUrl` isn't an `https` address on one of the project's Verified Domains (or `localhost`). Checked before the password, so nothing is revealed and no email is sent. Only checked when the project requires email verification before sign-in.
   </Accordion>
   <Accordion title="Invalid Credentials — 401">
     ```json
@@ -133,14 +168,6 @@ The emails sent to one address are limited to one every 10 minutes and five a da
     ```
     The password is correct, but the project requires email verification before sign-in and the account's email isn't confirmed. A new confirmation email is sent, unless one went out in the last 10 minutes or the per-address limit is reached. In code mode the body carries `verificationId`: send it with the emailed code to [Verify Email](/v8/api-reference/auth/verify-email), then sign in again. When no new email was sent, `verificationId` is the one for the code already sent; if no code is outstanding, it's absent.
   </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    {
-      "error": "Internal server error.",
-      "code": "auth/server-error"
-    }
-    ```
-  </Accordion>
 </AccordionGroup>
 
 **Rate limit:** 25 requests per 5 minutes per IP. Exceeding it returns `429` `request/rate-limited`, with `Too many sign in attempts, please wait 5 minutes.` as `error`.
@@ -148,4 +175,8 @@ The emails sent to one address are limited to one every 10 minutes and five a da
 ## See Also
 
 - [`useAuth` hook](/v8/hooks/auth/use-auth) — `signInWithEmailAndPassword`
+- [`signIn`](/v8/node-sdk/auth#signin) in `@sublay/node`
+- [`signIn`](/v8/js-sdk/auth#signin) in `@sublay/js`
 - [Built-in Auth guide](/v8/sdk/authentication/built-in) — including [Require email verification](/v8/sdk/authentication/built-in#require-email-verification)
+- [Sign Out](/v8/api-reference/auth/sign-out)
+- [Request Password Reset](/v8/api-reference/auth/request-password-reset)

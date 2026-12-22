@@ -10,29 +10,37 @@ description: "Fetch a single row from a custom table by ID"
 | **Bundle** | None |
 | **Rate limit** | 1000 requests per 5 minutes per IP |
 
-Returns one row from a custom table.
+Returns one row of a custom table by its id. The table's `readAccess` setting decides who may call ([access control](/v8/custom-tables#access-control)); the service key always may. With `readAccess: owner`, someone else's row answers `404 database/row-not-found`, as if it weren't there.
 
-<Note>
-  Needs the table's `readAccess` ([access control](/v8/custom-tables#access-control)). With `readAccess: owner`, someone else's row answers `404 database/row-not-found`.
-</Note>
+A soft-deleted row answers `404 database/row-not-found` for every caller, the service key included. To read one, use [Fetch Rows](/v8/api-reference/custom-tables/fetch-many-rows) with `includeDeleted=true` and a filter on `id`, which needs the service key except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table.
 
-<Note>
-  `tableName` is the **logical** name — pass `orders`, not `custom_orders`.
-</Note>
+Each successful response adds its size (the JSON body, in bytes) to the project's [data egress](/v8/custom-tables#usage-and-quotas).
 
 ## Path Parameters
 
 <ParamField path="tableName" type="string" required>
-  Logical name of the custom table.
+  The table's name, exactly as it was created (names are case-sensitive). A name that isn't one of your custom tables answers `404 database/table-not-found`.
 </ParamField>
 
 <ParamField path="rowId" type="string" required>
   UUID of the row.
 </ParamField>
 
+## Access
+
+| Caller | `readAccess: public` | `signedIn` | `owner` | `service` |
+|---|---|---|---|---|
+| Service key | Allowed | Allowed | Allowed | Allowed |
+| Signed-in user | Allowed | Allowed | Their own rows only | `403 database/access-denied` |
+| No token | Allowed | Plain-text `401`, no `code` | Plain-text `401`, no `code` | `403 database/access-denied` |
+
+- A token that doesn't verify (expired, or for another project) gets a plain-text `403` with no `code`, on every table. The JS SDK refreshes the session and retries on this answer; the React hooks refresh a token shortly before it expires. See [Missing or bad token](/v8/api-reference/getting-started#missing-or-bad-token).
+- On a [legacy-open](/v8/custom-tables#legacy-open-tables) table, every caller may read.
+- [What callers get back](/v8/custom-tables#what-callers-get-back) explains each answer.
+
 ## Response
 
-Returns HTTP `200`. The body is the row itself: a free-form column map, including the managed columns (`id`, and `createdAt` / `updatedAt` / `deletedAt` where the table has them). Values come back in their type's read-back form, such as `integer` as a number and `decimal` as a string; see [Column types](/v8/custom-tables#column-types).
+Returns HTTP `200`. The body is the row itself: a free-form column map, including the managed columns (`id`, and `createdAt` / `updatedAt` / `deletedAt` where the table has them) and, on a table with owned rows, `userId`. Values come back in their type's read-back form, such as `integer` as a number and `decimal` as a string; see [Column types](/v8/custom-tables#column-types).
 
 ```json
 {
@@ -54,12 +62,6 @@ Returns HTTP `200`. The body is the row itself: a free-form column map, includin
     { "error": "Invalid row id: expected a UUID.", "code": "database/invalid-params", "param": "rowId" }
     ```
   </Accordion>
-  <Accordion title="Unauthorized — 401">
-    The setting needs a signed-in user (`owner` or `signedIn`) and the request has no token. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
-  </Accordion>
-  <Accordion title="Forbidden — 403">
-    The request's token doesn't verify (it expired, or belongs to another project). The SDKs refresh the session and retry on this answer. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
-  </Accordion>
   <Accordion title="Access Denied — 403">
     A valid caller that `readAccess` doesn't allow — for example a signed-in user on `readAccess: service`.
     ```json
@@ -72,6 +74,7 @@ Returns HTTP `200`. The body is the row itself: a free-form column map, includin
     ```
   </Accordion>
   <Accordion title="Row Not Found — 404">
+    No row has this id, the row is soft-deleted, or, with `readAccess: owner`, it belongs to someone else.
     ```json
     { "error": "Row not found in table \"orders\".", "code": "database/row-not-found" }
     ```
@@ -88,3 +91,12 @@ Returns HTTP `200`. The body is the row itself: a free-form column map, includin
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useTableRow`](/v8/hooks/tables/use-table-row)
+- [Node SDK: `findOne`](/v8/node-sdk/tables#findone)
+- [JS SDK: `findOne`](/v8/js-sdk/tables#findone)
+- [Fetch Rows](/v8/api-reference/custom-tables/fetch-many-rows)
+- [Update Row](/v8/api-reference/custom-tables/update-row)
+- [Custom Tables](/v8/custom-tables)

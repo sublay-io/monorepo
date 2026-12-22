@@ -10,9 +10,11 @@ description: "Verify the emailed code and permanently delete the authenticated u
 | **Bundle** | None |
 | **Rate limit** | 10 requests per 15 minutes per IP |
 
-Completes the self-service account-deletion flow. Verifies the one-time code sent by the [Request Account Deletion](/v8/api-reference/auth/request-account-deletion) endpoint and, on a match, **permanently deletes** the authenticated user's account.
+Deletes the signed-in user's account, once they send the code that [Request Account Deletion](/v8/api-reference/auth/request-account-deletion) emailed them. Only the user can do this: it needs their own access token, and a service key is refused (`403 auth/user-token-required`). To delete a user from your server, use [Delete User](/v8/api-reference/users/delete-user).
 
-Requires the user's own access token; a service key is refused (`403 auth/user-token-required`) — from your backend, use [Delete User](/v8/api-reference/users/delete-user). The cascade is identical to the service-key [Delete User](/v8/api-reference/users/delete-user) endpoint: reactions, files, follows, connections, collections, the user's own report filings (a report others also filed stays open, one reporter fewer), notifications, embeddings, and the user's drafts (with everything attached to them) are removed, while the user's published entities and comments are preserved as hollow shells (their `userId`, content, attachments, mentions and metadata cleared, and an entity's keywords and location too; entities and comments are marked deleted, so the entities read as [deleted entities](/v8/data-models/entity#deleted-entities), which can't be edited or deleted through the API (only deleting their space, or the dashboard's **Database** editor, erases them); one left without `userDeletedAt` by an account deleted before entities were marked reads as an author-less entity with its content cleared) to keep threads intact. The user's chat messages are deleted the way a user deleting their own message deletes it (content, GIF, mentions and metadata cleared, `userDeletedAt` set); each stays in its conversation as deleted. Mentions of the user in other entities, comments and chat messages keep their text, but their `id` and `foreignId` become `null`. Open reports on the user's content are closed (`status: "auto-closed"`, `actionTaken: "Its author's account was deleted."`) and kept as history. Spaces the user owns pass to someone else: each space tree goes to its top-level space's longest-serving active admin, or, with none, its longest-serving active moderator, who is made an admin; with nobody to take it, the spaces are left with no owner (see [Owner](/v8/data-models/space#owner)).
+The deletion is the same one Delete User runs, in one transaction: see [what is deleted](/v8/api-reference/users/delete-user#what-is-deleted), [what is kept](/v8/api-reference/users/delete-user#what-is-kept), and [what happens to spaces, workspaces, events and chat](/v8/api-reference/users/delete-user#spaces-workspaces-events-and-chat) the user owned or belonged to. Nobody is notified, and no `user.*` webhook is sent; the workspace webhooks it sends are listed on Delete User.
+
+It ends every session of the user, on every device: their refresh tokens are deleted, so the next refresh on any device fails with `403 auth/refresh-token-mismatch`. An access token already issued keeps verifying until it expires, up to 30 minutes. Writes made with it are refused, except custom table row writes: until it expires, it can still insert rows into a table whose `insertAccess` is `signedIn` or `public`, and change or delete the rows that still carry its id where `modifyAccess` is `owner`. See [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends).
 
 <Warning>
   Deletion is **immediate and irreversible**. There is no grace period and no
@@ -22,32 +24,105 @@ Requires the user's own access token; a service key is refused (`403 auth/user-t
 ## Body Parameters
 
 <ParamField body="code" type="string" required>
-  The one-time confirmation code from the deletion email. Must match the most recently issued code exactly.
+  The 6-digit code from the deletion email. Must match the latest code sent to this user, within 10 minutes of sending. A wrong code doesn't use up the right one: the user can try again until it expires, within the rate limit.
 </ParamField>
 
 ## Response
 
-Returns `204 No Content` on success. The user and their session tokens no longer exist after this call.
+`204 No Content` on success, with no body. The code then stops working.
 
 ## Error Responses
 
-| Code | Status | Description |
-|------|--------|-------------|
-| `auth/invalid-or-expired-code` | 400 | The code does not match, was never issued, or has expired (10-minute TTL). |
-| `auth/user-not-found` | 404 | The authenticated user no longer exists. |
-| `user/delete-failed` | 404 | The user could not be deleted (not found or already deleted). |
-| `auth/unsupported-param` | 400 | The request sent `userId`, in the body or the query. These endpoints always act as the signed-in user: ``"`userId` isn't accepted here: these endpoints always act as the signed-in user."``, with `param: "userId"`. |
-| `auth/user-token-required` | 403 | A service key called this endpoint, with or without `actingUserId`: `"This endpoint needs the user's own access token; a service key can't use it."` |
-| `auth/acting-user-not-allowed` | 400 | A user token, or a request with no credentials, sent `actingUserId`: `"actingUserId is only accepted with a service key. A user's own token always acts as that user."` A user token always acts as its own user. |
+<AccordionGroup>
+  <Accordion title="Invalid Body — 400">
+    `code` is missing or empty.
 
-<Note>
-  The confirmation code is single-use — it is consumed once deletion succeeds,
-  so it cannot be replayed. If deletion fails with a server error, the code is
-  left in place so you can retry until it expires (10-minute TTL).
-</Note>
+    ```json
+    {
+      "error": "code: Confirmation code is required.",
+      "code": "auth/invalid-body",
+      "param": "code"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Invalid or Expired Code — 400">
+    The code is wrong, was replaced by a newer one, was never requested, or is more than 10 minutes old. Nothing is deleted.
+
+    ```json
+    {
+      "error": "Confirmation code is invalid or has expired.",
+      "code": "auth/invalid-or-expired-code"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Acting User Not Allowed — 400">
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. A user token always acts as its own user. (A service key gets the `403` below instead.)
+
+    ```json
+    {
+      "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.",
+      "code": "auth/acting-user-not-allowed"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Unsupported Parameter — 400">
+    The request sent `userId`, in the body or the query. These endpoints always act as the signed-in user, so there is no user to name.
+
+    ```json
+    {
+      "error": "`userId` isn't accepted here: these endpoints always act as the signed-in user.",
+      "code": "auth/unsupported-param",
+      "param": "userId"
+    }
+    ```
+  </Accordion>
+  <Accordion title="User Token Required — 403">
+    A service key called this endpoint, with or without `actingUserId`. It needs the signed-in user's own access token.
+
+    ```json
+    {
+      "error": "This endpoint needs the user's own access token; a service key can't use it.",
+      "code": "auth/user-token-required"
+    }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    The user was already deleted after the code was sent. The code is removed.
+
+    ```json
+    {
+      "error": "User not found.",
+      "code": "auth/user-not-found"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Already Deleted — 404">
+    Another request deleted the user while this one was running.
+
+    ```json
+    {
+      "error": "User not found or already deleted.",
+      "code": "user/delete-failed"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Server Error — 500">
+    Nothing was deleted, and the code still works until it expires, so the user can try again.
+
+    ```json
+    {
+      "error": "Failed to delete the user.",
+      "code": "user/server-error"
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+**Rate limit:** 10 requests per 15 minutes per IP. Exceeding it returns `429` `request/rate-limited`, with `Too many account deletion attempts, please wait 15 minutes.` as `error`.
 
 ## See Also
 
 - [`useConfirmAccountDeletion` hook](/v8/hooks/auth/use-confirm-account-deletion)
-- [Request Account Deletion endpoint](/v8/api-reference/auth/request-account-deletion)
-- [Delete User (service key) endpoint](/v8/api-reference/users/delete-user)
+- [`confirmAccountDeletion`](/v8/js-sdk/auth#confirmaccountdeletion) in `@sublay/js`
+- [Request Account Deletion](/v8/api-reference/auth/request-account-deletion)
+- [Delete User](/v8/api-reference/users/delete-user)

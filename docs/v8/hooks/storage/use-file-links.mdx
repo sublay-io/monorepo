@@ -1,6 +1,6 @@
 ---
 title: "File links"
-description: "Keep file links working after they expire: useFileLinks and useReportFileLoadError"
+description: "Keep file links working after they expire: useFileLinks, useReportFileLoadError and the link helpers"
 icon: "plug"
 ---
 
@@ -12,15 +12,18 @@ icon: "plug"
 
 ## Overview
 
-Every file link Sublay returns stops working at its File's `linksExpireAt`, 24 to 48 hours after it was read ([File links](/v8/data-models/file#file-links)). An app left open longer than that would show broken images. Opened directly, a link shows the file in the browser only for an image (except SVG), audio, video, PDF or plain-text file; any other file downloads, and `<img>`, `<video>` and `<audio>` still load it ([Shown or downloaded](/v8/data-models/file#shown-or-downloaded)).
+Every file link Sublay returns stops working at its File's `linksExpireAt`: midnight UTC at the end of the day after it was read, so 24 to 48 hours later ([File links](/v8/data-models/file#file-links)). An app left open longer than that would show broken images. Opened directly, a link shows the file in the browser only for an image (except SVG), audio, video, PDF or plain-text file; any other file downloads, and `<img>`, `<video>` and `<audio>` still load it ([Shown or downloaded](/v8/data-models/file#shown-or-downloaded)).
 
-`useFileLinks` keeps them working. Pass it a File (or a bare link, such as a notification's `spaceAvatar`) and render what it returns. While the links work it returns what it was given. Once they have expired, or are about to, it asks [Refresh File Links](/v8/api-reference/storage/refresh-file-links) for fresh ones and re-renders with them:
+`useFileLinks` keeps them working. Pass it a File (or a bare link, such as a notification's `spaceAvatar`) and render what it returns. While the links work it returns what it was given. Once they have expired, or will within five minutes, it asks [Refresh File Links](/v8/api-reference/storage/refresh-file-links) for fresh ones and re-renders with them:
 
-- **Batched:** every image on screen that needs fresh links is asked for in one request.
+- **Batched:** every file on screen that needs fresh links is asked for in one request (up to 100 ids each), a moment after the first one.
 - **By id:** nothing else is read again, so lists and scroll positions stay as they are.
-- **Bounded:** each link is asked about at most twice: once when it expires, once if it fails to load. A file the viewer can no longer see gets no fresh link: the old one is returned and stops working. A failed request is retried once.
+- **Bounded:** each link is asked about at most twice: once when it expires, once if it fails to load. A file the viewer can no longer see gets no fresh link: the old one is returned and stops working. A failed request (a network error, a rate limit) is retried once, five seconds later; after that the link isn't asked about again until a newer read of the record brings a different link, or the account changes. `useReportFileLoadError` still gives it its one ask when the image fails to load.
+- **Checked on render:** whether the links have expired is worked out each time the component renders. A component that stays on screen without rendering keeps its links until something renders it; an image already loaded stays shown.
 
-`useReportFileLoadError` is for an image's `onError`: it asks once for a fresh link, in case the device's clock is off and the link expired earlier than it thinks.
+`useReportFileLoadError` is for an image's `onError`: it asks once for a fresh link, in case the device's clock is off and the link expired earlier than it thinks. Wire it up wherever you use `useFileLinks`.
+
+Both work signed in or out, under `SublayProvider`; signed out, only files anyone can see get fresh links. Fresh links are kept per account: switching accounts forgets them, and the next account asks again.
 
 The avatar the components installed with `sublay add` draw already does both. Any other File your app renders (an entity's or a message's images, for example) needs to go through `useFileLinks` for its links to be refreshed.
 
@@ -28,52 +31,120 @@ A File without `linksExpireAt` (and a link without `exp`) doesn't expire, and is
 
 ## Usage Example
 
+An entity's image that keeps working however long the page stays open:
+
 ```tsx
 import { useFileLinks, useReportFileLoadError, type File } from "@sublay/react-js";
 
-function EntityImage({ file }: { file: File }) {
+export function EntityImage({ file }: { file: File }) {
   const current = useFileLinks(file);
   const reportLoadError = useReportFileLoadError();
 
+  // A variant the project's settings don't define is missing: fall back to the original.
+  const src = current.image?.variants.medium?.publicPath ?? current.originalPath;
+
   return (
     <img
-      src={current.image?.variants.medium?.publicPath ?? current.originalPath}
+      src={src}
+      alt={String(current.metadata.originalFilename ?? "")}
       onError={() => reportLoadError(current)}
     />
   );
 }
 ```
 
+### From a Stored Id
+
+When your own record keeps only a file's `id` (a custom-table column, say), give `useFileLinks` a File whose links expired long ago. It asks for the file at once and returns the full File, variants included, once it arrives; until then, and for good when the viewer can't see the file, `originalPath` stays empty:
+
+```tsx
+import { useMemo } from "react";
+import { useFileLinks, useReportFileLoadError, type File } from "@sublay/react-js";
+
+// `photoFileId` is a file id your app stored in its own record, such as a custom-table column.
+export function StoredPhoto({ photoFileId }: { photoFileId: string }) {
+  // Links that expired at the epoch: the hook asks for the File at once.
+  const placeholder = useMemo(
+    () => ({ id: photoFileId, originalPath: "", linksExpireAt: new Date(0).toISOString() }) as File,
+    [photoFileId],
+  );
+  const current = useFileLinks(placeholder);
+  const reportLoadError = useReportFileLoadError();
+
+  // Empty until the File arrives, and for good when the viewer can't see the file.
+  const src = current.image?.variants.medium?.publicPath ?? current.originalPath;
+  if (!src) return null;
+
+  return <img src={src} alt="" onError={() => reportLoadError(current)} />;
+}
+```
+
+Every id on screen is asked for in one batched request, like any other refresh.
+
 ## Parameters
 
 ### useFileLinks
 
-<ParamField body="file" type="File | string | null | undefined" required>
-  The File whose links to keep working, or a bare link (a string). `null` and `undefined` are returned as they are.
+<ParamField body="input" type="File | string | null | undefined" required>
+  The File whose links to keep working, or a bare link (a string). `null` and `undefined` are returned as they are. A File needs its `id`, `originalPath` and `linksExpireAt`; any object with those works. A bare link is refreshed as its file's original: pass a File, not a variant's `publicPath`, to keep a variant.
 </ParamField>
 
 ### useReportFileLoadError
 
-Takes no parameters.
+The hook takes no parameters. The function it returns takes one:
+
+<ParamField body="input" type="File | string | null | undefined" required>
+  The File (or bare link) that failed to load: pass what `useFileLinks` returned. Something with no file id does nothing.
+</ParamField>
 
 ## Returns
 
 ### useFileLinks
 
-The same kind of value it was given: the File (or link) with links that work, once fresh ones have arrived; until then, what it was given.
+The same kind of value it was given: the File (or link) with links that work, once fresh ones have arrived; until then, what it was given. A fresh File replaces the one given only while it expires no earlier, so a newer read of the record wins. Given a bare link, it returns the fresh link to the file's original.
 
 ### useReportFileLoadError
 
-<ResponseField name="reportLoadError" type="(file: File | string | null | undefined) => void">
-  Asks once for a fresh link for this File or link.
+<ResponseField name="reportLoadError" type="(input: File | string | null | undefined) => void">
+  Asks once for a fresh link for this File or link, batched like `useFileLinks`. Asked at most once per link, so a file that is really gone isn't asked for again. Returns nothing; a fresh link reaches the screen through `useFileLinks`.
 </ResponseField>
+
+## Link Helpers
+
+Plain functions, exported from `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo`, for code outside a component: a cache of Files, a background job, a stored link. Times are milliseconds since the epoch.
+
+| Function | Returns |
+|----------|---------|
+| `fileIdFromLink(link: string \| null \| undefined): string \| null` | The file id a Sublay link names (its second-to-last path segment), or `null` when it names none. |
+| `linkExpiresAt(link: string \| null \| undefined): number \| null` | When a link stops working, from its `exp`, or `null` for a link with no `exp`. |
+| `fileLinksExpireAt(file: { linksExpireAt?: string \| null; originalPath?: string \| null } \| null \| undefined): number \| null` | When a File's links stop working: its `linksExpireAt`, else its `originalPath`'s `exp`, else `null`. |
+| `linksNeedRefresh(expiresAt: number \| null, now?: number): boolean` | `true` when links expiring at `expiresAt` have expired or will within five minutes of `now` (default `Date.now()`); `false` for `null`. The rule `useFileLinks` uses. |
+
+Picking the Files whose links to refresh, for [Refresh File Links](/v8/api-reference/storage/refresh-file-links):
+
+```ts
+import { fileIdFromLink, fileLinksExpireAt, linksNeedRefresh, type File } from "@sublay/react-js";
+
+export function fileIdsToRefresh(files: File[]): string[] {
+  return files.filter((file) => linksNeedRefresh(fileLinksExpireAt(file))).map((file) => file.id);
+}
+
+// A link saved somewhere by mistake still names its file: store this id instead.
+export function idOfSavedLink(link: string): string | null {
+  return fileIdFromLink(link);
+}
+```
 
 ## Notes
 
 - Store a file's `id`, never a link: a stored link stops working within two days.
+- Links change once a UTC day: a refresh on the same UTC day as the read that gave a link returns that same link.
 - On React Native, an image library that caches by URL downloads an image again when its link changes, at most about once a day per file.
 
 ## See Also
 
-- [File](/v8/data-models/file)
+- [File data model](/v8/data-models/file)
 - [Refresh File Links](/v8/api-reference/storage/refresh-file-links)
+- [`useUploadImage`](/v8/hooks/storage/use-upload-image)
+- [`useUploadFile`](/v8/hooks/storage/use-upload-file)
+- [Storage overview](/v8/sdk/storage/overview)

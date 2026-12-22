@@ -1,6 +1,6 @@
 ---
 title: "Remove account"
-description: "Remove a linked account from the current app instance"
+description: "Sign out one stored account and remove it from this device"
 icon: "plug"
 ---
 
@@ -14,7 +14,7 @@ icon: "plug"
 
 `useRemoveAccount` signs out and removes a specific account from the stored accounts map. It sends a sign-out request to the server to revoke the account's refresh token family — and, once this device has a stored push identifier, to unbind that account's push notifications in the **same transaction** — before removing any local state.
 
-If the removed account is the currently active one, **the session ends and no account is left active**, even when other accounts remain stored. The app renders signed-out; choosing what happens next is yours.
+Only this device's session for that account ends; it stays signed in elsewhere. If the removed account is the currently active one, **the session ends and no account is left active**, even when other accounts remain stored. The app renders signed-out; choosing what happens next is yours.
 
 <Warning>
   **Removal is atomic once push is involved.** If this device has a stored push identifier, the sign-out request carries it, and if the server **refuses the unbind** nothing is torn down: `removeAccount` **rejects**, `error` carries the reason, and the account keeps its entry and its credential so the user can retry. Its signature is `({ userId }) => Promise<void>`, so nothing warns you at compile time: `await removeAccount(...)` needs a `catch`.
@@ -65,7 +65,8 @@ function AccountList() {
 ```
 
 ```tsx React Native
-import { useAccounts, useRemoveAccount } from "@sublay/react-native";
+import { Button } from "react-native";
+import { useRemoveAccount } from "@sublay/react-native";
 
 function AccountItem({ userId }: { userId: string }) {
   const { removeAccount, removing } = useRemoveAccount();
@@ -115,6 +116,10 @@ The hook returns a `removeAccount` function that accepts:
   The error if the removal failed, or `null` if no error occurred. A [`SublayError`](/v8/hooks/overview#sublayerror).
 </ResponseField>
 
-## Integration Guide
+## See Also
 
-For multi-account integration guidance, see [Multi-Account](/v8/sdk/authentication/multi-account).
+- [Multi-Account guide](/v8/sdk/authentication/multi-account) — including a complete account switcher
+- [`useAccounts`](/v8/hooks/auth/use-accounts)
+- [`useSignOutAll`](/v8/hooks/auth/use-sign-out-all)
+- [`useAuth`](/v8/hooks/auth/use-auth) — `signOut`, for the active account
+- [Sign Out](/v8/api-reference/auth/sign-out)

@@ -16,7 +16,7 @@ There are two levels of moderation:
 
 ## Blocking
 
-Beyond moderator-driven reporting and suspensions, the moderation bundle also provides **end-user blocking** — a user-to-user safety primitive. Any user can block any other user (no prior interaction required), and Sublay reliably severs interaction between them across every relevant surface.
+Beyond moderator-driven reporting and suspensions, the moderation bundle also provides **end-user blocking** — a user-to-user safety primitive. Any user can block any other user (no prior interaction required). Sublay then cuts most interaction between them, but not all of it: group and space conversations, space memberships and events carry on. [Relationships — Blocking](/v8/sdk/relationships/overview#blocking) lists what a block changes and what it doesn't.
 
 Blocking is **not a moderator action** — it is exposed to your app's end users, alongside follows and connections, through the same SDK surfaces (React/React Native/Expo hooks, the node SDK, and the js SDK). Sublay ships the *capability and enforcement*; your app builds the block button/menu UI. See the [`useBlockManager`](/v8/sdk/relationships/use-block-manager) hook to wire up a block/unblock toggle.
 
@@ -26,7 +26,7 @@ Blocking is **not a moderator action** — it is exposed to your app's end users
 
 ### What a Block Does
 
-When user A blocks user B, the effects are **mutual** (both directions) unless noted, and the block is **silent** — B is never notified and can never tell they've been blocked (see [Non-disclosure](#non-disclosure) below). Comments follow one principle throughout: **B can't add to or change anything in A's space, while A decides what A sees**.
+When user A blocks user B, the effects are **mutual** (both directions) unless noted, and the block is **silent**: B isn't notified and nothing tells B about it, though B can notice that A's profile reads as not found or that their direct conversation stops taking messages (see [Non-disclosure](#non-disclosure) below). Comments follow one principle throughout: **B can't add to or change anything in A's space, while A decides what A sees**.
 
 | Surface | Effect of a block |
 |---------|-------------------|
@@ -44,7 +44,7 @@ When user A blocks user B, the effects are **mutual** (both directions) unless n
 | **Search and Ask** | Content by a block-edged user, and comments on an entity whose author blocked the viewer, are left out of search results and Ask answers. |
 | **Mentions** | A mention across a block is still saved, but it doesn't notify the other user. Pre-existing mentions are left in place and stop notifying. |
 | **Notifications** | Neither user is notified about something the other did — a follow, a comment, a reply, a reaction, a mention or a reputation grant. One notification is still sent: a comment's or entity's reaction **milestone**, which reports a count rather than a person. It reaches the author as usual, with block-edged users left out of its `lastThreeUsers` (see [Add Comment Reaction](/v8/api-reference/comments/add-reaction#blocks) and [Add Entity Reaction](/v8/api-reference/entities/add-reaction#blocks)). |
-| **Discovery** | Each user is excluded from the other's user suggestions, search results, interest matches, and follower/following/connection lists (and their counts). |
+| **Discovery** | Each user is left out of the user suggestions, user search and interest matches the other sees, and out of every follower, following and connection list and count the other reads. The lists themselves stay readable: B can read A's followers and following and their counts, as anyone can; only A's connections list reads empty to B, with a count of `0`, as B's does to A. See [Relationships — Blocking](/v8/sdk/relationships/overview#blocking). |
 | **Profile (asymmetric)** | The **blocked** user can no longer view the **blocker's** profile — it presents as not found. The blocker retains access to the blocked user's profile and manages the block from their block list. This way the blocker always keeps a way back to unblock. |
 
 Unblocking lifts the barrier immediately but **restores nothing** — removed follows and connections stay gone and must be re-established from scratch; a frozen 1:1 conversation simply becomes usable again.

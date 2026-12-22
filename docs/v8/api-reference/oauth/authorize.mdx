@@ -34,7 +34,7 @@ The provider must be set up first: register `https://api.sublay.io/oauth/callbac
 
 The browser must open `authorizationUrl` within 10 minutes of this call, and then return from the provider within 10 minutes. The cookie only works on the browser that opened the URL, so the return is refused (`error=state_mismatch`) when it reaches a different browser, and also for the older of two sign-ins started at the same time in one browser (in any app that uses Sublay). An Apple sign-in and a sign-in with another provider don't affect each other.
 
-`GET https://api.sublay.io/oauth/start` (the address in `authorizationUrl`) and the callback each allow 30 requests per 5 minutes per IP; past that, the browser shows a `429` JSON body. An `authorizationUrl` opened a second time shows a short page saying the sign-in link has expired.
+`GET https://api.sublay.io/oauth/start` (the address in `authorizationUrl`) and the callback each allow 30 requests per 5 minutes per IP; past that, the browser gets a `429` with a plain-text message, not JSON. An `authorizationUrl` opened a second time shows a short page saying the sign-in link has expired.
 
 ## The Return to Your App
 
@@ -58,7 +58,7 @@ https://yourapp.com/auth/callback?error=access_denied&error_description=...
 | `state_mismatch` | The browser that returned isn't the one that opened `authorizationUrl`, or a newer sign-in started in the same browser replaced this one. Start again. |
 | `state_expired` | More than 10 minutes passed at one of the two steps above. Start again. |
 | `email_not_verified` | The provider's email belongs to an existing user, but the provider hasn't verified it, so the sign-in can't be connected to that user. `error_description` tells the user to verify the email with the provider, or sign in the way they originally signed up. |
-| `account_email_not_confirmed` | The project requires email verification before sign-in, and the user this sign-in leads to has a password and an email that isn't confirmed (the REST equivalent is `403 auth/email-not-verified`). A confirmation link is emailed to the address on the account (unless one went out in the last 10 minutes), and `error_description` says so: "Confirm your email to sign in. We've sent a confirmation link to the email on this account." |
+| `account_email_not_confirmed` | The project requires email verification before sign-in, and the user this sign-in leads to has a password and an email that isn't confirmed (the REST equivalent is `403 auth/email-not-verified`). A confirmation link is emailed to the address on the account (at most one every 10 minutes and five every 24 hours for that address), and `error_description` says so: "Confirm your email to sign in. We've sent a confirmation link to the email on this account." |
 | `link_needs_confirmed_email` | Only from [linking](/v8/api-reference/oauth/link#the-return-to-your-app). |
 | `missing_code` | The provider returned without a code. |
 | `provider_not_configured` | The provider was removed or turned off in the dashboard while the sign-in was in progress. |
@@ -76,9 +76,9 @@ Sublay looks for the user in this order:
 
 1. **The provider account is already connected to a user.** That user is signed in. The connection's email, name and avatar are updated from the provider; the user's own profile isn't changed.
 2. **A user has the provider's email** (compared trimmed and lowercase). The sign-in is connected to that user only when the provider has verified the email; otherwise it's refused with `error=email_not_verified`. If that user never confirmed their email, the provider sign-in takes the account over: its password, pending password reset, other connected sign-ins, sessions, push bindings and unfinished provider links are all removed (see [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends)). A user whose email is confirmed keeps everything.
-3. **Otherwise a new user is created** with the provider's email (stored lowercase), name and avatar, after your [`user.created` webhook](/v8/webhooks) approves it. `user.created.complete` is sent, and with the `workspaces` bundle, pending workspace invitations to that email are attached to the new user.
+3. **Otherwise a new user is created** with the provider's email (stored lowercase), name and avatar, and no username, after your [`user.created` webhook](/v8/webhooks) approves it. `user.created.complete` is sent, and with the `workspaces` bundle, pending workspace invitations to that email are attached to the new user.
 
-When the provider has verified an email that equals the user's own email, the user's email becomes verified (`isVerified: true`). Then, if the project requires email verification before sign-in, a user who has a password and an unconfirmed email is refused with `error=account_email_not_confirmed`. Users with no password are never refused this way.
+When the provider has verified an email that equals the user's own email, the user's email becomes verified (`isVerified: true`). Then, if the project requires email verification before sign-in, a user who has a password and an unconfirmed email is refused with `error=account_email_not_confirmed`. Users with no password, with no email, or with an `external` connection are never refused this way.
 
 A suspended user can sign in, as with [Sign In](/v8/api-reference/auth/sign-in): the requests a suspension blocks are refused with `403 user/suspended`.
 
@@ -93,7 +93,7 @@ A suspended user can sign in, as with [Sign In](/v8/api-reference/auth/sign-in):
 
 A sign-in with no email creates a user without one. Such a user can't [reset a password](/v8/api-reference/auth/request-password-reset) or [delete their own account](/v8/api-reference/auth/request-account-deletion), which both work by email. A user who hides their email at Apple gets a relay address, so they won't match a user who signed up with their real email.
 
-The scopes set in the dashboard change what the provider is asked for, not what Sublay reads: only the fields above are used. Removing the email scope means sign-ins arrive with no email.
+The scopes set in the dashboard change what the provider is asked for, not what Sublay reads: only the fields above are used. Removing the email scope means sign-ins arrive with no email, except on GitHub, which still gives the public profile email (not treated as verified). Google needs `openid`: without it, every Google sign-in ends with `error=server_error`.
 
 ## Response
 

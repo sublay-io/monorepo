@@ -4,7 +4,7 @@ description: "Install and configure the Sublay CLI"
 icon: "terminal"
 ---
 
-The Sublay CLI copies fully customizable comment components directly into your project as editable source code. Run it with `npx`: there is nothing to install, and you always get the latest version.
+The Sublay CLI (`@sublay/cli`) copies UI components (the threaded and social comment sections, and the notification control) into your project as editable source code. It has two commands: `init` writes your settings to `sublay.json`, and `add` installs a component. Run it with `npx`: there is nothing to install, and you get the latest version of the CLI.
 
 ## Prerequisites
 
@@ -24,7 +24,7 @@ The Sublay CLI copies fully customizable comment components directly into your p
   </Step>
 
   <Step title="A Sublay project">
-    Create a project in the [Sublay Dashboard](https://dash.sublay.io) if you haven't already.
+    Create a project in the [Sublay Dashboard](https://dash.sublay.io) if you haven't already, and install the [bundles](/v8/bundles) the component uses: `entities`, `comments`, `reactions` and `moderation` for the comment sections, `notifications` for the notification control.
   </Step>
 </Steps>
 
@@ -38,7 +38,7 @@ npx @sublay/cli init
 
 ## Initializing Your Project
 
-Run the init command from your project root:
+Run the init command from your project root (the folder with `package.json`):
 
 ```bash
 cd your-react-app
@@ -47,23 +47,25 @@ npx @sublay/cli init
 
 ### Interactive Prompts
 
+`init` needs an interactive terminal. Without one (a script, CI, a coding agent), it stops with `sublay init requires an interactive terminal` and writes nothing; create `sublay.json` yourself instead (see [Configuration](/v8/components/installation/configuration)). Cancelling a prompt (`Ctrl+C`) also writes nothing.
+
 <AccordionGroup>
   <Accordion title="Platform Selection" icon="layer-group">
     **Question:** "Which platform are you using?"
 
     **Options:** React (Web) · React Native · Expo
 
-    Determines which component variants and dependencies are used.
+    The answer is preselected from your `package.json`: Expo when it lists `expo`, React Native when it lists `react-native`, otherwise React. It decides which component variants and dependencies are used. Expo uses the React Native components, with `@sublay/expo` in place of `@sublay/react-native`.
   </Accordion>
 
   <Accordion title="Styling Preference" icon="palette">
-    **Question:** "Which styling approach do you prefer?"
+    **Question:** "Which styling approach?"
 
     **Options:**
-    - **Tailwind CSS** — Uses utility classes (`bg-white dark:bg-gray-800`)
-    - **Inline Styles** — Uses style objects (`style={{ backgroundColor: '...' }}`)
+    - **Tailwind CSS** (`"tailwind"`) — Uses utility classes (`bg-white dark:bg-neutral-800`). Needs Tailwind CSS 3.3 or later on React, or NativeWind 4 on React Native and Expo.
+    - **Inline Styles** (`"styled"`) — Uses style objects (`style={{ backgroundColor: '...' }}`)
 
-    Choose **Tailwind** if your project already uses Tailwind CSS. Otherwise choose **Inline Styles**.
+    Choose **Tailwind** if your project already uses Tailwind CSS (NativeWind on React Native). Otherwise choose **Inline Styles**. See [Styling Variants](/v8/components/customization/styling-variants).
   </Accordion>
 
   <Accordion title="Component Path" icon="folder">
@@ -71,14 +73,17 @@ npx @sublay/cli init
 
     **Default:** `src/components`
 
-    The directory where CLI components will be copied. You can use any path.
+    The directory, relative to your project root, where components are copied. Each component goes in its own folder inside it. The folder is created if it doesn't exist.
   </Accordion>
 </AccordionGroup>
 
 ## What Happens During Init
 
-1. **Detects your project type** from `package.json`
-2. **Creates `sublay.json`** in your project root
+1. **Detects your platform** from `package.json`, to preselect the first answer.
+2. **Detects TypeScript**: `typescript` is `true` when the project has a `tsconfig.json` or lists the `typescript` package, and `false` otherwise. It isn't asked.
+3. **Writes `sublay.json`** in the current directory. An existing `sublay.json` is replaced, with a warning.
+
+`init` doesn't install or check any packages; `add` does that for each component.
 
 ## The sublay.json File
 
@@ -95,7 +100,7 @@ After initialization, a `sublay.json` file is created in your project root:
 }
 ```
 
-See [Configuration](/v8/components/installation/configuration) for a full reference.
+All four fields are required: `add` stops with `sublay.json is malformed` when one is missing or has a value other than those listed. See [Configuration](/v8/components/installation/configuration) for a full reference.
 
 ## Adding Components
 
@@ -105,26 +110,37 @@ npx @sublay/cli add <component> --ref v8
 
 | Option | Description |
 |--------|-------------|
-| `--ref <branch>` | The branch of the component registry to read from. Without it, `add` reads the default branch. The v8 components are on the `v8` branch, so every `add` command in this documentation uses `--ref v8`. |
-| `--lang <code>` | The language of the component's text. Without it, the component is installed in English. See [Languages & Right-to-Left](/v8/components/customization/languages-rtl) for the available codes. |
+| `<component>` | `comments-threaded`, `comments-social` or `notifications-control` (React web only). |
+| `--ref <branch>` | The branch of the component registry to read from. Without it, `add` reads `main`, which holds the 7.x components, built for the 7.x SDK packages. The v8 components are on the `v8` branch, so every `add` command in this documentation uses `--ref v8`. |
+| `--lang <code>` | The language of the component's text. Without it, the component is installed in English. Only the comment sections have translations. See [Languages & Right-to-Left](/v8/components/customization/languages-rtl) for the available codes. |
 
-`add` reads `sublay.json`, then:
+`add` reads `sublay.json` from the current directory (without it, it stops and tells you to run `init`), then:
 
 1. **Downloads the component** for your platform and style from the chosen branch.
 2. **Downloads the shared pieces** the component is built from (the GIF picker, avatar, skeletons, icons and similar) into a `shared/` folder inside the component's own folder.
-3. **Writes the files** to `{paths.components}/<component>/`, with imports adjusted to the installed layout. If any file fails to download, nothing is written. Among them is `utils/env.ts`, written for your framework (Next.js, Vite, Create React App, Expo or React Native; another web framework gets a version for you to fill in): the file the GIF picker reads its Giphy API key from. See [GIF Support](/v8/components/components/threaded/features#gif-support-optional).
-4. **Checks your `package.json`** for the packages the component and its shared pieces need, and offers to install the missing ones.
-5. **Prints how to use the component**: an import line, or, for a component used as several pieces (threaded comments on React Native and Expo), a short example of how the pieces fit together, with the path the component was installed at.
+3. **Writes the files** to `{paths.components}/<component>/`, with imports adjusted to the installed layout, and writes `index.ts` (`index.js` in a JavaScript project), which exports the component. In a JavaScript project the types are removed and the files are written as `.js` and `.jsx`. If any file fails to download, nothing is written. The comment sections include `utils/env.ts`, written for your framework (Next.js, Vite, Create React App, Expo or React Native; another web framework gets a version for you to fill in): the file the GIF picker reads its Giphy API key from. See [GIF Support](/v8/components/components/threaded/features#gif-support-optional).
+4. **Checks your `package.json`** for the packages the component and its shared pieces need, and offers to install the missing ones (see below).
+5. **Prints how to use the component**: an import line, or, for a component used as several pieces (threaded comments on React Native and Expo), a short example of how the pieces fit together, with the path the component was installed at. On React Native and Expo it also prints the app-level setup the CLI can't do: NativeWind for the Tailwind variant, and the `GestureHandlerRootView` the bottom sheets need. On React Native, when Reanimated was missing, it also says Reanimated 4 and later need `react-native-worklets`.
 
-A branch name may contain letters, digits, `.`, `_`, `-` and `/`. If the branch or the component does not exist on it, `add` stops with a message naming the one that is missing and writes nothing.
+A component name may contain lowercase letters, digits and hyphens. A branch name may contain letters, digits, `.`, `_`, `-` and `/`. If the branch or the component does not exist on it, `add` stops with a message naming the one that is missing and writes nothing.
 
 Every installed file is yours to edit, the files in `shared/` included. Each component gets its own `shared/` folder.
 
+<Warning>
+Running `add` again for an installed component overwrites its files without asking, your edits included (it prints `Overwriting existing component`). Files it no longer installs are left in place. Commit your changes first.
+</Warning>
+
 ## Installing Dependencies
 
-`add` checks for the packages a component needs and prompts to install them if missing. It installs them with your project's package manager (npm, yarn, pnpm or bun, from your lock file or the `packageManager` field of your `package.json`). On Expo it runs `npx expo install`, which picks the version of each package that matches your Expo SDK. Without an interactive terminal (a script, CI), it doesn't prompt: it prints the command to run instead.
+After writing the files, `add` compares the packages the component needs with the `dependencies` and `devDependencies` of your `package.json`:
 
-The Sublay SDK for your platform is always one of the packages:
+- A package that isn't listed is reported as missing.
+- A `@sublay` package listed at a version range entirely below the one the component needs (for example `^7.0.0` when it needs `^8.0.0-beta.3`) is reported as needing an upgrade.
+- Other packages are never compared by version: if your project lists one at any version, it counts as installed.
+
+It then asks `Would you like to install them now?` (default yes) and installs them with your project's package manager: npm, yarn, pnpm or bun, taken from the `packageManager` field of your `package.json` or your lock file, looking up through parent folders to a workspace root, and npm when there is neither. On Expo it runs `npx expo install`, which picks the version of each third-party package that matches your Expo SDK (and adds `react-native-worklets` with Reanimated on Expo SDK 54 or later). Without an interactive terminal (a script, CI, a coding agent), it doesn't prompt: it prints the command to run instead. If the install fails, it prints the command so you can run it yourself.
+
+The Sublay SDK for your platform is always one of the packages. Install it yourself with the packages it needs, before or after `add`:
 
 **React (Web):**
 ```bash
@@ -133,16 +149,16 @@ npm install @sublay/react-js@beta
 
 **React Native:**
 ```bash
-npm install @sublay/react-native@beta
+npm install @sublay/react-native@beta react-native-keychain@9 @reduxjs/toolkit react-redux
 ```
 
 **Expo:**
 ```bash
-npm install @sublay/expo@beta
+npx expo install @sublay/expo@beta expo-secure-store expo-web-browser expo-linking @reduxjs/toolkit react-redux
 ```
 
 <Warning>
-These packages are **required**. Components use them for data fetching, authentication, real-time updates, and core functionality.
+The SDK package is **required**. The components use it for every request: loading and posting comments, reactions, reports, notifications, and the signed-in user.
 </Warning>
 
 ## Troubleshooting
@@ -162,6 +178,17 @@ These packages are **required**. Components use them for data fetching, authenti
     dependency check.
   </Accordion>
 
+  <Accordion title="Error: No sublay.json found" icon="file-circle-xmark">
+    `add` reads `sublay.json` from the current directory. Run it from the folder you ran `init` in, or run `npx @sublay/cli init` first.
+  </Accordion>
+
+  <Accordion title="Component is not available in a language" icon="language">
+    ```
+    comments-threaded is not available in "xx". Available languages: en, ar, bg, …
+    ```
+    The code isn't one the component has a translation for. The notification control has no translations, so any `--lang` other than `en` fails for it. Nothing is written.
+  </Accordion>
+
   <Accordion title="CLI hangs or doesn't respond" icon="hourglass">
     1. Press `Ctrl+C` to cancel
     2. Clear npx cache: `npx clear-npx-cache`
@@ -179,3 +206,4 @@ These packages are **required**. Components use them for data fetching, authenti
 - [Configuration Reference](/v8/components/installation/configuration): Understand every option in sublay.json
 - [Threaded Comments](/v8/components/components/threaded/installation): Add Reddit-style threaded comments
 - [Social Comments](/v8/components/components/social/installation): Add Instagram-style social comments
+- [Notification Control](/v8/components/components/notifications/installation): Add the notification bell

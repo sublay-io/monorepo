@@ -3,25 +3,17 @@ title: "Redux Integration"
 description: "Merge Sublay's Redux state into your existing store using SublayIntegrationProvider"
 ---
 
-By default, `SublayProvider` creates and manages its own isolated Redux store. This is the recommended approach for most projects — no Redux configuration required.
+This guide mounts Sublay's state in the Redux store your app already has, with `SublayIntegrationProvider` in place of `SublayProvider`.
 
-If your application already has its own Redux store, we strongly recommend merging Sublay's state into it using `SublayIntegrationProvider`. Running two separate Redux stores in the same React app is a common source of subtle bugs: React-Redux binds components to the nearest `<Provider>` in the tree, so hooks can silently read from the wrong store depending on where components are rendered.
-
-## When to Use This
-
-**If your app already has a Redux store, use `SublayIntegrationProvider`.** This is the right path for virtually every app in that situation. The standalone `SublayProvider` is only appropriate for apps that don't use Redux at all.
-
-The standalone provider creates its own internal store. When that coexists with your app's store, React-Redux binds components to whichever `<Provider>` is closest in the tree — which means hooks silently read from the wrong store depending on where a component is rendered. These bugs are hard to spot and hard to trace.
-
-The only reason to use `SublayProvider` alongside an existing Redux store is if you have a specific, deliberate reason to keep the two stores completely separate and you fully understand the implications. For nearly everyone, that's not the case.
+By default, `SublayProvider` creates and manages a Redux store of its own, and an app that doesn't use Redux needs nothing else. If your app already has a Redux store, use `SublayIntegrationProvider`. React-Redux binds every `useSelector` to the store of the nearest `<Provider>` above it, so with two stores in one tree one side reads the wrong one: your own selectors inside `SublayProvider` read Sublay's store instead of yours, and nothing reports it.
 
 ## Setup
 
-Integration mode requires three changes to your existing store and one change to your provider setup.
+Integration mode needs your store to hold Sublay's two reducers and its middleware, and `SublayIntegrationProvider` inside your own `<Provider>`. Your store must use `@reduxjs/toolkit` 2.9 or later and `react-redux` 9 or later, the versions the SDK is built against.
 
 <Steps>
   <Step title="Add Sublay reducers to your store">
-    Import `sublayReducers` and `sublayApiReducer` from `@sublay/react-js` and add them to your store's `reducer` map. The keys must be exactly `sublay` and `sublayApi` — the SDK's internal selectors depend on these names.
+    Import `sublayReducers`, `sublayApiReducer` and `sublayMiddleware` from your platform package (`@sublay/react-js`, `@sublay/react-native` or `@sublay/expo`). Add the reducers under the keys `sublay` and `sublayApi`, exactly, and spread `sublayMiddleware` after the default middleware. Keep `getDefaultMiddleware()`: Sublay dispatches thunks.
 
     ```ts
     import { configureStore } from "@reduxjs/toolkit";
@@ -58,25 +50,60 @@ Integration mode requires three changes to your existing store and one change to
       **Import it from your platform package** — `@sublay/react-js`,
       `@sublay/react-native` or `@sublay/expo` — **not from `@sublay/core`.**
 
-      Account persistence is carried by an `AccountManager` component that only
-      the platform packages can supply, because the storage adapter is
-      platform-specific. Core's own `SublayIntegrationProvider` has no
-      `AccountManager`: it works, but the account map lives only in memory, so
-      stored accounts (and the per-device push state that rides on the same
-      map) do not survive a relaunch. The platform packages' version wraps
-      core's and mounts the right adapter for you.
+      Only the platform package's provider keeps the device's signed-in
+      accounts between launches. Imported from `@sublay/core`, it works, but
+      every account (and its push setting) is forgotten when the app restarts.
+      Don't install `@sublay/core`: every platform package exports all of it.
     </Warning>
 
     ```tsx
     import { Provider } from "react-redux";
     import { SublayIntegrationProvider } from "@sublay/react-js";
     import store from "./store";
+    import { Routes } from "./Routes";
 
-    function App() {
+    export default function App() {
       return (
         <Provider store={store}>
-          <SublayIntegrationProvider projectId="your-project-id">
-            {/* your app */}
+          <SublayIntegrationProvider projectId={import.meta.env.VITE_PUBLIC_SUBLAY_PROJECT_ID}>
+            <Routes />
+          </SublayIntegrationProvider>
+        </Provider>
+      );
+    }
+    ```
+
+    Everything else works as with `SublayProvider`: every hook, signing in and out, and [several accounts on one device](/v8/sdk/authentication/multi-account) with switching between them.
+
+    On Next.js with the App Router, render both providers from a file that starts with `"use client"`, and create the store once per mount rather than at module level, so requests the server renders don't share one store:
+
+    ```tsx
+    "use client";
+
+    import { useRef, type ReactNode } from "react";
+    import { configureStore } from "@reduxjs/toolkit";
+    import { Provider } from "react-redux";
+    import {
+      SublayIntegrationProvider,
+      sublayReducers,
+      sublayApiReducer,
+      sublayMiddleware,
+    } from "@sublay/react-js";
+
+    const makeStore = () =>
+      configureStore({
+        reducer: { sublay: sublayReducers, sublayApi: sublayApiReducer },
+        middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(...sublayMiddleware),
+      });
+
+    export function StoreProvider({ children }: { children: ReactNode }) {
+      const storeRef = useRef<ReturnType<typeof makeStore> | null>(null);
+      if (!storeRef.current) storeRef.current = makeStore();
+
+      return (
+        <Provider store={storeRef.current}>
+          <SublayIntegrationProvider projectId={process.env.NEXT_PUBLIC_SUBLAY_PROJECT_ID!}>
+            {children}
           </SublayIntegrationProvider>
         </Provider>
       );
@@ -84,6 +111,18 @@ Integration mode requires three changes to your existing store and one change to
     ```
   </Step>
 </Steps>
+
+## When Something Is Missing
+
+- **A reducer missing, or under another key.** Sublay's hooks read `state.sublay` and `state.sublayApi`; without them the first hook that reads its state throws while rendering.
+- **The middleware missing.** In development, the first Sublay request that goes through its cache throws `Middleware for RTK-Query API at reducerPath "sublayApi" has not been added to the store`. In a production build nothing throws, but that cache isn't cleaned up or refreshed as it should be.
+- **No `<Provider>` above `SublayIntegrationProvider`.** React-Redux throws when the first hook reads the store.
+
+## Sign-in State Lives in Your Store
+
+Sublay keeps its sign-in state in your store under `sublay`, including whether it has finished restoring the session (`initialized`, read with `useAuth`). The provider restores the session once per store: once `initialized` is `true`, unmounting and mounting `SublayIntegrationProvider` again doesn't restore it again or exchange a new `signedToken`. Signing out leaves it `true` too.
+
+If your store saves state between launches (with `redux-persist`, for example), leave `sublay` and `sublayApi` out of what it saves. A restored `initialized: true` makes the provider skip restoring the session, and `sublay` holds the user's tokens. The platform package keeps the device's accounts in its own storage.
 
 ## Props
 
@@ -94,12 +133,16 @@ Integration mode requires three changes to your existing store and one change to
 </ParamField>
 
 <ParamField body="signedToken" type="string | null">
-  A signed JWT for external authentication mode. Only the value the provider has when it first initializes is exchanged: a token that arrives later, or a new one for another user, is ignored, and remounting the provider doesn't reset it because the sign-in state lives in your store. Render the provider only once the token is ready. See [External Auth](/v8/sdk/authentication/external#with-your-own-redux-store).
+  A signed JWT for external authentication mode. Only the value the provider has when it first initializes is exchanged: a token that arrives later, or a new one for another user, is ignored, and remounting the provider doesn't reset it because the sign-in state lives in your store. Render the provider only once the token is ready. To sign in a different user of your app, reload the app. See [External Auth](/v8/sdk/authentication/external#with-your-own-redux-store).
+</ParamField>
+
+<ParamField body="children" type="ReactNode" required>
+  Your app, or the part of it that uses Sublay. It renders at once, before the session is restored.
 </ParamField>
 
 ## Exports Reference
 
-All integration exports are available from `@sublay/react-js`:
+All integration exports are available from `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo`:
 
 | Export | Type | Purpose |
 |--------|------|---------|
@@ -110,7 +153,7 @@ All integration exports are available from `@sublay/react-js`:
 | `SublayIntegrationProvider` | `React.FC` | Context provider for integration mode. |
 | `resetAccountScopedState` | `ActionCreator` | Dispatched by the SDK on every account change. Subscribe your own slices to it — see below. |
 | `resetAuth` / `clearUser` | `ActionCreator` | The auth and current-user teardown actions. |
-| `activateStoredAccount` | `function` | Validates a stored account's credential, then tears the current session down and makes that account active. Takes `dispatch` **and `getState`** — both are required. Rejects with an `AccountTransitionError` when the credential cannot be exchanged, leaving the live session, the selection and both entries untouched; the only writes a failure makes are a `needsReauth` mark on the target when the credential was refused, and `signedOut` when no account was active. A plain function, callable from a thunk or effect body. |
+| `activateStoredAccount` | `function` | `activateStoredAccount({ dispatch, getState, projectId, userId, refreshToken })`: validates the stored account's credential, then tears the current session down, makes that account active and resolves with its new access token. `dispatch` and `getState` are your store's; `refreshToken` is the one stored for `userId`, and an empty one fails the call before any request. Rejects with an `AccountTransitionError` when the credential cannot be exchanged, leaving the live session, the selection and both entries untouched; the only writes a failure makes are a `needsReauth` mark on the target when the credential was refused, and `signedOut` when no account was active. A plain function, callable from a thunk or effect body. |
 | `AccountTransitionError` | `class` | What `activateStoredAccount` rejects with, and what the `switchAccount` / `removeAccount` hooks reject with too. Two independent discriminants: `credentialRejected` separates a dead account from a failed request, and `accountNotFound` marks an id that is not in the stored map at all — a stale id, where nothing was attempted and a re-auth would not help. See [Telling a dead account from a dead network](/v8/sdk/authentication/multi-account#telling-a-dead-account-from-a-dead-network). |
 | `ACCOUNT_TRANSITION_FAILED_MESSAGE` | `string` | The default message on that error, for matching or re-use in your own copy. |
 | `ACCOUNT_LIMIT_MESSAGE` | `string` | The message the sign-in paths reject with when the device already remembers `MAX_ACCOUNTS` accounts. |
@@ -140,6 +183,8 @@ All integration exports are available from `@sublay/react-js`:
 supply one each. If you write your own, three rules govern it:
 
 ```ts
+import type { AccountMap } from "@sublay/react-js";
+
 interface AccountStorage {
   getAccountMap(projectId: string): Promise<AccountMap | null>;
   setAccountMap(projectId: string, map: AccountMap): Promise<void>;
@@ -163,17 +208,28 @@ provider for a *different* project id throws at mount, with a message naming bot
 
 ## Clearing Your Own State on an Account Change
 
-Sublay dispatches `resetAccountScopedState` on **every** path that changes the active account — switching, removing, signing out, deleting an account, adding one, a direct sign-in while another account is active, and cross-tab sync. Its own feature slices return to their initial state on it.
+Sublay dispatches `resetAccountScopedState` on **every** path that changes the active account — switching, removing, signing out, signing out of every account, deleting an account, adding one, a direct sign-in while another account is active, cross-tab sync, and a stored session that turns out to be dead at launch. Its own feature slices return to their initial state on it.
 
 If you keep account-scoped data in your own slices, subscribe to the same signal instead of re-deriving when an account changed:
 
 ```ts
+import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { resetAccountScopedState } from "@sublay/react-js";
 
-const yourFeatureSlice = createSlice({
-  name: "yourFeature",
+interface DraftState {
+  text: string;
+}
+
+const initialState: DraftState = { text: "" };
+
+export const draftSlice = createSlice({
+  name: "draft",
   initialState,
-  reducers: { /* ... */ },
+  reducers: {
+    setText: (state, action: PayloadAction<string>) => {
+      state.text = action.payload;
+    },
+  },
   extraReducers: (builder) => {
     builder.addCase(resetAccountScopedState, () => initialState);
   },
@@ -200,6 +256,8 @@ When integrated, Sublay occupies two top-level keys in your store:
     workspaceLists: { ... },
     chat: { ... },
     tables: { ... },
+    fileLinks: { ... },     // Refreshed file links
+    accountEpoch: 0,        // Counts account changes
   },
   sublayApi: { ... },      // RTK Query cache (collections, entity lists, etc.)
   
@@ -214,14 +272,27 @@ When integrated, Sublay occupies two top-level keys in your store:
 
 ## TypeScript
 
-Sublay exports `SublayState` if you need to type a state slice that references Sublay's shape:
+`RootState = ReturnType<typeof store.getState>` (as in the setup above) already includes Sublay's keys. Sublay also exports `SublayState`, the type of the `sublay` key, if you write your state type by hand:
 
 ```ts
 import type { SublayState } from "@sublay/react-js";
 
-interface RootState {
+interface DraftState {
+  text: string;
+}
+
+export interface RootState {
   sublay: SublayState;
-  sublayApi: unknown; // RTK Query manages this type internally
-  yourFeature: YourFeatureState;
+  sublayApi: unknown; // Sublay's request cache, managed by the SDK
+  draft: DraftState;
 }
 ```
+
+Read Sublay's data through its hooks (`useUser`, `useAuth`, the list hooks) rather than from `state.sublay`: the shape inside it isn't part of the SDK's API.
+
+## See Also
+
+- [SDK Getting Started](/v8/sdk/getting-started): `SublayProvider`, for apps without a Redux store
+- [Multi-Account](/v8/sdk/authentication/multi-account): several accounts on one device
+- [External Auth](/v8/sdk/authentication/external): signing users in with your own JWT
+- [Hooks Reference](/v8/hooks/overview)

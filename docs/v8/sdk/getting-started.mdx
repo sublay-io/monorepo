@@ -1,9 +1,9 @@
 ---
 title: "Getting Started"
-description: "Install the Sublay SDK and add SublayProvider to your app"
+description: "Install the Sublay React, React Native or Expo SDK and wrap your app in SublayProvider"
 ---
 
-Sublay's SDK is distributed through the `@sublay` family of packages. The React web package (`@sublay/react-js`) is the starting point for most projects.
+This page installs the React SDK for your platform and wraps your app in `SublayProvider`, after which every Sublay hook works anywhere inside it. For an app that isn't built with React, see [Integration Options](/v8/integration-options).
 
 <Tip>
   New to Sublay? [Build your first Sublay app](/v8/quick-start) walks through a whole app — sign-up, entities, a list, comments and reactions — step by step.
@@ -11,13 +11,17 @@ Sublay's SDK is distributed through the `@sublay` family of packages. The React 
 
 ## Installation
 
+Install the package for your platform with the `@beta` tag. Without it you get the previous major version.
+
+**React (web):**
+
 <CodeGroup>
   ```bash npm
   npm install @sublay/react-js@beta
   ```
 
   ```bash yarn
-  yarn add @sublay/react-js@beta
+  yarn add @sublay/react-js@beta @reduxjs/toolkit react-redux
   ```
 
   ```bash pnpm
@@ -25,42 +29,80 @@ Sublay's SDK is distributed through the `@sublay` family of packages. The React 
   ```
 </CodeGroup>
 
-For React Native or Expo projects, install the platform-specific package instead:
+`@reduxjs/toolkit` (2.9 or later) and `react-redux` (9 or later) are peer dependencies of every React package. npm and pnpm install them for you; with Yarn, add them yourself as above.
 
-<CodeGroup>
-  ```bash React Native
-  npm install @sublay/react-native@beta
-  ```
+**React Native:**
 
-  ```bash Expo
-  npm install @sublay/expo@beta
-  ```
-</CodeGroup>
+```bash
+npm install @sublay/react-native@beta react-native-keychain@9 @reduxjs/toolkit react-redux
+```
+
+`react-native-keychain` is a native module: rebuild the app after installing it (`npx pod-install` on iOS).
+
+**Expo:**
+
+```bash
+npx expo install @sublay/expo@beta expo-secure-store expo-web-browser expo-linking @reduxjs/toolkit react-redux
+```
+
+`@sublay/expo` stores accounts with `expo-secure-store` and runs OAuth sign-in through `expo-web-browser` and `expo-linking`.
+
+Push notifications need more packages on React Native and Expo, and are imported from `@sublay/react-native/push` and `@sublay/expo/push`; see [Push Notifications](/v8/push-notifications).
+
+Import everything from the package you installed. Don't install or import `@sublay/core`: each package exports everything in it, and only the package's own `SublayProvider` keeps the device's signed-in accounts between launches.
 
 ## Wrap Your App with SublayProvider
 
-`SublayProvider` is the root provider that must wrap your entire application (or the portion of it that uses Sublay features). It initializes the Redux store, bootstraps auth state, and makes the `projectId` available to all child hooks and components.
+`SublayProvider` must wrap every part of your app that uses Sublay. It creates the Redux store that holds Sublay's state, restores a signed-in session from the device's storage, keeps the access token fresh, and makes the project available to every hook and component inside it.
 
 ```tsx
 import { SublayProvider } from "@sublay/react-js";
+import { Routes } from "./Routes";
 
-function App() {
+export default function App() {
   return (
-    <SublayProvider projectId="your-project-id">
-      {/* your app */}
+    <SublayProvider projectId={import.meta.env.VITE_PUBLIC_SUBLAY_PROJECT_ID}>
+      <Routes />
     </SublayProvider>
   );
 }
 ```
 
+Mount one `SublayProvider`, for one project. Mounting a second provider for a different project ID in the same app throws, with a message naming both IDs ([One project per app](/v8/sdk/authentication/multi-account#one-project-per-app)). If your app already has a Redux store, use [`SublayIntegrationProvider`](/v8/sdk/redux-integration) instead.
+
+### Next.js App Router
+
+The SDK uses React context and hooks, so it runs only in client components, and its files don't start with `"use client"`. Render `SublayProvider` from a file of your own that does, and use that in your root layout:
+
+```tsx
+"use client";
+
+import type { ReactNode } from "react";
+import { SublayProvider } from "@sublay/react-js";
+
+export function Providers({ children }: { children: ReactNode }) {
+  return (
+    <SublayProvider projectId={process.env.NEXT_PUBLIC_SUBLAY_PROJECT_ID!}>
+      {children}
+    </SublayProvider>
+  );
+}
+```
+
+Every component that calls a Sublay hook is a client component too.
+
 ### Props
 
 <ParamField body="projectId" type="string" required>
-  Your Sublay project ID. Found in the Sublay dashboard under project settings.
+  Your Sublay project ID, shown in the dashboard's sidebar. An empty value throws when the provider renders.
 </ParamField>
 
 <ParamField body="signedToken" type="string | null">
-  A signed JWT from your own auth system, used for external authentication mode. The provider exchanges it when it mounts and whenever it changes to a new value. Changing it to `null` doesn't sign the user out: call `signOut()` from `useAuth`. Pass `null` or omit it when not using external auth. See [External Auth](/v8/sdk/authentication/external).
+  A signed JWT from your own auth system, for [external auth](/v8/sdk/authentication/external). The provider exchanges it for a Sublay session when it mounts and whenever it changes to a new value. Changing it to `null` doesn't sign the user out: call `signOut()` from `useAuth`. Leave it out when you don't use external auth.
+</ParamField>
+
+<ParamField body="children" type="ReactNode" required>
+  Your app, or the part of it that uses Sublay. It renders at once, before the session is restored; check `initialized` from `useAuth` before showing anything that depends on who is signed in.
 </ParamField>
 
 ## Choosing an Authentication Mode
@@ -75,7 +117,7 @@ After wrapping with `SublayProvider`, users are unauthenticated by default. You 
     Pass a signed JWT from your own auth system via the `signedToken` prop.
   </Card>
   <Card title="OAuth" icon="key" href="/v8/sdk/authentication/oauth">
-    Let users sign in with Google, GitHub, Apple, or Facebook.
+    Let users sign in with Google, GitHub, Apple, or Facebook, on the web and in Expo apps.
   </Card>
   <Card title="Multi-Account" icon="users" href="/v8/sdk/authentication/multi-account">
     Support multiple simultaneous signed-in accounts with account switching.
@@ -84,38 +126,47 @@ After wrapping with `SublayProvider`, users are unauthenticated by default. You 
 
 ## Checking Auth State
 
-Use the `useAuth` hook for auth actions and `useUser` to access the current user anywhere inside `SublayProvider`:
+Use `useAuth` for auth actions and `useUser` for the signed-in user, anywhere inside `SublayProvider`:
 
 ```tsx
+import { useState } from "react";
 import { useAuth, useUser } from "@sublay/react-js";
 
-function Header() {
+export function Header() {
   const { initialized, signOut } = useAuth();
   const { user } = useUser();
+  const [error, setError] = useState<string | null>(null);
 
   if (!initialized) return <p>Loading...</p>;
   if (!user) return <p>Not signed in.</p>;
 
+  const handleSignOut = async () => {
+    setError(null);
+    try {
+      await signOut();
+    } catch (err) {
+      // Nothing was signed out: let the user try again.
+      setError(err instanceof Error ? err.message : "Couldn't sign out.");
+    }
+  };
+
   return (
     <div>
-      <p>Signed in as {user.username}</p>
-      {/* `signOut` rejects when the server refuses to unbind this device's
-          push — nothing is torn down, so surface it and let the user retry. */}
-      <button onClick={() => signOut().catch(showError)}>Sign out</button>
+      <p>Signed in as {user.username ?? user.email}</p>
+      <button onClick={handleSignOut}>Sign out</button>
+      {error && <p>{error}</p>}
     </div>
   );
 }
 ```
 
-<Note>
-  `initialized` is `false` until the SDK has attempted to restore a session from storage. Always check `initialized` before rendering auth-dependent UI to avoid flash-of-unauthenticated-content.
-</Note>
+`initialized` is `false` until the SDK has tried to restore a session from the device's storage. Check it before rendering anything that depends on the user, so a signed-in user doesn't see the signed-out screen for a moment. `signOut` rejects when the server can't remove this device's push binding, and then signs nothing out; any other failure to reach the server still signs the user out on the device.
 
 ## Redux Store
 
-`SublayProvider` automatically creates and manages an isolated Redux store. You do not need to configure Redux to use Sublay.
+`SublayProvider` creates and manages a Redux store of its own, so you don't need to configure Redux to use Sublay.
 
-If your application already has its own Redux store, we strongly recommend using `SublayIntegrationProvider` instead — running two separate Redux stores in the same app is a common source of subtle bugs. See [Redux Integration](/v8/sdk/redux-integration) for setup details.
+If your app already has a Redux store, use `SublayIntegrationProvider` instead. With two React-Redux `<Provider>`s in one tree, every `useSelector` reads the nearest one's store, so your own selectors inside `SublayProvider` would read Sublay's store instead of yours. See [Redux Integration](/v8/sdk/redux-integration).
 
 ## What's Next
 
@@ -133,3 +184,10 @@ If your application already has its own Redux store, we strongly recommend using
     Add real-time 1:1 and group conversations
   </Card>
 </CardGroup>
+
+## See Also
+
+- [Build your first Sublay app](/v8/quick-start): a whole app, step by step
+- [Integration Options](/v8/integration-options): the other SDKs and the REST API
+- [Hooks Reference](/v8/hooks/overview): the conventions every hook follows
+- [Components](/v8/components/overview): ready-made comment sections and a notifications control

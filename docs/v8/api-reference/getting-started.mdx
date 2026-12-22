@@ -107,7 +107,9 @@ GET /v8/:projectId/app-notifications
 Authorization: Bearer <accessToken>
 ```
 
-See [Authentication](/v8/api-reference/authentication) for full details on obtaining and refreshing tokens.
+The token is a user's access token, or your project's service key from your own server. A user token always acts as its user. A service key acts as the user it names in `actingUserId`, or as your app when it names nobody; which endpoints need a user, take one optionally or refuse one is in [Acting as a user](/v8/authentication#acting-as-a-user). Each endpoint's Sign-in row says which credentials it takes.
+
+See [Authentication](/v8/api-reference/authentication) for obtaining and refreshing tokens.
 
 ## Pagination
 
@@ -195,7 +197,7 @@ Most endpoints can answer the errors in this section, so their own pages don't r
 | [The request can't be read, or is refused before it reaches an endpoint](#request-errors) | `400`, `403`, `404`, `413`, `415`, `429` | `request/*` |
 | [The token is missing, expired or invalid](#missing-or-bad-token) | `401`, `403` | None: the body is plain text |
 | [A field is in the wrong place](#fields-in-the-wrong-place) | `400` | `<area>/body-not-allowed`, `<area>/wrong-location` |
-| [The project id is wrong, or the project can't take requests](#project-errors) | `400`, `404`, `423`, `429` | `project/*` |
+| [The project id is wrong, or the project can't take requests](#project-errors) | `400`, `404`, `423`, `429`, `500` | `project/*` |
 | [The endpoint's bundle isn't installed](#missing-bundle) | `403`, `503` | `database/tables-not-available`, `database/tables-provisioning` |
 | [Sublay failed](#server-errors) | `500` | `<area>/server-error` |
 
@@ -395,7 +397,7 @@ The same situation gets the same status and the same kind of code on every endpo
 
 ## Rate Limiting
 
-Each endpoint has its own rate limit, counted per client IP. When a limit is exceeded, the API returns `429` with code `request/rate-limited` and the endpoint's own message as `error`:
+Each endpoint has its own rate limit, counted per client IP address, whoever is signed in. A service key is counted the same way: when your server acts for many users, all of its requests to an endpoint share that endpoint's limit for the server's IP, whichever user each one names. The count is also shared across projects: requests from one IP to the same endpoint of two projects draw on one limit. When a limit is exceeded, the API returns `429` with code `request/rate-limited` and the endpoint's own message as `error`:
 
 ```json
 {

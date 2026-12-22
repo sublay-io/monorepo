@@ -1,27 +1,47 @@
 ---
-title: "Installing Notification Control"
-description: "Add notification dropdown to your project"
+title: "Installing the Notification Control"
+description: "Add the notification bell and dropdown to a React web app with the Sublay CLI"
 icon: "download"
 ---
 
-Add a notification dropdown control to your navigation bar with a single command.
+The Sublay CLI copies the source of the notification control into your project. You set the CLI up once, run `add`, and render `NotificationControl` in your header with a trigger of your own.
 
 ## Prerequisites
 
+- Node.js 20.5 or later.
+- A React web app. There is no React Native or Expo version.
+- A Sublay project with the `notifications` [bundle](/v8/bundles) installed.
+
 <Steps>
-  <Step title="Initialize CLI">
+  <Step title="Initialize the CLI">
     ```bash
     npx @sublay/cli init
     ```
-    Creates your `sublay.json`. Select `react` as platform (notifications are web-only).
-  </Step>
 
-  <Step title="Install Dependencies">
-    ```bash
-    npm install @sublay/react-js@beta framer-motion lucide-react
+    It asks for your platform, the styling variant and the components folder, and saves them in `sublay.json`. Choose `react`:
+
+    ```json
+    {
+      "platform": "react",
+      "style": "tailwind",
+      "typescript": true,
+      "paths": {
+        "components": "src/components"
+      }
+    }
     ```
 
-    The Tailwind variant also uses `clsx` and `tailwind-merge`. `add` checks for all of these and offers to install the ones that are missing.
+    `style` is `tailwind` or `styled` (inline styles). `init` sets `typescript` itself: `true` when the project has a `tsconfig.json` or the `typescript` package.
+
+    `init` asks its questions in an interactive terminal and stops with an error without one, so in a script, or when a coding agent runs the setup, create `sublay.json` yourself. All four fields are needed.
+  </Step>
+
+  <Step title="Install the Sublay SDK">
+    ```bash
+    npm install @sublay/react-js@beta
+    ```
+
+    The component's other packages are listed under [Required Dependencies](/v8/components/components/notifications/overview#required-dependencies).
   </Step>
 </Steps>
 
@@ -33,162 +53,161 @@ See the [CLI Setup Guide](/v8/components/installation/cli-setup) for details.
 npx @sublay/cli add notifications-control --ref v8
 ```
 
+`--ref v8` reads the component from the `v8` branch of the registry, where the v8 components live. The control's text is English only: it has no `--lang` translations, and `add` with `--lang` and any code but `en` installs nothing.
+
+`add` also checks your `package.json` for the packages the component needs and offers to install the missing ones, and to upgrade a `@sublay` package that is too old. It doesn't check the versions of other packages. Outside an interactive terminal it prints the install command for you to run instead.
+
+Running `add` again replaces the component's files without asking, your edits included. Commit your changes first.
+
 ## What Gets Installed
 
-Only **5 files** (6 for the Tailwind variant), plus the `index.ts` the CLI writes — much simpler than comment components:
+6 files with inline styles, 7 with Tailwind, in the components folder from `sublay.json`. With `"typescript": false` the same files are written as `.js` and `.jsx`.
 
 ```
 src/components/notifications-control/
-├── index.ts                              # Barrel export (entry point)
+├── index.ts                         # Exports NotificationControl
 ├── components/
-│   ├── notification-control.tsx          # Main dropdown control
-│   ├── notification-list.tsx             # List with infinite scroll
-│   ├── notification-item.tsx             # Individual notification row
-│   └── notification-icon.tsx            # Type-based icon display
+│   ├── notification-control.tsx     # The trigger, the dropdown and its header and footer
+│   ├── notification-list.tsx        # The list, its loading, empty and error states, Load more
+│   ├── notification-item.tsx        # One notification row
+│   └── notification-icon.tsx        # The icon for each notification type
 ├── utils/
-│   └── notification-utils.ts             # Time formatting, text truncation
+│   └── notification-utils.ts        # Relative time ("5m ago") and text truncation
 └── shared/
-    └── cn.ts                             # Joins class names (Tailwind variant only)
+    └── cn.ts                        # Joins class names (Tailwind variant only)
 ```
 
-## Basic Usage
+Every file is yours to edit. See [Customizing the Notification Control](/v8/components/components/notifications/customization) for which one to change.
 
-```tsx
-import NotificationControl from './components/notifications-control';
-import { Bell } from 'lucide-react';
+## Using the Component
 
-function Header() {
-  const BellTrigger = ({ unreadCount }: { unreadCount: number }) => (
-    <button className="relative p-2 hover:bg-gray-100 rounded-full">
-      <Bell className="w-6 h-6" />
-      {unreadCount > 0 && (
-        <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center">
-          {unreadCount}
-        </span>
-      )}
-    </button>
-  );
+<Steps>
+  <Step title="Wrap your app in the provider">
+    The control needs a [`SublayProvider`](/v8/components/installation/quick-start#step-4-set-up-sublayprovider) above it, and a signed-in user to show anything.
 
-  return (
-    <nav>
-      <NotificationControl
-        triggerComponent={BellTrigger}
-        onNotificationClick={(notification) => {
-          console.log('Clicked:', notification);
-        }}
-      />
-    </nav>
-  );
-}
-```
+    ```tsx
+    // src/App.tsx
+    import { SublayProvider } from "@sublay/react-js";
+    import { Header } from "./Header";
 
-<Info>
-Make sure your app is wrapped with `<SublayProvider>`. See the [Quick Start Guide](/v8/components/installation/quick-start) for details.
-</Info>
+    export default function App() {
+      return (
+        <SublayProvider projectId="your-project-id">
+          <Header />
+          <main>{/* your app */}</main>
+        </SublayProvider>
+      );
+    }
+    ```
+  </Step>
 
-## Complete Example
+  <Step title="Render the control">
+    ```tsx
+    // src/Header.tsx
+    import { useUser, AppNotification } from "@sublay/react-js";
+    import { NotificationControl } from "./components/notifications-control";
 
-```tsx
-import { SublayProvider } from '@sublay/react-js';
-import NotificationControl from './components/notifications-control';
-import { Bell } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+    // Defined outside Header, so it stays the same component on every render.
+    function BellTrigger({ unreadCount }: { unreadCount: number }) {
+      return (
+        <button type="button" aria-label={`Notifications, ${unreadCount} unread`}>
+          🔔{unreadCount > 0 && <span> {unreadCount > 99 ? "99+" : unreadCount}</span>}
+        </button>
+      );
+    }
 
-function App() {
-  return (
-    <SublayProvider projectId="your-project-id" signedToken={token}>
-      <Header />
-      <main>{/* Your app */}</main>
-    </SublayProvider>
-  );
-}
+    export function Header() {
+      const { user } = useUser();
 
-function Header() {
-  const navigate = useNavigate();
+      return (
+        <header style={{ display: "flex", justifyContent: "space-between" }}>
+          <span>My App</span>
+          {user && (
+            <NotificationControl
+              triggerComponent={BellTrigger}
+              onNotificationClick={(notification: AppNotification.PotentiallyPopulatedUnifiedAppNotification) => {
+                console.log("Open", notification.type, notification.metadata);
+              }}
+            />
+          )}
+        </header>
+      );
+    }
+    ```
 
-  const BellIcon = ({ unreadCount }: { unreadCount: number }) => (
-    <button className="relative p-2 hover:bg-gray-100 rounded-full">
-      <Bell className="w-6 h-6" />
-      {unreadCount > 0 && (
-        <span className="absolute top-0 right-0 bg-red-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center">
-          {unreadCount}
-        </span>
-      )}
-    </button>
-  );
+    Clicking the trigger opens and closes the dropdown, and clicking outside it closes it. Signed out, the control shows a count of 0 and "No notifications yet", so render it only for a signed-in user.
 
-  return (
-    <header>
-      <nav className="container mx-auto px-4 py-3 flex justify-between items-center">
-        <h1>My App</h1>
+    `onNotificationClick` is where your app opens what the notification is about. See [`onNotificationClick`](/v8/components/components/notifications/props-api#param-on-notification-click) for the ids each type carries, and [Notification Control Examples](/v8/components/components/notifications/integration-examples) for a router.
 
-        <NotificationControl
-          triggerComponent={BellIcon}
-          onNotificationClick={(notification) => {
-            if (notification.type === 'comment-reply') {
-              navigate(`/posts/${notification.metadata.entityId}`);
-            } else if (notification.type === 'new-follow') {
-              navigate(`/users/${notification.metadata.followerId}`);
-            }
-          }}
-          onViewAllNotifications={() => navigate('/notifications')}
-        />
-      </nav>
-    </header>
-  );
-}
-```
+    In the Next.js App Router, the file that renders `NotificationControl` must start with `"use client"`, because it passes functions as props. The installed files already include it.
+  </Step>
+</Steps>
 
 ## Switching Styling Variants
 
+<Warning>
+  This replaces your component files. Back up any customizations first.
+</Warning>
+
 <Steps>
-  <Step title="Delete Current Component">
+  <Step title="Delete the current component">
     ```bash
     rm -rf src/components/notifications-control
     ```
   </Step>
 
-  <Step title="Update Configuration">
+  <Step title="Change the variant">
+    In `sublay.json`, set `style` to `"styled"` (inline styles) or `"tailwind"`, and keep the other fields:
+
     ```json
-    { "style": "styled" }
+    {
+      "platform": "react",
+      "style": "styled",
+      "typescript": true,
+      "paths": {
+        "components": "src/components"
+      }
+    }
     ```
   </Step>
 
-  <Step title="Re-install">
+  <Step title="Install again">
     ```bash
     npx @sublay/cli add notifications-control --ref v8
     ```
   </Step>
 </Steps>
 
+The Tailwind variant has no `theme` prop: remove it from your code when you switch to Tailwind.
+
 ## Troubleshooting
 
 <AccordionGroup>
-  <Accordion title="Import errors" icon="file-import">
-    ```tsx
-    // paths.components = "src/components"
-    import NotificationControl from './components/notifications-control';
-    ```
+  <Accordion title="&quot;has no default export&quot; or the import is undefined">
+    `index.ts` exports a named `NotificationControl`. Import it with braces: `import { NotificationControl } from "./components/notifications-control"`.
   </Accordion>
 
-  <Accordion title="Icons not showing" icon="image">
-    ```bash
-    npm install lucide-react
-    ```
+  <Accordion title="The dropdown shows &quot;Couldn't load notifications&quot;">
+    The first page didn't load. Check that the project has the `notifications` bundle. **Try again** loads it again.
   </Accordion>
 
-  <Accordion title="Dropdown appears off-screen" icon="location-arrow">
-    Check parent container CSS — containers with `overflow: hidden` can clip the dropdown. Set `overflow: visible` on any clipping ancestor.
+  <Accordion title="New notifications don't appear">
+    The control loads when it mounts and when the signed-in user changes, not while it stays open. See [Loads on Mount](/v8/components/components/notifications/overview#key-features).
   </Accordion>
 
-  <Accordion title="Unread count not updating" icon="circle-dot">
-    Ensure `<SublayProvider>` wraps the component and `signedToken` is set correctly.
+  <Accordion title="The dropdown is cut off">
+    An ancestor with `overflow: hidden` clips it. Set `overflow: visible` on that ancestor. The dropdown has `z-index` 60; raise it in `notification-control.tsx` if your header sits above that.
+  </Accordion>
+
+  <Accordion title="The component renders unstyled">
+    The Tailwind variant is installed but Tailwind CSS isn't set up for the components folder. Finish that setup, or [switch to inline styles](#switching-styling-variants).
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
-- [Props & API](/v8/components/components/notifications/props-api): Learn about component props
-- [Customization](/v8/components/components/notifications/customization): Customize colors and layout
-- [Integration Examples](/v8/components/components/notifications/integration-examples): See real-world examples
-- [Overview](/v8/components/components/notifications/overview): Back to overview
+- [Notification Control Overview](/v8/components/components/notifications/overview)
+- [Notification Control Props](/v8/components/components/notifications/props-api)
+- [Customizing the Notification Control](/v8/components/components/notifications/customization)
+- [Notification Control Examples](/v8/components/components/notifications/integration-examples)
+- [CLI Setup Guide](/v8/components/installation/cli-setup)

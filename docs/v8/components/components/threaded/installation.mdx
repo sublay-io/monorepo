@@ -1,19 +1,39 @@
 ---
 title: "Installing Threaded Comments"
-description: "Add Reddit-style threaded comments to your project"
+description: "Add the threaded comment section to a React, React Native or Expo project with the Sublay CLI"
 icon: "download"
 ---
 
-Add Reddit-style threaded comments to your project with a single command.
+The Sublay CLI copies the source of the threaded comment section into your project. You set the CLI up once, run `add`, and render the section for an entity.
 
 ## Prerequisites
 
+- Node.js 20.5 or later.
+- A React, React Native or Expo app.
+- A Sublay project with the `entities`, `comments`, `reactions` and `moderation` [bundles](/v8/bundles) installed.
+
 <Steps>
-  <Step title="Initialize CLI">
+  <Step title="Initialize the CLI">
     ```bash
     npx @sublay/cli init
     ```
-    Creates your `sublay.json` configuration file.
+
+    It asks for your platform, the styling variant and the components folder, and saves them in `sublay.json`:
+
+    ```json
+    {
+      "platform": "react",
+      "style": "tailwind",
+      "typescript": true,
+      "paths": {
+        "components": "src/components"
+      }
+    }
+    ```
+
+    `platform` is `react`, `react-native` or `expo`, and `style` is `tailwind` or `styled` (inline styles). `init` sets `typescript` itself: `true` when the project has a `tsconfig.json` or the `typescript` package.
+
+    `init` asks its questions in an interactive terminal and stops with an error without one, so in a script, or when a coding agent runs the setup, create `sublay.json` yourself. All four fields are needed.
   </Step>
 
   <Step title="Install the Sublay SDK">
@@ -24,15 +44,15 @@ Add Reddit-style threaded comments to your project with a single command.
 
     **React Native:**
     ```bash
-    npm install @sublay/react-native@beta
+    npm install @sublay/react-native@beta react-native-keychain@9 @reduxjs/toolkit react-redux
     ```
 
     **Expo:**
     ```bash
-    npm install @sublay/expo@beta
+    npx expo install @sublay/expo@beta expo-secure-store expo-web-browser expo-linking @reduxjs/toolkit react-redux
     ```
 
-    The component's other packages are listed under [Required Dependencies](/v8/components/components/threaded/overview#required-dependencies). `add` offers to install any that are missing.
+    The component's other packages are listed under [Required Dependencies](/v8/components/components/threaded/overview#required-dependencies).
   </Step>
 </Steps>
 
@@ -46,302 +66,205 @@ npx @sublay/cli add comments-threaded --ref v8
 
 `--ref v8` reads the component from the `v8` branch of the registry, where the v8 components live.
 
+To install the text in another language, add `--lang` with its code, for example Spanish:
+
+```bash
+npx @sublay/cli add comments-threaded --ref v8 --lang es
+```
+
+See [Languages & Right-to-Left](/v8/components/customization/languages-rtl) for the codes. With a code it doesn't know, `add` lists the available ones and installs nothing.
+
+`add` also checks your `package.json` for the packages the component needs and offers to install the missing ones, and to upgrade a `@sublay` package that is too old. It doesn't check the versions of other packages. Outside an interactive terminal it prints the install command for you to run instead.
+
+Running `add` again replaces the component's files without asking, your edits included. Commit your changes first.
+
 ## What Gets Installed
 
-The CLI will:
+| Platform | Tailwind CSS | Inline Styles |
+|----------|:------------:|:-------------:|
+| React (Web) | 44 files | 43 files |
+| React Native and Expo | 48 files | 48 files |
 
-1. **Fetch the component** from the registry based on your `sublay.json` platform and style settings
-2. **Copy the component's files** (42 on React, 43 with Tailwind, 47 on React Native and Expo) into your project at `{componentsPath}/comments-threaded/`: the component's own files, and the shared pieces it is built from in `shared/`. Every file is yours to edit, the shared pieces included.
-3. **Transform imports** to work with your project structure
-4. **Create `index.ts`** barrel export for clean imports
-5. **Display usage examples** and required dependencies
+These are the component's own files and the shared pieces it is built from, in `shared/`. Every file is yours to edit, the shared pieces included. They go in the components folder from `sublay.json`. With `"typescript": false` the same files are written as `.js` and `.jsx`.
 
-### File Structure Created
-
-<Tabs>
-  <Tab title="React (Web)">
-    ```
-    src/components/comments-threaded/
-    ├── index.ts                                         # Barrel export (entry point)
-    ├── components/
-    │   ├── threaded-comment-section.tsx                 # Main component
-    │   ├── new-comment-form.tsx                         # Comment form
-    │   ├── sort-by-dropdown.tsx                         # Sort by dropdown
-    │   ├── mention-suggestions.tsx                      # @ mention autocomplete
-    │   ├── comments-feed/
-    │   │   ├── comments-feed.tsx                        # Feed container
-    │   │   ├── loaded-comments.tsx                      # Renders the comment list
-    │   │   ├── fetching-comments-skeletons.tsx          # Loading state
-    │   │   ├── no-comments-placeholder.tsx              # Empty state
-    │   │   └── comment-thread/
-    │   │       ├── index.ts                             # Barrel export
-    │   │       ├── comment-thread.tsx                   # Thread with replies
-    │   │       ├── comment-replies.tsx                  # Reply list
-    │   │       ├── action-menu.tsx                      # Opens the comment menu
-    │   │       ├── new-reply-form.tsx                   # Reply form
-    │   │       └── single-comment/
-    │   │           ├── index.ts                         # Barrel export
-    │   │           ├── single-comment.tsx               # Individual comment
-    │   │           ├── vote-buttons.tsx                 # Upvote/downvote
-    │   │           ├── reply-button-and-info.tsx        # Reply count, menu and Reply
-    │   │           └── indentation-threading-lines.tsx  # Threading lines
-    │   └── modals/
-    │       ├── comment-menu-modal/
-    │       │   ├── comment-menu-modal.tsx               # Menu for other users' comments
-    │       │   ├── main-content.tsx                     # Menu options
-    │       │   └── report-content.tsx                   # Report form
-    │       └── comment-menu-modal-owner/
-    │           └── comment-menu-modal-owner.tsx         # Menu for your own comments
-    ├── hooks/
-    │   ├── use-threaded-comments.tsx                    # Provider props and callbacks
-    │   └── use-ui-state.tsx                             # Reads the UI state context
-    ├── utils/
-    │   ├── prop-comparison.ts                           # Memoization helpers
-    │   ├── comment-create-error.ts                      # Messages shown when posting fails
-    │   ├── env.ts                                       # Where the Giphy API key is read from
-    │   └── strings.ts                                   # Every piece of text the component shows
-    ├── context/
-    │   └── ui-state-context.tsx                         # Modal & theme context
-    └── shared/
-        ├── cn.ts                                        # Joins class names (Tailwind variant only)
-        ├── flag-icon.tsx                                # Report icon
-        ├── from-now.tsx                                 # Relative time ("5 minutes ago")
-        ├── get-user-avatar.ts                           # Generated avatar for users without one
-        ├── giphy-container.tsx                          # GIF picker
-        ├── magnifying-glass-icon.tsx                    # Search icon of the GIF picker
-        ├── modal.tsx                                    # Modal dialog
-        ├── parse-content-with-mentions.tsx              # Makes @mentions clickable
-        ├── pick-avatar-source.ts                        # Picks which avatar image to show
-        ├── reset-styles.ts                              # Style resets
-        ├── skeleton.tsx                                 # Loading skeletons
-        ├── theme.ts                                     # Light and dark colors of these files
-        ├── use-textarea-cursor-indicator.tsx            # Cursor position in the textarea
-        └── user-avatar.tsx                              # User avatar
-    ```
-  </Tab>
-  <Tab title="React Native / Expo">
-    ```
-    src/components/comments-threaded/
-    ├── index.ts                                         # Barrel export (entry point)
-    ├── components/
-    │   ├── threaded-comment-section.tsx                 # Main file: the three components
-    │   ├── new-comment-form/
-    │   │   └── new-comment-form.tsx                     # Comment box (replies are written here too)
-    │   ├── sort-by-trigger/
-    │   │   └── sort-by-trigger.tsx                      # "Sort by" button that opens the sort sheet
-    │   ├── reply-banner/
-    │   │   └── reply-banner.tsx                         # "Replying to" bar above the input
-    │   ├── mention-suggestions/
-    │   │   └── mention-suggestions.tsx                  # @ mention autocomplete
-    │   ├── comments-feed/
-    │   │   ├── comments-feed.tsx                        # Feed container
-    │   │   ├── loaded-comments.tsx                      # Renders the comment list
-    │   │   ├── fetching-comments-skeletons.tsx          # Loading state
-    │   │   ├── no-comments-placeholder.tsx              # Empty state
-    │   │   └── comment-thread/
-    │   │       ├── index.ts                             # Barrel export
-    │   │       ├── comment-thread.tsx                   # Thread with replies
-    │   │       ├── comment-replies.tsx                  # Reply list
-    │   │       ├── action-menu.tsx                      # Opens the comment menu
-    │   │       └── single-comment/
-    │   │           ├── index.ts                         # Barrel export
-    │   │           ├── single-comment.tsx               # Individual comment
-    │   │           ├── vote-buttons.tsx                 # Upvote/downvote
-    │   │           ├── reply-button-and-info.tsx        # Reply count, menu and Reply
-    │   │           └── indentation-threading-lines.tsx  # Threading lines
-    │   └── sheets/
-    │       ├── comment-options-sheet.tsx                # Menu for other users' comments
-    │       ├── comment-options-sheet-owner.tsx          # Menu for your own comments
-    │       ├── report-comment-sheet.tsx                 # Report form
-    │       └── sort-sheet.tsx                           # "Sort comments by" sheet
-    ├── hooks/
-    │   ├── use-threaded-comments.tsx                    # Provider props and callbacks
-    │   └── use-ui-state.tsx                             # Reads the UI state context
-    ├── utils/
-    │   ├── prop-comparison.ts                           # Memoization helpers
-    │   ├── comment-create-error.ts                      # Messages shown when posting fails
-    │   ├── env.ts                                       # Where the Giphy API key is read from
-    │   ├── sort-options.ts                              # The options of the sort sheet
-    │   └── strings.ts                                   # Every piece of text the component shows
-    ├── context/
-    │   └── ui-state-context.tsx                         # Sheets & theme context
-    └── shared/
-        ├── chevron-icon.tsx                             # Vote and sort chevrons
-        ├── custom-button.tsx                            # Button
-        ├── ellipsis-vertical-icon.tsx                   # Vertical dots of the comment menu button
-        ├── flag-icon.tsx                                # Report icon
-        ├── from-now.tsx                                 # Relative time ("5 minutes ago")
-        ├── get-image-component.tsx                      # expo-image when installed, else Image
-        ├── get-user-avatar.ts                           # Generated avatar for users without one
-        ├── giphy-container.tsx                          # GIF picker
-        ├── magnifying-glass-icon.tsx                    # Search icon of the GIF picker
-        ├── parse-content-with-mentions.tsx              # Makes @mentions clickable
-        ├── pick-avatar-source.ts                        # Picks which avatar image to show
-        ├── send-icon.tsx                                # Paper plane of the send button
-        ├── skeleton.tsx                                 # Loading skeletons
-        ├── theme.ts                                     # Light and dark colors of these files
-        ├── trash-icon.tsx                               # Delete icon
-        ├── use-text-input-cursor-indicator.tsx          # Cursor position in the input
-        └── user-avatar.tsx                              # User avatar
-    ```
-  </Tab>
-</Tabs>
+`index.ts` in `src/components/comments-threaded/` exports `ThreadedCommentSection`, and on React Native and Expo also `ThreadedComments` and `ThreadedCommentInput`. See [Threaded Comments File Structure](/v8/components/components/threaded/file-structure) for every file, what it does and which one to edit.
 
 ## Using the Component
 
-After installation, import and use the component:
+<Steps>
+  <Step title="Wrap your app in the providers">
+    The section needs a [`SublayProvider`](/v8/components/installation/quick-start#step-4-set-up-sublayprovider) above it.
 
-<Tabs>
-  <Tab title="React (Web)">
-    ```tsx
-    import { ThreadedCommentSection } from './components/comments-threaded';
+    <Tabs>
+      <Tab title="React (Web)">
+        ```tsx
+        // src/App.tsx
+        import { SublayProvider } from "@sublay/react-js";
+        import { EntityPage } from "./EntityPage";
 
-    function EntityPage({ entity }) {
-      return (
-        <div>
-          <h1>{entity.title}</h1>
-          <article>{entity.content}</article>
-          <ThreadedCommentSection entityId={entity.id} />
-        </div>
-      );
-    }
-    ```
+        export default function App() {
+          return (
+            <SublayProvider projectId="your-project-id">
+              <EntityPage entityId="0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30" />
+            </SublayProvider>
+          );
+        }
+        ```
+      </Tab>
 
-    The section has no scrolling of its own: it is as tall as its comments, and the page scrolls.
-  </Tab>
-  <Tab title="React Native / Expo">
-    ```tsx
-    import { KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
-    import {
-      ThreadedComments,
-      ThreadedCommentSection,
-      ThreadedCommentInput,
-    } from './components/comments-threaded';
+      <Tab title="React Native / Expo">
+        ```tsx
+        // src/App.tsx
+        import { GestureHandlerRootView } from "react-native-gesture-handler";
+        import { SublayProvider } from "@sublay/react-native"; // "@sublay/expo" on Expo
+        import { EntityScreen } from "./EntityScreen";
 
-    function EntityScreen({ entity }) {
-      return (
-        <ThreadedComments entityId={entity.id}>
-          <KeyboardAvoidingView
-            style={{ flex: 1 }}
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          >
-            <ScrollView keyboardShouldPersistTaps="handled">
-              <YourEntity />
-              <ThreadedCommentSection />
-            </ScrollView>
-            <ThreadedCommentInput />
-          </KeyboardAvoidingView>
-        </ThreadedComments>
-      );
-    }
-    ```
+        export default function App() {
+          return (
+            <GestureHandlerRootView style={{ flex: 1 }}>
+              <SublayProvider projectId="your-project-id">
+                <EntityScreen entityId="0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30" />
+              </SublayProvider>
+            </GestureHandlerRootView>
+          );
+        }
+        ```
 
-    `ThreadedComments` wraps the screen and renders the sheets over it. `ThreadedCommentSection` (Sort by and the comments) goes in the screen's `ScrollView`, so the entity above it scrolls away with the comments. `ThreadedCommentInput` (the comment box) is pinned below. See [React Native and Expo Components](/v8/components/components/threaded/props-api#react-native-and-expo-components).
-  </Tab>
-</Tabs>
+        The sheets (Sort by, the comment menu and the report form) need the whole app inside `GestureHandlerRootView`. Without it they don't open or drag.
 
-The section is bound to a Sublay entity by `entityId` (or pass the `entity` object). For a record in your own database, pass its ID as `foreignId` with `createIfNotFound` instead; see [Attach comments to records you already have](/v8/components/installation/quick-start#attach-comments-to-records-you-already-have).
+        `react-native-reanimated` needs its Babel setup too. Expo's preset does it for you; on React Native, follow [Reanimated's install steps](https://docs.swmansion.com/react-native-reanimated/docs/fundamentals/getting-started/). Reanimated 4 and later also need `react-native-worklets`, which `add` installs with it on Expo only.
 
-<Info>
-Make sure your app is wrapped with `<SublayProvider>`. See the [Quick Start Guide](/v8/components/installation/quick-start) for setup details.
-</Info>
+        The Tailwind variant needs NativeWind set up in your app, or the components render unstyled. See [Tailwind on React Native and Expo](/v8/components/customization/styling-variants#tailwind-on-react-native-and-expo).
+      </Tab>
+    </Tabs>
+  </Step>
 
-<Info>
-On React Native and Expo, the sheets (the comment menu, Report, Sort) also need your whole app wrapped in `<GestureHandlerRootView style={{ flex: 1 }}>` from `react-native-gesture-handler`. Without it they don't open or drag. `react-native-reanimated` needs its Babel setup too: Expo's preset does it for you; on React Native, follow [Reanimated's install steps](https://docs.swmansion.com/react-native-reanimated/docs/fundamentals/getting-started/).
+  <Step title="Render the section">
+    <Tabs>
+      <Tab title="React (Web)">
+        ```tsx
+        // src/EntityPage.tsx
+        import { ThreadedCommentSection } from "./components/comments-threaded";
 
-```tsx
-import { GestureHandlerRootView } from "react-native-gesture-handler";
+        export function EntityPage({ entityId }: { entityId: string }) {
+          return (
+            <article>
+              {/* your entity */}
+              <ThreadedCommentSection entityId={entityId} />
+            </article>
+          );
+        }
+        ```
 
-export default function App() {
-  return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <SublayProvider projectId="your-project-id">{/* your app */}</SublayProvider>
-    </GestureHandlerRootView>
-  );
-}
-```
-</Info>
+        The comment box comes first, then **Sort by**, then the comments. The section has no scrolling of its own: it is as tall as its comments, and the page scrolls.
 
-<Info>
-The Tailwind variant on React Native and Expo needs NativeWind set up in your app, or the components render unstyled. See [Tailwind on React Native and Expo](/v8/components/customization/styling-variants#tailwind-on-react-native-and-expo).
-</Info>
+        In the Next.js App Router, start the file that renders `SublayProvider` and the file that renders the section with `"use client"`. The installed files don't include it.
+      </Tab>
+
+      <Tab title="React Native / Expo">
+        ```tsx
+        // src/EntityScreen.tsx
+        import { KeyboardAvoidingView, Platform, ScrollView, Text } from "react-native";
+        import {
+          ThreadedComments,
+          ThreadedCommentSection,
+          ThreadedCommentInput,
+        } from "./components/comments-threaded";
+
+        export function EntityScreen({ entityId }: { entityId: string }) {
+          return (
+            <ThreadedComments entityId={entityId}>
+              <KeyboardAvoidingView
+                style={{ flex: 1 }}
+                behavior={Platform.OS === "ios" ? "padding" : undefined}
+              >
+                <ScrollView keyboardShouldPersistTaps="handled">
+                  <Text>{/* your entity */}</Text>
+                  <ThreadedCommentSection />
+                </ScrollView>
+                <ThreadedCommentInput />
+              </KeyboardAvoidingView>
+            </ThreadedComments>
+          );
+        }
+        ```
+
+        `ThreadedComments` wraps the screen and renders the sheets over it. `ThreadedCommentSection` (Sort by and the comments) goes in the screen's `ScrollView`, so the entity above it scrolls away with the comments. `ThreadedCommentInput` (the comment box) is pinned below. The section doesn't move for the keyboard itself; `KeyboardAvoidingView` keeps the input visible. Under a navigation header, set its `keyboardVerticalOffset` to the header's height. See [React Native and Expo Components](/v8/components/components/threaded/props-api#react-native-and-expo-components).
+      </Tab>
+    </Tabs>
+  </Step>
+
+  <Step title="Connect your app's navigation">
+    What happens when a signed-out user tries to comment or vote, or when someone clicks a profile, is a placeholder until you edit `hooks/use-threaded-comments.tsx`. See [the callbacks](/v8/components/components/threaded/file-structure#use-threaded-comments-tsx).
+  </Step>
+</Steps>
+
+`entityId` is the `id` of a Sublay entity. If you already hold the entity, pass it as `entity`. For a record in your own database, pass its ID as `foreignId` with `createIfNotFound` instead; see [Attach comments to records you already have](/v8/components/installation/quick-start#attach-comments-to-records-you-already-have).
 
 ## Switching Styling Variants
 
-To switch between Tailwind and Inline Styles after installation:
+<Warning>
+  This replaces your component files. Back up any customizations first.
+</Warning>
 
 <Steps>
-  <Step title="Delete Current Components">
+  <Step title="Delete the current component">
     ```bash
     rm -rf src/components/comments-threaded
     ```
   </Step>
 
-  <Step title="Update Configuration">
-    Edit `sublay.json`:
+  <Step title="Change the variant">
+    In `sublay.json`, set `style` to `"styled"` (inline styles) or `"tailwind"`, and keep the other fields:
+
     ```json
     {
-      "style": "styled"
+      "platform": "react",
+      "style": "styled",
+      "typescript": true,
+      "paths": {
+        "components": "src/components"
+      }
     }
     ```
   </Step>
 
-  <Step title="Re-install">
+  <Step title="Install again">
     ```bash
     npx @sublay/cli add comments-threaded --ref v8
     ```
   </Step>
 </Steps>
 
-<Warning>
-This replaces your component files. Back up any customizations first.
-</Warning>
-
 ## Troubleshooting
 
 <AccordionGroup>
-  <Accordion title="Import errors" icon="file-import">
-    Make sure your import path matches your `paths.components` in `sublay.json`:
-
-    ```tsx
-    // paths.components = "src/components"
-    import { ThreadedCommentSection } from './components/comments-threaded';
-    ```
+  <Accordion title="The section shows &quot;Couldn't load comments&quot;">
+    The entity or its comments couldn't be loaded. Check that the id you pass belongs to an entity in this project, and that the project has the `entities` and `comments` bundles. A `foreignId` that has no entity yet needs [`createIfNotFound`](/v8/components/components/threaded/props-api#param-create-if-not-found).
   </Accordion>
 
-  <Accordion title="Error: must be rendered inside ThreadedComments (React Native / Expo)" icon="triangle-exclamation">
-    `ThreadedCommentSection` and `ThreadedCommentInput` share state that `ThreadedComments` holds, so they throw `ThreadedCommentSection must be rendered inside <ThreadedComments>.` (or the same for `ThreadedCommentInput`) when they are rendered outside it. Wrap the screen that renders them in `<ThreadedComments>`.
+  <Accordion title="&quot;must be rendered inside &lt;ThreadedComments&gt;&quot; (React Native / Expo)">
+    `ThreadedCommentSection` and `ThreadedCommentInput` share state that `ThreadedComments` holds, so each throws `ThreadedCommentSection must be rendered inside <ThreadedComments>.` (or the same for `ThreadedCommentInput`) when it is rendered outside it. Wrap the screen that renders them in `ThreadedComments`.
   </Accordion>
 
-  <Accordion title="TypeScript errors" icon="code">
-    Ensure your `tsconfig.json` includes the components directory:
-
-    ```json
-    { "include": ["src/**/*"] }
-    ```
+  <Accordion title="The GIF button is missing in production">
+    It shows only when the app has a Giphy API key. See [GIF Support](/v8/components/components/threaded/features#gif-support-optional).
   </Accordion>
 
-  <Accordion title="Component already exists" icon="copy">
-    Re-running `add` overwrites the existing installation. The CLI prints a
-    warning first, then proceeds:
+  <Accordion title="The sheets don't open on React Native">
+    Wrap the whole app in `GestureHandlerRootView`, as shown in [Using the Component](#using-the-component).
+  </Accordion>
 
-    ```
-    ⚠️  Overwriting existing component: comments-threaded
-    ```
-
-    Because these files are yours to edit, any customizations you made are
-    replaced. Commit (or back up) your changes before re-adding a component:
-
-    ```bash
-    git status src/components/comments-threaded
-    npx @sublay/cli add comments-threaded --ref v8
-    ```
+  <Accordion title="The component renders unstyled">
+    The Tailwind variant is installed but Tailwind CSS, or NativeWind on React Native and Expo, isn't set up for the components folder. Finish that setup, or [switch to inline styles](#switching-styling-variants).
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
-- [Props & API](/v8/components/components/threaded/props-api): Learn about available props
-- [File Structure](/v8/components/components/threaded/file-structure): Understand the component organization
-- [Customization](/v8/components/customization/overview): Customize colors, layout, and functionality
-- [Features](/v8/components/components/threaded/features): Explore all features
+- [Threaded Comments Overview](/v8/components/components/threaded/overview)
+- [Threaded Comments Props](/v8/components/components/threaded/props-api)
+- [Threaded Comments Features](/v8/components/components/threaded/features)
+- [Threaded Comments File Structure](/v8/components/components/threaded/file-structure)
+- [Customization](/v8/components/customization/overview)
+- [CLI Setup Guide](/v8/components/installation/cli-setup)

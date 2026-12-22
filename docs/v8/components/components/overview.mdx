@@ -1,10 +1,10 @@
 ---
 title: "Component Types"
-description: "Choose the right comment style for your application"
+description: "The components the Sublay CLI installs, and how to choose between them"
 icon: "layer-group"
 ---
 
-Sublay offers three ready-to-install components, each optimized for different use cases and user experiences.
+The Sublay CLI installs three components: two comment sections and a notification bell. `add` copies a component's source into your project, so every file is yours to edit. v8 components install with `npx @sublay/cli add <name> --ref v8`.
 
 ## Available Components
 
@@ -12,37 +12,36 @@ Sublay offers three ready-to-install components, each optimized for different us
   <Card title="Threaded Comments" icon="comments" href="/v8/components/components/threaded/overview">
     **Reddit-style threaded discussions**
 
-    - Unlimited nesting depth
-    - Upvote/downvote with scores
-    - Visual threading lines
+    - Replies nested at any depth
+    - Upvotes and downvotes with a score
+    - Threading lines
     - Collapsible threads
-    - Focus on structured discussions
+    - Top, New, Old and Controversial sorting
 
-    **Package:** `comments-threaded`
+    **Install name:** `comments-threaded`
   </Card>
 
   <Card title="Social Comments" icon="heart" href="/v8/components/components/social/overview">
     **Instagram-style social comments**
 
-    - Single-level nesting (max 2 levels)
-    - Heart/like system (no dislikes)
-    - Top/New/Old sorting
-    - Clean, minimal design
-    - Quick social interactions
+    - One level of replies
+    - Likes, no downvotes
+    - Top, New and Old sorting
+    - Emoji bar and minimal design
 
-    **Package:** `comments-social`
+    **Install name:** `comments-social`
   </Card>
 
   <Card title="Notification Control" icon="bell" href="/v8/components/components/notifications/overview">
     **Dropdown notification bell**
 
-    - Real-time notification updates
-    - Smart viewport positioning
-    - Mark as read functionality
-    - Infinite scroll
-    - Lightweight (5 files)
+    - Unread count on your own trigger
+    - Dropdown that stays inside the window
+    - Mark one or all as read
+    - Load more on demand
+    - React web only
 
-    **Package:** `notifications-control`
+    **Install name:** `notifications-control`
   </Card>
 </CardGroup>
 
@@ -50,12 +49,18 @@ Sublay offers three ready-to-install components, each optimized for different us
 
 | Feature | Threaded Comments | Social Comments |
 |---------|-------------------|-----------------|
-| **Nesting** | Unlimited depth | 2 levels (comments + replies) |
-| **Voting** | Upvote/downvote with score | Heart/like only |
-| **Visual Style** | Threading lines, indentation | Flat, minimal design |
-| **Sorting** | Top/New/Old/Controversial | Top/New/Old |
-| **Collapsing** | ✅ Collapsible threads | ❌ No collapsing |
-| **Best For** | Forums, discussions, technical content | Social media, quick interactions |
+| **Nesting** | Any depth | 2 levels (comments and replies) |
+| **Voting** | Upvotes and downvotes with a score | Likes only |
+| **Visual style** | Threading lines, indentation | Flat, minimal |
+| **Sorting** | Top, New, Old, Controversial | Top, New, Old |
+| **Collapsing** | ✅ | ❌ |
+| **Emoji bar** | ❌ | ✅ |
+| **Bundles** | `entities`, `comments`, `reactions`, `moderation` | `entities`, `comments`, `reactions`, `moderation` |
+| **Best for** | Forums, Q&A, technical discussions | Social apps, photo and video, quick reactions |
+
+Neither comment section updates live: other users' comments and votes appear the next time the section loads. Neither lets users edit a comment. Both come in 46 more languages with `--lang`, follow right-to-left layouts, and have a Giphy picker once you add a Giphy API key.
+
+The notification control needs the `notifications` bundle. It loads when it mounts and when the signed-in user changes, with no live updates either.
 
 ## Platform Support
 
@@ -73,13 +78,13 @@ Choose **Threaded Comments** when you need:
   <Accordion title="Deep Discussions" icon="messages">
     Forums, technical discussions, and detailed conversations benefit from unlimited nesting. Users can reply to specific points deep in a thread.
 
-    **Example use cases:** Developer forums, blog posts, Q&A platforms, community discussions
+    **Example use cases:** Developer forums, articles, Q&A platforms, discussion boards
   </Accordion>
 
   <Accordion title="Vote-Based Ranking" icon="arrow-up">
     Upvotes and downvotes help surface quality content and hide low-quality contributions. Scores provide social proof.
 
-    **Example use cases:** Reddit-style communities, news sites, user-generated content platforms
+    **Example use cases:** Reddit-style discussion sites, news sites, user-generated content platforms
   </Accordion>
 
   <Accordion title="Visual Hierarchy" icon="sitemap">
@@ -103,7 +108,7 @@ Choose **Social Comments** when you need:
   <Accordion title="Positive-Only Engagement" icon="heart">
     Hearts/likes promote positive interactions without the negativity of downvotes.
 
-    **Example use cases:** Creator platforms, brand engagement, positive communities
+    **Example use cases:** Creator platforms, brand engagement, fan spaces
   </Accordion>
 
   <Accordion title="Clean, Minimal Design" icon="sparkles">
@@ -123,10 +128,12 @@ npx @sublay/cli add comments-social --ref v8
 ```
 
 ```tsx
-// Articles — threaded
-import { ThreadedCommentSection } from './components/comments-threaded';
+import type { Entity } from "@sublay/react-js";
+import { ThreadedCommentSection } from "./components/comments-threaded";
+import { SocialCommentSection } from "./components/comments-social";
 
-function ArticlePage({ entity }) {
+// Articles: threaded
+export function ArticlePage({ entity }: { entity: Entity }) {
   return (
     <>
       <h1>{entity.title}</h1>
@@ -136,10 +143,8 @@ function ArticlePage({ entity }) {
   );
 }
 
-// Short updates — social
-import { SocialCommentSection } from './components/comments-social';
-
-function UpdatePage({ entity }) {
+// Short updates: social
+export function UpdatePage({ entity }: { entity: Entity }) {
   return (
     <>
       <p>{entity.content}</p>
@@ -152,7 +157,7 @@ function UpdatePage({ entity }) {
 Each section is bound to a Sublay entity, by `entity` or `entityId`. For records in your own database, use `foreignId` with `createIfNotFound`; see [Attach comments to records you already have](/v8/components/installation/quick-start#attach-comments-to-records-you-already-have).
 
 <Info>
-Both components install into separate directories and won't conflict with each other.
+Each component installs into its own folder with its own copy of the shared pieces, so they don't conflict, and editing one doesn't change the other.
 </Info>
 
 ## See Also

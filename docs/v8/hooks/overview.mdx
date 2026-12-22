@@ -1,9 +1,9 @@
 ---
 title: "Hooks Reference"
-description: "Low-level hooks for every Sublay feature"
+description: "The conventions every Sublay hook follows: return shapes, errors, list controls and functions that resolve on failure"
 ---
 
-Browse the full reference for all Sublay hooks, organized by feature area. Each hook page documents its props, return values, and usage examples.
+The hooks pages document every Sublay hook by feature area: its parameters, what it returns and an example. Import hooks from the package your app installed (`@sublay/react-js`, `@sublay/react-native` or `@sublay/expo`), inside [`SublayProvider`](/v8/sdk/getting-started). This page covers the rules they all follow.
 
 Hooks resolve to the plain value: a count is a `number`, an unpaged list an array and a single record the record itself, with no one-field wrapper such as `{ count }` or `{ data }`. Answers that carry several fields (a status check, for example) stay records, paginated hooks keep their paging, and fetch-or-create hooks ([`useFetchOrCreateEntityByForeignId`](/v8/hooks/entities/use-fetch-or-create-entity-by-foreign-id), [`useCreateDirectConversation`](/v8/hooks/chat/conversations/use-create-direct-conversation)) resolve to `{ <record>, created }`, where `created` is `true` when the call created the record. Actions that are safe to repeat, such as adding a chat member, blocking a user or joining a space, are not fetch-or-create: they give the same response whether or not this call made the change.
 
@@ -66,27 +66,68 @@ To catch the error of an action, call the hook for that one action where there i
   The original thrown value, such as the HTTP client's error.
 </ResponseField>
 
-Branch on `code`, which stays the same when the server rewords a message:
+Branch on `code`, which stays the same when the server rewords a message. In a provider, a failed action lands in the hook's `error`:
 
 ```tsx
-const { error } = useSpace();
+import { SpaceProvider, useSpace, useUser } from "@sublay/react-js";
 
-if (error?.code === "space/banned") return <p>You can't join this space.</p>;
-if (error) return <p>{error.message}</p>;
+function JoinPanel() {
+  const { user } = useUser();
+  const { space, joinSpace, loading, error } = useSpace();
+
+  if (!space) return null;
+  if (!user) return <p>Sign in to join {space.name}.</p>;
+
+  return (
+    <div>
+      <button onClick={() => joinSpace()} disabled={loading}>
+        Join {space.name}
+      </button>
+      {error?.code === "space/banned" && <p>You can't join this space.</p>}
+      {error && error.code !== "space/banned" && <p>{error.message}</p>}
+    </div>
+  );
+}
+
+export function SpacePage({ spaceId }: { spaceId: string }) {
+  return (
+    <SpaceProvider spaceId={spaceId}>
+      <JoinPanel />
+    </SpaceProvider>
+  );
+}
 ```
 
 The same works for a function's rejection:
 
 ```tsx
-import { isSublayError, useJoinSpace } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useJoinSpace, useUser } from "@sublay/react-js";
 
-const joinSpace = useJoinSpace();
+export function JoinSpaceButton({ spaceId }: { spaceId: string }) {
+  const { user } = useUser();
+  const joinSpace = useJoinSpace();
+  const [message, setMessage] = useState<string | null>(null);
 
-try {
-  await joinSpace({ spaceId });
-} catch (err) {
-  if (isSublayError(err) && err.code === "space/banned") showBanned();
-  else throw err;
+  if (!user) return <p>Sign in to join this space.</p>;
+
+  const handleJoin = async () => {
+    setMessage(null);
+    try {
+      const member = await joinSpace({ spaceId });
+      setMessage(member.status === "pending" ? "Your request to join was sent." : "You joined.");
+    } catch (err) {
+      if (isSublayError(err) && err.code === "space/banned") setMessage("You can't join this space.");
+      else setMessage(isSublayError(err) ? err.message : "Something went wrong.");
+    }
+  };
+
+  return (
+    <div>
+      <button onClick={handleJoin}>Join</button>
+      {message && <p>{message}</p>}
+    </div>
+  );
 }
 ```
 
@@ -115,17 +156,30 @@ The store-backed lists (`useEntityList`, `useSpaceList`, `useWorkspaceList`, `us
 Every other `use…Wrapper` hook keeps its list in the component and starts over when its props, the project or the signed-in user change.
 
 ```tsx
-const { entities, loading, error, hasMore, loadMore } = useFetchManyEntitiesWrapper({ limit: 20 });
+import { useFetchManyEntitiesWrapper } from "@sublay/react-js";
 
-return (
-  <>
-    {entities.map((entity) => <EntityCard key={entity.id} entity={entity} />)}
-    {error && <p>Couldn't load entities.</p>}
-    {hasMore && (
-      <button onClick={() => loadMore()} disabled={loading}>
-        {error ? "Try again" : "Load more"}
-      </button>
-    )}
-  </>
-);
+export function LatestEntities() {
+  const { entities, loading, error, hasMore, loadMore } = useFetchManyEntitiesWrapper({ limit: 20 });
+
+  return (
+    <>
+      {entities.map((entity) => (
+        <p key={entity.id}>{entity.title ?? "Untitled"}</p>
+      ))}
+      {error && <p>Couldn't load entities.</p>}
+      {hasMore && (
+        <button onClick={() => loadMore()} disabled={loading}>
+          {error ? "Try again" : "Load more"}
+        </button>
+      )}
+    </>
+  );
+}
 ```
+
+## See Also
+
+- [SDK Getting Started](/v8/sdk/getting-started): install the SDK and wrap your app in `SublayProvider`
+- [Suspensions](/v8/sdk/moderation/suspensions): the `SuspendedError` a suspended user's writes reject with
+- [Entity Lists](/v8/sdk/entity-lists/overview): the store-backed entity list
+- [Redux Integration](/v8/sdk/redux-integration): Sublay's state in your own Redux store

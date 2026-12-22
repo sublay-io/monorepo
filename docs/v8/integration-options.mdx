@@ -1,35 +1,33 @@
 ---
 title: "Integration Options"
-description: "The different ways to integrate Sublay — SDK, raw REST API, and Redux store integration"
+description: "Choose how your app talks to Sublay: the React, React Native and Expo SDKs, the JavaScript and Node SDKs, the REST API, or your own Redux store"
 icon: "plug"
 ---
 
-Sublay exposes its infrastructure through a REST API. On top of that, the React and React Native SDK packages provide a higher-level integration layer that handles token management, state, real-time subscriptions, and type safety automatically.
-
-This page explains your options so you can choose the path that fits your project.
+Sublay exposes everything through a REST API at `https://api.sublay.io/v8/<projectId>/...`. On top of it sit the SDKs: the React packages for React, React Native and Expo apps, `@sublay/js` for other JavaScript apps, and `@sublay/node` for your own server. This page helps you choose.
 
 <Warning>
-  When using Sublay from a web application in production, add each site your app runs on to your project's **Verified Domains** (Dashboard → Settings → Domains). Listed sites must be served over `https`, and a browser request from any other site is rejected; `localhost` is always allowed, over `http` too, and requests with no `Origin` (native apps, your own backend) aren't affected.
+  When using Sublay from a web application in production, add each site your app runs on to your project's **Verified Domains** (Dashboard → Settings → Domains). Listed sites must be served over `https`, and a browser request from any other site is rejected with `403 request/origin-not-allowed`; `localhost` is always allowed, over `http` too, and requests with no `Origin` (native apps, your own backend) aren't affected.
 
   Only the list of the project you're calling counts, and each entry is matched exactly: `example.com` allows `https://example.com` (on any port) but not `www.example.com` or `app.example.com`, which each need their own entry. A full address such as `https://app.example.com` allows only that host and port. A Chrome (or other Chromium-based) extension is listed by its own origin, `chrome-extension://<id>`. The same list decides where verification emails may send users after they confirm (see [Send Verification Email](/v8/api-reference/auth/send-verification-email)).
 </Warning>
 
-## Option 1: React / React Native SDK (Recommended)
+## Option 1: React, React Native and Expo SDKs (Recommended)
 
-If your application uses React or React Native, the SDK is the recommended integration path. It wraps the REST API in a set of hooks and context providers that do the heavy lifting:
+If your app uses React or React Native, use the SDK for your platform. It wraps the REST API in context providers and hooks:
 
-- **Token lifecycle** — Access tokens are requested, stored, and refreshed automatically. You never manually manage auth headers.
-- **Real-time** — The chat system connects via WebSocket automatically when `ChatProvider` is mounted. Message delivery, read state, and typing indicators are handled for you.
-- **Optimistic state** — Actions like sending a message or toggling a reaction update local state immediately and sync with the server in the background.
-- **Typed interfaces** — Every object your hooks return is typed against the interfaces in `@sublay/core`. You get full autocomplete and type safety across entities, users, conversations, comments, and more.
-- **Context providers** — Features like the entity subtree, comment section, conversation, and space are scoped via React context providers, so any component in the subtree can access the full feature state with a single hook call.
+- **Sessions and tokens.** Sign-in, sign-out, restoring the session on launch and refreshing access tokens are handled for you; you never set auth headers. Several accounts can be signed in on one device.
+- **Real-time chat.** Mount `ChatProvider` and conversations, messages, read state and typing indicators update live over a WebSocket. Other features load on request and don't update live.
+- **Immediate updates.** Actions such as sending a message or toggling a reaction show on screen at once. A refused reaction is undone, and a message that fails to send stays on screen marked as failed.
+- **Types.** Every record a hook returns is typed, and the types are exported from the same package.
+- **Providers.** An entity, a comment section, a space, an event or a conversation is loaded once by its provider, and any component inside it reads it with one hook call.
 
 <CardGroup cols={2}>
   <Card title="React (Web)" icon="react" href="/v8/sdk/getting-started">
-    Install `@sublay/react-js@beta`. Works with Next.js, Vite, Create React App, or any React web setup.
+    Install `@sublay/react-js@beta`. Works with Next.js, Vite or any React web setup.
   </Card>
   <Card title="React Native / Expo" icon="mobile" href="/v8/sdk/getting-started">
-    Install `@sublay/react-native@beta` (or `@sublay/expo@beta` for Expo-managed workflows).
+    Install `@sublay/react-native@beta`, or `@sublay/expo@beta` in an Expo app, with its native packages.
   </Card>
 </CardGroup>
 
@@ -37,75 +35,69 @@ If your application uses React or React Native, the SDK is the recommended integ
 
 | Package | Platform | Notes |
 |---------|----------|-------|
-| `@sublay/react-js` | React web | Full SDK for browser environments |
-| `@sublay/react-native` | React Native | Full SDK; tokens are stored in the Keychain (`react-native-keychain`) |
-| `@sublay/expo` | Expo | Same as React Native, but stores tokens with Expo SecureStore |
-| `@sublay/core` | Shared | Platform-agnostic hooks and types — not imported directly in most cases |
+| `@sublay/react-js` | React web | Providers and hooks; stores the device's accounts in `localStorage` |
+| `@sublay/react-native` | React Native | Providers and hooks; stores the device's accounts in the Keychain (`react-native-keychain`) |
+| `@sublay/expo` | Expo | Providers and hooks; stores the device's accounts with Expo SecureStore |
+| `@sublay/js` | Any JavaScript app | No React or Redux; calls the API as the signed-in user |
+| `@sublay/node` | Your server | Calls the API with your service key |
+| `@sublay/core` | Shared | The code the three React packages share. Don't install or import it: each React package exports everything in it, and its providers are the ones that keep the device's accounts |
 
-## Option 2: Raw REST API
+Every package installs with the `@beta` tag (`npm install @sublay/react-js@beta`); without it you get the previous major version.
 
-If your application does not use React, or you need to call Sublay from a server-side context, the REST API is available directly.
+## Option 2: The JavaScript SDK or the REST API from Your App
 
-All endpoints are under `/v8/:projectId/`. Every request that requires a user identity must include a valid access token in the `Authorization: Bearer <token>` header.
+If your app isn't built with React (Vue, Angular, Svelte, plain JavaScript, a web worker), use [`@sublay/js`](/v8/js-sdk/overview). It signs users in, keeps their tokens and calls the API as that user, without React or Redux.
 
-Use cases for direct API access:
-- Vue, Angular, Svelte, or other non-React frameworks
-- Server-to-server operations (e.g., creating entities on behalf of users, webhook handlers, scheduled jobs)
-- Custom SDKs or thin client wrappers
-- Testing or exploration with tools like Postman or curl
+You can also call the REST API directly from any language. Send the user's access token as `Authorization: Bearer <accessToken>` on every request that needs a user. Without an SDK you request and refresh access tokens, keep the session and handle real-time chat (WebSockets) yourself. See [API Reference → Getting Started](/v8/api-reference/getting-started) for the base URL, authentication and the error format.
 
-### Service API Key (Recommended for Server-to-Server)
+## Option 3: Your Own Server, with a Service Key
 
-For server-to-server calls, using a **service API key** is almost always the right approach rather than managing individual user access tokens.
-
-A service API key is generated once from the project dashboard and stored securely on your server. When included in a request, it grants elevated access to the API:
-
-- **No user token required** — the service key bypasses user authentication entirely. You do not need to sign in as a user or manage token refresh on the server.
-- **Act on behalf of any user** — a service key names the user it acts as in `actingUserId` (in the query string on a GET or DELETE, in the body on a POST, PATCH or PUT, like every other field), and the request runs as that user. Some endpoints require it, some reads take it optionally to return that user's view, edits and deletes of a user's own content require it to name the author, and a few always act as the app and refuse it. `userId` only names a user the request is about, such as a target or a filter. See [Acting as a user](/v8/authentication#acting-as-a-user).
-- **Some endpoints need the user's own token** — changing or setting a password, self-service account deletion, linking or listing OAuth identities, and registering or removing a push device refuse a service key (`403 <resource>/user-token-required`).
-- **The owner acts** — editing, deleting or publishing a user's entity, editing or deleting their comment, and deleting their file are done as that user: the key names the author in `actingUserId`, and the request runs exactly as theirs. Records created without an acting user (entities, files) belong to the app, and only a key naming nobody may change them.
-- **Open reads are what that user sees** — on entity, comment, event, space, workspace and user reads, a key naming a user gets exactly that user's view, and a key naming nobody gets exactly the anonymous view (no drafts, no comment moderation details, only public events, no workspaces). Entities and comments in members-only and private spaces, and in spaces under them, answer it `404` or are left out of lists; name a member in `actingUserId` to read them (see [Who can read content](/v8/data-models/space#who-can-read-content)).
-- **Space, workspace and event roles still apply** — on space admin, moderation and membership actions (editing a space, its rules and member roles; approving, declining, banning and unbanning members; handling reports and moderating content in a space; leaving or deleting a space), on workspace management (editing, deleting or transferring a workspace; changing its inherit flag; its invitations; listing its members and reading a member's standing) and on event management (editing, cancelling and deleting an event; managing its hosts and invites; listing its invitees), the key must send `actingUserId`, and the request has exactly that user's role in the space or on the event, or their standing in the workspace.
-
-Requests with a service key send it as a bearer token. The project is the one in the URL path (`/v8/:projectId/...`), so no other header is needed:
+For calls from your backend (webhook handlers, scheduled jobs, imports, creating content for users) use [`@sublay/node`](/v8/node-sdk/overview), or the REST API with your project's **service key**. Create the key in the dashboard under **Settings → Secrets**, keep it on your server only, and send it as a bearer token. The project is the one in the URL path, so no other header is needed:
 
 ```http
-Authorization: Bearer <your-service-api-key>
+Authorization: Bearer <your-service-key>
 ```
 
 Don't send an `x-sublay-project-id` header: v8 refuses it with `400 project/wrong-location`, whatever project it names. See [Where each input goes](/v8/authentication#where-each-input-goes).
 
+What a service key changes:
+
+- **No user session.** You don't sign in as a user or refresh tokens on the server.
+- **It can act as any user.** The key names the user in `actingUserId`, and the request runs as that user, with their permissions and their view. Some endpoints require an acting user, some take one optionally, and some always act as your app and refuse one. The rules are in [Acting as a user](/v8/authentication#acting-as-a-user).
+- **Some endpoints need the user's own token.** Changing or setting a password, requesting or confirming account deletion, linking, listing or unlinking OAuth identities, and registering or removing a push device refuse a service key with `403 <area>/user-token-required` (`auth`, `oauth` or `push-device`).
+
 <Warning>
-  The service API key has full administrative access to your project's data. Never expose it in client-side code, browser environments, or mobile apps. Only use it from your own server.
+  The service key has full access to your project's data. Never put it in client-side code, a browser or a mobile app. Use it only from your own server.
 </Warning>
 
-<Note>
-  When using the API from a client-side (browser/mobile) context without a service key, you are responsible for requesting and refreshing user access tokens, maintaining auth state, and handling real-time features (WebSockets) yourself if needed.
-</Note>
+## Option 4: Your Own Redux Store
 
-See [API Reference → Getting Started](/v8/api-reference/getting-started) for authentication details and base URL configuration.
+If your React app already has its own Redux store, mount Sublay's state in it rather than letting the SDK create a second store.
 
-## Option 3: Redux Store Integration
+By default `SublayProvider` creates a Redux store of its own. With two stores and two React-Redux `<Provider>`s in one tree, every `useSelector` reads whichever store's `<Provider>` is nearest, so your own selectors inside `SublayProvider` read Sublay's store instead of yours. `SublayIntegrationProvider` uses your store instead. It requires:
 
-If your React application already has its own Redux store, you can integrate Sublay's state directly into it rather than using the default built-in store.
+- `sublayReducers` under the `sublay` key and `sublayApiReducer` under the `sublayApi` key of your store's reducer
+- `sublayMiddleware` added to your middleware
+- `SublayIntegrationProvider` in place of `SublayProvider`, inside your own `<Provider>`
 
-By default, `SublayProvider` creates an internal Redux store for Sublay's state. If you have an existing store, using two separate Redux stores in one app is not ideal. `SublayIntegrationProvider` lets you pass your own Redux store configuration and mount Sublay's reducers and middleware alongside your own.
-
-This requires:
-- Adding `sublayReducers` and `sublayApiReducer` to your `combineReducers` call
-- Adding `sublayMiddleware` to your middleware chain
-- Using `SublayIntegrationProvider` instead of `SublayProvider`
-
-See [SDK Reference → Redux Integration](/v8/sdk/redux-integration) for the full setup guide.
+See [Redux Integration](/v8/sdk/redux-integration) for the setup.
 
 ## Choosing the Right Path
 
-| Scenario | Recommended |
-|----------|-------------|
-| Building with React or React Native | SDK (`@sublay/react-js` or `@sublay/react-native`) |
-| Expo project | `@sublay/expo` |
-| Already have a Redux store in React | SDK + Redux integration (`SublayIntegrationProvider`) |
-| Vue, Angular, Svelte, or other frameworks | REST API with user access tokens |
-| Server-side / backend operations | REST API with service API key |
-| Webhook handlers, scheduled jobs, data pipelines | REST API with service API key |
-| Mobile app without React Native | REST API with user access tokens |
+| Scenario | Use |
+|----------|-----|
+| React web app | `@sublay/react-js` |
+| React Native app | `@sublay/react-native` |
+| Expo app | `@sublay/expo` |
+| React app that already has a Redux store | The React SDK with `SublayIntegrationProvider` |
+| Vue, Angular, Svelte or other JavaScript app | `@sublay/js` |
+| Your backend: webhook handlers, scheduled jobs, imports | `@sublay/node` with a service key |
+| Another language, or a native app without React Native | The REST API with user access tokens, or a service key from your server |
+
+## See Also
+
+- [SDK Getting Started](/v8/sdk/getting-started): install the React SDK and wrap your app
+- [Authentication](/v8/authentication): user tokens, the service key and acting as a user
+- [Node SDK](/v8/node-sdk/overview) and [JavaScript SDK](/v8/js-sdk/overview)
+- [API Reference](/v8/api-reference/getting-started): the REST API
+- [Build your first Sublay app](/v8/quick-start)

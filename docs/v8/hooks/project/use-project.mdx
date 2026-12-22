@@ -1,6 +1,6 @@
 ---
 title: "Use project"
-description: "Access the current project ID and configuration from context"
+description: "Read the project ID and the project's integrations from the provider"
 icon: "cube"
 ---
 
@@ -12,22 +12,25 @@ icon: "cube"
 
 ## Overview
 
-`useProject` returns the project context values set by the nearest `SublayProvider`. Use it to read the active `projectId` and the project's configuration (such as enabled integrations) from anywhere inside the provider tree.
+`useProject` reads the project from the nearest `SublayProvider` or `SublayIntegrationProvider`: the `projectId` you passed it, and the project's integrations as set under **Settings → Integrations** in the dashboard. Use it where a component needs the project ID (to build a link or call the API yourself) or an integration's setting, such as the project's Giphy key. It works whether or not a user is signed in.
+
+The provider loads the integrations once, when it mounts or its `projectId` changes. Until they arrive, and if loading them fails (the failure is logged, not retried, and not reported to the hook), `project` is `null`, so treat `null` as "no integrations known".
 
 ## Usage Example
 
 ```tsx
 import { useProject } from "@sublay/react-js";
 
-function IntegrationStatus() {
+export function GifStatus() {
   const { projectId, project } = useProject();
 
-  if (!project) return <p>Loading project...</p>;
+  const giphy = project?.integrations.find((integration) => integration.name === "giphy");
+  const giphyApiKey: string | undefined = giphy?.data.apiKey;
 
   return (
     <div>
       <p>Project ID: {projectId}</p>
-      <p>Integrations: {project.integrations.map((i) => i.name).join(", ")}</p>
+      <p>{giphyApiKey ? "GIFs are available." : "No Giphy key is set for this project."}</p>
     </div>
   );
 }
@@ -35,18 +38,26 @@ function IntegrationStatus() {
 
 ## Returns
 
+The fields are typed as possibly `undefined`; inside a provider both are always present.
+
 <ResponseField name="projectId" type="string | undefined">
-  The project ID passed to the enclosing `SublayProvider`.
+  The `projectId` passed to the enclosing provider. Outside any provider, an empty string.
 </ResponseField>
 
 <ResponseField name="project" type="object | null | undefined">
-  Lean project data fetched from the API, or `null` while loading. Contains:
+  The project's ID and its integrations, or `null` until they load or when loading them failed. Each integration has:
 
-  - `id` — the project's UUID.
-  - `integrations` — array of integrations enabled for this project. Each entry has:
-    - `id` — integration ID
-    - `projectId` — parent project ID
-    - `name` — integration name
-    - `data` — integration-specific configuration
-    - `createdAt` — creation timestamp
+  - `id`: the integration's ID.
+  - `projectId`: the project's ID.
+  - `name`: `"giphy"` or `"discord"`.
+  - `data`: the integration's settings: `{ apiKey }` for `giphy`, `{ serverId }` for `discord`.
+  - `createdAt`: when it was added, as an ISO date string.
+
+  An integration the project hasn't set up isn't in the list.
 </ResponseField>
+
+## See Also
+
+- [SDK Getting Started](/v8/sdk/getting-started): `SublayProvider` and its props
+- [Redux Integration](/v8/sdk/redux-integration): `SublayIntegrationProvider`
+- [Threaded comments: GIF support](/v8/components/components/threaded/features#gif-support-optional): the comment components read their Giphy key from your app's environment, not from the project

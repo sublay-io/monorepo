@@ -1,274 +1,258 @@
 ---
-title: "Integration Examples"
-description: "Real-world notification control integration examples"
+title: "Notification Control Examples"
+description: "Wire the notification control into React Router and Next.js, pair it with a notifications page, and refresh it"
 icon: "code"
 ---
 
-Real-world examples of integrating `NotificationControl` into different applications.
+Complete examples of the [notification control](/v8/components/components/notifications/overview) in an app. Each assumes the component is installed in `src/components/notifications-control` and the app renders inside a [`SublayProvider`](/v8/components/installation/quick-start#step-4-set-up-sublayprovider). The links they open (`/e/…`, `/u/…`) are your app's own routes.
 
-## Next.js App Router
+## React Router
 
 ```tsx
-// app/components/Header.tsx
-'use client';
+// src/Navigation.tsx
+import { useNavigate } from "react-router-dom";
+import { useUser, AppNotification } from "@sublay/react-js";
+import { NotificationControl } from "./components/notifications-control";
 
-import NotificationControl from '@/components/notifications-control';
-import { Bell } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+type ShownNotification = AppNotification.PotentiallyPopulatedUnifiedAppNotification;
 
-export default function Header() {
-  const router = useRouter();
-
-  const BellIcon = ({ unreadCount }: { unreadCount: number }) => (
-    <button className="relative p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-full">
-      <Bell className="w-6 h-6" />
-      {unreadCount > 0 && (
-        <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center">
-          {unreadCount}
-        </span>
-      )}
-    </button>
-  );
-
+function BellTrigger({ unreadCount }: { unreadCount: number }) {
   return (
-    <header className="border-b">
-      <nav className="container mx-auto px-4 py-3 flex justify-between items-center">
-        <h1>My App</h1>
-
-        <NotificationControl
-          triggerComponent={BellIcon}
-          onNotificationClick={(notif) => router.push(`/notifications/${notif.id}`)}
-          onViewAllNotifications={() => router.push('/notifications')}
-        />
-      </nav>
-    </header>
+    <button
+      type="button"
+      aria-haspopup="true"
+      aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
+    >
+      🔔{unreadCount > 0 && <span aria-hidden> {unreadCount > 9 ? "9+" : unreadCount}</span>}
+    </button>
   );
 }
-```
 
-## React Router (SPA)
+function hrefFor(n: ShownNotification): string | null {
+  switch (n.type) {
+    case "entity-comment":
+    case "comment-reply":
+    case "comment-mention":
+    case "comment-reaction":
+      return `/e/${n.metadata.entityShortId}?comment=${n.metadata.commentId}`;
+    case "entity-mention":
+    case "entity-reaction":
+      return `/e/${n.metadata.entityShortId}`;
+    case "new-follow":
+    case "connection-request":
+    case "connection-accepted":
+      return `/u/${n.metadata.initiatorId}`;
+    case "event-invite":
+    case "event-updated":
+    case "event-cancelled":
+      return `/events/${n.metadata.eventId}`;
+    default:
+      return null;
+  }
+}
 
-```tsx
-import NotificationControl from './components/notifications-control';
-import { Bell } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
-
-export default function Navigation() {
+export function Navigation() {
   const navigate = useNavigate();
-
-  const handleNotificationClick = (notification: any) => {
-    switch (notification.type) {
-      case 'comment-reply':
-        navigate(`/posts/${notification.metadata.entityId}#comment-${notification.metadata.commentId}`);
-        break;
-      case 'entity-mention':
-        navigate(`/entities/${notification.metadata.entityId}`);
-        break;
-      case 'new-follow':
-        navigate(`/profile/${notification.metadata.followerId}`);
-        break;
-      default:
-        navigate('/notifications');
-    }
-  };
-
-  const BellIcon = ({ unreadCount }: { unreadCount: number }) => (
-    <button className="relative">
-      <Bell className="w-6 h-6" />
-      {unreadCount > 0 && <span className="badge">{unreadCount}</span>}
-    </button>
-  );
+  const { user } = useUser();
 
   return (
-    <nav>
-      <NotificationControl
-        triggerComponent={BellIcon}
-        onNotificationClick={handleNotificationClick}
-        onViewAllNotifications={() => navigate('/notifications')}
-      />
+    <nav style={{ display: "flex", justifyContent: "space-between" }}>
+      <span>My App</span>
+      {user && (
+        <NotificationControl
+          triggerComponent={BellTrigger}
+          onNotificationClick={(n: ShownNotification) => {
+            const href = hrefFor(n);
+            if (href) navigate(href);
+          }}
+          onViewAllNotifications={() => navigate("/notifications")}
+        />
+      )}
     </nav>
   );
 }
 ```
 
-## Social Media App
+The record a notification points to may have been deleted since it was sent, or the user may no longer be able to read its space: handle a not-found answer on the page you open. See [Rendering Each Type](/v8/sdk/app-notifications/notification-templates#rendering-each-type) for a link for every type.
+
+## Next.js App Router
+
+The file that renders the control must be a client component, because it passes functions as props. `SublayProvider` must be in a client component too.
 
 ```tsx
-function SocialHeader() {
+// app/header.tsx
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useUser, AppNotification } from "@sublay/react-js";
+import { NotificationControl } from "@/components/notifications-control";
+
+type ShownNotification = AppNotification.PotentiallyPopulatedUnifiedAppNotification;
+
+function BellTrigger({ unreadCount }: { unreadCount: number }) {
+  return <button type="button">🔔 {unreadCount > 0 ? unreadCount : ""}</button>;
+}
+
+export function Header() {
+  const router = useRouter();
+  const { user } = useUser();
+
   return (
     <header>
-      <NotificationControl
-        triggerComponent={BellWithBadge}
-        notificationTemplates={{
-          'comment-reply': true,
-          'comment-mention': true,
-          'entity-upvote': true,
-          'new-follow': true,
-          'connection-accepted': true,
-        }}
-        onNotificationClick={(notif) => {
-          if (notif.type === 'new-follow') {
-            navigate(`/profile/${notif.metadata.followerId}`);
-          } else if (notif.type === 'comment-reply') {
-            navigate(`/post/${notif.metadata.entityId}`);
-          }
-        }}
-      />
+      {user && (
+        <NotificationControl
+          triggerComponent={BellTrigger}
+          onNotificationClick={(n: ShownNotification) => {
+            if (n.type === "new-follow") router.push(`/u/${n.metadata.initiatorId}`);
+          }}
+          onViewAllNotifications={() => router.push("/notifications")}
+        />
+      )}
     </header>
   );
 }
 ```
 
-## SaaS Dashboard (System Notifications Only)
+`@/components/…` assumes your `tsconfig.json` maps `@/` to `src/`; otherwise use a relative path.
+
+## A Notifications Page
+
+The control is a dropdown only. For the page **View all notifications** opens, call [`useAppNotifications`](/v8/hooks/app-notifications/use-app-notifications) yourself. It reads the same list as the control, so marking one read on the page also lowers the bell's count. Give it the same page size as the control (10), since both share the list's paging.
 
 ```tsx
-function DashboardHeader() {
+// src/NotificationsPage.tsx
+import { useUser, useAppNotifications, AppNotification } from "@sublay/react-js";
+
+type ShownNotification = AppNotification.PotentiallyPopulatedUnifiedAppNotification;
+
+export function NotificationsPage() {
+  const { user } = useUser();
+  const {
+    appNotifications,
+    loading,
+    error,
+    hasMore,
+    loadMore,
+    markNotificationAsRead,
+    markAllNotificationsAsRead,
+  } = useAppNotifications({ limit: 10 });
+
+  if (!user) return <p>Sign in to see your notifications.</p>;
+
   return (
-    <header>
-      <NotificationControl
-        triggerComponent={SystemBell}
-        notificationTemplates={{
-          'system': true,
-        }}
-        onNotificationClick={(notif) => {
-          if (notif.metadata.buttonData) {
-            window.location.href = notif.metadata.buttonData.url;
-          }
-        }}
-      />
-    </header>
+    <section>
+      <button type="button" onClick={() => markAllNotificationsAsRead().catch(() => {})}>
+        Mark all read
+      </button>
+      <ul>
+        {(appNotifications as ShownNotification[]).map((n) => (
+          <li
+            key={n.id}
+            style={{ fontWeight: n.isRead ? "normal" : "bold" }}
+            onClick={() => {
+              if (!n.isRead) markNotificationAsRead({ notificationId: n.id }).catch(() => {});
+            }}
+          >
+            {n.title}
+            {n.content && <p>{n.content}</p>}
+          </li>
+        ))}
+      </ul>
+      {error && <p>Couldn't load notifications.</p>}
+      {hasMore && (
+        <button type="button" disabled={loading} onClick={() => loadMore()}>
+          {error ? "Try again" : loading ? "Loading…" : "Load more"}
+        </button>
+      )}
+    </section>
   );
 }
 ```
 
-## With Theme Toggle
+## Refreshing the Bell
+
+The control loads its notifications and count when it mounts, and again when the signed-in user changes; it doesn't update while it stays mounted. To refresh it when the user comes back to the tab, remount it with a new `key`:
 
 ```tsx
-import { useState, useEffect } from 'react';
-import NotificationControl from './components/notifications-control';
-import { Bell, Moon, Sun } from 'lucide-react';
+// src/RefreshingBell.tsx
+import { useEffect, useState } from "react";
+import { useUser, AppNotification } from "@sublay/react-js";
+import { NotificationControl } from "./components/notifications-control";
 
-function Header() {
-  const [isDark, setIsDark] = useState(false);
+type ShownNotification = AppNotification.PotentiallyPopulatedUnifiedAppNotification;
+
+function BellTrigger({ unreadCount }: { unreadCount: number }) {
+  return <button type="button">🔔 {unreadCount}</button>;
+}
+
+export function RefreshingBell({ onOpen }: { onOpen: (id: string) => void }) {
+  const { user } = useUser();
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
-    setIsDark(window.matchMedia('(prefers-color-scheme: dark)').matches);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") setRefreshKey((k) => k + 1);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
 
-  return (
-    <header className={isDark ? 'dark' : ''}>
-      <nav>
-        <button onClick={() => setIsDark(!isDark)}>
-          {isDark ? <Sun /> : <Moon />}
-        </button>
+  if (!user) return null;
 
-        <NotificationControl
-          triggerComponent={BellIcon}
-          onNotificationClick={handleClick}
-          theme={isDark ? 'dark' : 'light'}
-        />
-      </nav>
-    </header>
+  return (
+    <NotificationControl
+      key={refreshKey}
+      triggerComponent={BellTrigger}
+      onNotificationClick={(n: ShownNotification) => onOpen(n.id)}
+    />
   );
 }
 ```
 
-## With Analytics Tracking
+Each remount requests the first page and the unread count. Both endpoints allow 50 requests per 5 minutes per IP address, so don't remount on a short timer.
+
+## Tracking Clicks
+
+`onNotificationClick` runs after the control has started marking the notification read, so `isRead` in the object it receives is the value before the click.
 
 ```tsx
-import { analytics } from '@/lib/analytics';
+// src/TrackedBell.tsx
+import { useUser, AppNotification } from "@sublay/react-js";
+import { NotificationControl } from "./components/notifications-control";
 
-<NotificationControl
-  triggerComponent={BellIcon}
-  onNotificationClick={(notif) => {
-    analytics.track('Notification Clicked', {
-      notificationId: notif.id,
-      notificationType: notif.type,
-      isRead: notif.isRead,
-    });
-    handleNavigation(notif);
-  }}
-/>
-```
+type ShownNotification = AppNotification.PotentiallyPopulatedUnifiedAppNotification;
 
-## Accessible Implementation
+function BellTrigger({ unreadCount }: { unreadCount: number }) {
+  return <button type="button">🔔 {unreadCount}</button>;
+}
 
-```tsx
-const AccessibleBell = ({ unreadCount }: { unreadCount: number }) => (
-  <button
-    aria-label={`Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ''}`}
-    aria-haspopup="true"
-    className="relative"
-  >
-    <Bell className="w-6 h-6" />
-    {unreadCount > 0 && (
-      <span aria-label={`${unreadCount} unread notifications`} className="badge">
-        {unreadCount}
-      </span>
-    )}
-  </button>
-);
-```
-
-## Complete Working Example
-
-```tsx
-'use client';
-
-import { useState } from 'react';
-import { SublayProvider } from '@sublay/react-js';
-import NotificationControl from './components/notifications-control';
-import { Bell } from 'lucide-react';
-
-export default function App() {
-  const [isDark, setIsDark] = useState(false);
-
-  const BellTrigger = ({ unreadCount }: { unreadCount: number }) => (
-    <button className="relative p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800">
-      <Bell className="w-6 h-6" />
-      {unreadCount > 0 && (
-        <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs w-5 h-5 rounded-full flex items-center justify-center">
-          {unreadCount}
-        </span>
-      )}
-    </button>
-  );
+export function TrackedBell({
+  track,
+  open,
+}: {
+  track: (event: string, data: Record<string, unknown>) => void;
+  open: (n: ShownNotification) => void;
+}) {
+  const { user } = useUser();
+  if (!user) return null;
 
   return (
-    <SublayProvider projectId="your-project-id" signedToken={token}>
-      <div className={isDark ? 'dark' : ''}>
-        <header className="bg-white dark:bg-gray-900 border-b">
-          <nav className="container mx-auto px-4 py-3 flex items-center justify-between">
-            <h1>My App</h1>
-
-            <div className="flex items-center gap-4">
-              <button onClick={() => setIsDark(!isDark)}>
-                {isDark ? '☀️' : '🌙'}
-              </button>
-
-              <NotificationControl
-                triggerComponent={BellTrigger}
-                onNotificationClick={(notification) => {
-                  console.log('Notification clicked:', notification);
-                }}
-                onViewAllNotifications={() => {
-                  window.location.href = '/notifications';
-                }}
-              />
-            </div>
-          </nav>
-        </header>
-
-        <main>{/* Your app content */}</main>
-      </div>
-    </SublayProvider>
+    <NotificationControl
+      triggerComponent={BellTrigger}
+      onNotificationClick={(n: ShownNotification) => {
+        track("notification_clicked", { id: n.id, type: n.type, wasUnread: !n.isRead });
+        open(n);
+      }}
+    />
   );
 }
 ```
 
 ## See Also
 
-- [Props & API](/v8/components/components/notifications/props-api): Component props reference
-- [Customization](/v8/components/components/notifications/customization): Customize appearance
-- [Installation](/v8/components/components/notifications/installation): Installation guide
-- [Overview](/v8/components/components/notifications/overview): Back to overview
+- [Notification Control Overview](/v8/components/components/notifications/overview)
+- [Installing the Notification Control](/v8/components/components/notifications/installation)
+- [Notification Control Props](/v8/components/components/notifications/props-api)
+- [Customizing the Notification Control](/v8/components/components/notifications/customization)
+- [`useAppNotifications`](/v8/hooks/app-notifications/use-app-notifications)
+- [Notification Templates](/v8/sdk/app-notifications/notification-templates)

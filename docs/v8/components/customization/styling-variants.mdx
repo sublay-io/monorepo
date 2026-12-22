@@ -4,13 +4,14 @@ description: "Inline styles vs Tailwind CSS"
 icon: "wand-magic-sparkles"
 ---
 
-Understanding inline styles vs Tailwind CSS variants and when to use each.
+Every component comes in two variants with the same files and features: inline styles (`"style": "styled"` in `sublay.json`) and Tailwind CSS (`"style": "tailwind"`). This page compares them and covers the setup the Tailwind variant needs.
 
 ## Comparison
 
 | Aspect | Inline Styles | Tailwind CSS |
 |--------|:-------------:|:------------:|
-| **Dependencies** | None | Tailwind CSS (React), NativeWind (React Native and Expo) |
+| **Styling setup** | None | Tailwind CSS 3.3+ (React), NativeWind 4 (React Native and Expo) |
+| **Extra packages** | None | React: `clsx`, `tailwind-merge`. React Native and Expo: `nativewind` |
 | **Dark Mode** | `theme` prop | React: `dark:` prefix. React Native and Expo: `theme` prop |
 | **Customization** | Change hex codes | Change classes or config |
 | **Code verbosity** | More verbose | Concise |
@@ -21,13 +22,13 @@ Understanding inline styles vs Tailwind CSS variants and when to use each.
 
 ```tsx
 <div style={{
-  backgroundColor: theme === 'dark' ? '#1F2937' : '#FFFFFF',
+  backgroundColor: theme === 'dark' ? '#262626' : '#FFFFFF',
   padding: '16px',
   borderRadius: '8px',
-  border: `1px solid ${theme === 'dark' ? '#374151' : '#E5E7EB'}`
+  border: `1px solid ${theme === 'dark' ? '#525252' : '#E5E7EB'}`
 }}>
   <span style={{
-    color: theme === 'dark' ? '#F9FAFB' : '#111827',
+    color: theme === 'dark' ? '#FAFAFA' : '#111827',
     fontWeight: 600,
   }}>
     Username
@@ -36,7 +37,7 @@ Understanding inline styles vs Tailwind CSS variants and when to use each.
 ```
 
 **Pros:**
-- No additional dependencies
+- No styling library to set up
 - Works everywhere (web and React Native)
 - Explicit, self-contained styling
 - Direct control over every value
@@ -54,8 +55,8 @@ Understanding inline styles vs Tailwind CSS variants and when to use each.
 ## Tailwind CSS
 
 ```tsx
-<div className="bg-white dark:bg-gray-800 p-4 rounded-lg border border-gray-200 dark:border-gray-600">
-  <span className="text-gray-900 dark:text-gray-50 font-semibold">
+<div className="bg-white dark:bg-neutral-800 p-4 rounded-lg border border-gray-200 dark:border-neutral-600">
+  <span className="text-gray-900 dark:text-neutral-50 font-semibold">
     Username
   </span>
 </div>
@@ -64,8 +65,7 @@ Understanding inline styles vs Tailwind CSS variants and when to use each.
 **Pros:**
 - Concise, readable code
 - On React, automatic dark mode with the `dark:` prefix
-- Integrates with design systems
-- Smaller bundle with purging
+- Uses your Tailwind theme and tooling
 
 **Cons:**
 - Requires Tailwind CSS 3.3 or later (4 included) on React, and NativeWind 4 (with Tailwind CSS 3) on React Native and Expo
@@ -73,21 +73,24 @@ Understanding inline styles vs Tailwind CSS variants and when to use each.
 - Less explicit (need to know what classes do)
 
 **Best for:**
-- Projects already using Tailwind
-- Web-only React apps
+- Projects already using Tailwind CSS, or NativeWind on React Native
 - Developers who prefer utility-first CSS
+
+On React with Tailwind CSS 3, add the components folder to `content` in `tailwind.config.js` (for example `"./src/components/**/*.{js,jsx,ts,tsx}"`), or the classes only the components use aren't generated. Tailwind CSS 4 finds them by itself unless the folder is excluded, for example by `.gitignore`.
 
 ## Choosing a Variant
 
 Choose during `npx @sublay/cli init`:
 
 ```
-? Which styling approach do you prefer?
+? Which styling approach?
 ❯ Tailwind CSS
   Inline Styles
 ```
 
 **If you're unsure:** choose Inline Styles. It works everywhere with no setup.
+
+Without an interactive terminal, set `"style"` in `sublay.json` yourself: `"styled"` or `"tailwind"`.
 
 ## Switching Variants
 
@@ -105,14 +108,14 @@ npx @sublay/cli add comments-threaded --ref v8
 ```
 
 <Warning>
-This replaces your component files. Back up any customizations before switching.
+This replaces your component files. Back up any customizations before switching. Delete the folder first: `add` overwrites files but doesn't remove ones the other variant doesn't have (such as `shared/cn.ts`).
 </Warning>
 
 ## React Native Styling
 
 For React Native and Expo:
 
-- **Inline Styles** → Standard React Native `StyleSheet` / `style` prop approach
+- **Inline Styles** → `style` objects, mostly written inline on each element (a few files, such as the social comment and its heart button, keep theirs in a `StyleSheet.create` object at the end of the file)
 - **Tailwind** → Uses [NativeWind](https://www.nativewind.dev/) (`className` prop)
 
 ### Tailwind on React Native and Expo

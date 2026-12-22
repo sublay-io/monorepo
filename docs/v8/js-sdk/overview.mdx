@@ -34,7 +34,7 @@ const sublay = await SublayClient.init({
 ### Configuration
 
 <ParamField body="projectId" type="string" required>
-  Your Sublay project ID, found in the dashboard under **Settings → General**.
+  Your Sublay project ID, shown in the dashboard's sidebar.
 </ParamField>
 
 <ParamField body="initialTokens" type="{ accessToken: string; refreshToken: string }">
@@ -71,17 +71,26 @@ so persistence is your job: listen to `onAuthChange` to save tokens, and pass th
 `initialTokens` on the next load.
 
 ```typescript
+import { SublayClient } from "@sublay/js";
+
+const TOKENS_KEY = "sublay-tokens";
+
+function loadTokens(): { accessToken: string; refreshToken: string } | undefined {
+  const saved = localStorage.getItem(TOKENS_KEY);
+  return saved ? JSON.parse(saved) : undefined;
+}
+
 const sublay = await SublayClient.init({
   projectId: "your-project-id",
-  initialTokens: loadTokensFromStorage() ?? undefined,
+  initialTokens: loadTokens(),
   onAuthChange: (tokens) => {
-    if (tokens) saveTokensToStorage(tokens);
-    else clearTokensFromStorage();
+    if (tokens) localStorage.setItem(TOKENS_KEY, JSON.stringify(tokens));
+    else localStorage.removeItem(TOKENS_KEY);
   },
 });
 
 // Sign-in stores the tokens for you and fires onAuthChange.
-await sublay.auth.signIn({ email, password });
+await sublay.auth.signIn({ email: "alice@example.com", password: "a-strong-password" });
 ```
 
 The `auth` module's `signIn`, `signUp`, and `verifyExternalUser` store the
@@ -94,13 +103,16 @@ sublay.clearTokens();
 ```
 
 <Warning>
-  **Refresh-token rotation.** The v8 server rotates the refresh token on every
-  refresh and runs reuse detection — re-sending a spent refresh token destroys the
-  whole session family. In SDK-managed mode the SDK handles this for you (it
-  persists the new pair through `onAuthChange`). If you call
-  `auth.requestNewAccessToken` yourself, persist the **new** `refreshToken` from
-  the response.
+  **Refresh-token rotation.** The server replaces the refresh token on every
+  refresh. Sending a spent one again more than 30 seconds after it was exchanged
+  ends that session (`401 auth/token-reuse-detected`), and the user must sign in
+  again. In SDK-managed mode the SDK stores the new pair for you and passes it to
+  `onAuthChange`, so save what `onAuthChange` gives you, not the tokens you started
+  with. In host-managed mode, if you call `auth.requestNewAccessToken` yourself,
+  store the **new** `refreshToken` from the response.
 </Warning>
+
+When the refresh itself fails (the refresh token expired, was reused or the session ended), the SDK keeps its tokens and rejects the original request with its `401` or `403`. Clear them with `sublay.clearTokens()` and ask the user to sign in again.
 
 ### Host-managed
 
@@ -112,14 +124,16 @@ In this mode `setTokens`, `clearTokens`, and the `onAuthChange` callback are
 no-ops.
 
 ```typescript
+import { SublayClient } from "@sublay/js";
+
+// Your app's own copy of the current Sublay access token.
+let currentAccessToken: string | null = null;
+
 const sublay = await SublayClient.init({
   projectId: "your-project-id",
-  getToken: async () => myAuthStore.getAccessToken(),
+  getToken: () => currentAccessToken,
 });
 ```
-
-An explicit `Authorization` header set on an individual request always wins over
-both modes.
 
 ## Modules
 
@@ -134,28 +148,37 @@ sublay.collections       // Saved-content collections
 sublay.follows           // The logged-in user's own follow graph
 sublay.connections       // The logged-in user's own connections and requests
 sublay.spaces            // Spaces — CRUD, members, moderation, rules
+sublay.workspaces        // Workspaces — members, invitations, authority
 sublay.events            // Events — RSVPs, hosts, invites, guest list
 sublay.chat              // Conversations, messages, members, reactions, read state
-sublay.search            // Semantic search and streaming AI Q&A
+sublay.search            // Semantic search, streaming AI Q&A and matching people
 sublay.ai                // AI usage against the per-user AI limits (fetchAiUsage)
 sublay.reports           // File content reports and read the moderation queue
 sublay.appNotifications  // In-app notification feed
-sublay.storage           // File and image uploads, read, delete
+sublay.push              // The user's push notification preferences
+sublay.storage           // File and image uploads, read, delete, fresh links
+sublay.reputation        // Give and list reputation grants
 sublay.oauth             // OAuth sign-in/link redirect flows and linked identities
+sublay.table("name")     // Rows of one custom table — find, insert, update, delete
 ```
+
+Each module needs its [bundle](/v8/bundles) installed on the project; a call into a missing one rejects with `403 database/tables-not-available`. `auth`, `oauth`, `users` (profiles), `ai` and `table(name)` need none. Custom tables are managed only from a server, with [`@sublay/node`](/v8/node-sdk/tables-management).
 
 ## How This Differs from `@sublay/node`
 
-If you're coming from the server SDK, three things are different here:
+If you're coming from the server SDK, four things are different here:
 
 - **No `actingUserId`.** Functions act as the user behind the token, and a user
-  token never sends `actingUserId` (the server refuses it with a
-  `400` `acting-user-not-allowed` error). A `userId` you _do_ see here is
+  token never sends `actingUserId` (the server refuses it with
+  `400 <resource>/acting-user-not-allowed`). A `userId` you _do_ see here is
   always a real **target** or **filter** — the user you're following, a ban
   target, the author whose entities you're listing — never "who is acting".
 - **Streaming AI Q&A.** [`search.askContent`](/v8/js-sdk/search#askcontent) is an
   **async generator** over Server-Sent Events — `for await` over it to stream
   tokens — not a single awaited response.
+- **No server-only calls.** Deleting a user, sending push notifications, minting
+  reputation, counting entity views and managing custom tables need a service key,
+  so they aren't here.
 - **Browser file uploads.** [`storage`](/v8/js-sdk/storage),
   [`chat.sendMessage`](/v8/js-sdk/chat#sendmessage), and
   [`users.updateUser`](/v8/js-sdk/users#updateuser) accept browser `File` / `Blob`
@@ -202,6 +225,10 @@ A refused request rejects with the HTTP client's error (an `AxiosError`). Sublay
 | `error.response.data.param` | The input at fault, when there is one |
 
 ```typescript
+import { SublayClient } from "@sublay/js";
+
+const sublay = await SublayClient.init({ projectId: "your-project-id" });
+
 try {
   await sublay.comments.createComment({
     entityId: "0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30",
@@ -257,6 +284,12 @@ Each endpoint's page lists its codes, and [Shared errors](/v8/api-reference/gett
   <Card title="Space Moderation" icon="shield" href="/v8/js-sdk/spaces-moderation">
     Reports, content moderation, rules
   </Card>
+  <Card title="Workspaces" icon="building" href="/v8/js-sdk/workspaces">
+    Workspaces, members and invitations, as the signed-in user
+  </Card>
+  <Card title="Events" icon="calendar" href="/v8/js-sdk/events">
+    Events, RSVPs, hosts and invites
+  </Card>
   <Card title="Chat" icon="message" href="/v8/js-sdk/chat">
     Conversations, messages, members, reactions, read state
   </Card>
@@ -269,8 +302,17 @@ Each endpoint's page lists its codes, and [Shared errors](/v8/api-reference/gett
   <Card title="App Notifications" icon="bell" href="/v8/js-sdk/app-notifications">
     Read and mark the user's in-app notifications
   </Card>
+  <Card title="Push Notifications" icon="mobile" href="/v8/js-sdk/push-notifications">
+    Read and change the user's push notification preferences
+  </Card>
   <Card title="Storage" icon="upload" href="/v8/js-sdk/storage">
     Upload, fetch, and delete files and images
+  </Card>
+  <Card title="Reputation" icon="star" href="/v8/js-sdk/reputation">
+    Give and list reputation grants
+  </Card>
+  <Card title="Custom Tables" icon="table" href="/v8/js-sdk/tables">
+    Read and write rows with `sublay.table(name)`
   </Card>
   <Card title="OAuth" icon="key" href="/v8/js-sdk/oauth">
     OAuth sign-in/link redirect flows and linked identities

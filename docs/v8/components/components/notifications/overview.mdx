@@ -1,114 +1,109 @@
 ---
 title: "Notification Control Overview"
-description: "Dropdown notification bell control for app notifications"
+description: "A notification bell with an unread count and a dropdown list of the signed-in user's app notifications"
 icon: "bell"
 ---
 
-A dropdown notification control component for displaying application notifications. Think GitHub, LinkedIn, or Facebook's notification bell — shows an unread count and displays a notification list when clicked.
+The notification control is a bell for a navigation bar or header, in the style of GitHub's or LinkedIn's: your own trigger shows the unread count, and clicking it opens a dropdown with the signed-in user's [app notifications](/v8/data-models/app-notification). The CLI copies its source into your project, so every file is yours to edit. You render one component, `NotificationControl`, and give it the trigger and what to do when a notification is clicked.
+
+It is built on [`useAppNotifications`](/v8/hooks/app-notifications/use-app-notifications). It is a dropdown, not a notifications page: for a full-page list, call that hook yourself. It needs the `notifications` [bundle](/v8/bundles), and it is for React on the web only.
 
 ## Key Features
 
 <CardGroup cols={2}>
+  <Card title="Unread Count" icon="circle-dot">
+    Your trigger component receives the unread count, to show as a badge. It goes down as notifications are marked read.
+  </Card>
+
   <Card title="Loads on Mount" icon="rotate">
-    Loads the latest notifications and the unread count when it mounts. New ones appear only when it mounts again (a page load, for example) or the signed-in user changes.
+    Loads the first 10 notifications and the unread count when it mounts, and again when the signed-in user changes. There are no live updates.
   </Card>
 
-  <Card title="Smart Positioning" icon="location-arrow">
-    Dropdown automatically positions itself to stay within viewport bounds. Never overflows screen edges.
-  </Card>
-
-  <Card title="Infinite Scroll" icon="arrows-down-to-line">
-    Load more notifications on demand. Starts with 10, loads more as needed.
+  <Card title="Load More" icon="arrows-down-to-line">
+    A **Load more notifications** button at the end of the list loads the next 10.
   </Card>
 
   <Card title="Mark as Read" icon="check">
-    Click to mark individual notifications as read, or use "Mark all read" for bulk actions.
+    Clicking an unread notification marks it read. **Mark all read** marks every one.
   </Card>
 
-  <Card title="Unread Badge" icon="circle-dot">
-    Shows the unread count on the trigger component, fetched when it mounts and lowered as notifications are marked read.
+  <Card title="Viewport Positioning" icon="location-arrow">
+    The dropdown opens under the trigger and moves to stay inside the window. On screens up to 768px wide it takes the window's width less 32px.
   </Card>
 
-  <Card title="Theme Support" icon="palette">
-    Full light/dark/auto mode support with both inline styles and Tailwind variants.
+  <Card title="Light and Dark" icon="palette">
+    The inline styles variant takes a `theme` prop; the Tailwind variant follows Tailwind's `dark` class.
   </Card>
 </CardGroup>
 
-## What It's NOT
+New notifications don't appear while the control stays mounted, and opening the dropdown doesn't fetch again. They appear the next time it mounts, for example on a page load, or when the signed-in user changes. To refresh it on a timer or when the window regains focus, remount it by changing its `key`; see [When It Loads](/v8/hooks/app-notifications/use-app-notifications#when-it-loads).
 
-<Warning>
-This is **not** a full-page notifications center or inbox. It's a dropdown control component designed for navigation bars and headers.
+Each row shows the notification's title and the start of its text (80 characters), an icon for its type, how long ago it arrived, and a dot and **New** while it is unread. The title and text come from [notification templates](/v8/sdk/app-notifications/notification-templates): built-in English text, which you replace with the `notificationTemplates` prop. A `system` notification that has a button shows it, and clicking the button opens its URL in a new tab. A notification type the installed component doesn't know shows the `system` icon.
 
-For a full notifications page, use the `useAppNotifications` hook from `@sublay/react-js` to build a custom interface.
-</Warning>
+| Type | Icon |
+|------|------|
+| `system` | Wrench |
+| `entity-comment` | MessageCircle |
+| `comment-reply` | MessageSquare |
+| `entity-mention`, `comment-mention` | AtSign |
+| `entity-upvote`, `comment-upvote` | Heart |
+| `entity-reaction`, `comment-reaction` | The reaction's own icon: Heart (`love`), Sparkles (`wow`), Frown (`sad`), Angry (`angry`), Laugh (`funny`), ThumbsUp (`upvote`), ThumbsDown (`downvote`), Smile (`like` and any other) |
+| `entity-reaction-milestone-specific`, `entity-reaction-milestone-total`, `comment-reaction-milestone-specific`, `comment-reaction-milestone-total` | Trophy |
+| `new-follow`, `connection-request`, `connection-accepted`, `space-membership-approved`, `space-member-added` | UserPlus |
+| `event-invite` | Calendar |
+| `event-updated` | CalendarClock |
+| `event-cancelled` | CalendarX |
+| `reputation-grant` | Award |
 
-## Use Cases
-
-**Perfect for:**
-- Navigation bar notification bells
-- Header dropdown notifications
-- Real-time notification alerts
-- Social media style notification systems
-- SaaS dashboard notifications
-
-**File Complexity:** Only **5 files** — much simpler than comment components.
-
-## Notification Types Supported
-
-| Type | Icon | Trigger |
-|------|------|---------|
-| `system` | Wrench | System announcements |
-| `entity-comment` | MessageCircle | New comment on entity |
-| `comment-reply` | MessageSquare | Reply to your comment |
-| `entity-mention` | @ | Mentioned in entity |
-| `comment-mention` | @ | Mentioned in comment |
-| `entity-upvote` | Heart | Upvote on entity |
-| `comment-upvote` | Heart | Upvote on comment |
-| `entity-reaction` | Smile (or the reaction's own icon) | Reaction on entity |
-| `comment-reaction` | Smile (or the reaction's own icon) | Reaction on comment |
-| `entity-reaction-milestone-specific` | Trophy | Entity reached a milestone for one reaction |
-| `entity-reaction-milestone-total` | Trophy | Entity reached a total-reactions milestone |
-| `comment-reaction-milestone-specific` | Trophy | Comment reached a milestone for one reaction |
-| `comment-reaction-milestone-total` | Trophy | Comment reached a total-reactions milestone |
-| `new-follow` | UserPlus | New follower |
-| `connection-accepted` | UserPlus | Connection accepted |
-| `connection-request` | UserPlus | Connection request |
-| `space-membership-approved` | UserPlus | Space membership request approved |
-| `space-member-added` | UserPlus | Added to a space by a moderator or admin |
-| `event-invite` | Calendar | Invited to an event |
-| `event-updated` | CalendarClock | An event you RSVP'd to changed time or location |
-| `event-cancelled` | CalendarX | An event you RSVP'd to was cancelled |
-| `reputation-grant` | Award | Received reputation |
-
-A type the installed component doesn't know shows the `system` icon.
-
-Icons are from **lucide-react**.
+The icons come from `lucide-react`. See the [app notification data model](/v8/data-models/app-notification) for when each type is sent.
 
 ## Platform Support
 
-| Platform | Status |
-|----------|--------|
-| React (Web) | ✅ Fully supported |
-| React Native | ❌ Not available |
-| Expo | ❌ Not available |
+| Platform | Tailwind CSS | Inline Styles |
+|----------|:------------:|:-------------:|
+| React (Web) | ✅ | ✅ |
+| React Native | ❌ | ❌ |
+| Expo | ❌ | ❌ |
+
+On React Native and Expo, build your own list with [`useAppNotifications`](/v8/hooks/app-notifications/use-app-notifications), which `@sublay/react-native` and `@sublay/expo` export too.
+
+## Styling Variants
+
+You choose the variant when you run `npx @sublay/cli init`; `add` then installs that one. Both variants have the same features and props, except that only the inline styles variant has `theme`.
+
+<Tabs>
+  <Tab title="Tailwind CSS">
+    Uses Tailwind utility classes, so it needs Tailwind CSS in your project. Dark mode follows Tailwind's `dark` class on an element above the control: `darkMode: 'class'` in `tailwind.config.js` (Tailwind CSS 3), or `@custom-variant dark (&:where(.dark, .dark *));` in your CSS (Tailwind CSS 4).
+  </Tab>
+
+  <Tab title="Inline Styles">
+    Uses inline `style={{}}` objects, so it needs no styling library. Dark mode follows the [`theme`](/v8/components/components/notifications/props-api#param-theme) prop: `"auto"` (the default) follows the operating system's setting, read once when the control renders.
+  </Tab>
+</Tabs>
 
 ## Required Dependencies
 
-```json
-{
-  "dependencies": {
-    "@sublay/react-js": "^8.0.0-beta.3",
-    "framer-motion": "^12.0.0",
-    "lucide-react": "^1.0.0"
-  }
-}
-```
+### Bundles
 
-The CLI checks for these and offers to install them automatically.
+Your Sublay project needs the `notifications` [bundle](/v8/bundles). What the user is notified about depends on the bundles that send each type, such as `comments` for replies and `follows` for new followers.
+
+### Packages
+
+`add` checks your `package.json` for the packages below and offers to install the missing ones, and to upgrade a `@sublay` package that is too old. It doesn't compare the versions of other packages, so check those against the table yourself.
+
+| Package | Version | Used for |
+|---------|---------|----------|
+| `@sublay/react-js` | `^8.0.0-beta.3` | Data and state |
+| `framer-motion` | `^12.0.0` | The rows' entrance animation |
+| `lucide-react` | `^1.0.0` | Icons |
+| `clsx` | `^2.1.1` | Joining class names, Tailwind variant only |
+| `tailwind-merge` | `^3.0.0` | Joining class names, Tailwind variant only |
 
 ## See Also
 
-- [Installation](/v8/components/components/notifications/installation): Add notification control to your project
-- [Props & API](/v8/components/components/notifications/props-api): Learn about component props
-- [Customization](/v8/components/components/notifications/customization): Customize colors, layout, and behavior
-- [Integration Examples](/v8/components/components/notifications/integration-examples): See real-world integration examples
+- [Installing the Notification Control](/v8/components/components/notifications/installation)
+- [Notification Control Props](/v8/components/components/notifications/props-api)
+- [Customizing the Notification Control](/v8/components/components/notifications/customization)
+- [Notification Control Examples](/v8/components/components/notifications/integration-examples)
+- [`useAppNotifications`](/v8/hooks/app-notifications/use-app-notifications), the hook the control is built on
+- [Notification Templates](/v8/sdk/app-notifications/notification-templates)

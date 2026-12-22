@@ -1,192 +1,344 @@
 ---
 title: "Push Notifications"
-description: "Register the current user's device for native push from your client app"
+description: "Register devices for push from a web, Expo or React Native app, and open the right screen when a notification is tapped"
 ---
 
-This page covers **registering devices from your client SDK**. For the full feature overview — dashboard setup, server-side sending, and device lifecycle — see [Push Notifications](/v8/push-notifications).
+This page sets up push in a client app: binding the device to the signed-in user, receiving notifications, and routing a tap. What Sublay sends on its own, the dashboard settings and sending from your server are on [Push Notifications](/v8/push-notifications).
 
-<Note>
-  **Requires the `push` bundle** and configured provider credentials (APNs, FCM, or Web Push) in the dashboard. See the [feature overview](/v8/push-notifications#dashboard-setup) for setup.
-</Note>
+Before you start:
 
-## Registering Devices
+- Install the `push` bundle in the dashboard, and set up the provider for each platform under **Settings → Push Notifications → Push Providers**: APNs for iOS, FCM for Android, web push for browsers. A platform without a provider gets nothing (`credentials_not_configured`).
+- Automatic pushes about in-app notifications (comments, follows, …) also need the `notifications` bundle; pushes for chat messages need the `chat` bundle.
 
-Use `usePushRegistration` with the adapter for your platform. Call `register()` in response to a deliberate user action — not on mount — because requesting OS push permission is a one-shot prompt that users cannot undo.
+## How It Fits Together
 
-You only need to call it **once per device**, not on every launch. The SDK stores the device identifier and keeps the bindings in step on its own: wherever `usePushRegistration` is mounted, it watches for OS token rotations, re-binds the active account onto the new token and marks the other push-enabled accounts for repair on their next activation. See [Automatic token rotation](#automatic-token-rotation).
+1. Mount [`usePushRegistration`](/v8/hooks/push/use-push-registration) **once, at your app root**, with the adapter for your platform. Mounting asks the user nothing; it keeps the device's binding correct when the OS changes its token.
+2. Call `register()` when the user chooses to turn notifications on. It asks for permission (the OS prompt), reads the device's token or web push subscription, and binds it to the signed-in user. It isn't needed on every launch, but signing out forgets the account's choice: an account that signs in again, or signs in on the device for the first time, gets nothing until `register()` runs again (no prompt once permission is granted) or [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle) turns it on.
+3. Sublay sends pushes for in-app notifications and chat messages automatically, and your server can send its own with [`push.send`](/v8/node-sdk/push-notifications#send).
+4. When the user taps a notification, read its `data` and open the screen it names. If several accounts are signed in on the device, switch to the one in `recipientUserId` first.
 
-The Expo and bare React Native adapters come from the package's `/push` entry point, and use a push library your app installs itself. An app that doesn't use push installs neither.
+Signing out (`signOut`, `removeAccount`, `signOutAll`) removes that account's binding on the device for you. Don't call `unregister()` when signing out: see [Turning Push Off](#turning-push-off).
 
-<CodeGroup>
-  ```bash Expo
-  npx expo install expo-notifications
-  ```
+| Platform | Adapter | Import | What your app installs |
+|---|---|---|---|
+| Web | `webPushTokenAdapter` | `@sublay/react-js` | Nothing; you write a service worker |
+| Expo | `expoPushTokenAdapter` | `@sublay/expo/push` | `expo-notifications` |
+| React Native | `reactNativePushTokenAdapter` | `@sublay/react-native/push` | `@react-native-firebase/app`, `@react-native-firebase/messaging` |
 
-  ```bash React Native
-  npm install @react-native-firebase/app @react-native-firebase/messaging
-  ```
-</CodeGroup>
+The native adapters come from a separate `/push` entry so apps without push don't need those libraries.
+
+## Web Push
+
+Web push needs three things from your app: a service worker that shows notifications, a page served over HTTPS (or `localhost`), and a deliberate click to subscribe. Enable web push in the dashboard first: until then the [VAPID public key](/v8/api-reference/push-notifications/get-vapid-public-key) is `null` and `register()` resolves `false`.
+
+### The Service Worker
+
+Sublay doesn't ship a service worker. Yours receives each push as JSON, `{ title, body, data, sound?, image?, tag? }`, and must show it. Save it where your site serves it from the root, for example `public/sw.js`:
+
+```js
+// public/sw.js
+self.addEventListener("push", (event) => {
+  const push = event.data ? event.data.json() : {};
+  event.waitUntil(
+    // Titles of automatic pushes are empty unless you set one in the
+    // dashboard, so fall back to your app's name.
+    self.registration.showNotification(push.title || "My App", {
+      body: push.body,
+      data: push.data || {},
+      image: push.image,
+      tag: push.tag,
+      icon: "/icon-192.png",
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const data = event.notification.data || {};
+
+  // Pick the page from the routing keys Sublay sends (see "The Notification data Payload").
+  let path = "/notifications";
+  if (data.type === "message") path = `/conversations/${data.conversationId}`;
+  else if (data.entityId) path = `/entities/${data.entityId}`;
+  else if (data.spaceId) path = `/spaces/${data.spaceId}`;
+  else if (data.initiatorId) path = `/users/${data.initiatorId}`;
+
+  // Tell the page which account the notification is for.
+  const url = new URL(path, self.location.origin);
+  if (data.recipientUserId) url.searchParams.set("for", data.recipientUserId);
+
+  event.waitUntil(self.clients.openWindow(url.href));
+});
+```
+
+`tag` arrives with a suffix Sublay adds per account, so don't compare it with the value your server sent; see [`tag`](/v8/api-reference/push-notifications/send#param-tag).
+
+### Registering the Browser
+
+Register the service worker before `register()` runs: `register()` waits for an active service worker and never settles without one. This root component does both and shares `register` and `unregister` with the rest of the app:
 
 ```tsx
-// Expo
-import { usePushRegistration } from "@sublay/core";
-import { expoPushTokenAdapter } from "@sublay/expo/push";
+import { createContext, useContext, useEffect, type ReactNode } from "react";
+import {
+  usePushRegistration,
+  webPushTokenAdapter,
+  type UsePushRegistrationValues,
+} from "@sublay/react-js";
 
-function SettingsScreen() {
-  const { register, registering } = usePushRegistration(expoPushTokenAdapter);
-  return <Button onPress={register} loading={registering} title="Enable notifications" />;
+const PushContext = createContext<UsePushRegistrationValues | null>(null);
+
+export function usePush(): UsePushRegistrationValues {
+  const push = useContext(PushContext);
+  if (!push) throw new Error("usePush() must be used inside <PushRoot>.");
+  return push;
+}
+
+// Render once, inside SublayProvider, around the whole app.
+export function PushRoot({ children }: { children: ReactNode }) {
+  useEffect(() => {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch((err) => {
+        console.error("Service worker registration failed", err);
+      });
+    }
+  }, []);
+
+  const push = usePushRegistration(webPushTokenAdapter);
+  return <PushContext.Provider value={push}>{children}</PushContext.Provider>;
 }
 ```
 
-```tsx
-// Bare React Native
-import { usePushRegistration } from "@sublay/core";
-import { reactNativePushTokenAdapter } from "@sublay/react-native/push";
-
-const { register } = usePushRegistration(reactNativePushTokenAdapter);
-```
+Then, on a settings screen:
 
 ```tsx
-// Web (browser)
-import { usePushRegistration } from "@sublay/core";
-import { webPushTokenAdapter } from "@sublay/react-js";
+import { useState } from "react";
+import { useUser } from "@sublay/react-js";
+import { usePush } from "./PushRoot";
 
-const { register, unregister } = usePushRegistration(webPushTokenAdapter);
+export function EnablePushButton() {
+  const { user } = useUser();
+  const { register, registering } = usePush();
+  const [message, setMessage] = useState<string | null>(null);
+
+  if (!user) return <p>Sign in to turn on notifications.</p>;
+
+  const enable = async () => {
+    setMessage(null);
+    try {
+      const done = await register();
+      setMessage(
+        done
+          ? "Notifications are on for this browser."
+          : "Notifications are blocked. Allow them for this site in your browser settings, then try again."
+      );
+    } catch {
+      setMessage("Couldn't turn on notifications. Check your connection and try again.");
+    }
+  };
+
+  return (
+    <div>
+      <button onClick={enable} disabled={registering}>
+        {registering ? "Turning on…" : "Turn on notifications"}
+      </button>
+      {message && <p>{message}</p>}
+    </div>
+  );
+}
 ```
 
-The web adapter requires a service worker. Register one before calling `register()`. The public VAPID key your service worker needs is available from the unauthenticated [`GET /vapid-public-key`](/v8/api-reference/push-notifications/get-vapid-public-key) endpoint.
+`register()` resolves `false` when the user blocks notifications, when the browser has no Push API (such as during server rendering), or when web push isn't enabled for the project. Once a user has blocked notifications, the browser won't ask again: only its site settings can undo that. A page with the `?for=` value from the service worker should compare it with the signed-in user, as in [The Notification `data` Payload](#the-notification-data-payload).
+
+## Expo
+
+`expoPushTokenAdapter` reads the device's native token (`getDevicePushTokenAsync`): APNs on iOS, FCM on Android. Sublay sends to APNs and FCM directly, not through Expo's push service, so:
+
+- Run a development build on a real device. Expo Go and the iOS simulator don't get these pushes.
+- **Android:** create a Firebase project, add its `google-services.json` to your app (`android.googleServicesFile` in the app config), and give the dashboard a service account key from the **same** Firebase project.
+- **iOS:** give the dashboard an APNs key with your app's bundle id. Builds you run from your machine use the APNs sandbox; TestFlight and App Store builds use production. Turn **Production** off in the APNs provider while testing development builds.
+
+```bash
+npx expo install expo-notifications
+```
+
+This root component mounts the registration, shows notifications that arrive while the app is open, and handles taps, including the one that launched the app:
+
+```tsx
+import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
+import { Alert } from "react-native";
+import * as Notifications from "expo-notifications";
+import {
+  AccountTransitionError,
+  usePushRegistration,
+  useSwitchAccount,
+  useUser,
+  type UsePushRegistrationValues,
+} from "@sublay/expo";
+import { expoPushTokenAdapter } from "@sublay/expo/push";
+
+// Show notifications while the app is in the foreground too.
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: true,
+    shouldSetBadge: false,
+  }),
+});
+
+// Sublay's keys arrive in different places on each platform.
+function pushData(response: Notifications.NotificationResponse): Record<string, string> {
+  const { content, trigger } = response.notification.request;
+  const raw: Record<string, unknown> = { ...(content.data ?? {}) };
+  if (trigger && "type" in trigger && trigger.type === "push") {
+    Object.assign(raw, trigger.payload ?? {}, trigger.remoteMessage?.data ?? {});
+  }
+  const data: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value === "string") data[key] = value;
+  }
+  return data;
+}
+
+const PushContext = createContext<UsePushRegistrationValues | null>(null);
+
+export function usePush(): UsePushRegistrationValues {
+  const push = useContext(PushContext);
+  if (!push) throw new Error("usePush() must be used inside <PushRoot>.");
+  return push;
+}
+
+// Render once, inside SublayProvider. `onOpen` navigates to the screen for a notification.
+export function PushRoot({
+  children,
+  onOpen,
+}: {
+  children: ReactNode;
+  onOpen: (data: Record<string, string>) => void;
+}) {
+  const push = usePushRegistration(expoPushTokenAdapter);
+  const { user } = useUser();
+  const { switchAccount } = useSwitchAccount();
+  const response = Notifications.useLastNotificationResponse();
+  const handled = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!response) return;
+    const id = response.notification.request.identifier;
+    if (handled.current === id) return;
+    handled.current = id;
+
+    const data = pushData(response);
+    void (async () => {
+      if (data.recipientUserId && data.recipientUserId !== user?.id) {
+        try {
+          await switchAccount({ userId: data.recipientUserId });
+        } catch (err) {
+          // Still in the previous account: opening the screen now would show the wrong one.
+          Alert.alert(
+            err instanceof AccountTransitionError && err.credentialRejected
+              ? "Sign in to that account again to open this notification."
+              : "Couldn't switch accounts. Check your connection and tap the notification again."
+          );
+          return;
+        }
+      }
+      onOpen(data);
+    })();
+  }, [response, user?.id, switchAccount, onOpen]);
+
+  return <PushContext.Provider value={push}>{children}</PushContext.Provider>;
+}
+```
+
+On a settings screen, call `register()` from `usePush()`:
+
+```tsx
+import { useState } from "react";
+import { Button, Linking, Text, View } from "react-native";
+import { useUser } from "@sublay/expo";
+import { usePush } from "./PushRoot";
+
+export function EnablePushButton() {
+  const { user } = useUser();
+  const { register, registering } = usePush();
+  const [blocked, setBlocked] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  if (!user) return <Text>Sign in to turn on notifications.</Text>;
+
+  const enable = async () => {
+    setBlocked(false);
+    setFailed(false);
+    try {
+      setBlocked(!(await register()));
+    } catch {
+      setFailed(true);
+    }
+  };
+
+  return (
+    <View>
+      <Button title={registering ? "Turning on…" : "Turn on notifications"} onPress={enable} disabled={registering} />
+      {blocked && (
+        <Button title="Notifications are off for this app. Open Settings" onPress={() => Linking.openSettings()} />
+      )}
+      {failed && <Text>Couldn't turn on notifications. Check your connection and try again.</Text>}
+    </View>
+  );
+}
+```
+
+`register()` resolves `false` when the user declines the prompt. After a refusal the OS doesn't ask again, so point the user to the app's settings.
+
+**Android channels.** On Android 8 and later the channel decides a notification's sound and importance. To use a custom sound, create the channel in your app with `Notifications.setNotificationChannelAsync` and send its id as `channelId` (from your server, or in the dashboard's delivery settings for automatic pushes).
+
+## React Native
+
+`reactNativePushTokenAdapter` uses React Native Firebase: the FCM token on Android, and on iOS the APNs token (`getAPNSToken`), since Sublay sends to APNs directly.
+
+```bash
+npm install @react-native-firebase/app @react-native-firebase/messaging
+```
+
+Follow React Native Firebase's setup for both platforms (`google-services.json`, `GoogleService-Info.plist`, the iOS push capability), then give the dashboard the FCM service account of the same Firebase project and an APNs key. Mount the hook at the root as in the Expo example, with `reactNativePushTokenAdapter` from `@sublay/react-native/push` and the hooks from `@sublay/react-native`. Read taps with the notification library your app already uses; the keys are listed below.
 
 ## The Notification `data` Payload
 
-Every push Sublay delivers carries a flat `data` object of string values. Your tap handler reads it to decide where to navigate — the full key list for automatic notifications is on the [feature overview](/v8/push-notifications#tap-routing-data).
+Every push carries a flat `data` object of strings. What's in it:
 
-One key matters specifically to multi-account apps:
+- **Pushes from your server:** the `data` you sent.
+- **Automatic pushes:** `type` (the notification type, or `message`), usually `action` (such as `open-comment` or `open-conversation`), and the ids of what it is about. The full list per type is in [Tap-Routing `data`](/v8/push-notifications#tap-routing-data).
+- **Every push to a bound device:** `recipientUserId`, the account it is for, set by Sublay. A value your server sends under that key is replaced.
 
-| Key | Value |
-|-----|-------|
-| `recipientUserId` | The id of the account this copy of the notification is for. |
-
-A single physical device can be signed into several accounts at once, and each signed-in account is bound to the device separately. When a notification is sent to more than one of them, the device receives **one notification per account**, each stamped with its own `recipientUserId`. Read it before routing, so a tap on a notification for a background account switches to that account rather than opening the wrong session's screen:
-
-```tsx
-import { AccountTransitionError } from "@sublay/react-js";
-
-async function handleNotificationTap(data: Record<string, string>) {
-  if (data.recipientUserId && data.recipientUserId !== user?.id) {
-    // Bring the account this notification belongs to into focus first.
-    try {
-      await switchAccount({ userId: data.recipientUserId });
-    } catch (err) {
-      // The switch rejected, so you are still in the previous account and
-      // navigating now would open the wrong session's screen. Stay put and
-      // tell the user what to do about it.
-      if (err instanceof AccountTransitionError && err.credentialRejected) {
-        promptSignIn(data.recipientUserId);
-      } else {
-        showRetry();
-      }
-      return;
-    }
-  }
-  navigateTo(data);
-}
-```
-
-`switchAccount` **rejects** when the target account's stored credential cannot be exchanged, and
-it changes nothing when it does — you stay signed in where you were. Without the `catch` the
-rejection is unhandled and the deep link is silently dropped, which reads to the user as a
-notification that does nothing. See [Telling a dead account from a dead
-network](/v8/sdk/authentication/multi-account#telling-a-dead-account-from-a-dead-network).
-
-<Note>
-  **`recipientUserId` is reserved and server-stamped.** It is added per device at dispatch time, on both the automatic notification paths and server-side `push.send()` calls. If your backend puts a value under the same key in `data`, the server's value **wins** — an account-routing key has to be trustworthy. Dashboard test sends carry no `recipientUserId`, because they target a pasted token rather than a registered account.
-</Note>
+A device can hold several signed-in accounts, each bound separately, so a push meant for two of them arrives twice, once per account. Before opening the screen, compare `recipientUserId` with the signed-in user and switch if they differ, as the Expo example does. `switchAccount` rejects when the account can't be switched to (its sign-in ended, or the network failed), and nothing changes: stay where you are rather than opening the screen in the wrong account. See [Telling a Dead Account from a Dead Network](/v8/sdk/authentication/multi-account#telling-a-dead-account-from-a-dead-network).
 
 ## Turning Push Off
 
-`unregister()` unbinds the **currently active account** from this device and records that as a **durable preference** for that account. The account stays silenced across switches and relaunches until something turns it back on.
+Three different switches, for three different questions:
 
-```tsx
-const { unregister } = usePushRegistration(webPushTokenAdapter);
-
-// A "push notifications" switch in your settings screen.
-async function handleDisablePush() {
-  await unregister();
-}
-```
+| | Use | Effect |
+|---|---|---|
+| This account, on this device | `unregister()` from [`usePushRegistration`](/v8/hooks/push/use-push-registration) | Removes the signed-in account's binding and remembers the choice until `register()` or the toggle turns it on again |
+| Any stored account, on this device | [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle) | The same, for accounts the user isn't signed into right now |
+| Some types, on every device | [`useNotificationPreferences`](/v8/hooks/push/use-notification-preferences) | Stops the chosen types of automatic push; in-app notifications still arrive |
 
 <Warning>
-  **Do not call `unregister()` in your logout flow.** It is a user-facing preference, not a cleanup step, and using it as one is harmful in two ways:
-
-  1. **Signing out already deregisters.** Once this device has a stored push identifier, `signOut()`, `removeAccount()` and `signOutAll()` send it with the sign-out request, and the server deletes the push binding in the *same transaction* as the session teardown — atomically, or not at all, with a failure reported rather than swallowed. There is nothing left for `unregister()` to clean up.
-  2. **It permanently silences the account.** Because the flag is durable, an `unregister()` at logout means the next time that user signs in they get **no notifications at all**, with no obvious cause and nothing in your UI that turned it off.
-
-  Wire `unregister()` to a notification switch the user controls, and nothing else.
+  **Don't call `unregister()` when signing out.** Sign-out already removes the binding, in the same request, and forgets the account's choice. Use `unregister()` only behind a switch the user controls.
 </Warning>
 
-Other accounts bound to the same device are unaffected, and the device identifier itself is kept — it is device state shared by every stored account, not account state.
-
-## Per-Account Push Control
-
-One physical device can hold several signed-in accounts, and **each account controls its push on this device independently**. `useAccountPushToggle` sets that preference for *any* stored account, including ones the user is not currently signed into:
-
-```tsx
-import { useAccounts, useAccountPushToggle } from "@sublay/react-js";
-
-function PerAccountPushSettings() {
-  const { accounts } = useAccounts();
-  const { setAccountPushEnabled, isAccountPushEnabled, updating } =
-    useAccountPushToggle();
-
-  return accounts.map((account) => (
-    <Switch
-      key={account.id}
-      checked={isAccountPushEnabled(account.id)}
-      disabled={updating}
-      onChange={(enabled) =>
-        setAccountPushEnabled({ userId: account.id, enabled }).catch(() => {
-          // Rejects when the binding change fails; the stored preference is
-          // left as it was and `error` from the hook carries the reason.
-        })
-      }
-    />
-  ));
-}
-```
-
-Silencing a background account unbinds it server-side without switching to it. See [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle) for the full reference.
-
-<Note>
-  **This is not the same thing as [notification preferences](/v8/notification-preferences).** The per-account toggle decides *whether an account is bound to this device at all*; [`useNotificationPreferences`](/v8/hooks/push/use-notification-preferences) decides *which event types* the signed-in user receives. An account silenced here receives nothing on this device regardless of its per-event-type settings, and its preferences are untouched — they apply again the moment it is turned back on.
-</Note>
-
-<Warning>
-  **`register()` turns push on for every stored account that has never expressed a preference.** Permission is a device-level grant, so a device already holding four other signed-in accounts enables all of them, not just the one the user was looking at when they tapped the button. An account that was deliberately silenced stays silenced. Turn individual accounts back off with the toggle above.
-
-  The account `register()` was called from is bound immediately; the others are marked for a re-bind and bound the next time the user switches into each. An account that has *not* expressed a preference is never bound — signing in on a device that already holds a push identifier creates no binding on its own.
-</Warning>
+`register()` also turns push on for every stored account on the device that never made a choice, while accounts the user turned off stay off. Only the signed-in account is bound right away; the others are bound the next time the user switches to them. An account stored on the device after that `register()`, including one that signs in again after signing out, hasn't chosen yet, so nothing is bound for it until `register()` runs again or the toggle turns it on.
 
 ## Automatic Token Rotation
 
-Device push tokens rotate — on reinstall, on an OS-initiated refresh, after a backup restore. When that happens every binding on the old token is dead.
+The OS can change a device's token (reinstall, restore from backup, its own refresh), and bindings to the old token stop working. While `usePushRegistration` is mounted, the SDK binds the signed-in account to the new token and marks the other enabled accounts as `needsPushRebind`; each is bound again the next time the user switches to it. Show those accounts as paused, as in [When Notifications Are Paused](/v8/sdk/authentication/multi-account#when-notifications-are-paused).
 
-The SDK handles this without the app doing anything. `usePushRegistration` subscribes to the platform's token-change signal — mounted whenever the adapter offers one, so an app whose adapter omits it subscribes to nothing — and on a change it records the new identifier, re-binds the **active** account on the spot, and **marks** every other push-enabled account as needing a re-bind. Each marked account is repaired the next time the user switches into it, from the live session that switch establishes. Silenced accounts stay silenced.
-
-Marking rather than re-binding is what keeps a background account safe: re-binding one would mean spending its stored refresh token on a one-time-use exchange while nobody is looking at it, and an interruption mid-exchange locks that account out for good. The marker is durable and readable as `needsPushRebind` — see [When notifications are paused](/v8/sdk/authentication/multi-account#when-notifications-are-paused).
-
-| Platform | How rotation is detected |
-|----------|--------------------------|
-| Expo | `expo-notifications`' token listener. Rotation-only: it fires when the OS hands over a new token, never merely because something subscribed |
-| React Native | Firebase `onTokenRefresh`, also rotation-only. Android is covered. On iOS the event carries an FCM token while the adapter registers APNs, so APNs rotation is not reported by it at all; the mount-time read below picks it up on the next launch, or a `register()` / `unregister()` sooner |
-| Web | No in-page event exists (`pushsubscriptionchange` fires inside *your* service worker), so the SDK compares the browser's existing subscription against the stored one on mount. It never re-subscribes and never prompts |
-
-On the two native platforms the SDK additionally reads the device's current push identifier **once on mount**, so a device whose token never rotates is not left with a server-side binding it has no local identifier to unbind. It does this only when the device already holds OS notification permission — with one exception: the very first such read on a device ignores permission, because revoking notifications never removes an existing binding and a device upgrading from a release that stored no identifier would otherwise be unable to unbind one. Reading the permission status never prompts, and neither does the read itself. Web needs no equivalent: its mount-time comparison already covers it. See [Reading the current identifier on mount](/v8/hooks/push/use-push-registration#reading-the-current-identifier-on-mount-native).
-
-Nothing here asks the user for anything — receiving a refreshed token is not a permission prompt, and neither is reading a permission the device already granted.
+How a change is noticed differs by platform: Expo and Android hear it while the hook is mounted, iOS on React Native and the web notice it on the next launch or page load. Details are on [`usePushRegistration`](/v8/hooks/push/use-push-registration#automatic-token-rotation).
 
 ## See Also
 
-- [Feature Overview](/v8/push-notifications): Dashboard setup, sending, and device lifecycle
-- [usePushRegistration](/v8/hooks/push/use-push-registration): The full hook API and platform adapters
-- [useAccountPushToggle](/v8/hooks/push/use-account-push-toggle): Per-account push control on a shared device
-- [Multi-Account](/v8/sdk/authentication/multi-account): How push interacts with several signed-in accounts
+- [Push Notifications](/v8/push-notifications): dashboard setup, automatic pushes, sending from your server
+- [`usePushRegistration`](/v8/hooks/push/use-push-registration)
+- [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle)
+- [Notification Preferences & Mute](/v8/notification-preferences)
+- [Multi-Account](/v8/sdk/authentication/multi-account)

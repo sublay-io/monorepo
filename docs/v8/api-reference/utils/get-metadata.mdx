@@ -1,7 +1,7 @@
 ---
-title: "Get URL Metadata"
+title: "Fetch URL Metadata"
 api: "GET /v8/:projectId/utils/get-metadata"
-description: "Fetch Open Graph and social metadata for any URL"
+description: "Fetch a web page's Open Graph, Twitter Card and other metadata, for link previews"
 ---
 
 | Request | `GET /v8/:projectId/utils/get-metadata` |
@@ -10,15 +10,19 @@ description: "Fetch Open Graph and social metadata for any URL"
 | **Bundle** | None |
 | **Rate limit** | 30 requests per 5 minutes per IP |
 
-Fetches Open Graph, Twitter Card, and other structured metadata for a given URL. Results are cached in Redis for 24 hours to avoid repeated fetches. Useful for building link previews in comments or entity editors.
+Fetches a web page and returns its Open Graph, Twitter Card, App Links and other structured metadata, for building link previews (for example, when a user pastes a link into a comment or an entity editor). Any signed-in caller may use it; it changes nothing.
+
+Sublay fetches the page itself: it follows up to 20 redirects, gives up after 8 seconds, and reads only pages served with a `text/` content type, such as HTML. A successful result is cached for 24 hours per project and exact `url` value, so a page that changes in that time keeps its earlier preview. Failures aren't cached.
 
 ## Query Parameters
 
 <ParamField query="url" type="string" required>
-  The URL to fetch metadata for. Must be a valid HTTP/HTTPS URL.
+  The page to fetch: an absolute URL starting with `http://` or `https://`. Spaces around it are trimmed. A missing or empty value, a URL that can't be parsed, another scheme, or a host that is a local or private-network address (`localhost`, `127.0.0.1`, `0.0.0.0`, `::1`, `10.x.x.x`, `172.16.x.x` to `172.31.x.x`, `192.168.x.x`, `169.254.x.x`, `0.x.x.x` and `metadata.google.internal`) is refused with `400 utils/invalid-query`. A host name that resolves to such an address, or a redirect to one, is never fetched: it fails with `422 utils/metadata-extraction-failed`.
 </ParamField>
 
 ## Response
+
+Always the same shape, whichever tags the page sets: a value the page doesn't give is `null`, or an empty array for the lists. A page with no metadata at all still answers `200`, with `null`s (`url` and `requestUrl` are then the URL sent). Several fields fall back to plain HTML when the page has no Open Graph tag: `title` to the `<title>` element, `description` to the description meta tag, `images` to images on the page, `url` to the canonical link or the `x-default` alternate link, and `locale` to the `<html>` element's `lang`.
 
 ```json
 {
@@ -29,7 +33,7 @@ Fetches Open Graph, Twitter Card, and other structured metadata for a given URL.
   "type": "article",
   "locale": "en_US",
   "charset": "utf-8",
-  "favicon": "https://example.com/favicon.ico",
+  "favicon": "/favicon.ico",
   "images": [
     {
       "url": "https://example.com/og-image.jpg",
@@ -45,9 +49,11 @@ Fetches Open Graph, Twitter Card, and other structured metadata for a given URL.
     "card": "summary_large_image",
     "site": "@example",
     "creator": null,
-    "title": "...",
-    "description": "...",
-    "images": [],
+    "title": "Example Page Title",
+    "description": "A brief description of the page.",
+    "images": [
+      { "url": "https://example.com/og-image.jpg", "alt": null, "width": null, "height": null }
+    ],
     "players": []
   },
   "article": {
@@ -58,32 +64,123 @@ Fetches Open Graph, Twitter Card, and other structured metadata for a given URL.
     "section": null,
     "tag": null
   },
+  "jsonLd": null,
   "appLinks": { "ios": null, "android": null, "web": null },
   "book": null,
   "music": null,
   "profile": null,
-  "jsonLd": null,
   "requestUrl": "https://example.com/page",
   "success": true
 }
 ```
 
-All fields are nullable — the response always has the same shape regardless of which tags the target URL exposes.
+<ResponseField name="title" type="string | null">
+  `og:title`, or the page's `<title>`.
+</ResponseField>
+
+<ResponseField name="description" type="string | null">
+  `og:description`, or the page's description meta tag.
+</ResponseField>
+
+<ResponseField name="siteName" type="string | null">
+  `og:site_name`.
+</ResponseField>
+
+<ResponseField name="url" type="string">
+  `og:url`, or the page's canonical link, or its `x-default` alternate link; the URL sent when the page has none. Taken as the page wrote it, without checks: it can be relative or use any scheme, so don't use it as a link without checking it.
+</ResponseField>
+
+<ResponseField name="type" type="string | null">
+  `og:type`, such as `website` or `article`.
+</ResponseField>
+
+<ResponseField name="locale" type="string | null">
+  `og:locale`, or the `<html>` element's `lang`.
+</ResponseField>
+
+<ResponseField name="charset" type="string | null">
+  The page's character set.
+</ResponseField>
+
+<ResponseField name="favicon" type="string | null">
+  The page's icon link as the page wrote it, which can be a relative path such as `/favicon.ico`. Resolve it against `requestUrl` before showing it.
+</ResponseField>
+
+<ResponseField name="images" type="object[]">
+  `og:image` entries, or images found on the page. Each has `url`, and `width`, `height` (numbers), `type` and `alt`, each `null` when the page doesn't say.
+</ResponseField>
+
+<ResponseField name="videos" type="object[]">
+  `og:video` entries. Each has `url`, `width`, `height` and `type`.
+</ResponseField>
+
+<ResponseField name="audio" type="object[]">
+  The `og:audio` entry, as `[{ url, type }]`, or empty.
+</ResponseField>
+
+<ResponseField name="twitter" type="object">
+  Twitter Card tags: `card`, `site`, `creator`, `title`, `description`, `images` (each with `url`, `alt`, `width` and `height`) and `players` (each with `url`, `width` and `height`). Always present; its fields are `null` or empty when the page sets no card.
+</ResponseField>
+
+<ResponseField name="article" type="object">
+  Article tags: `publishedTime`, `modifiedTime`, `expirationTime`, `author`, `section` and `tag`, as the page wrote them. Always present.
+</ResponseField>
+
+<ResponseField name="jsonLd" type="object[] | null">
+  The page's JSON-LD blocks, parsed.
+</ResponseField>
+
+<ResponseField name="appLinks" type="object">
+  App Links tags. `ios` is `{ url, appStoreId, appName }`, `android` is `{ url, package, appName }` and `web` is `{ url, shouldFallback }`, each `null` when the page doesn't link that platform.
+</ResponseField>
+
+<ResponseField name="book" type="object | null">
+  `{ author, tag, isbn, releaseDate }`, present when the page sets a book author or tag.
+</ResponseField>
+
+<ResponseField name="music" type="object | null">
+  `{ album, musician, duration, releaseDate, creator }` (`duration` a number of seconds), present when the page sets a music album or musician.
+</ResponseField>
+
+<ResponseField name="profile" type="object | null">
+  `{ firstName, lastName, username, gender }`, present when the page sets a profile first name or username.
+</ResponseField>
+
+<ResponseField name="requestUrl" type="string">
+  The URL that was fetched.
+</ResponseField>
+
+<ResponseField name="success" type="boolean">
+  `true` on every `200`.
+</ResponseField>
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Query — 400">
+    Returned when `url` is missing or empty, isn't a valid URL, doesn't start with `http://` or `https://`, or names a local or private-network host (see [`url`](#param-url)). `error` names the problem.
+
+    ```json
+    {
+      "error": "url: URL points to a restricted address.",
+      "code": "utils/invalid-query",
+      "param": "url"
+    }
+    ```
+  </Accordion>
   <Accordion title="Extraction Failed — 422">
+    Returned when the page couldn't be fetched or read: the host isn't found or resolves to a local or private-network address, a redirect leads to one, the page answers with an error status, takes longer than 8 seconds, isn't served as text (or its URL names a file such as an image), or redirects more than 20 times. `details` gives the reason.
+
     ```json
     {
       "error": "Failed to extract metadata from the provided URL.",
-      "code": "utils/metadata-extraction-failed"
+      "code": "utils/metadata-extraction-failed",
+      "details": "404 Not Found"
     }
     ```
-    Returned when the page couldn't be fetched or read (for example, it is unreachable or answers with an error), or no metadata could be extracted from it. Also returned for a link to a private or internal address (`localhost`, `127.0.0.1`, `10.x.x.x`, `169.254.169.254` and the like), or one that redirects to such an address: those are never fetched.
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
-- [useFetchUrlMetadata hook](/v8/hooks/utils/use-fetch-url-metadata)
+- [`useFetchUrlMetadata`](/v8/hooks/utils/use-fetch-url-metadata): the React hook

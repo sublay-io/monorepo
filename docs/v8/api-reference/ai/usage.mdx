@@ -12,18 +12,16 @@ description: "A user's AI usage in the current period, against the project's per
 
 Returns how much of each [per-user AI limit](/v8/semantic-search-ai#per-user-limits-and-caps) the user has used in the current period, and when the period ends. Use it to show a user how much AI they have left, or to explain a `429 ai/user-limit-reached` before they hit it.
 
-**Requires a paid plan with semantic search enabled.**
+It needs a paid plan (any plan but Free); a Free project gets `403 project/plan-required`. No bundle is needed.
 
-<Note>
-  Include a valid `Authorization: Bearer <accessToken>` header, or use a service key and name the user in `actingUserId`.
-</Note>
+It reads one user's usage: the signed-in user's, or the user a service key names in `actingUserId`, which a key must send (`400 ai/missing-user-id` without it). A request with no token gets a bare `401`, and a token that doesn't verify (an expired one included) a bare `403`; the SDKs refresh the access token and retry once.
 
 Reading usage spends nothing and never counts against a limit. A user who has reached a limit still gets a `200`, with `used` at or above `max`.
 
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user whose usage to read. A user token always reads its own user's usage and must not send it (`400 ai/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as, whose usage is read. A service key without it gets `400 ai/missing-user-id`; one naming no user in the project gets `404 ai/user-not-found`; a value that isn't a UUID gets `400 ai/invalid-query`. A user token always acts as its own user and must not send it (`400 ai/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -65,6 +63,12 @@ Returns HTTP `200` with the usage record:
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Query — 400">
+    Returned when `actingUserId` isn't a UUID.
+    ```json
+    { "error": "actingUserId: Invalid UUID format.", "code": "ai/invalid-query", "param": "actingUserId" }
+    ```
+  </Accordion>
   <Accordion title="Missing User ID — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -77,28 +81,11 @@ Returns HTTP `200` with the usage record:
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "ai/acting-user-not-allowed" }
     ```
   </Accordion>
-  <Accordion title="Body Not Allowed — 400">
-    A `GET` takes no body: send `actingUserId` in the query string. Returned with `code: "ai/body-not-allowed"` when the request has a body.
-  </Accordion>
-  <Accordion title="Missing token — 401">
-    No `Authorization` header was sent. The body is `text/plain`, not JSON:
-
-    ```text
-    Unauthorized
-    ```
-  </Accordion>
-  <Accordion title="Expired or invalid token — 403">
-    The header was sent but the token failed verification. Refresh the access
-    token and retry. The body is `text/plain`, not JSON:
-
-    ```text
-    Forbidden
-    ```
-  </Accordion>
   <Accordion title="Plan Required — 403">
     ```json
     { "error": "AI features require a paid plan.", "code": "project/plan-required" }
     ```
+    Returned when the project is on the Free plan.
   </Accordion>
   <Accordion title="User Not Found — 404">
     Returned when a service key names an `actingUserId` that isn't a user in this project.
@@ -110,11 +97,13 @@ Returns HTTP `200` with the usage record:
     ```json
     { "error": "AI usage limits can't be checked right now. Try again shortly.", "code": "ai/limits-unavailable" }
     ```
-    Returned when the user's usage can't be read right now. Retry shortly.
+    Returned when the usage store can't be reached, whether or not the project has limits set. Retry shortly.
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
 - [Per-user limits and caps](/v8/semantic-search-ai#per-user-limits-and-caps)
-- [`useFetchAiUsage` hook](/v8/hooks/ai/use-fetch-ai-usage)
+- [`useFetchAiUsage`](/v8/hooks/ai/use-fetch-ai-usage)
+- [Node SDK: `ai.fetchAiUsage`](/v8/node-sdk/search#fetchaiusage)
+- [JavaScript SDK: `ai.fetchAiUsage`](/v8/js-sdk/search#fetchaiusage)

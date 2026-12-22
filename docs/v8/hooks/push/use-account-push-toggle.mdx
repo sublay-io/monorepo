@@ -1,6 +1,6 @@
 ---
-title: "useAccountPushToggle"
-description: "Turn push notifications on or off for any stored account on this device"
+title: "Use account push toggle"
+description: "Turn push notifications on or off for any account stored on this device"
 icon: "toggle-on"
 ---
 
@@ -12,108 +12,82 @@ icon: "toggle-on"
 
 ## Overview
 
-One physical device can hold several signed-in accounts, and each of them is bound to the device separately. `useAccountPushToggle` is the switch for that binding — **per account, per device** — and it works on accounts the user is not currently signed into.
+A device can hold several signed-in accounts ([Multi-Account](/v8/sdk/authentication/multi-account)), each bound to the device separately. `useAccountPushToggle` turns push on or off for one of them on this device, including accounts the user isn't signed into right now. Use it for a switch per account in your notification settings.
 
-The stored flag is **durable intent**: it lives in the account map next to that account's credential, in the same platform storage, and it is *merged* into the entry rather than overwriting it — so it survives switches, relaunches, and the refresh-token rotation that rebuilds the entry on every launch and every transition. An account silenced here is still silenced after the app is force-quit and reopened, and stays silenced until something explicitly turns it back on. The server-side binding is disposable state that the SDK reconciles back to match the flag.
+- **The choice is remembered on the device**, stored with the account, and survives switches and relaunches until changed. The SDK keeps the server's binding in line with it.
+- **An account that never chose reads as on** (`isAccountPushEnabled` returns `true`), so a switch shows it on. But nothing is bound for it until it chooses: here, or through a [`register()`](/v8/hooks/push/use-push-registration#what-register-changes), which turns on every account that never chose.
+- **Nothing is bound or unbound until the device has a token.** Until [`usePushRegistration`](/v8/hooks/push/use-push-registration) has registered this device (or read its token on launch), the hook only saves the choice, and `register()` applies it later.
+- **For an account the user isn't signed into**, the SDK makes one sign-in exchange with that account's stored credential to act as it for the request. It is a network round trip per change, and the current session isn't touched.
 
-The flag has **three** states, not two. `true` and `false` are choices the user made; *absent* means the account has never been asked. Absent reads as enabled when *describing* an account — which is what `isAccountPushEnabled` below returns, and what a switch should render — but it is never treated as consent to create a binding. Nothing is bound for an account that has not explicitly opted in.
-
-<Note>
-  Reconciling is a no-op until this device has a stored push identifier — there is nothing to bind or unbind. [`usePushRegistration`](/v8/hooks/push/use-push-registration) is what records one, through `register()`, `unregister()`, its rotation subscription, or — on native, when the device already holds notification permission — its mount-time read.
-</Note>
+This decides whether an account gets anything on this device. Which types of push an account gets is [`useNotificationPreferences`](/v8/hooks/push/use-notification-preferences): an account turned off here gets nothing on this device whatever its preferences, and its preferences are kept for when it is turned on again.
 
 ## Usage Example
 
 ```tsx
 import { useAccounts, useAccountPushToggle } from "@sublay/react-js";
 
-function PerAccountNotificationSettings() {
+export function AccountNotificationSettings() {
   const { accounts } = useAccounts();
   const { setAccountPushEnabled, isAccountPushEnabled, updating, error } =
     useAccountPushToggle();
 
+  if (accounts.length === 0) return <p>Sign in to manage notifications.</p>;
+
   return (
-    <>
+    <div>
       {accounts.map((account) => (
         <label key={account.id}>
-          {account.name ?? account.email}
           <input
             type="checkbox"
             checked={isAccountPushEnabled(account.id)}
             disabled={updating}
-            onChange={(e) =>
-              setAccountPushEnabled({
-                userId: account.id,
-                enabled: e.target.checked,
-              }).catch(() => {
-                /* `error` below carries the reason */
-              })
-            }
+            onChange={(e) => {
+              // On failure the choice stays as it was and `error` says why.
+              setAccountPushEnabled({ userId: account.id, enabled: e.target.checked }).catch(() => {});
+            }}
           />
+          {account.name ?? account.username ?? account.email ?? "Account"}
+          {account.needsPushRebind && " (notifications paused: open this account to resume)"}
         </label>
       ))}
-      {error && <p role="alert">{error.message}</p>}
-    </>
+      {error && <p role="alert">Couldn't change notifications for that account. Try again.</p>}
+    </div>
   );
 }
 ```
 
 ## Returns
 
-<ResponseField name="setAccountPushEnabled" type="({ userId, enabled }) => Promise<boolean>">
-  Applies the binding change server-side first, then writes the flag and persists it.
+<ResponseField name="setAccountPushEnabled" type="({ userId, enabled }: { userId: string; enabled: boolean }) => Promise<boolean>">
+  Turns push on (`enabled: true`) or off for the stored account `userId`, active or not. It binds or unbinds the account on the server first ([Register Device](/v8/api-reference/push-notifications/register-device) or [Deregister Device](/v8/api-reference/push-notifications/deregister-device)), then saves the choice.
 
-  `userId` may be **any** account in the stored map, active or not. Silencing a background account unbinds it server-side without switching to it, and without touching the current session.
+  Resolves `true` when a binding change went to the server, `false` when the device has no token yet, so the choice was only saved. Both are successes.
 
-  Resolves `true` when a binding change actually went out to the server, `false` when it was a no-op — this device has no stored identifier yet, so there was nothing to bind or unbind. Both are successful outcomes; the flag is written as the requested intent either way. Use this to tell "repaired" from "there was nothing to repair" directly, instead of diffing `useAccounts()`'s `needsPushRebind` marker before and after the call.
+  Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror), and sets `error`, when the request or the sign-in exchange for a background account fails; the saved choice stays as it was, so the switch should go back. If only saving to the device's storage fails, the binding has changed and the hook shows the new choice, but it rejects too: retry, or the next launch goes back to the stored choice.
 
-  Rejects when the binding change fails. It also rejects when `userId` names no stored account — with an [`AccountTransitionError`](/v8/sdk/authentication/multi-account#telling-a-dead-account-from-a-dead-network) carrying `accountNotFound: true` and `credentialRejected: false`, the same typed shape `switchAccount` and `removeAccount` use for a stale id. Nothing was attempted and nothing was marked; refresh your account list rather than prompting a sign-in.
+  Rejects without setting `error` when `userId` isn't a stored account: an [`AccountTransitionError`](/v8/sdk/authentication/multi-account#telling-a-dead-account-from-a-dead-network) with `accountNotFound: true`. Nothing was attempted; reload your account list.
 </ResponseField>
 
 <ResponseField name="isAccountPushEnabled" type="(userId: string) => boolean">
-  Whether a stored account currently wants push on this device — the value to render as a switch's `checked`. An account that has never expressed a preference reads as **enabled**: absent means "never asked", not "off". Returns `false` for an unknown id.
-
-  It is reported state, not the rule that decides whether a binding exists. An account reading as enabled purely because it never answered has no binding until it explicitly opts in — through this toggle, or through a [`register()`](/v8/hooks/push/use-push-registration) that records a preference for every account that never had one.
+  Whether a stored account has push on for this device: the value to show on its switch. `true` for an account that never chose, `false` for an id that isn't stored. Updates when the choice changes.
 </ResponseField>
 
 <ResponseField name="updating" type="boolean">
-  `true` while a change is in flight.
+  `true` while a change from this hook is in flight.
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The reason the last change failed, or `null`. A [`SublayError`](/v8/hooks/overview#sublayerror).
+  Why this hook's last change failed, or `null`. Cleared when the next change starts.
 </ResponseField>
 
-## Failure Semantics
+## Paused Accounts
 
-**The flag is written only after the attempt completes without throwing** — whether that means a binding change actually went out and succeeded, or there was nothing to bind because this device has no stored identifier yet (both are successful outcomes; see `setAccountPushEnabled` above). If the call fails, the previous value stands and the promise rejects.
-
-This is deliberate and it is not a UI preference: the SDK must never report an account as push-enabled while nothing is actually bound, or as silenced while a binding survives. What you render on failure — a reverted switch, a retry affordance, an inline error — is entirely yours.
-
-Failing here destroys nothing. The account stays, its credential stays, and the user can retry.
-
-An account whose binding is stale because this device's push token rotated while it was in the background is a different situation, reported separately as `needsPushRebind` on [`useAccounts`](/v8/hooks/auth/use-accounts) and repaired by switching into the account — not by toggling it.
-
-## Turning Off a Background Account
-
-Silencing an account the user is *not* signed into requires acting as that account for one request. The SDK does this by exchanging that account's stored refresh token for a short-lived access token.
-
-That exchange **rotates** — it revokes the token it presents and issues a successor — so the SDK persists the successor before treating the operation as complete. You do not need to do anything about this, but it is why the operation involves a network round trip per background account rather than being instant, and why it is confined to this one deliberate, user-initiated path.
-
-## Not the Same as Notification Preferences
-
-| | `useAccountPushToggle` | [`useNotificationPreferences`](/v8/hooks/push/use-notification-preferences) |
-|---|---|---|
-| Scope | One account's binding on **this device** | The signed-in user's **event types**, everywhere |
-| Applies to | Any stored account, active or not | The active account only |
-| When off | The device is not bound — **nothing** arrives for that account here | The device is still bound; specific event types are suppressed |
-| Stored where | On the device, in the account map | On the server, per user |
-
-They compose: an account silenced with this hook receives nothing on this device regardless of its event-type preferences, and those preferences are untouched — they apply again the moment it is turned back on.
+When the device's token changes while an account isn't signed in, that account's binding points at the old token. The account shows `needsPushRebind: true` in [`useAccounts`](/v8/hooks/auth/use-accounts) and is bound again the next time the user switches to it. A successful `setAccountPushEnabled` for that account also clears it, since it binds or unbinds against the current token. See [When Notifications Are Paused](/v8/sdk/authentication/multi-account#when-notifications-are-paused).
 
 ## See Also
 
-- [usePushRegistration](/v8/hooks/push/use-push-registration)
-- [Multi-Account](/v8/sdk/authentication/multi-account)
-- [SDK — Push Notifications](/v8/sdk/push-notifications/overview)
-- [Notification Preferences & Mute](/v8/notification-preferences)
+- [`usePushRegistration`](/v8/hooks/push/use-push-registration)
+- [`useAccounts`](/v8/hooks/auth/use-accounts)
+- [`useNotificationPreferences`](/v8/hooks/push/use-notification-preferences)
+- [Multi-Account](/v8/sdk/authentication/multi-account#push-notifications-per-account)
+- [Push Notifications in the SDK](/v8/sdk/push-notifications/overview)

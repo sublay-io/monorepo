@@ -1,6 +1,6 @@
 ---
 title: "Sign testing JWT"
-description: "Generate a signed JWT for testing external auth — development only"
+description: "Sign a user token for testing external authentication, in development only"
 icon: "plug"
 ---
 
@@ -11,68 +11,82 @@ icon: "plug"
 
 ## Overview
 
-Returns a function that calls the Sublay API to sign a JWT using your project's private key. This is intended **exclusively for development and testing** of external authentication flows — it lets you generate valid user JWTs from the client without setting up a backend.
+Returns a function that asks Sublay to sign a user token with your project's RSA private key, in the shape [external authentication](/v8/sdk/authentication/external) expects. Pass the token to `SublayProvider` as `signedToken` to try external sign-in before your own backend signs tokens. No one needs to be signed in, and the hook doesn't need to be inside `SublayProvider`.
 
 <Warning>
-**Never use this hook in production.** Calling this function exposes your project's private key in client-side code, which is a critical security vulnerability. In production, JWT signing must happen on your backend server. See the [External Authentication](/v8/sdk/authentication/external) guide.
+  **Never use this hook in production.** It needs your private key in the app, so anyone who has the app has the key and can sign in as any user. In production, sign tokens on your backend, as the [External Authentication](/v8/sdk/authentication/external) guide shows.
 </Warning>
 
 ## Usage Example
 
 ```tsx
-import { useSignTestingJwt } from "@sublay/react-js";
-import { useAuth } from "@sublay/react-js";
+import { useState, type ReactNode } from "react";
+import { SublayProvider, useSignTestingJwt } from "@sublay/react-js";
 
-function DevAuthHelper() {
+const PROJECT_ID = "5b8f0c1e-3a2d-4f6b-9c7e-1d2a3b4c5d6e";
+// Development only: a private key in an app is readable by anyone who has it.
+const TEST_PRIVATE_KEY = import.meta.env.VITE_SUBLAY_TEST_PRIVATE_KEY;
+
+export function DevApp({ children }: { children: ReactNode }) {
   const signTestingJwt = useSignTestingJwt();
-  const { signInWithToken } = useAuth();
+  const [signedToken, setSignedToken] = useState<string | null>(null);
 
   const signInAsTestUser = async () => {
     const token = await signTestingJwt({
-      projectId: "your-project-id",
-      privateKey: "your-private-key", // ⚠️ Development only
+      projectId: PROJECT_ID,
+      privateKey: TEST_PRIVATE_KEY,
       userData: {
-        id: "external-user-123",
+        id: "test-user-1",
         name: "Test User",
         email: "test@example.com",
       },
     });
-
-    if (token) {
-      await signInWithToken(token);
-    }
+    if (token) setSignedToken(token);
   };
 
-  return <button onClick={signInAsTestUser}>Sign in as test user</button>;
+  return (
+    <SublayProvider projectId={PROJECT_ID} signedToken={signedToken}>
+      <button onClick={signInAsTestUser}>Sign in as a test user</button>
+      {children}
+    </SublayProvider>
+  );
 }
 ```
 
 ## Parameters
 
+Passed to the returned function, as one object.
+
 <ParamField body="projectId" type="string" required>
-  Your Sublay project ID. The hook puts it in the request path (`POST /v8/:projectId/crypto/sign-testing-jwt/v2`), never the body; the token's `iss` is set from it.
+  Your Sublay project ID. It goes in the request path, and the token's `iss` is set from it.
 </ParamField>
 
 <ParamField body="privateKey" type="string" required>
-  Your project's private key, used to sign the JWT. This key is available in your Sublay dashboard. **Never expose this in production code.**
+  Your project's RSA private key, as the dashboard's external-auth settings give it (a PEM key encoded as Base64). For sign-in to accept the token, it must be the private half of the public key configured there.
 </ParamField>
 
 <ParamField body="userData" type="object" required>
-  The user data to encode in the JWT payload. Must include `id` (the external user's identifier). Additional fields are passed through as custom claims.
+  The user. `id`, the user's id in your app, is required and becomes the token's `sub`; send a non-empty string. The other fields become the token's `userData` claim, which sign-in reads as the user's [profile fields](/v8/sdk/authentication/external#userdata-fields) (`email`, `name`, `username`, `avatar` and the rest).
 
   ```ts
   {
-    id: string;           // Required: external user identifier
-    [key: string]: any;   // Optional: name, email, avatar, etc.
+    id: string;           // the user's id in your app
+    [key: string]: any;   // profile fields: name, email, avatar, …
   }
   ```
 </ParamField>
 
 ## Returns
 
-Returns `Promise<string | undefined>`. On success, resolves to a signed JWT string that can be passed to the external auth sign-in flow. On failure the error is logged and the promise resolves to `undefined`.
+`Promise<string | undefined>`. It resolves to the signed token: `RS256`, valid for 5 minutes, with `sub` (`userData.id`), `iss` (the project id), `aud` (`"sublay.io"`) and `userData` (the other fields). The promise never rejects: on any failure (no `projectId`, a missing `privateKey` or `userData.id`, a key that can't be read) the error is logged and it resolves to `undefined`.
 
 ## Notes
 
-- The function logs a console warning each time it is called as a reminder that it is not for production use.
-- Use the returned token with the external authentication flow described in [External Authentication](/v8/sdk/authentication/external).
+- Each call logs a console warning that the function is for testing only.
+- The token expires 5 minutes after it is signed: pass it to `SublayProvider` straight away.
+
+## See Also
+
+- [External authentication](/v8/sdk/authentication/external)
+- [Sign Testing JWT](/v8/api-reference/crypto/sign-testing-jwt): signs the same kind of token over HTTP
+- [Verify External User](/v8/api-reference/auth/verify-external-user)

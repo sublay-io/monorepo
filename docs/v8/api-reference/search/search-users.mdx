@@ -10,24 +10,22 @@ description: "Semantic search over project users"
 | **Bundle** | [`ai-search`](/v8/bundles) |
 | **Rate limit** | 30 requests per minute per IP |
 
-Performs vector-similarity search over user profiles in the project using AI embeddings. Returns the most semantically relevant user profiles for the given query.
+Finds the users whose profile (name, username and bio) is closest in meaning to a natural-language `query`, using AI embeddings, and returns them most similar first. It reads only: nothing is created or changed, apart from the user's AI usage. For a plain "username contains" lookup that needs no plan or bundle, use [Fetch User Suggestions](/v8/api-reference/users/fetch-user-suggestions).
 
-**Requires a paid plan with semantic search enabled.**
+It needs a paid plan (any plan but Free) as well as the `ai-search` bundle; a Free project gets `403 project/plan-required`.
 
-Send a user's access token as `Authorization: Bearer <token>` — missing token → `401`, invalid/expired token → `403` (refresh and retry). A service key is accepted too, and must name the user to search as in `actingUserId` (`400 search/missing-user-id` without it).
+Every search runs as one user: the signed-in user, or the user a service key names in `actingUserId`, which a key must send (`400 search/missing-user-id` without it). A request with no token gets a bare `401`, and a token that doesn't verify (an expired one included) a bare `403`; the SDKs refresh the access token and retry once.
 
-**AI needs a named user.** Every search runs as one user and counts against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps): the query's embedding tokens. A `query` longer than the project's question cap is refused (`400 search/query-too-long`), and a user over a limit gets `429 ai/user-limit-reached`.
-
-Users with a block between them and the user searching — the signed-in user, or the user a service key names in `actingUserId` — in either direction, are left out. Block filtering requires the `moderation` bundle.
+**AI limits.** Each search counts the query's embedding tokens against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps). A `query` longer than the project's question cap is refused (`400 search/query-too-long`), and a user over a limit gets `429 ai/user-limit-reached`.
 
 ## Body Parameters
 
 <ParamField body="query" type="string" required>
-  The natural language search query (e.g., a name, username, bio text, or description).
+  The natural-language search query (a name, a username, or words from a bio). Trimmed; an empty or blank one is refused (`400 search/invalid-body`). At most the project's question cap (`maxQuestionChars`, 2,000 characters by default) long, counted in Unicode code points (`400 search/query-too-long` past it).
 </ParamField>
 
 <ParamField body="limit" type="number" default={20}>
-  Maximum number of users to return. Maximum `50`.
+  Maximum number of users to return. A whole number from `1` to `50` (`400 search/invalid-body` otherwise). Blocked users are removed after the search, so fewer can come back.
 </ParamField>
 
 <ParamField body="include" type="string | string[]">
@@ -35,8 +33,20 @@ Users with a block between them and the user searching — the signed-in user, o
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user to search as. The results are exactly what that user's own access token would get, and the search counts against their AI limits. A service key without it gets `400 search/missing-user-id`. A user token always acts as its own user and must not send it (`400 search/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. The results are exactly what that user's own access token would get, and the search counts against their AI limits. A service key without it gets `400 search/missing-user-id`; one naming no user in the project gets `404 search/user-not-found`. A user token always acts as its own user and must not send it (`400 search/acting-user-not-allowed`).
 </ParamField>
+
+<Note>
+  Every field goes in the body. A body field sent in the query string returns `400 search/wrong-location`.
+</Note>
+
+## Who Can Be Found
+
+A user is searched by their profile text: their `name`, `username` and `bio`. Their other fields, and what they write, aren't searched (use [Search Content](/v8/api-reference/search/search-content) or [interest matching](/v8/interest-matching) for that).
+
+- **When a profile is indexed.** At sign-up with email and password, when an external sign-in creates the user, and whenever the user's `name`, `username` or `bio` changes. Users created another way (OAuth sign-in, [Fetch or Create User by Foreign ID](/v8/api-reference/users/fetch-or-create-user-by-foreign-id)) can't be found until one of those fields changes. Only profiles written while the project has a paid plan and the `ai-search` bundle are indexed.
+- **How soon.** A background job indexes profiles every 5 minutes, up to 50 per project per run. While a changed profile waits for it, the user isn't found at all; a user who clears all three fields can't be found.
+- **Who is left out.** Users with a block between them and the user searching, in either direction (with the `moderation` bundle), and deleted users. The searching user themselves and suspended users are not left out.
 
 ## Response
 
@@ -47,17 +57,46 @@ Returns the results under `data`, ordered by similarity (highest first). A searc
   "data": [
     {
       "similarity": 0.91,
-      "record": { ...User object... }
+      "record": {
+        "id": "0b9d5c3e-1f2a-4e6b-8c7d-9e0f1a2b3c4d",
+        "foreignId": null,
+        "role": "visitor",
+        "name": "Ada Park",
+        "username": "adapark",
+        "avatar": null,
+        "avatarFileId": null,
+        "bannerFileId": null,
+        "bio": "Frontend developer, design systems and accessibility.",
+        "birthdate": null,
+        "location": null,
+        "metadata": {},
+        "reputation": 42,
+        "createdAt": "2026-11-02T14:05:00.000Z",
+        "updatedAt": "2026-12-01T09:30:00.000Z"
+      }
     }
   ]
 }
 ```
 
-Each `record` is a full [User](/v8/data-models/user), with `avatarFile` and `bannerFile` only when `include` contains `files`.
+<ResponseField name="similarity" type="number">
+  How close the user's profile is to the query: cosine similarity, `1` for identical meaning. There is no cut-off, so the last results can be weak matches.
+</ResponseField>
+
+<ResponseField name="record" type="User">
+  The full [User](/v8/data-models/user), with `avatarFile` and `bannerFile` only when `include` contains `files`.
+</ResponseField>
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Body — 400">
+    Returned when `query` is missing or blank, `limit` isn't a whole number from `1` to `50`, `actingUserId` isn't a UUID, or `include` has a value other than `files`.
+
+    ```json
+    { "error": "limit: Too big: expected number to be <=50.", "code": "search/invalid-body", "param": "limit" }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "search/acting-user-not-allowed" }
@@ -76,13 +115,11 @@ Each `record` is a full [User](/v8/data-models/user), with `avatarFile` and `ban
     ```
     Returned when `query` is longer than the project's question cap (`maxQuestionChars`). Characters are counted as Unicode code points, so an emoji counts as one. `details.max` is the cap. Nothing is spent.
   </Accordion>
-  <Accordion title="Authentication Required — 401 / 403">
-    The endpoint requires an authenticated user. A missing token returns a bare `401`; an invalid or expired token returns a bare `403` — refresh the access token and retry.
-  </Accordion>
   <Accordion title="Plan Required — 403">
     ```json
     { "error": "Semantic search requires a paid plan.", "code": "project/plan-required" }
     ```
+    Returned when the project is on the Free plan.
   </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
@@ -113,3 +150,12 @@ Each `record` is a full [User](/v8/data-models/user), with `avatarFile` and `ban
     Returned when the user's AI usage can't be checked and the project has at least one per-user AI limit set. Nothing is spent; retry shortly.
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useSearchUsers`](/v8/hooks/search/use-search-users)
+- [Node SDK: `search.searchUsers`](/v8/node-sdk/search#searchusers)
+- [JavaScript SDK: `search.searchUsers`](/v8/js-sdk/search#searchusers)
+- [Fetch User Suggestions](/v8/api-reference/users/fetch-user-suggestions)
+- [Match Users](/v8/api-reference/match/match-users)
+- [Semantic Search & AI](/v8/semantic-search-ai)

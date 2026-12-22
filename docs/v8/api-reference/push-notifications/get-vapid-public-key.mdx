@@ -1,7 +1,7 @@
 ---
-title: "Get VAPID Public Key"
+title: "Fetch VAPID Public Key"
 api: "GET /v8/:projectId/push-notifications/vapid-public-key"
-description: "Retrieve the project's VAPID public key for Web Push subscriptions"
+description: "Read the project's VAPID public key, which a browser needs to subscribe to web push"
 ---
 
 | Request | `GET /v8/:projectId/push-notifications/vapid-public-key` |
@@ -10,57 +10,32 @@ description: "Retrieve the project's VAPID public key for Web Push subscriptions
 | **Bundle** | [`push`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Returns the VAPID (Voluntary Application Server Identification) public key for this project. The browser's `PushManager.subscribe()` requires this key as `applicationServerKey` when creating a Web Push subscription.
+Returns the project's VAPID public key. A browser passes it to `PushManager.subscribe()` as `applicationServerKey` to create a web push subscription that Sublay can send to. A subscription made with any other key can't receive Sublay's pushes.
 
-This endpoint is intentionally **unauthenticated** — a VAPID public key is not a secret (only the matching private key, which is never returned by any endpoint, provides security). The `webPushTokenAdapter` calls this automatically before the user has signed in, which is a common browser pattern.
+The key is public by design: it is meant to be shipped in client code, and anyone can read it without signing in. Only the matching private key, which no endpoint returns, can send to the subscriptions. [`webPushTokenAdapter`](/v8/hooks/push/use-push-registration#platform-adapters) reads this endpoint for you when it registers a browser.
 
-Returns `{ publicKey: null }` if the `web-push` provider has not been configured for the project.
+The key exists once web push is enabled in the dashboard (**Settings → Push Notifications → Push Providers**). It stays the same until web push is removed there and enabled again: that makes a new key, and browsers subscribed with the old one get no more pushes until they subscribe again.
 
 ## Response
 
 <ResponseField name="publicKey" type="string | null">
-  The Base64url-encoded VAPID public key, or `null` if Web Push is not configured.
+  The VAPID public key, Base64url-encoded. `null` when web push isn't enabled for the project, or is switched off; subscribing is then impossible, and a send to a web device answers `credentials_not_configured`.
 </ResponseField>
 
 ```json
-{ "publicKey": "BGE1YqnfxcY...Bm7uB4" }
+{ "publicKey": "BGE1YqnfxcYt0n6qPqk4mWl7x2rN0b5Jc8Qe2zYvXo3uT9sA1dK7hF4gL6pR8wE0iU2yB3nM5cV7xZ9aS1dF3gBm7uB4" }
 ```
 
 ## Error Responses
 
-<AccordionGroup>
-  <Accordion title="Bundle Not Installed — 403">
-    ```json
-    {
-      "error": "This endpoint needs tables that aren't installed in this project (PushProviderConfigs, PushDevices, NotificationPreferences). Install their bundle from the dashboard.",
-      "code": "database/tables-not-available",
-      "missingTables": ["PushProviderConfigs", "PushDevices", "NotificationPreferences"],
-      "bundleId": "push",
-      "dashboardUrl": "https://…/<projectId>/database"
-    }
-    ```
-  </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    { "error": "Internal server error.", "code": "push-vapid-key/server-error" }
-    ```
-  </Accordion>
-  <Accordion title="Bundle Provisioning — 503">
-    ```json
-    {
-      "error": "The \"push\" bundle is being installed for this project. Try again shortly.",
-      "code": "database/tables-provisioning",
-      "missingTables": ["PushProviderConfigs", "PushDevices", "NotificationPreferences"],
-      "bundleId": "push"
-    }
-    ```
-    Returned while the `push` bundle is mid-install. Retry shortly.
-  </Accordion>
-</AccordionGroup>
+This endpoint has no errors of its own; it can return only the [shared errors](/v8/api-reference/getting-started#shared-errors), such as the `push` bundle missing.
 
-**Rate limit:** 50 requests per 5 minutes per IP. Exceeding it returns `429` `request/rate-limited`.
+<AccordionGroup>
+</AccordionGroup>
 
 ## See Also
 
-- [Push Notifications overview](/v8/push-notifications)
 - [`usePushRegistration`](/v8/hooks/push/use-push-registration)
+- [Register Device](/v8/api-reference/push-notifications/register-device)
+- [Web push setup](/v8/sdk/push-notifications/overview#web-push)
+- [Push Notifications](/v8/push-notifications)

@@ -10,51 +10,45 @@ description: "AI-powered Q&A grounded in your project's content"
 | **Bundle** | [`ai-search`](/v8/bundles) |
 | **Rate limit** | 10 requests per minute per IP |
 
-Answers a natural language question using content from your project as context. The endpoint first performs semantic retrieval to find relevant content, then sends the context to an LLM to generate a grounded answer. Responds via **Server-Sent Events (SSE)** for streaming output.
+Answers a natural-language question from your project's content. It runs the same search as [Search Content](/v8/api-reference/search/search-content), gives the closest matching text to an AI model as context, and streams the model's answer back as **Server-Sent Events (SSE)**, followed by the records it searched. It reads only: nothing is created or changed, apart from the user's AI usage.
 
-**Requires a paid plan with semantic search enabled.**
+It needs a paid plan (any plan but Free) as well as the `ai-search` bundle; a Free project gets `403 project/plan-required`.
 
-Send the user's access token as `Authorization: Bearer <token>`. Requests without a valid token are rejected before any work is done — missing token → `401`, invalid/expired token → `403` (refresh the access token and retry). A service key is accepted too, and must name the user to ask as in `actingUserId` (`400 search/missing-user-id` without it); it then gets exactly what that user's own token would get.
+Every Ask runs as one user: the signed-in user, or the user a service key names in `actingUserId`, which a key must send (`400 search/missing-user-id` without it). A key gets exactly what that user's own token would get. A request with no token gets a bare `401`, and a token that doesn't verify (an expired one included) a bare `403`; the SDKs refresh the access token and retry once. All of these come before the stream opens, as ordinary responses.
 
-**AI needs a named user.** Every Ask runs as one user and counts against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps): the question's embedding tokens, the tokens the model reads (the question and the content it's given) and the tokens it writes. A `query` longer than the project's question cap is refused (`400 search/query-too-long`); a user who doesn't have enough left gets `429 ai/user-limit-reached`; and the answer stops at the project's answer cap or at what's left of the user's written tokens, whichever is smaller (`finishReason` in the `done` event says which).
+**AI limits.** Every Ask counts against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps): the question's embedding tokens, the tokens the model reads (the question and the content it's given) and the tokens it writes. A `query` longer than the project's question cap is refused (`400 search/query-too-long`); a user who doesn't have enough left gets `429 ai/user-limit-reached`; and the answer stops at the project's answer cap or at what's left of the user's written tokens, whichever is smaller (`finishReason` in the `done` event says which).
 
 ## Body Parameters
 
 <ParamField body="query" type="string" required>
-  The question to answer. Typos and ambiguous phrasing are handled gracefully.
+  The question to answer. Typos and loose phrasing are fine: the model is told to read the question generously. Trimmed; an empty or blank one is refused (`400 search/invalid-body`). At most the project's question cap (`maxQuestionChars`, 2,000 characters by default) long, counted in Unicode code points (`400 search/query-too-long` past it).
 </ParamField>
 
 <ParamField body="sourceTypes" type="string[]" default='["entity", "comment", "message"]'>
-  Content types to use as context. Any combination of `entity`, `comment`, `message`.
+  Content types to draw on: any of `entity`, `comment`, `message`. Repeated values count once. Any other value is refused (`400 search/invalid-body`).
 </ParamField>
 
 <ParamField body="spaceId" type="string">
-  Restrict the context lookup to a specific space. It narrows the lookup; it never widens what the user can read. Without `includeChildSpaces`, a space the user can't read, or one that doesn't exist, gives no context and an empty `sources` array, not an error.
+  Only draw on content in this space (UUID), counted as on [Search Content](/v8/api-reference/search/search-content#param-space-id). It narrows the lookup; it never widens what the user can read. Without `includeChildSpaces`, a space the user can't read, or one that doesn't exist, gives no context: the "couldn't find" answer and an empty `sources` array, not an error.
 </ParamField>
 
 <ParamField body="includeChildSpaces" type="boolean" default={false}>
-  Only applies with a `spaceId`. When `true`, the context lookup also includes every space nested under it — children, grandchildren, the whole subtree at any depth — not just the named space. Use it to ask across a space and all of its sub-spaces at once. Only the spaces in the subtree the user can read are used: a readable sub-space is used even when the user can't read the named space itself, whose own content is then left out. Ignored without a `spaceId`.
+  Only applies with a `spaceId`. When `true`, the lookup also includes every space nested under it — children, grandchildren, the whole subtree at any depth — so you can ask across a space and all of its sub-spaces at once. Only the spaces in the subtree the user can read are used: a readable sub-space is used even when the user can't read the named space itself, whose own content is then left out. Ignored without a `spaceId`.
 </ParamField>
 
 <ParamField body="conversationId" type="string">
-  Restrict message context lookup to a specific conversation.
+  Only draw on chat messages in this conversation (UUID). Entities and comments belong to no conversation, so sending it leaves them out. It never widens what the user can read.
 </ParamField>
 
 <ParamField body="include" type="string | string[]">
   `files` — adds every file record to each source's `record`, as on [Search Content](/v8/api-reference/search/search-content). The answer itself is unaffected. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. In the body, as a string or an array; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
-<ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user to ask as. The context follows that user's access — their chats, their blocks — and the Ask counts against their AI limits. A service key without it gets `400 search/missing-user-id`. A user token always acts as its own user and must not send it (`400 search/acting-user-not-allowed`).
-</ParamField>
-
 <ParamField body="limit" type="number" default={20}>
-  Maximum number of content chunks to retrieve for context. Maximum `50`.
+  How many records to search for: the most similar ones become the `sources`, and the context is taken from them. A whole number from `1` to `50` (`400 search/invalid-body` otherwise).
 </ParamField>
 
-### Space-scoped Reputation
-
-This endpoint has a space in context, so it accepts the opt-in reputation params, in the body with the other fields (`spaceReputationDescendants` as a JSON boolean). They add a `spaceReputation` field to each source record's populated `user`, alongside the always-present `reputation` total. Only spaces the viewer can read count: a space they can't read reads `0` (see [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation)). Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation) for the full contract.
+The two reputation fields add a `spaceReputation` field to each source record's populated `user`, alongside the always-present `reputation` total (`spaceReputationDescendants` as a JSON boolean). Only spaces the viewer can read count: a space they can't read reads `0`. Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation) for the full contract.
 
 <ParamField body="spaceReputationId" type="string">
   Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
@@ -70,38 +64,51 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
   `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
 </ParamField>
 
+<ParamField body="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as. The context follows that user's access — their spaces, their chats, their blocks — and the Ask counts against their AI limits. A service key without it gets `400 search/missing-user-id`; one naming no user in the project gets `404 search/user-not-found`. A user token always acts as its own user and must not send it (`400 search/acting-user-not-allowed`).
+</ParamField>
+
 <Note>
   Every field goes in the body. A body field sent in the query string returns `400 search/wrong-location`.
 </Note>
 
+## What the Answer Draws On
+
+1. The question is embedded and the `limit` most similar records are found, with exactly the rules of [Search Content](/v8/api-reference/search/search-content#what-is-left-out): only spaces the user can read, only chats they can read, nothing deleted, removed, drafted or by a user they are block-edged with. Content becomes available as it does for search, within about 5 minutes of being written (see [When content becomes searchable](/v8/api-reference/search/search-content#when-content-becomes-searchable)).
+2. From those records, the pieces of text with a similarity of at least `0.35` are given to the model, most similar first, up to 12,000 characters in all. The model gets each piece's text and kind (entity, comment or message) only: no authors, ids, dates or links.
+3. The model is told to answer only from that context and to say so when it isn't enough.
+
+When no piece reaches `0.35`, the model isn't called: the answer is "I couldn't find any relevant content to answer your question.", `sources` is empty, and no model tokens are spent.
+
+Because the model doesn't see ids, the answer never points at a source itself. Show the `sources` next to the answer as the records it was drawn from.
+
 ## Response
 
-The response is a **Server-Sent Events** stream with `Content-Type: text/event-stream`. Three event types are emitted:
+`200` with `Content-Type: text/event-stream`. Each event is an `event:` line and a JSON `data:` line, followed by a blank line. The events come in this order:
 
-**`token`** — streamed LLM answer tokens:
-```
-event: token
-data: {"content": "Based on"}
+1. **`token`**, many times: the next piece of the answer text.
 
-event: token
-data: {"content": " the discussion..."}
-```
+   ```
+   event: token
+   data: {"content":"Based on"}
 
-**`sources`** — the content records used as context, sent after the answer is complete:
-```
-event: sources
-data: [{"sourceType": "entity", "similarity": 0.87, "record": {...}}, ...]
-```
+   event: token
+   data: {"content":" the discussion..."}
+   ```
 
-Each source object follows the same shape as the [Search Content](/v8/api-reference/search/search-content) response — `sourceType`, `similarity`, and a fully populated `record`. An empty array is sent when no relevant context was found.
+2. **`sources`**, once, after the answer: the records the search found, in the shape of [Search Content](/v8/api-reference/search/search-content#response) results (`sourceType`, `similarity`, `record`), most similar first. They include every record found, also those whose text didn't make it into the context. `[]` when nothing reached the threshold.
 
-The answer is generated only from content the user (the signed-in user, or the `actingUserId` a service key sends) can see: content by users they are block-edged with (in either direction), comments on an entity whose author has blocked them, and comments their author deleted, are never used as context or returned as sources. Entities and comments come only from spaces the user can read: they can see the space and either are an active member of it, or its `readingPermission` is `"anyone"` and they can read the space above it (see [Who can read content](/v8/data-models/space#who-can-read-content)). A comment counts as being in its entity's space; content in no space is always included. Chat messages come only from conversations the user can read in the chat itself: ones they're an active member of, and, for a conversation they left or were removed or banned from, messages sent before they left. A space chat counts only while the user is an active member of its space and can see it, so a former member of the space gets none of its messages. `conversationId` narrows the search; it never widens what the user can read. Messages their author deleted or a moderator removed are never returned.
+   ```
+   event: sources
+   data: [{"sourceType":"entity","similarity":0.87,"record":{"id":"6f1c2e8a-4b7d-4c3e-9a51-2d8e7f0b1c34","title":"Onboarding tips for new team leads"}}]
+   ```
 
-**`done`** — signals the stream is finished, and says why the answer stopped:
-```
-event: done
-data: {"finishReason": "complete"}
-```
+3. **`done`**, once: the stream is finished, and why the answer stopped.
+
+   ```
+   event: done
+   data: {"finishReason":"complete"}
+   ```
 
 | `finishReason` | Meaning |
 |---|---|
@@ -111,18 +118,26 @@ data: {"finishReason": "complete"}
 | `modelLimit` | The answer reached the model's own output maximum (the project has no answer cap). |
 | `contentFilter` | The model's content filter stopped the answer. |
 
-<Note>
-  If no relevant content is found above the similarity threshold, the LLM response is skipped and the answer event immediately says "I couldn't find any relevant content to answer your question.", followed by an empty `sources` array and `done` with `finishReason: "complete"`. No model tokens are spent, so this answer is given even to a user with no `writtenTokens` left.
-</Note>
+If the server fails after the stream has opened, it sends one **`error`** event and ends the stream; no `sources` or `done` follow, and the tokens already sent stay:
+
+```
+event: error
+data: {"error":"Internal server error.","code":"search/server-error"}
+```
+
+If the client disconnects mid-answer, the server stops the model; what was read and written up to then counts against the user's limits.
 
 ## Error Responses
 
+All of these are sent before the stream opens, as JSON with their status.
+
 <AccordionGroup>
-  <Accordion title="Wrong Location — 400">
+  <Accordion title="Invalid Body — 400">
+    Returned when `query` is missing or blank, `limit` isn't a whole number from `1` to `50`, `sourceTypes` contains a value other than `entity`, `comment` or `message`, `spaceId`, `conversationId` or `actingUserId` isn't a UUID, `includeChildSpaces` or `spaceReputationDescendants` isn't a boolean, `include` has a value other than `files`, or `spaceReputationId` isn't a UUID, `none` or `context`.
+
     ```json
-    { "error": "`spaceReputationId` goes in the request body on this endpoint.", "code": "search/wrong-location", "param": "spaceReputationId" }
+    { "error": "limit: Too big: expected number to be <=50.", "code": "search/invalid-body", "param": "limit" }
     ```
-    Returned when a body field — `query`, `actingUserId`, `spaceReputationId`, `spaceReputationDescendants` or any other — is sent in the query string.
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     ```json
@@ -142,14 +157,11 @@ data: {"finishReason": "complete"}
     ```
     Returned when `query` is longer than the project's question cap (`maxQuestionChars`). Characters are counted as Unicode code points, so an emoji counts as one. `details.max` is the cap. Nothing is spent.
   </Accordion>
-  <Accordion title="Authentication Required — 401 / 403">
-    The endpoint requires a user token or a service key. A missing token returns a bare `401`; an invalid or expired token returns a bare `403` — refresh the access token and retry. These are returned before streaming starts.
-  </Accordion>
   <Accordion title="Plan Required — 403">
     ```json
     { "error": "Semantic search requires a paid plan.", "code": "project/plan-required" }
     ```
-    Only returned when headers have not yet been sent (i.e., before streaming starts).
+    Returned when the project is on the Free plan.
   </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
@@ -179,11 +191,13 @@ data: {"finishReason": "complete"}
     ```
     Returned when the user's AI usage can't be checked and the project has at least one per-user AI limit set. Like the 429, it can come at either check: at the first, nothing is spent; at the second (once the context is retrieved), the question's embedding was already spent and counts. It always comes before the stream opens. Retry shortly.
   </Accordion>
-  <Accordion title="Error Event (during stream)">
-    If an error occurs after streaming starts:
-    ```
-    event: error
-    data: {"error": "Internal server error.", "code": "search/server-error"}
-    ```
-  </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useAskContent`](/v8/hooks/search/use-ask-content)
+- [Node SDK: `search.askContent`](/v8/node-sdk/search#askcontent)
+- [JavaScript SDK: `search.askContent`](/v8/js-sdk/search#askcontent)
+- [Search Content](/v8/api-reference/search/search-content)
+- [Fetch AI Usage](/v8/api-reference/ai/usage)
+- [Semantic Search & AI](/v8/semantic-search-ai)

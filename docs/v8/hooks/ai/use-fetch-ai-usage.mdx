@@ -16,29 +16,56 @@ icon: "plug"
 
 Reading usage spends nothing and never counts against a limit. A user who has reached a limit still gets their usage, with `used` at or above `max`.
 
-**Requires a paid plan with semantic search enabled.**
+The user must be signed in, and the project needs a paid plan; no bundle is needed. Nothing loads on mount: call the function when you want fresh numbers, such as after each search or Ask.
 
 ## Usage Example
 
-```tsx
-import { useFetchAiUsage, type AiUsage } from "@sublay/react-js";
-import { useEffect, useState } from "react";
+How much AI the signed-in user has left, loaded again when they switch accounts. The old account's numbers are cleared first, so they never show under the new one.
 
-function AiAllowance() {
+```tsx
+import { useEffect, useState } from "react";
+import { useFetchAiUsage, useUser } from "@sublay/react-js";
+import type { AiUsage } from "@sublay/react-js";
+
+function remaining({ used, max }: { used: number; max: number | null }): string {
+  return max === null ? "no limit" : `${Math.max(0, max - used).toLocaleString()} left`;
+}
+
+export function AiAllowance() {
+  const { user } = useUser();
   const fetchAiUsage = useFetchAiUsage();
   const [usage, setUsage] = useState<AiUsage | null>(null);
+  const [failed, setFailed] = useState<boolean>(false);
 
   useEffect(() => {
-    fetchAiUsage().then(setUsage).catch(() => setUsage(null));
-  }, [fetchAiUsage]);
+    setUsage(null);
+    setFailed(false);
+    if (!user?.id) return;
 
-  if (!usage) return null;
-  const { used, max } = usage.writtenTokens;
+    let cancelled = false;
+    fetchAiUsage()
+      .then((next) => {
+        if (!cancelled) setUsage(next);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, fetchAiUsage]);
+
+  if (!user) return null;
+  if (failed) return <p>AI usage isn't available right now.</p>;
+  if (!usage) return <p>Loading AI usage…</p>;
+
   return (
-    <p>
-      {max === null ? "No limit on answers" : `${Math.max(0, max - used)} answer tokens left`}
-      {" "}until {new Date(usage.resetsAt).toLocaleString()}
-    </p>
+    <div>
+      <p>Search and questions: {remaining(usage.embeddingTokens)}</p>
+      <p>Answers read: {remaining(usage.readTokens)}</p>
+      <p>Answers written: {remaining(usage.writtenTokens)}</p>
+      <p>Resets {new Date(usage.resetsAt).toLocaleString()}</p>
+    </div>
   );
 }
 ```
@@ -60,7 +87,7 @@ The function resolves to an `AiUsage`:
 </ResponseField>
 
 <ResponseField name="readTokens" type="{ used: number; max: number | null }">
-  Tokens the AI model read to answer the user's Asks. `max` is `null` when the project has no limit for it.
+  Tokens the AI model read to answer the user's Asks: the questions and the content given with them. `used` is this period's usage; `max` is the project's limit, or `null` when there is none.
 </ResponseField>
 
 <ResponseField name="writtenTokens" type="{ used: number; max: number | null }">
@@ -68,11 +95,24 @@ The function resolves to an `AiUsage`:
 </ResponseField>
 
 <ResponseField name="embeddingTokens" type="{ used: number; max: number | null }">
-  Tokens embedded from the user's own searches, Asks and directed matches.
+  Tokens embedded from the user's own searches, Asks and `directed` matches. Background indexing of the project's content doesn't count.
 </ResponseField>
 
 `used` includes the user's requests still in progress.
 
 ## Error Codes
 
-The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror): `403 project/plan-required` on the free plan, and `503 ai/limits-unavailable` when the usage can't be read right now (retry shortly). See [Fetch AI Usage](/v8/api-reference/ai/usage).
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it: outside a project.
+
+| Code | Meaning |
+|---|---|
+| `project/plan-required` | The project is on the Free plan |
+| `ai/limits-unavailable` | The usage can't be read right now; retry shortly |
+
+See [Fetch AI Usage](/v8/api-reference/ai/usage#error-responses) for the full list.
+
+## See Also
+
+- [Fetch AI Usage](/v8/api-reference/ai/usage)
+- [Per-user limits and caps](/v8/semantic-search-ai#per-user-limits-and-caps)
+- [`useAskContent`](/v8/hooks/search/use-ask-content)

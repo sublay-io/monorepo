@@ -1,41 +1,54 @@
 ---
 title: "Webhooks"
-description: "How Sublay calls your server — event notifications, validation hooks, and signature verification"
+description: "How Sublay calls your server: the events it sends, validation webhooks that can refuse a change, and signature verification"
 icon: "webhook"
 ---
 
-Sublay can call your server when things happen in your project. **Project webhooks** deliver broadcast and validation events for the project as a whole, configured once in the project dashboard. They use HTTP POST with HMAC-SHA256 signatures.
+Sublay can call your server when things happen in your project: to tell it about a change after it is saved (**broadcast events**), or to ask it to approve a change before it is saved (**validation events**). This page lists every event, what it carries, how to verify that a request came from Sublay, and how to answer a validation event.
 
 ## Configuration
 
-Webhooks are configured per project in the dashboard. You need to set:
+Webhooks are set per project on the dashboard's **Settings → Webhooks** page:
 
-- **Webhook URL** — the endpoint on your server that Sublay will call
-- **Webhook secret** — a shared secret used to sign outgoing requests and verify incoming responses
-- **Subscribed events** — the specific event types you want to receive (you only get called for events you opt into)
+- **Webhook URL**: the endpoint on your server that Sublay calls with `POST`. Every event goes to this one URL; read `type` to tell them apart.
+- **Webhook Secret**: the shared secret Sublay signs each request with, and checks your answers to validation events against. Without both a URL and a secret, Sublay sends nothing.
+- **Events to Subscribe**: the events you want. Sublay calls you only for the events you tick (shown by their names, such as **Comment Created** for `comment.created` and **Comment Created (Complete)** for `comment.created.complete`). An event that belongs to a bundle can be ticked only when the project has that bundle. The list doesn't include the `workspace.*` events, and there is no other way to subscribe to them.
+
+The **Test Webhook** card on the same page sends a sample of the event you pick to the address in the **Webhook URL** field, signed with your saved webhook secret. It sends only an event the project is already subscribed to (ticked and saved). For any other event, nothing is sent. The sample's `data` is made up: build your handler from the payloads described on this page, not from the sample.
+
+Only the events below are sent. Custom tables send none, and deleting a user, entity, comment, space or message has no event of its own. Deleting a user can still send `workspace.*` events for the workspaces it changes.
 
 ## Event Types
 
 ### Broadcast Events (Non-blocking)
 
-These fire after an operation completes. Your server is notified but the original operation is not affected by your response.
+These are sent after the change is saved and the request that made it has answered. Your answer is ignored and a failed delivery is not retried. No request waits for you, but the push notification for a `notification.created` event is sent only after your endpoint has answered, so answer `2xx` quickly and do slow work afterwards.
 
-| Event | Fires when |
-|-------|-----------|
-| `user.created.complete` | A new user has been created |
-| `user.updated.complete` | A user's profile has been updated |
-| `entity.created.complete` | A new entity has been created, drafts included (check `isDraft`). Not sent again when a draft is published, and not sent for an entity created by `createIfNotFound` |
-| `entity.updated.complete` | An entity has been updated |
-| `comment.created.complete` | A new comment has been created |
-| `comment.updated.complete` | A comment has been updated |
-| `space.created.complete` | A new space has been created |
-| `space.updated.complete` | A space has been updated |
-| `message.created.complete` | A new chat message has been sent |
-| `notification.created` | An app notification was created for a user |
+| Event | Bundle | Sent when |
+|-------|--------|-----------|
+| `user.created.complete` | None | A user was created: by email sign-up, a provider (OAuth) sign-in, or an external-auth sign-in |
+| `user.updated.complete` | None | A user's profile was updated |
+| `entity.created.complete` | `entities` | An entity was created, drafts included (check `isDraft`). Not sent again when a draft is published, and not sent for an entity created by `createIfNotFound` |
+| `entity.updated.complete` | `entities` | An entity was updated |
+| `comment.created.complete` | `comments` | A comment was created |
+| `comment.updated.complete` | `comments` | A comment was updated |
+| `space.created.complete` | `spaces` | A space was created |
+| `space.updated.complete` | `spaces` | A space was updated |
+| `message.created.complete` | `chat` | A chat message was sent |
+| `notification.created` | `notifications` | An app notification was created for a user, once per notification (none for `system` notifications) |
+| `workspace.invite.created` | `workspaces` | A workspace invitation was created, or a pending one renewed by inviting the same person again |
+| `workspace.invite.accepted` | `workspaces` | An invitation was accepted |
+| `workspace.invite.declined` | `workspaces` | An invitation was declined |
+| `workspace.invite.revoked` | `workspaces` | An invitation was revoked |
+| `workspace.deleted` | `workspaces` | A workspace was deleted, once per workspace in the deleted subtree |
+| `workspace.member.added` | `workspaces` | Someone became a member of a workspace |
+| `workspace.member.removed` | `workspaces` | Someone stopped being a member of a workspace |
 
-The `notification.created` event is the primary mechanism for bridging Sublay's in-app notification system to push notifications, email, or any other delivery channel your app uses.
+The user, entity and space events carry the saved record in `data` (the user without its password data), and the comment events the comment's main fields (see below). The other events carry:
 
-The `message.created.complete` event's `data` carries the `message`, its `sender`, the `conversationType`, and who it's for: `recipientIds` lists the conversation's active members who can see the conversation, other than the sender and anyone who had it open over a real-time connection when the message was sent. In a space chat, `recipientIds` lists only active members of the space who can see it ([visibility](/v8/data-models/space#visibility)), even if someone else still holds an active conversation membership. Muted members are included. `recipientIds` holds at most 500 ids; `totalRecipientCount` is the full count.
+- **`message.created.complete`**: `{ message, sender, conversationType, recipientIds, totalRecipientCount }`. `message` has `id`, `conversationId`, `content`, `gif`, `mentions`, `parentMessageId`, `metadata` and `createdAt`; `sender` has `id`, `name`, `username` and `avatar`. `recipientIds` lists who the message is for: the conversation's active members who can see it, other than the sender and the members connected to chat in real time when it was sent, who receive it live. In a space chat, only active members of the space who can see it ([visibility](/v8/data-models/space#visibility)) are listed, even if someone else still holds an active conversation membership. Muted members are included. Leaving out connected members is best effort, so a member who received the message live can still be listed. `recipientIds` holds at most 500 ids; `totalRecipientCount` is the full count.
+- **`notification.created`**: `{ projectId, userId, type, action, metadata }`: the recipient, the [notification type](/v8/data-models/app-notification), its action and its metadata. It has no `id`, `isRead` or `createdAt`. Use it to deliver notifications through a channel of your own, such as email or SMS; [Webhook integration](/v8/sdk/app-notifications/webhook-integration) has the details. Push notifications don't need it: with the [`push` bundle](/v8/push-notifications), Sublay sends them itself, after your endpoint has answered this webhook.
+- **The `workspace.*` events**: ids only, `{ invitationId, workspaceId }` on the `invite` events, `{ workspaceId }` on `workspace.deleted` and `{ workspaceId, userId }` on the `member` events. [Workspace webhooks](/v8/sdk/workspaces/webhooks) explains when each is sent.
 
 The entity events' `data` (`entity.created.complete`, `entity.updated.complete`) carries the entity, with its `files` (signed links, in order, images with their variants) whenever the files-images bundle is installed, whatever the request asked for.
 
@@ -43,55 +56,65 @@ Every file link in a payload (a File's `originalPath` and variant `publicPath`, 
 
 The space events' `data` carries the space's fields, `postingPermission` among them: `"anyone"`, `"members"`, or `"team"` (only the space's admins and moderators, including those of the spaces above it, may post).
 
-The comment events' `data` — here and in the `comment.created` / `comment.updated` validation events below — carries the comment's fields. A reply names its parent comment in `parentCommentId`. For a top-level comment it is `null`, except in the `comment.created` validation event, which leaves it out (see [Fields with no value](#fields-with-no-value)).
+The comment events' `data` carries `id`, `foreignId`, `userId`, `entityId`, `parentCommentId`, `content`, `metadata`, `createdAt` and `updatedAt`. The `comment.created` validation event carries the new comment's `foreignId`, `userId`, `entityId`, `parentCommentId`, `content`, `mentions`, `referencedCommentId`, `attachments` and `metadata`, and `comment.updated` the same fields as the broadcast events. A reply names its parent comment in `parentCommentId`, and again, with the same value, in `parentId`. For a top-level comment both are `null`, except in the `comment.created` validation event, which leaves them out (see [Fields with no value](#fields-with-no-value)).
 
 ### Validation Events (Blocking)
 
-These fire before an operation is committed. Sublay waits for your response. If you respond with `{ "valid": true }`, the operation proceeds. Any other response (or no response) causes the operation to be rejected.
+These are sent before the change is saved, and the request waits for your answer. The change goes ahead only when you answer `2xx` with `{ "valid": true }` and a valid `X-Response-Signature` (see [Responding to Validation Events](#responding-to-validation-events)). Anything else refuses it: `{ "valid": false }`, any other body, a missing or wrong signature, a non-`2xx` status, or no answer at all.
 
-| Event | Fires when |
-|-------|-----------|
-| `user.created` | A new user is about to be created |
-| `user.updated` | A user profile is about to be updated |
-| `entity.created` | A new entity is about to be created |
-| `entity.updated` | An entity is about to be updated |
-| `comment.created` | A new comment is about to be created |
-| `comment.updated` | A comment is about to be updated |
-| `space.created` | A new space is about to be created |
-| `space.updated` | A space is about to be updated |
-| `message.created` | A chat message is about to be sent |
+| Event | Bundle | Sent when |
+|-------|--------|-----------|
+| `user.created` | None | A user is about to be created |
+| `user.updated` | None | A user's profile is about to be updated |
+| `entity.created` | `entities` | An entity is about to be created, `createIfNotFound` and draft publishing included |
+| `entity.updated` | `entities` | An entity is about to be updated |
+| `comment.created` | `comments` | A comment is about to be created |
+| `comment.updated` | `comments` | A comment is about to be updated |
+| `space.created` | `spaces` | A space is about to be created |
+| `space.updated` | `spaces` | A space is about to be updated |
+| `message.created` | `chat` | A chat message is about to be sent |
 
-When the project requires email verification before sign-in, the `user.created` validation webhook runs on every email/password sign-up, including one for an email that already has an account, where nothing is then created. `user.created.complete` fires when the account is created at sign-up, before the user has confirmed their email.
+`data` carries the record as it will be saved (see [Fields with no value](#fields-with-no-value)). `message.created` carries the same keys as `message.created.complete`, but its `message` has no `id` or `createdAt` yet, its `sender` has only the sender's `id` (`name`, `username` and `avatar` are `null`), `recipientIds` is empty and `totalRecipientCount` is `0`.
 
-The `user.created` validation webhook also runs when a provider sign-in (OAuth) is about to create a new user; a refusal ends that sign-in with `error=server_error`. `user.created.complete` is sent for users created by a provider sign-in too.
+When the project requires email verification before sign-in, the `user.created` validation webhook runs on every email/password sign-up, including one for an email that already has an account, where nothing is then created. `user.created.complete` is sent when the account is created at sign-up, before the user has confirmed their email.
+
+The `user.created` validation webhook also runs when a provider sign-in (OAuth) or an external-auth sign-in is about to create a new user. A refusal ends a provider sign-in with `error=server_error`, and an external-auth sign-in with `400 auth/webhook-validation-failed`.
+
+A refused request fails with `400` and the code `<area>/webhook-validation-failed` (for example `comment/webhook-validation-failed`), and nothing is saved. Its `error` is the `message` from your answer, with a period added when it doesn't already end a sentence. With no `message`, it is `Validation rejected.`. On a non-`2xx` answer, it is the `error` field of your body, or `Webhook request failed.` when the body has no `error` or your server can't be reached. An answer without a valid `X-Response-Signature` gives `Missing response signature.` or `Invalid response signature.` in place of your `message`, so sign refusals too.
 
 <Note>
-  If no webhook is configured for your project, or if an event type is not in your subscribed list, all validation webhooks pass automatically — your server does not need to be present for your project to function.
+  If no webhook is set for your project, or an event isn't one you subscribed to, its validation passes without a call: your server doesn't need to be up for your project to work.
 </Note>
 
 <Warning>
-  Validation webhooks are synchronous. A slow or unavailable webhook endpoint will block the operation and cause it to fail. Ensure your webhook handler is fast and reliable.
+  Validation webhooks are synchronous, and Sublay sets no time limit on them. A slow endpoint slows every request that triggers the event, and one that is down makes them fail. Keep the handler fast and reliable.
 </Warning>
 
 ## Payload Format
 
-All webhook deliveries use the same envelope:
+Every request has the same envelope:
 
 ```json
 {
   "type": "space.updated",
-  "projectId": "your-project-id",
-  "actingUserId": "user_7",
-  "data": { ... }
+  "projectId": "5d1c8e2a-7b4f-4a3e-9c6d-1e2f3a4b5c6d",
+  "actingUserId": "3f8e2d1c-6b5a-4978-8a1b-2c3d4e5f6a7b",
+  "data": {
+    "id": "8e7d6c5b-4a39-4281-b7f6-e5d4c3b2a190",
+    "name": "Trail Runners",
+    "slug": "trail-runners",
+    "description": null,
+    "postingPermission": "members"
+  }
 }
 ```
 
 | Field | Description |
 |-------|-------------|
-| `type` | The event type string (see tables above) |
+| `type` | The event's name, as in the tables above |
 | `projectId` | Your Sublay project ID |
 | `actingUserId` | The user who acted: the signed-in user, or the user a service key acts as (named in `actingUserId`). `null` when no user acted. See [Who acted](#who-acted) |
-| `data` | The event payload — the created/updated object or notification data |
+| `data` | The event's payload, described above for each event |
 
 ### Who Acted
 
@@ -111,7 +134,7 @@ The update events (`user.updated`, `entity.updated`, `comment.updated`, `space.u
 
 Validation events carry the write as it will be saved, and broadcast events carry the saved record. A field with no value appears like this:
 
-- **Create events** (`user.created`, `entity.created`, `comment.created`, `message.created`, `space.created`) leave out every field of the new record that has no value, whether the request left it out, sent `null` or sent it blank. A top-level comment has no `parentCommentId`. In `message.created` the rule covers the `message` object, so a message that isn't a reply has no `parentMessageId`; the payload's `sender` (`name`, `username`, `avatar`) can still hold `null`s.
+- **Create events** (`user.created`, `entity.created`, `comment.created`, `message.created`, `space.created`) leave out every field of the new record that has no value, whether the request left it out, sent `null` or sent it blank. A top-level comment has no `parentCommentId`. In `message.created` the rule covers the `message` object, so a message that isn't a reply has no `parentMessageId`.
 - **The matching `.complete` events** (`user.created.complete`, `entity.created.complete`, `comment.created.complete`, `space.created.complete`, `message.created.complete`) carry the saved record, so the same fields arrive there as `null` instead of being left out. Read a missing key and `null` the same way.
 - **`user.updated` and `entity.updated`** carry the record's `id` and the fields the request changes (`entity.updated` also its `foreignId` and `userId`). A field the request cleared is `null`; a field it didn't touch is absent.
 - **`space.updated` and `comment.updated`** carry the record as it will be saved, so a field with no value, such as a space's `slug` or `description`, is `null`.
@@ -119,9 +142,9 @@ Validation events carry the write as it will be saved, and broadcast events carr
 ```json
 {
   "type": "user.updated",
-  "projectId": "your-project-id",
-  "actingUserId": "user_1",
-  "data": { "id": "user_1", "username": null, "birthdate": null }
+  "projectId": "5d1c8e2a-7b4f-4a3e-9c6d-1e2f3a4b5c6d",
+  "actingUserId": "7c1e9f4a-2b3d-4e5f-8a6b-9c0d1e2f3a4b",
+  "data": { "id": "7c1e9f4a-2b3d-4e5f-8a6b-9c0d1e2f3a4b", "username": null, "birthdate": null }
 }
 ```
 
@@ -131,105 +154,153 @@ See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set) for how e
 
 ## Signature Verification
 
-Every webhook request includes two headers that allow you to verify the request came from Sublay and has not been tampered with.
+Every request carries two headers that let you check it came from Sublay and wasn't changed on the way:
 
 | Header | Value |
 |--------|-------|
-| `X-Signature` | HMAC-SHA256 hex digest of `{timestamp}.{JSON.stringify(payload)}` |
-| `X-Timestamp` | Unix timestamp in milliseconds |
+| `X-Signature` | HMAC-SHA256, as hex, of `{timestamp}.{body}` with your webhook secret, where `body` is the request body exactly as sent (`JSON.stringify` of the payload) |
+| `X-Timestamp` | When the request was signed, as Unix time in milliseconds |
 
-To verify on your server:
+To verify a request:
 
 <Steps>
-  <Step title="Read the headers">
-    Extract `X-Signature` and `X-Timestamp` from the incoming request.
+  <Step title="Read the headers and the raw body">
+    Take `X-Signature`, `X-Timestamp` and the body as the raw text received, before parsing it.
   </Step>
-  <Step title="Recompute the expected signature">
-    Compute: `HMAC-SHA256(webhookSecret, "{timestamp}.{JSON.stringify(body)}")` as a hex string, where `timestamp` is the value from `X-Timestamp` and `body` is the raw JSON body.
+  <Step title="Recompute the signature">
+    Compute HMAC-SHA256 of `` `${timestamp}.${rawBody}` `` with your webhook secret, as hex.
   </Step>
-  <Step title="Compare using a constant-time comparison">
-    Compare the expected signature to the received `X-Signature`. Use a constant-time comparison function to prevent timing attacks.
+  <Step title="Compare in constant time">
+    Compare it with `X-Signature` using a constant-time comparison, after checking that the two are the same length.
   </Step>
-  <Step title="Reject if the signatures do not match">
-    Return a non-2xx response. Do not process the request.
+  <Step title="Reject what doesn't match">
+    Answer `401` and don't process the request. Rejecting a timestamp more than a few minutes old also stops a captured request from being replayed later.
   </Step>
 </Steps>
 
+A complete receiver on Node's built-in `http` module:
+
 ```ts
-import crypto from "crypto";
+import crypto from "node:crypto";
+import http from "node:http";
 
-function verifyWebhookSignature(
-  body: unknown,
-  receivedSignature: string,
-  timestamp: string,
-  secret: string
-): boolean {
+const WEBHOOK_SECRET = process.env.SUBLAY_WEBHOOK_SECRET!;
+const MAX_AGE_MS = 5 * 60 * 1000;
+
+function isValidSignature(rawBody: string, signature: string, timestamp: string): boolean {
   const expected = crypto
-    .createHmac("sha256", secret)
-    .update(`${timestamp}.${JSON.stringify(body)}`)
-    .digest("hex");
-
-  return crypto.timingSafeEqual(
-    Buffer.from(expected, "hex"),
-    Buffer.from(receivedSignature, "hex")
-  );
+    .createHmac("sha256", WEBHOOK_SECRET)
+    .update(`${timestamp}.${rawBody}`)
+    .digest();
+  const received = Buffer.from(signature, "hex");
+  // timingSafeEqual throws on different lengths: a malformed signature is just invalid.
+  return received.length === expected.length && crypto.timingSafeEqual(received, expected);
 }
+
+function signResponse(body: unknown): string {
+  return crypto.createHmac("sha256", WEBHOOK_SECRET).update(JSON.stringify(body)).digest("hex");
+}
+
+function sendJson(res: http.ServerResponse, status: number, body: unknown, signed = false) {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (signed) headers["X-Response-Signature"] = signResponse(body);
+  res.writeHead(status, headers).end(JSON.stringify(body));
+}
+
+const VALIDATION_EVENTS = new Set([
+  "user.created", "user.updated", "entity.created", "entity.updated",
+  "comment.created", "comment.updated", "space.created", "space.updated", "message.created",
+]);
+
+http
+  .createServer((req, res) => {
+    let rawBody = "";
+    req.setEncoding("utf8");
+    req.on("data", (chunk: string) => (rawBody += chunk));
+    req.on("end", () => {
+      const signature = req.headers["x-signature"];
+      const timestamp = req.headers["x-timestamp"];
+      if (
+        typeof signature !== "string" ||
+        typeof timestamp !== "string" ||
+        Math.abs(Date.now() - Number(timestamp)) > MAX_AGE_MS ||
+        !isValidSignature(rawBody, signature, timestamp)
+      ) {
+        sendJson(res, 401, { error: "Invalid signature." });
+        return;
+      }
+
+      const event = JSON.parse(rawBody) as {
+        type: string;
+        actingUserId: string | null;
+        data: Record<string, unknown>;
+      };
+
+      if (VALIDATION_EVENTS.has(event.type)) {
+        // Your rules here. Answer fast: the user's request is waiting.
+        const content = typeof event.data.content === "string" ? event.data.content : "";
+        const answer = content.includes("forbidden-word")
+          ? { valid: false, message: "That word isn't allowed" }
+          : { valid: true };
+        sendJson(res, 200, answer, true);
+        return;
+      }
+
+      // A broadcast event: acknowledge first, then do the slow work.
+      sendJson(res, 200, { received: true });
+      console.log(`Received ${event.type}`, event.data);
+    });
+  })
+  .listen(3000);
 ```
 
 ## Responding to Validation Events
 
-For validation webhooks, your server must respond with a signed JSON body indicating whether the operation should proceed.
+Answer a validation event with a `2xx` status and a JSON body.
 
-**To allow the operation:**
+**To allow the change:**
 
 ```json
 { "valid": true }
 ```
 
-**To reject the operation:**
+**To refuse it:**
 
 ```json
 { "valid": false, "message": "Reason for rejection" }
 ```
 
-The request that triggered the event then fails with `400`, and its `error` field carries your `message`, with a period added when it doesn't already end a sentence.
+The request that triggered the event then fails with `400` and `<area>/webhook-validation-failed`, and its `error` carries your `message`, with a period added when it doesn't already end a sentence.
 
-Your response must include an `X-Response-Signature` header:
+Sign the answer in an `X-Response-Signature` header: HMAC-SHA256, as hex, of the response body with your webhook secret, with no timestamp. Sublay checks it against `JSON.stringify` of the body it parsed, so send the body as compact JSON (as `JSON.stringify` and Express's `res.json` write it) and sign exactly that text:
 
 ```
-X-Response-Signature: HMAC-SHA256(webhookSecret, JSON.stringify(responseBody))
+X-Response-Signature: hex(HMAC-SHA256(webhookSecret, JSON.stringify(responseBody)))
 ```
 
-```ts
-function signWebhookResponse(body: unknown, secret: string): string {
-  return crypto
-    .createHmac("sha256", secret)
-    .update(JSON.stringify(body))
-    .digest("hex");
-}
-
-// In your handler:
-const responseBody = { valid: true };
-res.setHeader("X-Response-Signature", signWebhookResponse(responseBody, webhookSecret));
-res.json(responseBody);
-```
+The receiver above does this in `signResponse`.
 
 <Warning>
-  If the response signature is missing or invalid, Sublay treats the validation as failed and rejects the operation — even if the body contained `{ "valid": true }`.
+  If the response signature is missing or wrong, Sublay treats the validation as failed and refuses the change, even when the body says `{ "valid": true }`.
 </Warning>
 
 ## Common Use Cases
 
 ### Push Notification Bridge
 
-Subscribe to `notification.created`. When your webhook receives it, forward the notification to your push provider (FCM, APNs, Expo, OneSignal, etc.) for the target user.
-
-The `data` field contains the notification parameters including the recipient user ID, notification type, and any associated entity or comment.
+Sublay already sends a push for each in-app notification it creates (see [Automatic Pushes](/v8/push-notifications#automatic-pushes)). To send these through your own push service instead, subscribe to `notification.created` and forward each notification to it, and switch that notification type off under **Notification Templates** in the dashboard's push settings. Otherwise the user gets two pushes. `data.userId` is the recipient, `data.type` the notification type, and `data.metadata` holds what the notification is about, such as the entity or comment and who caused it.
 
 ### Content Moderation Gate
 
-Subscribe to `comment.created` or `entity.created` (validation events). In your handler, check the content against a blocklist or moderation API. Return `{ "valid": false }` to reject content that fails your rules before it is ever stored.
+Subscribe to `comment.created` or `entity.created` (validation events). In your handler, check the content against a blocklist or moderation API, and answer `{ "valid": false, "message": "…" }` to refuse content that breaks your rules before it is stored.
 
 ### Audit Logging
 
-Subscribe to broadcast complete events (`user.created.complete`, `entity.created.complete`, etc.) to maintain an external audit log or pipe activity into an analytics system or data warehouse.
+Subscribe to the broadcast events (`user.created.complete`, `entity.created.complete` and the rest) to keep an external audit log, or to send activity to an analytics system or data warehouse.
+
+## See Also
+
+- [Webhook integration](/v8/sdk/app-notifications/webhook-integration): the `notification.created` event in detail
+- [Workspace webhooks](/v8/sdk/workspaces/webhooks): the `workspace.*` events
+- [App notification data model](/v8/data-models/app-notification)
+- [Push notifications](/v8/push-notifications)

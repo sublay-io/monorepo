@@ -1,7 +1,7 @@
 ---
 title: "Fetch Notifications"
 api: "GET /v8/:projectId/app-notifications"
-description: "Get a paginated list of app notifications for the authenticated user"
+description: "Fetch the acting user's app notifications, newest first, one page at a time"
 ---
 
 | Request | `GET /v8/:projectId/app-notifications` |
@@ -10,86 +10,80 @@ description: "Get a paginated list of app notifications for the authenticated us
 | **Bundle** | [`notifications`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Returns a paginated list of app notifications for the currently authenticated user, ordered newest first. Notifications are scoped to the calling user — a user cannot read another user's notifications.
-
-A notification about content in a space is created only for a recipient who can read that space when it's sent, so the list never holds one they couldn't read at the time (see [Who receives notifications about space content](/v8/sdk/app-notifications/overview#who-receives-notifications-about-space-content)). Notifications already in the list stay there if the user later loses access.
-
-Event notifications follow the event: `event-updated` and `event-cancelled` go only to users with a `going` or `maybe` RSVP who can still [see the event](/v8/data-models/event#visibility), and `event-invite` only to a user who [can be invited](/v8/api-reference/events/add-invite) to it.
-
-<Note>
-  Include a valid `Authorization: Bearer <accessToken>` header, or use a service key and name the user in `actingUserId`.
-</Note>
+Lists the acting user's app notifications, newest first (notifications created at the same moment are ordered by `id`), read and unread alike. A user only ever reads their own. Reading changes nothing: a notification stays unread until [Mark Notification as Read](/v8/api-reference/app-notifications/mark-as-read) or [Mark All Notifications as Read](/v8/api-reference/app-notifications/mark-all-as-read). There is no filter: other query fields, such as `isRead` or `type`, are ignored. For a badge, use [Count Unread Notifications](/v8/api-reference/app-notifications/unread-count).
 
 ## Query Parameters
 
 <ParamField query="page" type="number" default={1}>
-  Page number (1-indexed): a whole number, `1` or more. Defaults to `1`. Any other value returns `400 app-notification/invalid-query` with `param: "page"`.
+  Page number, from `1`. Any other value, such as `0` or `1.5`, returns `400 app-notification/invalid-query` with `param: "page"`.
 </ParamField>
 
 <ParamField query="limit" type="number" default={20}>
-  Notifications per page: a whole number from `1` to `100`. Defaults to `20`. A larger value returns `400 app-notification/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
+  Notifications per page: a whole number from `1` to `100`. A larger value returns `400 app-notification/invalid-query` with `param: "limit"` (it is never lowered to `100`), as does `0`, a negative number or a value that isn't a whole number. See [Pagination](/v8/api-reference/getting-started#pagination).
 </ParamField>
 
 <ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Their notifications are listed. A user token always acts as its own user and must not send it (`400 app-notification/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. Their notifications are listed. Must be a UUID (`400 app-notification/invalid-query`). A user token always acts as its own user and must not send it (`400 app-notification/acting-user-not-allowed`).
 </ParamField>
+
+## What the List Holds
+
+Every notification Sublay has created for the user, of every type, until their account is deleted. Which types exist, who receives each and what its `metadata` holds is on the [App Notification data model](/v8/data-models/app-notification#notification-types). Each type's `type` string is exact, for example `"new-follow"` or `"comment-reply"`.
+
+A notification about content in a space is created only for a recipient who can read that space when it's sent, so the list never holds one they couldn't read at the time (see [Who Receives Notifications About Space Content](/v8/sdk/app-notifications/overview#who-receives-notifications-about-space-content)). Notifications already in the list stay there if the user later loses access.
+
+Event notifications follow the event: `event-updated` and `event-cancelled` go only to users with a `going` or `maybe` RSVP who can still [see the event](/v8/data-models/event#visibility), and `event-invite` only to a user who [can be invited](/v8/api-reference/events/add-invite) to it.
+
+`metadata` is a snapshot taken when the notification was created: names, titles and content are not updated later, and the entity, comment or space it names may since have changed or been deleted. The one value made on each read is `spaceAvatar`, a signed link that stops working 24 to 48 hours after this request.
+
+New notifications are not pushed to the client by this API. Fetch again to see them, or use [push notifications](/v8/push-notifications) or the [`notification.created` webhook](/v8/sdk/app-notifications/webhook-integration).
 
 ## Response
 
-Returns a paginated envelope containing an array of notification objects.
+A page of [App Notification](/v8/data-models/app-notification) records:
 
-<ResponseField name="data" type="array">
-  List of app notification objects.
-  <Expandable title="AppNotification properties">
-    <ResponseField name="id" type="string">
-      Unique notification ID (UUID).
-    </ResponseField>
-    <ResponseField name="projectId" type="string">
-      ID of the project this notification belongs to.
-    </ResponseField>
-    <ResponseField name="userId" type="string">
-      ID of the user this notification belongs to.
-    </ResponseField>
-    <ResponseField name="type" type="string">
-      Notification type string (e.g., `"new-follower"`, `"comment-reply"`). Defined by your webhook integration.
-    </ResponseField>
-    <ResponseField name="action" type="string">
-      Deep-link action string used by the client to route the user when the notification is tapped.
-    </ResponseField>
-    <ResponseField name="isRead" type="boolean">
-      Whether the user has marked this notification as read.
-    </ResponseField>
-    <ResponseField name="metadata" type="object">
-      Arbitrary key-value data attached to the notification. Contents depend on the notification type.
-    </ResponseField>
-    <ResponseField name="createdAt" type="string">
-      ISO 8601 timestamp when the notification was created.
-    </ResponseField>
-    <ResponseField name="updatedAt" type="string">
-      ISO 8601 timestamp when the notification was last updated.
-    </ResponseField>
-  </Expandable>
+```json
+{
+  "data": [
+    {
+      "id": "0b9a3c2e-5f1d-4c8a-9e7b-2d6f4a1c8e53",
+      "userId": "7c1e9f4a-2b3d-4e5f-8a6b-9c0d1e2f3a4b",
+      "type": "new-follow",
+      "action": "open-profile",
+      "isRead": false,
+      "metadata": {
+        "initiatorId": "3f8e2d1c-6b5a-4978-8a1b-2c3d4e5f6a7b",
+        "initiatorName": "Dana Levi",
+        "initiatorUsername": "dana",
+        "initiatorForeignId": null,
+        "initiatorAvatar": "https://cdn.example.com/avatars/dana.png"
+      },
+      "createdAt": "2026-12-20T09:14:03.512Z",
+      "updatedAt": "2026-12-20T09:14:03.512Z"
+    }
+  ],
+  "pagination": { "page": 1, "pageSize": 20, "totalPages": 3, "totalItems": 45, "hasMore": true }
+}
+```
+
+<ResponseField name="data" type="AppNotification[]">
+  The notifications on this page: `id`, `userId`, `type`, `action`, `isRead`, `metadata`, `createdAt` and `updatedAt`. See the [data model](/v8/data-models/app-notification) for each type's `metadata`.
 </ResponseField>
 
 <ResponseField name="pagination" type="object">
-  Pagination metadata.
-  <Expandable title="properties">
-    <ResponseField name="page" type="number">Current page number.</ResponseField>
-    <ResponseField name="pageSize" type="number">Number of results per page.</ResponseField>
-    <ResponseField name="totalPages" type="number">Total number of pages.</ResponseField>
-    <ResponseField name="totalItems" type="number">Total number of notifications.</ResponseField>
-    <ResponseField name="hasMore" type="boolean">Whether more pages exist after this one.</ResponseField>
-  </Expandable>
+  `page`, `pageSize` (the `limit` used), `totalPages`, `totalItems` (all of the user's notifications) and `hasMore` (`true` when a later page exists). Ask for `page + 1` for the next page. Notifications created meanwhile push older ones to later pages, so the next page can repeat one you already have: skip ids you have seen.
 </ResponseField>
 
 ## Error Responses
 
 <AccordionGroup>
   <Accordion title="Invalid Query — 400">
+    `page` or `limit` is out of range or not a whole number, or a service key's `actingUserId` isn't a UUID. `param` names the field.
     ```json
     {
-      "error": "...",
-      "code": "app-notification/invalid-query"
+      "error": "limit: Limit must be at most 100.",
+      "code": "app-notification/invalid-query",
+      "param": "limit"
     }
     ```
   </Accordion>
@@ -103,7 +97,7 @@ Returns a paginated envelope containing an array of notification objects.
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     {
       "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.",
@@ -134,23 +128,8 @@ Returns a paginated envelope containing an array of notification objects.
     }
     ```
   </Accordion>
-  <Accordion title="Missing token — 401">
-    No `Authorization` header was sent. The body is `text/plain`, not JSON:
-
-    ```text
-    Unauthorized
-    ```
-  </Accordion>
-  <Accordion title="Expired or invalid token — 403">
-    The header was sent but the token failed verification. Refresh the access
-    token and retry. The body is `text/plain`, not JSON:
-
-    ```text
-    Forbidden
-    ```
-  </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "app-notification/user-not-found" }
     ```
@@ -159,5 +138,9 @@ Returns a paginated envelope containing an array of notification objects.
 
 ## See Also
 
-- [`useAppNotifications` hook](/v8/hooks/app-notifications/use-app-notifications)
-- [App Notifications overview](/v8/sdk/app-notifications/overview)
+- [`useAppNotifications`](/v8/hooks/app-notifications/use-app-notifications): the React hook, with paging, the unread count and mark-as-read
+- [`appNotifications.fetchNotifications` in the Node SDK](/v8/node-sdk/app-notifications#fetchnotifications)
+- [`appNotifications.fetchNotifications` in the JS SDK](/v8/js-sdk/app-notifications#fetchnotifications)
+- [App Notification data model](/v8/data-models/app-notification)
+- [Count Unread Notifications](/v8/api-reference/app-notifications/unread-count)
+- [Mark Notification as Read](/v8/api-reference/app-notifications/mark-as-read)

@@ -1,7 +1,7 @@
 ---
 title: "Mark All Notifications as Read"
 api: "POST /v8/:projectId/app-notifications/mark-all-as-read"
-description: "Mark all unread notifications as read for the authenticated user"
+description: "Mark every unread notification of the acting user as read"
 ---
 
 | Request | `POST /v8/:projectId/app-notifications/mark-all-as-read` |
@@ -10,25 +10,27 @@ description: "Mark all unread notifications as read for the authenticated user"
 | **Bundle** | [`notifications`](/v8/bundles) |
 | **Rate limit** | 20 requests per 5 minutes per IP |
 
-Marks all unread notifications as read for the currently authenticated user. Only notifications that are currently `isRead: false` are updated.
-
-<Note>
-  Include a valid `Authorization: Bearer <accessToken>` header, or use a service key and name the user in `actingUserId`.
-</Note>
+Marks every unread notification of the acting user as read, of every type, loaded by the client or not. Notifications that are already read are left as they are. Afterwards [Count Unread Notifications](/v8/api-reference/app-notifications/unread-count) answers `0` until a new notification arrives. Nothing is sent to anyone.
 
 ## Body Parameters
 
 <ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Their notifications are marked as read. A user token always acts as its own user and must not send it (`400 app-notification/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. Their notifications are marked as read. Must be a UUID (`400 app-notification/invalid-body`). A user token always acts as its own user and must not send it (`400 app-notification/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-`204 No Content` on success, with no body, including when there were no unread notifications.
+`204 No Content`, with no body, also when there was nothing unread.
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Body — 400">
+    A service key's `actingUserId` isn't a UUID.
+    ```json
+    { "error": "actingUserId: Invalid UUID format.", "code": "app-notification/invalid-body", "param": "actingUserId" }
+    ```
+  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -39,7 +41,7 @@ Marks all unread notifications as read for the currently authenticated user. Onl
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     {
       "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.",
@@ -70,23 +72,8 @@ Marks all unread notifications as read for the currently authenticated user. Onl
     }
     ```
   </Accordion>
-  <Accordion title="Missing token — 401">
-    No `Authorization` header was sent. The body is `text/plain`, not JSON:
-
-    ```text
-    Unauthorized
-    ```
-  </Accordion>
-  <Accordion title="Expired or invalid token — 403">
-    The header was sent but the token failed verification. Refresh the access
-    token and retry. The body is `text/plain`, not JSON:
-
-    ```text
-    Forbidden
-    ```
-  </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "app-notification/user-not-found" }
     ```
@@ -95,5 +82,8 @@ Marks all unread notifications as read for the currently authenticated user. Onl
 
 ## See Also
 
-- [Mark Single Notification as Read](/v8/api-reference/app-notifications/mark-as-read)
-- [`useAppNotifications` hook](/v8/hooks/app-notifications/use-app-notifications)
+- [`useAppNotifications`](/v8/hooks/app-notifications/use-app-notifications): `markAllNotificationsAsRead`
+- [`appNotifications.markAllNotificationsAsRead` in the Node SDK](/v8/node-sdk/app-notifications#markallnotificationsasread)
+- [`appNotifications.markAllNotificationsAsRead` in the JS SDK](/v8/js-sdk/app-notifications#markallnotificationsasread)
+- [Mark Notification as Read](/v8/api-reference/app-notifications/mark-as-read)
+- [Count Unread Notifications](/v8/api-reference/app-notifications/unread-count)

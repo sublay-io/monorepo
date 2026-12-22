@@ -1,6 +1,6 @@
 ---
-title: "usePushRegistration"
-description: "Request push permission and register or unregister the current user's device"
+title: "Use push registration"
+description: "Ask for push permission and bind or unbind this device for the signed-in account"
 icon: "cube"
 ---
 
@@ -12,313 +12,220 @@ icon: "cube"
 
 ## Overview
 
-Explicit, developer-triggered hook for registering and unregistering the current user's device for push notifications. Unlike auth-token restoration, requesting OS or browser push permission is a deliberate action and should happen in response to a user gesture (for example, when they opt in to notifications in your settings screen) — not silently on mount.
+`usePushRegistration` binds this device to the signed-in account so its pushes arrive here. You pass it the adapter for your platform; it returns `register()`, which asks the user for permission and binds the device, and `unregister()`, which turns push off for the signed-in account on this device.
 
-Calling `register()` once per device is enough. **Mounting the hook is a separate concern from calling it**, because mounting is also what installs the SDK's [device-token rotation](#automatic-token-rotation) handling — the thing that keeps bindings correct without the app re-registering on every launch.
+**Mount it once, at your app root, and call `register()` from your settings screen.** The two are separate on purpose:
 
-<Warning>
-  **Mount it once at your app root, not on the settings screen** — and what
-  that buys you differs by platform.
+- **Mounting** asks the user nothing. It keeps the device's bindings right when the OS changes the device's token (see [Automatic Token Rotation](#automatic-token-rotation)), and that works only while the hook is mounted. A hook mounted only on a settings screen covers only the time that screen is open.
+- **`register()`** shows the OS or browser permission prompt, so call it when the user chooses to turn notifications on, not on launch. A user who declines usually can't be asked again. There is no need to call it on every launch: the SDK remembers the device and keeps the accounts that turned push on bound. Signing out forgets the account's choice, though: when an account signs in again, or a new account signs in on the device, nothing is bound for it until `register()` runs again or [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle) turns it on. Once permission is granted, `register()` doesn't show the prompt again.
 
-  On **Expo and React Native** the adapter installs a real OS rotation
-  listener, and it lives for exactly as long as the hook is mounted. A hook
-  mounted only on a notification-settings screen therefore covers only the
-  seconds that screen is open; a token that rotates while the user is anywhere
-  else in the app is missed, and that account's notifications go quiet until
-  something else happens to re-bind it. Root-mounting is what makes the
-  guarantee hold on native: *any app that has ever registered gets rotation
-  coverage for the whole session*.
+Pass `register` and `unregister` from the root to your settings screen through your own context, as in the example. [Push Notifications in the SDK](/v8/sdk/push-notifications/overview) has the full setup for web, Expo and React Native.
 
-  On **web there is no ongoing listener at all.** The browser's
-  `pushsubscriptionchange` event fires inside the service worker your app
-  registers, which the SDK cannot subscribe to from page context. The web
-  adapter instead does a **single comparison at mount**: it reads the
-  subscription the browser already holds and re-binds if it differs from the
-  stored one. So on the web, a rotation that happens mid-session is not caught
-  no matter where the hook is mounted — it is picked up on the next mount
-  (in practice, the next page load). Mounting at the root still matters there,
-  just for a different reason: it makes that one check happen on every launch
-  rather than only when the settings screen is opened.
-
-  **Mounting never prompts the user** — on every platform, nothing on this
-  path can raise a permission dialog. It is not, however, free of side effects:
-  on the two native platforms mounting also performs one non-prompting read of
-  the current device identifier per launch (gated on the device already holding
-  notification permission, with a documented once-per-device exception — see
-  [Reading the current identifier on mount](#reading-the-current-identifier-on-mount-native)),
-  and if that identifier has changed the hook re-binds the active account and
-  marks the others for re-binding. Web does none of this; it declares nothing
-  here and is covered by the mount-time comparison above.
-
-  Call `register()` from wherever your opt-in UI lives; that part is still a
-  deliberate user gesture, and the two do not have to happen in the same
-  component: mount the hook at the root and pass its `register` / `unregister`
-  down through your own context to the settings screen that triggers them.
-</Warning>
-
-The hook accepts a **platform adapter** that abstracts the platform-specific permission and token-retrieval steps. Three adapters are available out of the box:
-
-| Adapter | Package | Platform |
-|---------|---------|----------|
-| `expoPushTokenAdapter` | `@sublay/expo/push` | Expo (iOS + Android) |
-| `reactNativePushTokenAdapter` | `@sublay/react-native/push` | Bare React Native (iOS + Android) |
-| `webPushTokenAdapter` | `@sublay/react-js` | Browser (Web Push) |
+`register()` and `unregister()` need a signed-in user. Signing out removes the account's binding on the device by itself, so don't call `unregister()` when signing out (see [`unregister()` Is a Choice the SDK Remembers](#unregister-is-a-choice-the-sdk-remembers)).
 
 ## Usage Example
 
-The mount belongs at the root; only the `register()` call belongs on the settings screen. The
-smallest shape that satisfies both is one root-level hook whose handlers are shared downward:
-
 ```tsx
-// App root — mounted for the whole session, so rotation handling is always installed.
-import { createContext, useContext } from "react";
-import { usePushRegistration, type UsePushRegistrationValues } from "@sublay/core";
-import { expoPushTokenAdapter } from "@sublay/expo/push";
+import { createContext, useContext, useState, type ReactNode } from "react";
+import {
+  usePushRegistration,
+  useUser,
+  webPushTokenAdapter,
+  type UsePushRegistrationValues,
+} from "@sublay/react-js";
 
 const PushContext = createContext<UsePushRegistrationValues | null>(null);
-export const usePush = () => {
-  const push = useContext(PushContext);
-  if (!push) throw new Error("usePush() must be called under the App root that mounts usePushRegistration.");
-  return push;
-};
 
-export function App({ children }) {
-  const push = usePushRegistration(expoPushTokenAdapter);
+// Render once, inside SublayProvider, around the whole app.
+// The page must have registered a service worker (see the web setup).
+export function PushRoot({ children }: { children: ReactNode }) {
+  const push = usePushRegistration(webPushTokenAdapter);
   return <PushContext.Provider value={push}>{children}</PushContext.Provider>;
 }
 
-// Settings screen — triggers the deliberate user action, mounts nothing.
-function NotificationOptIn() {
-  const { register, registering } = usePush();
+// On the settings screen.
+export function NotificationSwitch() {
+  const push = useContext(PushContext);
+  const { user } = useUser();
+  const [message, setMessage] = useState<string | null>(null);
+
+  if (!push) throw new Error("NotificationSwitch must be rendered inside <PushRoot>.");
+  if (!user) return <p>Sign in to manage notifications.</p>;
+
+  const turnOn = async () => {
+    setMessage(null);
+    try {
+      const done = await push.register();
+      if (!done) setMessage("Notifications are blocked. Allow them for this site in your browser settings.");
+    } catch {
+      setMessage("Couldn't turn on notifications. Try again.");
+    }
+  };
+
+  const turnOff = async () => {
+    setMessage(null);
+    try {
+      await push.unregister();
+    } catch {
+      setMessage("Couldn't turn off notifications. Try again.");
+    }
+  };
 
   return (
-    <Button onPress={register} disabled={registering}>
-      {registering ? "Enabling…" : "Enable push notifications"}
-    </Button>
+    <div>
+      <button onClick={turnOn} disabled={push.registering}>Turn on notifications</button>
+      <button onClick={turnOff} disabled={push.unregistering}>Turn off on this device</button>
+      {message && <p>{message}</p>}
+    </div>
   );
 }
 ```
 
-The two snippets below call the hook inline for brevity. That is fine for a screen that is always
-mounted, and loses rotation coverage otherwise — see the warning above.
-
-```tsx
-import { usePushRegistration } from "@sublay/core";
-import { expoPushTokenAdapter } from "@sublay/expo/push";
-
-function NotificationOptIn() {
-  const { register, unregister, registering } = usePushRegistration(expoPushTokenAdapter);
-
-  return (
-    <Button onPress={register} disabled={registering}>
-      {registering ? "Enabling…" : "Enable push notifications"}
-    </Button>
-  );
-}
-```
-
-```tsx
-// Web (Next.js / React)
-import { usePushRegistration } from "@sublay/core";
-import { webPushTokenAdapter } from "@sublay/react-js";
-
-function NotificationSettings() {
-  const { register, unregister, registering, unregistering } =
-    usePushRegistration(webPushTokenAdapter);
-
-  return (
-    <>
-      <button onClick={register} disabled={registering}>Enable</button>
-      <button onClick={unregister} disabled={unregistering}>Disable</button>
-    </>
-  );
-}
-```
+On Expo use `expoPushTokenAdapter` from `@sublay/expo/push` and the hooks from `@sublay/expo`; on React Native, `reactNativePushTokenAdapter` from `@sublay/react-native/push` and the hooks from `@sublay/react-native`.
 
 ## Parameters
 
 <ParamField body="adapter" type="PushTokenAdapter" required>
-  A platform adapter implementing `requestPermission()` and `getDeviceIdentifier()`, and optionally `subscribeToIdentifierChanges()`. Import one of the three built-in adapters or implement your own.
+  How this platform asks for permission and reads the device's token or subscription. Use one of the [built-in adapters](#platform-adapters) or [your own](#custom-adapters). Pass the same object on every render (an imported constant): a new object each render makes the hook stop and restart its token-change listener every render.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="register" type="() => Promise<boolean>">
-  Requests OS or browser permission, retrieves the device token or subscription, and registers it with the server. Returns `true` on success, `false` if permission was denied or the adapter could not produce an identifier (both are expected outcomes, not errors). Throws when the server call fails. It also records this device's identifier and enables push for the stored accounts — see [What `register()` does beyond the API call](#what-register-does-beyond-the-api-call).
+  Asks for permission, reads the device's token or subscription, and binds it to the signed-in account ([Register Device](/v8/api-reference/push-notifications/register-device)).
+
+  Resolves `true` when the device is bound. Resolves `false`, with nothing sent, when the user declines the prompt or the adapter can't produce a token: on web, when the browser has no Push API or web push isn't enabled for the project. Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when no user is signed in, when the request fails (its `code` is the server's, such as `auth/session-ended`), or when the platform's push library throws (on Android, for example, when Firebase isn't set up in the app).
+
+  On web, it never settles if the page has no service worker: register one first.
+
+  What else it changes on the device is in [What `register()` Changes](#what-register-changes).
 </ResponseField>
 
 <ResponseField name="unregister" type="() => Promise<void>">
-  Unbinds the **active** account from this device and records that as a durable preference — see [`unregister()` is a preference, not a logout step](#unregister-is-a-preference-not-a-logout-step). A no-op if the adapter returns no identifier.
+  Turns push off for the signed-in account on this device: removes its binding ([Deregister Device](/v8/api-reference/push-notifications/deregister-device)) and remembers the choice. Resolves without doing anything when the adapter can't produce a token. Rejects with a `SublayError` when no user is signed in or the request fails; the choice is saved as "off" before the request, so a later reconcile removes a binding that survived. See [`unregister()` Is a Choice the SDK Remembers](#unregister-is-a-choice-the-sdk-remembers).
+
+  On web it reads the device through the same subscribe call as `register()`: the page needs its service worker, and a browser whose permission was since revoked makes it reject.
 </ResponseField>
 
 <ResponseField name="registering" type="boolean">
-  `true` while `register()` is in progress.
+  `true` while a `register()` request is in flight. It turns on only once the request goes out, after the permission prompt.
 </ResponseField>
 
 <ResponseField name="unregistering" type="boolean">
-  `true` while `unregister()` is in progress.
+  `true` while an `unregister()` request is in flight.
 </ResponseField>
 
-<Note>
-  The hook requires an authenticated user — `register()` and `unregister()` throw immediately if no user session is available.
-</Note>
+## What `register()` Changes
 
-### What `register()` Does Beyond the API Call
+Besides binding the device for the signed-in account, a successful `register()`:
 
-On success it also:
+- **remembers this device's token or subscription**, so sign-out, account removal and [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle) can unbind it later;
+- **turns push on for the signed-in account**, as a choice remembered on the device;
+- **turns push on for every other stored account that never made a choice.** Permission belongs to the device, so `register()` answers for accounts that were never asked. An account the user turned off stays off. To let users choose per account, follow with [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle).
+- **marks other accounts to be bound later.** Only the signed-in account is bound now. When the token differs from the one remembered, every other account with push on is marked; when it is the same, only the accounts this call just turned on are marked. A marked account shows `needsPushRebind` in [`useAccounts`](/v8/hooks/auth/use-accounts) and is bound the next time the user switches to it, with the session that switch starts. Binding it now would spend its stored sign-in in the background, which can lock the account out if interrupted.
 
-- **stores this device's identifier durably**, so account-management paths that hold no adapter (removal, sign-out, the per-account toggle) can still unbind push;
-- **records push as enabled for the active account**, because "push is on for this account on this device" is a sticky preference rather than a one-shot call;
-- **records it for every other stored account that has never expressed a preference.** Permission is a device-level grant, so `register()` speaks for the accounts that were never asked — but never over one the user deliberately silenced, which keeps its `false`. Turn individual accounts back off with [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle);
-- **marks accounts as needing a re-bind**, so each is bound the next time the user switches into it, using the live session that switch establishes. Two things put an account in that state, and they are different sets:
-  - the device identifier this call brought **differs** from the stored one, which makes every opted-in background account's binding stale — all of them are marked;
-  - the identifier is unchanged but this call just flipped some accounts from "never asked" to enabled. Those are reported as push-enabled and have no binding, and only the active account was registered here — so exactly the newly flipped ones are marked, and accounts that were already working are left alone.
+A second `register()` with the same token that turns nothing on marks nothing.
 
-  A repeat `register()` on the same identifier that flips nothing marks nothing.
+## `unregister()` Is a Choice the SDK Remembers
 
-Only the **active** account is bound by this call, and the return value reports on that registration. Binding the others here would mean spending each one's stored refresh token on a one-time-use exchange in the background, which permanently locks an account out if it is interrupted — see [When notifications are paused](/v8/sdk/authentication/multi-account#when-notifications-are-paused).
-
-### `unregister()` is a Preference, Not a Logout Step
-
-`unregister()` silences the active account on this device **durably**: the flag is stored in the account map and merged into the entry on every rebuild, so it survives switches and relaunches until `register()` or the per-account toggle turns it back on. It does *not* clear the stored device identifier — that is device state shared with every other account on the device, and clearing it would break their deregistration too. It does record the identifier it fetched, so a device with none stored acquires one here.
+`unregister()` turns push off for the signed-in account on this device and keeps it off across account switches and relaunches, until `register()` or `useAccountPushToggle` turns it on again. Other accounts on the device keep their bindings, and the device's remembered token stays, since it belongs to the device, not the account.
 
 <Warning>
-  **Do not call it in a logout flow.** Signing out (`signOut`, `removeAccount`, `signOutAll`) already deregisters the account atomically server-side, so there is nothing to clean up — and because the flag is durable, an `unregister()` at logout permanently silences that account's next session with no visible cause. Wire it to a user-facing notification switch instead.
+  **Don't call it when signing out.** `signOut`, `removeAccount` and `signOutAll` already send the device with the sign-out request, and the server removes the binding in the same transaction. Signing out also forgets the account's choice, so an `unregister()` there adds nothing. Wire it to a switch the user controls.
 </Warning>
 
 ## Platform Adapters
 
-### `expoPushTokenAdapter` (`@sublay/expo/push`)
+| Adapter | Import | Platform | Your app installs |
+|---|---|---|---|
+| `webPushTokenAdapter` | `@sublay/react-js` | Browsers (web push) | Nothing; you register a service worker |
+| `expoPushTokenAdapter` | `@sublay/expo/push` | Expo, iOS and Android | `expo-notifications` |
+| `reactNativePushTokenAdapter` | `@sublay/react-native/push` | React Native, iOS and Android | `@react-native-firebase/app`, `@react-native-firebase/messaging` |
 
-Uses `expo-notifications` to request permission and retrieve the raw APNs/FCM device token directly (not the Expo relay token — Sublay dispatches to APNs and FCM using the project's own credentials).
+- **`webPushTokenAdapter`** asks with `Notification.requestPermission()`, reads the project's [VAPID public key](/v8/api-reference/push-notifications/get-vapid-public-key), waits for the page's service worker and subscribes with `pushManager.subscribe()`. It resolves `false` without a Push API (server rendering, unsupported browsers), when the key can't be read, or when web push isn't enabled.
+- **`expoPushTokenAdapter`** asks with `requestPermissionsAsync()` and reads the native token with `getDevicePushTokenAsync()`: APNs on iOS, FCM on Android, not an Expo push token. It needs a development build and, on Android, Firebase set up in the app.
+- **`reactNativePushTokenAdapter`** asks with Firebase `requestPermission()` (granted or provisional both count) and reads the APNs token on iOS (`getAPNSToken()`) and the FCM token on Android (`getToken()`).
 
-```tsx
-import { expoPushTokenAdapter } from "@sublay/expo/push";
-
-const { register } = usePushRegistration(expoPushTokenAdapter);
-```
-
-Works in Expo managed and bare workflow. Requires `expo-notifications`, which your app installs itself (`npx expo install expo-notifications`); `@sublay/expo` doesn't install it, so apps without push don't carry it.
-
-### `reactNativePushTokenAdapter` (`@sublay/react-native/push`)
-
-Uses `@react-native-firebase/messaging` for both iOS and Android. On iOS, `getAPNSToken()` returns the raw APNs token; on Android, `getToken()` returns the FCM registration token.
-
-```tsx
-import { reactNativePushTokenAdapter } from "@sublay/react-native/push";
-
-const { register } = usePushRegistration(reactNativePushTokenAdapter);
-```
-
-Requires `@react-native-firebase/app` and `@react-native-firebase/messaging`, which your app installs itself (`@sublay/react-native` doesn't install them, so apps without push don't carry them), and the native Firebase setup for your platform (GoogleService-Info.plist / google-services.json).
-
-### `webPushTokenAdapter` (`@sublay/react-js`)
-
-Uses the browser's Notification permission API and Push API. Fetches the project's VAPID public key from the server (unauthenticated), then calls `PushManager.subscribe()` to create a Web Push subscription. Requires a service worker registered on your page.
-
-```tsx
-import { webPushTokenAdapter } from "@sublay/react-js";
-
-const { register } = usePushRegistration(webPushTokenAdapter);
-```
-
-Returns `false` (without throwing) in environments where the Notification or Push APIs are unavailable (for example, SSR).
+The native adapters live in a separate `/push` entry so apps without push don't need their libraries. Setup for each platform: [Push Notifications in the SDK](/v8/sdk/push-notifications/overview).
 
 ## Custom Adapters
 
-Implement `PushTokenAdapter` from `@sublay/core` to use your own push library:
+Implement `PushTokenAdapter` to use another push library. It is exported by every package:
 
-```typescript
-import type { PushTokenAdapter, PushDeviceIdentifier } from "@sublay/core";
+```tsx
+import type { PushDeviceIdentifier, PushTokenAdapter } from "@sublay/react-native";
 
-const myAdapter: PushTokenAdapter = {
-  async requestPermission(): Promise<boolean> {
-    // ask the OS or browser for permission
-    return true;
-  },
-  async getDeviceIdentifier(context): Promise<PushDeviceIdentifier | null> {
-    // return { platform: "ios", token: "..." }
-    // return { platform: "android", token: "..." }
-    // return { platform: "web", subscription: { endpoint, keys: { p256dh, auth } } }
-    return null;
-  },
+// Stand-ins for your push library.
+declare function askForPushPermission(): Promise<"granted" | "denied">;
+declare function currentPushPermission(): Promise<"granted" | "denied" | "undetermined">;
+declare function readFcmToken(): Promise<string | null>;
+declare function onFcmTokenChange(listener: (token: string) => void): () => void;
 
-  // OPTIONAL — see "Reading the current identifier on mount" below.
-  // Read the CURRENT permission status; never prompt here.
-  async hasPermission(): Promise<boolean> {
-    return myPushLibrary.permissionStatus() === "granted";
+export const myPushAdapter: PushTokenAdapter = {
+  async requestPermission() {
+    return (await askForPushPermission()) === "granted";
   },
 
-  // OPTIONAL — set only if getDeviceIdentifier() cannot prompt.
+  async getDeviceIdentifier(): Promise<PushDeviceIdentifier | null> {
+    const token = await readFcmToken();
+    return token ? { platform: "android", token } : null;
+  },
+
+  // Optional: reads the current permission without asking.
+  async hasPermission() {
+    return (await currentPushPermission()) === "granted";
+  },
+
+  // Optional: only when getDeviceIdentifier() can never show a prompt.
   canReadIdentifierWithoutPrompting: true,
 
-  // OPTIONAL — see "Automatic token rotation" below.
-  subscribeToIdentifierChanges(context, onChange) {
-    const unsubscribe = myPushLibrary.onTokenChange((token) => {
-      onChange({ platform: "android", token });
-    });
-    return unsubscribe;
+  // Optional: report token changes. Must never prompt.
+  subscribeToIdentifierChanges(_context, onChange) {
+    return onFcmTokenChange((token) => onChange({ platform: "android", token }));
   },
 };
 ```
 
-`subscribeToIdentifierChanges` is optional. Omit it and rotation simply falls back to the next `register()` — the pre-existing behaviour. Emitting `null`, or an identifier equal to the stored one, is a no-op.
-
-`canReadIdentifierWithoutPrompting` and `hasPermission` are optional and work as a pair — see [Reading the current identifier on mount](#reading-the-current-identifier-on-mount-native). Set the flag only if `getDeviceIdentifier()` reads a value the platform already holds and can never raise a permission prompt; an adapter that omits `hasPermission` is not gated on one.
+| Member | Required | What it does |
+|---|---|---|
+| `requestPermission()` | Yes | Asks the user; resolves whether push is allowed. |
+| `getDeviceIdentifier({ projectId })` | Yes | Resolves `{ platform: "ios" \| "android", token }`, `{ platform: "web", subscription: { endpoint, keys: { p256dh, auth } } }`, or `null` when there is none. |
+| `hasPermission()` | No | Reads the current permission without asking. Without it, the mount-time read below isn't limited to devices with permission. |
+| `canReadIdentifierWithoutPrompting` | No | `true` only if `getDeviceIdentifier()` can never show a prompt. Turns on the mount-time read below. |
+| `subscribeToIdentifierChanges(context, onChange)` | No | Calls `onChange` with the new identifier when the token changes; returns a function that stops listening. Without it, a change is noticed at the next `register()`. Sending `null`, or the identifier already remembered, does nothing. |
 
 ## Automatic Token Rotation
 
-Device push tokens rotate on reinstall, on an OS-initiated refresh, and after a backup restore, and every binding on the old token dies with it. The hook covers this itself: whenever it is mounted with an adapter that implements `subscribeToIdentifierChanges`, it subscribes to that signal. On a change it unbinds the old identifier for the active account, records the new one, re-binds the **active** account, and **marks** every other push-enabled account as needing a re-bind — repaired on each account's next activation rather than by spending its stored credential in the background. Silenced accounts are left silenced, and an account that never expressed a preference is neither marked nor bound.
+A device's token can change (reinstall, restore from backup, a refresh by the OS), and bindings to the old token stop working. While the hook is mounted, the SDK handles it: it unbinds the old token for the signed-in account, remembers the new one, binds the signed-in account to it if push is on for that account, and marks every other account with push on as `needsPushRebind`, to be bound when the user next switches to it. Accounts turned off stay off; accounts that never chose are neither marked nor bound. Nothing here asks the user anything.
 
-The subscription is gated on the adapter alone, so an app whose adapter omits it subscribes to nothing. Nothing on this path prompts the user — receiving a refreshed token asks for no permission — and nothing on it exchanges a stored credential.
+How a change is noticed:
 
-**What "subscribing" means is not the same on every platform**, and the difference decides how much a root mount buys you:
+| Adapter | How |
+|---|---|
+| `expoPushTokenAdapter` | The OS token listener, while the hook is mounted. |
+| `reactNativePushTokenAdapter` | Firebase `onTokenRefresh` on Android, while the hook is mounted. On iOS that event is about the FCM token, not the APNs token Sublay uses, so an APNs change is noticed at the next launch (see below), `register()` or `unregister()`. |
+| `webPushTokenAdapter` | There is no change event in the page: the browser reports it inside your service worker. Each time the hook mounts, it compares the browser's current subscription with the remembered one, without subscribing or prompting. A change is noticed at the next page load. If the page has no service worker, nothing is compared. |
 
-| Platform | What the subscription is | What a root mount buys |
-|---|---|---|
-| Expo, React Native | A real OS rotation event (`addPushTokenListener`, Firebase `onTokenRefresh`), installed on mount and torn down on unmount | **Live coverage for the whole session.** Mounted only on a settings screen, it catches rotations only while that screen is open; a token that rotates anywhere else in the app is missed entirely. |
-| Web | **No listener.** `pushsubscriptionchange` fires inside the service worker the integrator registers, which the SDK cannot subscribe to from page context — so the web adapter emits **once, at mount**, from the subscription the browser already holds, and core compares it against the stored identifier | **One check per mount, not live coverage.** A rotation mid-session is not caught on the web wherever the hook sits; it is picked up on the next mount — in practice the next page load. Root-mounting makes that check happen on every launch instead of only when some screen is opened. |
+### The Mount-Time Read (Native)
 
-So the guarantee to state honestly is: **native gets rotation coverage for as long as the hook is mounted; web gets a single reconciliation each time it mounts.** Root-mounting is the right advice on both, for the two different reasons above.
+The native adapters declare `canReadIdentifierWithoutPrompting`, so on each launch the hook reads the device's current token once and handles it like a change. A token equal to the remembered one changes nothing. This is what lets sign-out unbind a device that registered with an SDK version that didn't remember tokens.
 
-### Reading the Current Identifier on Mount (Native)
+The read happens only if the device already has notification permission (`hasPermission()`), since a native token exists even for users who were never asked. The first read on a device skips that check, once: turning notifications off in the OS settings doesn't remove a binding, so a device that registered long ago and then turned notifications off could otherwise never be unbound. That first read happens only on a device that has at least one stored account and no remembered token, and a device whose account storage was empty the first time the SDK ran never takes it. A read that fails doesn't use it up.
 
-Both native subscriptions are rotation-only, so a device whose token never rotates would never emit one — and every path that *unbinds* push is gated on having a stored identifier. To cover that, the built-in native adapters declare `canReadIdentifierWithoutPrompting`, and the hook reads the current identifier once on mount and feeds it through the same path a rotation takes. An identifier equal to the stored one changes nothing, which is the common case.
+As a result, a device with notification permission can remember a token without ever registering for Sublay push; its sign-outs then ask to remove a binding that doesn't exist, which is harmless.
 
-Two conditions gate it, and both matter:
+## Choosing Between the Push Hooks
 
-- **The adapter must declare that reading cannot prompt.** `expoPushTokenAdapter` and `reactNativePushTokenAdapter` do; `webPushTokenAdapter` must not, because its `getDeviceIdentifier()` calls `pushManager.subscribe()`, which can raise a permission prompt with no user gesture behind it. Web covers the same ground through its mount-emitting subscription instead.
-- **The device must already hold OS notification permission**, read through the adapter's `hasPermission()` — which reads the current status and never asks. A device token exists on both native platforms whether or not the user was ever asked (that is how silent push works), so "reading cannot prompt" is not on its own a reason to store one. `register()` cannot create a binding without a permission grant, so a device with no grant has no binding to discover *from this release*. An adapter that does not implement `hasPermission()` is not gated.
-
-This does not require a permission *prompt* and never raises one; it reads a grant that already exists. A device whose permission is granted but which never registered for Sublay push simply stores an identifier that matches no binding — sign-out then asks for an unbind that removes nothing.
-
-#### The Permission Gate is Bypassed Once per Device
-
-A grant proves nothing about the past. Turning notifications off in system settings does not invalidate an APNs or FCM token and does not remove a binding: the provider still accepts the notification and the OS simply does not display it, and the server prunes a token only on an uninstall or dead-token signal from the provider. So a device that registered on an SDK release which stored no identifier, and has since revoked permission, holds a live binding that the gate makes unreachable — no identifier means sign-out, account removal and the per-account toggle all no-op, and re-enabling notifications later delivers that account's notifications to a device nobody is signed into.
-
-To close that, the **first** identifier read on a device ignores `hasPermission()`. The SDK records that it has run and persists the record with the account map, so it happens once per install and every later read is gated normally. Two further conditions narrow it: the device must already have **at least one stored account** (an unbind is scoped to a refresh token's subject, so with none stored there is nothing an identifier could ever unbind) and must have **no identifier stored yet**. A device whose account storage was empty the first time this SDK ran is marked as ineligible outright — it cannot be carrying a binding from an older release. A read that fails does not consume the one turn.
-
-The cost is stated rather than hidden: a device that has accounts, never registered for push, and holds no permission does get an identifier stored by that single read, and its sign-outs then ask for an unbind that matches nothing.
-
-The three built-in adapters are deliberately asymmetric, because the platforms are:
-
-| Adapter | Behaviour |
-|---------|-----------|
-| `expoPushTokenAdapter` | Real OS event (`addPushTokenListener`), emitting exactly the shape the adapter registers. **Rotation-only:** it fires when the OS hands over a new token, never merely because something subscribed. |
-| `reactNativePushTokenAdapter` | Firebase `onTokenRefresh`, also rotation-only. The event carries an **FCM** token while the adapter registers **APNs** on iOS, so the handler ignores the emitted value and re-derives through `getDeviceIdentifier()`. Consequence: iOS APNs rotation is not reported by this event at all. It is caught by the [mount-time read](#reading-the-current-identifier-on-mount-native) on the next launch instead — this adapter declares `canReadIdentifierWithoutPrompting` — or sooner by a `register()` or `unregister()`. A failed re-derivation is reported through the SDK's error handler rather than passed off as "no change". |
-| `webPushTokenAdapter` | **No in-page event exists** — `pushsubscriptionchange` fires inside the service worker *you* register, which the SDK cannot subscribe to. Web is covered by comparison instead: on mount it reads the browser's existing subscription and emits it if it differs from the stored one, which is how a web device with no stored identifier acquires one without calling `register()` again. It calls `getSubscription()` only, never `subscribe()`, so it cannot prompt on page load; it probes for a registration before awaiting `serviceWorker.ready`, which never settles when no service worker is registered; and a failure is reported through the SDK's error handler rather than swallowed. Native reaches the same place differently — see [Reading the current identifier on mount](#reading-the-current-identifier-on-mount-native). |
-
-## Relationship to Other Hooks
-
-| Hook | Scope |
-|------|-------|
-| `usePushRegistration` | Permission + this device's identifier + the **active** account's binding, plus the re-bind markers for the rest |
-| [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle) | Any **stored** account's binding on this device, without switching to it |
-| [`useNotificationPreferences`](/v8/hooks/push/use-notification-preferences) | Which **event types** the signed-in user receives — not whether the device is bound at all |
+| Hook | Decides |
+|---|---|
+| `usePushRegistration` | Permission, the device's token, and the signed-in account's binding |
+| [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle) | Whether any stored account is bound to this device, without switching to it |
+| [`useNotificationPreferences`](/v8/hooks/push/use-notification-preferences) | Which types of automatic push the signed-in user gets, on every device |
 
 ## See Also
 
-- [useAccountPushToggle](/v8/hooks/push/use-account-push-toggle)
-- [Push Notifications overview](/v8/push-notifications)
-- [Register Device endpoint](/v8/api-reference/push-notifications/register-device)
-- [Node SDK — push.send](/v8/node-sdk/push-notifications)
+- [Push Notifications in the SDK](/v8/sdk/push-notifications/overview): setup for web, Expo and React Native, and handling a tap
+- [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle)
+- [Register Device](/v8/api-reference/push-notifications/register-device)
+- [Multi-Account](/v8/sdk/authentication/multi-account#push-notifications-per-account)
+- [Push Notifications](/v8/push-notifications)

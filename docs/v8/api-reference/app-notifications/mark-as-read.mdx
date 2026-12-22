@@ -1,7 +1,7 @@
 ---
 title: "Mark Notification as Read"
 api: "POST /v8/:projectId/app-notifications/:notificationId/mark-as-read"
-description: "Mark a single notification as read by its ID"
+description: "Mark one of the acting user's notifications as read"
 ---
 
 | Request | `POST /v8/:projectId/app-notifications/:notificationId/mark-as-read` |
@@ -10,39 +10,42 @@ description: "Mark a single notification as read by its ID"
 | **Bundle** | [`notifications`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Marks a specific notification as read. The notification must belong to the authenticated user — users cannot mark another user's notifications as read.
-
-<Note>
-  Include a valid `Authorization: Bearer <accessToken>` header, or use a service key and name the user in `actingUserId`.
-</Note>
+Marks one notification as read. It must belong to the acting user: another user's notification answers `404 app-notification/not-found`, the same as one that doesn't exist. Marking a notification that is already read succeeds too, and moves its `updatedAt`. Nothing else changes, and nothing is sent to anyone.
 
 ## Path Parameters
 
 <ParamField path="notificationId" type="string" required>
-  The UUID of the notification to mark as read.
+  The notification's `id` (a UUID), from [Fetch Notifications](/v8/api-reference/app-notifications/fetch-notifications). Anything else returns `400 app-notification/invalid-params`.
 </ParamField>
 
 ## Body Parameters
 
 <ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. The notification must belong to this user. A user token always acts as its own user and must not send it (`400 app-notification/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. The notification must be theirs. Must be a UUID (`400 app-notification/invalid-body`). A user token always acts as its own user and must not send it (`400 app-notification/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-Returns HTTP `204 No Content` with no body.
+`204 No Content`, with no body.
 
 ## Error Responses
 
 <AccordionGroup>
   <Accordion title="Invalid Params — 400">
+    `notificationId` isn't a UUID.
     ```json
     {
-      "error": "...",
-      "code": "app-notification/invalid-params"
+      "error": "Invalid notification id: expected a UUID.",
+      "code": "app-notification/invalid-params",
+      "param": "notificationId"
     }
     ```
-    Returned when `notificationId` is not a valid UUID.
+  </Accordion>
+  <Accordion title="Invalid Body — 400">
+    A service key's `actingUserId` isn't a UUID.
+    ```json
+    { "error": "actingUserId: Invalid UUID format.", "code": "app-notification/invalid-body", "param": "actingUserId" }
+    ```
   </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
@@ -54,7 +57,7 @@ Returns HTTP `204 No Content` with no body.
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     {
       "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.",
@@ -85,32 +88,17 @@ Returns HTTP `204 No Content` with no body.
     }
     ```
   </Accordion>
-  <Accordion title="Missing token — 401">
-    No `Authorization` header was sent. The body is `text/plain`, not JSON:
-
-    ```text
-    Unauthorized
-    ```
-  </Accordion>
-  <Accordion title="Expired or invalid token — 403">
-    The header was sent but the token failed verification. Refresh the access
-    token and retry. The body is `text/plain`, not JSON:
-
-    ```text
-    Forbidden
-    ```
-  </Accordion>
   <Accordion title="Notification Not Found — 404">
+    No notification has this id, or it belongs to another user.
     ```json
     {
       "error": "Notification not found.",
       "code": "app-notification/not-found"
     }
     ```
-    Returned when the notification does not exist or does not belong to the authenticated user.
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "app-notification/user-not-found" }
     ```
@@ -119,5 +107,8 @@ Returns HTTP `204 No Content` with no body.
 
 ## See Also
 
+- [`useAppNotifications`](/v8/hooks/app-notifications/use-app-notifications): `markNotificationAsRead`, which also lowers the unread count shown
+- [`appNotifications.markNotificationAsRead` in the Node SDK](/v8/node-sdk/app-notifications#marknotificationasread)
+- [`appNotifications.markNotificationAsRead` in the JS SDK](/v8/js-sdk/app-notifications#marknotificationasread)
 - [Mark All Notifications as Read](/v8/api-reference/app-notifications/mark-all-as-read)
-- [`useAppNotifications` hook](/v8/hooks/app-notifications/use-app-notifications)
+- [Count Unread Notifications](/v8/api-reference/app-notifications/unread-count)

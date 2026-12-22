@@ -1,54 +1,54 @@
 ---
 title: "Push Notifications"
-description: "Read and update the signed-in user's push notification preferences"
+description: "Read and change which types of push notification the signed-in user gets"
 ---
 
-The `push` module lets the signed-in user manage which event types they receive as a push notification. Because `@sublay/js` authenticates as an **end user**, these acting-user-scoped endpoints fit naturally — the server derives the user from the token, so there is no `userId` parameter.
+The `push` module reads and saves the types of push notification the signed-in user has turned off. It needs the `push` bundle. See [Notification Preferences & Mute](/v8/notification-preferences) for what preferences control and the list of types, exported as `PUSH_EVENT_TYPES`.
 
-<Note>
-  Requires the `push` bundle installed on the project. See [Notification Preferences & Mute](/v8/notification-preferences) for the model and the full event palette.
-</Note>
-
-Per-conversation muting lives on the [`chat`](/v8/js-sdk/chat#muteconversation) module (`chat.muteConversation`).
+Preferences apply to the user's account on every device, and only to Sublay's automatic pushes: in-app notifications still arrive. `@sublay/js` doesn't bind devices for push; in a React app use [`usePushRegistration`](/v8/hooks/push/use-push-registration), or call [Register Device](/v8/api-reference/push-notifications/register-device) yourself. To turn push off for one conversation, use [`chat.muteConversation`](/v8/js-sdk/chat#muteconversation).
 
 ---
 
 ### fetchNotificationPreferences
 
-Reads the signed-in user's disabled push types. Returns an empty array (all-on) when no preferences are set.
+Reads the push types the signed-in user has turned off. A user who never saved any gets `[]`: every type is on.
 
 **Endpoint:** [`GET /push-notifications/preferences`](/v8/api-reference/push-notifications/get-preferences)
 
 ```typescript
+import { SublayClient } from "@sublay/js";
+
+const sublay = await SublayClient.init({ projectId: "your-project-id" });
+
+// Needs a signed-in user: sign in first (see the auth module).
 const { disabledTypes } = await sublay.push.fetchNotificationPreferences();
+
+const wantsMessages = !disabledTypes.includes("message");
 ```
 
-**Returns:** `Promise<NotificationPreferences>`
-
-```typescript
-interface NotificationPreferences {
-  disabledTypes: PushEventType[]; // e.g. ["new-follow", "message"]
-}
-```
+**Returns:** `Promise<NotificationPreferences>`, `{ disabledTypes: PushEventType[] }`.
 
 ---
 
 ### updateNotificationPreferences
 
-Replaces the signed-in user's disabled-types set (upsert). Send the **complete** set you want stored, not a delta; only valid event type names are accepted.
+Saves the push types the signed-in user has turned off. The list replaces what was saved: send every type that should be off. `[]` turns every type on.
 
 **Endpoint:** [`PUT /push-notifications/preferences`](/v8/api-reference/push-notifications/update-preferences)
 
 ```typescript
-import { PUSH_EVENT_TYPES } from "@sublay/js";
+// Turn off chat-message pushes, keeping the user's other choices.
+const { disabledTypes } = await sublay.push.fetchNotificationPreferences();
 
 await sublay.push.updateNotificationPreferences({
-  disabledTypes: ["comment-mention", "message"],
+  disabledTypes: disabledTypes.includes("message") ? disabledTypes : [...disabledTypes, "message"],
 });
 ```
 
 <ParamField body="disabledTypes" type="PushEventType[]" required>
-  The complete set of event types to disable for push. Values must be from `PUSH_EVENT_TYPES` (see the [event palette](/v8/notification-preferences#the-event-palette)); unknown names are rejected. Pass `[]` to re-enable everything.
+  Every type that should be off, each one of `PUSH_EVENT_TYPES`. A name that isn't in the list is refused. A type sent twice is saved once.
 </ParamField>
 
-**Returns:** `Promise<NotificationPreferences>` (the stored, deduplicated set).
+**Returns:** `Promise<NotificationPreferences>`, the saved list without repeats.
+
+**Errors:** `400 notification-preferences/invalid-body` (an unknown type).

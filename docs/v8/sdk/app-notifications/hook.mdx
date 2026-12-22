@@ -1,98 +1,138 @@
 ---
 title: "Notifications Hook"
-description: "Fetch, paginate, and manage app notifications with useAppNotifications"
+description: "Build a notification bell and list with useAppNotifications: unread badge, paging, mark as read"
 ---
 
-`useAppNotifications` is the primary hook for building a notification feed. It loads notifications, tracks the unread count, handles pagination, and exposes actions for marking notifications as read.
+This guide builds the usual notification UI with [`useAppNotifications`](/v8/hooks/app-notifications/use-app-notifications): a bell with an unread badge, a list that loads more on demand and marks a notification read when it's opened, a "Mark all as read" button, and a way to pick up new notifications. The hook's page lists everything it returns.
 
-## Basic Usage
+## Before You Start
+
+- The project needs the `notifications` [bundle](/v8/bundles). Without it every load fails with a `403`.
+- The app is wrapped in `SublayProvider` and the user is signed in. Signed out, the hook shows nothing and fetches nothing.
+- Import from the package your app installed: `@sublay/react-js`, `@sublay/react-native` or `@sublay/expo`. The hook is the same in all three.
+
+## One Shared List
+
+Every mounted `useAppNotifications` reads the same list and the same unread count. Mount it in the bell and again in the list: both show the same notifications, and marking one read in the list lowers the bell's badge at once. Pass the same `limit` everywhere. When the signed-in account changes, the list and count are emptied and reloaded for the new user, so no component needs its own reset.
+
+## The Bell
+
+The badge reads `unreadAppNotificationsCount`, the server's count of every unread notification, loaded or not.
 
 ```tsx
-import { useAppNotifications } from "@sublay/react-js";
+import { useAppNotifications, useUser } from "@sublay/react-js";
 
-function NotificationFeed() {
-  const {
-    appNotifications,
-    unreadAppNotificationsCount,
-    loading,
-    hasMore,
-    loadMore,
-    markNotificationAsRead,
-    markAllNotificationsAsRead,
-  } = useAppNotifications({ limit: 20 });
+export function NotificationBell({ onOpen }: { onOpen: () => void }) {
+  const { user } = useUser();
+  const { unreadAppNotificationsCount } = useAppNotifications();
+
+  if (!user) return null;
 
   return (
-    <div>
-      <p>{unreadAppNotificationsCount} unread</p>
-      <button onClick={markAllNotificationsAsRead}>Mark all as read</button>
-      {appNotifications.map((n) => (
-        <div
-          key={n.id}
-          style={{ fontWeight: n.isRead ? "normal" : "bold" }}
-          onClick={() => markNotificationAsRead({ notificationId: n.id })}
-        >
-          {n.title ?? n.type}
-        </div>
-      ))}
-      {hasMore && <button onClick={loadMore}>Load more</button>}
-    </div>
+    <button onClick={onOpen} aria-label={`Notifications, ${unreadAppNotificationsCount} unread`}>
+      🔔
+      {unreadAppNotificationsCount > 0 && (
+        <span className="badge">
+          {unreadAppNotificationsCount > 99 ? "99+" : unreadAppNotificationsCount}
+        </span>
+      )}
+    </button>
   );
 }
 ```
 
-## Parameters
+## The List
 
-<ParamField body="limit" type="number">
-  Number of notifications to load per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 app-notification/invalid-query`, never lowered to `100`.
-</ParamField>
+Each notification arrives with a `title` and `content` built from [notification templates](/v8/sdk/app-notifications/notification-templates); the type of `appNotifications` doesn't declare them, so cast as below. Unread ones have `isRead: false`.
 
-<ParamField body="notificationTemplates" type="Partial<NotificationTemplates>">
-  Optional map of display text templates for each notification type. See [Notification Templates](/v8/sdk/app-notifications/notification-templates).
-</ParamField>
+Clicking a row marks it read with `markNotificationAsRead`: it shows as read and the badge drops at once, and both go back if the request fails. Show "Load more" only once a page has loaded: `hasMore` is also `true` before the first page arrives. After a failed load, the same button retries.
 
-## Returns
+```tsx
+import { useAppNotifications, useUser, AppNotification } from "@sublay/react-js";
 
-<ResponseField name="appNotifications" type="UnifiedAppNotification[]">
-  The list of notification records. If `notificationTemplates` is provided, each notification is augmented with a `title` and/or `content` field derived from the template.
-</ResponseField>
+type ShownNotification = AppNotification.PotentiallyPopulatedUnifiedAppNotification;
 
-<ResponseField name="unreadAppNotificationsCount" type="number">
-  The total number of unread notifications for the current user.
-</ResponseField>
+export function NotificationPanel({ onOpenNotification }: { onOpenNotification: (n: ShownNotification) => void }) {
+  const { user } = useUser();
+  const {
+    appNotifications,
+    unreadAppNotificationsCount,
+    loading,
+    error,
+    hasMore,
+    loadMore,
+    refetch,
+    markNotificationAsRead,
+    markAllNotificationsAsRead,
+  } = useAppNotifications({ limit: 20 });
 
-<ResponseField name="loading" type="boolean">
-  `true` while a fetch is in progress.
-</ResponseField>
+  if (!user) return <p>Sign in to see your notifications.</p>;
 
-<ResponseField name="error" type="SublayError | null">
-  The last load failure, or `null`. Cleared when the next load starts; `loadMore()` retries it. Shared by every mounted `useAppNotifications`: there is one notifications list. A [`SublayError`](/v8/hooks/overview#sublayerror).
-</ResponseField>
+  const open = (n: ShownNotification) => {
+    if (!n.isRead) {
+      // On failure the row goes back to unread by itself.
+      markNotificationAsRead({ notificationId: n.id }).catch(() => {});
+    }
+    onOpenNotification(n);
+  };
 
-<ResponseField name="hasMore" type="boolean">
-  `true` while `loadMore()` has something to fetch: a next page, or a load that failed.
-</ResponseField>
+  const markAll = () => {
+    markAllNotificationsAsRead().catch(() => {
+      alert("Couldn't mark your notifications as read. Try again.");
+    });
+  };
 
-<ResponseField name="loadMore" type="() => Promise<void>">
-  Load the next page of notifications and append it, or retry the load that failed (a failed first page is retried as the first page). Does nothing while a page is loading or when there is nothing more. Never rejects: a failure lands in `error`.
-</ResponseField>
+  return (
+    <section>
+      <header>
+        <button onClick={() => refetch()} disabled={loading}>Refresh</button>
+        <button onClick={markAll} disabled={unreadAppNotificationsCount === 0}>
+          Mark all as read
+        </button>
+      </header>
 
-<ResponseField name="markNotificationAsRead" type="({ notificationId: string }) => Promise<void>">
-  Marks a single notification as read. Applies an optimistic update immediately before the API call.
-</ResponseField>
+      <ul>
+        {(appNotifications as ShownNotification[]).map((n) => (
+          <li key={n.id} onClick={() => open(n)} style={{ fontWeight: n.isRead ? "normal" : "bold" }}>
+            <div>{n.title}</div>
+            {n.content && <div>{n.content}</div>}
+          </li>
+        ))}
+      </ul>
 
-<ResponseField name="markAllNotificationsAsRead" type="() => Promise<void>">
-  Marks all of the current user's notifications as read. Applies an optimistic update immediately.
-</ResponseField>
+      {loading && <p>Loading…</p>}
+      {!loading && !error && appNotifications.length === 0 && <p>You're all caught up.</p>}
+      {error && <p>Couldn't load your notifications.</p>}
+      {!loading && hasMore && (appNotifications.length > 0 || error) && (
+        <button onClick={() => loadMore()}>{error ? "Try again" : "Load more"}</button>
+      )}
+    </section>
+  );
+}
+```
 
-<ResponseField name="refetch" type="() => Promise<void>">
-  Reload page 1. The loaded notifications stay until the new first page replaces them. Useful for pull-to-refresh. Never rejects: a failure lands in `error`.
-</ResponseField>
+What each notification is about, and the ids to open it with, are in its `type`, `action` and `metadata`: [Rendering Each Type](/v8/sdk/app-notifications/notification-templates#rendering-each-type) has a function that turns each type into a link. `metadata` is a [snapshot](/v8/data-models/app-notification#a-snapshot-taken-when-it-is-sent) taken when the notification was sent, so the page you open may find the record changed or gone.
 
-<Note>
-  The hook is backed by Redux. Notifications are shared globally in the Redux store — multiple instances of the hook in different components will share the same state.
-</Note>
+## Marking as Read
+
+- `markNotificationAsRead({ notificationId })` marks one. Marking one that is already read is harmless. It rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the request fails, after putting the notification back to unread.
+- `markAllNotificationsAsRead()` marks every unread notification the user has, including those not loaded yet, and sets the badge to `0`. On failure it restores the list and the count and rejects.
+
+Opening the list doesn't mark anything read on its own. To clear the badge when the panel opens, call `markAllNotificationsAsRead()` then.
+
+## New Notifications
+
+Notifications are not pushed to the app over a live connection, and the hook doesn't poll. New ones appear when:
+
+- `refetch()` runs: it reloads the first page (pull-to-refresh, or the Refresh button above). It doesn't fetch the unread count.
+- a component using the hook mounts: it loads the first page and the unread count. Changing a component's `key` remounts it, for example when the app returns to the foreground.
+- the signed-in user, or their profile, changes.
+
+The list and the unread count each allow 50 requests per 5 minutes from one IP address, so refresh on a user action or every minute or so, not every few seconds. To reach a user outside the app, use [push notifications](/v8/push-notifications), which Sublay sends for every notification type except `system`, or the [`notification.created` webhook](/v8/sdk/app-notifications/webhook-integration).
 
 ## See Also
 
-- [Notification Templates](/v8/sdk/app-notifications/notification-templates) — customize display text per type
-- [useAppNotifications hook reference](/v8/hooks/app-notifications/use-app-notifications)
+- [`useAppNotifications`](/v8/hooks/app-notifications/use-app-notifications): everything the hook returns
+- [Notification Templates](/v8/sdk/app-notifications/notification-templates)
+- [App Notification data model](/v8/data-models/app-notification)
+- [Push Notifications](/v8/push-notifications)

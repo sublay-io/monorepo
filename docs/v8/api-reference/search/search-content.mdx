@@ -10,26 +10,26 @@ description: "Semantic search over entities, comments, and messages"
 | **Bundle** | [`ai-search`](/v8/bundles) |
 | **Rate limit** | 30 requests per minute per IP |
 
-Performs vector-similarity search over project content (entities, comments, and chat messages) using AI embeddings. Returns the most semantically relevant results for the given query.
+Finds the entities, comments and chat messages whose text is closest in meaning to a natural-language `query`, using AI embeddings, and returns them most similar first. It reads only: nothing is created or changed, apart from the user's AI usage.
 
-**Requires a paid plan with semantic search enabled.**
+It needs a paid plan (any plan but Free) as well as the `ai-search` bundle; a Free project gets `403 project/plan-required`.
 
-Send a user's access token as `Authorization: Bearer <token>` — missing token → `401`, invalid/expired token → `403` (refresh and retry). A service key is accepted too, and must name the user to search as in `actingUserId` (`400 search/missing-user-id` without it); it then gets exactly what that user's own token would get.
+Every search runs as one user: the signed-in user, or the user a service key names in `actingUserId`, which a key must send (`400 search/missing-user-id` without it). A key gets exactly what that user's own token would get. A request with no token gets a bare `401`, and a token that doesn't verify (an expired one included) a bare `403`; the SDKs refresh the access token and retry once.
 
-**AI needs a named user.** Every search runs as one user and counts against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps): the query's embedding tokens. A `query` longer than the project's question cap is refused (`400 search/query-too-long`), and a user over a limit gets `429 ai/user-limit-reached`.
+**AI limits.** Each search counts the query's embedding tokens against that user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps). A `query` longer than the project's question cap is refused (`400 search/query-too-long`), and a user over a limit gets `429 ai/user-limit-reached`.
 
 ## Body Parameters
 
 <ParamField body="query" type="string" required>
-  The natural language search query.
+  The natural-language search query. Trimmed; an empty or blank one is refused (`400 search/invalid-body`). At most the project's question cap (`maxQuestionChars`, 2,000 characters by default) long, counted in Unicode code points (`400 search/query-too-long` past it).
 </ParamField>
 
 <ParamField body="sourceTypes" type="string[]" default='["entity", "comment", "message"]'>
-  Content types to search. Any combination of `entity`, `comment`, `message`.
+  Content types to search: any of `entity`, `comment`, `message`. Repeated values count once. Any other value is refused (`400 search/invalid-body`).
 </ParamField>
 
 <ParamField body="spaceId" type="string">
-  Restrict search to a specific space. It narrows the search; it never widens what the user can read. Without `includeChildSpaces`, a space the user can't read (see [Spaces they can't read](#spaces-they-cannot-read)), or one that doesn't exist, gives `{ "data": [] }`, not an error.
+  Only search content in this space (UUID). It narrows the search; it never widens what the user can read. Entities count by their own space, comments by their entity's space, and chat messages by their conversation's space (only a space's chat has one). Without `includeChildSpaces`, a space the user can't read (see [Spaces they can't read](#spaces-they-cannot-read)), or one that doesn't exist, gives `{ "data": [] }`, not an error.
 </ParamField>
 
 <ParamField body="includeChildSpaces" type="boolean" default={false}>
@@ -37,24 +37,18 @@ Send a user's access token as `Authorization: Bearer <token>` — missing token 
 </ParamField>
 
 <ParamField body="conversationId" type="string">
-  Restrict message search to a specific conversation.
+  Only search chat messages in this conversation (UUID). Entities and comments belong to no conversation, so sending it leaves them out. It narrows the search; it never widens what the user can read: a conversation the user can't read gives `{ "data": [] }`.
 </ParamField>
 
 <ParamField body="include" type="string | string[]">
   `files` — adds every file record in each result: the record's own `files` and its author's `avatarFile`. Without it those keys aren't returned; without the `files-images` bundle they're empty (`files: []`, `avatarFile: null`). The only value. In the body, as a string or an array; matching ignores case. An unknown value is a `400`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
 </ParamField>
 
-<ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user to search as. Results follow that user's access — their chats, their blocks — and the search counts against their AI limits. A service key without it gets `400 search/missing-user-id`. A user token always acts as its own user and must not send it (`400 search/acting-user-not-allowed`).
-</ParamField>
-
 <ParamField body="limit" type="number" default={20}>
-  Maximum number of results to return. A whole number from `1` to `50`, sent as a JSON number. A value outside that range is rejected with `400 search/invalid-body` — a `limit` above `50` isn't lowered to `50`.
+  Maximum number of results to return. A whole number from `1` to `50`, sent as a JSON number. A value outside that range is rejected with `400 search/invalid-body` — a `limit` above `50` isn't lowered to `50`. The filters below can return fewer results than `limit`.
 </ParamField>
 
-### Space-scoped Reputation
-
-This endpoint has a space in context, so it accepts the opt-in reputation params, in the body with the other fields (`spaceReputationDescendants` as a JSON boolean). They add a `spaceReputation` field to each result record's populated `user`, alongside the always-present `reputation` total. Only spaces the viewer can read count: a space they can't read reads `0` (see [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation)). Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation) for the full contract.
+The two reputation fields add a `spaceReputation` field to each result record's populated `user`, alongside the always-present `reputation` total (`spaceReputationDescendants` as a JSON boolean). Only spaces the viewer can read count: a space they can't read reads `0`. Requires the `reputation` bundle. See the [Reputation data model](/v8/data-models/reputation) for the full contract.
 
 <ParamField body="spaceReputationId" type="string">
   Adds a `spaceReputation` number to each returned user: their reputation in one space. Requires the `reputation` bundle. A space the viewer can't read counts as `0`, and so does one where the user has no reputation. See [Who sees space reputation](/v8/data-models/reputation#who-sees-space-reputation).
@@ -70,9 +64,55 @@ This endpoint has a space in context, so it accepts the opt-in reputation params
   `true` adds up the space and all the spaces below it that the viewer can read. Only used when `spaceReputationId` is a space ID.
 </ParamField>
 
+<ParamField body="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as. Results follow that user's access — their spaces, their chats, their blocks, the moderation details they may see — and the search counts against their AI limits. A service key without it gets `400 search/missing-user-id`; one naming no user in the project gets `404 search/user-not-found`. A user token always acts as its own user and must not send it (`400 search/acting-user-not-allowed`).
+</ParamField>
+
 <Note>
   Every field goes in the body. A body field sent in the query string returns `400 search/wrong-location`.
 </Note>
+
+## What Is Searchable
+
+- **Entities**: their `title` and `content`, joined. Drafts are not searchable until they are published.
+- **Comments**: their `content`.
+- **Chat messages**: their `content`, in direct, group and space conversations alike (who may find them is below).
+
+Text shorter than 50 characters (for an entity, its title and content together) is never indexed, so it never shows up. Long text is split into pieces; a record appears once, with the similarity of its best-matching piece. Other fields (metadata, keywords, attachments, files) aren't searched.
+
+Only content written while the project has a paid plan and the `ai-search` bundle is indexed. Content written before that (or while on Free) becomes searchable only once its text is edited.
+
+## When Content Becomes Searchable
+
+New and edited text is indexed by a background job that runs every 5 minutes and takes up to 50 pieces per project per run, oldest first. New content usually becomes searchable within about 5 minutes; after a burst of writes it can take several runs.
+
+- **Edits.** An edit that changes the text removes the record's old copy in the same write, so the old text stops matching at once. The record is searchable again, with its new text, once the job has indexed it. Edits that don't change the text change nothing here.
+- **Deletes.** A deleted entity, comment or message is gone from search at once. A restored entity is indexed again by the same job.
+- **Moderation.** A record a moderator removed is never returned, from the moment it is removed. Approving it again brings it back.
+- **Deleted users.** Deleting a user removes their entities', comments' and messages' search copies with them.
+
+## What Is Left Out
+
+### Spaces They Cannot Read
+
+Entities and comments come only from spaces the user can read: they can see the space and either are an active member of it, or its `readingPermission` is `"anyone"` and they can read the space above it (see [Who can read content](/v8/data-models/space#who-can-read-content)). A comment counts as being in its entity's space. Content in no space is always included.
+
+The filter runs inside the similarity search, so a heavily filtered query can return fewer results than `limit`.
+
+### Deleted, Removed and Blocked Content
+
+- Entities that are deleted (either deletion mode), drafts, or removed by a moderator are never returned.
+- Comments their author deleted, comments a moderator removed, and comments on an entity that is in the trash are never returned. Comments on an entity whose author deleted it in ghost mode are still found.
+- None of these is returned to anyone, including the author and requests made with a service key.
+
+Chat messages come only from conversations the user can read in the chat itself: ones they're an active member of, and, for a conversation they left or were removed or banned from, messages sent before they left. A space chat counts only while the user is an active member of its space and can see it, so a former or banned member of the space gets none of its messages. Messages their author deleted or a moderator removed are never returned.
+
+Results are also filtered for the user (with the `moderation` bundle installed):
+
+- Content by users they are block-edged with, in either direction, is left out.
+- Comments on an entity whose author has blocked them are left out — their own comments there included.
+
+Content by suspended users is not left out.
 
 ## Response
 
@@ -84,52 +124,57 @@ Returns the results under `data`, ordered by similarity (highest first). A searc
     {
       "sourceType": "entity",
       "similarity": 0.87,
-      "record": { ...Entity | Comment | ChatMessage... }
+      "record": {
+        "id": "6f1c2e8a-4b7d-4c3e-9a51-2d8e7f0b1c34",
+        "shortId": "x7Kp2mQ",
+        "spaceId": null,
+        "userId": "0b9d5c3e-1f2a-4e6b-8c7d-9e0f1a2b3c4d",
+        "user": {
+          "id": "0b9d5c3e-1f2a-4e6b-8c7d-9e0f1a2b3c4d",
+          "foreignId": null,
+          "role": "visitor",
+          "name": "Ada Park",
+          "username": "adapark",
+          "avatar": null,
+          "avatarFileId": null,
+          "reputation": 42,
+          "metadata": {}
+        },
+        "title": "Onboarding tips for new team leads",
+        "content": "The first two weeks set the tone. Here is what worked for us...",
+        "commentsCount": 4,
+        "userReaction": null,
+        "createdAt": "2026-12-01T09:30:00.000Z",
+        "updatedAt": "2026-12-01T09:30:00.000Z"
+      }
     }
   ]
 }
 ```
 
-Each result includes:
-- `sourceType` — one of `"entity"`, `"comment"`, or `"message"`, indicating which type of record was matched.
-- `similarity` — cosine similarity score between the query and the matched content.
-- `record` — the fully populated entity, comment, or chat message object. Entity records carry `commentsCount`. A record's `user` is the author as a [user summary](/v8/data-models/user#user-summary). Files and avatars come only with `include=files`.
+The record above is shortened; each result is:
 
-### What Is Left Out
+<ResponseField name="sourceType" type='"entity" | "comment" | "message"'>
+  Which kind of record matched.
+</ResponseField>
 
-#### Spaces They Cannot Read
+<ResponseField name="similarity" type="number">
+  How close the record's best-matching piece is to the query: cosine similarity, `1` for identical meaning. Useful hits are usually well above `0`; there is no cut-off, so the last results of a search can be weak matches.
+</ResponseField>
 
-Entities and comments come only from spaces the user can read: they can see the space and either are an active member of it, or its `readingPermission` is `"anyone"` and they can read the space above it (see [Who can read content](/v8/data-models/space#who-can-read-content)). A comment counts as being in its entity's space. Content in no space is always included.
-
-The filter runs inside the similarity search, so a heavily filtered query can return fewer results than `limit`.
-
-#### Deleted, Removed and Blocked Content
-
-Comments their author deleted are never returned. Comments a moderator removed are never returned either — to anyone, including the removed comment's author and requests made with a service key.
-
-Chat messages come only from conversations the user can read in the chat itself: ones they're an active member of, and, for a conversation they left or were removed or banned from, messages sent before they left. A space chat counts only while the user is an active member of its space and can see it, so a former member of the space gets none of its messages. `conversationId` narrows the search; it never widens what the user can read. Messages their author deleted or a moderator removed are never returned.
-
-Results are also filtered for the user — the signed-in user, or the `actingUserId` a service key sends (with the `moderation` bundle installed):
-
-- Content by users they are block-edged with, in either direction, is left out.
-- Comments on an entity whose author has blocked them are left out — their own comments there included.
-
+<ResponseField name="record" type="Entity | Comment | ChatMessage">
+  The record, as its own reads return it, with its author as a [user summary](/v8/data-models/user#user-summary) in `user`. An [Entity](/v8/data-models/entity) carries `commentsCount`; it has no `space`, `saved` or `topComments`, and `userReaction` is always `null`. A [Comment](/v8/data-models/comment) is the comment itself. A [chat message](/v8/data-models/chat-message) has no reactions, grants or quoted message. Moderation details (`moderationReason` and the fields around it) are left out for users who may not see them. Files and avatars come only with `include=files`.
+</ResponseField>
 
 ## Error Responses
 
 <AccordionGroup>
   <Accordion title="Invalid Body — 400">
-    Returned when the body fails validation: `query` is missing or empty, `limit` isn't a whole number from `1` to `50`, `sourceTypes` contains a value other than `entity`, `comment` or `message`, `spaceId`, `conversationId` or `actingUserId` isn't a UUID, or `includeChildSpaces` isn't a boolean.
+    Returned when the body fails validation: `query` is missing or blank, `limit` isn't a whole number from `1` to `50`, `sourceTypes` contains a value other than `entity`, `comment` or `message`, `spaceId`, `conversationId` or `actingUserId` isn't a UUID, `includeChildSpaces` or `spaceReputationDescendants` isn't a boolean, `include` has a value other than `files`, or `spaceReputationId` isn't a UUID, `none` or `context`.
 
     ```json
     { "error": "limit: Too big: expected number to be <=50.", "code": "search/invalid-body", "param": "limit" }
     ```
-  </Accordion>
-  <Accordion title="Wrong Location — 400">
-    ```json
-    { "error": "`spaceReputationId` goes in the request body on this endpoint.", "code": "search/wrong-location", "param": "spaceReputationId" }
-    ```
-    Returned when a body field — `query`, `actingUserId`, `spaceReputationId`, `spaceReputationDescendants` or any other — is sent in the query string.
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
     ```json
@@ -149,13 +194,11 @@ Results are also filtered for the user — the signed-in user, or the `actingUse
     ```
     Returned when `query` is longer than the project's question cap (`maxQuestionChars`). Characters are counted as Unicode code points, so an emoji counts as one. `details.max` is the cap. Nothing is spent.
   </Accordion>
-  <Accordion title="Authentication Required — 401 / 403">
-    The endpoint requires a user token or a service key. A missing token returns a bare `401`; an invalid or expired token returns a bare `403` — refresh the access token and retry.
-  </Accordion>
   <Accordion title="Plan Required — 403">
     ```json
     { "error": "Semantic search requires a paid plan.", "code": "project/plan-required" }
     ```
+    Returned when the project is on the Free plan.
   </Accordion>
   <Accordion title="User Not Found — 404">
     ```json
@@ -186,3 +229,13 @@ Results are also filtered for the user — the signed-in user, or the `actingUse
     Returned when the user's AI usage can't be checked and the project has at least one per-user AI limit set. Nothing is spent; retry shortly.
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useSearchContent`](/v8/hooks/search/use-search-content)
+- [Node SDK: `search.searchContent`](/v8/node-sdk/search#searchcontent)
+- [JavaScript SDK: `search.searchContent`](/v8/js-sdk/search#searchcontent)
+- [Ask](/v8/api-reference/search/ask)
+- [Search Users](/v8/api-reference/search/search-users)
+- [Search Spaces](/v8/api-reference/search/search-spaces)
+- [Semantic Search & AI](/v8/semantic-search-ai)

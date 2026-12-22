@@ -1,7 +1,7 @@
 ---
 title: "Deregister Device"
 api: "POST /v8/:projectId/push-notifications/devices/deregister"
-description: "Remove a device registration so the authenticated user stops receiving push notifications on it"
+description: "Remove the signed-in user's binding to a device so its pushes stop arriving there"
 ---
 
 | Request | `POST /v8/:projectId/push-notifications/devices/deregister` |
@@ -10,71 +10,62 @@ description: "Remove a device registration so the authenticated user stops recei
 | **Bundle** | [`push`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Removes the calling user's push device registration. The device is identified the same way it was registered — by its token (iOS/Android) or subscription endpoint (Web).
+Removes the signed-in user's binding to one device, so that user's pushes stop arriving there. The device is named the way it was registered: by its token (iOS, Android) or by its web push subscription's `endpoint` (web).
 
-It is a `POST` with the device in the request body because a device token or web-push subscription doesn't belong in a URL, which gets logged; and your app knows its push token, not Sublay's device id.
+- **Only the caller's binding goes.** Other accounts bound to the same device keep theirs. A caller can't remove another user's binding.
+- **Always `204`.** The answer is the same whether a binding was removed, an earlier call removed it, or it never existed. There is no not-found error.
+- **No live session needed.** Unlike registering, an access token whose session has ended can still deregister until it expires.
 
-**Deregistration is idempotent.** The endpoint returns `204` whether or not a matching registration existed — the contract is "this binding is gone", and it is equally gone if an earlier call removed it or it never existed. There is no not-found error.
+It is a `POST` with the device in the body because a push token or subscription doesn't belong in a URL, which gets logged.
 
-Only the calling user's own binding is removed. A device can be registered by several accounts at once, so deregistering unbinds the caller's account from that device and leaves every other account's binding on the same device intact — callers cannot deregister devices they don't own.
+To unbind as part of signing out, send the device with [Sign Out](/v8/api-reference/auth/sign-out) instead (`pushDevice`): both happen in one transaction. The SDKs do this for you. The full list of what removes a binding is on [Register Device](/v8/api-reference/push-notifications/register-device#what-removes-a-binding).
 
-Requires end-user authentication. A service key is refused (`403 push-device/user-token-required`) for the same reason as [Register Device](/v8/api-reference/push-notifications/register-device#security-note).
+Only the user's own access token can call this endpoint. A service key is refused, with or without `actingUserId`.
 
 ## Body Parameters
 
 <ParamField body="platform" type="string" required>
-  The device platform. One of `"ios"`, `"android"`, or `"web"`.
+  The platform the device was registered with: `"ios"`, `"android"` or `"web"`. Anything else is refused with `400 push-device/invalid-body`.
 </ParamField>
 
 <ParamField body="token" type="string">
-  The APNs or FCM device token, up to 1,000 characters. Required when `platform` is `"ios"` or `"android"`.
+  The device token it was registered with. Required for `"ios"` and `"android"`, 1 to 1,000 characters (`400 push-device/invalid-body` otherwise). Ignored for `"web"`.
 </ParamField>
 
 <ParamField body="subscription" type="object">
-  The Web Push subscription object. Required when `platform` is `"web"`. The server uses only the `endpoint` field to identify the registration.
+  The web push subscription it was registered with. Required for `"web"` (`400 push-device/invalid-body` without it). Only `endpoint` identifies the binding; `keys` must be present but aren't compared. Ignored for `"ios"` and `"android"`.
   <Expandable title="subscription fields">
     <ParamField body="endpoint" type="string" required>
-      The push subscription endpoint URL, up to 1,000 characters.
+      The subscription's push service URL, 1 to 1,000 characters.
     </ParamField>
     <ParamField body="keys.p256dh" type="string" required>
-      P-256 key (Base64). Must match the original registration.
+      The subscription's public key, not empty.
     </ParamField>
     <ParamField body="keys.auth" type="string" required>
-      Auth secret (Base64). Must match the original registration.
+      The subscription's authentication secret, not empty.
     </ParamField>
   </Expandable>
 </ParamField>
 
 ## Response
 
-`204 No Content` on success, with no body, including when no matching registration existed.
+`204 No Content`, with no body.
 
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="No Credential — 401">
-    Plain-text `Unauthorized`, with no JSON body and no `code`. Returned when the
-    request carries no `Authorization` header at all.
-  </Accordion>
-  <Accordion title="Rejected Credential — 403">
-    Plain-text `Forbidden`, with no JSON body and no `code`. Returned when the
-    access token is malformed, has the wrong signature, or has **expired** — the
-    common case, since access tokens live 30 minutes. Refresh the access token
-    and retry; do not treat this as a permanent refusal.
-  </Accordion>
-  <Accordion title="User Token Required — 403">
+  <Accordion title="Invalid Body — 400">
+    `platform` isn't one of the three values, the field its platform needs is missing, or a field is empty or too long. `param` names the field.
     ```json
     {
-      "error": "This endpoint needs the user's own access token; a service key can't use it.",
-      "code": "push-device/user-token-required"
+      "error": "subscription: subscription is required for platform 'web'.",
+      "code": "push-device/invalid-body",
+      "param": "subscription"
     }
     ```
-    Returned when a service key is used, with or without `actingUserId`, before the body is checked. This endpoint has no
-    acting-as-a-user path by design (see [Security note](/v8/api-reference/push-notifications/register-device#security-note)).
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. A user token always acts as its own user. (A service key gets the `403` above instead.)
-
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. A user token always acts as its own user.
     ```json
     {
       "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.",
@@ -82,18 +73,8 @@ Requires end-user authentication. A service key is refused (`403 push-device/use
     }
     ```
   </Accordion>
-  <Accordion title="Wrong Location — 400">
-    A body field (`platform`, `token` or `subscription`) was sent in the query string. On this endpoint every field goes in the request body.
-    ```json
-    {
-      "error": "`token` goes in the request body on this endpoint.",
-      "code": "push-device/wrong-location",
-      "param": "token"
-    }
-    ```
-  </Accordion>
   <Accordion title="Unsupported Route — 400">
-    `DELETE /v8/:projectId/push-notifications/devices`, with the device in a request body, is not a v8 route. Once the request passes the checks that run ahead of it (such as the bundle check and id validation), it gets this error, with or without a body.
+    `DELETE /v8/:projectId/push-notifications/devices` is not a v8 route. It gets this error, with or without a body.
     ```json
     {
       "error": "`DELETE /push-notifications/devices` isn't supported in v8. Remove a device with `POST /push-notifications/devices/deregister`, sending `platform` and `token` (or `subscription` for web push) in the body.",
@@ -101,44 +82,20 @@ Requires end-user authentication. A service key is refused (`403 push-device/use
     }
     ```
   </Accordion>
-  <Accordion title="Invalid Body — 400">
-    ```json
-    { "error": "...", "code": "push-device/invalid-body" }
-    ```
-  </Accordion>
-  <Accordion title="Bundle Not Installed — 403">
+  <Accordion title="User Token Required — 403">
+    A service key called this endpoint, with or without `actingUserId`.
     ```json
     {
-      "error": "This endpoint needs tables that aren't installed in this project (PushProviderConfigs, PushDevices, NotificationPreferences). Install their bundle from the dashboard.",
-      "code": "database/tables-not-available",
-      "missingTables": ["PushProviderConfigs", "PushDevices", "NotificationPreferences"],
-      "bundleId": "push",
-      "dashboardUrl": "https://…/<projectId>/database"
+      "error": "This endpoint needs the user's own access token; a service key can't use it.",
+      "code": "push-device/user-token-required"
     }
     ```
-  </Accordion>
-  <Accordion title="Bundle Provisioning — 503">
-    ```json
-    {
-      "error": "The \"push\" bundle is being installed for this project. Try again shortly.",
-      "code": "database/tables-provisioning",
-      "missingTables": ["PushProviderConfigs", "PushDevices", "NotificationPreferences"],
-      "bundleId": "push"
-    }
-    ```
-    Returned while the `push` bundle is mid-install. Retry shortly.
-  </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    { "error": "Internal server error.", "code": "push-device/server-error" }
-    ```
-    The deletion could not be performed. No diagnostic detail is returned; retry.
   </Accordion>
 </AccordionGroup>
 
-**Rate limit:** 50 requests per 5 minutes per IP. Exceeding it returns `429` `request/rate-limited`.
-
 ## See Also
 
+- [`usePushRegistration`](/v8/hooks/push/use-push-registration): `unregister`
+- [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle): turns push off for any account stored on the device
 - [Register Device](/v8/api-reference/push-notifications/register-device)
-- [`usePushRegistration`](/v8/hooks/push/use-push-registration)
+- [Sign Out](/v8/api-reference/auth/sign-out)

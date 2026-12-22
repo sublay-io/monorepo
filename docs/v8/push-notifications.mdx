@@ -4,7 +4,7 @@ description: "Deliver native OS push notifications to your users on iOS, Android
 icon: "bell"
 ---
 
-Push Notifications lets your app deliver native OS push notifications to users on iOS (via APNs), Android (via FCM), and the browser (via Web Push) — all from a single server-side call. Sublay stores each user's registered devices, fans a message out to every platform, and prunes dead tokens automatically — across every account bound to the device, since a token the provider rejects is dead for all of them.
+Push notifications reach your users on iOS (through APNs), Android (through FCM) and the browser (through Web Push). Sublay stores each user's registered devices, pushes its own notifications and chat messages automatically, and sends your custom pushes to every platform from one server-side call. A token a provider rejects as dead is removed for every account bound to it.
 
 <Note>
   **Requires the `push` bundle.** Install it from your project's **Database** page in the [dashboard](https://dash.sublay.io) before using any push feature. See [Bundles](/v8/bundles) for details.
@@ -12,9 +12,9 @@ Push Notifications lets your app deliver native OS push notifications to users o
 
 ## How It Works
 
-1. **Configure credentials** in the dashboard — paste your APNs `.p8` key, FCM service account JSON, or enable Web Push (keypair generated server-side).
-2. **Register devices** — your client app calls `register()` from `usePushRegistration` at a moment that makes sense for your UX (settings screen, first-run prompt, etc.). The SDK handles permission, token retrieval, and server registration.
-3. **Send notifications** — your backend calls `sublay.push.send({ userIds, title, body, data })`. Sublay fans the message out to every registered device for those users across all platforms.
+1. **Configure providers** in the dashboard: paste your APNs `.p8` key or FCM service account JSON, or enable Web Push.
+2. **Register devices**: your app calls `register()` from `usePushRegistration` when the user turns notifications on. The SDK asks for permission, reads the device's token and registers it for the signed-in user.
+3. **Pushes go out**: Sublay pushes its in-app notifications and chat messages on its own, following each user's [notification preferences](/v8/notification-preferences). Your backend sends anything else with `push.send()`.
 
 ## Dashboard Setup
 
@@ -42,22 +42,23 @@ Upload or paste your Firebase service account JSON. This is the file downloaded 
 
 **Web Push**
 
-No credentials to paste — click **Enable**. Sublay generates a VAPID EC keypair server-side and stores the private key encrypted. Only the public key is returned and displayed; it is also available via the unauthenticated [`GET /vapid-public-key`](/v8/api-reference/push-notifications/get-vapid-public-key) endpoint for use in your service worker.
+No credentials to paste: click **Enable**. Sublay generates a VAPID key pair and keeps the private key encrypted. The dashboard shows the public key, and the [`vapid-public-key`](/v8/api-reference/push-notifications/get-vapid-public-key) endpoint returns it without authentication; the web adapter fetches it for you. The key stays the same until you delete the Web Push provider and enable it again, which creates a new key and leaves every existing browser subscription unusable.
+
+Each configured provider has an **Enabled** switch. While a provider is switched off, pushes to its devices fail with `credentials_not_configured`; the devices stay registered.
 
 ### Automatic Push Settings
 
-Sublay can fan a push out **automatically** whenever an in-app notification is created (a new comment, reply, mention, reaction, follow, connection, RSVP-event change, space-membership approval) or a chat message is sent — no `push.send()` call required. The **Settings → Push Notifications** page lets you tune what those automatic pushes look like per event type:
+Sublay pushes [automatically](#automatic-pushes) when it creates an in-app notification or a chat message is sent. The **Default Delivery** and **Notification Templates** cards on **Settings → Push Notifications** shape those pushes:
 
 | Setting | Scope | Description |
 |---------|-------|-------------|
-| **Body template** | Per event type | The notification body, with a `{variable}` palette specific to each event. Ships with sensible defaults. |
-| **Title template** | Per event type | An optional title line, interpolated against the **same** `{variable}` palette as the body. **Ships empty** — an unset title renders as an empty string, so titles are opt-in. |
-| **Default delivery** | Project-wide | A default `{ sound, channelId, priority }` applied to every automatic push. |
-| **Delivery override** | Per event type | Overrides the project default per field for a single event type. A present field wins; an absent one inherits the default. |
+| **On / Off** | Per event type | Switch a type's automatic push off for every user. Its in-app notification is still created. |
+| **Body** | Per event type | The notification body, using that type's `{variable}` palette. Each type has a default. |
+| **Title** | Per event type | An optional title from the same palette. Titles are empty by default. |
+| **Default delivery** | Project | `sound`, `channelId` and `priority` for every automatic push. |
+| **Delivery override** | Per event type | Replaces the default delivery field by field for one type. |
 
-These settings affect only the **automatic** path. The manual [`push.send()`](#sending-with-the-server-sdk) call already accepts `title`, `sound`, `channelId`, `priority`, and everything else directly.
-
-See [Automatic Pushes](#automatic-pushes) below for the full delivery-config, title-template, and tap-routing contract.
+These settings apply only to automatic pushes. A [custom push](#sending-a-custom-push) carries its own title, body and delivery fields. The variables and default bodies of every type are listed in [Notification Preferences](/v8/notification-preferences#template-variables-and-defaults).
 
 ### Test-send UI
 
@@ -120,35 +121,38 @@ The **Subscription JSON** is created by a browser subscribing to the Push API. Y
 </Steps>
 
 <Note>
-  This manual console flow is a **debugging convenience** for the test panel. In a real app you never do this by hand — the SDK's [`usePushRegistration`](/v8/hooks/push/use-push-registration) creates and registers the subscription for you. See the [Web section of the SDK reference](/v8/sdk/push-notifications/overview) for service-worker setup.
+  This console flow is only for the test panel. In your app, [`usePushRegistration`](/v8/hooks/push/use-push-registration) creates and registers the subscription. [Web Push](/v8/sdk/push-notifications/overview#web-push) covers the service worker.
 </Note>
 
 #### iOS / Android: Obtaining a Device Token
 
-Native device tokens come from the OS (APNs / FCM), surfaced by the SDK's push-token adapter. To capture one for a test, wrap the built-in adapter so it logs the identifier it produces, then register as usual:
+The test panel takes the device's native token: the APNs token on iOS and the FCM token on Android, the same tokens the SDK's adapters register. Log it from the app:
 
-```tsx
-import { usePushRegistration } from "@sublay/core";
-import type { PushTokenAdapter } from "@sublay/core";
-import { expoPushTokenAdapter } from "@sublay/expo/push"; // or reactNativePushTokenAdapter from "@sublay/react-native/push"
+<CodeGroup>
+  ```ts Expo
+  import * as Notifications from "expo-notifications";
 
-// Wraps the built-in adapter to log the token it retrieves
-const debugAdapter: PushTokenAdapter = {
-  requestPermission: expoPushTokenAdapter.requestPermission,
-  async getDeviceIdentifier(context) {
-    const id = await expoPushTokenAdapter.getDeviceIdentifier(context);
-    console.log("Push device identifier:", id); // { platform: "ios", token: "..." }
-    return id;
-  },
-};
+  const { granted } = await Notifications.requestPermissionsAsync();
+  if (granted) {
+    const { data } = await Notifications.getDevicePushTokenAsync();
+    console.log("Device token:", data);
+  }
+  ```
 
-function DebugRegister() {
-  const { register } = usePushRegistration(debugAdapter);
-  return <Button title="Register (debug)" onPress={register} />;
-}
-```
+  ```ts React Native
+  import { Platform } from "react-native";
+  import messaging from "@react-native-firebase/messaging";
 
-Run the app on a **real device** (simulators/emulators don't receive push on iOS), trigger registration, copy the `token` from the logs, then paste it into the panel with Platform set to **iOS** or **Android**.
+  await messaging().requestPermission();
+  const token =
+    Platform.OS === "ios"
+      ? await messaging().getAPNSToken()
+      : await messaging().getToken();
+  console.log("Device token:", token);
+  ```
+</CodeGroup>
+
+Run the app on a **real device**: the iOS Simulator has no APNs token. Copy the token from the logs into **Device Token** and set Platform to **iOS** or **Android**.
 
 <Warning>
   **APNs sandbox vs. production.** A development/debug iOS build talks to the APNs **sandbox** gateway; a TestFlight/App Store build talks to **production**. The **Production** toggle on your APNs provider config must match the build the token came from, or the send is rejected. This is the most common iOS test-push failure.
@@ -184,56 +188,25 @@ Run the app on a **real device** (simulators/emulators don't receive push on iOS
   </Accordion>
 </AccordionGroup>
 
-## Client SDK — Registering Devices
+## Registering Devices
 
-Use `usePushRegistration` with the adapter for your platform. Call `register()` in response to a deliberate user action — not on mount — because requesting OS push permission is a one-shot prompt that users cannot undo.
+The client SDK registers a device for the signed-in user. Call `register()` from [`usePushRegistration`](/v8/hooks/push/use-push-registration) when the user asks for notifications, such as from a settings switch or after a first-run explanation: it shows the OS permission prompt, and a user who blocks it can only undo that in the OS or browser settings.
 
-Once per device is enough. The SDK persists the device identifier and, wherever `usePushRegistration` is mounted, handles an OS token rotation itself, so there is no "call it again on every launch to be safe" step — see [Device Lifecycle](#device-lifecycle).
+Keep the hook mounted near the root of the app so the SDK can follow token changes; there is no need to call `register()` on every launch. Signing out forgets that account's choice, so when it signs in again, or another account signs in on the device for the first time, nothing is bound for it until `register()` runs again (it doesn't prompt once permission is granted) or [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle) turns it on.
 
-The Expo and bare React Native adapters come from the package's `/push` entry point, and use a push library your app installs itself. An app that doesn't use push installs neither.
+Each platform has its own adapter:
 
-<CodeGroup>
-  ```bash Expo
-  npx expo install expo-notifications
-  ```
+| Platform | Adapter | Import from | Your app installs |
+|----------|---------|-------------|-------------------|
+| Web | `webPushTokenAdapter` | `@sublay/react-js` | A service worker that shows the notifications |
+| Expo | `expoPushTokenAdapter` | `@sublay/expo/push` | `expo-notifications` |
+| Bare React Native | `reactNativePushTokenAdapter` | `@sublay/react-native/push` | `@react-native-firebase/app` and `@react-native-firebase/messaging` |
 
-  ```bash React Native
-  npm install @react-native-firebase/app @react-native-firebase/messaging
-  ```
-</CodeGroup>
+[Push Notifications in the SDK](/v8/sdk/push-notifications/overview) has the complete setup for each platform: the service worker, the root component that mounts the hook, the button that turns push on, and the tap handler.
 
-```tsx
-// Expo
-import { usePushRegistration } from "@sublay/core";
-import { expoPushTokenAdapter } from "@sublay/expo/push";
+## Sending a Custom Push
 
-function SettingsScreen() {
-  const { register, registering } = usePushRegistration(expoPushTokenAdapter);
-  return <Button onPress={register} loading={registering} title="Enable notifications" />;
-}
-```
-
-```tsx
-// Bare React Native
-import { usePushRegistration } from "@sublay/core";
-import { reactNativePushTokenAdapter } from "@sublay/react-native/push";
-
-const { register } = usePushRegistration(reactNativePushTokenAdapter);
-```
-
-```tsx
-// Web (browser)
-import { usePushRegistration } from "@sublay/core";
-import { webPushTokenAdapter } from "@sublay/react-js";
-
-const { register, unregister } = usePushRegistration(webPushTokenAdapter);
-```
-
-The web adapter requires a service worker. Register one before calling `register()`. See [SDK Reference → Push Notifications](/v8/sdk/push-notifications/overview) for per-platform setup and [`usePushRegistration`](/v8/hooks/push/use-push-registration) for the full hook API.
-
-## Sending with the Server SDK
-
-Call `client.push.send()` from your backend whenever you want to notify users:
+Call `push.send()` from your backend to notify users about something Sublay doesn't notify about on its own, such as an order update or a reminder:
 
 ```typescript
 import { SublayClient } from "@sublay/node";
@@ -244,41 +217,46 @@ const sublay = await SublayClient.init({
 });
 
 const result = await sublay.push.send({
-  userIds: ["usr_abc123", "usr_def456"],
-  title: "You have a new match!",
-  body: "Tap to see who liked your post.",
-  data: { screen: "matches" },
+  userIds: [
+    "3f2b8c1e-5d4a-4e7b-9c6f-1a2b3c4d5e6f",
+    "8a7b6c5d-4e3f-4a1b-8c9d-0e1f2a3b4c5d",
+  ],
+  title: "Your order has shipped",
+  body: "Tap to track it.",
+  data: { screen: "orders", orderId: "A-1042" },
 });
 
 for (const [userId, devices] of Object.entries(result.results)) {
   if (devices.length === 0) {
     console.log(`${userId} has no registered devices`);
-  } else {
-    console.log(`${userId}:`, devices);
+    continue;
+  }
+  for (const device of devices) {
+    if (!device.success) console.warn(`${userId} ${device.platform}: ${device.reason}`);
   }
 }
 ```
 
-A single call fans the notification out to all platforms. Capped at **100 user IDs per request**. See [Node SDK — Push Notifications](/v8/node-sdk/push-notifications) for the full module reference.
+One call reaches every registered device of up to 100 users, on every platform. A custom push ignores the users' [notification preferences](/v8/notification-preferences) and the project's per-type switches, and creates no in-app notification. The [Node SDK page](/v8/node-sdk/push-notifications#send) and the [endpoint](/v8/api-reference/push-notifications/send) list every field and the result shape.
 
 <Tip>
-  A common pattern is to bridge Sublay's in-app notifications to push: subscribe to the `notification.created` webhook and call `push.send()` when it fires. See [Webhooks → Push Notification Bridge](/v8/webhooks#push-notification-bridge).
+  Sublay already pushes its own notifications (see [Automatic Pushes](#automatic-pushes)). If you also forward the `notification.created` webhook to a push service, switch that type off in **Notification Templates**, or each of those users gets two pushes.
 </Tip>
 
 ## Rich Notification Payloads
 
-Beyond `title`, `body`, and `data`, `push.send()` accepts optional fields for sound, badges, images, grouping, priority, and lifetime. Each maps to the native APNs / FCM / Web Push capability and is **silently ignored on platforms that don't support it** — so you can set `subtitle` (iOS-only) and `channelId` (Android-only) in the same call without branching.
+Besides `title`, `body` and `data`, `push.send()` takes optional fields for sound, badge, image, grouping, priority and lifetime. Each one is passed to the platforms that support it and left out for the others, so one call can set `subtitle` (iOS) and `channelId` (Android) together.
 
 ```typescript
 await sublay.push.send({
-  userIds: ["usr_abc123"],
-  title: "New message",
-  body: "Alice sent you a message",
-  data: { conversationId: "conv_xyz789" },
+  userIds: ["3f2b8c1e-5d4a-4e7b-9c6f-1a2b3c4d5e6f"],
+  title: "Order A-1042",
+  body: "Your courier is 5 minutes away",
+  data: { screen: "orders", orderId: "A-1042" },
   sound: "notification.wav",   // custom sound
-  channelId: "messages",       // Android channel (see below)
+  channelId: "orders",         // Android channel (see below)
   badge: 3,                    // iOS app-icon badge
-  tag: "conv_xyz789",          // one entry per conversation, per account
+  tag: "order-A-1042",         // one entry per order, per account
   priority: "high",
 });
 ```
@@ -288,13 +266,13 @@ await sublay.push.send({
 | `sound` | iOS, Android, Web | Filename of a bundled sound. On Android 8+ the **channel** owns the sound — see below. |
 | `badge` | iOS | App-icon badge count. Your backend supplies the number; Sublay tracks no unread state. |
 | `channelId` | Android | Notification channel id. Created client-side. |
-| `priority` | iOS, Android | `"high"` (default) wakes the device; `"normal"` is power-considerate. |
+| `priority` | iOS, Android | `"high"` delivers right away and can wake the device; `"normal"` lets the OS save power. Without it, each provider's default applies. |
 | `subtitle` | iOS | Line under the title. |
 | `imageUrl` | iOS, Android, Web | Big-picture image. iOS needs a Notification Service Extension — see below. |
 | `tag` | Android, Web | Display-replace key so notifications collapse instead of stacking. Scoped per recipient, so the string the device receives is the one you sent plus a short digest — don't compare it to what you sent. |
 | `collapseId` | iOS, Android | Transport-level collapse — a newer push supersedes an undelivered one **for the same account**. Scoped per recipient, and folded to a digest when an over-length key would exceed the APNs 64-byte cap. |
 | `threadId` | iOS | Notification grouping. |
-| `ttl` | iOS, Android | Time-to-live in **seconds** for offline devices. |
+| `ttl` | iOS, Android | How long, in **seconds**, the provider keeps trying an offline device. |
 | `mutableContent` | iOS | Enables your Notification Service Extension. Set automatically when `imageUrl` is present. |
 
 ### Client-side Requirements
@@ -327,24 +305,22 @@ Three of these need setup in **your app** — Sublay forwards the field but cann
 
 ## Automatic Pushes
 
-Whenever Sublay writes an in-app notification (a new comment, reply, mention, reaction, milestone, follow, connection request/accept, RSVP-event invite/update/cancel, or space-membership approval) or a chat message is sent, it can fan a native push out to the recipient's registered devices **automatically** — you don't call `push.send()` for these. What each automatic push looks like is configured per project on the **Settings → Push Notifications** page.
+When Sublay creates an in-app notification, it pushes it to the recipient's registered devices: comments, replies, mentions, reactions and reaction milestones, follows, connection requests and acceptances, space membership approvals and additions, RSVP-event invites, updates and cancellations, and reputation grants. `system` notifications are never pushed. Chat messages are pushed to the conversation's other members who aren't connected to chat at that moment, at most 500 per message. You don't call `push.send()` for any of these.
 
-A push follows its in-app notification: a recipient who can't read the space a mention, comment, reply, reaction, milestone or reputation grant belongs to gets neither the notification nor its push (see [Who receives notifications about space content](/v8/sdk/app-notifications/overview#who-receives-notifications-about-space-content)).
+Before each automatic push, Sublay checks the type's project switch, the recipient's conversation mute (for messages) and the recipient's notification preferences; [What Decides an Automatic Push](/v8/notification-preferences#what-decides-an-automatic-push) has the order. A push follows its in-app notification: a recipient who can't read the space a mention, comment, reply, reaction, milestone or reputation grant belongs to gets neither (see [Who Receives Notifications About Space Content](/v8/sdk/app-notifications/overview#who-receives-notifications-about-space-content)).
 
 <Note>
-  Everything in this section applies to the **automatic** path only. The manual [`push.send()`](#sending-with-the-server-sdk) call takes `title`, `body`, `data`, `sound`, `channelId`, `priority`, and the [rich fields](#rich-notification-payloads) directly and is unchanged.
+  This section covers automatic pushes only. A [custom push](#sending-a-custom-push) takes `title`, `body`, `data` and the [rich fields](#rich-notification-payloads) directly.
 </Note>
 
 ### Title & Body Templates
 
-Each event type has a **body template** (shipped with sensible defaults) and an optional **title template**. Both are interpolated against the same per-event `{variable}` palette shown next to each row in the dashboard.
-
-The title template **ships empty** for every event type — an unset title renders as an empty string, which is the historical behavior. Set a title only for the events where you want one; leaving it blank is a no-op.
+Each event type has a body template, with a default, and an optional title template. Both use the type's `{variable}` palette, shown next to each row in the dashboard. Titles are empty unless you set one, and an empty title sends a push with no title line. A variable the type doesn't have renders as an empty string.
 
 ```
 # Example (dashboard, entity-comment)
 Title:  New comment
-Body:   {initiatorUsername} commented on your post
+Body:   {initiatorName} commented on {entityTitle}
 ```
 
 ### Delivery: Sound, Channel & Priority
@@ -352,7 +328,7 @@ Body:   {initiatorUsername} commented on your post
 You can set a project-wide **default delivery** block and, optionally, a **per-event override**:
 
 - **Default** — a single `{ sound, channelId, priority }` applied to every automatic push.
-- **Override** — a per-event-type `{ sound, channelId, priority }`. Any field you set on the override wins for that event; any field you leave unset inherits the project default. Precedence is **per-event override → project default → none**.
+- **Override** — a per-event-type `{ sound, channelId, priority }`. A field set on the override wins for that type; a field left empty takes the project default. With neither, the field is left out of the push.
 
 | Field | Platforms | Notes |
 |-------|-----------|-------|
@@ -408,9 +384,7 @@ Which of those apply depends on the event type:
   **Content and RSVP-event notifications also carry the parent space.** A notification *about* an Entity or Comment (a "content notification") or an RSVP-event notification additionally forwards the parent **Space** id set (`spaceId`, `spaceShortId`, `spaceSlug`) when the subject lives in a space, so you can route within a space. Don't confuse the `message` **event type** or an RSVP **Event** (the data model) with the generic idea of a "notification event."
 </Note>
 
-<Note>
-  **These `data` keys are additive and non-breaking.** Existing tap handlers that ignore unknown keys are unaffected — nothing that was present before was removed or renamed. A key whose underlying value is absent (e.g. a user with no `foreignId`, a space with no `slug`) is simply omitted rather than sent empty.
-</Note>
+A key with no value (such as a user with no `foreignId` or a space with no `slug`) is left out rather than sent empty.
 
 #### `recipientUserId` is a Reserved Key
 
@@ -425,47 +399,20 @@ The chat message path builds its `data` from the send context rather than notifi
 ## Device Lifecycle
 
 - **Re-registration:** registering the same physical device again (same token or endpoint) **as the same user** updates the existing record instead of duplicating it.
-- **Multiple accounts per device:** registering the same device as a *different* user adds a second binding rather than reassigning the first. A device signed into several accounts receives notifications for all of them, each copy carrying its own `recipientUserId`.
+- **Multiple accounts per device:** registering the same device as a *different* user adds a second binding rather than reassigning the first. A device signed into several accounts receives notifications for each account bound to it, each copy carrying its own `recipientUserId`.
 - **Stale token cleanup:** a token or subscription permanently rejected by APNs, FCM, or Web Push during a send is automatically deleted — and because a dead token is dead for the whole device, **every** account bound to that token is unbound, not just the one that was being sent to. No separate cleanup pass is needed.
-- **Token rotation:** device tokens rotate (reinstall, OS refresh, backup restore), which kills every binding on the old token. The SDK detects this wherever `usePushRegistration` is mounted with an adapter that reports rotations: it records the new identifier, re-binds the **active** account immediately, and marks every other push-enabled account as needing a re-bind, repairing each on its next activation rather than spending its stored credential in the background. Rotation is reported live on Expo and on Android, and on the next page load on Web (which has no in-page rotation event). iOS APNs rotation under bare React Native is not reported by the OS event at all; it is picked up on the next launch instead, because on native the hook also reads the device's current identifier on mount whenever notification permission is already granted. See [Automatic token rotation](/v8/sdk/push-notifications/overview#automatic-token-rotation).
+- **Token rotation:** device tokens rotate (reinstall, OS refresh, backup restore), which kills every binding on the old token. The SDK detects this wherever `usePushRegistration` is mounted with an adapter that reports rotations: it records the new identifier, re-binds the **active** account immediately, and marks every other push-enabled account as needing a re-bind, repairing each on its next activation rather than spending its stored credential in the background. Rotation is reported live on Expo and on Android, and on the next page load on Web (which has no in-page rotation event). iOS APNs rotation under bare React Native is not reported by the OS event at all; it is picked up on the next launch instead, because on native the hook also reads the device's current identifier on mount whenever notification permission is already granted. See [Automatic Token Rotation](/v8/sdk/push-notifications/overview#automatic-token-rotation).
 - **Signing out unbinds automatically:** once this device has a stored push identifier, `signOut()`, `removeAccount()` and `signOutAll()` pass its identifier with the sign-out request, and the server deletes that account's push binding in the **same transaction** as the session teardown. If the server refuses the unbind nothing commits — the sign-out fails and the account keeps its credential so the user can retry, rather than being left receiving notifications from an account it can no longer reach. A device with no stored identifier sends none, has no unbind to protect, and signs out best-effort. Other accounts on the device are unaffected.
+- **Password change and reset:** [changing the password](/v8/api-reference/auth/change-password) removes the user's bindings on every other device, and a [password reset](/v8/api-reference/auth/reset-password) removes all of them. A device whose binding was removed gets no notifications for that account until the account is next opened on it.
 - **Per-account control:** `unregister()` silences the **active** account on this device as a durable preference, and [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle) does the same for any stored account without switching to it. Neither is a logout step — see the [warning on the SDK page](/v8/sdk/push-notifications/overview#turning-push-off).
 
-## References
+## See Also
 
-Everything related to push notifications across the docs:
-
-<CardGroup cols={2}>
-  <Card title="SDK Reference — Push Notifications" icon="mobile-screen-button" href="/v8/sdk/push-notifications/overview">
-    Per-platform client setup for Expo, React Native, and Web
-  </Card>
-  <Card title="usePushRegistration" icon="cube" href="/v8/hooks/push/use-push-registration">
-    Request permission, register, and unregister the current user's device
-  </Card>
-  <Card title="useAccountPushToggle" icon="toggle-on" href="/v8/hooks/push/use-account-push-toggle">
-    Per-account push control on a device holding several accounts
-  </Card>
-  <Card title="Node SDK — Push Notifications" icon="node-js" href="/v8/node-sdk/push-notifications">
-    The `push.send()` server module reference
-  </Card>
-  <Card title="Webhooks — Push Bridge" icon="webhook" href="/v8/webhooks#push-notification-bridge">
-    Forward `notification.created` events to push
-  </Card>
-</CardGroup>
-
-### API Endpoints
-
-<CardGroup cols={2}>
-  <Card title="Register Device" href="/v8/api-reference/push-notifications/register-device">
-    `POST /push-notifications/devices`
-  </Card>
-  <Card title="Deregister Device" href="/v8/api-reference/push-notifications/deregister-device">
-    `POST /push-notifications/devices/deregister`
-  </Card>
-  <Card title="Send Push" href="/v8/api-reference/push-notifications/send">
-    `POST /push-notifications/send`
-  </Card>
-  <Card title="Get VAPID Public Key" href="/v8/api-reference/push-notifications/get-vapid-public-key">
-    `GET /push-notifications/vapid-public-key`
-  </Card>
-</CardGroup>
+- [Push Notifications in the SDK](/v8/sdk/push-notifications/overview): web, Expo and React Native setup and tap handling
+- [`usePushRegistration`](/v8/hooks/push/use-push-registration)
+- [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle)
+- [Notification Preferences](/v8/notification-preferences)
+- [Node SDK: Push Notifications](/v8/node-sdk/push-notifications)
+- [Register Device](/v8/api-reference/push-notifications/register-device)
+- [Send Push](/v8/api-reference/push-notifications/send)
+- [Webhooks](/v8/webhooks)

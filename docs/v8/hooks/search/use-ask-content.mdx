@@ -12,34 +12,89 @@ icon: "plug"
 
 ## Overview
 
-Streams an AI-generated answer to a natural language question, grounded in your project's content. Uses SSE (Server-Sent Events) to deliver tokens incrementally. Returns source citations once the stream completes.
+Asks a question in plain language and streams back an AI answer drawn from the project's content, followed by the records the answer was drawn from. Use it for help-center style answers or "what has been said about…" questions; to list matching records without an answer, use [`useSearchContent`](/v8/hooks/search/use-search-content).
 
-Every Ask runs as the signed-in user and counts against their [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps). The answer can stop early at a limit or cap: `finishReason` says why it stopped.
+The user must be signed in, and the project needs a paid plan and the `ai-search` bundle. The answer draws only on content the signed-in user can read. Every Ask counts against the user's [per-user AI limits](/v8/semantic-search-ai#per-user-limits-and-caps), and the answer can stop early at a limit or cap: `finishReason` says why it stopped.
 
 For integration guidance, see [Ask Content](/v8/sdk/search/ask).
 
 ## Usage Example
 
-```tsx
-import { useAskContent } from "@sublay/react-js";
+An Ask panel: the answer appears as it streams, the sources follow it, and **Cancel** stops the answer and clears the panel. Switching to another account clears it too.
 
-function AskUI() {
+```tsx
+import { useEffect, useState } from "react";
+import { useAskContent, useUser } from "@sublay/react-js";
+import type { ContentSearchResult } from "@sublay/react-js";
+
+function sourceTitle(source: ContentSearchResult): string {
+  if (source.sourceType === "entity") {
+    return source.record.title ?? source.record.content ?? "Untitled";
+  }
+  return source.record.content ?? "";
+}
+
+export function AskPanel() {
+  const { user } = useUser();
   const { answer, sources, streaming, loading, finishReason, error, ask, reset } = useAskContent();
-  // A 429 carries the limit reached and when it resets.
+  const [question, setQuestion] = useState<string>("");
+
+  // A different account can read different content: drop the old answer.
+  useEffect(() => {
+    reset();
+  }, [user?.id, reset]);
+
+  if (!user) return <p>Sign in to ask a question.</p>;
+
+  const busy = loading || streaming;
   const limit =
     error?.code === "ai/user-limit-reached"
-      ? (error.body?.details as { limit: string; resetsAt: string })
-      : null;
+      ? (error.body?.details as { resetsAt: string } | undefined)
+      : undefined;
 
   return (
     <div>
-      <button onClick={() => ask({ query: "How do I reset my password?" })} disabled={loading || streaming}>
-        Ask
-      </button>
-      {answer && <p>{answer}{streaming && " ▋"}</p>}
-      {finishReason === "userLimit" && <p>You've used today's AI answers. The rest of this answer was cut short.</p>}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          ask({ query: question });
+        }}
+      >
+        <input
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+          placeholder="Ask a question"
+        />
+        <button type="submit" disabled={busy || !question.trim()}>
+          Ask
+        </button>
+        {busy && (
+          <button type="button" onClick={reset}>
+            Cancel
+          </button>
+        )}
+      </form>
+
+      {loading && <p>Thinking…</p>}
+      {answer && (
+        <p>
+          {answer}
+          {streaming && " ▋"}
+        </p>
+      )}
+      {finishReason === "userLimit" && <p>This answer was cut short: you've reached your AI limit.</p>}
       {limit && <p>You've reached your AI limit until {new Date(limit.resetsAt).toLocaleString()}.</p>}
-      {sources.map((s) => <div key={s.record.id}>[{s.sourceType}] {s.record.id}</div>)}
+      {error && !limit && <p>Couldn't answer: {error.message}</p>}
+
+      {sources.length > 0 && (
+        <ul>
+          {sources.map((source) => (
+            <li key={`${source.sourceType}-${source.record.id}`}>
+              {source.sourceType}: {sourceTitle(source)}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -47,18 +102,18 @@ function AskUI() {
 
 ## Parameters
 
-Call `ask` with:
+Passed to `ask`, as one object.
 
 <ParamField body="query" type="string" required>
-  The natural language question. At most the project's question cap (`maxQuestionChars`) long, counted in characters; a longer one fails with `400 search/query-too-long`.
+  The question, in plain language. A blank one sends nothing: `ask` returns without changing any state. At most the project's question cap (`maxQuestionChars`, 2,000 characters by default) long, counted in Unicode code points; a longer one fails with `400 search/query-too-long`.
 </ParamField>
 
 <ParamField body="sourceTypes" type='("entity" | "comment" | "message")[]'>
-  Limit the content types searched for context.
+  Which content types the answer may draw on: any of `"entity"`, `"comment"`, `"message"`. Omit for all three.
 </ParamField>
 
 <ParamField body="spaceId" type="string">
-  Scope context lookup to a specific space.
+  Only draw on content in this space (UUID). It narrows what the answer draws on; it never widens what the user can read.
 </ParamField>
 
 <ParamField body="includeChildSpaces" type="boolean" default={false}>
@@ -66,11 +121,11 @@ Call `ask` with:
 </ParamField>
 
 <ParamField body="conversationId" type="string">
-  Scope context lookup to a specific conversation.
+  Only draw on chat messages in this conversation (UUID). Entities and comments belong to no conversation, so sending it leaves them out.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Maximum number of source records to use as context.
+<ParamField body="limit" type="number" default={20}>
+  How many records to search for; the answer draws on the closest of them. A whole number from `1` to `50` (`400 search/invalid-body` otherwise).
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean } | null'>
@@ -87,19 +142,19 @@ Call `ask` with:
 ## Returns
 
 <ResponseField name="answer" type="string">
-  The AI-generated answer. Grows token by token while `streaming` is `true`.
+  The answer text. Grows piece by piece while `streaming` is `true`; kept when the stream fails partway.
 </ResponseField>
 
 <ResponseField name="sources" type="ContentSearchResult[]">
-  Source records used as context. Populated after streaming ends. When `spaceReputation` is requested, each record's embedded author carries an added `spaceReputation` number. See [Reputation](/v8/data-models/reputation).
+  The records the search found for the question, most similar first, in the shape [`useSearchContent`](/v8/hooks/search/use-search-content) returns. Set once, after the answer finishes. They can include records too far from the question to be given to the model; empty when nothing was close enough to answer from (see [What the answer draws on](/v8/api-reference/search/ask#what-the-answer-draws-on)). When `spaceReputation` is requested, each record's embedded author carries an added `spaceReputation` number. See [Reputation](/v8/data-models/reputation).
 </ResponseField>
 
 <ResponseField name="streaming" type="boolean">
-  `true` while the SSE stream is open and tokens are arriving.
+  `true` from when the server starts streaming until the answer finishes, fails or is cancelled.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` from `ask()` call until the first token arrives.
+  `true` from the `ask()` call until the server answers, before any of the answer arrives. Then `streaming` takes over; on a refusal it goes back to `false` with `error` set.
 </ResponseField>
 
 <ResponseField name="finishReason" type='"complete" | "userLimit" | "answerCap" | "modelLimit" | "contentFilter" | null'>
@@ -113,19 +168,38 @@ Call `ask` with:
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The error if the request or the answer stream failed. Carries the server's `code` and `status` when it refused the request (for example `"project/plan-required"`, `"search/query-too-long"`, or `"ai/user-limit-reached"`). A [`SublayError`](/v8/hooks/overview#sublayerror). For a `429 ai/user-limit-reached`, `error.body.details` names the limit reached (`limit`), the user's usage (`used`, `max`), the `period` and when it resets (`resetsAt`); see [AI Limit Reached](/v8/api-reference/search/ask#error-responses).
+  The error if the request or the answer stream failed. A failure partway through the answer sets it with `code: "search/server-error"` and keeps the partial `answer`. Carries the server's `code` and `status` when it refused the request (for example `"project/plan-required"`, `"search/query-too-long"`, or `"ai/user-limit-reached"`). A [`SublayError`](/v8/hooks/overview#sublayerror). For a `429 ai/user-limit-reached`, `error.body.details` names the limit reached (`limit`), the user's usage (`used`, `max`), the `period` and when it resets (`resetsAt`); see [AI Limit Reached](/v8/api-reference/search/ask#error-responses).
 </ResponseField>
 
 <ResponseField name="ask" type="(props) => void">
-  Starts a new question. Aborts any in-flight stream first.
+  Starts a new question: stops any answer in progress and clears the previous answer, sources, error and `finishReason`. Returns nothing; follow the state. Does nothing for a blank question or outside a project.
 </ResponseField>
 
 <ResponseField name="reset" type="() => void">
-  Aborts in-flight stream and clears all state.
+  Stops any answer in progress and clears all state, the partial answer included. Use it for a cancel button. The answer also stops when the component unmounts. There is no way to stop an answer and keep what has arrived.
 </ResponseField>
 
+## Error Codes
+
+`error` is a [`SublayError`](/v8/hooks/overview#sublayerror).
+
+| Code | Meaning |
+|---|---|
+| `search/query-too-long` | The question is longer than the project's question cap; `error.body.details.max` is the cap |
+| `ai/user-limit-reached` | The user doesn't have enough AI allowance left; `error.body.details` names the limit (`limit`), the usage (`used`, `max`), the `period` and `resetsAt` |
+| `ai/limits-unavailable` | The limits can't be checked right now; retry shortly |
+| `project/plan-required` | The project is on the Free plan |
+| `search/server-error` | The answer failed partway; the partial `answer` stays |
+
+An error with no `code` and status `401` or `403` means the user isn't signed in, or their session expired and couldn't be refreshed: the hook refreshes an expired access token once by itself before giving up. See [Ask Content](/v8/api-reference/search/ask#error-responses) for the full list.
+
+## Notes
+
+- **Switching accounts.** The hook keeps its answer when the signed-in user changes. Call `reset` then, as the example does.
+- **New content** becomes available to answers within about 5 minutes of being written; see [When content becomes searchable](/v8/api-reference/search/search-content#when-content-becomes-searchable).
+
 <Note>
-  In React Native, SSE streaming requires polyfills for `fetch`, `ReadableStream`, and `TextDecoder`. Install `react-native-fetch-api`, `web-streams-polyfill@^3`, `react-native-polyfill-globals`, and `text-encoding`, then call the targeted sub-polyfills once at app startup, before using this hook:
+  In React Native, Expo apps included, SSE streaming requires polyfills for `fetch`, `ReadableStream`, and `TextDecoder`. Install `react-native-fetch-api`, `web-streams-polyfill@^3`, `react-native-polyfill-globals`, and `text-encoding`, then call the targeted sub-polyfills once at app startup, before using this hook:
 
   ```ts
   import { polyfill as polyfillEncoding } from "react-native-polyfill-globals/src/encoding";
@@ -139,3 +213,11 @@ Call `ask` with:
 
   Prefer these targeted polyfills over the all-in-one `polyfillGlobals()`: that helper also pulls in `react-native-get-random-values`, a native module that forces a development-client rebuild. The three above are pure JavaScript, so a Metro reload is enough. Pin `web-streams-polyfill` to v3 — v4 removed the `ponyfill/es6` subpath that `react-native-polyfill-globals` requires.
 </Note>
+
+## See Also
+
+- [Ask Content](/v8/api-reference/search/ask)
+- [Ask Content guide](/v8/sdk/search/ask)
+- [`useSearchContent`](/v8/hooks/search/use-search-content)
+- [`useFetchAiUsage`](/v8/hooks/ai/use-fetch-ai-usage)
+- [Semantic Search & AI](/v8/semantic-search-ai)

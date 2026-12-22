@@ -4,54 +4,49 @@ description: "Customize colors and implement dark mode"
 icon: "palette"
 ---
 
-Change colors to match your brand and implement dark mode.
+Change colors to match your brand and switch the components between light and dark. Colors live in the installed files: there is no theme object or color prop to pass.
 
 ## Inline Styles Variant
 
-### Color Palette Guides
+### Where the Colors Are
 
-Component files have color palette documentation in their headers:
+Each color is written where it is used, next to its dark-mode value:
 
 ```tsx
-/**
- * ====================
- * THEME COLOR PALETTE
- * ====================
- *
- * BACKGROUNDS:
- * - #FFFFFF → #1F2937 (main background)
- * - #F3F4F6 → #374151 (secondary background, hover)
- *
- * TEXT:
- * - #111827 → #F9FAFB (primary text)
- * - #6B7280 → #9CA3AF (secondary text)
- *
- * BLUES (links, actions, upvotes):
- * - #3B82F6 → #60A5FA (primary blue)
- *
- * REDS (downvotes, delete):
- * - #EF4444 → #F87171 (primary red)
- */
+// components/comments-feed/comment-thread/single-comment/vote-buttons.tsx
+// 🎨 CUSTOMIZATION: Vote button styling (Default: blue-500)
+backgroundColor: userVote === "up" ? (theme === 'dark' ? "#60A5FA" : "#3B82F6") : "transparent",
 ```
 
-Format: `Light Color → Dark Color`
+The main file of each comment section (`threaded-comment-section.tsx`, `social-comment-section.tsx`) starts with a `THEME COLOR PALETTE` comment that lists the light colors and what they are for. Its dark values don't all match the code, so take dark colors from the code. The colors used most in threaded comments on React:
+
+| Used for | Light | Dark |
+|----------|-------|------|
+| Section background | `#FFFFFF` | `#262626` |
+| Primary text | `#111827` | `#FAFAFA` |
+| Secondary text, icons | `#6B7280` | `#A3A3A3` |
+| Borders, inactive controls | `#E5E7EB` | `#525252` |
+| Secondary backgrounds (the vote pill, hover) | `#F3F4F6` | `#404040` |
+| Links and buttons | `#2563EB` | `#60A5FA` |
+| Upvote | `#3B82F6` | `#60A5FA` |
+| Downvote | `#EF4444` | `#F87171` |
 
 ### Changing Colors
 
-1. Find the hex code in your editor's search
-2. Replace with your brand color
+1. Search the component's folder for the hex code
+2. Replace it with your brand color, and its dark value with a dark-mode version
 
 ```tsx
 // Before
-<button style={{ backgroundColor: '#3B82F6' }}>
+color: theme === 'dark' ? "#60A5FA" : "#2563EB",
 
-// After
-<button style={{ backgroundColor: '#9333EA' }}>  // Purple
+// After (purple)
+color: theme === 'dark' ? "#C084FC" : "#9333EA",
 ```
 
 ### Dark Mode (Inline Styles)
 
-Use the `theme` prop on comment components:
+Pass the `theme` prop (`"light"` or `"dark"`; the default is `"light"`) to the comment section:
 
 ```tsx
 <ThreadedCommentSection
@@ -60,16 +55,17 @@ Use the `theme` prop on comment components:
 />
 ```
 
-In threaded comments on React Native and Expo, `theme` goes on `ThreadedComments`, which wraps the screen, and both variants use it.
+In threaded comments on React Native and Expo, `theme` goes on `ThreadedComments`, which wraps the screen, and both variants use it. The section doesn't follow the system setting by itself: pass the value your app uses (`useColorScheme()` on React Native, for example).
 
-Components check the theme and apply colors conditionally:
+Every file reads the theme from the section and picks each color with `theme === 'dark' ? DARK : LIGHT`:
 
 ```tsx
 <div style={{
-  backgroundColor: theme === 'dark' ? '#1F2937' : '#FFFFFF',
-  color: theme === 'dark' ? '#F9FAFB' : '#111827'
+  backgroundColor: theme === 'dark' ? "#262626" : "#fff",
 }}>
 ```
+
+The notification control's inline styles variant takes `theme="auto"` (its default, which follows the system's light or dark setting), `"light"` or `"dark"`, and keeps its colors in one `colors` object in `notification-control.tsx`.
 
 ## Tailwind CSS Variant
 
@@ -79,36 +75,52 @@ Components check the theme and apply colors conditionally:
 
 ```tsx
 // Before
-<button className="bg-blue-600 hover:bg-blue-700">
+"bg-blue-500 dark:bg-blue-400 text-white"
 
 // After
-<button className="bg-purple-600 hover:bg-purple-700">
+"bg-purple-600 dark:bg-purple-400 text-white"
 ```
 
-**Option 2: Extend Tailwind config**
+The light classes use Tailwind's `gray` and `blue` scales, and the dark ones `neutral` and `blue` (`text-gray-500 dark:text-neutral-400`).
 
-```js
-// tailwind.config.js
-module.exports = {
-  theme: {
-    extend: {
-      colors: {
-        primary: '#9333EA',
-      }
+**Option 2: Add a color to your Tailwind theme**, then use it in the component's classes in place of the built-in one:
+
+<Tabs>
+  <Tab title="Tailwind CSS 3">
+    ```js
+    // tailwind.config.js
+    module.exports = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#9333EA',
+          },
+        },
+      },
+    };
+    ```
+  </Tab>
+  <Tab title="Tailwind CSS 4">
+    ```css
+    /* your main CSS file */
+    @theme {
+      --color-primary: #9333EA;
     }
-  }
-}
-```
+    ```
+  </Tab>
+</Tabs>
 
-Then use `bg-primary`, `text-primary`, etc.
+Then replace, for example, `bg-blue-500` with `bg-primary` in the component.
 
 ### Dark Mode (Tailwind)
 
 **On React,** components use the `dark:` prefix:
 
 ```tsx
-<div className="bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-50">
+<div className="bg-white dark:bg-neutral-800 text-gray-900 dark:text-neutral-50">
 ```
+
+They have no `theme` prop on React.
 
 **Setup:**
 
@@ -139,7 +151,7 @@ Then use `bg-primary`, `text-primary`, etc.
 </html>
 ```
 
-All components automatically switch to dark colors.
+Every Tailwind component on the page switches to its dark colors.
 
 **On React Native and Expo,** there are no `dark:` classes and no Tailwind dark mode setup: pass the component's `theme` prop (`"light"` or `"dark"`), and each class is chosen from it in code, the same way the inline styles variant chooses its colors.
 
@@ -169,30 +181,24 @@ Change a value there to change the dark color. Light colors are the fallbacks in
 
 ### Change Primary Brand Color
 
-**Inline Styles — find & replace across the component directory:**
+**Inline Styles — find & replace across the component directory**, one blue at a time (the table above lists them):
 
 ```
-Find:    #3B82F6
+Find:    #2563EB
 Replace: #9333EA
 Scope:   src/components/comments-threaded/
 ```
 
-**Tailwind:**
-
-```
-Find:    blue-600
-Replace: purple-600
-
-Find:    blue-700
-Replace: purple-700
-```
+**Tailwind:** replace the blue scale with yours, for example `blue-` with `purple-` across the component directory. Check the result in dark mode too, since the `dark:` classes change with it.
 
 ### Customize Dark Mode Colors
 
 ```tsx
-// Make dark mode deeper
-backgroundColor: theme === 'dark' ? '#0F172A' : '#FFFFFF'  // Slate-900 instead of gray-800
+// Make dark mode deeper: the section background
+backgroundColor: theme === 'dark' ? "#0F172A" : "#fff",  // slate-900 in place of #262626
 ```
+
+The background is set in several files (the section, its menus and dialogs), so search for `#262626`.
 
 ## See Also
 

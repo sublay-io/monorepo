@@ -12,7 +12,7 @@ This guide installs a Sublay component into your project and renders it: a comme
 
 - ✅ Node.js 20.5+ installed
 - ✅ A React, React Native, or Expo project
-- ✅ A [Sublay project](https://dash.sublay.io) with the `entities` and `comments` bundles installed, plus `reactions` (votes and likes) and `moderation` (the report button files reports through it). See [Bundles](/v8/bundles).
+- ✅ A [Sublay project](https://dash.sublay.io) with the `entities` and `comments` bundles installed, plus `reactions` (votes and likes) and `moderation` (the report button files reports through it). The notification control needs the `notifications` bundle instead. See [Bundles](/v8/bundles).
 
 ## Step 1: Initialize the CLI
 
@@ -37,12 +37,12 @@ npx @sublay/cli init
 
   <Step title="Choose Styling">
     ```
-    ? Which styling approach do you prefer?
+    ? Which styling approach?
     ❯ Tailwind CSS
       Inline Styles
     ```
 
-    - Select **Tailwind CSS** if you use Tailwind
+    - Select **Tailwind CSS** if you use Tailwind CSS (NativeWind on React Native and Expo)
     - Select **Inline Styles** otherwise
   </Step>
 
@@ -55,9 +55,20 @@ npx @sublay/cli init
   </Step>
 </Steps>
 
-The CLI creates a `sublay.json` configuration file and checks for required dependencies.
+The CLI writes your answers to `sublay.json`, along with `typescript`, which it sets from your project (`true` when there is a `tsconfig.json` or the `typescript` package). `init` needs an interactive terminal; in a script or when a coding agent runs the setup, write `sublay.json` yourself (see [Configuration](/v8/components/installation/configuration)):
 
-## Step 2: Install Dependencies (If Needed)
+```json
+{
+  "platform": "react",
+  "style": "tailwind",
+  "typescript": true,
+  "paths": {
+    "components": "src/components"
+  }
+}
+```
+
+## Step 2: Install the Sublay SDK
 
 <Tabs>
   <Tab title="React (Web)">
@@ -68,19 +79,19 @@ The CLI creates a `sublay.json` configuration file and checks for required depen
 
   <Tab title="React Native">
     ```bash
-    npm install @sublay/react-native@beta
+    npm install @sublay/react-native@beta react-native-keychain@9 @reduxjs/toolkit react-redux
     ```
   </Tab>
 
   <Tab title="Expo">
     ```bash
-    npm install @sublay/expo@beta
+    npx expo install @sublay/expo@beta expo-secure-store expo-web-browser expo-linking @reduxjs/toolkit react-redux
     ```
   </Tab>
 </Tabs>
 
 <Info>
-The CLI will prompt you to install these automatically if they're missing.
+`add` in the next step also offers to install the SDK package if your `package.json` doesn't list it, but not the packages after it in these commands.
 </Info>
 
 ## Step 3: Add a Component
@@ -89,15 +100,27 @@ Pick a component and a language to get the command:
 
 <AddCommandBuilder />
 
+The commands, in English:
+
+```bash
+npx @sublay/cli add comments-threaded --ref v8
+npx @sublay/cli add comments-social --ref v8
+npx @sublay/cli add notifications-control --ref v8   # React web only
+```
+
+For another language, add `--lang` with its code, for example `--lang es`.
+
 - **Threaded comments** — Reddit-style discussions with unlimited nesting, upvote/downvote, threading lines, and collapsible threads.
 - **Social comments** — Instagram-style comments with single-level nesting, heart/like system, and Top/New/Old sorting.
-- **Notifications** — a notification bell with a dropdown of the user's notifications.
+- **Notifications** — a notification bell with a dropdown of the user's notifications. React web only.
 
 The language applies to the comment components; see [Languages & Right-to-Left](/v8/components/customization/languages-rtl).
 
-`--ref v8` reads the component from the `v8` branch of the registry, where the v8 components live.
+`--ref v8` reads the component from the `v8` branch of the registry, where the v8 components live. Without it, `add` reads `main`, which holds the 7.x components, built for the 7.x SDK packages.
 
-The CLI copies about 40 source files into your project and shows a usage example. It also checks your `package.json` for the third-party packages the component needs (the Giphy packages for the GIF picker, for example) and offers to install the ones that are missing.
+The CLI copies the component's source files (about 40 for a comment section) into your project and shows a usage example. It also checks your `package.json` for the packages the component needs (the Giphy packages for the GIF picker, for example) and offers to install the ones that are missing, and to upgrade a `@sublay` package that is too old. Outside an interactive terminal it prints the install command instead. On React Native and Expo it also prints the app setup it can't do for you: NativeWind for the Tailwind variant, and the gesture handler root below.
+
+Running `add` again replaces the component's files without asking, your edits included.
 
 ## Step 4: Set Up SublayProvider
 
@@ -107,30 +130,35 @@ Wrap your app (or the relevant section) with `SublayProvider`:
   <Tab title="React (Web)">
     ```tsx
     // App.tsx
+    import type { ReactNode } from 'react';
     import { SublayProvider } from '@sublay/react-js';
 
-    function App() {
+    export function App({ children }: { children: ReactNode }) {
       return (
+        // Your project's ID, from the Sublay dashboard
         <SublayProvider projectId="your-project-id">
-          {/* Your app content */}
+          {children}
         </SublayProvider>
       );
     }
     ```
+
+    In a Next.js App Router project, the installed files don't start with `"use client"`. Render `SublayProvider` and the comment sections from a file that starts with `"use client"`, or add the line to the component's main file.
   </Tab>
 
   <Tab title="React Native / Expo">
     ```tsx
     // App.tsx
+    import type { ReactNode } from 'react';
     import { GestureHandlerRootView } from 'react-native-gesture-handler';
     import { SublayProvider } from '@sublay/react-native'; // or '@sublay/expo'
 
-    function App() {
+    export function App({ children }: { children: ReactNode }) {
       return (
         // The comment sections' sheets need the gesture handler root
         <GestureHandlerRootView style={{ flex: 1 }}>
           <SublayProvider projectId="your-project-id">
-            {/* Your app content */}
+            {children}
           </SublayProvider>
         </GestureHandlerRootView>
       );
@@ -139,7 +167,7 @@ Wrap your app (or the relevant section) with `SublayProvider`:
   </Tab>
 </Tabs>
 
-To post, reply or vote, a user must be signed in. Sublay's [built-in auth](/v8/sdk/authentication/built-in) handles sign-up and sign-in for you; the [complete example](#complete-example) below adds a sign-in form.
+To post, reply, react or report, a user must be signed in. Sublay's [built-in auth](/v8/sdk/authentication/built-in) handles sign-up and sign-in for you; the [complete example](#complete-example) below adds a sign-in form.
 
 <Note>
 If your app already has its own authentication, see [External Authentication](/v8/sdk/authentication/external) to connect it to Sublay.
@@ -211,17 +239,50 @@ Bind the comment section to a Sublay entity: pass its `entityId`, or the `entity
     }
     ```
   </Tab>
+
+  <Tab title="Notifications">
+    ```tsx
+    // Header.tsx
+    import { useUser, type AppNotification } from '@sublay/react-js';
+    import { NotificationControl } from './components/notifications-control';
+
+    // Defined outside Header, so it stays the same component on every render
+    function BellTrigger({ unreadCount }: { unreadCount: number }) {
+      return <button type="button">🔔 {unreadCount}</button>;
+    }
+
+    export function Header() {
+      const { user } = useUser();
+
+      // Signed out, the control has nothing to show
+      if (!user) return null;
+
+      return (
+        <NotificationControl
+          triggerComponent={BellTrigger}
+          onNotificationClick={(
+            notification: AppNotification.PotentiallyPopulatedUnifiedAppNotification
+          ) => {
+            console.log('Open', notification.type, notification.metadata);
+          }}
+        />
+      );
+    }
+    ```
+
+    `onNotificationClick` is where your app opens what the notification is about; see [Notification Control](/v8/components/components/notifications/installation).
+  </Tab>
 </Tabs>
 
-That's it! Sublay stores each comment against the entity, and the section loads, posts, votes and reports through the SDK.
+That's it! Sublay stores each comment against the entity, and the section loads, posts, reacts and reports through the SDK. It loads the comments when it mounts; comments other users post appear the next time it loads.
 
 ## Complete Example
 
-A working page: a sign-in form, using [built-in auth](/v8/sdk/authentication/built-in), and a list of the newest entities, each with its own comment section. Users sign up with `signUpWithEmailAndPassword` the same way. Sublay doesn't require a username, but the comment components do: as installed, they stop a user without one from posting, replying, voting or reporting. Pass a `username` at sign-up, or change `usernameRequiredCallback` in `hooks/use-threaded-comments.tsx` (or `hooks/use-social-comments.tsx`).
+A working page: a sign-in form, using [built-in auth](/v8/sdk/authentication/built-in), and a list of the newest entities, each with its own comment section. Users sign up with `signUpWithEmailAndPassword` the same way. Sublay doesn't require a username, but the comment components do: as installed, they stop a user without one from posting, replying, reacting or reporting, and call `usernameRequiredCallback`. Pass a `username` at sign-up, or delete `usernameRequiredCallback` from the callbacks in `hooks/use-threaded-comments.tsx` (or `hooks/use-social-comments.tsx`) to let users without one take part.
 
 ```tsx
 import { useEffect } from 'react';
-import { SublayProvider, useAuth, useEntityList } from '@sublay/react-js';
+import { SublayProvider, useAuth, useEntityList, useUser } from '@sublay/react-js';
 import { ThreadedCommentSection } from './components/comments-threaded';
 
 const PROJECT_ID = import.meta.env.VITE_PUBLIC_SUBLAY_PROJECT_ID;
@@ -251,6 +312,7 @@ function SignInForm() {
 }
 
 function Feed() {
+  const { user } = useUser();
   const { entities, fetchEntities } = useEntityList({ listId: 'feed' });
 
   useEffect(() => {
@@ -259,7 +321,8 @@ function Feed() {
       config: { limit: 10 },
       options: { fetchImmediately: true },
     });
-  }, []);
+    // Runs again when the user signs in, signs out or switches accounts
+  }, [fetchEntities, user?.id]);
 
   return (
     <>
@@ -311,7 +374,7 @@ If what users comment on lives in your own database — an article in your CMS, 
 </Tabs>
 
 <Note>
-  `createIfNotFound` creates the record's entity the first time its comment section loads. That entity has no author, and the project's **Who can create entities without an author** setting decides who may create one. The default, **Everyone**, lets any visitor's section create it; under **Signed-in users only** or **No one from the client**, see `createIfNotFound` for [threaded](/v8/components/components/threaded/props-api#createifnotfound) and [social](/v8/components/components/social/props-api#param-create-if-not-found) comments.
+  `createIfNotFound` creates the record's entity the first time its comment section loads. That entity has no author, and the project's **Who can create entities without an author** setting decides who may create one. The default, **Everyone**, lets any visitor's section create it; under **Signed-in users only** or **No one from the client**, see `createIfNotFound` for [threaded](/v8/components/components/threaded/props-api#param-create-if-not-found) and [social](/v8/components/components/social/props-api#param-create-if-not-found) comments.
 </Note>
 
 See [Link entities to records you already have](/v8/sdk/entities/overview#link-entities-to-records-you-already-have).
@@ -332,7 +395,7 @@ src/components/comments-threaded/
 └── shared/              # Shared pieces: GIF picker, avatar, skeletons, icons
 ```
 
-All files are editable TypeScript/TSX, documented with inline comments, and committed to your repo. That includes the files in `shared/`, the presentational pieces the component is built from.
+All files are editable TypeScript/TSX (`.js`/`.jsx` in a JavaScript project), documented with inline comments, and committed to your repo. That includes the files in `shared/`, the presentational pieces the component is built from.
 
 ## Troubleshooting
 
@@ -352,7 +415,12 @@ All files are editable TypeScript/TSX, documented with inline comments, and comm
   <Accordion title="Components not rendering" icon="eye-slash">
     1. Check that `<SublayProvider>` wraps the component
     2. Verify `projectId` is correctly set
-    3. Check the browser console for errors
+    3. Check that the project has the bundles listed in [Before You Begin](#before-you-begin)
+    4. Check the browser console for errors
+  </Accordion>
+
+  <Accordion title="Tailwind variant renders unstyled" icon="paintbrush">
+    **React:** Tailwind CSS 3 generates only the classes it finds in its `content` paths; make sure they include the components folder. **React Native and Expo:** the Tailwind variant needs NativeWind set up; see [Tailwind on React Native and Expo](/v8/components/customization/styling-variants#tailwind-on-react-native-and-expo).
   </Accordion>
 
   <Accordion title="TypeScript errors" icon="code">
@@ -380,3 +448,4 @@ All files are editable TypeScript/TSX, documented with inline comments, and comm
 - [File Structure](/v8/components/components/threaded/file-structure): Understand the installed file organization
 - [Customization](/v8/components/customization/overview): Customize colors, layout, and functionality
 - [Styling Variants](/v8/components/customization/styling-variants): Inline styles vs Tailwind CSS
+- [Notification Control](/v8/components/components/notifications/installation): Install the notification bell

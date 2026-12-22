@@ -4,133 +4,119 @@ description: "Modify component layout and structure"
 icon: "table-columns"
 ---
 
-Rearrange, add, or remove UI elements directly in the source files.
+Rearrange, add, or remove UI elements directly in the source files. The paths below are inside the component's folder (for example `src/components/comments-threaded/`); the snippets are from threaded comments on React with inline styles, and the other variants have the same files and structure.
 
 ## Adding Elements
 
-### Add Custom Header
+### Add a Header, Footer or Banner
+
+On React, `components/threaded-comment-section.tsx` renders the section in `ThreadedCommentSectionInner`: the comment box, then the sort menu, then the comments, each in its own `<div>`. Put your own elements between them:
 
 ```tsx
-// File: threaded-comment-section.tsx
+// File: components/threaded-comment-section.tsx (ThreadedCommentSectionInner)
 
 return (
   <div>
-    {/* Custom header */}
-    <div className="flex justify-between items-center mb-4">
-      <h2>Discussion ({totalComments} comments)</h2>
-      <button onClick={sortBy}>Sort</button>
+    {/* Your header */}
+    <h2 style={{ fontSize: 20, fontWeight: 700, padding: "0 16px" }}>Discussion</h2>
+
+    {isVisible && (
+      <div style={{ /* … */ }}>
+        <NewCommentForm />
+      </div>
+    )}
+
+    {/* A banner between the comment box and the comments */}
+    <p style={{ padding: "8px 16px", fontSize: 14 }}>Be respectful. Read the rules before posting.</p>
+
+    <div style={{ /* … */ }}>
+      <SortByDropdown />
     </div>
 
-    <NewCommentForm />
-    <CommentsFeed />
-  </div>
-);
-```
-
-### Add Custom Footer
-
-```tsx
-return (
-  <div>
-    <NewCommentForm />
-    <CommentsFeed />
-
-    {/* Custom footer */}
-    <footer className="text-center text-gray-500 mt-4 text-sm">
-      Powered by Sublay
-    </footer>
-  </div>
-);
-```
-
-### Add a Banner Between Form and Feed
-
-```tsx
-return (
-  <div>
-    <NewCommentForm />
-
-    {/* Custom banner */}
-    <div className="bg-blue-50 dark:bg-blue-950 rounded p-3 my-3 text-sm text-blue-700 dark:text-blue-300">
-      Be respectful. See our community guidelines.
+    <div style={{ /* … */ }}>
+      <CommentsFeed>{children}</CommentsFeed>
     </div>
 
-    <CommentsFeed />
+    {/* Your footer */}
   </div>
 );
 ```
+
+To show the comment count, read `entity` from [`useCommentSection`](/v8/sdk/comments/comment-section) inside the section: `entity?.commentsCount`, which counts comments at every depth, deleted and removed ones included.
+
+The social comment section (`social-comment-section.tsx`) renders the sort buttons, then the comments, then the comment box.
+
+To replace the "no comments yet" view without editing files, pass your own view as the section's `children`.
 
 ## Removing Elements
 
 ### Remove Vote Buttons
 
-```tsx
-// File: single-comment.tsx
+The vote buttons sit next to the Reply button, in `single-comment.tsx`. Delete the block:
 
-return (
-  <div>
-    <AuthorInfo />
-    <CommentBody />
-    {/* <VoteButtons /> */}
-    <ReplyButton />
+```tsx
+// File: components/comments-feed/comment-thread/single-comment/single-comment.tsx
+
+{/* Vote buttons inline with reply options */}
+{!isOwnRemoved && (
+  <div style={{ flexShrink: 0 }}>
+    <VoteButtons comment={comment} size="small" highlighted={isHighlighted} />
   </div>
-);
+)}
 ```
 
 ### Remove Reply Functionality
 
-```tsx
-return (
-  <div>
-    <AuthorInfo />
-    <CommentBody />
-    <VoteButtons />
-    {/* <ReplyButton /> */}
-  </div>
-);
-```
-
-### Remove Moderation Options
-
-Delete or comment out the action menu trigger in `single-comment.tsx`:
+The Reply button is rendered by `ReplyButtonAndInfo`, in the same file. Its `canReply` prop hides it:
 
 ```tsx
-{/* <ActionMenu comment={comment} /> */}
+<ReplyButtonAndInfo
+  hasReplies={replyCount > 0}
+  replyCount={replyCount}
+  setShowReplyForm={setShowReplyForm}
+  canReply={false}
+  menu={<ActionMenu comment={comment} />}
+/>
 ```
+
+Replies already posted are still shown.
+
+### Remove the Comment Menu
+
+The menu button (report, or delete for the author's own comments) is passed to `ReplyButtonAndInfo` as `menu`. Leave it out to remove the menu:
+
+```tsx
+<ReplyButtonAndInfo
+  hasReplies={replyCount > 0}
+  replyCount={replyCount}
+  setShowReplyForm={setShowReplyForm}
+  canReply={!isOwnRemoved}
+/>
+```
+
+Without the menu, users can't report comments or delete their own from this component.
 
 ## Rearranging Elements
 
-### Move Vote Buttons Above Comment Body
+### Move the Sort Menu
 
-```tsx
-// Before
-<AuthorInfo />
-<CommentBody />
-<VoteButtons />
+On React, move the `<SortByDropdown />` block in `threaded-comment-section.tsx` above or below the other blocks (see [Add a Header, Footer or Banner](#add-a-header-footer-or-banner)). In social comments, the sort buttons are rendered by `renderSortButtons()` in `social-comment-section.tsx`.
 
-// After
-<AuthorInfo />
-<VoteButtons />  {/* Moved up */}
-<CommentBody />
-```
-
-### Move Sort Controls
-
-Move `<SortByButton />` to the top of the section instead of inline with the feed.
-
-In threaded comments on React Native and Expo, `<SortByTrigger />` works anywhere inside `ThreadedComments`, so you can also move it out of `ThreadedCommentSection`, into your screen.
+In threaded comments on React Native and Expo, `ThreadedCommentSection` renders `<SortByTrigger />` above the comments. It works anywhere inside `ThreadedComments`, so you can move it out of `ThreadedCommentSection` into your screen: import it from `components/sort-by-trigger/sort-by-trigger` in the component's folder.
 
 ## Modifying Spacing
 
+Spacing values carry a `🎨 CUSTOMIZATION` comment with their default:
+
 **Inline Styles:**
 ```tsx
-<div style={{ padding: '24px', gap: '16px' }}>  {/* Increased from 12px */}
+// 🎨 CUSTOMIZATION: Layout styling (Default: 12px 16px 8px)
+padding: `12px ${SECTION_PADDING_X}px 8px`,
 ```
 
-**Tailwind:**
-```tsx
-<div className="p-6 gap-4">  {/* p-4 → p-6 */}
-```
+`SECTION_PADDING_X` (16) is exported by `indentation-threading-lines.tsx`, which also sets the indentation of replies. Change it there so the thread lines stay aligned.
+
+**Tailwind:** change the padding and margin classes (`p-4` to `p-6`, for example).
 
 ## GIF Picker Placement
 
@@ -183,20 +169,23 @@ If you compose your own layout, render the form as a direct child of the view th
 
 ## Component Hierarchy
 
-Understanding the component tree helps you know which file to edit:
+Which file renders what, so you know which one to edit. Files are under `components/` in the component's folder.
 
 **Threaded Comments (React):**
 ```
 ThreadedCommentSection        ← threaded-comment-section.tsx
   ├── NewCommentForm           ← new-comment-form.tsx
   ├── SortByDropdown           ← sort-by-dropdown.tsx
-  └── CommentsFeed             ← comments-feed.tsx
-        └── CommentThread      ← comment-thread.tsx
-              └── SingleComment ← single-comment.tsx
-                    ├── AuthorInfo
-                    ├── CommentBody
-                    ├── VoteButtons   ← vote-buttons.tsx
-                    └── ReplyButton
+  └── CommentsFeed             ← comments-feed/comments-feed.tsx
+        └── CommentThread      ← comments-feed/comment-thread/comment-thread.tsx
+              ├── SingleComment ← single-comment/single-comment.tsx
+              │     ├── avatar, name, time, text
+              │     ├── ReplyButtonAndInfo  ← single-comment/reply-button-and-info.tsx
+              │     │     └── ActionMenu    ← comment-thread/action-menu.tsx
+              │     ├── VoteButtons         ← single-comment/vote-buttons.tsx
+              │     └── NewReplyForm        ← comment-thread/new-reply-form.tsx
+              └── CommentReplies ← comment-thread/comment-replies.tsx
+Modals: CommentMenuModal, CommentMenuModalOwner  ← modals/
 ```
 
 **Threaded Comments (React Native, Expo):**
@@ -204,26 +193,28 @@ ThreadedCommentSection        ← threaded-comment-section.tsx
 ThreadedComments              ← threaded-comment-section.tsx
   ├── your screen
   │     ├── ThreadedCommentSection  ← threaded-comment-section.tsx
-  │     │     ├── SortByTrigger      ← sort-by-trigger.tsx
-  │     │     └── CommentsFeed       ← comments-feed.tsx
-  │     │           └── CommentThread ← comment-thread.tsx
-  │     │                 └── SingleComment ← single-comment.tsx
+  │     │     ├── SortByTrigger      ← sort-by-trigger/sort-by-trigger.tsx
+  │     │     └── CommentsFeed       ← comments-feed/comments-feed.tsx
+  │     │           └── CommentThread ← comments-feed/comment-thread/comment-thread.tsx
+  │     │                 └── SingleComment ← single-comment/single-comment.tsx
   │     └── ThreadedCommentInput    ← threaded-comment-section.tsx
-  │           └── NewCommentForm     ← new-comment-form.tsx
-  │                 └── ReplyBanner  ← reply-banner.tsx
+  │           └── NewCommentForm     ← new-comment-form/new-comment-form.tsx
+  │                 └── ReplyBanner  ← reply-banner/reply-banner.tsx
   └── Sheets: SortSheet, CommentOptionsSheet, CommentOptionsSheetOwner, ReportCommentSheet  ← sheets/
 ```
 
 **Social Comments:**
 ```
 SocialCommentSection          ← social-comment-section.tsx
-  ├── SortByButton             ← sort-by-button.tsx
-  ├── NewCommentForm           ← new-comment-form.tsx
-  └── CommentsFeed             ← comments-feed.tsx
-        └── Comment            ← comment.tsx
-              ├── HeartButton  ← heart-button.tsx
-              └── Replies      ← replies.tsx
+  ├── SortByButton (Top, New, Old)  ← sort-by-button.tsx
+  ├── CommentsFeed             ← comments-feed/comments-feed.tsx
+  │     └── Comment            ← comments-feed/comment/comment.tsx
+  │           ├── HeartButton  ← comments-feed/comment/heart-button.tsx
+  │           └── Replies      ← comments-feed/comment/replies/replies.tsx
+  └── NewCommentForm           ← new-comment-form.tsx
 ```
+
+On React Native and Expo, social comments keep their files in folders (`sort-by-button/sort-by-button.tsx`, `new-comment-form/new-comment-form.tsx`) and use bottom sheets (`sheets/`) in place of modals.
 
 ## See Also
 

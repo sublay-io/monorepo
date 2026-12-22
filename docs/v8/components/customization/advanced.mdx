@@ -4,11 +4,11 @@ description: "Advanced techniques for customizing Sublay components"
 icon: "star"
 ---
 
-Deeper customizations involving hooks, context, utilities, and integration with your own systems.
+Deeper customizations: the hook that sets up each comment section, its callbacks, its shared UI state, and links into a section from elsewhere in your app. Paths are inside the component's folder (for example `src/components/comments-threaded/`).
 
-## Modifying Hooks
+## Modifying the Hook
 
-The `/hooks/` directory contains the core logic for each component. This is where you customize behavior at a deeper level than editing JSX.
+`hooks/use-threaded-comments.tsx` (`hooks/use-social-comments.tsx` in social comments) builds the props the section passes to the SDK's [`CommentSectionProvider`](/v8/sdk/comments/comment-section): how it loads, sorts and pages comments, and the callbacks below. It is the one place to change those settings.
 
 ### Change Default Sort Order
 
@@ -21,14 +21,30 @@ defaultSortBy: "createdAt", // was "top"
 defaultSortDir: "desc",     // newest first; "asc" for oldest first
 ```
 
+The sort menu still lets the user change it.
+
 ### Change Comments Per Page
 
+`limit` is the number of top-level comments in each page (10 as installed). The **Load more comments** button under the list fetches the next page.
+
 ```tsx
-const { data } = useComments({
-  entityId,
-  pageSize: 20,  // Default is 10
-});
+// File: hooks/use-threaded-comments.tsx
+
+limit: 20, // was 10
 ```
+
+### Change How Many Replies Load With Each Page
+
+Threaded comments bring replies with each page of comments, so the first view is one request. Deeper replies load when the user asks for them ("N more replies"):
+
+```tsx
+// File: hooks/use-threaded-comments.tsx
+
+replyDepth: 2, // levels of replies brought with each page (0–5)
+replyLimit: 3, // replies per comment at those levels
+```
+
+Social comments don't set them: replies load when the user opens them.
 
 ### Customize Reply Depth Limit
 
@@ -49,194 +65,146 @@ Replies already posted deeper than the limit are still shown.
 
 ## User Interaction Callbacks
 
-Both comment hooks expose behavioral callbacks you can customize in the hook file:
+Both hooks set these callbacks, which the section calls at the moments below. As installed, the first four show an `alert` with their text from `utils/strings.ts`, and the last two log to the console. Replace their bodies with what your app does:
+
+| Callback | Called when |
+|----------|-------------|
+| `loginRequiredCallback()` | A signed-out user tries to post, reply, react or report. |
+| `usernameRequiredCallback()` | A signed-in user without a username tries to post, reply, react or report. Delete it to let users without a username take part. |
+| `commentTooShortCallback()` | The user submits an empty comment or reply. |
+| `userCantBeMentionedCallback()` | The user picks someone without a username to mention. |
+| `currentUserClickCallback()` | The user clicks their own name or avatar. |
+| `otherUserClickCallback(userId, foreignId)` | The user clicks someone else's name or avatar. `foreignId` is that user's ID in your system, when they have one. |
+
+You can also add `commentCreateFailedCallback(failure)`, called when posting a comment or reply fails; see [Adding Features](/v8/components/customization/adding-features#report-failed-posts-to-your-error-tracking).
+
+The callbacks are built in a `useMemo` with no dependencies. When they use something from your app, such as a router or a function from your auth context, add it to that list:
 
 ```tsx
 // File: hooks/use-threaded-comments.tsx (or use-social-comments.tsx)
 
-// Called when unauthenticated user tries to comment
-const loginRequiredCallback = () => {
-  router.push('/login?returnTo=' + window.location.pathname);
-};
+const router = useRouter();          // your router
+const { openLoginModal } = useAuthModal(); // your app's sign-in dialog
 
-// Called when user without a username tries to comment
-const usernameRequiredCallback = () => {
-  router.push('/settings/profile?setup=username');
-};
-
-// Called when clicking your own profile
-const currentUserClickCallback = () => {
-  router.push('/profile');
-};
-
-// Called when clicking another user's name/avatar
-const otherUserClickCallback = (userId: string, foreignId?: string) => {
-  router.push(`/users/${foreignId || userId}`);
-};
+const callbacks = useMemo(
+  () => ({
+    loginRequiredCallback: () => {
+      openLoginModal();
+    },
+    usernameRequiredCallback: () => {
+      router.push("/settings/profile?setup=username");
+    },
+    currentUserClickCallback: () => {
+      router.push("/profile");
+    },
+    otherUserClickCallback: (userId: string, foreignId: string | undefined) => {
+      // foreignId is your system's user ID, when the user has one
+      router.push(foreignId ? `/users/${foreignId}` : `/users/sublay/${userId}`);
+    },
+    // …commentTooShortCallback and userCantBeMentionedCallback, as installed
+  }),
+  [router, openLoginModal]
+);
 ```
 
-## Customizing Context
+## UI State Context
 
-The `ui-state-context.tsx` provides shared state across all sub-components. Add custom state here to make it accessible throughout the component tree:
+`context/ui-state-context.tsx` holds the state the section's files share that isn't comment data: which menu is open, the comment it was opened for, and the theme. In threaded comments on React:
 
 ```tsx
 // File: context/ui-state-context.tsx
 
-interface UIState {
-  // Existing state
-  activeReplyId: string | null;
-  reportModalOpen: boolean;
+type UIStateContext = {
+  isCommentOptionsModalOpen: boolean;
+  isCommentOptionsModalOwnerOpen: boolean;
 
-  // Add your custom state
-  highlightedUserId: string | null;
-  isCompact: boolean;
-}
+  openCommentOptionsModal: (newComment?: CommentType) => void;
+  closeCommentOptionsModal: () => void;
+  openCommentOptionsModalOwner: (newComment?: CommentType) => void;
+  closeCommentOptionsModalOwner: () => void;
 
-const UIStateContext = createContext<UIState>({
-  activeReplyId: null,
-  reportModalOpen: false,
-  highlightedUserId: null,
-  isCompact: false,
-});
-```
+  optionsComment: CommentType | null;
+  setOptionsComment: React.Dispatch<React.SetStateAction<CommentType | null>>;
 
-## Adding Utility Functions
-
-Create new files in the `/utils/` directory for shared logic:
-
-```tsx
-// File: utils/analytics.ts
-
-export const trackCommentEvent = (event: string, data: Record<string, unknown>) => {
-  window.analytics?.track(event, {
-    ...data,
-    source: 'comments-component',
-    timestamp: new Date().toISOString(),
-  });
+  theme: 'light' | 'dark';
 };
 ```
 
-Then import and use it in any component:
-
-```tsx
-import { trackCommentEvent } from '../utils/analytics';
-
-const handleVote = () => {
-  trackCommentEvent('Comment Voted', { commentId, direction: 'up' });
-  // existing vote logic
-};
-```
+To share state of your own across the section (a compact mode, for example), add it to this type and to the value `UIStateProvider` builds, then read it with `useUIState()` from `hooks/use-ui-state.tsx`. Comment data (the list, the sort, posting and deleting) comes from the SDK's `useCommentSection`, not from this context.
 
 ## Replacing Sub-Components
 
-For major UI changes, replace a sub-component with your own implementation:
+For major UI changes, replace a sub-component with your own. For example, your own vote buttons in place of `VoteButtons`, built on the SDK's [`useReactionToggle`](/v8/hooks/reactions/use-reaction-toggle) as the installed file is:
 
 ```tsx
-// File: comment-thread.tsx
+// File: components/comments-feed/comment-thread/single-comment/single-comment.tsx
 
-// Instead of the built-in VoteButtons:
-// import VoteButtons from './single-comment/vote-buttons';
+// Was: import VoteButtons from "./vote-buttons";
+import MyVoteButtons from "@/components/ui/my-vote-buttons";
 
-// Use your own:
-import CustomVoteButtons from '@/components/ui/vote-buttons';
-
-return (
-  <div>
-    <AuthorInfo />
-    <CommentBody />
-    <CustomVoteButtons
-      commentId={comment.id}
-      upvotes={comment.upvotes}
-      downvotes={comment.downvotes}
-    />
-  </div>
-);
+// Where VoteButtons was rendered:
+<MyVoteButtons comment={comment} />
 ```
 
-## Integrating with External Systems
+Use `comment.reactionCounts` and `comment.userReaction` for the starting state.
 
-### Connecting to Your Auth System
+## Linking to a Comment
 
-```tsx
-// File: hooks/use-threaded-comments.tsx
-
-import { useAuth } from '@/context/auth-context';
-
-const { user, isAuthenticated } = useAuth();
-
-const loginRequiredCallback = () => {
-  openLoginModal();  // Your app's modal
-};
-```
-
-### Connecting to Your User System
-
-```tsx
-const otherUserClickCallback = (userId: string, foreignId?: string) => {
-  // foreignId is your system's user ID if set during auth
-  const profileUrl = foreignId
-    ? `/users/${foreignId}`
-    : `/users/sublay/${userId}`;
-
-  router.push(profileUrl);
-};
-```
-
-### Connecting to Your Notification System
-
-Wire the `highlightedCommentId` prop to deep-link from your notifications:
+Pass `highlightedCommentId` to open the section on one comment's thread, for example from a notification. For a `comment-reply` notification, the new reply is `metadata.replyId` (`metadata.commentId` is the comment it replied to):
 
 ```tsx
 // In your notification handler
-const handleNotificationClick = (notification) => {
-  if (notification.type === 'comment-reply') {
-    router.push(`/posts/${notification.metadata.entityId}?commentId=${notification.metadata.commentId}`);
+const handleNotificationClick = (notification: AppNotification.PotentiallyPopulatedUnifiedAppNotification) => {
+  if (notification.type === "comment-reply") {
+    const { entityId, replyId } = notification.metadata;
+    router.push(`/entities/${entityId}?commentId=${replyId}`);
   }
 };
 
-// In your entity page (/posts/:entityId)
+// On the entity page (/entities/:entityId)
 const { entityId } = useParams();
 const [searchParams] = useSearchParams();
 
 <ThreadedCommentSection
   entityId={entityId}
-  highlightedCommentId={searchParams.get('commentId')}
+  highlightedCommentId={searchParams.get("commentId")}
 />
 ```
 
 In threaded comments on React Native and Expo, `highlightedCommentId` goes on `ThreadedComments`, which wraps the screen.
 
-## Performance Optimization
+## Performance
 
-### Memoize the Component
+### Re-renders
 
-Wrap the component if its parent re-renders frequently:
+The sections are already wrapped in `React.memo` with a comparison from `utils/prop-comparison.ts`, which compares the `entity` prop by value and the other props by identity, so a parent re-render that passes an equal entity doesn't render the section again. `children` written inline is a new element on every render, so a section given `children` renders again with its parent. You don't need to wrap them in `memo` yourself.
+
+### Load Comments Only When Visible
+
+A section loads its comments when it mounts. On a long page, mount it when the reader scrolls to it:
 
 ```tsx
-import { memo } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ThreadedCommentSection } from './components/comments-threaded';
 
-const MemoizedComments = memo(ThreadedCommentSection);
-```
+function EntityComments({ entityId }: { entityId: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
 
-The installed `utils/prop-comparison.ts` already handles deep equality checks for entity props to prevent unnecessary re-renders.
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setVisible(true);
+        observer.disconnect();
+      }
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
-### Lazy Load on Scroll
-
-```tsx
-import { useInView } from 'react-intersection-observer';
-
-function EntityPage({ entity }) {
-  const { ref, inView } = useInView({ triggerOnce: true });
-
-  return (
-    <div>
-      <article>{entity.content}</article>
-      <div ref={ref}>
-        {inView && <ThreadedCommentSection entityId={entity.id} />}
-      </div>
-    </div>
-  );
+  return <div ref={ref}>{visible && <ThreadedCommentSection entityId={entityId} />}</div>;
 }
 ```
 

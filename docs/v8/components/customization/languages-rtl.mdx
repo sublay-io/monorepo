@@ -6,11 +6,17 @@ icon: "language"
 
 import { AddCommandBuilder } from "/snippets/v8/add-command-builder.jsx";
 
-The comment sections keep all their text in one file, and their layout follows the reading direction of your app. Both apply to the social and threaded comments, in every style variant, on React, React Native and Expo.
+The comment sections keep all their text in one file, and their layout follows the reading direction of your app. Both apply to the social and threaded comments, in every style variant, on React, React Native and Expo. The notification control has no translations: its text is in English in its own files.
 
 ## Installing in Another Language
 
-Pass `--lang` to `add`. Pick a component and a language to get the command:
+Pass `--lang` with a language code to `add`, for example:
+
+```bash
+npx @sublay/cli add comments-threaded --ref v8 --lang he
+```
+
+Or pick a component and a language to get the command:
 
 <AddCommandBuilder />
 
@@ -64,11 +70,13 @@ Pass `--lang` to `add`. Pick a component and a language to get the command:
 | `zh` | Chinese (Simplified) |
 | `zh-TW` | Chinese (Traditional) |
 
-The component is the same in every language. `--lang` only decides which text goes into its strings file. If the component has no translation for the code you pass, `add` lists the languages it has and installs nothing.
+Codes are case-sensitive (`pt-PT`, `zh-TW`). The component is the same in every language. `--lang` only decides which text goes into its strings file: `add` writes that language's translation as `utils/strings.ts`, and installs no other language. `--lang en` is the same as leaving it out. If the component has no translation for the code you pass, `add` lists the languages it has and installs nothing.
+
+To switch an installed component to another language, run `add` again with the new code. That reinstalls every file of the component, so commit your changes first; or copy the values into `utils/strings.ts` yourself.
 
 ## The Strings File
 
-Every piece of text the section shows is in `utils/strings.ts` inside the component's folder: placeholders, button labels, tooltips, the report dialog, error messages and relative times. Nothing else in the component contains user-facing text, so rewording or translating it is an edit to this one file.
+Every piece of text the section shows is in `utils/strings.ts` inside the component's folder: placeholders, button labels, tooltips, the report dialog, error messages, the alerts the callbacks show and relative times. Rewording or translating the section is an edit to this one file. The exceptions are listed [below](#text-outside-the-strings-file).
 
 ```ts
 // utils/strings.ts
@@ -91,9 +99,15 @@ replyCount: (count: number) =>
 
 Both comment sections show relative times ("5 minutes ago"), never a date in a country-specific format. Their wording is in the same file, under `timeAgo`, with one function per unit.
 
-To translate into a language that is not in the table above, install the component in English and replace the values in `utils/strings.ts`.
+To translate into a language that is not in the table above, install the component in English and replace the values in `utils/strings.ts`. Keep its keys: the component files read every one of them.
 
-The label on the GIF button stays "GIF" in every language and is not in the strings file.
+### Text Outside the Strings File
+
+These stay in English in every language:
+
+- The "GIF" label on the GIF button, in the component files.
+- The GIF picker's search placeholder, "Search GIPHY", in `shared/giphy-container.tsx`.
+- The message shown in development when the GIF button is clicked without a Giphy API key, in `new-comment-form.tsx`.
 
 ## Right-to-left Layouts
 
@@ -116,3 +130,9 @@ Direction and language are independent. A right-to-left app gets a right-to-left
 ### Text Written by Users
 
 On React, a comment is laid out in the direction of its own text, so an English comment in a right-to-left section reads left to right and a Hebrew comment in a left-to-right section reads right to left. The same goes for the text in the input while it is being typed; while the input is empty, its placeholder follows the page.
+
+## See Also
+
+- [CLI Setup](/v8/components/installation/cli-setup): `add` and its options
+- [Customization Overview](/v8/components/customization/overview): Where to change what
+- [Threaded Comments](/v8/components/components/threaded/overview) and [Social Comments](/v8/components/components/social/overview)

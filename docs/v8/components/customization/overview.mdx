@@ -4,7 +4,7 @@ description: "Customize components to match your brand"
 icon: "paintbrush"
 ---
 
-Since you own the source code, you can customize **everything**: colors, layout, typography, functionality, and more.
+The CLI installs each component as source files in your project, so you can change anything in them: colors, layout, text, typography and behavior. The examples on these pages use threaded comments on React; the social comments and the React Native files follow the same layout.
 
 ## Philosophy
 
@@ -34,8 +34,8 @@ The CLI approach enables true customization:
   <Accordion title="Colors & Theming" icon="palette">
     Change any color: backgrounds, text, buttons, icons, borders.
 
-    - Inline styles: Find and replace hex codes
-    - Tailwind: Change utility classes or extend config
+    - Inline styles: replace hex codes; each one sits next to its dark-mode value (`theme === 'dark' ? "#60A5FA" : "#3B82F6"`)
+    - Tailwind: change utility classes, `dark:` ones included on React
 
     See [Colors & Theming](/v8/components/customization/colors-theming)
   </Accordion>
@@ -60,113 +60,120 @@ The CLI approach enables true customization:
   <Accordion title="Functionality" icon="gears">
     Modify behavior and add features.
 
-    - Add confirmation dialogs
-    - Change interaction logic
-    - Integrate with your analytics
-    - Wire to your auth system
+    - Route sign-in prompts and profile clicks to your app
+    - Change sorting, page size and how many replies load with each page
+    - Integrate with your analytics and error tracking
 
-    See [Adding Features](/v8/components/customization/adding-features)
+    See [Adding Features](/v8/components/customization/adding-features) and [Advanced](/v8/components/customization/advanced)
+  </Accordion>
+
+  <Accordion title="Text & Languages" icon="language">
+    Every piece of text a comment section shows is in `utils/strings.ts`. Install it in another language with `--lang`, or reword it there.
+
+    See [Languages & Right-to-Left](/v8/components/customization/languages-rtl)
   </Accordion>
 
   <Accordion title="Typography" icon="font">
-    Change fonts, sizes, weights, and line heights throughout any component file.
+    Change fonts, sizes, weights, and line heights in any component file.
   </Accordion>
 
   <Accordion title="Icons & Assets" icon="image">
-    Replace icons with your own or use an icon library (Font Awesome, Heroicons, etc.).
+    The icons are inline SVGs, in the component files and in the icon files of `shared/` (`flag-icon.tsx`, `heart-icon.tsx` and similar). Replace them with your own or with an icon library.
   </Accordion>
 </AccordionGroup>
 
 ## Quick Examples
 
-### Change Primary Color (Inline Styles)
+The paths below are inside the component's folder, for example `src/components/comments-threaded/`.
+
+### Change the Upvote Color (Inline Styles)
 
 ```tsx
-// File: components/comments-threaded/components/single-comment/vote-buttons.tsx
+// File: components/comments-feed/comment-thread/single-comment/vote-buttons.tsx
 
 // Find:
-<button style={{ color: '#3B82F6' }}>
+backgroundColor: userVote === "up" ? (theme === 'dark' ? "#60A5FA" : "#3B82F6") : "transparent",
 
-// Replace with:
-<button style={{ color: '#9333EA' }}>  // Purple
+// Replace with (purple):
+backgroundColor: userVote === "up" ? (theme === 'dark' ? "#C084FC" : "#9333EA") : "transparent",
 ```
 
-### Change Primary Color (Tailwind)
+### Change the Upvote Color (Tailwind)
 
 ```tsx
-// File: components/comments-threaded/components/single-comment/vote-buttons.tsx
+// File: components/comments-feed/comment-thread/single-comment/vote-buttons.tsx
 
 // Find:
-<button className="text-blue-600 hover:text-blue-700">
+? "bg-blue-500 dark:bg-blue-400 text-white"
 
 // Replace with:
-<button className="text-purple-600 hover:text-purple-700">
+? "bg-purple-600 dark:bg-purple-400 text-white"
 ```
 
-### Add Custom Header
+### Add a Heading
+
+`threaded-comment-section.tsx` renders the comment box, the sort menu and the comments, in that order, inside one `<div>`. Add your own elements there:
 
 ```tsx
-// File: components/comments-threaded/components/threaded-comment-section.tsx
+// File: components/threaded-comment-section.tsx (ThreadedCommentSectionInner)
 
 return (
   <div>
-    <div className="flex justify-between items-center mb-4">
-      <h2 className="text-2xl font-bold">Discussion</h2>
-      <span className="text-gray-500">{totalComments} comments</span>
-    </div>
-
-    <NewCommentForm />
-    <CommentsFeed />
+    <h2 style={{ fontSize: 20, fontWeight: 700 }}>Discussion</h2>
+    {/* the comment box, the sort menu and the comments, as installed */}
   </div>
 );
 ```
 
-### Remove a Feature
+### Hide a Feature
+
+The vote buttons are rendered next to the Reply button in `single-comment.tsx`. Remove the block to hide them:
 
 ```tsx
-// File: components/comments-threaded/components/single-comment/single-comment.tsx
+// File: components/comments-feed/comment-thread/single-comment/single-comment.tsx
 
-return (
-  <div>
-    <AuthorInfo />
-    <CommentBody />
-    {/* <VoteButtons /> */}  {/* Removed voting */}
-    <ReplyButton />
+{/* Vote buttons inline with reply options */}
+{!isOwnRemoved && (
+  <div style={{ flexShrink: 0 }}>
+    <VoteButtons comment={comment} size="small" highlighted={isHighlighted} />
   </div>
-);
+)}
 ```
+
+Hiding a control removes it from this component only. The API still accepts the action from other clients, so use [bundles](/v8/bundles) and your project's settings to turn a feature off for everyone.
 
 ## Where to Make Changes
 
 | What to Change | Where to Look |
 |----------------|---------------|
 | Colors | Search for hex codes (`#3B82F6`) or Tailwind classes (`text-blue-600`) |
-| Layout | Main component file (`threaded-comment-section.tsx`, etc.) |
-| Typography | Any component file — search `fontSize` or `text-` classes |
-| Behavior | Component files and the `hooks/` directory |
-| Icons | Search for Unicode symbols or icon component names |
+| Layout | The main file (`threaded-comment-section.tsx`, `social-comment-section.tsx`, `notification-control.tsx`) and the files under `components/` |
+| Text | `utils/strings.ts` (comment sections) |
+| Typography | Any component file: search for `fontSize` or `text-` classes |
+| Behavior | `hooks/use-threaded-comments.tsx` or `hooks/use-social-comments.tsx` (callbacks, sort, page size), and the component files |
+| Icons | Inline `<svg>` elements, and the icon files in `shared/` |
+| GIF picker, avatars, skeletons | `shared/` |
 
 ## Tips
 
 <Steps>
-  <Step title="Read Color Palette Guides">
-    Many component files have color palette documentation in their headers:
+  <Step title="Look for the customization comments">
+    The comment sections mark the values you are most likely to change:
 
     ```tsx
-    /**
-     * COLOR PALETTE
-     * - #3B82F6 → Primary blue (upvotes, links)
-     * - #EF4444 → Red (downvotes, delete)
-     */
+    // 🎨 CUSTOMIZATION: Vote button styling (Default: blue-500)
+    backgroundColor: userVote === "up" ? (theme === 'dark' ? "#60A5FA" : "#3B82F6") : "transparent",
     ```
+
+    Search for `🎨 CUSTOMIZATION` (styling) and `🔧 CUSTOMIZE` (behavior). The main file of each comment section also starts with a color palette comment.
   </Step>
 
   <Step title="Use Find & Replace">
-    To change a color globally across the component:
+    To change a color across the component:
 
     - Find: `#3B82F6`
     - Replace: `#9333EA`
-    - Scope: `components/comments-threaded/`
+    - Scope: `src/components/comments-threaded/`
   </Step>
 
   <Step title="Test Incrementally">
@@ -174,7 +181,7 @@ return (
   </Step>
 
   <Step title="Version Control">
-    Commit changes frequently so you can revert if needed.
+    Commit the component as installed before you change it, and commit changes as you go. Running `add` again overwrites every file of the component, your edits included.
 
     ```bash
     git add src/components/comments-threaded/
@@ -189,3 +196,4 @@ return (
 - [Layout & Structure](/v8/components/customization/layout-structure): Modify layout and add/remove elements
 - [Styling Variants](/v8/components/customization/styling-variants): Inline styles vs Tailwind CSS
 - [Adding Features](/v8/components/customization/adding-features): Add custom functionality
+- [Languages & Right-to-Left](/v8/components/customization/languages-rtl): Text, translations and RTL layouts

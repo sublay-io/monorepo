@@ -139,30 +139,71 @@ function UpcomingEvents() {
 
 ## RSVPing
 
-```tsx
-import { useSetRsvp, useUser, useWithdrawRsvp } from "@sublay/react-js";
+RSVP buttons for an event the parent component holds, fetched with the `userRsvp` include. "Maybe" shows only when the event allows it. [Set RSVP](/v8/hooks/events/use-set-rsvp#usage-example) has a full control that also handles full, cancelled and started events.
 
-function RsvpButtons({ eventId }: { eventId: string }) {
+```tsx
+import { useState } from "react";
+import { isSublayError, useSetRsvp, useUser, useWithdrawRsvp, type Event, type RsvpStatus } from "@sublay/react-js";
+
+const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+function RsvpButtons({ event, onChange }: { event: Event; onChange: (event: Event | null) => void }) {
   const { user } = useUser();
   const setRsvp = useSetRsvp();
   const withdrawRsvp = useWithdrawRsvp();
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const [error, setError] = useState<string>("");
 
   if (!user) return <p>Sign in to RSVP.</p>;
 
+  const answer = async (status: RsvpStatus) => {
+    setError("");
+    try {
+      const updated = await setRsvp({ eventId: event.id, status, timezone });
+      onChange({ ...event, ...updated }); // keeps what the response leaves out, such as `space`
+    } catch (err) {
+      const code = isSublayError(err) ? err.code : undefined;
+      if (code === "event/full") setError("The event is full.");
+      else if (code === "event/rsvp-closed") setError("RSVPs closed when the event started.");
+      else setError("Your RSVP wasn't saved. Try again.");
+    }
+  };
+
+  const withdraw = async () => {
+    setError("");
+    try {
+      const result = await withdrawRsvp({ eventId: event.id });
+      // `{ id, userRsvp: null }` alone: the user can no longer see the event.
+      onChange("shortId" in result ? { ...event, ...result } : null);
+    } catch {
+      setError("Your RSVP wasn't withdrawn. Try again.");
+    }
+  };
+
   return (
     <div>
-      <button onClick={() => setRsvp({ eventId, status: "going", timezone })}>Going</button>
-      <button onClick={() => setRsvp({ eventId, status: "maybe", timezone })}>Maybe</button>
-      <button onClick={() => withdrawRsvp({ eventId })}>Withdraw</button>
+      <button onClick={() => answer("going")}>Going</button>
+      {event.allowMaybe && <button onClick={() => answer("maybe")}>Maybe</button>}
+      <button onClick={() => answer("not-going")}>Can't go</button>
+      {event.userRsvp && <button onClick={withdraw}>Withdraw</button>}
+      {error && <p role="alert">{error}</p>}
     </div>
   );
 }
 ```
 
-Both return the updated [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the caller's `userRsvp`, except that withdrawing from an event the user can no longer see returns only `{ id, userRsvp: null }`. RSVPs close when the event starts (a floating all-day event's start is read in the `timezone` passed to `setRsvp`; see [Set RSVP](/v8/api-reference/events/set-rsvp)), are rejected on cancelled events, reject `maybe` when `allowMaybe` is `false`, and reject `going` at capacity.
+Both return the updated [Event](/v8/data-models/event) with refreshed `rsvpCounts` and the caller's `userRsvp`, except that withdrawing from an event the user can no longer see returns only `{ id, userRsvp: null }`. Anyone who can see the event may RSVP, except a suspended user (`user/suspended`), a user banned in its space or a space above it (`space/posting-not-allowed`) and, on an `invite` event, anyone who isn't invited or one of its hosts (`event/not-invited`). An RSVP is refused on a cancelled event (`event/cancelled`), once the event has started (`event/rsvp-closed`; a floating all-day event's start is read in the `timezone` passed to `setRsvp`, see [Set RSVP](/v8/api-reference/events/set-rsvp)), for `maybe` when `allowMaybe` is `false` (`event/maybe-disabled`), and for `going` when the event is full (`event/full`). Withdrawing works on cancelled and started events too.
 
 These functions reject on failure (`event/full`, `event/rsvp-closed`, `event/cancelled`, among others); see [Set RSVP](/v8/hooks/events/use-set-rsvp). For an event page that keeps the event in step with each RSVP, use [`EventProvider`](/v8/sdk/events/provider-and-hook).
+
+## Hosts, Invites and the Guest List
+
+The event's owner adds and removes hosts with [`useAddHost`](/v8/hooks/events/use-add-host) and [`useRemoveHost`](/v8/hooks/events/use-remove-host); any other host can step down with `useRemoveHost`. For an event in a space, the owner needs standing there (an active member of the space, or an admin or moderator of a space above it, not banned in it or a space above it), and so does every new host.
+
+Hosts with that standing invite users with [`useAddInvite`](/v8/hooks/events/use-add-invite), which also sends the invitee an `event-invite` notification when the `notifications` bundle is installed (again on every re-invite), and remove invites with [`useRemoveInvite`](/v8/hooks/events/use-remove-invite). On an `invite` event the invite is what lets a user see the event and RSVP; on `public` and `members` events it only puts them on the invite list. [`useFetchInvitees`](/v8/hooks/events/use-fetch-invitees) lists the invites for the hosts and for the admins and moderators of the event's space or of a space above it; it needs a signed-in user.
+
+[`useFetchEventRsvps`](/v8/hooks/events/use-fetch-event-rsvps) lists who RSVP'd. When `guestListVisible` is `false`, only the hosts (with standing in the event's space) and the admins and moderators of its space or of a space above it can read that list; anyone else who can see the event gets `event/guest-list-hidden` and has only the totals in `rsvpCounts`.
+
+None of these hooks updates an `EventProvider` or a list: pass the event they return to the provider's `setEvent`, or reload the list.
 
 ## Cancelling or Deleting
 

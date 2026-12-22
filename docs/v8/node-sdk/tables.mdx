@@ -27,7 +27,7 @@ const { data, pagination } = await events.find({ limit: 20 });
 console.log(`${pagination.totalItems} events, showing ${data.length}`);
 ```
 
-`@sublay/node` uses your service key, which passes every table's [access settings](/v8/custom-tables#access-control): it can read and write any row, delete permanently, restore, and read soft-deleted rows, on every table. Row functions take no `actingUserId`: they always act as your app, and a key named `actingUserId` in a row is just a column. On a table with [owned rows](/v8/custom-tables#owned-rows), set or change a row's author by writing its `userId` (a uuid, or `null`) like any other column, in `create`, `bulkCreate` or `update`; leave it out and the row has no author.
+`@sublay/node` uses your service key, which passes every table's [access settings](/v8/custom-tables#access-control): it can read and write any row, delete permanently, restore, and read soft-deleted rows, on every table. Row functions take no `actingUserId`: they always act as your app, and a key named `actingUserId` in a row is just a column. On a table with [owned rows](/v8/custom-tables#owned-rows), set or change a row's author by writing its `userId` (a uuid, or `null`) like any other column, in `create`, `bulkCreate` or `update`; leave it out and the row has no author (`null`), which a `NOT NULL` `userId` column refuses with `400 database/missing-value`.
 
 Type each column by the form its values read back in: an `integer` column is a `number` (a string of digits for values beyond 2^53 − 1), a `decimal` column is a `string`, and `date`, `timestamp` and `uuid` columns are strings. Values you write are checked against the column's type, and a key that matches no column is refused with `400 database/unknown-column`. See [Column types](/v8/custom-tables#column-types).
 
@@ -295,11 +295,11 @@ const rowId = "5b0e7c2a-9f1d-4c3e-8a6b-2d4f6e8a0c1e";
 await notes.delete(rowId); // soft delete: reads leave it out from now on
 
 // List what was deleted: only the service key can see soft-deleted rows.
-const { data: deleted } = await notes.find({
+const { data: deleted, pagination } = await notes.find({
   includeDeleted: true,
   filters: [{ column: "deletedAt", operator: "isNull", value: false }],
 });
-console.log(`${deleted.length} deleted notes`);
+console.log(`${pagination.totalItems} deleted notes, ${deleted.length} on this page`);
 
 const restored = await notes.restore(rowId);
 console.log(restored.deletedAt); // null

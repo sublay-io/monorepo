@@ -41,7 +41,7 @@ Each successful response adds its size (the JSON body, in bytes) to the project'
 </ParamField>
 
 <ParamField query="includeDeleted" type="boolean" default={false}>
-  `true` to include soft-deleted rows on a paranoid table; they carry a `deletedAt` timestamp, live rows `null`. `"true"` needs the service key, except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table (`403 database/access-denied`). Send it as `true` or `false`; any other value returns `400 database/invalid-query`.
+  `true` to include soft-deleted rows on a paranoid table; they carry a `deletedAt` timestamp, live rows `null`. `true` from anyone but the service key answers `403 database/access-denied`, except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table. Send it as `true` or `false`; any other value returns `400 database/invalid-query`.
 </ParamField>
 
 <ParamField query="filters" type="string">
@@ -83,7 +83,7 @@ Each successful response adds its size (the JSON body, in bytes) to the project'
 | Signed-in user | Allowed | Allowed | Their own rows only | `403 database/access-denied` |
 | No token | Allowed | Plain-text `401`, no `code` | Plain-text `401`, no `code` | `403 database/access-denied` |
 
-- `includeDeleted=true` from anyone but the service key gets `403 database/access-denied`, whatever the setting.
+- `includeDeleted=true` from anyone but the service key gets `403 database/access-denied`, whatever the setting, unless the table is legacy open.
 - A token that doesn't verify (expired, or for another project) gets a plain-text `403` with no `code`, on every table. The JS SDK refreshes the session and retries on this answer; the React hooks refresh a token shortly before it expires. See [Missing or bad token](/v8/api-reference/getting-started#missing-or-bad-token).
 - On a [legacy-open](/v8/custom-tables#legacy-open-tables) table, every caller may read, with `includeDeleted` too.
 - [What callers get back](/v8/custom-tables#what-callers-get-back) explains each answer.

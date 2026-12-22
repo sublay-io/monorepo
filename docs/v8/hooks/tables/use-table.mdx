@@ -14,11 +14,13 @@ icon: "table"
 
 `useTable` reads one page of a custom table's rows and gives you the functions to insert, update, delete and restore rows. Use [`useTableRow`](/v8/hooks/tables/use-table-row) to show one row by its id.
 
-The hook acts as the signed-in user, or as a caller with no token when no one is signed in, so the table's [access settings](/v8/custom-tables#access-control) decide what it may read and write. With `readAccess: owner`, `rows` holds only the user's own rows. A table created through the v8 API, the Node SDK or the dashboard is locked to the service key until you choose its settings, and then every call here fails with `403 database/access-denied`.
+The hook acts as the signed-in user, or as a caller with no token when no one is signed in, so the table's [access settings](/v8/custom-tables#access-control) decide what it may read and write. With `readAccess: owner`, `rows` holds only the user's own rows. A table created through the v8 API, the Node SDK or the dashboard is locked to the service key until you choose its settings; until then, every call here fails with `403 database/access-denied`.
 
-**When it loads.** On mount, and again when `tableName` or the view (`page`, `limit`, sort, filters, `includeDeleted`) changes, when you call `refetch`, and after any row write made through `useTable` on the same table. Writes don't change `rows` locally: each one refetches the table's pages from the server. When the signed-in account changes (sign-in, sign-out or a switch), the loaded rows are dropped, the view goes back to its defaults, and the hook loads again as the new account.
+**When it loads.** On mount, and again when `tableName` or the view (`page`, `limit`, sort, filters, `includeDeleted`) changes, when you call `refetch`, and after any row write made through `useTable` on the same table. Writes don't change `rows` locally: each one refetches the table's pages from the server. When the signed-in account changes (sign-in, sign-out or a switch), the loaded rows are dropped, the view goes back to the `options` this call passes, and the hook loads again as the new account. The first view change after that (`setPage`, `setSort`, `setFilters`, `setIncludeDeleted` or `setView`) starts from the defaults rather than from `options`, keeping only what it sets.
 
 **One view per table.** The view is stored per table name in the SDK's Redux store, so every component that calls `useTable` with the same name shares it: a `setPage` in one moves the other too. `options` only sets the view the first time the table is read; later calls with other options get the stored view.
+
+**Writing without reading.** `useTable` is also the only way to write rows from React, and it always loads a page when it mounts; there is no option to skip that read. On a table the user may write but not read, such as a contact form with `insertAccess: public` and `readAccess: service`, the read fails with `403 database/access-denied` in `error` while `createRow` still works (and resolves to `{ id }`). Ignore `error` in such a form.
 
 ## Usage Example
 

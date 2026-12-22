@@ -69,8 +69,8 @@ function NoteEditor({ noteId }: { noteId: string | null }) {
       setDraft(null); // show the saved row again
     } catch (err) {
       setMessage(
-        isSublayError(err) && err.code === "database/missing-value"
-          ? "A title is required."
+        isSublayError(err) && err.code === "database/row-not-found"
+          ? "This note was deleted."
           : "Couldn't save. Try again.",
       );
     } finally {
@@ -89,7 +89,11 @@ function NoteEditor({ noteId }: { noteId: string | null }) {
         </p>
       )}
       <input value={title} onChange={(e) => setDraft(e.target.value)} />
-      <button onClick={() => save(row.id, title.trim())} disabled={saving || draft === null}>
+      {/* An empty string is a value, not a missing one: the server stores it, so check here. */}
+      <button
+        onClick={() => save(row.id, title.trim())}
+        disabled={saving || draft === null || title.trim() === ""}
+      >
         Save
       </button>
       {message && <p>{message}</p>}

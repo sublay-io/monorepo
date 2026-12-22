@@ -162,7 +162,7 @@ These columns are reserved at create time and at add-column time — you cannot 
 Two flags, set when you create the table, control the managed columns:
 
 - **`timestamps`** (default `true`) — emits `createdAt` / `updatedAt`. With timestamps on, the default sort for reads is `createdAt desc`; with timestamps off, the default sort is `id`.
-- **`paranoid`** (default `false`, **requires `timestamps`**) — emits `deletedAt` and turns deletes into **soft deletes**. A delete sets `deletedAt` instead of removing the row; soft-deleted rows are excluded from reads by default. Only [Fetch Rows](/v8/api-reference/custom-tables/fetch-many-rows) can return them, with `includeDeleted` (filter on `id` to read one); [Fetch Row](/v8/api-reference/custom-tables/fetch-row) answers `404` for a soft-deleted row. A [`restore`](/v8/node-sdk/tables#restore) clears `deletedAt`. Pass `force: true` to a delete to hard-delete a paranoid row.
+- **`paranoid`** (default `false`, **requires `timestamps`**) — emits `deletedAt` and turns deletes into **soft deletes**. A delete sets `deletedAt` instead of removing the row; soft-deleted rows are excluded from reads by default. Only [Fetch Rows](/v8/api-reference/custom-tables/fetch-many-rows) can return them, with `includeDeleted` (filter on `id` to read one); [Fetch Row](/v8/api-reference/custom-tables/fetch-row) answers `404` for a soft-deleted row. A [`restore`](/v8/node-sdk/tables#restore) clears `deletedAt`. Pass `force: true` to a delete to hard-delete a paranoid row, soft-deleted or not (service key only, except on a legacy-open table). Deleting a row that is already soft-deleted, without `force`, answers `404 database/row-not-found`. Soft-deleted rows are kept, and count toward the project's stored records, until they are deleted permanently; nothing removes them automatically.
 
 A non-paranoid table has no `deletedAt` column, so every delete is a hard delete.
 
@@ -425,7 +425,7 @@ A row request first checks that the table exists (`404 database/table-not-found`
 | Caller                                                                            | Answer                                                                                                 |
 | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | No token, on a setting that needs a user (`owner`, `signedIn`)                     | `401` with no `code`. Signing in can help.                                                              |
-| A token that doesn't verify (expired, or for another project), on any table      | `403` with no `code`. The SDKs refresh the session and retry on this answer.                            |
+| A token that doesn't verify (expired, or for another project), on any table      | `403` with no `code`. The JS SDK refreshes the session and retries once on this answer. The React hooks refresh a token shortly before it expires but don't retry: a read puts this `403` in the hook's `error`, and a write function rejects with it.                            |
 | A caller the setting doesn't allow (for example, a user, or a caller with no token, on `service`)        | `403 database/access-denied`, with a message saying what's needed. Signing in again can't help.        |
 | Any caller but the service key asking for a hard delete, a restore or `includeDeleted` | `403 database/access-denied` (service key only).                                                  |
 

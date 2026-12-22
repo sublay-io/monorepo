@@ -1,69 +1,81 @@
 ---
 title: "Overview"
-description: "In-app notification records triggered by user interactions and system events"
+description: "In-app notifications Sublay creates when something concerns a user: types, recipients, and how to read them"
 ---
 
-App Notifications are persistent, database-backed records delivered to users when activity happens in your app — new comments, replies, mentions, reactions, follows, connection requests, and more. They are distinct from push notifications; they live in the Sublay database and are surfaced through the SDK.
+App notifications are records Sublay stores for a user when something concerns them: a comment on their entity, a reply, a mention, a reaction or reaction milestone, a follow, a connection request, a space membership, an event invitation or change, reputation they receive, or a message you send from the dashboard. Your app lists them, shows an unread badge and marks them read. Sublay creates them itself; there is no API for creating one.
 
 <Note>
-  **Requires the `notifications` bundle.** App notifications are only available when the `notifications` bundle is installed on your project. See [Bundles](/v8/bundles) to add it.
+  **Requires the `notifications` bundle.** Without it no notifications are created and the notification endpoints answer `403`. See [Bundles](/v8/bundles).
 </Note>
 
 ## How It Works
 
-Sublay automatically creates notification records when relevant events occur (e.g., someone comments on an entity, someone follows a user). Your app polls or fetches those records and displays them in a notification feed. When push delivery is also needed, a webhook fires at the same time so your backend can forward the event to FCM or APNs.
+1. A user acts: comments, follows, reacts, invites someone to an event, and so on.
+2. Right after that request has answered, Sublay creates a notification for each user it concerns, following the rules under [Who Gets Notified](/v8/data-models/app-notification#who-gets-notified): nobody is notified about their own action, nothing passes a block between the two users, and content in a space notifies only users who can read it.
+3. For each notification created, Sublay also sends the [`notification.created` webhook](/v8/sdk/app-notifications/webhook-integration) when your project subscribes to it, and a [push notification](/v8/push-notifications) to the recipient's registered devices when the `push` bundle is set up.
+4. Your app reads the user's notifications with [`useAppNotifications`](/v8/hooks/app-notifications/use-app-notifications) in React, or with the [API](/v8/api-reference/app-notifications/fetch-notifications), the [Node SDK](/v8/node-sdk/app-notifications) or the [JS SDK](/v8/js-sdk/app-notifications), and marks them read.
+
+A notification stores `type`, `action` (what to open) and `metadata` (the ids and names it is about), copied when it is created and never updated. It has no display text: the React hook builds a `title` and `content` from [notification templates](/v8/sdk/app-notifications/notification-templates).
+
+The app learns about new notifications only by fetching: there is no real-time connection for them. The hook fetches when it mounts and on `refetch()`.
 
 ## In This Section
 
 <CardGroup cols={2}>
-  <Card title="Hook" href="/v8/sdk/app-notifications/hook">
-    How to use `useAppNotifications` — fetch notifications, unread count, and mark as read
+  <Card title="Notifications Hook" href="/v8/sdk/app-notifications/hook">
+    Build a bell with an unread badge and a notification list
   </Card>
   <Card title="Notification Templates" href="/v8/sdk/app-notifications/notification-templates">
-    Customize the display text for each notification type
+    The title and content shown for each type, and rendering each type
   </Card>
   <Card title="Webhook Integration" href="/v8/sdk/app-notifications/webhook-integration">
-    Forward notifications to push services via webhook
+    Receive each new notification on your server
   </Card>
-</CardGroup>
-
-## Hooks
-
-<CardGroup cols={1}>
   <Card title="useAppNotifications" href="/v8/hooks/app-notifications/use-app-notifications">
-    Full API reference for `useAppNotifications`
+    Everything the hook returns
   </Card>
 </CardGroup>
 
 ## Notification Types
 
-Sublay generates notifications for the following events:
+| Type | Sent to | When |
+|------|---------|------|
+| `entity-comment` | The entity's author | Someone else posts a top-level comment on it |
+| `comment-reply` | The author of the comment replied to | Someone else replies to it |
+| `entity-mention` | Each user mentioned | An entity mentioning them is created, or published from a draft |
+| `comment-mention` | Each user mentioned | A comment mentioning them is created |
+| `entity-reaction` | The entity's author | Someone else adds a reaction or changes its type |
+| `comment-reaction` | The comment's author | Someone else adds a reaction or changes its type |
+| `entity-reaction-milestone-specific` | The entity's author | One reaction type's count reaches 5, 10, 25, 50, 100, 250, 500, 1,000, 2,500, 5,000 or 10,000 |
+| `entity-reaction-milestone-total` | The entity's author | The total reaction count reaches one of those |
+| `comment-reaction-milestone-specific` | The comment's author | One reaction type's count reaches one of those |
+| `comment-reaction-milestone-total` | The comment's author | The total reaction count reaches one of those |
+| `new-follow` | The followed user | Someone follows them |
+| `connection-request` | The receiver | Someone sends them a connection request |
+| `connection-accepted` | The requester | Their request is accepted |
+| `space-membership-approved` | The member | Their request to join a space is approved |
+| `space-member-added` | The member | A moderator or admin adds them to a space |
+| `event-invite` | The invitee | A host invites them to an event |
+| `event-updated` | Users with a `going` or `maybe` RSVP | The event's time or location changes |
+| `event-cancelled` | Users with a `going` or `maybe` RSVP | The event is cancelled |
+| `reputation-grant` | The recipient | They receive reputation, from another user or from the app |
+| `system` | The user picked | You send it from the dashboard's **Broadcast** page |
 
-| Type | Trigger |
-|------|---------|
-| `entity-comment` | Someone comments on your entity |
-| `comment-reply` | Someone replies to your comment |
-| `entity-mention` | You are mentioned in an entity |
-| `comment-mention` | You are mentioned in a comment |
-| `entity-upvote` | Someone upvotes your entity |
-| `comment-upvote` | Someone upvotes your comment |
-| `entity-reaction` | Someone reacts to your entity |
-| `comment-reaction` | Someone reacts to your comment |
-| `entity-reaction-milestone-specific` | Your entity reaches a milestone for a specific reaction type |
-| `entity-reaction-milestone-total` | Your entity reaches a total reaction milestone |
-| `comment-reaction-milestone-specific` | Your comment reaches a milestone for a specific reaction type |
-| `comment-reaction-milestone-total` | Your comment reaches a total reaction milestone |
-| `new-follow` | Someone follows you |
-| `connection-request` | Someone sends you a connection request |
-| `connection-accepted` | Someone accepts your connection request |
-| `space-membership-approved` | A moderator approves your pending space membership request |
-| `space-member-added` | A moderator or admin adds you to a space |
-| `event-invite` | Someone invites you to an event |
-| `event-updated` | An event you RSVP'd `going` or `maybe` to changes its time or location |
-| `event-cancelled` | An event you RSVP'd `going` or `maybe` to is cancelled |
-| `reputation-grant` | You receive reputation, from another user or from the app |
-| `system` | A custom message sent from the dashboard |
+Each type's exact rules and `metadata` are on the [App Notification data model](/v8/data-models/app-notification#notification-types). Chat messages and workspace invitations create no app notification.
 
 ### Who Receives Notifications About Space Content
 
-Notifications about content in a space — `entity-mention`, `entity-comment`, `comment-reply`, `comment-mention`, `entity-reaction`, `comment-reaction` and their milestones, and `reputation-grant` for a grant tied to a space or given on an entity or comment in one — go only to recipients who can read that space's content when the notification is sent (see [Who can read content](/v8/data-models/space#who-can-read-content)). A comment goes by its entity's space. Anyone else gets nothing: no notification record, no push notification and no `notificationCreated` webhook. Content in no space notifies as usual. Notifications already sent aren't taken back if the recipient later loses access.
+Notifications about content in a space (`entity-mention`, `entity-comment`, `comment-reply`, `comment-mention`, `entity-reaction`, `comment-reaction` and their milestones, and `reputation-grant` for a grant tied to a space or given on an entity or comment in one) go only to recipients who can read that space's content when the notification is sent (see [Who Can Read Content](/v8/data-models/space#who-can-read-content)). A comment goes by its entity's space. Anyone else gets nothing: no notification, no push notification and no `notification.created` webhook. Content in no space notifies as usual. Notifications already sent aren't taken back if the recipient later loses access.
+
+## Settings
+
+No setting turns off in-app notifications for a type: every notification above is created whenever its rule says so. The project's push settings on the dashboard's **Settings → Push Notifications** page and each user's [notification preferences](/v8/notification-preferences) choose only which push notifications are sent.
+
+## See Also
+
+- [App Notification data model](/v8/data-models/app-notification)
+- [`useAppNotifications`](/v8/hooks/app-notifications/use-app-notifications)
+- [Fetch Notifications](/v8/api-reference/app-notifications/fetch-notifications)
+- [Push Notifications](/v8/push-notifications)
+- [Webhooks](/v8/webhooks)

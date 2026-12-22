@@ -1,48 +1,65 @@
 ---
 title: "Notification Templates"
-description: "Customize the display text shown for each notification type"
+description: "Set the title and content useAppNotifications builds for each notification type, and render each type"
 ---
 
-Sublay stores notifications as structured records with typed `metadata` — not pre-rendered strings. Your app controls how each notification type is displayed using **notification templates**.
+A stored [app notification](/v8/data-models/app-notification) has no text to display, only its `type` and `metadata`. [`useAppNotifications`](/v8/hooks/app-notifications/use-app-notifications) builds a `title` and `content` for each one in the app, when it is shown, from **notification templates**: built-in text for every type, which you replace type by type with the `notificationTemplates` option. This page lists the templates, their variables and the built-in text, and shows how to render and open each type.
 
-Templates are passed to `useAppNotifications` via the `notificationTemplates` prop. Each template can define a `title` and/or `content`. Each field accepts either:
+Templates exist only in the React hook. The API, the [Node SDK](/v8/node-sdk/app-notifications) and the [JS SDK](/v8/js-sdk/app-notifications) return records without `title` or `content`; build your text from `type` and `metadata` there. The text of a [push notification](/v8/push-notifications#automatic-pushes) is set separately, on the dashboard's **Settings → Push Notifications** page, and these templates don't change it.
 
-- A **string** with `$variable` placeholders that are filled from the notification's metadata, or
-- A **function** that receives a typed variables object and returns a string — useful when you need full control, such as translating specific values or applying conditional logic.
+## Writing Templates
 
-## String Template Example
+Each key of `notificationTemplates` is one notification type, with an optional `title` and `content`. Each field is either:
+
+- **text** in which every `$variable` is replaced by that variable's value, everywhere it appears. A `$word` that isn't one of the type's variables stays as written.
+- **a function** that receives the type's variables and returns the text, for anything text can't do: translating a reaction type, choosing words by count, leaving out an empty value.
+
+Both results are trimmed. A type or field you leave out uses the built-in text. Templates are applied each time the list or the templates change, so text built from a changed template shows at once, without fetching again.
+
+Type the object as `Partial<AppNotification.NotificationTemplates>` so each function gets its type's variables, and define it outside the component, or memoize it, so it isn't rebuilt on every render.
 
 ```tsx
-import { useAppNotifications } from "@sublay/react-js";
+import { useAppNotifications, useUser, AppNotification } from "@sublay/react-js";
 
-const templates = {
+type ShownNotification = AppNotification.PotentiallyPopulatedUnifiedAppNotification;
+
+const reactionLabels: Record<string, string> = { upvote: "me gusta", heart: "corazón" };
+
+const templates: Partial<AppNotification.NotificationTemplates> = {
   entityComment: {
-    title: "New comment",
-    content: "$initiatorName commented on your post",
+    title: "$initiatorName comentó tu publicación",
+    content: "$commentContent",
   },
   commentReply: {
-    title: "New reply",
-    content: "$initiatorName replied to your comment",
+    title: "$initiatorName respondió a tu comentario",
+    // The reply's text is in $commentContent; $replyContent is always empty.
+    content: "$commentContent",
   },
-  newFollow: {
-    title: "New follower",
-    content: "$initiatorName started following you",
+  newFollow: { title: "$initiatorName empezó a seguirte" },
+  entityReaction: {
+    title: ({ initiatorName, reactionType }) =>
+      `${initiatorName} reaccionó con ${reactionLabels[reactionType] ?? reactionType}`,
+    content: "$entityTitle",
   },
-  connectionRequest: {
-    title: "Connection request",
-    content: "$initiatorName wants to connect",
+  reputationGrant: {
+    title: ({ amount, granterName }) =>
+      granterName ? `${granterName} te dio ${amount} de reputación` : `Recibiste ${amount} de reputación`,
+    content: "$note",
   },
 };
 
-function NotificationFeed() {
+export function NotificationFeed() {
+  const { user } = useUser();
   const { appNotifications } = useAppNotifications({ notificationTemplates: templates });
+
+  if (!user) return null;
 
   return (
     <ul>
-      {appNotifications.map((n) => (
+      {(appNotifications as ShownNotification[]).map((n) => (
         <li key={n.id}>
           <strong>{n.title}</strong>
-          <p>{n.content}</p>
+          {n.content && <p>{n.content}</p>}
         </li>
       ))}
     </ul>
@@ -50,47 +67,16 @@ function NotificationFeed() {
 }
 ```
 
-## Function Template Example
+## Template Keys and Variables
 
-Function templates are useful when string interpolation isn't enough — for example, when you need to translate a reaction type value into another language, or apply conditional phrasing.
+Every variable is a string: numbers (`milestoneCount`, `amount`) are written out, and a value the notification doesn't have is an empty string. The values are the [snapshot](/v8/data-models/app-notification#a-snapshot-taken-when-it-is-sent) taken when the notification was sent.
 
-```tsx
-const templates = {
-  entityReaction: {
-    title: ({ initiatorName, reactionType }) => {
-      const reactionLabel =
-        reactionType === "upvote" ? "me gusta" :
-        reactionType === "heart"  ? "corazón"  : reactionType;
-      return `${initiatorName} reaccionó con ${reactionLabel} a tu publicación`;
-    },
-  },
-  commentReaction: {
-    // Mix string and function in the same template
-    title: ({ initiatorName, reactionType }) => {
-      const reactionLabel =
-        reactionType === "upvote" ? "me gusta" :
-        reactionType === "heart"  ? "corazón"  : reactionType;
-      return `${initiatorName} reaccionó con ${reactionLabel} a tu comentario`;
-    },
-    content: "$commentContent",
-  },
-};
-```
-
-TypeScript will infer the exact variables available for each notification type, so you get autocompletion and type safety when destructuring the parameter.
-
-## Template Keys and Available Variables
-
-Each key in `notificationTemplates` corresponds to one notification type. The variables available to both string placeholders and function templates are listed below.
-
-| Template key | Notification type | Available variables |
+| Template key | Notification type | Variables |
 |---|---|---|
 | `entityComment` | `entity-comment` | `initiatorName`, `initiatorUsername`, `entityTitle`, `entityContent`, `commentContent` |
 | `commentReply` | `comment-reply` | `initiatorName`, `initiatorUsername`, `entityTitle`, `entityContent`, `commentContent`, `replyContent` |
 | `entityMention` | `entity-mention` | `initiatorName`, `initiatorUsername`, `entityTitle`, `entityContent` |
 | `commentMention` | `comment-mention` | `initiatorName`, `initiatorUsername`, `entityTitle`, `entityContent`, `commentContent` |
-| `entityUpvote` | `entity-upvote` | `initiatorName`, `initiatorUsername`, `entityTitle`, `entityContent` |
-| `commentUpvote` | `comment-upvote` | `initiatorName`, `initiatorUsername`, `entityTitle`, `entityContent`, `commentContent` |
 | `entityReaction` | `entity-reaction` | `initiatorName`, `initiatorUsername`, `entityTitle`, `entityContent`, `reactionType` |
 | `commentReaction` | `comment-reaction` | `initiatorName`, `initiatorUsername`, `entityTitle`, `entityContent`, `commentContent`, `reactionType` |
 | `entityReactionMilestoneSpecific` | `entity-reaction-milestone-specific` | `entityTitle`, `entityContent`, `reactionType`, `milestoneCount` |
@@ -106,18 +92,150 @@ Each key in `notificationTemplates` corresponds to one notification type. The va
 | `eventUpdated` | `event-updated` | `initiatorName`, `initiatorUsername`, `eventTitle` |
 | `eventCancelled` | `event-cancelled` | `initiatorName`, `initiatorUsername`, `eventTitle` |
 | `reputationGrant` | `reputation-grant` | `amount`, `granterName`, `granterUsername`, `note` |
+| `entityUpvote`, `commentUpvote` | `entity-upvote`, `comment-upvote` | Not created on v8; the keys exist for older notifications. |
 
-<Note>
-  All template keys are optional. If a template is not provided for a given notification type, Sublay uses a built-in default string template for that type. You only need to supply the keys you want to customize.
-</Note>
+What some variables hold:
 
-## Accessing Raw Metadata
+- **`initiatorName`** is the user's `name`, or their `username` when they have no name; **`initiatorUsername`** is the `username`, or the `name` when they have no username. With neither, both are `user-` and a short code made from their id.
+- **`entityContent`** is at most the first 200 characters of the entity's content. **`commentContent`** is the whole comment; on `comment-reply` it is the reply.
+- **`replyContent`** is always empty. Use `commentContent` for the reply's text.
+- **`granterName`** and **`granterUsername`** are empty for reputation granted by the app (no granter), and filled like `initiatorName` and `initiatorUsername` otherwise.
+- **`spaceSlug`** is empty for a space without a slug.
 
-For building fully custom UIs, access the raw `metadata` directly on each notification. Every notification includes:
+## Built-in Text
 
-- `id` — the notification's unique ID
-- `type` — the notification type string
-- `isRead` — whether the user has read it
-- `action` — a hint string for the action to take on tap (e.g., `"open-entity"`, `"open-comment"`, `"open-profile"`)
-- `metadata` — type-specific fields (entity IDs, initiator info, etc.)
-- `createdAt` — ISO timestamp
+| Type | Title | Content |
+|---|---|---|
+| `entity-comment` | `$initiatorUsername commented on your post` | `$commentContent` |
+| `comment-reply` | `$initiatorUsername replied to your comment` | `$replyContent` (empty) |
+| `entity-mention` | `$initiatorUsername mentioned you in their post` | `$entityTitle` |
+| `comment-mention` | `$initiatorUsername mentioned you in their comment` | `$commentContent` |
+| `entity-reaction` | `$initiatorUsername reacted $reactionType to your post` | empty |
+| `comment-reaction` | `$initiatorUsername reacted $reactionType to your comment` | `$commentContent` |
+| `entity-reaction-milestone-specific` | `Your post reached $milestoneCount $reactionType reactions` | empty |
+| `entity-reaction-milestone-total` | `Your post reached $milestoneCount reactions` | empty |
+| `comment-reaction-milestone-specific` | `Your comment reached $milestoneCount $reactionType reactions` | `$commentContent` |
+| `comment-reaction-milestone-total` | `Your comment reached $milestoneCount reactions` | `$commentContent` |
+| `new-follow` | `$initiatorUsername started following you` | empty |
+| `connection-request` | `$initiatorUsername sent you a connection request` | empty |
+| `connection-accepted` | `$initiatorUsername accepted your connection request` | empty |
+| `space-membership-approved` | `Your request to join $spaceName has been approved` | empty |
+| `space-member-added` | `You were added to $spaceName` | empty |
+| `event-invite` | `$initiatorUsername invited you to $eventTitle` | empty |
+| `event-updated` | `$eventTitle was updated` | empty |
+| `event-cancelled` | `$eventTitle was cancelled` | empty |
+| `reputation-grant` | `You received $amount reputation` | `$note` |
+| `system` | The `title` it was sent with | The `content` it was sent with |
+
+The built-in text is English and says "post" for an entity; replace it where your app uses other words. A `system` notification has no template: its title and content are the text written on the dashboard's **Broadcast** page.
+
+## Rendering Each Type
+
+`type` says what happened, `action` says what to open, and `metadata` holds the ids to open it with. Switching on `type` narrows `metadata` to that type's fields. The links below are your app's own routes.
+
+```tsx
+import { useAppNotifications, useUser, AppNotification } from "@sublay/react-js";
+
+type ShownNotification = AppNotification.PotentiallyPopulatedUnifiedAppNotification;
+
+// Where tapping a notification goes, or null when there's nothing to open.
+function notificationHref(n: ShownNotification): string | null {
+  switch (n.type) {
+    case "entity-comment":
+    case "comment-reply":
+    case "comment-mention":
+    case "comment-reaction":
+    case "comment-reaction-milestone-specific":
+    case "comment-reaction-milestone-total":
+      return `/e/${n.metadata.entityShortId}?comment=${n.metadata.commentId}`;
+    case "entity-mention":
+    case "entity-reaction":
+    case "entity-reaction-milestone-specific":
+    case "entity-reaction-milestone-total":
+      return `/e/${n.metadata.entityShortId}`;
+    case "new-follow":
+    case "connection-request":
+    case "connection-accepted":
+      return `/u/${n.metadata.initiatorId}`;
+    case "space-membership-approved":
+    case "space-member-added":
+      return `/s/${n.metadata.spaceSlug ?? n.metadata.spaceShortId}`;
+    case "event-invite":
+    case "event-updated":
+    case "event-cancelled":
+      return `/events/${n.metadata.eventId}`;
+    case "reputation-grant": {
+      const m = n.metadata;
+      if (n.action === "open-comment") return `/e/id/${m.entityId}?comment=${m.commentId}`;
+      if (n.action === "open-entity") return `/e/${m.entityShortId}`;
+      if (n.action === "open-message") return `/chat/${m.conversationId}?message=${m.messageId}`;
+      if (n.action === "open-profile") return `/u/${m.granterId}`;
+      return null;
+    }
+    case "system":
+      return n.metadata.buttonData?.url ?? null;
+    default:
+      return null;
+  }
+}
+
+// The face shown next to the text: the user who acted, or the space.
+function notificationImage(n: ShownNotification): string | null {
+  switch (n.type) {
+    case "space-membership-approved":
+    case "space-member-added":
+      return n.metadata.spaceAvatar ?? null;
+    case "reputation-grant":
+      return n.metadata.granterAvatar ?? null;
+    case "entity-reaction-milestone-specific":
+    case "entity-reaction-milestone-total":
+    case "comment-reaction-milestone-specific":
+    case "comment-reaction-milestone-total":
+      return n.metadata.lastThreeUsers[0]?.avatar ?? null;
+    case "system":
+    case "entity-upvote":
+    case "comment-upvote":
+      return null;
+    default:
+      return n.metadata.initiatorAvatar ?? null;
+  }
+}
+
+export function NotificationRows({ navigate }: { navigate: (href: string) => void }) {
+  const { user } = useUser();
+  const { appNotifications, markNotificationAsRead } = useAppNotifications();
+
+  if (!user) return null;
+
+  return (
+    <ul>
+      {(appNotifications as ShownNotification[]).map((n) => {
+        const href = notificationHref(n);
+        const image = notificationImage(n);
+        return (
+          <li
+            key={n.id}
+            onClick={() => {
+              if (!n.isRead) markNotificationAsRead({ notificationId: n.id }).catch(() => {});
+              if (href) navigate(href);
+            }}
+          >
+            {image && <img src={image} alt="" width={32} height={32} />}
+            <strong>{n.title}</strong>
+            {n.content && <p>{n.content}</p>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+```
+
+What an opened link finds is today's record, not the snapshot: the entity or comment may have been deleted, or the user may no longer be able to read the space. Handle a not-found answer on the page you open. A `spaceAvatar` link stops working 24 to 48 hours after the list was fetched; fetch the list again (`refetch()`) for a fresh one.
+
+## See Also
+
+- [`useAppNotifications`](/v8/hooks/app-notifications/use-app-notifications)
+- [App Notification data model](/v8/data-models/app-notification): every type's `metadata`
+- [Notifications Hook guide](/v8/sdk/app-notifications/hook)
+- [Push Notifications: Automatic Pushes](/v8/push-notifications#automatic-pushes): the text of push notifications

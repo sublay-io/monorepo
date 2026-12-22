@@ -1,15 +1,15 @@
 ---
 title: "App Notifications"
-description: "Read and mark the authenticated user's in-app notifications"
+description: "Read the signed-in user's in-app notifications, count the unread ones and mark them read"
 ---
 
-The `appNotifications` module exposes the in-app notification feed for the authenticated user — read notifications, count unread ones, and mark them as read.
+The `appNotifications` module reads the signed-in user's [app notifications](/v8/data-models/app-notification), counts their unread ones, and marks them read. It needs the `notifications` bundle and a signed-in user. It returns the stored records: there is no `title` or `content`, which only the React hook builds; write your own text from `type` and `metadata`. New notifications aren't pushed to the client: call `fetchNotifications` again to see them, and keep within the rate limit of 50 requests per 5 minutes per IP address on each endpoint.
 
 ---
 
 ### fetchNotifications
 
-Fetches a paginated list of the user's notifications.
+Lists the user's notifications, newest first, read and unread alike. Fetching marks nothing read.
 
 **Endpoint:** [`GET /app-notifications`](/v8/api-reference/app-notifications/fetch-notifications)
 
@@ -23,24 +23,59 @@ const { data, pagination } = await sublay.appNotifications.fetchNotifications({
 The whole argument is optional.
 
 <ParamField body="page" type="number">
-  The page of results to fetch.
+  Page number, from `1`. Defaults to `1`.
 </ParamField>
 
 <ParamField body="limit" type="number">
-  The number of notifications to return per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 app-notification/invalid-query`, never lowered to `100`.
+  Notifications per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 app-notification/invalid-query`, never lowered to `100`.
 </ParamField>
 
-**Returns:** `Promise<PaginatedResponse<UnifiedAppNotification>>`
+**Returns:** `Promise<PaginatedResponse<UnifiedAppNotification>>`: `data`, the notifications on this page, and `pagination` (`page`, `pageSize`, `totalPages`, `totalItems`, `hasMore`). `UnifiedAppNotification` is a union on `type`: checking `type` narrows `metadata` to that type's fields. Each type's fields and recipients are on the [App Notification data model](/v8/data-models/app-notification).
 
-<Note>
-  A notification is a discriminated union on a `type` field, spanning system, entity/comment comments and replies, mentions, upvotes, reactions, reaction milestones, new-follow, connection-request, connection-accepted, space-membership-approved, space-member-added, event-invite, event-updated, event-cancelled, and reputation-grant. Each notification has `id`, `type`, `isRead`, `metadata`, and `createdAt`.
-</Note>
+**Errors:** `400 app-notification/invalid-query` for a `page` or `limit` out of range.
+
+A list with "Load more", in plain TypeScript:
+
+```typescript
+import { SublayClient, type UnifiedAppNotification } from "@sublay/js";
+
+const sublay = await SublayClient.init({ projectId: "your-project-id" });
+
+let notifications: UnifiedAppNotification[] = [];
+let nextPage = 1;
+let hasMore = true;
+
+export async function loadNextPage(): Promise<UnifiedAppNotification[]> {
+  if (!hasMore) return notifications;
+  hasMore = false; // no second request while this one runs
+  let response;
+  try {
+    response = await sublay.appNotifications.fetchNotifications({ page: nextPage, limit: 20 });
+  } catch (error) {
+    hasMore = true; // let the user try again
+    throw error;
+  }
+  const { data, pagination } = response;
+  const seen = new Set(notifications.map((n) => n.id));
+  notifications = [...notifications, ...data.filter((n) => !seen.has(n.id))];
+  nextPage += 1;
+  hasMore = pagination.hasMore;
+  return notifications;
+}
+
+export function resetNotifications(): void {
+  // Call on sign-out or account switch, so the next user never sees these.
+  notifications = [];
+  nextPage = 1;
+  hasMore = true;
+}
+```
 
 ---
 
 ### fetchUnreadNotificationsCount
 
-Returns the number of unread notifications.
+Counts the user's unread notifications, of every type, for a badge.
 
 **Endpoint:** [`GET /app-notifications/unread-count`](/v8/api-reference/app-notifications/unread-count)
 
@@ -48,33 +83,35 @@ Returns the number of unread notifications.
 const { count } = await sublay.appNotifications.fetchUnreadNotificationsCount();
 ```
 
-**Returns:** `Promise<{ count: number }>`
+**Returns:** `Promise<{ count: number }>`: `0` when nothing is unread.
 
 ---
 
 ### markNotificationAsRead
 
-Marks a single notification as read.
+Marks one of the user's notifications read. Marking one that is already read succeeds too.
 
 **Endpoint:** [`POST /app-notifications/:notificationId/mark-as-read`](/v8/api-reference/app-notifications/mark-as-read)
 
 ```typescript
 await sublay.appNotifications.markNotificationAsRead({
-  notificationId: "ntf_abc123",
+  notificationId: "0b9a3c2e-5f1d-4c8a-9e7b-2d6f4a1c8e53",
 });
 ```
 
 <ParamField body="notificationId" type="string" required>
-  The ID of the notification to mark as read.
+  The notification's `id` (a UUID), from `fetchNotifications`. Anything else is rejected with `400 app-notification/invalid-params`.
 </ParamField>
 
 **Returns:** `Promise<void>`
+
+**Errors:** `404 app-notification/not-found` when no notification has this id or it belongs to another user.
 
 ---
 
 ### markAllNotificationsAsRead
 
-Marks all the user's notifications as read.
+Marks every unread notification of the user read, loaded or not.
 
 **Endpoint:** [`POST /app-notifications/mark-all-as-read`](/v8/api-reference/app-notifications/mark-all-as-read)
 
@@ -82,4 +119,4 @@ Marks all the user's notifications as read.
 await sublay.appNotifications.markAllNotificationsAsRead();
 ```
 
-**Returns:** `Promise<void>`
+**Returns:** `Promise<void>`, also when nothing was unread.

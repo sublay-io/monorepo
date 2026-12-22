@@ -1,7 +1,7 @@
 ---
 title: "Count Unread Notifications"
 api: "GET /v8/:projectId/app-notifications/unread-count"
-description: "Get the number of unread app notifications for the authenticated user"
+description: "Count the acting user's unread app notifications, for a badge"
 ---
 
 | Request | `GET /v8/:projectId/app-notifications/unread-count` |
@@ -10,33 +10,33 @@ description: "Get the number of unread app notifications for the authenticated u
 | **Bundle** | [`notifications`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Returns the total number of unread app notifications for the currently authenticated user. Use this to populate notification badge counts in your UI.
-
-<Note>
-  Include a valid `Authorization: Bearer <accessToken>` header, or use a service key and name the user in `actingUserId`.
-</Note>
+Returns how many of the acting user's app notifications are unread (`isRead: false`), of every type, with no upper limit. Reading changes nothing. Use it for a badge: it costs one request, where counting from [Fetch Notifications](/v8/api-reference/app-notifications/fetch-notifications) would need every page. [Mark Notification as Read](/v8/api-reference/app-notifications/mark-as-read) and [Mark All Notifications as Read](/v8/api-reference/app-notifications/mark-all-as-read) lower it; a new notification raises it. Nothing tells the client when that happens: fetch the count again to refresh a badge, and keep within the rate limit of 50 requests per 5 minutes from one IP address.
 
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. Their unread notifications are counted. A user token always acts as its own user and must not send it (`400 app-notification/acting-user-not-allowed`).
+  Service key only, and required with one: the user this request acts as. Their unread notifications are counted. Must be a UUID (`400 app-notification/invalid-query`). A user token always acts as its own user and must not send it (`400 app-notification/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
-
-Returns HTTP `200`:
-
-<ResponseField name="count" type="number">
-  The number of unread app notifications.
-</ResponseField>
 
 ```json
 { "count": 7 }
 ```
 
+<ResponseField name="count" type="number">
+  The number of unread notifications. `0` when there are none.
+</ResponseField>
+
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Query — 400">
+    A service key's `actingUserId` isn't a UUID.
+    ```json
+    { "error": "actingUserId: Invalid UUID format.", "code": "app-notification/invalid-query", "param": "actingUserId" }
+    ```
+  </Accordion>
   <Accordion title="Missing User — 400">
     A service key sent no `actingUserId`.
     ```json
@@ -47,7 +47,7 @@ Returns HTTP `200`:
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
-    A user token sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
+    A user token, or a request with no credentials, sent `actingUserId`, even naming its own user. Only a service key names the user it acts as; a user token always acts as its own user.
     ```json
     {
       "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.",
@@ -78,23 +78,8 @@ Returns HTTP `200`:
     }
     ```
   </Accordion>
-  <Accordion title="Missing token — 401">
-    No `Authorization` header was sent. The body is `text/plain`, not JSON:
-
-    ```text
-    Unauthorized
-    ```
-  </Accordion>
-  <Accordion title="Expired or invalid token — 403">
-    The header was sent but the token failed verification. Refresh the access
-    token and retry. The body is `text/plain`, not JSON:
-
-    ```text
-    Forbidden
-    ```
-  </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project.
+    A service key's `actingUserId` isn't a user in this project.
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "app-notification/user-not-found" }
     ```
@@ -103,5 +88,8 @@ Returns HTTP `200`:
 
 ## See Also
 
-- [`useAppNotifications` hook](/v8/hooks/app-notifications/use-app-notifications) — exposes `unreadCount` directly
+- [`useAppNotifications`](/v8/hooks/app-notifications/use-app-notifications): returns the count as `unreadAppNotificationsCount`
+- [`appNotifications.fetchUnreadNotificationsCount` in the Node SDK](/v8/node-sdk/app-notifications#fetchunreadnotificationscount)
+- [`appNotifications.fetchUnreadNotificationsCount` in the JS SDK](/v8/js-sdk/app-notifications#fetchunreadnotificationscount)
 - [Fetch Notifications](/v8/api-reference/app-notifications/fetch-notifications)
+- [Mark All Notifications as Read](/v8/api-reference/app-notifications/mark-all-as-read)

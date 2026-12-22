@@ -7,55 +7,87 @@ Sublay's built-in authentication lets you register and sign in users with an ema
 
 ## Sign Up
 
-Call `signUpWithEmailAndPassword` with at minimum an `email` and `password`. Additional profile fields are optional.
+Call `signUpWithEmailAndPassword` with at least an `email` and a `password` (6 characters or more). It creates the user and signs them in: the session is stored, the user appears on [`useUser`](/v8/hooks/user/use-user), and the account is added to the device and made active. The email is stored lowercase and must not already have an account.
 
 ```tsx
-import { useAuth } from "@sublay/react-js";
+import { useState } from "react";
+import {
+  ACCOUNT_LIMIT_MESSAGE,
+  useAuth,
+  type SublayAuthError,
+} from "@sublay/react-js";
 
-function SignUpForm() {
+export function SignUpForm() {
   const { signUpWithEmailAndPassword } = useAuth();
+  const [name, setName] = useState<string>("");
+  const [email, setEmail] = useState<string>("");
+  const [password, setPassword] = useState<string>("");
+  const [busy, setBusy] = useState<boolean>(false);
+  const [message, setMessage] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const form = e.currentTarget;
+    setBusy(true);
+    setMessage(null);
     try {
-      await signUpWithEmailAndPassword({
-        email: form.email.value,
-        password: form.password.value,
-        name: form.name.value,
-      });
-      // User is now signed in
+      const result = await signUpWithEmailAndPassword({ email, password, name });
+      if (result?.emailVerificationRequired) {
+        // The project requires email verification before sign-in: no session yet.
+        setMessage("Check your email to confirm your account, then sign in.");
+      }
+      // Otherwise the user is signed in; useAuth().accessToken is now set.
     } catch (err) {
-      console.error(err);
+      const { code, message: text } = err as SublayAuthError;
+      if (code === "auth/email-taken") {
+        setMessage("That email already has an account. Sign in or reset your password.");
+      } else if (code === "auth/username-taken") {
+        setMessage("That username is taken.");
+      } else if (text === ACCOUNT_LIMIT_MESSAGE) {
+        setMessage("This device already remembers 5 accounts. Sign out of one first.");
+      } else {
+        setMessage(text);
+      }
+    } finally {
+      setBusy(false);
     }
   };
 
   return (
     <form onSubmit={handleSubmit}>
-      <input name="name" placeholder="Name" />
-      <input name="email" type="email" placeholder="Email" />
-      <input name="password" type="password" placeholder="Password" />
-      <button type="submit">Sign Up</button>
+      <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" />
+      <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" required />
+      <input
+        type="password"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        placeholder="Password"
+        minLength={6}
+        required
+      />
+      <button type="submit" disabled={busy}>Sign Up</button>
+      {message && <p role="alert">{message}</p>}
     </form>
   );
 }
 ```
 
+A field the server refuses rejects with a `SublayAuthError` whose `code` is `auth/invalid-body` and whose `param` names the field (`password`, `username`, `avatar`, …); `message` says what is wrong.
+
 ### Optional Profile Fields
 
-You can pass additional profile data at registration time:
+You can pass additional profile data at registration time. On these fields, `null` (or an empty string) is the same as leaving the field out.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `name` | `string \| null` | Display name (`null` is the same as leaving it out) |
-| `username` | `string` | Unique username within the project |
-| `avatar` | `string \| null` | URL of avatar image (`null` is the same as leaving it out) |
-| `bio` | `string \| null` | Short bio text (`null` is the same as leaving it out) |
-| `location` | `{ latitude: number; longitude: number }` | Geographic location |
-| `birthdate` | `string \| Date` | Date of birth: a `Date`, an ISO date such as `"1990-05-17"` (stored as midnight UTC), or a UTC timestamp string such as `"1990-05-17T00:00:00.000Z"` |
-| `metadata` | `Record<string, any>` | Public custom data |
+| `name` | `string \| null` | Display name, up to 255 characters |
+| `username` | `string \| null` | Unique username within the project: 3 to 30 letters, digits, `_` or `-`, stored lowercase. Check it first with [`useCheckUsernameAvailability`](/v8/hooks/users/use-check-username-availability) |
+| `avatar` | `string \| null` | URL of avatar image, starting with `http://` or `https://` |
+| `bio` | `string \| null` | Short bio text, up to 300 characters |
+| `location` | `{ latitude: number; longitude: number } \| null` | Geographic location |
+| `birthdate` | `string \| Date \| null` | Date of birth: a `Date`, an ISO date such as `"1990-05-17"` (stored as midnight UTC), or a UTC timestamp string such as `"1990-05-17T00:00:00.000Z"` |
+| `metadata` | `Record<string, any>` | Public custom data, up to 64 KB |
 | `secureMetadata` | `Record<string, any>` | Custom data no API response returns, the user's own included. The user can write it, so don't store anything your app needs to trust here. |
-| `avatarFile` | `{ file: File \| Blob \| { uri, name, type? } }` | Upload an avatar image directly, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars |
+| `avatarFile` | `{ file: File \| Blob \| { uri, name, type? } }` | Upload an avatar image directly, processed as the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars. Needs the `files-images` bundle |
 | `bannerFile` | `{ file: File \| Blob \| { uri, name, type? } }` | Upload a profile banner image, same shape as `avatarFile` |
 | `pathParts` | `string[]` | Sub-folders for the uploaded images under the `users` base folder, when the project allows client sub-folders for it ([Folders](/v8/sdk/storage/upload-settings#folders)) |
 
@@ -65,43 +97,101 @@ You can pass additional profile data at registration time:
 </Note>
 
 ```tsx
-await signUpWithEmailAndPassword({
-  email,
-  password,
-  avatarFile: { file }, // a File from an <input type="file">, or a React Native file { uri, name, type }
-});
+import { useAuth } from "@sublay/react-js";
+
+export function useSignUpWithAvatar() {
+  const { signUpWithEmailAndPassword } = useAuth();
+
+  // `file` is a File from an <input type="file">; on React Native pass { uri, name, type }.
+  return (email: string, password: string, file: File) =>
+    signUpWithEmailAndPassword({ email, password, avatarFile: { file } });
+}
 ```
 
 ## Sign In
 
-```tsx
-import { useAuth } from "@sublay/react-js";
+`signInWithEmailAndPassword` signs the user in with their email (in any letter case) and password. On success the session is stored, the user appears on `useUser`, and the account is added to the device (or refreshed, if it was already there) and made active. On failure nothing changes, and an account that was signed in stays signed in.
 
-function SignInForm() {
+An unknown email, an account with no password (one that signs in only through a provider or your own login) and a wrong password all fail the same way, `auth/invalid-credentials`. A suspended user signs in normally; check [`useUser().isSuspended`](/v8/hooks/user/use-user) to show it.
+
+This form also handles a project that requires email verification before sign-in, in code mode (see [Require Email Verification](#require-email-verification)):
+
+```tsx
+import { useState } from "react";
+import {
+  ACCOUNT_LIMIT_MESSAGE,
+  useAuth,
+  useVerifyEmail,
+  type SublayAuthError,
+} from "@sublay/react-js";
+
+export function SignInForm() {
   const { signInWithEmailAndPassword } = useAuth();
+  const verifyEmail = useVerifyEmail();
+  const [email, setEmail] = useState<string>("");
+  const [password, setPassword] = useState<string>("");
+  const [code, setCode] = useState<string>("");
+  const [verificationId, setVerificationId] = useState<string | null>(null);
+  const [busy, setBusy] = useState<boolean>(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const signIn = async () => {
+    try {
+      await signInWithEmailAndPassword({
+        email,
+        password,
+        // Only used when the project requires email verification before sign-in.
+        emailVerification: { mode: "code" },
+      });
+    } catch (err) {
+      const { code: errorCode, message: text, verificationId: id } = err as SublayAuthError;
+      if (errorCode === "auth/invalid-credentials") {
+        setMessage("Incorrect email or password.");
+      } else if (errorCode === "auth/email-not-verified") {
+        setVerificationId(id ?? null);
+        setMessage("Enter the code we emailed you to confirm your account.");
+      } else if (text === ACCOUNT_LIMIT_MESSAGE) {
+        setMessage("This device already remembers 5 accounts. Sign out of one first.");
+      } else {
+        setMessage(text);
+      }
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const form = e.currentTarget;
+    setBusy(true);
+    setMessage(null);
     try {
-      await signInWithEmailAndPassword({
-        email: form.email.value,
-        password: form.password.value,
-      });
-    } catch (err) {
-      console.error(err);
+      if (verificationId) {
+        await verifyEmail({ token: code, verificationId });
+        setVerificationId(null);
+        setCode("");
+      }
+      await signIn();
+    } catch {
+      setMessage("That code didn't work. Sign in again to get a new one.");
+      setVerificationId(null);
+    } finally {
+      setBusy(false);
     }
   };
 
   return (
     <form onSubmit={handleSubmit}>
-      <input name="email" type="email" placeholder="Email" />
-      <input name="password" type="password" placeholder="Password" />
-      <button type="submit">Sign In</button>
+      <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" required />
+      <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" required />
+      {verificationId && (
+        <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="6-digit code" inputMode="numeric" />
+      )}
+      <button type="submit" disabled={busy}>{verificationId ? "Confirm and sign in" : "Sign In"}</button>
+      {message && <p role="alert">{message}</p>}
     </form>
   );
 }
 ```
+
+`signIn` catches its own errors, so the outer `catch` only sees a refused code. When the error carries no `verificationId` (link mode, or no code outstanding), the user confirms through the emailed link and signs in again.
 
 ## Require Email Verification
 
@@ -109,7 +199,7 @@ Turn on **Require email verification before sign-in** (Dashboard → Settings �
 
 - **Sign-up creates no session.** It emails a confirmation link (or a 6-digit code) that lasts 24 hours, and resolves `{ emailVerificationRequired: true }` instead of signing the user in. It answers the same way whether or not the email already has an account; an existing account's owner gets an email pointing them to sign-in or password reset instead.
 - **Accounts with a password must confirm their email before any sign-in** — with the password, through any OAuth provider, and on token refresh. A refused sign-in sends a new confirmation email, unless one went out in the last 10 minutes.
-- **Users already signed in with an unconfirmed email lose access** within 30 minutes: their next token refresh is refused, so their API calls fail. `useAuth().user` stays set until the app next starts (or switches to that account), when the SDK signs them out and marks the account as needing sign-in.
+- **Users already signed in with an unconfirmed email lose access** within 30 minutes: their next token refresh is refused, so their API calls fail. `useAuth().accessToken` and `useUser().user` stay set until the app next starts (or switches to that account), when the SDK signs them out and marks the account as needing sign-in.
 - **Not affected:** accounts with no password that sign in only through a provider, and users of your own login ([external sign-in](/v8/sdk/authentication/external)).
 - The setting applies to the v7 and v8 APIs. v7 sign-up is refused while it's on, so sign users up through v8.
 
@@ -120,50 +210,39 @@ Users who never confirmed and whose email can't receive mail won't be able to si
 Pass `emailVerification` to choose how the email is sent. `mode: "link"` (the default) emails a **Confirm my email** button that sends the user on to `redirectUrl` (which must be on your Verified Domains, like [link mode](#link-mode) below). `mode: "code"` emails a 6-digit code and resolves a `verificationId` to confirm it with:
 
 ```tsx
-const result = await signUpWithEmailAndPassword({
-  email,
-  password,
-  emailVerification: { mode: "code" },
-});
+import { useAuth, useVerifyEmail } from "@sublay/react-js";
 
-if (result?.emailVerificationRequired) {
-  // No session. Ask for the emailed code; keep the ID in memory.
-  setPendingVerificationId(result.verificationId);
+export function useSignUpWithCode() {
+  const { signUpWithEmailAndPassword, signInWithEmailAndPassword } = useAuth();
+  const verifyEmail = useVerifyEmail();
+
+  // Step 1: create the account. Resolves the verificationId to keep in memory.
+  const signUp = async (email: string, password: string) => {
+    const result = await signUpWithEmailAndPassword({
+      email,
+      password,
+      emailVerification: { mode: "code" },
+    });
+    return result?.emailVerificationRequired ? result.verificationId ?? null : null;
+  };
+
+  // Step 2: confirm the emailed code, then sign in.
+  const confirm = async (email: string, password: string, code: string, verificationId: string) => {
+    await verifyEmail({ token: code, verificationId });
+    await signInWithEmailAndPassword({ email, password });
+  };
+
+  return { signUp, confirm };
 }
 ```
 
-Then confirm the code with [`useVerifyEmail`](/v8/hooks/auth/use-verify-email), and sign the user in:
-
-```tsx
-const verifyEmail = useVerifyEmail();
-
-await verifyEmail({ token: code, verificationId: pendingVerificationId });
-await signInWithEmailAndPassword({ email, password });
-```
+Confirming uses [`useVerifyEmail`](/v8/hooks/auth/use-verify-email).
 
 A code allows 5 wrong tries. If the user loses the code, runs out of tries, or a correct code is refused (for example after signing up twice, when the second answer carries an ID that doesn't match the emailed code), the user signs in again. Within 10 minutes of the last confirmation email, that sends nothing new and returns the `verificationId` of the code already sent; after that, or once a code has run out of tries, it can send a new code with a new `verificationId`. Emails to one address are limited to one every 10 minutes and five a day; past the limit, nothing is sent and the code already in the inbox keeps working.
 
 ### Sign In
 
-A correct password on an unconfirmed account throws an `Error` whose `code` is `auth/email-not-verified`, and a new confirmation email is sent (unless one went out in the last 10 minutes). Pass the same `emailVerification` to sign-in to choose link or code (left out, it uses what the user chose at sign-up, else a link). In code mode the error carries `verificationId`:
-
-```tsx
-import type { SublayAuthError } from "@sublay/react-js";
-
-try {
-  await signInWithEmailAndPassword({
-    email,
-    password,
-    emailVerification: { mode: "code" },
-  });
-} catch (err) {
-  const { code, verificationId } = err as SublayAuthError;
-  if (code === "auth/email-not-verified") {
-    setPendingVerificationId(verificationId);
-    setMessage("Check your email to confirm your account, then sign in.");
-  }
-}
-```
+A correct password on an unconfirmed account throws an `Error` whose `code` is `auth/email-not-verified`, and a new confirmation email is sent (unless one went out in the last 10 minutes). Pass the same `emailVerification` to sign-in to choose link or code (left out, it uses what the user chose at sign-up, else a link). In code mode the error carries `verificationId`. The [sign-in form above](#sign-in) handles both.
 
 A wrong password or unknown email still gets the one "incorrect email or password" answer, so the new error only appears after a correct password. A password reset also confirms the email.
 
@@ -175,21 +254,7 @@ A user's own connected sign-ins are kept by a password reset. To remove a connec
 
 ## The Account Limit
 
-A device stores at most **5 accounts** ([Multi-Account](/v8/sdk/authentication/multi-account)). Both calls above refuse a sixth, throwing an `Error` whose message is exported as `ACCOUNT_LIMIT_MESSAGE`:
-
-```tsx
-import { useAuth, ACCOUNT_LIMIT_MESSAGE } from "@sublay/react-js";
-
-try {
-  await signInWithEmailAndPassword({ email, password });
-} catch (err) {
-  if (err instanceof Error && err.message === ACCOUNT_LIMIT_MESSAGE) {
-    setError("You're signed in to 5 accounts. Sign out of one to continue.");
-  } else {
-    setError("Incorrect email or password.");
-  }
-}
-```
+A device stores at most **5 accounts** ([Multi-Account](/v8/sdk/authentication/multi-account)). Both calls above refuse a sixth, throwing an `Error` whose message is exported as `ACCOUNT_LIMIT_MESSAGE`. The [sign-up](#sign-up) and [sign-in](#sign-in) forms above show the check: compare the error's `message` with `ACCOUNT_LIMIT_MESSAGE`. The limit counts remembered accounts, so it is reached by apps that sign users in without calling `signOut()` when they leave.
 
 | | Sign-up | Sign-in |
 |---|---|---|
@@ -210,21 +275,41 @@ A refusal leaves the currently active account signed in, leaves the accounts map
 
 ## Sign Out
 
-`signOut` revokes the current session's entire token family on the server and clears local auth state. Once this device has a stored push identifier it also asks the server to unbind that account's push notifications, in the same transaction as the session teardown.
+`signOut` ends the current session on the server and clears it on the device: the account is removed from the device's stored accounts, the tokens and the user are cleared, and data the SDK loaded for that account is reset. Once this device has a stored push identifier it also asks the server to unbind that account's push notifications, in the same transaction as the session teardown. The user's sessions on other devices stay signed in. Other accounts stored on this device stay stored, but none becomes active.
 
 ```tsx
+import { useState } from "react";
 import { useAuth } from "@sublay/react-js";
 
-function SignOutButton() {
-  const { signOut } = useAuth();
+export function SignOutButton() {
+  const { accessToken, signOut } = useAuth();
+  const [busy, setBusy] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!accessToken) return null;
+
+  const handleSignOut = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await signOut();
+    } catch {
+      setError("Couldn't sign out. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <button onClick={() => signOut().catch(showError)}>Sign Out</button>
+    <>
+      <button onClick={handleSignOut} disabled={busy}>Sign Out</button>
+      {error && <p role="alert">{error}</p>}
+    </>
   );
 }
 ```
 
-`signOut` **rejects** when the server refuses that unbind, and in that case nothing was torn down on either side — the session survives so the user can retry. Its signature is `() => Promise<void>`, so nothing warns you at compile time; without the `catch` the rejection is unhandled and your UI reports a sign-out that did not happen. Every other failure — no network, a throttled or otherwise rejected request, a device that never registered for push — still signs out locally, because a user must always be able to sign out. See [`useAuth`](/v8/hooks/auth/use-auth).
+`signOut` **rejects** when the server refuses that unbind, and in that case nothing was torn down on either side — the session survives so the user can retry. Its signature is `() => Promise<void>`, so nothing warns you at compile time; without the `catch` the rejection is unhandled and your UI reports a sign-out that did not happen. Every other failure — no network, a throttled or otherwise rejected request, a device that never registered for push — still signs out locally, because a user must always be able to sign out. With nobody signed in it rejects with `No refresh token` and changes nothing, which is why the button hides itself then. To sign out of every account on the device, use [`useSignOutAll`](/v8/hooks/auth/use-sign-out-all).
 
 ## Change Password
 
@@ -296,12 +381,12 @@ function ForgotPasswordForm() {
 
 ## Auth State
 
-Check whether the SDK has finished initializing and whether a user is currently signed in:
+Check whether the SDK has finished initializing and whether a user is currently signed in. `initialized` turns `true` once the stored session has been restored (or found missing), so a returning user doesn't see the sign-in screen flash first:
 
 ```tsx
 import { useAuth } from "@sublay/react-js";
 
-function AuthGuard({ children }: { children: React.ReactNode }) {
+export function AuthGuard({ children }: { children: React.ReactNode }) {
   const { initialized, accessToken } = useAuth();
 
   if (!initialized) return <p>Loading...</p>;

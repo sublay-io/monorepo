@@ -27,13 +27,17 @@ All three auth modes produce the same token pair: an **access token** and a **re
 | Access token | 30 minutes | Sent with every API request in the `Authorization: Bearer` header |
 | Refresh token | 30 days | Used to obtain a new access token when the current one expires |
 
-**Refresh token rotation** is enforced. Every time a refresh token is used, it is revoked and a new one is issued in its place. If the same refresh token is used twice (token reuse detected), the entire token family is revoked, signing out all sessions that shared it.
+Each sign-in (by password, OAuth or your own login) starts a **session**: one access token and one refresh token. A user can have many sessions at once, one per device or sign-in.
+
+**Refresh token rotation** is enforced. Every time a refresh token is used, it is revoked and a new one is issued in its place, valid for another 30 days. If a spent refresh token is used again, the session it belongs to ends: every refresh token from that sign-in stops working. The user's other sessions aren't affected.
 
 <Note>
   A 30-second grace period allows two requests that race to refresh the same token (e.g., two browser tabs loading simultaneously) to both succeed. The first request rotates the token; a second request arriving within that window receives the successor token instead of a reuse error.
 </Note>
 
-The React/React Native SDK handles token storage and refresh automatically. When using the API directly, your code must exchange the refresh token for a new access token before each expiry.
+A session also ends on sign-out, after 30 days without a refresh, and for other sessions when the user changes or resets their password or is deleted; suspension doesn't end it. An access token keeps working until it expires even after its session ends, except on the few requests that check the session is live. See [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends).
+
+The React, React Native and Expo SDKs store the tokens and refresh them automatically ([Authentication overview](/v8/sdk/authentication/overview)). When using the API directly, your code must exchange the refresh token for a new access token before each expiry.
 
 ## Built-in Auth
 
@@ -42,7 +46,7 @@ Sublay provides a complete email/password authentication system out of the box. 
 **What it includes:**
 - User sign-up with email and password
 - Sign-in returning an access token + refresh token + user object
-- Sign-out (revokes the refresh token)
+- Sign-out (ends that session)
 - Password change (requires current password)
 - Password reset via email link (requires an email provider configured in the dashboard)
 - Optionally, requiring users to confirm their email before they can sign in (**Require email verification before sign-in**, Dashboard → Settings → SDK). With it on, sign-up emails a confirmation link or code and returns no session, and accounts with a password can't sign in by any method — password, OAuth, or token refresh — until their email is confirmed. See [Require Email Verification](/v8/sdk/authentication/built-in#require-email-verification).
@@ -59,39 +63,42 @@ Use this model when your application already has its own user management system 
 
 <Steps>
   <Step title="Generate a JWT key pair in the dashboard">
-    Sublay generates an RSA key pair (RS256) for your project. The **public key** is stored in Sublay. The **private key** is shown to you once — store it securely as a server-side environment variable. If it is lost or compromised, generate a new key pair from the dashboard.
+    Under **Settings → Secrets → JWT Keys**, Sublay generates an RSA key pair for your project. The **public key** is stored in Sublay. The **private key** is shown to you once, as base64 text of a PEM key — store it securely as a server-side environment variable and decode it before signing. If it is lost or compromised, rotate the keys in the dashboard.
   </Step>
   <Step title="Sign a JWT on your server when a user logs in">
-    When your application detects a logged-in user, make a request to your own backend. Your backend signs a JWT with your private key and returns it to the client.
+    When your application detects a logged-in user, make a request to your own backend. Your backend signs a JWT with your private key, using `RS256`, and returns it to the client.
 
-    The JWT payload must include:
+    The JWT payload carries:
 
     | Claim | Value |
     |-------|-------|
-    | `sub` | Your external user ID (string) |
-    | `iss` | Your Sublay project ID |
-    | `userData` | Object with user profile fields (see below) |
+    | `sub` | Required. Your user's ID, as a string; stored as the Sublay user's `foreignId` |
+    | `iss` | Required. Your Sublay project ID |
+    | `exp` | Recommended. A few minutes ahead: a token without `exp` never expires |
+    | `userData` | Optional. Object with user profile fields (see below) |
 
     The `userData` object can include:
 
     | Field | Type | Notes |
     |-------|------|-------|
-    | `email` | `string` | Optional but recommended |
-    | `name` | `string` | Display name |
-    | `username` | `string` | Unique per project |
+    | `email` | `string` | Matches an existing Sublay user with that email the first time (see below) |
+    | `name` | `string` | Display name, up to 255 characters |
+    | `username` | `string` | Unique per project: 3 to 30 letters, digits, `_` or `-` |
     | `avatar` | `string` | URL of the user's profile picture, starting with `http://` or `https://` |
-    | `bio` | `string` | Short bio |
-    | `location` | `string` | User's location |
-    | `birthdate` | `string` | ISO 8601 date |
+    | `bio` | `string` | Short bio, up to 300 characters |
+    | `location` | `object` | `{ latitude, longitude }` |
+    | `birthdate` | `string` | ISO 8601 date, such as `"1990-05-01"` |
     | `metadata` | `object` | Public custom data |
-    | `secureMetadata` | `object` | Private custom data (not exposed to other users) |
+    | `secureMetadata` | `object` | Custom data no API response returns; your backend receives it in webhooks |
 
-    The signed JWT is safe to pass to the client — it cannot be tampered with because the signature covers the payload using your private key.
+    The signed JWT can be passed to the client — it cannot be tampered with because the signature covers the payload using your private key. Anyone who holds it can sign in as that user until it expires, so keep its `exp` short.
   </Step>
   <Step title="Pass the JWT to Sublay">
     Pass the signed JWT to `SublayProvider` via the `signedToken` prop (SDK), or call the verify external user API endpoint directly.
 
-    Sublay verifies the JWT against the project's stored public key. If valid, it looks up the user by the `sub` claim. If the user does not exist, it is created from the `userData` fields. If the user already exists, their profile fields are updated if anything has changed.
+    Sublay verifies the JWT against the project's stored public key. If valid, it looks up the user by the `sub` claim, then by a `foreignId` equal to `sub`, then by `userData.email`. If none is found, the user is created from the `userData` fields. If the user already exists, the profile fields the token carries are updated if they changed.
+
+    Matching by email links your login to an account that already has that email (one that signed up with a password, say) and sets its `foreignId` to `sub`. If that account never verified its email, its password, linked providers and sessions are removed, and its profile takes the token's `userData` as a whole. See [Verify External User](/v8/api-reference/auth/verify-external-user#which-user-it-signs-in).
 
     On success, Sublay returns its own access token + refresh token pair tied to this user.
   </Step>
@@ -99,11 +106,13 @@ Use this model when your application already has its own user management system 
 
 ### Profile Sync
 
-Every time a valid external JWT is presented, Sublay compares the `userData` fields against the stored user record and updates any fields that have changed. Your user profiles in Sublay stay in sync with your external system automatically — no separate update call needed.
+Every time a valid external JWT is presented, Sublay compares the `userData` fields against the stored user record and updates any fields that have changed. Your user profiles in Sublay stay in sync with your external system automatically — no separate update call needed. A field the token leaves out, or sends empty, keeps its stored value: to clear one, use [Update User](/v8/api-reference/users/update-user). `metadata` and `secureMetadata`, when sent, replace the stored object whole.
 
 ### Security
 
-The private key must never leave your server. Signing happens server-side; the client only receives the finished JWT. Because Sublay verifies using your public key, a client cannot forge or modify user data.
+The private key must never leave your server. Signing happens server-side; the client only receives the finished JWT. Because Sublay verifies using your public key, a client cannot forge or modify user data. Sign a token only for a user your own system has just authenticated, and give it a short `exp`.
+
+External sign-in never applies the project's email-verification requirement and doesn't mark an email as verified. Suspended users can still sign in, and are refused what the suspension blocks.
 
 See [SDK Reference → Authentication → External](/v8/sdk/authentication/external) for implementation guidance.
 
@@ -349,3 +358,12 @@ In a response, an optional field with no value is `null`, never `""`. The one ex
 #### No Value in Webhooks
 
 Validation webhooks receive the write as it will be saved. A create event leaves out every field of the new record that has no value, whether the request left it out, sent `null` or sent it blank (in `message.created`, the `message` object leaves them out; its `sender` can still hold `null`s). On `user.updated` and `entity.updated`, a cleared field is `null` and a field the request didn't touch is absent. See [Webhooks → Fields with no value](/v8/webhooks#fields-with-no-value).
+
+## See Also
+
+- [API Authentication](/v8/api-reference/authentication) — bearer tokens, refreshing, and when a session ends
+- [Authentication overview](/v8/sdk/authentication/overview) — how the React SDKs store and refresh tokens
+- [Built-in Auth](/v8/sdk/authentication/built-in)
+- [External Auth](/v8/sdk/authentication/external)
+- [OAuth](/v8/sdk/authentication/oauth)
+- [Multi-Account](/v8/sdk/authentication/multi-account)

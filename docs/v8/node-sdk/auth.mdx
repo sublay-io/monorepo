@@ -3,10 +3,10 @@ title: "Auth"
 description: "Sign users up, sign them in, manage tokens, and handle password resets from your server"
 ---
 
-The `auth` module handles user authentication flows server-side. This is useful for custom onboarding pipelines, admin-initiated account creation, token introspection, and password management.
+The `auth` module calls the built-in sign-in endpoints from your server: create a user with a password, sign one in, refresh or end a session, exchange your own signed JWT, and the password-reset and email-verification steps that need no session. It needs no bundle.
 
 <Note>
-  All auth functions operate on behalf of your project. The caller is your server, authenticated via API key — not an end user.
+  These endpoints take no sign-in: the email and password, refresh token or signed JWT is the credential, and the service key the client sends doesn't change what they do. The tokens they return belong to the user; the Node SDK doesn't store or use them. To act for a user from your server, name them in `actingUserId` on other calls instead.
 </Note>
 
 Changing or setting a password, self-service account deletion, and linking or listing OAuth identities need the user's own access token: a service key is refused (`403 auth/user-token-required` or `oauth/user-token-required`), so this SDK has no functions for them. Call them from your client with the user's session. To delete an account from your server, use [`users.deleteUser`](/v8/node-sdk/users#deleteuser).
@@ -15,7 +15,7 @@ Changing or setting a password, self-service account deletion, and linking or li
 
 ### signUp
 
-Creates a new user account and returns credentials.
+Creates a user with an email and password and starts a session for them. Anyone can be signed up; the new user has the role `visitor`.
 
 **Endpoint:** [`POST /auth/sign-up`](/v8/api-reference/auth/sign-up)
 
@@ -35,11 +35,11 @@ if ("accessToken" in result) {
 ```
 
 <ParamField body="email" type="string" required>
-  The user's email address, up to 255 characters.
+  The user's email address, up to 255 characters. Stored lowercase; one that already has an account gets `409 auth/email-taken` (unless the project requires email verification before sign-in).
 </ParamField>
 
 <ParamField body="password" type="string" required>
-  The user's plain-text password (hashed server-side).
+  The user's plain-text password, at least 6 characters (hashed server-side).
 </ParamField>
 
 <ParamField body="name" type="string | null">
@@ -47,7 +47,7 @@ if ("accessToken" in result) {
 </ParamField>
 
 <ParamField body="username" type="string | null">
-  Unique username. Must be available — check with `users.checkUsernameAvailability` first. `null` or an empty string leaves it unset.
+  Unique username: 3 to 30 letters, digits, `_` or `-`, stored lowercase. A taken one gets `409 auth/username-taken`; check with `users.checkUsernameAvailability` first. `null` or an empty string leaves it unset.
 </ParamField>
 
 <ParamField body="avatar" type="string | null">
@@ -90,13 +90,15 @@ if ("accessToken" in result) {
   Sub-folders for the files this call uploads, under the project's base folder for the `users` kind, sent as the top-level `pathParts` field ([Folders](/v8/sdk/storage/upload-settings#folders)). Refused with `400 auth/client-folders-off` when the project's settings turn client sub-folders off for that kind; a service key follows the setting like any caller. Not used when the call uploads nothing, but still checked against the [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
-**Returns:** `Promise<SignUpResponse | EmailVerificationRequiredResponse>`: `{ success: true, user, accessToken, refreshToken }`, or, when the project requires email verification before sign-in, `{ success: true, emailVerificationRequired: true, verificationId? }` with no tokens.
+**Returns:** `Promise<SignUpResponse | EmailVerificationRequiredResponse>`: `{ success: true, user, accessToken, refreshToken }` (`user` is an [AuthUser](/v8/data-models/user#authuser)), or, when the project requires email verification before sign-in, `{ success: true, emailVerificationRequired: true, verificationId? }` with no tokens.
+
+**Errors:** `400 auth/invalid-body` (with `param`), `400 auth/webhook-validation-failed`, `409 auth/email-taken`, `409 auth/username-taken`. Upload and storage errors are on the [endpoint page](/v8/api-reference/auth/sign-up#error-responses).
 
 ---
 
 ### signIn
 
-Authenticates an existing user and returns fresh credentials.
+Checks a user's email and password and starts a new session for them. The user's other sessions are left as they are. A suspended user signs in normally; `user.suspensions` lists the active suspensions.
 
 **Endpoint:** [`POST /auth/sign-in`](/v8/api-reference/auth/sign-in)
 
@@ -108,7 +110,7 @@ const { user, accessToken, refreshToken } = await sublay.auth.signIn({
 ```
 
 <ParamField body="email" type="string" required>
-  The user's email address.
+  The user's email address, matched in any letter case.
 </ParamField>
 
 <ParamField body="password" type="string" required>
@@ -121,22 +123,23 @@ const { user, accessToken, refreshToken } = await sublay.auth.signIn({
 
 **Returns:** `Promise<{ success: true; user: AuthUser; accessToken: string; refreshToken: string }>` (see [AuthUser](/v8/data-models/user#authuser))
 
-When the project requires email verification before sign-in and the account's email isn't confirmed, a correct password rejects with a `403` whose body is `EmailNotVerifiedErrorBody` (`{ error, code: "auth/email-not-verified", verificationId? }`, read from `err.response.data`), and a new confirmation email is sent (unless one went out in the last 10 minutes).
+**Errors:** `401 auth/invalid-credentials` — the same for an unknown email, an account with no password and a wrong password. `403 auth/email-not-verified` — when the project requires email verification before sign-in and the account's email isn't confirmed, a correct password rejects with a body of type `EmailNotVerifiedErrorBody` (`{ error, code: "auth/email-not-verified", verificationId? }`, read from `err.response.data`), and a new confirmation email is sent (unless one went out in the last 10 minutes).
 
 ---
 
 ### signOut
 
-Invalidates a refresh token, ending the user's session.
+Ends the session the refresh token belongs to; the user's other sessions stay signed in. An access token already issued for it keeps working until it expires, up to 30 minutes. A refresh token that is expired, malformed or already ended resolves `null` too.
 
 **Endpoint:** [`POST /auth/sign-out`](/v8/api-reference/auth/sign-out)
 
 ```typescript
+const refreshToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."; // the session's refresh token
 await sublay.auth.signOut({ refreshToken });
 ```
 
 <ParamField body="refreshToken" type="string" required>
-  The refresh token to invalidate.
+  The refresh token of the session to end.
 </ParamField>
 
 <ParamField body="pushDevice" type="PushDeviceIdentifier">
@@ -148,6 +151,8 @@ await sublay.auth.signOut({ refreshToken });
 </ParamField>
 
 ```typescript
+const refreshToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...";
+const deviceToken = "9f1c2b3a4d5e6f708192a3b4c5d6e7f8"; // the device's APNs token
 await sublay.auth.signOut({
   refreshToken,
   pushDevice: { platform: "ios", token: deviceToken },
@@ -168,18 +173,22 @@ await sublay.auth.signOut({
 
 **Returns:** `Promise<SignOutPushUnbindSkipped | null>`: `null` when signed out (`204`), or `{ pushUnbindSkipped: true, code: "auth/push-unbind-status-unknown", message }` (`200`) when signed out without the requested push unbind.
 
+**Errors:** `500 auth/device-deregistration-failed` and `500 auth/sign-out-failed`, only with `pushDevice`: nothing was committed, so keep the refresh token and retry.
+
 ---
 
 ### requestNewAccessToken
 
-Exchanges a valid refresh token for a new access token. The refresh token rotates: store the returned `refreshToken` in place of the one you sent.
+Exchanges a valid refresh token for a new access token (30 minutes) and the user's current profile. The refresh token rotates: store the returned `refreshToken` in place of the one you sent. Sending a spent one again more than 30 seconds later ends the session.
 
 **Endpoint:** [`POST /auth/request-new-access-token`](/v8/api-reference/auth/request-access-token)
 
 ```typescript
-const result = await sublay.auth.requestNewAccessToken({ refreshToken });
+const storedRefreshToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."; // from your store
+const result = await sublay.auth.requestNewAccessToken({ refreshToken: storedRefreshToken });
 if (result.accessToken) {
   const { accessToken, refreshToken: nextRefreshToken, user } = result;
+  // Save nextRefreshToken in place of storedRefreshToken.
 }
 ```
 
@@ -189,25 +198,36 @@ if (result.accessToken) {
 
 **Returns:** `Promise<RequestNewAccessTokenResponse>`: `{ success: true, accessToken, refreshToken, user: AuthUser }`, or `{ user: null, accessToken: null }` when `refreshToken` is empty.
 
+**Errors:** `401 auth/token-reuse-detected`, `403 auth/refresh-token-mismatch` (the session ended: signed out, a password change or reset, or the user was deleted), `403 auth/refresh-token-malformed` (expired or not a refresh token), `403 auth/email-not-verified`. Treat each as the end of the session.
+
 ---
 
 ### verifyExternalUser
 
-Verifies a signed JWT representing an externally-authenticated user and returns Sublay credentials. Use this when your application manages its own auth and you want to associate users with Sublay.
+Exchanges a JWT your server signed for a user of your own auth system for a Sublay session, creating or updating the Sublay user. The provider's `signedToken` prop does this on the client; call it from your server only when the server itself needs the user's tokens. See [External Auth](/v8/sdk/authentication/external).
 
 **Endpoint:** [`POST /auth/verify-external-user`](/v8/api-reference/auth/verify-external-user)
 
 ```typescript
-const { user, accessToken, refreshToken } = await sublay.auth.verifyExternalUser({
-  userJwt: signedJwt,
-});
+import jwt from "jsonwebtoken";
+
+const privateKey = Buffer.from(process.env.SUBLAY_JWT_PRIVATE_KEY!, "base64").toString("utf8");
+const userJwt = jwt.sign(
+  { sub: "user-8412", iss: process.env.SUBLAY_PROJECT_ID!, userData: { name: "Alice" } },
+  privateKey,
+  { algorithm: "RS256", expiresIn: "5m" }
+);
+
+const { user, accessToken, refreshToken } = await sublay.auth.verifyExternalUser({ userJwt });
 ```
 
 <ParamField body="userJwt" type="string" required>
-  A JWT signed with your project's signing secret, containing user identity claims.
+  A JWT signed with your project's RSA private key (`RS256`), from **Settings → Secrets → JWT Keys** in the dashboard. Its `sub` is your user's ID (stored as `foreignId`), `iss` your project ID, and `userData` optional profile fields; give it a short `exp`. See [Verify External User](/v8/api-reference/auth/verify-external-user#the-signed-token).
 </ParamField>
 
 **Returns:** `Promise<{ success: true; user: AuthUser; accessToken: string; refreshToken: string }>` (see [AuthUser](/v8/data-models/user#authuser))
+
+**Errors:** `400 auth/invalid-body` (a bad claim, with `param`), `403 auth/invalid-token`, `403 auth/project-mismatch`, `403 auth/missing-keys`, `409 auth/username-taken`.
 
 ---
 

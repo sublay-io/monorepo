@@ -3,7 +3,7 @@ title: "Overview"
 description: "Auth state, sign-up/in/out, and the token model"
 ---
 
-Sublay supports three authentication modes that can be used independently or together in the same project: built-in email/password auth, external auth via signed JWTs from your own auth system, and OAuth (Google, GitHub, Apple, Facebook). The SDK handles token storage, refresh, and multi-account state automatically.
+Sublay supports three authentication modes that can be used independently or together in the same project: built-in email/password auth, external auth via signed JWTs from your own auth system, and OAuth (Google, GitHub, Apple, Facebook). The React, React Native and Expo SDKs store the tokens, attach them to requests, refresh them, and remember up to five accounts per device.
 
 ## In This Section
 
@@ -24,42 +24,89 @@ Sublay supports three authentication modes that can be used independently or tog
 
 ## Token Model
 
-Sublay uses a two-token system:
+Each sign-in starts a session made of two tokens:
 
-- **Access token** — A short-lived JWT (30 minutes) included in API requests as a `Bearer` token. The SDK manages this automatically and refreshes it in the background.
-- **Refresh token** — A long-lived JWT (30 days) used to obtain new access tokens. Stored locally by the SDK's AccountManager. Refresh tokens rotate on every use; reuse of a revoked token invalidates the entire session family.
+- **Access token** — a JWT that expires after 30 minutes, sent with every request as `Authorization: Bearer <token>`.
+- **Refresh token** — a JWT used to get a new access token. Every refresh replaces it with a new one, valid for another 30 days, so a user who opens the app at least once a month stays signed in. Sending a spent refresh token again ends the session.
 
-You do not need to manage tokens directly. The `useAuth` hook exposes them if needed for advanced use cases.
+A session ends on sign-out, after 30 days without a refresh, and when the user changes or resets their password elsewhere or is deleted. See [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends).
+
+You don't handle tokens yourself. `useAuth` exposes them for the rare case that needs them, such as calling the API directly.
+
+## Where Tokens Are Stored
+
+The `SublayProvider` of each package stores the device's accounts (each one's refresh token and a summary of the user) under your project ID:
+
+| Package | Storage |
+|---|---|
+| `@sublay/react-js` | `localStorage`, key `sublay-accounts:<projectId>` |
+| `@sublay/react-native` | The Keychain (`react-native-keychain`), service `sublay-accounts:<projectId>` |
+| `@sublay/expo` | SecureStore (`expo-secure-store`), keys starting `sublay-accounts_<projectId>` |
+
+The access token is kept in memory only, and a new one is fetched with the stored refresh token when the app starts. On the web, any script running on your page can read `localStorage`, so keep third-party scripts you don't trust off pages that load Sublay. See [Multi-Account](/v8/sdk/authentication/multi-account) for how several accounts are stored.
+
+## Automatic Refresh
+
+The SDK gets a new access token:
+
+- **When the app starts**, for the account that was active, before `initialized` turns `true`.
+- **Before a request**, when the access token expires within a minute.
+- **After a request is refused** with a bare `401` or `403` (no error `code`, which is how the API answers a missing or expired token). It refreshes once and sends the request again.
+
+Several requests that need a refresh at once share one.
+
+When a refresh fails:
+
+- **At start-up**, if the server refuses the refresh token (the session ended), the app starts signed out, and that account is marked as needing sign-in on [`useAccounts`](/v8/hooks/auth/use-accounts). If the server can't be reached, the app also starts signed out, and the account stays stored for the next start.
+- **While the app is running**, nothing is signed out: `accessToken` and the user stay set, and requests that need sign-in keep failing until the app restarts. This happens when the session was ended elsewhere, for example by a password change on another device. Such failures carry the refresh's error code, such as `auth/refresh-token-mismatch` or `auth/token-reuse-detected`, or are a bare `403` with no code; when you see one, call `signOut()` to clear the dead session and show your sign-in screen.
 
 ## Core Hook
 
-The `useAuth` hook is the primary interface for authentication state and actions:
+The `useAuth` hook is the primary interface for authentication state and actions. The signed-in user's profile comes from [`useUser`](/v8/hooks/user/use-user).
 
 ```tsx
-import { useAuth } from "@sublay/react-js";
+import { useState } from "react";
+import { useAuth, useUser } from "@sublay/react-js";
 
-function AuthExample() {
-  const {
-    initialized,
-    accessToken,
-    signInWithEmailAndPassword,
-    signOut,
-  } = useAuth();
+export function AuthStatus() {
+  const { initialized, accessToken, signOut } = useAuth();
+  const { user } = useUser();
+  const [error, setError] = useState<string | null>(null);
 
   if (!initialized) return <p>Loading...</p>;
-  if (!accessToken) return <p>Not signed in.</p>;
+  if (!accessToken || !user) return <p>Not signed in.</p>;
+
+  const handleSignOut = async () => {
+    setError(null);
+    try {
+      await signOut();
+    } catch {
+      // Rejects only when the server couldn't unbind this device's push
+      // notifications; nothing was signed out, so the user can try again.
+      setError("Couldn't sign out. Please try again.");
+    }
+  };
 
   return (
-    // `signOut` rejects when the server refuses the push unbind — nothing was
-    // torn down, so surface it and let the user retry.
-    <button onClick={() => signOut().catch(showError)}>Sign out</button>
+    <div>
+      <p>Signed in as {user.name ?? user.email}</p>
+      <button onClick={handleSignOut}>Sign out</button>
+      {error && <p role="alert">{error}</p>}
+    </div>
   );
 }
 ```
 
 <Note>
-  `initialized` is `false` until the SDK has attempted to restore a session from
-  the stored refresh token. Always check `initialized` before rendering
-  auth-dependent UI.
+  `initialized` is `false` until the SDK has tried to restore a stored session
+  (and, with external auth, to exchange the `signedToken`). Check it before
+  rendering auth-dependent UI, so a returning user doesn't see a sign-in screen
+  for a moment.
 </Note>
 
+## See Also
+
+- [`useAuth`](/v8/hooks/auth/use-auth)
+- [`useUser`](/v8/hooks/user/use-user)
+- [API Authentication](/v8/api-reference/authentication) — tokens for direct API calls
+- [Authentication](/v8/authentication) — the three auth models compared

@@ -3,126 +3,193 @@ title: "External Auth"
 description: "Integrating your own auth system via signed JWT"
 ---
 
-If you already have a user authentication system (such as Clerk, Auth0, Firebase Auth, or your own backend), you can integrate it with Sublay without requiring users to create a separate Sublay account. Your backend signs a JWT with a project-specific private key; the SDK exchanges that JWT for Sublay tokens.
+If you already have a user authentication system (such as Clerk, Auth0, Firebase Auth, or your own backend), you can sign your users into Sublay without a separate Sublay account. Your server signs a short-lived JWT that names the user with your project's private key; the SDK exchanges it for a Sublay session, creating the Sublay user the first time.
 
 ## How It Works
 
 <Steps>
-  <Step title="Your backend signs a JWT">
-    After your own auth system verifies the user, your server signs a JWT using
-    your Sublay project's RSA private key. The token identifies the user by
-    their ID in your system.
+  <Step title="Create a key pair">
+    In the dashboard, open **Settings → Secrets → JWT Keys** and generate a key
+    pair. Sublay keeps the public key and shows the private key once, as base64
+    text of a PEM key. Store it as a server-side secret.
+  </Step>
+  <Step title="Your server signs a JWT">
+    After your own auth system has verified the user, your server signs a JWT
+    with the private key, using `RS256`, and returns it to the client.
   </Step>
   <Step title="The SDK exchanges the JWT">
-    Call `verifyExternalUser` (available via the `useAuth` hook or directly) with
-    the signed JWT. Sublay verifies the signature, looks up or creates the user,
-    and returns Sublay access and refresh tokens.
-  </Step>
-  <Step title="The user is authenticated">
-    From this point, the user is signed into Sublay and all SDK hooks work
-    normally. Token refresh is handled automatically.
+    Pass the token to `SublayProvider` as `signedToken`. The provider sends it
+    to [Verify External User](/v8/api-reference/auth/verify-external-user),
+    which checks the signature, finds or creates the user, and returns a
+    session that the SDK stores and refreshes like any other.
   </Step>
 </Steps>
 
 ## JWT Requirements
 
-Your backend must sign the JWT using **RS256** (RSA 256-bit) with your project's private key. The payload must include:
+Sign the JWT with **RS256** and your project's private key. The payload carries:
 
 | Claim | Description |
 |-------|-------------|
-| `sub` | The user's ID in your system (becomes `foreignId` in Sublay), up to 255 characters |
-| `iss` | Your Sublay project ID |
-| `userData` | Object with optional profile fields (see below) |
+| `sub` | Required. The user's ID in your system, as a string (send numeric IDs as strings), up to 255 characters. Becomes the Sublay user's `foreignId` |
+| `iss` | Required. Your Sublay project ID |
+| `exp` | Set it a few minutes ahead. Sublay checks it when present, and a token without one never expires |
+| `userData` | Optional. Object with profile fields (see below) |
+
+Anyone who holds a signed token can sign in as that user until it expires, so sign one only for the user your system has just authenticated, and keep `exp` short.
 
 ### `userData` Fields
 
-All fields in `userData` are optional. If a user already exists and any field has changed, Sublay updates the stored value.
+All fields in `userData` are optional. When the user already exists, each field the token carries with a value replaces the stored one if it changed; a field the token leaves out, or sends empty, keeps its stored value. `metadata` and `secureMetadata`, when sent, replace the stored object whole.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `email` | `string` | User's email address, up to 255 characters, stored lowercase |
+| `email` | `string` | User's email address, up to 255 characters, stored lowercase. The first time a user signs in this way, an existing Sublay user with this email is linked instead of a new one being created (see [Which User It Signs In](/v8/api-reference/auth/verify-external-user#which-user-it-signs-in)) |
 | `name` | `string` | Display name, up to 255 characters |
 | `username` | `string` | Unique username within the project: 3 to 30 characters, only letters, numbers, `_` and `-`. A username that breaks these rules refuses the sign-in (`400`); see [Verify External User](/v8/api-reference/auth/verify-external-user#the-username-rules) |
 | `avatar` | `string` | URL of avatar image, starting with `http://` or `https://`. Any other avatar refuses the sign-in (`400`); see [Verify External User](/v8/api-reference/auth/verify-external-user#the-avatar-rule) |
 | `bio` | `string` | Short bio text, up to 300 characters |
-| `location` | object | `{ latitude, longitude }` |
-| `birthdate` | `string` | ISO 8601 date string |
-| `metadata` | object | Public custom data |
-| `secureMetadata` | object | Private custom data |
+| `location` | object | `{ latitude, longitude }`: latitude from -90 to 90, longitude from -180 to 180 |
+| `birthdate` | `string` | An ISO 8601 date (`"1990-05-01"`) or a UTC date-time ending in `Z` |
+| `metadata` | object | Public custom data, up to 64 KB |
+| `secureMetadata` | object | Custom data no API response returns, up to 64 KB; your backend receives it in webhooks |
 
 ## Backend Example (Node.js)
 
+An Express route that returns a signed token for the user your own session says is signed in:
+
 ```ts
+import express from "express";
 import jwt from "jsonwebtoken";
-import fs from "fs";
+import { getSignedInUser } from "./auth"; // your own session lookup
 
-const privateKey = fs.readFileSync("sublay-private-key.pem");
+// The private key from the dashboard is base64 text of a PEM key: decode it once.
+const privateKey = Buffer.from(process.env.SUBLAY_JWT_PRIVATE_KEY!, "base64").toString("utf8");
+const projectId = process.env.SUBLAY_PROJECT_ID!;
 
-function createSublayJwt(userId: string, userData: object) {
-  return jwt.sign(
+const app = express();
+
+app.get("/api/sublay-token", async (req, res) => {
+  const user = await getSignedInUser(req);
+  if (!user) {
+    res.status(401).json({ error: "Not signed in." });
+    return;
+  }
+
+  const token = jwt.sign(
     {
-      sub: userId,
-      iss: "your-sublay-project-id",
-      userData,
+      sub: String(user.id),
+      iss: projectId,
+      userData: {
+        email: user.email,
+        name: user.displayName,
+        avatar: user.avatarUrl ?? undefined,
+      },
     },
     privateKey,
     { algorithm: "RS256", expiresIn: "5m" }
   );
-}
+
+  res.json({ token });
+});
+
+app.listen(3001);
 ```
 
 <Warning>
-  Keep your RSA private key on your server. Never expose it to the client.
-  The JWT should be generated server-side and passed to the frontend at
-  sign-in time.
+  Keep the private key on your server. Never expose it to the client.
 </Warning>
+
+A server that only needs to act for its users doesn't need this exchange: the [Node SDK](/v8/node-sdk/overview) uses a service key and names the user in `actingUserId`. To create the Sublay user ahead of time, use [`fetchOrCreateUserByForeignId`](/v8/node-sdk/users#fetchorcreateuserbyforeignid) with the same ID you put in `sub`: the first external sign-in then finds that user.
 
 ## Frontend Integration
 
-Pass the signed JWT directly to `SublayProvider` (or `SublayIntegrationProvider` if you manage your own Redux store) via the `signedToken` prop. The SDK exchanges the token automatically on initialization — no manual API calls required.
+Fetch the token when your user is signed in, and pass it to `SublayProvider` as `signedToken`. The provider exchanges it when it mounts and again whenever `signedToken` changes to a new value; each exchange starts a new Sublay session, stored and refreshed like any other.
 
-<CodeGroup>
-```tsx Standard setup
-import { SublayProvider } from "@sublay/react-js";
+```tsx
+import { useEffect, useState } from "react";
+import { SublayProvider, useAuth, useUser } from "@sublay/react-js";
 
-function App() {
-  // Fetch or derive the signed JWT from your own auth system
-  const signedToken = useMyAuthSystem().sublayJwt;
+const PROJECT_ID = "5b8f0c1e-3a2d-4f6b-9c7e-1d2a3b4c5d6e";
+
+export function App({ appUserId }: { appUserId: string | null }) {
+  const [signedToken, setSignedToken] = useState<string | null>(null);
+
+  useEffect(() => {
+    // A new user in your app: drop the previous user's token first.
+    setSignedToken(null);
+    if (!appUserId) return;
+    let cancelled = false;
+    fetch("/api/sublay-token", { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((data: { token: string }) => {
+        if (!cancelled) setSignedToken(data.token);
+      })
+      .catch((err) => console.error("Couldn't get a Sublay token:", err));
+    return () => {
+      cancelled = true;
+    };
+  }, [appUserId]);
 
   return (
-    <SublayProvider projectId="your-project-id" signedToken={signedToken}>
-      <YourApp />
+    <SublayProvider projectId={PROJECT_ID} signedToken={signedToken}>
+      <Profile />
     </SublayProvider>
   );
 }
+
+function Profile() {
+  const { initialized } = useAuth();
+  const { user } = useUser();
+
+  if (!initialized) return <p>Loading...</p>;
+  if (!user) return <p>Not signed in.</p>;
+  return <p>Signed in to Sublay as {user.name ?? user.id}</p>;
+}
 ```
 
-```tsx Integration mode (own Redux store)
-import { SublayIntegrationProvider } from "@sublay/react-js";
+### Signing Out
 
-function App() {
-  // Fetch or derive the signed JWT from your own auth system
-  const signedToken = useMyAuthSystem().sublayJwt;
+Changing `signedToken` to `null` doesn't sign anyone out: without a token, the provider restores the account stored on the device, which is the user who was last signed in. When a user signs out of your app, call `signOut` from [`useAuth`](/v8/hooks/auth/use-auth) too, inside the provider:
+
+```tsx
+import { useState } from "react";
+import { useAuth } from "@sublay/react-js";
+
+export function SignOutButton({ onAppSignOut }: { onAppSignOut: () => Promise<void> }) {
+  const { signOut } = useAuth();
+  const [error, setError] = useState<string | null>(null);
+
+  const handleClick = async () => {
+    setError(null);
+    try {
+      await signOut(); // ends the Sublay session on this device
+      await onAppSignOut(); // then your own sign-out
+    } catch {
+      // Sublay refused to unbind this device's push notifications and kept
+      // the session; let the user try again.
+      setError("Couldn't sign out. Please try again.");
+    }
+  };
 
   return (
-    <Provider store={yourStore}>
-      <SublayIntegrationProvider projectId="your-project-id" signedToken={signedToken}>
-        <YourApp />
-      </SublayIntegrationProvider>
-    </Provider>
+    <>
+      <button onClick={handleClick}>Sign out</button>
+      {error && <p role="alert">{error}</p>}
+    </>
   );
 }
 ```
-</CodeGroup>
 
-Whenever `signedToken` changes (e.g., after a new user signs in), the SDK re-initializes auth with the updated token automatically.
+Do the same before another user signs in on the device, unless you want both accounts remembered ([Multi-Account](/v8/sdk/authentication/multi-account)).
 
-<Tip>
-  The `verify-external-user` exchange happens inside the provider — you never
-  need to call the endpoint manually. The provider creates the user if they do
-  not exist, updates their profile if any `userData` fields have changed, and
-  handles token refresh from that point forward.
-</Tip>
+### When the Exchange Fails
+
+If the token is refused (expired, signed with the wrong key, or refused by your validation webhook), the provider logs the error and carries on as if no token had been passed: it restores the account stored on the device, if there is one, and `initialized` turns `true`. The stored account may belong to someone else, which is another reason to sign out of Sublay when your user signs out. Check `useUser().user?.foreignId` against your own user's ID if you need to be sure.
+
+### With Your Own Redux Store
+
+[`SublayIntegrationProvider`](/v8/sdk/redux-integration) takes the same `signedToken` prop, but exchanges it only once, when it first initializes. A later change of `signedToken` is ignored, so remount the provider (for example with `key={appUserId}`) when your user changes.
 
 ## The Account Limit
 
@@ -131,26 +198,30 @@ A device stores at most **5 accounts** ([Multi-Account](/v8/sdk/authentication/m
 ```tsx
 import { useAccounts } from "@sublay/react-js";
 
-function AccountLimitBanner() {
+export function AccountLimitBanner() {
   const { accountLimitReached, accounts } = useAccounts();
   if (!accountLimitReached) return null;
   return <p>This device already holds {accounts.length} accounts. Sign out of one to continue.</p>;
 }
 ```
 
-Two consequences specific to this integration:
+Consequences specific to this integration:
 
 - **A `signedToken` for an already-stored user is never refused.** The check is keyed on the user id Sublay resolves from the token, not on anything in `userData`, so returning users sign in normally at the limit.
 - **The refusal is not silent, and it does not fall back.** Because the provider exchanges the token on every launch, a refused exchange would otherwise repeat invisibly forever — or quietly restore some *other* stored account instead. Instead the SDK surfaces the reason and sets `accountLimitReached`. The auth gate still opens, so the app renders normally in its signed-out state rather than hanging.
 - **The refusal is not recorded as a sign-out.** Nobody signed out — an admission was refused — so the selection is left exactly where it was and `signedOut` is not set. The next launch therefore behaves as it would have without the refused attempt, rather than reproducing the same dead end forever. See [Reaching the account limit](/v8/sdk/authentication/multi-account#reaching-the-account-limit).
 
-Apps in integration mode that never store multiple accounts cannot hit this: the limit is only reached once five distinct users have been admitted on the same device.
+Apps that sign each user out of Sublay when they leave never reach this limit.
 
 ## User Identity
 
-When a user signs in via external auth, Sublay stores the `sub` claim as `foreignId` on the user record and creates a `UserIdentity` entry with `provider: "external"`. On subsequent sign-ins, the user is looked up by identity first, then by `foreignId` as a fallback, then by email.
+When a user signs in via external auth, Sublay stores the `sub` claim as `foreignId` on the user record and links an identity with the provider `"external"`, so `authMethods` includes `"external"`. Later sign-ins find the user by that identity first, then by `foreignId`, then by `userData.email`.
+
+External sign-in isn't affected by the project's **Require email verification before sign-in** setting, and doesn't mark an email as verified. A suspended user can still sign in, and is refused what the suspension blocks.
 
 ## See Also
 
 - [Verify External User API reference](/v8/api-reference/auth/verify-external-user)
+- [`useAuth`](/v8/hooks/auth/use-auth)
 - [Authentication overview](/v8/sdk/authentication/overview)
+- [Fetch or Create User by Foreign ID](/v8/api-reference/users/fetch-or-create-user-by-foreign-id)

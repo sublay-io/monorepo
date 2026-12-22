@@ -12,60 +12,93 @@ icon: "cube"
 
 ## Overview
 
-`useAuth` is the primary authentication hook. It returns current token state and functions for all built-in auth operations: sign-up, sign-in, sign-out, password change, setting an initial password, and manual token refresh.
+`useAuth` is the primary authentication hook. It returns the session state (`initialized`, the tokens) and the functions for built-in auth: sign-up, sign-in, sign-out, password change, setting an initial password, and a manual token refresh. It works under `SublayProvider` with no user signed in; the password functions need one. The signed-in user's profile is on [`useUser`](/v8/hooks/user/use-user), not here.
+
+Signing in or up while another account is signed in adds the new account to the device and makes it the active one; the earlier account stays stored (see [Multi-Account](/v8/sdk/authentication/multi-account)). External sign-in goes through the provider's `signedToken` prop ([External Auth](/v8/sdk/authentication/external)), and OAuth through [`useOAuthSignIn`](/v8/hooks/auth/use-oauth-sign-in).
 
 ## Usage Example
 
 <CodeGroup>
 ```tsx React
-import { useAuth } from "@sublay/react-js";
+import { useState } from "react";
+import { useAuth, type SublayAuthError } from "@sublay/react-js";
 
-function SignInForm() {
+export function SignInForm() {
   const { initialized, accessToken, signInWithEmailAndPassword, signOut } = useAuth();
+  const [email, setEmail] = useState<string>("");
+  const [password, setPassword] = useState<string>("");
+  const [error, setError] = useState<string | null>(null);
 
   if (!initialized) return <p>Loading...</p>;
+
   if (accessToken) {
-    // `signOut` rejects when the server refuses the push unbind — in which
-    // case nothing was torn down and the user should retry.
     return (
-      <button onClick={() => signOut().catch(showError)}>Sign Out</button>
+      <button
+        onClick={() =>
+          // Rejects only when the server couldn't unbind this device's push
+          // notifications; nothing was signed out, so the user can retry.
+          signOut().catch(() => setError("Couldn't sign out. Please try again."))
+        }
+      >
+        Sign Out
+      </button>
     );
   }
 
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      await signInWithEmailAndPassword({ email, password });
+    } catch (err) {
+      const { code, message } = err as SublayAuthError;
+      if (code === "auth/invalid-credentials") setError("Incorrect email or password.");
+      else if (code === "auth/email-not-verified") setError("Confirm your email first: we've sent you a link.");
+      else setError(message);
+    }
+  };
+
   return (
-    <button
-      onClick={() =>
-        signInWithEmailAndPassword({
-          email: "user@example.com",
-          password: "password123",
-        })
-      }
-    >
-      Sign In
-    </button>
+    <form onSubmit={handleSubmit}>
+      <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+      <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+      <button type="submit">Sign In</button>
+      {error && <p role="alert">{error}</p>}
+    </form>
   );
 }
 ```
 
 ```tsx React Native
-import { useAuth } from "@sublay/react-native";
+import { useState } from "react";
+import { Button, Text, TextInput, View } from "react-native";
+import { useAuth, type SublayAuthError } from "@sublay/react-native";
 
-function SignInButton() {
+export function SignInForm() {
   const { initialized, accessToken, signInWithEmailAndPassword } = useAuth();
+  const [email, setEmail] = useState<string>("");
+  const [password, setPassword] = useState<string>("");
+  const [error, setError] = useState<string | null>(null);
 
-  if (!initialized) return null;
-  if (accessToken) return null;
+  if (!initialized || accessToken) return null;
+
+  const handleSignIn = async () => {
+    setError(null);
+    try {
+      await signInWithEmailAndPassword({ email, password });
+    } catch (err) {
+      const { code, message } = err as SublayAuthError;
+      setError(code === "auth/invalid-credentials" ? "Incorrect email or password." : message);
+    }
+  };
 
   return (
-    <Button
-      title="Sign In"
-      onPress={() =>
-        signInWithEmailAndPassword({
-          email: "user@example.com",
-          password: "password123",
-        })
-      }
-    />
+    <View>
+      <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" />
+      <TextInput value={password} onChangeText={setPassword} secureTextEntry />
+      <Button title="Sign In" onPress={handleSignIn} />
+      {error && <Text>{error}</Text>}
+    </View>
   );
 }
 ```
@@ -76,27 +109,36 @@ function SignInButton() {
 `useAuth` returns an object with the following fields:
 
 <ResponseField name="initialized" type="boolean">
-  `true` once the SDK has attempted to restore a session from the stored refresh
-  token. Always check this before rendering auth-dependent UI.
+  `true` once the provider has tried to restore the stored session (and, with
+  external auth, to exchange the `signedToken`), whether or not it succeeded.
+  It stays `true` afterwards. Check it before rendering auth-dependent UI.
 </ResponseField>
 
 <ResponseField name="accessToken" type="string | null">
-  The current JWT access token, or `null` if no user is signed in. Expires every
-  30 minutes; the SDK refreshes it automatically.
+  The current JWT access token, or `null` if no user is signed in. Kept in
+  memory only. Expires every 30 minutes; the SDK refreshes it automatically
+  (see [Automatic Refresh](/v8/sdk/authentication/overview#automatic-refresh)).
+  Use `accessToken !== null` to tell whether someone is signed in.
 </ResponseField>
 
 <ResponseField name="refreshToken" type="string | null">
-  The current JWT refresh token, or `null` if no user is signed in.
+  The current JWT refresh token, or `null` if no user is signed in. It changes
+  on every refresh.
 </ResponseField>
 
 <ResponseField name="setRefreshToken" type="function">
-  Manually set a refresh token in Redux state. Useful when integrating external
-  auth flows that hand tokens directly to the SDK.
+  `(token: string | null | ((current: string | null) => string | null)) => void`.
+  Replaces the refresh token in the SDK's state and nothing else: no access
+  token or user is loaded. Call `requestNewAccessToken()` afterwards to start
+  the session with it. Rarely needed; external sign-in goes through
+  `signedToken`.
 </ResponseField>
 
 <ResponseField name="signUpWithEmailAndPassword" type="function">
   Create a new account and sign in. Accepts a `SignUpWithEmailAndPasswordProps`
-  object. Declared `(props) => Promise<{ emailVerificationRequired: true; verificationId?: string } | void>`:
+  object. On success the new session's tokens are stored, the user is set on
+  [`useUser`](/v8/hooks/user/use-user), and the account is added to the device
+  and made active. Declared `(props) => Promise<{ emailVerificationRequired: true; verificationId?: string } | void>`:
   it resolves nothing when the user is signed in, and
   `{ emailVerificationRequired: true, verificationId? }` when the project
   requires email verification before sign-in — then no session is created and
@@ -110,9 +152,9 @@ function SignInButton() {
 
   **Parameters:**
   - `email` (required) — User's email address, up to 255 characters
-  - `password` (required) — Password
+  - `password` (required) — Password, at least 6 characters
   - `name` (optional) — Display name, `string | null`, up to 255 characters
-  - `username` (optional) — Unique username, `string | null`
+  - `username` (optional) — Unique username, `string | null`: 3 to 30 letters, digits, `_` or `-`, stored lowercase
   - `avatar` (optional) — Avatar URL, `string | null`, starting with `http://` or `https://`
   - `bio` (optional) — Bio text, `string | null`, up to 300 characters
   - `location` (optional) — `{ latitude, longitude } | null`
@@ -134,6 +176,11 @@ function SignInButton() {
 
 <ResponseField name="signInWithEmailAndPassword" type="function">
   Sign in with an existing account. Accepts `{ email: string; password: string; emailVerification?: { mode?: "link" | "code"; redirectUrl?: string | null } }`.
+  Resolves nothing. On success the new session's tokens are stored, the user is
+  set on [`useUser`](/v8/hooks/user/use-user), and the account is added to the
+  device (or refreshed, if already stored) and made active. A suspended user
+  signs in normally; `useUser().isSuspended` tells you. On failure nothing
+  changes locally: an account already signed in stays signed in.
   Throws if credentials are invalid. The thrown `Error` (typed `SublayAuthError`)
   has the server's `error` text as its `message` and carries the server's
   `code` (and `param` when the server names the failing input):
@@ -149,10 +196,16 @@ function SignInButton() {
 </ResponseField>
 
 <ResponseField name="signOut" type="function">
-  Sign out the current account. Sends a sign-out request to the server to revoke
-  the refresh token family — and, once this device has a stored push identifier, to
-  unbind that account's notifications in the same transaction — then clears
-  local auth state.
+  `() => Promise<void>`. Sign out the current account. Sends a sign-out request to
+  the server to end this session — and, once this device has a stored push
+  identifier, to unbind that account's notifications in the same transaction —
+  then clears local state: the account is removed from the device's stored
+  accounts, the tokens and the user are cleared, and data the SDK had loaded for
+  that account (cached requests, lists) is reset. The user's sessions on other
+  devices stay signed in.
+
+  With nobody signed in (no refresh token), it rejects with `No refresh token`
+  and changes nothing.
 
   **It rejects only when the server refuses the unbind.** In that case nothing is
   torn down locally either: the account keeps its entry and its credential so the
@@ -209,7 +262,9 @@ function SignInButton() {
 </ResponseField>
 
 <ResponseField name="requestNewAccessToken" type="function">
-  Manually trigger an access token refresh using the stored refresh token.
+  Manually trigger an access token refresh using the stored refresh token. On
+  success it stores the new tokens and updates the user on `useUser`; on failure
+  nothing changes locally (the user isn't signed out).
   Declared `() => Promise<string>`: it resolves with the new access token and
   **rejects** on every path that cannot produce one — a failed refresh, no
   stored refresh token to present, or no `projectId`. It never resolves
@@ -234,12 +289,20 @@ A device stores at most **5 accounts**. `signUpWithEmailAndPassword` and `signIn
 ```tsx
 import { useAuth, ACCOUNT_LIMIT_MESSAGE } from "@sublay/react-js";
 
-try {
-  await signInWithEmailAndPassword({ email, password });
-} catch (err) {
-  if (err instanceof Error && err.message === ACCOUNT_LIMIT_MESSAGE) {
-    // Prompt the user to sign out of one of the stored accounts.
-  }
+export function useSignInWithLimit() {
+  const { signInWithEmailAndPassword } = useAuth();
+
+  return async (email: string, password: string): Promise<string | null> => {
+    try {
+      await signInWithEmailAndPassword({ email, password });
+      return null;
+    } catch (err) {
+      if (err instanceof Error && err.message === ACCOUNT_LIMIT_MESSAGE) {
+        return "This device already remembers 5 accounts. Sign out of one to add another.";
+      }
+      return err instanceof Error ? err.message : "Sign-in failed.";
+    }
+  };
 }
 ```
 
@@ -262,6 +325,10 @@ setSublayLogLevel("silent"); // "error" (default) | "warn" | "silent"
 
 It is a bare setter rather than a `SublayProvider` prop because the setting is process-global — a prop would be silently last-mount-wins in an app that mounts two providers. It is coarse by design: it silences all SDK logging, including unexpected failures. Errors are still returned to the calling hooks; only the console output changes.
 
-## Integration Guide
+## See Also
 
-For full integration guidance, see [Built-in Auth](/v8/sdk/authentication/built-in).
+- [Built-in Auth](/v8/sdk/authentication/built-in) — sign-up, sign-in and sign-out forms
+- [Authentication overview](/v8/sdk/authentication/overview) — token storage and refresh
+- [`useUser`](/v8/hooks/user/use-user) — the signed-in user
+- [`useAccounts`](/v8/hooks/auth/use-accounts) and [`useSignOutAll`](/v8/hooks/auth/use-sign-out-all)
+- [Sign In](/v8/api-reference/auth/sign-in), [Sign Up](/v8/api-reference/auth/sign-up), [Sign Out](/v8/api-reference/auth/sign-out), [Request Access Token](/v8/api-reference/auth/request-access-token)

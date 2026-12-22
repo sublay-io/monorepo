@@ -10,19 +10,22 @@ description: "Verify or create a user from an external auth system JWT"
 | **Bundle** | None |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Accepts a JWT signed by your own auth system and returns Sublay tokens. If the user does not exist in the project, they are created. If they have signed in this way before, the fields the token carries update their profile, and fields it leaves out are kept.
-
-A user who hasn't signed in this way before is matched by `email` to an existing user. Sublay trusts your auth system to have confirmed that email, so if the matched user never verified it, its password is removed, every provider linked to it is unlinked, and all of its sessions are signed out (an access token already issued stops working within 30 minutes and can't be used to add a password, a provider or a push device): whoever set that account up may not own the address. The matched user's profile then takes the token's `userData` as a whole: a profile field the token leaves out (`name`, `username`, `avatar`, `bio`, `location`, `birthdate`) is cleared, and a `metadata` or `secureMetadata` it leaves out becomes `{}`.
-
-The JWT must be signed with the RSA private key corresponding to the public key configured in your Sublay project settings.
+Signs in a user of your own auth system. Your server signs a JWT that names the user; this endpoint checks it against your project's public key, finds or creates the Sublay user, and starts a new session: the response carries a new access token, a new refresh token and the user. No Sublay sign-in is needed; the signed token is the credential, so anyone holding it can use it until it expires. See [External Auth](/v8/sdk/authentication/external) for the whole setup.
 
 ## Body Parameters
 
 <ParamField body="userJwt" type="string" required>
-  A JWT signed with your project's RSA private key (RS256 algorithm). The
-  payload must include `sub` (external user ID) and `iss` (your Sublay project
-  ID). The `userData` claim may contain optional profile fields.
+  A JWT signed with your project's RSA private key (`RS256`). The payload must
+  include `sub` (your user's ID) and `iss` (your Sublay project ID); `userData`
+  may carry profile fields and `exp` should be set. See
+  [The Signed Token](#the-signed-token).
 </ParamField>
+
+## The Signed Token
+
+- **Key.** Create the key pair in the dashboard under **Settings → Secrets → JWT Keys**. Sublay keeps the public key and shows the private key once, as base64 text of a PEM key: decode it before signing (`Buffer.from(key, "base64").toString("utf8")` in Node). Keep it on your server. **Rotate Keys** creates a new pair; Sublay also accepts tokens signed with the previous private key, so your server can switch over without downtime.
+- **Algorithm.** `RS256` only. A token signed any other way is refused with `403 auth/invalid-token`.
+- **Claims.** `sub` and `iss` are required, `userData` is optional (below). `exp` and `nbf` are checked when present: give every token a short `exp` (a few minutes), because a token without one never expires. `aud` and other claims are ignored.
 
 ## JWT Payload Structure
 
@@ -30,8 +33,9 @@ The `userJwt` must contain:
 
 | Claim | Required | Description |
 |-------|----------|-------------|
-| `sub` | Yes | External user ID: a string, not blank, up to 255 characters. Stored as `foreignId` on the Sublay user, exactly as sent. A token without it, or with a number or other non-string, refuses the sign-in with `400 auth/invalid-body` naming `sub`. |
-| `iss` | Yes | Your Sublay project ID. Must match the request project. |
+| `sub` | Yes | Your user's ID: a string, not blank, up to 255 characters. Stored as `foreignId` on the Sublay user, exactly as sent. A token without it, or with a number or other non-string, refuses the sign-in with `400 auth/invalid-body` naming `sub`: send numeric IDs as strings. |
+| `iss` | Yes | Your Sublay project ID. Must match the project in the request path (`403 auth/project-mismatch` otherwise). |
+| `exp` | No, but set it | When the token expires, in seconds since the epoch. Checked when present; a token without it never expires. |
 | `userData` | No | Object with optional profile fields (see below). Left out or `null`, the token carries no profile fields. Anything else that isn't an object (a string, number, boolean or array) refuses the sign-in with `400 auth/invalid-body` naming `userData`. |
 
 ### `userData` Fields
@@ -62,22 +66,42 @@ The rules apply to a username this request would store: a new user's, or one tha
 
 A token carrying the username the user already has (in any letter case) stores nothing, so it signs in whatever that username is. Usernames stored by earlier API versions may not follow the rules.
 
+## Which User It Signs In
+
+Sublay looks for the user in this order:
+
+1. **A user who signed in this way with the same `sub`.** The token's profile fields update the user (see [Profile Updates](#profile-updates)).
+2. **A user whose `foreignId` is `sub`**, such as one your server created with [Fetch or Create User by Foreign ID](/v8/api-reference/users/fetch-or-create-user-by-foreign-id). The user is linked to this sign-in and updated the same way.
+3. **A user whose email is `userData.email`**, in any letter case. The user is linked to this sign-in and their `foreignId` becomes `sub`. Sublay trusts your auth system to have confirmed that email, so if the matched user never verified it, its password is removed, every provider linked to it is unlinked, and all of its sessions are signed out (an access token already issued stops working within 30 minutes and can't be used to add a password, a provider or a push device): whoever set that account up may not own the address. The matched user's profile then takes the token's `userData` as a whole: a profile field the token leaves out (`name`, `username`, `avatar`, `bio`, `location`, `birthdate`) is cleared, and a `metadata` or `secureMetadata` it leaves out becomes `{}`.
+4. **Nobody: a new user is created** with `foreignId` set to `sub`, the role `visitor` and the token's profile fields. Your `user.created` [validation webhook](/v8/webhooks) can refuse them first; after it, Sublay sends `user.created.complete`.
+
+### Profile Updates
+
+For a user found by `sub` or `foreignId`, each profile field the token carries with a value replaces the stored one when it differs. A field the token leaves out, or sends as `null` or an empty string, keeps its stored value, so this endpoint never clears a field: clear one with [Update User](/v8/api-reference/users/update-user). `metadata` and `secureMetadata`, when sent, replace the stored object whole.
+
+### What It Doesn't Check
+
+- **Suspension.** A suspended user can sign in; `user.suspensions` lists their active suspensions, and the requests a suspension blocks are refused with `403 user/suspended`.
+- **Email verification.** The project's **Require email verification before sign-in** setting never applies to users who sign in this way, and this sign-in doesn't mark an email as verified: `isVerified` stays as it was.
+
 ## Response
+
+Returns `200` with a new session and the user, an [`AuthUser`](/v8/data-models/user#authuser). `authMethods` includes `"external"`, plus `"password"` or a provider when the user also has those.
 
 <ResponseField name="success" type="boolean">
   `true` on success.
 </ResponseField>
 
 <ResponseField name="accessToken" type="string">
-  Short-lived JWT access token. Expires in 30 minutes.
+  Short-lived JWT access token, sent as `Authorization: Bearer <token>`. Expires in 30 minutes. See [Authentication](/v8/api-reference/authentication).
 </ResponseField>
 
 <ResponseField name="refreshToken" type="string">
-  Long-lived JWT refresh token. Expires in 30 days.
+  Long-lived JWT refresh token for [Request Access Token](/v8/api-reference/auth/request-access-token). Expires in 30 days.
 </ResponseField>
 
 <ResponseField name="user" type="object">
-  The verified or created user's profile.
+  The signed-in or created user, an [`AuthUser`](/v8/data-models/user#authuser).
   <Expandable title="properties">
     <ResponseField name="id" type="string">Unique user ID (UUID).</ResponseField>
     <ResponseField name="foreignId" type="string | null">External user ID (the `sub` claim).</ResponseField>
@@ -103,55 +127,6 @@ A token carrying the username the user already has (in any letter case) stores n
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Missing JWT Keys — 403">
-    ```json
-    {
-      "error": "Missing JWT keys.",
-      "code": "auth/missing-keys"
-    }
-    ```
-    The project does not have a public key configured.
-  </Accordion>
-  <Accordion title="Invalid Token — 403">
-    ```json
-    {
-      "error": "Invalid token.",
-      "code": "auth/invalid-token"
-    }
-    ```
-    The JWT signature is invalid or the token is expired.
-  </Accordion>
-  <Accordion title="Project ID Mismatch — 403">
-    ```json
-    {
-      "error": "Project ID mismatch.",
-      "code": "auth/project-mismatch"
-    }
-    ```
-    The `iss` claim in the JWT does not match the request project ID.
-  </Accordion>
-  <Accordion title="Username Already Taken — 409">
-    ```json
-    {
-      "error": "Username already taken.",
-      "code": "auth/username-taken",
-      "param": "username"
-    }
-    ```
-  </Accordion>
-  <Accordion title="Duplicate User Field — 409">
-    ```json
-    {
-      "error": "A user with this <field> already exists in this project.",
-      "code": "auth/duplicate-field",
-      "param": "<field>"
-    }
-    ```
-    A uniqueness conflict the check above didn't catch (for example, two
-    requests racing for the same value). `param` names the field. The code is
-    `auth/username-taken`, `auth/email-taken` or `auth/foreign-id-taken` when
-    the field is one of those, `auth/duplicate-field` for any other.
-  </Accordion>
   <Accordion title="Invalid Body — 400">
     ```json
     {
@@ -222,10 +197,66 @@ A token carrying the username the user already has (in any letter case) stores n
       "code": "auth/webhook-validation-failed"
     }
     ```
-    Returned when the JWT names a user this project doesn't have yet and your `user.created` [validation webhook](/v8/webhooks) rejects them. `error` carries the `message` your webhook returned (`User validation failed.` when it returned none). No user is created.
+    Returned when the token would create a new user and your `user.created` [validation webhook](/v8/webhooks) rejects them. `error` carries the `message` your webhook returned (`User validation failed.` when it returned none). No user is created.
+  </Accordion>
+  <Accordion title="Missing JWT Keys — 403">
+    ```json
+    {
+      "error": "Missing JWT keys.",
+      "code": "auth/missing-keys"
+    }
+    ```
+    The project has no key pair yet. Create one under **Settings → Secrets → JWT Keys** in the dashboard.
+  </Accordion>
+  <Accordion title="Invalid Token — 403">
+    ```json
+    {
+      "error": "Invalid token.",
+      "code": "auth/invalid-token"
+    }
+    ```
+    The token isn't a JWT, isn't signed with `RS256` by the project's current or previous private key, is past its `exp`, or is before its `nbf`.
+  </Accordion>
+  <Accordion title="Project ID Mismatch — 403">
+    ```json
+    {
+      "error": "Project ID mismatch.",
+      "code": "auth/project-mismatch"
+    }
+    ```
+    The `iss` claim in the JWT does not match the request project ID.
+  </Accordion>
+  <Accordion title="Username Already Taken — 409">
+    ```json
+    {
+      "error": "Username already taken.",
+      "code": "auth/username-taken",
+      "param": "username"
+    }
+    ```
+    A new user's `userData.username` is taken, in any letter case.
+  </Accordion>
+  <Accordion title="Duplicate User Field — 409">
+    ```json
+    {
+      "error": "A user with this <field> already exists in this project.",
+      "code": "auth/duplicate-field",
+      "param": "<field>"
+    }
+    ```
+    The token would give an existing user an `email` or `username` another user
+    has, or two requests raced for the same value. `param` names the field. The code is
+    `auth/username-taken`, `auth/email-taken` or `auth/foreign-id-taken` when
+    the field is one of those, `auth/duplicate-field` for any other.
   </Accordion>
 </AccordionGroup>
+
+**Rate limit:** 50 requests per 5 minutes per IP. Exceeding it returns `429` `request/rate-limited`, with `Too many attempts, please try again shortly.` as `error`.
 
 ## See Also
 
 - [External Auth guide](/v8/sdk/authentication/external)
+- [`verifyExternalUser`](/v8/node-sdk/auth#verifyexternaluser) in `@sublay/node`
+- [`verifyExternalUser`](/v8/js-sdk/auth#verifyexternaluser) in `@sublay/js`
+- [Fetch or Create User by Foreign ID](/v8/api-reference/users/fetch-or-create-user-by-foreign-id)
+- [Request Access Token](/v8/api-reference/auth/request-access-token)

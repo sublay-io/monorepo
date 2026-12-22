@@ -3,17 +3,17 @@ title: "Auth"
 description: "Sign up, sign in, manage tokens, and handle password and email-verification flows for the end user"
 ---
 
-The `auth` module handles authentication for the current end user. Use it to register and log in users, rotate tokens, and run password and email-verification flows.
+The `auth` module handles authentication for the current end user. Use it to register and log in users, rotate tokens, and run password and email-verification flows. It needs no bundle.
 
 <Note>
-  These functions run as the end user — there is no API key and no actor user ID. `signIn`, `signUp`, and `verifyExternalUser` automatically store the returned tokens, and `signOut` clears them (see the auth section of the SDK overview).
+  These functions run as the end user — there is no key and no actor user ID. In SDK-managed mode, `signIn`, `signUp` (when it returns a session), `verifyExternalUser` and `requestNewAccessToken` store the returned tokens in the client's memory and report them through `onAuthChange`, and `signOut` clears them. The SDK doesn't persist them; save them from `onAuthChange` (see [Authentication](/v8/js-sdk/overview#authentication)). In host-managed mode nothing is stored.
 </Note>
 
 ---
 
 ### signUp
 
-Registers a new user and stores the returned tokens.
+Registers a new user and starts a session for them, storing the returned tokens. The new user has the role `visitor`.
 
 **Endpoint:** [`POST /auth/sign-up`](/v8/api-reference/auth/sign-up)
 
@@ -33,11 +33,11 @@ if ("accessToken" in result) {
 ```
 
 <ParamField body="email" type="string" required>
-  The user's email address, up to 255 characters.
+  The user's email address, up to 255 characters. Stored lowercase; one that already has an account gets `409 auth/email-taken` (unless the project requires email verification before sign-in).
 </ParamField>
 
 <ParamField body="password" type="string" required>
-  The user's plain-text password (hashed server-side).
+  The user's plain-text password, at least 6 characters (hashed server-side).
 </ParamField>
 
 <ParamField body="name" type="string | null">
@@ -45,7 +45,7 @@ if ("accessToken" in result) {
 </ParamField>
 
 <ParamField body="username" type="string | null">
-  Unique username for the user. `null` or an empty string for none.
+  Unique username: 3 to 30 letters, digits, `_` or `-`, stored lowercase. A taken one gets `409 auth/username-taken`. `null` or an empty string for none.
 </ParamField>
 
 <ParamField body="avatar" type="string | null">
@@ -91,23 +91,25 @@ if ("accessToken" in result) {
 **Returns:** `Promise<SignUpResponse | EmailVerificationRequiredResponse>`: `{ success: true, user, accessToken, refreshToken }`, or, when the project requires email verification before sign-in, `{ success: true, emailVerificationRequired: true, verificationId? }` with no tokens. Tokens are stored only when they come back.
 
 ```typescript
-const result = await sublay.auth.signUp({
-  email: "user@example.com",
-  password: "s3cur3P@ss",
-  emailVerification: { mode: "code" },
-});
+const email = "user@example.com";
+const password = "s3cur3P@ss";
+const result = await sublay.auth.signUp({ email, password, emailVerification: { mode: "code" } });
 
 if ("emailVerificationRequired" in result) {
-  // No session yet: confirm the emailed code, then sign in.
+  // No session yet: ask for the emailed code, confirm it, then sign in.
+  const code = window.prompt("Enter the code we emailed you") ?? "";
   await sublay.auth.verifyEmail({ token: code, verificationId: result.verificationId });
+  await sublay.auth.signIn({ email, password });
 }
 ```
+
+**Errors:** `400 auth/invalid-body` (with `param`), `400 auth/webhook-validation-failed`, `409 auth/email-taken`, `409 auth/username-taken`. Upload and storage errors are on the [endpoint page](/v8/api-reference/auth/sign-up#error-responses).
 
 ---
 
 ### signIn
 
-Authenticates with email/password and stores the returned tokens.
+Authenticates with email/password, starts a new session and stores the returned tokens. The user's other sessions are left as they are. A suspended user signs in normally; `user.suspensions` lists the active suspensions.
 
 **Endpoint:** [`POST /auth/sign-in`](/v8/api-reference/auth/sign-in)
 
@@ -119,7 +121,7 @@ const { user, accessToken, refreshToken } = await sublay.auth.signIn({
 ```
 
 <ParamField body="email" type="string" required>
-  The user's email address.
+  The user's email address, matched in any letter case.
 </ParamField>
 
 <ParamField body="password" type="string" required>
@@ -130,17 +132,28 @@ const { user, accessToken, refreshToken } = await sublay.auth.signIn({
   How the new confirmation email is sent when sign-in is refused because the account's email isn't confirmed. Ignored when the project doesn't require email verification before sign-in.
 </ParamField>
 
-**Returns:** `Promise<{ success: true; user: AuthUser; accessToken: string; refreshToken: string }>`
+**Returns:** `Promise<{ success: true; user: AuthUser; accessToken: string; refreshToken: string }>` (see [AuthUser](/v8/data-models/user#authuser))
+
+**Errors:** `401 auth/invalid-credentials` — the same for an unknown email, an account with no password and a wrong password. `403 auth/email-not-verified`, below. A failed sign-in leaves the stored tokens as they were.
 
 When the project requires email verification before sign-in and the account's email isn't confirmed, a correct password rejects with a `403` whose body is `EmailNotVerifiedErrorBody` (`{ error, code: "auth/email-not-verified", verificationId? }`), and a new confirmation email is sent (unless one went out in the last 10 minutes):
 
 ```typescript
+const email = "user@example.com";
+const password = "s3cur3P@ss";
+
 try {
   await sublay.auth.signIn({ email, password, emailVerification: { mode: "code" } });
 } catch (err: any) {
   const body = err.response?.data;
-  if (body?.code === "auth/email-not-verified") {
-    // Ask for the emailed code and confirm it with body.verificationId.
+  if (body?.code === "auth/email-not-verified" && body.verificationId) {
+    const code = window.prompt("Enter the code we emailed you") ?? "";
+    await sublay.auth.verifyEmail({ token: code, verificationId: body.verificationId });
+    await sublay.auth.signIn({ email, password });
+  } else if (body?.code === "auth/invalid-credentials") {
+    console.warn("Incorrect email or password.");
+  } else {
+    throw err;
   }
 }
 ```
@@ -149,7 +162,7 @@ try {
 
 ### signOut
 
-Signs the user out (revokes the refresh token) and clears stored tokens.
+Ends the current session on the server and clears the stored tokens. The user's other sessions stay signed in.
 
 **Endpoint:** [`POST /auth/sign-out`](/v8/api-reference/auth/sign-out)
 
@@ -187,9 +200,18 @@ The whole argument is optional.
 </ParamField>
 
 ```typescript
-await sublay.auth.signOut({
-  pushDevice: { platform: "web", subscription },
-});
+const registration = await navigator.serviceWorker.ready;
+const json = (await registration.pushManager.getSubscription())?.toJSON();
+if (json?.endpoint && json.keys?.p256dh && json.keys?.auth) {
+  await sublay.auth.signOut({
+    pushDevice: {
+      platform: "web",
+      subscription: { endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth } },
+    },
+  });
+} else {
+  await sublay.auth.signOut();
+}
 ```
 
 <Warning>
@@ -250,27 +272,31 @@ about it.
 
 ### verifyExternalUser
 
-Exchanges a host-issued user JWT for Sublay tokens and stores them. Use this when your app manages its own auth.
+Exchanges a JWT your server signed for a user of your own auth system for a Sublay session, creating or updating the Sublay user, and stores the tokens. Use this when your app manages its own auth. See [External Auth](/v8/sdk/authentication/external).
 
 **Endpoint:** [`POST /auth/verify-external-user`](/v8/api-reference/auth/verify-external-user)
 
 ```typescript
-const { user, accessToken, refreshToken } = await sublay.auth.verifyExternalUser({
-  userJwt: signedJwt,
-});
+// Your own endpoint returns a token your server signed for the signed-in user.
+const res = await fetch("/api/sublay-token", { credentials: "include" });
+const { token } = (await res.json()) as { token: string };
+
+const { user } = await sublay.auth.verifyExternalUser({ userJwt: token });
 ```
 
 <ParamField body="userJwt" type="string" required>
-  A JWT issued by your application, containing user identity claims.
+  A JWT your server signed with your project's RSA private key (`RS256`). Its `sub` is your user's ID (stored as `foreignId`), `iss` your project ID, and `userData` optional profile fields. See [Verify External User](/v8/api-reference/auth/verify-external-user#the-signed-token).
 </ParamField>
 
-**Returns:** `Promise<{ success: true; user: AuthUser; accessToken: string; refreshToken: string }>`
+**Returns:** `Promise<{ success: true; user: AuthUser; accessToken: string; refreshToken: string }>` (see [AuthUser](/v8/data-models/user#authuser))
+
+**Errors:** `400 auth/invalid-body` (a bad claim, with `param`), `403 auth/invalid-token` (bad signature or expired), `403 auth/project-mismatch`, `409 auth/username-taken`.
 
 ---
 
 ### requestNewAccessToken
 
-Manually rotates the access token using a refresh token. In SDK-managed mode this happens automatically when a request fails with a `401` or `403` that has no error `code` (a missing or expired access token).
+Manually rotates the access token using a refresh token. In SDK-managed mode this happens automatically when a request fails with a `401` or `403` that has no error `code` (a missing or expired access token). With no refresh token passed or stored, it rejects with a plain `Error` before sending anything.
 
 **Endpoint:** [`POST /auth/request-new-access-token`](/v8/api-reference/auth/request-access-token)
 
@@ -289,6 +315,8 @@ The whole argument is optional.
 </Note>
 
 **Returns:** `Promise<{ success: true; accessToken: string; refreshToken: string; user: AuthUser }>`
+
+**Errors:** `401 auth/token-reuse-detected`, `403 auth/refresh-token-mismatch` (the session ended: signed out, a password change or reset, or the user was deleted), `403 auth/refresh-token-malformed` (expired or not a refresh token), `403 auth/email-not-verified`. Treat each as the end of the session: call `signOut()` to clear the stored tokens. A failed refresh leaves them as they were.
 
 ---
 

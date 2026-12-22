@@ -10,9 +10,11 @@ description: "Delete a file and all its variants from storage"
 | **Bundle** | [`files-images`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Deletes a file record and removes all associated storage objects. For image files, all generated variants are also deleted.
+Deletes a file record and removes all associated storage objects. For image files, all generated variants are also deleted. The removed bytes stop counting toward the project's file storage.
 
-**The owner deletes:** a file with an owner is deleted only as that user — with their own access token, or with a service key naming them in `actingUserId`, and the request then runs exactly as theirs (suspension included). An app-owned file (uploaded without an `actingUserId`) is deleted only by a service key naming nobody; a user token gets `403`.
+**The owner deletes:** a file with an owner is deleted only as that user — with their own access token, or with a service key naming them in `actingUserId`, and the request then runs exactly as theirs. A [suspended](/v8/sdk/moderation/suspensions) owner can't delete (`403 user/suspended`). An app-owned file (`userId` `null`: uploaded by a service key naming nobody, or uploaded by a user whose account was since deleted) is deleted only by a service key naming nobody; a user token gets `403`.
+
+Nothing deletes an unattached file automatically: files uploaded through [Upload File](/v8/api-reference/storage/upload-file) or [Upload Image](/v8/api-reference/storage/upload-image) stay stored, and counted, until they are deleted here.
 
 The owner can delete any of their files here except these, refused with `409 storage/file-attached`:
 
@@ -35,7 +37,7 @@ A file whose comment was deleted belongs to nothing, as does a file whose record
 ## Query Parameters
 
 <ParamField query="actingUserId" type="string">
-  Service key only: the user this delete acts as. Required when the file has an owner: name the owner (naming anyone else gets `403`). Leave it out only for an app-owned file. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 storage/acting-user-not-allowed`).
+  Service key only: the user this request acts as. Without it, the key may delete only an app-owned file; a file with an owner gets `400 storage/missing-user-id`. With it, name the owner: naming anyone else gets `403 storage/forbidden`. A user token always acts as its own user and must not send it, and neither may a request with no credentials (`400 storage/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -49,6 +51,12 @@ A file whose comment was deleted belongs to nothing, as does a file whose record
     Returned when `fileId` isn't a valid UUID. Checked before sign-in, permissions and the endpoint's other checks.
     ```json
     { "error": "Invalid file id: expected a UUID.", "code": "storage/invalid-params", "param": "fileId" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Query — 400">
+    Returned when `actingUserId` isn't a UUID. Other query parameters are ignored.
+    ```json
+    { "error": "…", "code": "storage/invalid-query", "param": "actingUserId" }
     ```
   </Accordion>
   <Accordion title="Missing User ID — 400">
@@ -65,13 +73,25 @@ A file whose comment was deleted belongs to nothing, as does a file whose record
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "storage/acting-user-not-allowed" }
     ```
   </Accordion>
+  <Accordion title="Suspended — 403">
+    The file's owner, as the request acts, is [suspended](/v8/sdk/moderation/suspensions). Nothing is deleted. `endDate` is `null` for a suspension with no end.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
   <Accordion title="Forbidden — 403">
     Returned when the acting user doesn't own the file, or when a user token, or a service key naming a user, deletes an app-owned file.
     ```json
     { "error": "Only the file's owner can delete it.", "code": "storage/forbidden" }
     ```
   </Accordion>
-  <Accordion title="Not Found — 404">
+  <Accordion title="File Not Found — 404">
     ```json
     { "error": "File not found.", "code": "storage/file-not-found" }
     ```
@@ -113,9 +133,13 @@ A file whose comment was deleted belongs to nothing, as does a file whose record
     { "error": "This file belongs to a conversation's avatar, so it can't be deleted here. Remove it through the conversation's update: list its id in `removeFileIds`.", "code": "storage/file-attached" }
     ```
   </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    { "error": "Failed to delete file.", "code": "storage/server-error" }
-    ```
-  </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [Node SDK: `deleteFile`](/v8/node-sdk/storage#deletefile)
+- [JS SDK: `deleteFile`](/v8/js-sdk/storage#deletefile)
+- [Fetch File](/v8/api-reference/storage/fetch-file)
+- [Upload File](/v8/api-reference/storage/upload-file)
+- [Upload Image](/v8/api-reference/storage/upload-image)
+- [File data model](/v8/data-models/file)

@@ -3,9 +3,60 @@ title: "File"
 description: "The File and FileImage interface shapes for uploaded media"
 ---
 
-A `File` record represents a file uploaded to Sublay's storage system. Files can be attached to users (avatars, banners), entities, events, comments, chat messages, conversations (avatars) or spaces. An image uploaded as an image (an `images` list, a slot such as `avatarFile` or `coverFile`, or [Upload Image](/v8/api-reference/storage/upload-image)) is processed, and carries an `image` extension with variants at multiple sizes. A file uploaded in a `files` list or through [Upload File](/v8/api-reference/storage/upload-file) is stored as uploaded.
+A `File` record represents a file uploaded to Sublay's storage system, with the `files-images` [bundle](/v8/bundles). Files can be attached to users (avatars, banners), entities, events, comments, chat messages, conversations (avatars) or spaces. An image uploaded as an image (an `images` list, a slot such as `avatarFile` or `coverFile`, or [Upload Image](/v8/api-reference/storage/upload-image)) is processed, and carries an `image` extension with variants at multiple sizes. A file uploaded in a `files` list or through [Upload File](/v8/api-reference/storage/upload-file) is stored as uploaded.
 
 A File has the same shape everywhere it is returned: embedded in a record, from both storage uploads, and from [Fetch File](/v8/api-reference/storage/fetch-file).
+
+## Properties
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `id` | `string` | Unique file identifier (UUID). |
+| `userId` | `string \| null` | The file's owner: the uploader, or the user a service key named in `actingUserId`. `null` for an app-owned file (uploaded by a service key naming nobody, or by a user whose account was since deleted), which only a service key naming nobody may delete. |
+| `entityId` | `string \| null` | The entity this file is attached to. |
+| `eventId` | `string \| null` | The event this file is attached to. |
+| `commentId` | `string \| null` | The comment this file is attached to. |
+| `chatMessageId` | `string \| null` | The chat message this file is attached to. |
+| `spaceId` | `string \| null` | The space this file is associated with. It is set on a space's own avatar and banner; older files (an entity's or event's files, or a `POST /storage` upload associated with a space) may also carry a space. |
+| `type` | `"image" \| "video" \| "audio" \| "document" \| "archive" \| "other"` | The file category, from `originalMimeType`. A processed image is always `"image"`. See [File type](#file-type). |
+| `originalPath` | `string` | Signed link to the original file. Stops working at `linksExpireAt`. |
+| `originalSize` | `number` | Size in bytes of the stored original. A processed image's original is stored shrunk to its image area's original max size, set in the project's [upload settings](/v8/sdk/storage/upload-settings) (by default 1024 px on the longest side for avatars, 2048 for comment and chat images, 2560 for the others), and this is its size as stored. |
+| `originalMimeType` | `string` | The stored file's MIME type: for a file stored as uploaded, the uploaded type checked against the file's contents (see [Stored MIME type](#stored-mime-type)); for a processed image, `image/<format>` of the stored original (e.g. `"image/webp"`). |
+| `position` | `number` | Display order when multiple files are attached to the same record: the first file is `0`, and each file added later takes the next number. An event cover is `-1`, so it sorts before the event's other files; an older cover may be `0`. Find an event's cover by `coverImageId`, not by position. |
+| `metadata` | `Record<string, any>` | Key-value data for this file: the uploader's own keys (storage uploads only), plus the server's `originalFilename` and, on an image, `originalFormat` and `originalDimensions` (the uploaded image's own format and size). |
+| `linksExpireAt` | `string` | When every link on this File stops working (ISO 8601): midnight UTC at the end of the day after the read, so 24 to 48 hours after it. See [File links](#file-links). |
+| `image` | `FileImage \| null` | Processed image variants: the image data of a processed image (uploaded through `images`, a slot or Upload Image), `null` for every other file, an image sent in `files` or through Upload File included (it is stored as uploaded, so its `type` is `"image"` but it has no variants). |
+| `createdAt` | `string` | When the file was uploaded (ISO 8601). |
+| `updatedAt` | `string` | When the file record was last updated (ISO 8601). |
+
+## FileImage
+
+For processed images, the `image` field contains processing results and variant URLs.
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `originalWidth` | `number` | Width in pixels of the stored original (after it is shrunk to its image area's original max size). |
+| `originalHeight` | `number` | Height in pixels of the stored original (after it is shrunk to its image area's original max size). |
+| `variants` | `Record<string, FileImageVariant>` | Processed variants keyed by variant name. The names are the image area's, set in the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) (by default `small`, `medium` and `large` for avatars, and `thumbnail`, `medium` and `large` or a subset for other images). An image keeps the names it was processed with when the settings change later. |
+| `processingStatus` | `"completed" \| "failed"` | Whether image processing succeeded. |
+| `processingError` | `string \| null` | Error message if processing failed. |
+| `format` | `string` | The stored file's format: `"webp"`, `"jpeg"` or `"png"`, from the image area's rule (`"webp"` by default). |
+| `quality` | `number` | The output quality used (1–100), from the image area's rule in the project's upload settings (default `85`). It applies to JPEG and WebP. |
+| `exifStripped` | `boolean` | The image area's Strip EXIF setting when the image was processed (`true` by default): `true` means the image was first turned upright from its EXIF orientation. No processed image keeps EXIF data (camera, location) either way. |
+| `createdAt` | `string` | When the image record was created (ISO 8601). |
+| `updatedAt` | `string` | When the image record was last updated (ISO 8601). |
+
+## FileImageVariant
+
+Each entry in `FileImage.variants` has this shape:
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `publicPath` | `string` | Signed link to this variant. Stops working at the File's `linksExpireAt`. |
+| `width` | `number` | Width of this variant in pixels. |
+| `height` | `number` | Height of this variant in pixels. |
+| `size` | `number` | File size of this variant in bytes. |
+| `format` | `string` | Format of this variant (e.g. `"webp"`, `"jpeg"`). |
 
 ## When File Records Come Back
 
@@ -15,9 +66,35 @@ A record's files are uploaded, replaced and removed through that record's own re
 
 ## File Links
 
-Every link in a File (`originalPath`, and each variant's `publicPath`) is a signed link that stops working at the File's `linksExpireAt`, 24 to 48 hours after it was read. Within one UTC day the same file always gets the same link, so browser and image caches keep working.
+Every link in a File (`originalPath`, and each variant's `publicPath`) is a signed link that stops working at the File's `linksExpireAt`. A link looks like this:
+
+```
+https://api.sublay.io/files/<projectId>/<stored path>?exp=<unix seconds>&sig=<signature>
+```
+
+`exp` is midnight UTC at the end of the day after the read, the same instant as `linksExpireAt`, so a link lives 24 to 48 hours. Within one UTC day the same file always gets the same link, so browser and image caches keep working; a link read a day later is a different one. The second-to-last path segment is the file's `id`. Use a link exactly as returned: a changed path, `exp` or `sig` is refused.
 
 A file's links come only with a record the viewer can see. To get fresh links, read the record again, or send the file's `id` to [Refresh File Links](/v8/api-reference/storage/refresh-file-links), which answers only for files the viewer can still see. Store a file's `id`, never its link. In React and React Native, render a File through [useFileLinks](/v8/hooks/storage/use-file-links) and its links are refreshed when they expire; the components installed with `sublay add` already do this for avatars.
+
+### Opening a Link
+
+A link needs no credentials: the signature is the proof, so anyone holding an unexpired link can load the file. Each load counts toward the project's monthly download (egress) usage, not its API calls or active users.
+
+A working link answers `302` with a redirect to the file in storage, which serves the bytes, `Range` requests included. The redirect may be cached for up to an hour by a CDN and two minutes by the browser (`Cache-Control: public, s-maxage=…, max-age=…`), never past `exp`. Every error answer is `no-store` JSON:
+
+| Status | Code | When |
+|--------|------|------|
+| `400` | `project/invalid-id` | The project id in the link isn't a valid id. |
+| `403` | `files/invalid-link` | The path, `exp` or `sig` was changed or is missing, or the link never came from Sublay. |
+| `403` | `files/link-expired` | The link is past `exp`. Get a fresh one by reading the record again, or from [Refresh File Links](/v8/api-reference/storage/refresh-file-links). |
+| `404` | `files/not-found` | The file is no longer stored. |
+| `404` | `project/not-found` | The project id in the link names no project. |
+| `429` | `project/quota-reached` | The project is over its plan's monthly download limit, on the free plan or with **Stay within plan limits** chosen in the dashboard's billing settings. |
+| `502` | `files/storage-error` | Storage didn't answer. Try again. |
+
+```json
+{ "error": "This file link has expired. Get a fresh one by reading the record again, or from POST /files/links.", "code": "files/link-expired" }
+```
 
 ### Shown or Downloaded
 
@@ -40,13 +117,25 @@ A file can be seen by whoever can see the record it belongs to:
 
 A file whose record was deleted is shown to nobody. A service key sees what the user named in `actingUserId` sees; naming nobody, it sees files that belong to nothing and those anyone can see.
 
+## Storage Usage and Deletion
+
+Every stored byte counts toward the project's file storage: a file stored as uploaded counts its size, and a processed image counts its stored original plus every variant. An upload that would pass the plan's limit is refused with `429 project/quota-reached` on the free plan or with **Stay within plan limits** chosen in the dashboard's billing settings; nothing in the request is stored. A request that fails part-way stores nothing either.
+
+A file is deleted, with its variants, and stops counting when:
+
+- it is deleted through [Delete File](/v8/api-reference/storage/delete-file) (only a file attached to nothing), or removed with `removeFileIds` or replaced through its record's update;
+- its record is deleted: a comment, a chat message, an event, a space, a conversation, or an entity deleted permanently or as a ghost (a soft-deleted entity keeps its files until it is purged; see [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes));
+- the user who wrote the record, or whose avatar or banner it is, deletes their account.
+
+Nothing else removes a file. A file uploaded through [Upload File](/v8/api-reference/storage/upload-file) or [Upload Image](/v8/api-reference/storage/upload-image) stays until it is deleted; when its owner's account is deleted it stays too, with `userId` `null`, and only a service key naming nobody can then delete it.
+
 ## Accepted Files
 
 Every upload takes at most 50 MB per file, 20 files per request (all file fields together) and 250 MB for the whole request. A project can lower the per-file limit and narrow the file types for each kind of upload ([Upload settings](/v8/sdk/storage/upload-settings)).
 
 **Image fields** (`images`, `avatarFile`, `bannerFile`, `coverFile`, and [Upload Image](/v8/api-reference/storage/upload-image)) take JPEG, PNG, WebP, AVIF and TIFF. Each image is decoded and processed, so:
 
-- a file sent with another type is refused with `400 <area>/unsupported-file-type`, `param` naming its field. A GIF gets a message pointing to `files`, since processing keeps one frame and would drop the animation; send a GIF in `files` (or to [Upload File](/v8/api-reference/storage/upload-file)), where it is stored as uploaded. HEIC isn't supported: convert it to JPEG (most phones and image pickers can). BMP and SVG aren't taken either.
+- a file sent with another type, or none, is refused with `400 <area>/unsupported-file-type`, `param` naming its field. A GIF gets a message pointing to `files`, since processing keeps one frame and would drop the animation; send a GIF in `files` (or to [Upload File](/v8/api-reference/storage/upload-file)), where it is stored as uploaded. HEIC isn't supported: convert it to JPEG (most phones and image pickers can). BMP and SVG aren't taken either.
 - a file whose contents aren't one of the accepted formats, whatever type it was sent with, is refused with `422 <area>/invalid-image`.
 
 **File fields** (`files`, and [Upload File](/v8/api-reference/storage/upload-file)) take any file except:
@@ -93,57 +182,6 @@ A file in a file field is stored byte for byte. Its `originalMimeType` is the ty
 | `document` | `application/pdf`, `application/msword`, `application/rtf`, `text/rtf`, `text/plain`, `text/csv`, `text/markdown`, `application/json`, `application/epub+zip`, `application/vnd.openxmlformats-officedocument.*`, `application/vnd.oasis.opendocument.*`, `application/vnd.ms-*` (except `application/vnd.ms-fontobject`), `application/vnd.apple.pages`, `application/vnd.apple.numbers`, `application/vnd.apple.keynote`, `application/x-iwork-pages-sffpages`, `application/x-iwork-numbers-sffnumbers`, `application/x-iwork-keynote-sffkey` |
 | `archive` | `application/zip`, `application/x-zip-compressed`, `application/x-7z-compressed`, `application/vnd.rar`, `application/x-rar-compressed`, `application/x-tar`, `application/gzip`, `application/x-gzip`, `application/x-bzip2`, `application/x-xz` |
 | `other` | anything else |
-
-## File
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `id` | `string` | Unique file identifier (UUID). |
-| `userId` | `string \| null` | The file's owner: the uploader, or the user a service key named in `actingUserId`. `null` for an app-owned file (uploaded by a service key naming nobody), which only a service key naming nobody may delete. |
-| `entityId` | `string \| null` | The entity this file is attached to. |
-| `eventId` | `string \| null` | The event this file is attached to. |
-| `commentId` | `string \| null` | The comment this file is attached to. |
-| `chatMessageId` | `string \| null` | The chat message this file is attached to. |
-| `spaceId` | `string \| null` | The space this file is associated with. It is set on a space's own avatar and banner; older files (an entity's or event's files, or a `POST /storage` upload associated with a space) may also carry a space. |
-| `type` | `"image" \| "video" \| "audio" \| "document" \| "archive" \| "other"` | The file category, from `originalMimeType`. A processed image is always `"image"`. See [File type](#file-type). |
-| `originalPath` | `string` | Signed link to the original file. Stops working at `linksExpireAt`. |
-| `originalSize` | `number` | Size in bytes of the stored original. A processed image's original is stored shrunk to its image area's original max size, set in the project's [upload settings](/v8/sdk/storage/upload-settings) (by default 1024 px on the longest side for avatars, 2048 for comment and chat images, 2560 for the others), and this is its size as stored. |
-| `originalMimeType` | `string` | The stored file's MIME type: for a file stored as uploaded, the uploaded type checked against the file's contents (see [Stored MIME type](#stored-mime-type)); for a processed image, `image/<format>` of the stored original (e.g. `"image/webp"`). |
-| `position` | `number` | Display order when multiple files are attached to the same record: the first file is `0`, and each file added later takes the next number. An event cover is `-1`, so it sorts before the event's other files; an older cover may be `0`. Find an event's cover by `coverImageId`, not by position. |
-| `metadata` | `Record<string, any>` | Key-value data for this file: the uploader's own keys (storage uploads only), plus the server's `originalFilename` and, on an image, `originalFormat` and `originalDimensions` (the uploaded image's own format and size). |
-| `linksExpireAt` | `string` | When every link on this File stops working (ISO 8601), 24 to 48 hours after it was read. See [File links](#file-links). |
-| `image` | `FileImage \| null` | Processed image variants: the image data of a processed image (uploaded through `images`, a slot or Upload Image), `null` for every other file, an image sent in `files` or through Upload File included (it is stored as uploaded, so its `type` is `"image"` but it has no variants). |
-| `createdAt` | `Date` | When the file was uploaded. |
-| `updatedAt` | `Date` | When the file record was last updated. |
-
-## FileImage
-
-For processed images, the `image` field contains processing results and variant URLs.
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `originalWidth` | `number` | Width in pixels of the stored original (after it is shrunk to its image area's original max size). |
-| `originalHeight` | `number` | Height in pixels of the stored original (after it is shrunk to its image area's original max size). |
-| `variants` | `Record<string, FileImageVariant>` | Processed variants keyed by variant name. The names are the image area's, set in the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) (by default `small`, `medium` and `large` for avatars, and `thumbnail`, `medium` and `large` or a subset for other images). An image keeps the names it was processed with when the settings change later. |
-| `processingStatus` | `"completed" \| "failed"` | Whether image processing succeeded. |
-| `processingError` | `string \| null` | Error message if processing failed. |
-| `format` | `string` | The stored file's format: `"webp"`, `"jpeg"` or `"png"`, from the image area's rule (`"webp"` by default). |
-| `quality` | `number` | The output quality used (1–100), from the image area's rule in the project's upload settings (default `85`). |
-| `exifStripped` | `boolean` | Whether EXIF metadata was removed from the output, from the image area's rule (stripped by default). |
-| `createdAt` | `Date` | When the image record was created. |
-| `updatedAt` | `Date` | When the image record was last updated. |
-
-## FileImageVariant
-
-Each entry in `FileImage.variants` has this shape:
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `publicPath` | `string` | Signed link to this variant. Stops working at the File's `linksExpireAt`. |
-| `width` | `number` | Width of this variant in pixels. |
-| `height` | `number` | Height of this variant in pixels. |
-| `size` | `number` | File size of this variant in bytes. |
-| `format` | `string` | Format of this variant (e.g. `"webp"`, `"jpeg"`). |
 
 ## See Also
 

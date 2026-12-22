@@ -12,20 +12,22 @@ description: "Get fresh signed links for files whose links expired"
 
 Every file link Sublay returns stops working at its File's `linksExpireAt`, 24 to 48 hours after it was read (see [File links](/v8/data-models/file#file-links)). This endpoint returns fresh Files, with new links, for files the viewer can still see: send the ids of the files whose links expired. Opened directly, a link shows the file in the browser only for an image (except SVG), audio, video, PDF or plain-text file; any other file downloads, and `<img>`, `<video>` and `<audio>` still load it ([Shown or downloaded](/v8/data-models/file#shown-or-downloaded)).
 
-A file the viewer can't see, or one that doesn't exist, is left out of the answer, with no reason given. A viewer who has lost access to a file's record gets no fresh link for it.
+A file the viewer can't see, or one that doesn't exist, is left out of the answer, with no reason given. A viewer who has lost access to a file's record gets no fresh link for it. Nothing is changed.
 
-Open to a user token, a service key, or no credentials. A service key sees what the user named in `actingUserId` sees; naming nobody, it sees files that belong to nothing and those anyone can see. With no credentials, only files anyone can see come back.
+Links are signed for whole UTC days: within one UTC day a file always gets the same link. A refresh on the same UTC day as the read that gave the link returns that same link and `linksExpireAt`; ask once the old link has expired (or after midnight UTC) to get a later one.
+
+Open to a user token, a service key, or no credentials. A service key sees what the user named in `actingUserId` sees; naming nobody, it sees files that belong to nothing and those anyone can see. With no credentials, only files anyone can see come back (never a file that belongs to nothing, nor a chat file).
 
 In React and React Native, [useFileLinks](/v8/hooks/storage/use-file-links) calls this for the Files rendered through it.
 
 ## Body Parameters
 
 <ParamField body="fileIds" type="string[]" required>
-  The ids of the files to refresh: 1 to 100 UUIDs. Each file's id is its `id`, and is also the second-to-last segment of every link to it.
+  The ids of the files to refresh: 1 to 100 UUIDs. Each file's id is its `id`, and is also the second-to-last segment of every link to it. An id sent twice is answered once. Anything else is refused with `400 files/invalid-body`.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Service key only: the user this read acts as. A user token always acts as its own user and must not send it (`400 files/acting-user-not-allowed`).
+  Service key only: the user this request acts as. Without it, the key sees files that belong to nothing and those anyone can see. With it, the answer holds exactly the files that user's own token would get. A user token always acts as its own user and must not send it (`400 files/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
@@ -41,11 +43,11 @@ In React and React Native, [useFileLinks](/v8/hooks/storage/use-file-links) call
       "image": {
         "variants": {
           "thumbnail": {
-            "width": 64,
-            "height": 64,
-            "size": 3200,
+            "width": 320,
+            "height": 240,
+            "size": 9200,
             "format": "webp",
-            "publicPath": "https://api.sublay.io/files/<projectId>/.../thumbnail.webp?exp=1764201600&sig=..."
+            "publicPath": "https://api.sublay.io/files/<projectId>/.../thumbnail_photo.webp?exp=1764201600&sig=..."
           }
         }
       }
@@ -54,17 +56,19 @@ In React and React Native, [useFileLinks](/v8/hooks/storage/use-file-links) call
 }
 ```
 
+The example shortens each File to the fields that change; every File in `data` is complete.
+
 <ResponseField name="data" type="File[]">
-  A full [File](/v8/data-models/file) for each id the viewer can see, in the order asked for (an id sent twice comes back once), with fresh links and a new `linksExpireAt`.
+  A full [File](/v8/data-models/file) for each id the viewer can see, in the order asked for (an id sent twice comes back once), with its links signed for the current day and their `linksExpireAt`. An id that is missing or hidden is left out, so `data` can be shorter than `fileIds`, or empty.
 </ResponseField>
 
 ## Error Responses
 
 <AccordionGroup>
   <Accordion title="Invalid Body — 400">
-    Returned when `fileIds` is missing, empty, longer than 100 or holds a value that isn't a UUID, or the body has a field this endpoint doesn't take.
+    Returned when `fileIds` is missing, empty, longer than 100 or holds a value that isn't a UUID, or the body has a field this endpoint doesn't take. `param` names the field.
     ```json
-    { "error": "...", "code": "files/invalid-body" }
+    { "error": "fileIds: Send at most 100 file ids.", "code": "files/invalid-body", "param": "fileIds" }
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
@@ -79,9 +83,12 @@ In React and React Native, [useFileLinks](/v8/hooks/storage/use-file-links) call
     { "error": "No user with this actingUserId exists in this project.", "code": "files/user-not-found" }
     ```
   </Accordion>
-  <Accordion title="Server Error — 500">
-    ```json
-    { "error": "Failed to refresh file links.", "code": "files/server-error" }
-    ```
-  </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useFileLinks` hook](/v8/hooks/storage/use-file-links)
+- [Node SDK: `refreshFileLinks`](/v8/node-sdk/storage#refreshfilelinks)
+- [JS SDK: `refreshFileLinks`](/v8/js-sdk/storage#refreshfilelinks)
+- [Fetch File](/v8/api-reference/storage/fetch-file)
+- [File links](/v8/data-models/file#file-links)

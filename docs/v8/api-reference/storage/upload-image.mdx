@@ -10,20 +10,24 @@ description: "Upload an image with server-side processing and named variant gene
 | **Bundle** | [`files-images`](/v8/bundles) |
 | **Rate limit** | 20 requests per 5 minutes per IP |
 
-Uploads an image, processes it with the project's rule for standalone images, and stores the original plus its variants. The variants, format, quality, stored original size and EXIF handling are set per project in the dashboard; by default the image gets `thumbnail` (320 px), `medium` (800 px) and `large` (1600 px) WebP variants, each size the longest side, and an original kept up to 2560 px ([Upload settings](/v8/sdk/storage/upload-settings)). The request carries no processing options. Returns the [File](/v8/data-models/file) with its image data and a signed link to every variant. The links expire at the File's `linksExpireAt` ([File links](/v8/data-models/file#file-links)): store the file's `id`, not a link.
+Uploads an image, processes it with the project's rule for standalone images, and stores the original plus its variants. The variants, format, quality, stored original size and EXIF handling are set per project in the dashboard; by default the image gets `thumbnail` (320 px), `medium` (800 px) and `large` (1600 px) WebP variants at quality 85, each size the longest side, and an original kept up to 2560 px, all turned upright from the photo's orientation ([Upload settings](/v8/sdk/storage/upload-settings)). A variant is never larger than the uploaded image. Processed images keep no EXIF data (camera, location). The request carries no processing options. Returns the [File](/v8/data-models/file) with its image data and a signed link to every variant. The links expire at the File's `linksExpireAt` ([File links](/v8/data-models/file#file-links)): store the file's `id`, not a link.
 
-The uploaded file isn't attached to anything: it has no entity, comment, space or event. A file that belongs to a record is sent with that record's own request (for example, the `images` and `files` of [Create Entity](/v8/api-reference/entities/create-entity) or [Create Comment](/v8/api-reference/comments/create-comment), or the cover of [Update Event](/v8/api-reference/events/update-event)).
+The uploaded file isn't attached to anything: it has no entity, comment, space or event, and no endpoint attaches it to one later. A file that belongs to a record is sent with that record's own request (for example, the `images` and `files` of [Create Entity](/v8/api-reference/entities/create-entity) or [Create Comment](/v8/api-reference/comments/create-comment), the avatar of [Update User](/v8/api-reference/users/update-user), or the cover of [Update Event](/v8/api-reference/events/update-event)), where it is processed with that record's own rule. Keep the returned `id` where your app needs it and fetch fresh links by that id.
 
-This endpoint accepts `multipart/form-data`.
+A file attached to nothing can be read by any signed-in user of the project and by a service key, through [Fetch File](/v8/api-reference/storage/fetch-file) or [Refresh File Links](/v8/api-reference/storage/refresh-file-links), given its id ([Who can see a file](/v8/data-models/file#who-can-see-a-file)). Only its owner deletes it ([Delete File](/v8/api-reference/storage/delete-file)); nothing deletes it automatically.
+
+The image is owned by the signed-in user, or by the user a service key names in `actingUserId`; a service key naming nobody uploads an app-owned file. A [suspended](/v8/sdk/moderation/suspensions) user can't upload (`403 user/suspended`). The stored original and every variant count toward the project's file storage, and an upload that would take it past the plan's limit is refused with `429 project/quota-reached` (on the free plan, or with **Stay within plan limits** chosen in the dashboard's billing settings). A refused or failed upload stores nothing.
+
+This endpoint accepts `multipart/form-data`. The sign-in check runs before the body is read, so a request with no credentials gets a bare `401` before its file is uploaded.
 
 ## Body Parameters
 
 <ParamField body="file" type="file" required>
-  The image file to upload: JPEG, PNG, WebP, AVIF or TIFF. Maximum 50 MB, or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits) for standalone images, and from 1 × 1 to 10000 × 10000 px. GIF, HEIC, BMP and SVG aren't taken; send a GIF to [Upload File](/v8/api-reference/storage/upload-file) to keep its animation ([Accepted files](/v8/data-models/file#accepted-files)).
+  The image file to upload: JPEG, PNG, WebP, AVIF or TIFF. Maximum 50 MB, or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits) for standalone images, and at most 10000 px on each side. One file per request. GIF, HEIC, BMP and SVG aren't taken; send a GIF to [Upload File](/v8/api-reference/storage/upload-file) to keep its animation ([Accepted files](/v8/data-models/file#accepted-files)). The file part must be sent with its image type (`image/jpeg`, `image/png`, `image/webp`, `image/avif` or `image/heif` for AVIF, `image/tiff`): a part sent with no type, or as `application/octet-stream`, is refused with `400 storage/unsupported-file-type` before its contents are read.
 </ParamField>
 
 <ParamField body="pathParts" type="string">
-  Stringified JSON array of folder names: sub-folders for the image under the project's base folder for standalone images (`images` unless the project renamed or cleared it). The new file's id is always added after them, so the image and its variants are stored under `<base>/<pathParts>/<fileId>/`. Example: `["avatars", "user-123"]` → `images/avatars/user-123/<fileId>/<filename>`, the file name taking the stored format's extension (`photo.png` stored as WebP is `photo.webp`). Without it, or with an empty array, the image is stored directly under the base folder. Allowed unless the project's settings turn client sub-folders off for standalone images, which gets `400 storage/client-folders-off`. Folders follow the [folder rules](/v8/sdk/storage/upload-settings#folder-rules): converted to characters storage holds (`תמונות` → `tmvnvt`), and an empty or blank folder, or one that is or contains `.` or `..`, or that contains `?`, `#` or an encoded slash, is refused with `400 storage/invalid-body`, `param` `pathParts`, as are folders that, with the base folder, take more than 500 bytes (UTF-8) joined by `/`. The file name (without its extension) is shortened to 185 bytes when it is longer, keeping its start, so the name of every variant (`<variant>_<filename>`) stays within 255 bytes; the upload isn't refused for it.
+  Stringified JSON array of folder names: sub-folders for the image under the project's base folder for standalone images (`images` unless the project renamed or cleared it). The new file's id is always added after them, so the image and its variants are stored under `<base>/<pathParts>/<fileId>/`. Example: `["avatars", "user-123"]` → `images/avatars/user-123/<fileId>/<filename>`, the file name taking the stored format's extension (`photo.png` stored as WebP is `photo.webp`), and each variant stored beside it as `<variant>_<filename>` (`thumbnail_photo.webp`). Without it, or with an empty array, the image is stored directly under the base folder. Allowed unless the project's settings turn client sub-folders off for standalone images, which gets `400 storage/client-folders-off`. Folders follow the [folder rules](/v8/sdk/storage/upload-settings#folder-rules): converted to characters storage holds (`תמונות` → `tmvnvt`), and an empty or blank folder, or one that is or contains `.` or `..`, or that contains `?`, `#` or an encoded slash, is refused with `400 storage/invalid-body`, `param` `pathParts`, as are folders that, with the base folder, take more than 500 bytes (UTF-8) joined by `/`. The file name (without its extension) is shortened to 185 bytes when it is longer, keeping its start, so the name of every variant (`<variant>_<filename>`) stays within 255 bytes; the upload isn't refused for it.
 </ParamField>
 
 <ParamField body="metadata" type="string">
@@ -31,12 +35,12 @@ This endpoint accepts `multipart/form-data`.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  Service key only: the user this request acts as, who owns the uploaded file; the upload runs under that user's own checks. Leave it out to upload an app-owned file with no owning user. A user that doesn't exist returns `404 storage/user-not-found`. A user token always acts as its own user and must not send it (`400 storage/acting-user-not-allowed`).
+  Service key only: the user this request acts as. Without it, the image is app-owned: `userId` is `null`, and only a service key naming nobody can delete it. With it, that user owns the image and the upload runs under their own checks (suspension included). A user that doesn't exist returns `404 storage/user-not-found`. A user token always acts as its own user and must not send it (`400 storage/acting-user-not-allowed`).
 </ParamField>
 
 ## Response
 
-`201 Created` with the [File](/v8/data-models/file), the same shape [Fetch File](/v8/api-reference/storage/fetch-file) returns, its `image` data included. `originalSize`, `originalMimeType` and the image's `originalWidth` and `originalHeight` describe the stored original: the image in the area's output format, shrunk to the area's original max size. The variants are keyed by the area's variant names.
+`201 Created` with the [File](/v8/data-models/file), the same shape [Fetch File](/v8/api-reference/storage/fetch-file) returns, its `image` data included. `originalSize`, `originalMimeType` and the image's `originalWidth` and `originalHeight` describe the stored original: the image in the area's output format, shrunk to the area's original max size. The variants are keyed by the area's variant names (the example shows one of the three). `metadata.originalDimensions` and `originalFormat` keep the uploaded image's own size and format.
 
 ```json
 {
@@ -62,7 +66,7 @@ This endpoint accepts `multipart/form-data`.
         "height": 240,
         "size": 9200,
         "format": "webp",
-        "publicPath": "https://api.sublay.io/files/<projectId>/.../thumbnail.webp?exp=1764201600&sig=..."
+        "publicPath": "https://api.sublay.io/files/<projectId>/.../thumbnail_photo.webp?exp=1764201600&sig=..."
       }
     },
     "processingStatus": "completed",
@@ -193,20 +197,37 @@ This endpoint accepts `multipart/form-data`.
     ```
   </Accordion>
   <Accordion title="Unsupported File Type — 400">
-    The file was sent with a type other than JPEG, PNG, WebP, AVIF or TIFF. Nothing is stored. A file sent as a GIF or HEIC gets this code with the GIF or HEIC message shown under Invalid Image.
+    The file was sent with a type other than JPEG, PNG, WebP, AVIF or TIFF, or with none. Nothing is stored. A file sent as a GIF or HEIC gets this code with the GIF or HEIC message shown under Invalid Image.
 
     ```json
     { "error": "Unsupported image type: image/bmp. Image fields take JPEG, PNG, WebP, AVIF or TIFF.", "code": "storage/unsupported-file-type", "param": "file" }
     ```
+
+    ```json
+    { "error": "Unsupported image type: application/octet-stream. Image fields take JPEG, PNG, WebP, AVIF or TIFF.", "code": "storage/unsupported-file-type", "param": "file" }
+    ```
   </Accordion>
-  <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `storage/unsupported-file-type` or `storage/unexpected-file-field`, with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors).
+  <Accordion title="Upload Refused — 400">
+    A file was sent in a field other than `file`, or more than one file was sent: `storage/unexpected-file-field`, with `param` naming the field. A body that can't be read as `multipart/form-data` gets `400 request/invalid-multipart`. See [Upload errors](/v8/api-reference/getting-started#upload-errors).
+
+    ```json
+    { "error": "Unexpected file field `image`: this endpoint doesn't take a file there, or not that many.", "code": "storage/unexpected-file-field", "param": "image" }
+    ```
   </Accordion>
-  <Accordion title="Not signed in — 401 / 403">
-    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired. Checked before any uploaded file is read, so a request with no credentials gets `401` rather than a body or acting-user error.
+  <Accordion title="Suspended — 403">
+    The user the request acts as is [suspended](/v8/sdk/moderation/suspensions). Nothing is stored. `endDate` is `null` for a suspension with no end.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
   </Accordion>
   <Accordion title="User Not Found — 404">
-    Returned when a service key names an `actingUserId` that isn't a user in this project. Checked before the upload.
+    Returned when a service key names an `actingUserId` that isn't a user in this project. Checked once the body is read, before anything is stored.
 
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "storage/user-not-found" }
@@ -225,8 +246,15 @@ This endpoint accepts `multipart/form-data`.
     { "error": "`file` is over this project's 5 MB per-file limit for images uploads.", "code": "storage/file-too-large", "param": "file" }
     ```
   </Accordion>
+  <Accordion title="Body Too Large — 413">
+    The whole multipart body is over 250 MB. See [Upload errors](/v8/api-reference/getting-started#upload-errors).
+
+    ```json
+    { "error": "The request body is over the 250 MB limit.", "code": "request/body-too-large" }
+    ```
+  </Accordion>
   <Accordion title="Invalid Image — 422">
-    The file can't be read as an image:
+    The file can't be read as an image, or is cut off or corrupt:
 
     ```json
     { "error": "Invalid image file.", "code": "storage/invalid-image", "param": "file" }
@@ -252,9 +280,26 @@ This endpoint accepts `multipart/form-data`.
     { "error": "The image is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "storage/invalid-image", "param": "file" }
     ```
   </Accordion>
-  <Accordion title="Server Error — 500">
+  <Accordion title="Storage Quota Reached — 429">
+    The processed original and variants would take the project past its plan's file-storage limit, on the free plan or with **Stay within plan limits** chosen in the dashboard's billing settings. The check counts the processed bytes, not the uploaded file. Nothing is stored.
+
     ```json
-    { "error": "Failed to upload image.", "code": "storage/server-error" }
+    {
+      "error": "Quota reached for storageFileBytes. Current: 1073000000, Action size: 480000, Limit: 1073741824.",
+      "code": "project/quota-reached",
+      "details": { "current": 1073000000, "actionSize": 480000, "limit": 1073741824, "metric": "storageFileBytes" }
+    }
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useUploadImage` hook](/v8/hooks/storage/use-upload-image)
+- [Node SDK: `uploadImage`](/v8/node-sdk/storage#uploadimage)
+- [JS SDK: `uploadImage`](/v8/js-sdk/storage#uploadimage)
+- [Upload File](/v8/api-reference/storage/upload-file)
+- [Fetch File](/v8/api-reference/storage/fetch-file)
+- [Delete File](/v8/api-reference/storage/delete-file)
+- [Upload settings](/v8/sdk/storage/upload-settings)
+- [File data model](/v8/data-models/file)

@@ -12,73 +12,146 @@ icon: "plug"
 
 ## Overview
 
-Uploads an image to Sublay storage. The server processes it into the variants the project's settings set for standalone images (by default `thumbnail`, `medium` and `large` WebP, see [Upload settings](/v8/sdk/storage/upload-settings)) and returns the [File](/v8/data-models/file) with signed links to the original and every variant. The links expire at the File's `linksExpireAt` ([File links](/v8/data-models/file#file-links)), so store the file's `id`, not a link. The call sends only the image: how it's processed is set per project in the dashboard.
+Uploads an image to Sublay storage. The server processes it into the variants the project's settings set for standalone images (by default `thumbnail` 320 px, `medium` 800 px and `large` 1600 px WebP at quality 85, each size the longest side, see [Upload settings](/v8/sdk/storage/upload-settings)) and returns the [File](/v8/data-models/file) with signed links to the original and every variant. A variant is never larger than the uploaded image, and processed images keep no EXIF data. The links expire at the File's `linksExpireAt` ([File links](/v8/data-models/file#file-links)), so store the file's `id`, not a link, and render the File through [`useFileLinks`](/v8/hooks/storage/use-file-links). The call sends only the image: how it's processed is set per project in the dashboard.
 
-Works in both browser and React Native environments. Provides upload progress tracking.
+For a file that should be stored as it is (a GIF, a document), use [`useUploadFile`](/v8/hooks/storage/use-upload-file).
 
-The uploaded file isn't attached to anything. A file that belongs to a record is sent with that record's own hook (for example, the images of [`useCreateEntity`](/v8/hooks/entities/use-create-entity)).
+The uploaded file isn't attached to anything, and nothing attaches it later. An image that belongs to a record is sent with that record's own hook (for example, the images of [`useCreateEntity`](/v8/hooks/entities/use-create-entity), or the avatar of [`useUser`](/v8/hooks/user/use-user)'s `updateUser`), and is processed with that record's own rule. Keep the returned `id` with your own data: any signed-in user of the project can read a file attached to nothing by its id, only its owner can delete it ([Delete File](/v8/api-reference/storage/delete-file)), and nothing deletes it automatically.
 
-<Note>Requires an authenticated user. The hook uses the private axios instance and will throw if no session is active.</Note>
+The user must be signed in: the image belongs to them. Without a session the request is refused (`SublayError` with `status` `401`). A [suspended](/v8/sdk/moderation/suspensions) user's upload rejects with a `SuspendedError` (`user/suspended`). Nothing in your app's state changes besides the hook's own `uploading` and `progress`.
 
 ## Usage Example
 
+An image picker that uploads the chosen image and shows its `medium` variant:
+
 ```tsx
-import { useUploadImage } from "@sublay/react-js";
+import { useEffect, useState, type ChangeEvent } from "react";
+import {
+  useUploadImage,
+  useFileLinks,
+  useUser,
+  isSublayError,
+  type File as SublayFile,
+} from "@sublay/react-js";
 
-function AvatarUploader() {
+export function PhotoPicker() {
+  const { user } = useUser();
   const { uploadImage, uploading, progress } = useUploadImage();
+  const [photo, setPhoto] = useState<SublayFile | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const current = useFileLinks(photo);
 
-  const handleFile = async (file: File) => {
-    const image = await uploadImage({ file, pathParts: ["avatars"] });
+  // Another account starts with an empty picker.
+  useEffect(() => {
+    setPhoto(null);
+    setError(null);
+  }, [user?.id]);
 
-    saveFileId(image.id); // Store the id: the links below expire
-    console.log(image.image?.variants.medium?.publicPath);
+  if (!user) return <p>Sign in to upload a photo.</p>;
+
+  const handleChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setError(null);
+    try {
+      const uploaded = await uploadImage({ file });
+      // Save uploaded.id with your own record: the links expire.
+      setPhoto(uploaded);
+    } catch (err) {
+      setError(messageFor(err));
+    }
   };
+
+  // A variant the project's settings don't define is missing: fall back to the original.
+  const src = current?.image?.variants.medium?.publicPath ?? current?.originalPath;
 
   return (
     <div>
-      <input type="file" accept="image/*" onChange={e => e.target.files && handleFile(e.target.files[0])} />
-      {uploading && <p>Uploading... {progress}%</p>}
+      <input
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/avif,image/tiff"
+        onChange={handleChange}
+        disabled={uploading}
+      />
+      {uploading && <progress value={progress} max={100} />}
+      {error && <p role="alert">{error}</p>}
+      {src && <img src={src} alt="Uploaded photo" />}
     </div>
   );
 }
+
+function messageFor(err: unknown): string {
+  if (!isSublayError(err)) return "The upload failed. Try again.";
+  switch (err.code) {
+    case "storage/unsupported-file-type":
+    case "storage/invalid-image":
+      return "Choose a JPEG, PNG, WebP, AVIF or TIFF image.";
+    case "storage/file-too-large":
+      return "That image is too large. Choose a smaller one.";
+    case "user/suspended":
+      return "Your account is suspended, so you can't upload images.";
+    case "project/quota-reached":
+      return "Uploads aren't available right now. Try again later.";
+    default:
+      return "The upload failed. Try again.";
+  }
+}
 ```
+
+In React Native and Expo, pass `{ uri, name, type }` from your image picker as `file`. Without `type` the hook sends `image/jpeg`, and the server checks the contents either way. iOS pickers can return HEIC photos, which are refused: convert them to JPEG before uploading (most image pickers have an option for it).
 
 ## Parameters
 
-`uploadImage({ file, pathParts?, metadata?, onProgress? })` takes one object:
+Passed to the returned `uploadImage` function, as one object.
 
 <ParamField body="file" type="BrowserFile | RNFile" required>
-  The image to upload: JPEG, PNG, WebP, AVIF or TIFF, up to 50 MB (or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits) for standalone images). In the browser, pass a standard `File` object. In React Native, pass `{ uri, name, type? }`. A GIF or HEIC image is refused: upload a GIF with [`useUploadFile`](/v8/hooks/storage/use-upload-file) to keep its animation, and convert HEIC to JPEG ([Accepted files](/v8/data-models/file#accepted-files)).
+  The image to upload: JPEG, PNG, WebP, AVIF or TIFF, up to 50 MB (or the project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits) for standalone images). In the browser, pass a standard `File` object. In React Native, pass `{ uri, name, type? }`; without `type` it is sent as `image/jpeg`. At most 10000 px on each side. A missing `file` rejects with a `SublayError` before anything is sent. A GIF or HEIC image is refused: upload a GIF with [`useUploadFile`](/v8/hooks/storage/use-upload-file) to keep its animation, and convert HEIC to JPEG ([Accepted files](/v8/data-models/file#accepted-files)).
 </ParamField>
 
 <ParamField body="pathParts" type="string[]">
-  Sub-folders for the stored image, under the project's base folder for standalone images (`images` by default), sent as the top-level `pathParts` field. The new file's id is always added after them (`<base>/<pathParts>/<fileId>/<filename>`, the file name taking the stored format's extension). Allowed unless the project's settings turn client sub-folders off for standalone images (`400 storage/client-folders-off`). Folders follow the [folder rules](/v8/sdk/storage/upload-settings#folder-rules): an empty or blank folder, or one that is, or contains, `.` or `..`, or that contains `?`, `#` or an encoded slash, is refused with `400 storage/invalid-body`, as are folders that, with the base folder, take more than 500 bytes (UTF-8) joined by `/`.
+  Sub-folders for the stored image, under the project's base folder for standalone images (`images` by default), sent as the top-level `pathParts` field. The new file's id is always added after them (`<base>/<pathParts>/<fileId>/<filename>`, the file name taking the stored format's extension). Allowed unless the project's settings turn client sub-folders off for standalone images (`400 storage/client-folders-off`). Folders follow the [folder rules](/v8/sdk/storage/upload-settings#folder-rules): an empty or blank folder, or one that is, or contains, `.` or `..`, or that contains `?`, `#` or an encoded slash, is refused with `400 storage/invalid-body`, as are folders that, with the base folder, take more than 500 bytes (UTF-8) joined by `/`. A value that isn't an array rejects before anything is sent.
 </ParamField>
 
 <ParamField body="onProgress" type="(progress: number) => void">
-  Called with upload percentage (0–100) during the multipart upload. Not sent to the server.
+  Called with upload percentage (0–100) during the multipart upload, when the size of the body is known. It covers sending the image, not processing it, so the call resolves a moment after `100`. Not sent to the server.
 </ParamField>
 
 <ParamField body="metadata" type="Record<string, any>">
-  Custom key-value data stored on the file, sent as its own field. The server adds `originalFilename`, `originalFormat` and `originalDimensions` (the uploaded image's own name, format and size) alongside, replacing any values of yours under those keys.
+  Custom key-value data stored on the file, up to 64 KB as JSON (more is refused with `400 storage/invalid-body`). The server adds `originalFilename`, `originalFormat` and `originalDimensions` (the uploaded image's own name, format and size) alongside, replacing any values of yours under those keys.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="uploadImage" type="(props: UploadImageProps) => Promise<File>">
-  Async function that performs the upload and resolves with the [File](/v8/data-models/file) on success.
+  Uploads and processes the image and resolves with the [File](/v8/data-models/file) (`201`), its `image` data included. Rejects with a `SublayError` carrying the server's `code` (see [Error Codes](#error-codes)), or with a `SuspendedError` for a suspended user. There is no timeout and no way to cancel an upload once it has started.
 </ResponseField>
 
 <ResponseField name="uploading" type="boolean">
-  `true` while the upload is in progress.
+  `true` while an upload started by this hook is in progress.
 </ResponseField>
 
 <ResponseField name="progress" type="number">
-  Upload percentage (0–100). Resets to `0` when the upload finishes.
+  Upload percentage (0–100). Resets to `0` when the upload finishes or fails.
 </ResponseField>
 
-## Return Value Shape (`File`)
+One hook tracks one upload at a time: when two run at once, `uploading` and `progress` follow whichever changed last. To upload several images together, give each its own `onProgress`, or its own component.
+
+## Error Codes
+
+| Code | Meaning |
+|------|---------|
+| `storage/unsupported-file-type` | The file was sent with a type other than JPEG, PNG, WebP, AVIF or TIFF (GIF and HEIC included). |
+| `storage/invalid-image` | The contents aren't a readable JPEG, PNG, WebP, AVIF or TIFF image, or it is over 10000 px on a side. |
+| `storage/file-too-large` | Over 50 MB, or over the project's size limit for standalone images. |
+| `storage/client-folders-off` | `pathParts` was sent, but the project turns client sub-folders off for standalone images. |
+| `storage/invalid-body` | `pathParts` or `metadata` breaks its rules. |
+| `user/suspended` | The user is suspended (a `SuspendedError`). |
+| `project/quota-reached` | The project's file storage is full. |
+
+See [Upload Image](/v8/api-reference/storage/upload-image#error-responses) for the rest.
+
+## The Returned File
 
 The [File](/v8/data-models/file), the same shape [Fetch File](/v8/api-reference/storage/fetch-file) returns, its `image` data included:
 
@@ -101,7 +174,7 @@ The [File](/v8/data-models/file), the same shape [Fetch File](/v8/api-reference/
     processingError: string | null;
     format: string;        // Output format, from the project's settings
     quality: number;       // Output quality, from the project's settings
-    exifStripped: boolean;
+    exifStripped: boolean; // The area's Strip EXIF setting; no processed image keeps EXIF
     createdAt: string;
     updatedAt: string;
   } | null;
@@ -119,3 +192,12 @@ The [File](/v8/data-models/file), the same shape [Fetch File](/v8/api-reference/
   format: string;
 }
 ```
+
+## See Also
+
+- [`useUploadFile`](/v8/hooks/storage/use-upload-file)
+- [`useFileLinks`](/v8/hooks/storage/use-file-links)
+- [Upload Image](/v8/api-reference/storage/upload-image)
+- [Storage overview](/v8/sdk/storage/overview)
+- [Upload settings](/v8/sdk/storage/upload-settings)
+- [File data model](/v8/data-models/file)

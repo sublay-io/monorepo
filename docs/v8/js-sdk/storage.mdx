@@ -3,22 +3,25 @@ title: "Storage"
 description: "Upload, retrieve, and delete files and images from the browser"
 ---
 
-The `storage` module uploads files and images to managed cloud storage, plus
-reads and deletes existing files. Both uploads and `fetchFile` return the one
+The `storage` module uploads files and images to managed cloud storage, reads
+files with fresh links, and deletes them. It needs the `files-images` [bundle](/v8/bundles). Both uploads and `fetchFile` return the one
 [`File`](/v8/data-models/file) shape, with signed links that expire at the File's `linksExpireAt` ([File links](/v8/data-models/file#file-links)). Uploads are sent as
 `multipart/form-data` — pass a browser **`File`** (e.g. from an `<input type="file">`)
-or a **`Blob`**. There is no `Uint8Array` + `mimeType` path; the browser supplies
-the content type.
+or a **`Blob`**. There is no `Uint8Array` + `mimeType` path: the `File` or
+`Blob` carries its own type (a `Blob` made without one goes with none). The calls
+have no progress events, no timeout and no cancel.
 
-A file uploaded with this module isn't attached to anything: it has no entity, comment, space or event. A file that belongs to a record is sent with that record's own call
+A file uploaded with this module isn't attached to anything: it has no entity, comment, space or event, and nothing attaches it later. Any signed-in user of the project who has its id can read it, only its owner can delete it, and nothing deletes it automatically. A file that belongs to a record is sent with that record's own call
 (for example, the `coverFile`, `images` and `files` of `sublay.events.createEvent`).
 
 <Note>
-  Uploads are attributed to the logged-in user automatically (from the token) —
-  there is no `userId` param. A user may delete files they own. Reads
-  (`fetchFile`, `refreshFileLinks`) return only files the user can see: a file that
-  belongs to a record goes to whoever can see that record
-  ([who can see a file](/v8/data-models/file#who-can-see-a-file)).
+  Uploads, `fetchFile` and `deleteFile` need a signed-in user; uploads belong to that
+  user, and a suspended user can't upload or delete. `refreshFileLinks` also works
+  signed out. Reads return only files the user can see: a file that belongs to a
+  record goes to whoever can see that record
+  ([who can see a file](/v8/data-models/file#who-can-see-a-file)). Errors reject
+  with the HTTP client's error, the code at `error.response.data.code`
+  ([Errors](/v8/js-sdk/overview#errors)).
 </Note>
 
 ---
@@ -30,19 +33,34 @@ Uploads a file without server-side processing: any file except programs, scripts
 **Endpoint:** [`POST /storage`](/v8/api-reference/storage/upload-file)
 
 ```typescript
-const input = document.querySelector('input[type="file"]');
-const file = input.files[0];
+import { SublayClient } from "@sublay/js";
 
-const uploaded = await sublay.storage.uploadFile({
-  file,
-  filename: "report.pdf",
-  pathParts: ["documents", "reports"],
-});
-// uploaded.originalPath → a signed link (expires at uploaded.linksExpireAt): store uploaded.id
+const sublay = await SublayClient.init({ projectId: "YOUR_PROJECT_ID" });
+await sublay.auth.signIn({ email: "jane@example.com", password: "correct-horse-battery" });
+
+const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+const file = input?.files?.[0];
+
+if (file) {
+  try {
+    const uploaded = await sublay.storage.uploadFile({
+      file,
+      pathParts: ["documents", "reports"],
+    });
+    // uploaded.originalPath is a signed link that expires at uploaded.linksExpireAt: store uploaded.id
+    console.log(uploaded.id, uploaded.type);
+  } catch (error: any) {
+    if (error.response?.data?.code === "storage/unsupported-file-type") {
+      alert("This kind of file can't be uploaded. Choose another file.");
+    } else {
+      throw error;
+    }
+  }
+}
 ```
 
 <ParamField body="file" type="Blob | File" required>
-  The file to upload, as a browser `File` or `Blob`. Maximum 50 MB, or the
+  The file to upload, as a browser `File` or `Blob`, sent with its own type; one with no type is labelled from its contents when Sublay recognises the format, and stored as `application/octet-stream` otherwise. Maximum 50 MB, or the
   project's lower [size limit](/v8/sdk/storage/upload-settings#size-limits) for
   standalone files; a project can also narrow the
   [file types](/v8/sdk/storage/upload-settings#accepted-file-types) it accepts.
@@ -65,12 +83,14 @@ const uploaded = await sublay.storage.uploadFile({
 </ParamField>
 
 <ParamField body="metadata" type="object">
-  Custom key-value data stored on the file. The server adds `originalFilename` alongside, replacing any
+  Custom key-value data stored on the file, up to 64 KB as JSON. The server adds `originalFilename` alongside, replacing any
   value of yours under that key.
 </ParamField>
 
 **Returns:** `Promise<File>`: the [`File`](/v8/data-models/file), keyed `id`.
 The file is stored as uploaded, so `image` is `null`, even for an image.
+
+**Errors:** `400 storage/unsupported-file-type` for a refused file; `400 storage/client-folders-off` and `400 storage/invalid-body` for `pathParts` or `metadata`; `403 user/suspended`; `413 storage/file-too-large`; `429 project/quota-reached` when the project's file storage is full.
 
 ---
 
@@ -85,19 +105,21 @@ default it gets `thumbnail`, `medium` and `large` WebP variants
 **Endpoint:** [`POST /storage/images`](/v8/api-reference/storage/upload-image)
 
 ```typescript
-const input = document.querySelector('input[type="file"]');
-const file = input.files[0];
+const input = document.querySelector<HTMLInputElement>('input[type="file"][accept^="image"]');
+const image = input?.files?.[0];
 
-const uploaded = await sublay.storage.uploadImage({
-  file,
-  filename: "avatar.png",
-  pathParts: ["avatars"],
-});
-// uploaded.image.variants → { thumbnail: {...}, medium: {...}, large: {...} }
+if (image) {
+  const uploaded = await sublay.storage.uploadImage({ file: image, pathParts: ["photos"] });
+  // A variant the project's settings don't define is missing: fall back to the original.
+  const src = uploaded.image?.variants.medium?.publicPath ?? uploaded.originalPath;
+  console.log(uploaded.id, src);
+}
 ```
 
 <ParamField body="file" type="Blob | File" required>
   The image to upload, as a browser `File` or `Blob`: JPEG, PNG, WebP, AVIF or TIFF,
+  sent with its image type (a `Blob` with no type is refused with
+  `400 storage/unsupported-file-type`), at most 10000 px on each side, and
   up to 50 MB (or the project's lower
   [size limit](/v8/sdk/storage/upload-settings#size-limits) for standalone images).
   GIF and HEIC are refused; upload a GIF with `uploadFile` to keep its animation
@@ -119,14 +141,16 @@ const uploaded = await sublay.storage.uploadImage({
 </ParamField>
 
 <ParamField body="metadata" type="object">
-  Custom key-value data stored on the file. The server adds `originalFilename`, `originalFormat` and
+  Custom key-value data stored on the file, up to 64 KB as JSON. The server adds `originalFilename`, `originalFormat` and
   `originalDimensions` (the uploaded image's own name, format and size)
   alongside, replacing any values of yours under those keys.
 </ParamField>
 
 **Returns:** `Promise<File>`: the [`File`](/v8/data-models/file), keyed `id`,
 with its `image` data (`originalWidth`, `originalHeight`, `variants`, and the
-processing details). Each variant is `{ publicPath, width, height, size, format }`.
+processing details). Each variant is `{ publicPath, width, height, size, format }`, keyed by the project's variant names.
+
+**Errors:** `400 storage/unsupported-file-type` for a type other than the five image types; `422 storage/invalid-image` for contents that aren't one of them, or an image over 10000 px on a side; `400 storage/client-folders-off` and `400 storage/invalid-body`; `403 user/suspended`; `413 storage/file-too-large`; `429 project/quota-reached`.
 
 ---
 
@@ -139,11 +163,11 @@ missing one.
 **Endpoint:** [`GET /storage/:fileId`](/v8/api-reference/storage/fetch-file)
 
 ```typescript
-const file = await sublay.storage.fetchFile({ fileId: "fil_abc123" });
+const file = await sublay.storage.fetchFile({ fileId: "9c1e7b3a-4d2f-4a8e-b6c5-0f3d2a1e8b74" });
 ```
 
 <ParamField body="fileId" type="string" required>
-  The ID of the file to retrieve.
+  The UUID of the file to retrieve.
 </ParamField>
 
 **Returns:** `Promise<File>`: the [`File`](/v8/data-models/file), the same
@@ -151,24 +175,28 @@ shape the uploads return. Every owner column (`userId`, `entityId`, `eventId`,
 `commentId`, `chatMessageId`, `spaceId`) is present, `null` when unset; `image`
 is the image data of a processed image and `null` otherwise.
 
+**Errors:** `400 storage/invalid-params` for a `fileId` that isn't a UUID; `404 storage/file-not-found` for a missing or hidden file.
+
 ---
 
 ### refreshFileLinks
 
 Fresh links for files whose links expired. Every file link stops working at its
 File's `linksExpireAt`, 24 to 48 hours after it was read; store file ids, and
-ask for fresh links when you need them.
+ask for fresh links when you need them. Links change once a UTC day: asking on
+the same UTC day as the read returns the same links. Works signed out too, for
+files anyone can see.
 
 **Endpoint:** [`POST /files/links`](/v8/api-reference/storage/refresh-file-links)
 
 ```typescript
 const { data: files } = await sublay.storage.refreshFileLinks({
-  fileIds: ["fil_abc123", "fil_def456"],
+  fileIds: ["9c1e7b3a-4d2f-4a8e-b6c5-0f3d2a1e8b74", "e2a84f61-7c3b-4d95-a0e8-5b1f6c9d3a27"],
 });
 ```
 
 <ParamField body="fileIds" type="string[]" required>
-  Up to 100 file ids.
+  1 to 100 file ids (UUIDs). An id sent twice comes back once.
 </ParamField>
 
 **Returns:** `Promise<{ data: File[] }>`: a fresh [`File`](/v8/data-models/file)
@@ -176,26 +204,27 @@ for each id the user can see, in the order asked for. A file that's missing, or
 that the user can't see, is left out. See
 [Refresh File Links](/v8/api-reference/storage/refresh-file-links).
 
+**Errors:** `400 files/invalid-body` for an empty, too long or malformed `fileIds`.
+
 ---
 
 ### deleteFile
 
 Deletes a file record and removes all associated storage objects (for images,
-every generated variant too).
+every generated variant too). Only the signed-in user's own files that are attached
+to nothing can be deleted here: a record's files are removed through that record
+([Delete File](/v8/api-reference/storage/delete-file)).
 
 **Endpoint:** [`DELETE /storage/:fileId`](/v8/api-reference/storage/delete-file)
 
 ```typescript
-await sublay.storage.deleteFile({ fileId: "fil_abc123" });
+await sublay.storage.deleteFile({ fileId: "9c1e7b3a-4d2f-4a8e-b6c5-0f3d2a1e8b74" });
 ```
 
 <ParamField body="fileId" type="string" required>
-  The ID of the file to delete.
+  The UUID of the file to delete.
 </ParamField>
 
 **Returns:** `Promise<void>`
 
-<Note>
-  The call only succeeds when the logged-in user owns the file; otherwise it
-  returns `403`.
-</Note>
+**Errors:** `403 storage/forbidden` when the user doesn't own the file (an app-owned file included); `403 user/suspended`; `404 storage/file-not-found`; `409 storage/file-attached` for a file that belongs to a record (the message says how to remove it).

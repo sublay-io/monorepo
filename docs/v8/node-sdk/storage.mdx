@@ -3,15 +3,17 @@ title: "Storage"
 description: "Upload, retrieve, and delete files and images from your server"
 ---
 
-The `storage` module uploads files and images to managed cloud storage, plus reads and deletes existing files. Both uploads and `fetchFile` return the one [`File`](/v8/data-models/file) shape, with signed links that expire at the File's `linksExpireAt` ([File links](/v8/data-models/file#file-links)). Uploads are sent as `multipart/form-data` — pass the file bytes as a `Uint8Array` or a `Blob`.
+The `storage` module uploads files and images to managed cloud storage, reads files with fresh links, and deletes them. It needs the `files-images` [bundle](/v8/bundles). Both uploads and `fetchFile` return the one [`File`](/v8/data-models/file) shape, with signed links that expire at the File's `linksExpireAt` ([File links](/v8/data-models/file#file-links)): store a file's `id`, and read fresh links when you need them.
 
-A file uploaded with this module isn't attached to anything: it has no entity, comment, space or event.
+Uploads are sent as `multipart/form-data` and take the whole file in memory: pass a `Buffer` (it is a `Uint8Array`), a `Uint8Array` or a `Blob`. A stream isn't accepted; read it into a `Buffer` first, or open a file with Node's `fs.openAsBlob`. The calls have no timeout.
+
+A file uploaded with this module isn't attached to anything: it has no entity, comment, space or event, and nothing attaches it later. A file that belongs to a record is sent with that record's own call (for example, the `images` and `files` of [`createComment`](/v8/node-sdk/comments#createcomment)). A file attached to nothing can be read by any signed-in user of the project who has its id, is deleted only by its owner, and is never deleted automatically; its bytes count toward the project's file storage until then.
 
 <Note>
-  Uploads can be attributed to a user by passing that user's Sublay ID as
+  Uploads can be owned by a user: pass that user's Sublay ID as
   [`actingUserId`](/v8/node-sdk/overview#acting-on-behalf-of-a-user), the user your
-  service key acts as. Omit `actingUserId` for a **backend/project-owned** file (no
-  owning user).
+  service key acts as, and the upload runs under their checks (a suspended user is
+  refused). Omit `actingUserId` for an **app-owned** file (`userId` `null`).
 </Note>
 
 <Warning>
@@ -20,9 +22,11 @@ A file uploaded with this module isn't attached to anything: it has no entity, c
   record ([who can see a file](/v8/data-models/file#who-can-see-a-file)). Pass
   `actingUserId` to read as a user; without it, your service key sees files that
   belong to nothing and those anyone can see. **The owner deletes:** a file with an owner is deleted as that
-  user, so pass them as `actingUserId`. Backend-owned files (uploaded without an
-  `actingUserId`) are deletable only by your service key naming nobody.
+  user, so pass them as `actingUserId`. App-owned files are deletable only by your
+  service key naming nobody.
 </Warning>
+
+Errors reject with the HTTP client's error, the code at `error.response.data.code` ([Errors](/v8/node-sdk/overview#errors)).
 
 ---
 
@@ -32,22 +36,45 @@ Uploads a file without server-side processing: any file except programs, scripts
 
 **Endpoint:** [`POST /storage`](/v8/api-reference/storage/upload-file)
 
+Uploading a PDF your server generated, owned by a user:
+
 ```typescript
 import { readFile } from "node:fs/promises";
+import { SublayClient } from "@sublay/node";
 
-const buffer = await readFile("./report.pdf");
-
-const file = await sublay.storage.uploadFile({
-  file: new Uint8Array(buffer),
-  filename: "report.pdf",
-  mimeType: "application/pdf",
-  pathParts: ["documents", "usr_abc123"],
-  actingUserId: "usr_abc123",
+const sublay = await SublayClient.init({
+  projectId: "YOUR_PROJECT_ID",
+  apiKey: process.env.SUBLAY_SERVICE_KEY!,
 });
+
+const userId = "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57";
+const bytes = await readFile("./invoice-2026-12.pdf"); // a Buffer
+
+try {
+  const file = await sublay.storage.uploadFile({
+    file: bytes,
+    filename: "invoice-2026-12.pdf",
+    mimeType: "application/pdf",
+    pathParts: ["invoices", userId],
+    metadata: { month: "2026-12" },
+    actingUserId: userId,
+  });
+  // Store file.id with your own record: file.originalPath expires.
+  console.log(file.id, file.type); // "document"
+} catch (error: any) {
+  const code = error.response?.data?.code;
+  if (code === "project/quota-reached") {
+    console.error("The project's file storage is full.");
+  } else if (code === "user/suspended") {
+    console.error("This user is suspended and can't upload.");
+  } else {
+    throw error;
+  }
+}
 ```
 
 <ParamField body="file" type="Uint8Array | Blob" required>
-  The file bytes to upload. Maximum 50 MB, or the project's lower
+  The file bytes to upload: a `Buffer`, a `Uint8Array` or a `Blob`. Maximum 50 MB, or the project's lower
   [size limit](/v8/sdk/storage/upload-settings#size-limits) for standalone files;
   a project can also narrow the
   [file types](/v8/sdk/storage/upload-settings#accepted-file-types) it accepts.
@@ -56,8 +83,8 @@ const file = await sublay.storage.uploadFile({
 <ParamField body="pathParts" type="string[]">
   Sub-folders for the file, under the project's base folder for standalone files
   (`files` by default), sent as the top-level `pathParts` field. The new file's id
-  is always added after them, e.g. `["documents", "usr_abc123"]` →
-  `files/documents/usr_abc123/<fileId>/<filename>`. Allowed unless the project's
+  is always added after them, e.g. `["invoices", "5f2c8e1a-…"]` →
+  `files/invoices/5f2c8e1a-…/<fileId>/<filename>`. Allowed unless the project's
   settings turn client sub-folders off for standalone files
   (`400 storage/client-folders-off`); the service key follows the setting like any
   caller. Folders follow the
@@ -66,56 +93,56 @@ const file = await sublay.storage.uploadFile({
   folder, take more than 500 bytes (UTF-8) joined by `/`.
 </ParamField>
 
-<ParamField body="filename" type="string">
-  Name to store the file under. Defaults to `"upload"`.
+<ParamField body="filename" type="string" default="upload">
+  Name to store the file under, slugified ([Upload File](/v8/api-reference/storage/upload-file)). Kept in full as `metadata.originalFilename`.
 </ParamField>
 
-<ParamField body="mimeType" type="string">
-  MIME type used when wrapping a `Uint8Array`. Defaults to
-  `"application/octet-stream"`. Ignored when `file` is already a `Blob`. A
-  `filename` without an extension (the default `"upload"` included) is refused
+<ParamField body="mimeType" type="string" default="application/octet-stream">
+  MIME type used when wrapping a `Buffer` or `Uint8Array`. Ignored when `file` is already a `Blob`, which keeps its own type. Without it, the server labels the file from its contents when it recognises the format, and stores it as `application/octet-stream` (type `other`) otherwise. A `filename` without an extension (the default `"upload"` included) is refused
   when this type would make a browser save the file with a blocked extension
   (for example `text/javascript`).
 </ParamField>
 
 <ParamField body="metadata" type="object">
-  Custom key-value data stored on the file. The server adds `originalFilename` alongside, replacing any
+  Custom key-value data stored on the file, up to 64 KB as JSON. The server adds `originalFilename` alongside, replacing any
   value of yours under that key.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  The user the service key acts as, who owns the upload. Omit it for a backend/project-owned file. A user that doesn't exist returns `404 storage/user-not-found`.
+  The user the service key acts as, who owns the upload. Without it, the file is app-owned (`userId` `null`). A user that doesn't exist returns `404 storage/user-not-found`.
 </ParamField>
 
 **Returns:** `Promise<File>`: the [`File`](/v8/data-models/file), keyed `id`;
 `originalPath` is its signed link. The file is stored as uploaded, so `image` is
 `null`, even for an image.
 
+**Errors:** `400 storage/unsupported-file-type` for a refused file; `400 storage/client-folders-off` and `400 storage/invalid-body` for `pathParts` or `metadata`; `403 user/suspended`; `404 storage/user-not-found`; `413 storage/file-too-large`; `429 project/quota-reached` when the project's file storage is full.
+
 ---
 
 ### uploadImage
 
-Uploads an image, processes it, and stores the original plus its variants. How it's processed (the variants, format, quality, stored original size and EXIF handling) is set per project in the dashboard for standalone images; by default it gets `thumbnail`, `medium` and `large` WebP variants ([Upload settings](/v8/sdk/storage/upload-settings)). The call sends only the image.
+Uploads an image, processes it, and stores the original plus its variants. How it's processed (the variants, format, quality, stored original size and EXIF handling) is set per project in the dashboard for standalone images; by default it gets `thumbnail` (320 px), `medium` (800 px) and `large` (1600 px) WebP variants, each size the longest side ([Upload settings](/v8/sdk/storage/upload-settings)). The call sends only the image. The processed original and every variant count toward the project's file storage.
 
 **Endpoint:** [`POST /storage/images`](/v8/api-reference/storage/upload-image)
 
 ```typescript
 import { readFile } from "node:fs/promises";
 
-const buffer = await readFile("./avatar.png");
+const userId = "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57";
 
 const file = await sublay.storage.uploadImage({
-  file: new Uint8Array(buffer),
-  filename: "avatar.png",
+  file: await readFile("./cover.png"),
+  filename: "cover.png",
   mimeType: "image/png",
-  pathParts: ["avatars", "usr_abc123"],
-  actingUserId: "usr_abc123",
+  pathParts: ["covers"],
+  actingUserId: userId,
 });
-// file.image.variants → { thumbnail: {...}, medium: {...}, large: {...} }
+const medium = file.image?.variants.medium?.publicPath ?? file.originalPath;
 ```
 
 <ParamField body="file" type="Uint8Array | Blob" required>
-  The image bytes: JPEG, PNG, WebP, AVIF or TIFF. Maximum 50 MB, or the project's
+  The image bytes (a `Buffer`, a `Uint8Array` or a `Blob`): JPEG, PNG, WebP, AVIF or TIFF, at most 10000 px on each side. Maximum 50 MB, or the project's
   lower [size limit](/v8/sdk/storage/upload-settings#size-limits) for standalone
   images. GIF and HEIC are refused; upload a GIF with `uploadFile` to keep its
   animation ([Accepted files](/v8/data-models/file#accepted-files)).
@@ -132,43 +159,45 @@ const file = await sublay.storage.uploadImage({
   [folder rules](/v8/sdk/storage/upload-settings#folder-rules).
 </ParamField>
 
-<ParamField body="filename" type="string">
-  Name to store the image under. Defaults to `"upload"`.
+<ParamField body="filename" type="string" default="upload">
+  Name to store the image under, with the stored format's extension.
 </ParamField>
 
-<ParamField body="mimeType" type="string">
-  MIME type used when wrapping a `Uint8Array` (`image/jpeg`, `image/png`,
-  `image/webp`, `image/avif` or `image/tiff`). Without it the bytes go as
+<ParamField body="mimeType" type="string" default="application/octet-stream">
+  MIME type used when wrapping a `Buffer` or `Uint8Array`: `image/jpeg`, `image/png`,
+  `image/webp`, `image/avif` or `image/tiff`. Without it the bytes go as
   `application/octet-stream` and are refused with `400 storage/unsupported-file-type`.
   Ignored when `file` is a `Blob`.
 </ParamField>
 
 <ParamField body="metadata" type="object">
-  Custom key-value data stored on the file. The server adds `originalFilename`, `originalFormat` and
+  Custom key-value data stored on the file, up to 64 KB as JSON. The server adds `originalFilename`, `originalFormat` and
   `originalDimensions` (the uploaded image's own name, format and size)
   alongside, replacing any values of yours under those keys.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  The user the service key acts as, who owns the upload. Omit it for a backend/project-owned file. A user that doesn't exist returns `404 storage/user-not-found`.
+  The user the service key acts as, who owns the upload. Without it, the image is app-owned (`userId` `null`). A user that doesn't exist returns `404 storage/user-not-found`.
 </ParamField>
 
 **Returns:** `Promise<File>`: the [`File`](/v8/data-models/file), keyed `id`,
 with its `image` data (`originalWidth`, `originalHeight`, `variants`, and the
-processing details). Each variant is `{ publicPath, width, height, size, format }`.
+processing details). Each variant is `{ publicPath, width, height, size, format }`, keyed by the project's variant names.
+
+**Errors:** `400 storage/unsupported-file-type` for a type other than the five image types; `422 storage/invalid-image` for contents that aren't one of them, or an image over 10000 px on a side; `400 storage/client-folders-off` and `400 storage/invalid-body`; `403 user/suspended`; `404 storage/user-not-found`; `413 storage/file-too-large`; `429 project/quota-reached`.
 
 ---
 
 ### fetchFile
 
-Fetches a file by ID. For a processed image, its `image` data (variants, processing details) is included. A file the viewer can't see answers 404, like a missing one.
+Fetches a file by ID, with links signed for today. For a processed image, its `image` data (variants, processing details) is included. A file the viewer can't see answers 404, like a missing one.
 
 **Endpoint:** [`GET /storage/:fileId`](/v8/api-reference/storage/fetch-file)
 
 ```typescript
 const file = await sublay.storage.fetchFile({
-  fileId: "fil_abc123",
-  actingUserId: "usr_abc123",
+  fileId: "9c1e7b3a-4d2f-4a8e-b6c5-0f3d2a1e8b74",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
 });
 ```
 
@@ -185,25 +214,27 @@ shape the uploads return. Every owner column (`userId`, `entityId`, `eventId`,
 `commentId`, `chatMessageId`, `spaceId`) is present, `null` when unset; `image`
 is the image data of a processed image and `null` otherwise.
 
+**Errors:** `400 storage/invalid-params` for a `fileId` that isn't a UUID; `404 storage/file-not-found` for a missing or hidden file; `404 storage/user-not-found`.
+
 ---
 
 ### refreshFileLinks
 
 Fresh links for files whose links expired. Every file link stops working at its
 File's `linksExpireAt`, 24 to 48 hours after it was read; store file ids, and
-ask for fresh links when you need them.
+ask for fresh links when you need them. Links change once a UTC day: asking on the same UTC day as the read returns the same links.
 
 **Endpoint:** [`POST /files/links`](/v8/api-reference/storage/refresh-file-links)
 
 ```typescript
 const { data: files } = await sublay.storage.refreshFileLinks({
-  fileIds: ["fil_abc123", "fil_def456"],
-  actingUserId: "usr_abc123",
+  fileIds: ["9c1e7b3a-4d2f-4a8e-b6c5-0f3d2a1e8b74", "e2a84f61-7c3b-4d95-a0e8-5b1f6c9d3a27"],
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
 });
 ```
 
 <ParamField body="fileIds" type="string[]" required>
-  Up to 100 file ids.
+  1 to 100 file ids (UUIDs). An id sent twice comes back once.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
@@ -212,21 +243,23 @@ const { data: files } = await sublay.storage.refreshFileLinks({
 
 **Returns:** `Promise<{ data: File[] }>`: a fresh [`File`](/v8/data-models/file)
 for each id the viewer can see, in the order asked for. A file that's missing,
-or that the viewer can't see, is left out. See
+or that the viewer can't see, is left out, with no reason. See
 [Refresh File Links](/v8/api-reference/storage/refresh-file-links).
+
+**Errors:** `400 files/invalid-body` for an empty, too long or malformed `fileIds`; `404 files/user-not-found`.
 
 ---
 
 ### deleteFile
 
-Deletes a file record and removes all associated storage objects (for images, every generated variant too).
+Deletes a file record and removes all associated storage objects (for images, every generated variant too); the bytes stop counting toward the project's file storage. Only a file attached to nothing can be deleted here: a record's files are removed through that record ([Delete File](/v8/api-reference/storage/delete-file)).
 
 **Endpoint:** [`DELETE /storage/:fileId`](/v8/api-reference/storage/delete-file)
 
 ```typescript
 await sublay.storage.deleteFile({
-  fileId: "fil_abc123",
-  actingUserId: "usr_abc123",
+  fileId: "9c1e7b3a-4d2f-4a8e-b6c5-0f3d2a1e8b74",
+  actingUserId: "5f2c8e1a-3b7d-4c9e-8f10-6a2b4d8c0e57",
 });
 ```
 
@@ -235,7 +268,9 @@ await sublay.storage.deleteFile({
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
-  The user this delete acts as. Required when the file has an owner: pass the owner, and the delete runs exactly as their own (`400 storage/missing-user-id` without it; anyone else gets `403`). Omit it only for a backend-owned file.
+  The user this delete acts as. Required when the file has an owner: pass the owner, and the delete runs exactly as their own (`400 storage/missing-user-id` without it; anyone else gets `403 storage/forbidden`; a suspended owner `403 user/suspended`). Omit it only for an app-owned file.
 </ParamField>
 
 **Returns:** `Promise<void>`
+
+**Errors:** `400 storage/missing-user-id`; `403 storage/forbidden`; `403 user/suspended`; `404 storage/file-not-found`; `409 storage/file-attached` for a file that belongs to a record (the message says how to remove it).

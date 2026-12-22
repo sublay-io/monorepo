@@ -1,10 +1,10 @@
 ---
-title: "File Structure"
-description: "Understanding the threaded comments file organization"
+title: "Threaded Comments File Structure"
+description: "Every file the CLI installs for threaded comments, what it does and which one to edit"
 icon: "folder-tree"
 ---
 
-When you install threaded comments, its TypeScript/TSX files are copied (42 on React, 43 with Tailwind, 47 on React Native and Expo, plus the `index.ts` the CLI writes) into your project in a clear, navigable structure: the component's own files, and the shared pieces it is built from in `shared/`. The trees below list every file.
+`npx @sublay/cli add comments-threaded --ref v8` writes 43 files on React with inline styles, 44 with Tailwind, and 48 on React Native and Expo, `index.ts` included: the component's own files, and the shared pieces it is built from in `shared/`. They go in the components folder from `sublay.json`; with `"typescript": false` they are written as `.js` and `.jsx`. The trees below list every file. `shared/cn.ts` is installed with the Tailwind variant on React only.
 
 ## Directory Tree
 
@@ -139,9 +139,9 @@ When you install threaded comments, its TypeScript/TSX files are copied (42 on R
 
 ## Key Files
 
-### `index.ts` — Entry Point
+### `index.ts`
 
-Barrel export for clean imports:
+Written by the CLI:
 
 ```tsx
 export { default as ThreadedCommentSection } from './components/threaded-comment-section';
@@ -161,71 +161,50 @@ import {
 } from './components/comments-threaded';
 ```
 
-### `threaded-comment-section.tsx` — Main Component
+### `threaded-comment-section.tsx`
 
-The entry file that orchestrates everything. Edit this to:
-- Add custom headers or footers
-- Modify the overall layout
-- Change the component structure
+The main file. Edit it to add a header or footer around the comments, or to change their order.
 
 On React (Web) it holds `ThreadedCommentSection`: the comment box, Sort by and the comments, with no scrolling of its own. On React Native and Expo it holds the three components: `ThreadedComments` (the shared state, and the sheets over the screen), `ThreadedCommentSection` (Sort by and the comments) and `ThreadedCommentInput` (the comment box). See [React Native and Expo Components](/v8/components/components/threaded/props-api#react-native-and-expo-components).
 
-### `new-comment-form.tsx` — Comment Input
+### `new-comment-form.tsx`
 
-The text input and submit button for top-level comments (and, on React Native and Expo, replies). Edit this to:
-- Customize placeholder text
-- Change button styles
-- Add character counters
+The comment box for top-level comments, and on React Native and Expo for replies too, with mention suggestions, the GIF button and the message shown when posting fails. On React, replies are written in `comment-thread/new-reply-form.tsx`. The placeholder text is in `utils/strings.ts`.
 
-### `sort-by-dropdown.tsx` — Sort By (Web)
+### `sort-by-dropdown.tsx`
 
-The **Sort by** dropdown between the comment box and the comments. Edit this to:
-- Remove or reorder the sort options (the list at the top of the file)
-- Change the button and menu styles
+React only. The **Sort by** dropdown between the comment box and the comments, with its options in `SORT_OPTIONS` at the top of the file.
 
-### `sort-by-trigger.tsx`, `sort-sheet.tsx` and `sort-options.ts` — Sort By (React Native, Expo)
+### `sort-by-trigger.tsx`, `sort-sheet.tsx` and `sort-options.ts`
 
-`sort-by-trigger/sort-by-trigger.tsx` is the **Sort by: Top** button above the comments. It opens `sheets/sort-sheet.tsx`, the **Sort comments by** sheet, which `ThreadedComments` renders over the screen. Edit:
+React Native and Expo only. `sort-by-trigger/sort-by-trigger.tsx` is the **Sort by: Top** button above the comments. It opens `sheets/sort-sheet.tsx`, the **Sort comments by** sheet, which `ThreadedComments` renders over the screen. Edit:
 - `utils/sort-options.ts` to remove or reorder the sort options
 - `sort-by-trigger.tsx` and `sort-sheet.tsx` to change the button and sheet styles
 
 The button works anywhere inside `ThreadedComments`, so you can move it out of the section.
 
-### `single-comment.tsx` — Individual Comment
+### `single-comment.tsx`
 
-The core comment display component. Edit this to:
-- Change author name styling
-- Modify comment body layout
-- Add custom badges or labels
+One comment: avatar, name, time, text with mentions and GIF, the vote buttons, Reply and the menu, and the rows for deleted, removed and blocked comments. Edit it to change the comment's layout or add badges.
 
-### `vote-buttons.tsx` — Voting UI
+### `vote-buttons.tsx`
 
-Upvote and downvote buttons with score display. Edit this to:
-- Change button colors
-- Modify vote count formatting
-- Change icon styles
+The up and down arrows and the score between them (upvotes minus downvotes).
 
-### `use-threaded-comments.tsx` — Main Hook
+### `use-threaded-comments.tsx`
 
-Contains all comment data logic and callbacks. This is where you customize behavior like:
-- `loginRequiredCallback` — Called when an unauthenticated user tries to comment
-- `usernameRequiredCallback` — Called when a user without a username tries to comment
-- `commentTooShortCallback` — Called when a user tries to post an empty comment or reply
-- `otherUserClickCallback` — Called when a user clicks on another user's name/avatar
+The callbacks your app answers, and the settings the section is given. The callbacks are placeholders until you replace them: on React they show an alert or log to the console, on React Native and Expo they log to the console.
 
-The hook returns `{ CommentSectionProvider, providerProps, CommentsFeed, NewCommentForm }`. `providerProps` holds everything the provider is given: the entity, the highlighted comment, the callbacks and the loading settings (`limit`, `replyDepth`, `replyLimit`). ``threaded-comment-section.tsx`` spreads it onto the provider:
+- `loginRequiredCallback`: a signed-out user tries to comment, reply, vote or report. Open your sign-in screen here.
+- `usernameRequiredCallback`: a user without a username tries one of those.
+- `commentTooShortCallback`: a user sends an empty comment or reply.
+- `userCantBeMentionedCallback`: a user picks someone without a username to mention.
+- `currentUserClickCallback`: a user clicks their own avatar, name or mention.
+- `otherUserClickCallback(userId, foreignId)`: a user clicks another user's avatar, name or mention.
 
-```tsx
-const { CommentSectionProvider, providerProps } = useThreadedComments({ entityId });
+The hook returns `{ CommentSectionProvider, providerProps, CommentsFeed, NewCommentForm }`. `providerProps` holds everything the [`CommentSectionProvider`](/v8/sdk/comments/comment-section) is given: the entity, the highlighted comment, the callbacks, the theme, and the loading settings (`defaultSortBy: "top"`, `repliesFollowSort: true`, `limit: 10`, `replyDepth: 2`, `replyLimit: 3`). `threaded-comment-section.tsx` spreads it onto the provider, so to pass the provider something new, add it to `providerProps`.
 
-<CommentSectionProvider {...providerProps}>
-  {/* feed and form */}
-</CommentSectionProvider>
-```
-
-To pass the provider something new, add it to `providerProps`.
-
-### `shared/` — Shared Pieces
+### `shared/`
 
 Presentational pieces the component is built from: the GIF picker, the user avatar, loading skeletons, mention parsing, icons and a few helpers. They are installed into the component's own folder and are yours to edit like every other file. Each installed component has its own copy, so editing one component's `shared/` folder does not affect another.
 
@@ -240,73 +219,37 @@ Presentational pieces the component is built from: the GIF picker, the user avat
 
 ### Change Colors
 
-**Inline Styles Variant:** Look for the color palette guide at the top of component files:
+- **Inline styles variant:** each file picks its colors with `theme === 'dark' ? DARK : LIGHT`, marked with `🎨 CUSTOMIZATION` comments. The palette, with each light color and its dark partner, is listed at the top of `threaded-comment-section.tsx`. The shared pieces take theirs from `shared/theme.ts`.
+- **Tailwind variant:** change the classes in place; on React each color has a `dark:` partner. On React the threading line colors are the `LINE_CLASS`, `HOVER_LINE_CLASS` and `ACCENT_LINE_CLASS` values at the top of `indentation-threading-lines.tsx`.
 
-```tsx
-/**
- * COLOR PALETTE
- * - #3B82F6 → Primary blue (votes, links)
- * - #EF4444 → Red (downvotes, delete)
- * - #111827 → #F9FAFB (text)
- * - #FFFFFF → #1F2937 (backgrounds)
- */
-```
+### Change the Sort Options
 
-Find and replace hex codes throughout the file.
+On React, remove or reorder entries of `SORT_OPTIONS` at the top of `sort-by-dropdown.tsx`; on React Native and Expo, of the list in `utils/sort-options.ts`. The first entry is shown when the section's sort isn't in the list. The sort the section opens on is `defaultSortBy` in `providerProps` in `hooks/use-threaded-comments.tsx`.
 
-**Tailwind Variant:** Change utility classes directly:
+### Remove the Vote Buttons
 
-```tsx
-// Before
-<button className="bg-blue-600 hover:bg-blue-700">
-// After
-<button className="bg-purple-600 hover:bg-purple-700">
-```
+Delete the `<VoteButtons … />` element in `single-comment.tsx`, and its import. The comments then show no score, but `Top` and `Controversial` still rank them by votes, so remove those sort options too.
 
-### Modify Layout
+### Load More Up Front
 
-Open `threaded-comment-section.tsx` and rearrange JSX:
-
-```tsx
-return (
-  <div>
-    <h2>Discussion ({totalComments} comments)</h2>
-    <NewCommentForm />
-    <CommentsFeed />
-  </div>
-);
-```
-
-### Remove Features
-
-Don't want vote buttons? Remove them from `single-comment.tsx`:
-
-```tsx
-return (
-  <div>
-    <AuthorInfo />
-    <CommentBody />
-    {/* <VoteButtons /> */}
-    <ReplyButton />
-  </div>
-);
-```
+`limit` (top-level comments per page, 10), `replyDepth` (levels of replies brought with each page, 2) and `replyLimit` (replies per comment, 3) are in `providerProps` in `hooks/use-threaded-comments.tsx`. See [Loading Replies](/v8/components/components/threaded/features#loading-replies).
 
 ## File Responsibilities
 
 | Directory | Purpose |
 |-----------|---------|
-| `/components/` | All UI/JSX components |
-| `/hooks/` | React hooks for state and logic |
-| `/utils/` | Helper functions |
-| `/context/` | React context providers |
-| `/shared/` | Presentational pieces the component is built from (GIF picker, avatar, skeletons, icons) |
-| `/components/modals/` | Comment menu and report dialogs (web) |
-| `/components/sheets/` | Sort, comment menu and report bottom sheets (React Native, Expo) |
+| `components/` | The UI |
+| `components/modals/` | Comment menu and report dialog (React) |
+| `components/sheets/` | Sort, comment menu and report bottom sheets (React Native, Expo) |
+| `hooks/` | The provider props and callbacks, and the UI state hook |
+| `utils/` | Text, the Giphy key, posting error messages, memoization helpers |
+| `context/` | Which menu or sheet is open, the theme, the comment being replied to |
+| `shared/` | Presentational pieces the component is built from (GIF picker, avatar, skeletons, icons) |
 
 ## See Also
 
-- [Props & API](/v8/components/components/threaded/props-api): Component props reference
-- [Customization](/v8/components/customization/overview): Customize colors, layout, functionality
-- [Features](/v8/components/components/threaded/features): Explore all features
-- [Installation](/v8/components/components/threaded/installation): Installation guide
+- [Threaded Comments Overview](/v8/components/components/threaded/overview)
+- [Installing Threaded Comments](/v8/components/components/threaded/installation)
+- [Threaded Comments Props](/v8/components/components/threaded/props-api)
+- [Threaded Comments Features](/v8/components/components/threaded/features)
+- [Customization](/v8/components/customization/overview)

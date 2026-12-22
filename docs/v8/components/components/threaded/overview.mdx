@@ -1,137 +1,132 @@
 ---
 title: "Threaded Comments Overview"
-description: "Reddit-style threaded comment system with unlimited nesting"
+description: "Reddit-style comment section with nested replies at any depth, upvotes and downvotes, and collapsible threads"
 icon: "comments"
 ---
 
-Reddit-style threaded comment system with unlimited nesting depth, upvote/downvote functionality, and visual threading lines.
+Threaded Comments is a complete comment section in the style of Reddit: replies nested under the exact comment they answer, at any depth, upvotes and downvotes with a score, and threading lines that collapse. The CLI copies its source into your project, so every file is yours to edit. You tell it which [entity](/v8/sdk/entities/overview) the comments belong to: on React you render one component, `ThreadedCommentSection`; on React Native and Expo, three that your screen places.
 
-## Overview
-
-Threaded comments are perfect for forums, technical discussions, and any platform where users need deep, structured conversations with clear visual hierarchy.
+It suits forums, Q&A, technical discussions, news and long-form content. For short, positive-only interactions with likes and one level of replies, use [Social Comments](/v8/components/components/social/overview) instead.
 
 ## Key Features
 
 <CardGroup cols={2}>
-  <Card title="Unlimited Nesting" icon="sitemap">
-    Comments can be nested infinitely deep. Users can reply to any comment, creating branching conversation threads.
+  <Card title="Nesting at Any Depth" icon="sitemap">
+    Every comment has Reply, and each reply sits under the comment it answers. Indentation stops growing after 6 levels.
   </Card>
 
-  <Card title="Upvote/Downvote System" icon="arrow-up-arrow-down">
-    Reddit-style voting with visible scores. Helps surface quality content and provides social proof.
+  <Card title="Upvotes and Downvotes" icon="arrow-up-arrow-down">
+    An up and a down arrow on every comment, with the score (upvotes minus downvotes) between them.
   </Card>
 
-  <Card title="Visual Threading" icon="diagram-project">
-    Clear indentation and connection lines show comment hierarchy. Easy to follow complex conversations.
+  <Card title="Threading Lines" icon="diagram-project">
+    A line runs from each comment to its replies, so it is clear who answers whom.
   </Card>
 
   <Card title="Collapsible Threads" icon="compress">
-    Users can collapse entire comment chains to navigate long discussions more easily.
+    Collapse a comment and everything under it to a single row.
   </Card>
 
-  <Card title="@ Mentions" icon="at">
-    Tag other users with `@username`. Clickable mentions with autocomplete suggestions.
+  <Card title="Sorting" icon="arrow-down-wide-short">
+    Top, New, Old and Controversial, switchable by the user. Replies follow the chosen sort.
   </Card>
 
-  <Card title="Highlighted Comments" icon="highlighter">
-    Deep-link to a specific comment: the section opens focused on its thread, with a way to view all comments. Useful when directing users from notifications.
+  <Card title="Mentions and GIFs" icon="at">
+    Tag users with `@` and autocomplete suggestions. A Giphy picker once you add a Giphy API key.
   </Card>
 
-  <Card title="Delete" icon="trash">
-    Comment authors can delete their own comments. Full moderation support.
+  <Card title="Moderation" icon="flag">
+    Users report comments and delete their own. Deleted, removed and blocked comments have their own rows.
   </Card>
 
-  <Card title="Reporting & Moderation" icon="flag">
-    Built-in reporting system. Admin dashboard for managing reports and banning users.
+  <Card title="Highlighted Comment" icon="highlighter">
+    Open the section focused on one comment's thread, for links from notifications.
+  </Card>
+
+  <Card title="46 Translations" icon="language">
+    Install the text in another language with `--lang`. The layout follows right-to-left apps.
+  </Card>
+
+  <Card title="Dark Mode" icon="moon">
+    Light and dark colors in every variant.
   </Card>
 </CardGroup>
 
-## Use Cases
-
-**Perfect for:**
-- Developer forums and Q&A sites
-- Technical blog posts
-- News sites with discussion sections
-- Community forums
-- Reddit-style platforms
-- Long-form content with detailed discussions
-
-**Not ideal for:**
-- Quick social media interactions (use [Social Comments](/v8/components/components/social/overview) instead)
-- Mobile-first, minimal designs
-- Platforms that want positive-only engagement (no downvotes)
+There is no option to edit a comment. The section does not update live: a user sees their own comments, replies and votes at once; other users' activity appears the next time the section loads, for example when it opens again or the user changes the sort. See [Threaded Comments Features](/v8/components/components/threaded/features) for how each part behaves.
 
 ## Platform Support
 
-| Platform | Status |
-|----------|--------|
-| React (Web) | ✅ Fully supported |
-| React Native | ✅ Fully supported |
-| Expo | ✅ Fully supported |
+| Platform | Tailwind CSS | Inline Styles |
+|----------|:------------:|:-------------:|
+| React (Web) | ✅ | ✅ |
+| React Native | ✅ | ✅ |
+| Expo | ✅ | ✅ |
+
+On React the section is one component with the comment box above the comments. On React Native and Expo it is three components: `ThreadedComments` around the screen, `ThreadedCommentSection` in your `ScrollView`, and `ThreadedCommentInput`, the comment box, where you place it. See [React Native and Expo Components](/v8/components/components/threaded/props-api#react-native-and-expo-components).
 
 ## Styling Variants
 
+You choose the variant when you run `npx @sublay/cli init`; `add` then installs that one. Both variants have the same features and take the same props, except that the Tailwind variant on React has no `theme` prop.
+
 <Tabs>
   <Tab title="Tailwind CSS">
-    Uses Tailwind utility classes. Requires Tailwind CSS installed.
+    Uses Tailwind utility classes. Requires Tailwind CSS in your project, or NativeWind on React Native and Expo.
 
-    ```tsx
-    <div className="bg-white dark:bg-gray-800 p-4 rounded-lg border border-gray-200 dark:border-gray-600">
-    ```
-
-    Best for projects using Tailwind or NativeWind.
+    Dark mode follows Tailwind's `dark` class on React, and the `theme` prop on React Native and Expo.
   </Tab>
 
   <Tab title="Inline Styles">
-    Uses inline `style={{}}` objects with conditional dark mode logic.
+    Uses inline `style={{}}` objects, so it needs no styling library.
 
-    ```tsx
-    <div style={{
-      backgroundColor: theme === 'dark' ? '#1F2937' : '#FFFFFF',
-      padding: '16px',
-      borderRadius: '8px'
-    }}>
-    ```
-
-    Best for projects without Tailwind, or where explicit styling is preferred.
+    Dark mode follows the `theme` prop on every platform.
   </Tab>
 </Tabs>
 
-Choose your preference during `npx @sublay/cli init`.
-
 ## Required Dependencies
 
+### Bundles
+
+Your Sublay project needs these [bundles](/v8/bundles):
+
+| Bundle | Used for |
+|--------|----------|
+| `entities` | The entity the comments belong to |
+| `comments` | Comments and replies |
+| `reactions` | Upvotes and downvotes |
+| `moderation` | The Report option, and the rows shown for blocked users |
+
+With the `notifications` bundle, a comment sends [app notifications](/v8/data-models/app-notification): to the entity's author for a top-level comment, to the author of the comment answered for a reply, and to each mentioned user, when they can read the entity's space.
+
+### Packages
+
+`add` checks your `package.json` for the packages below and offers to install the missing ones, and to upgrade a `@sublay` package that is too old. It doesn't compare the versions of other packages, so check those against the table yourself.
+
 **React (Web):**
-```json
-{
-  "dependencies": {
-    "@sublay/react-js": "^8.0.0-beta.3",
-    "@giphy/js-fetch-api": "^5.7.0",
-    "@giphy/react-components": "^10.1.1"
-  }
-}
-```
 
-**React Native / Expo:**
-```json
-{
-  "dependencies": {
-    "@sublay/react-native": "^8.0.0-beta.3",
-    "@gorhom/bottom-sheet": "^5.0.0",
-    "react-native-gesture-handler": "^2.31.1",
-    "react-native-reanimated": ">=3.16.0",
-    "react-native-svg": "^15"
-  }
-}
-```
+| Package | Version | Used for |
+|---------|---------|----------|
+| `@sublay/react-js` | `^8.0.0-beta.3` | Data and state |
+| `@giphy/js-fetch-api` | `^5.7.0` | GIF picker |
+| `@giphy/react-components` | `^10.1.1` | GIF picker |
+| `clsx` | `^2.1.1` | Joining class names, Tailwind variant only |
+| `tailwind-merge` | `^3.0.0` | Joining class names, Tailwind variant only |
 
-The Tailwind variant on React also needs `clsx` `^2.1.1` and `tailwind-merge` `^3.0.0` (for `cn`, in `shared/cn.ts`, which joins class names). On Expo, `@sublay/expo` takes the place of `@sublay/react-native`. The Tailwind variant on React Native and Expo also needs `nativewind` `^4.0.0`.
+**React Native and Expo:**
 
-The Giphy packages and `react-native-svg` are used by the files in the component's `shared/` folder (the GIF picker, the icons and the generated avatar for users without one). `add` checks your `package.json` for all of these and offers to install the ones that are missing.
+| Package | Version | Used for |
+|---------|---------|----------|
+| `@sublay/react-native`, or `@sublay/expo` on Expo | `^8.0.0-beta.3` | Data and state |
+| `@gorhom/bottom-sheet` | `^5.0.0` | The sort sheet, the comment menu and the report form |
+| `react-native-gesture-handler` | `^2.31.1` | Needed by the bottom sheets |
+| `react-native-reanimated` | `>=3.16.0` | Needed by the bottom sheets, and the collapse animation |
+| `react-native-svg` | `^15` | Icons, and the generated avatar for users without one |
+| `nativewind` | `^4.0.0` | Tailwind variant only |
 
 ## See Also
 
-- [Installation](/v8/components/components/threaded/installation): Add threaded comments to your project
-- [Props & API](/v8/components/components/threaded/props-api): Learn about available props and options
-- [File Structure](/v8/components/components/threaded/file-structure): Understand the component file organization
-- [Features](/v8/components/components/threaded/features): Explore all features in detail
+- [Installing Threaded Comments](/v8/components/components/threaded/installation)
+- [Threaded Comments Props](/v8/components/components/threaded/props-api)
+- [Threaded Comments Features](/v8/components/components/threaded/features)
+- [Threaded Comments File Structure](/v8/components/components/threaded/file-structure)
+- [Social Comments](/v8/components/components/social/overview)
+- [Comment Section guide](/v8/sdk/comments/comment-section), the provider the component is built on

@@ -1,278 +1,249 @@
 ---
-title: "Props & API Reference"
-description: "NotificationControl component props and configuration"
+title: "Notification Control Props"
+description: "Every prop of NotificationControl, with its type, default and behavior"
 icon: "sliders"
 ---
 
-The `NotificationControl` component has a minimal API focused on flexibility.
+`NotificationControl` renders a trigger you provide and, when it is clicked, a dropdown with the signed-in user's notifications. It needs two props: the trigger, and what to do when a notification is clicked. The props are the same in both styling variants, except that only the inline styles variant has `theme`.
 
 ## Component Import
 
 ```tsx
-import NotificationControl from './components/notifications-control';
+import { NotificationControl } from "./components/notifications-control";
 ```
+
+The path is relative to the components folder in your `sublay.json` (`src/components` by default). The control must render inside a `SublayProvider`; see [Using the Component](/v8/components/components/notifications/installation#using-the-component).
 
 ## Props Interface
 
 ```tsx
 interface NotificationControlProps {
-  // Required
   triggerComponent: React.ComponentType<{ unreadCount: number }>;
-  onNotificationClick: (notification: AppNotification.PotentiallyPopulatedUnifiedAppNotification) => void;
+  onNotificationClick: (
+    notification: AppNotification.PotentiallyPopulatedUnifiedAppNotification
+  ) => void;
 
-  // Optional
   notificationTemplates?: AppNotification.NotificationTemplates;
   onViewAllNotifications?: () => void;
-  theme?: "auto" | "light" | "dark";  // Styled variant only
+  theme?: "auto" | "light" | "dark"; // Inline styles variant only
 }
 ```
+
+`AppNotification` is exported by `@sublay/react-js`. The control has no `limit` or other loading props: it loads 10 notifications at a time, set in `notification-control.tsx`.
 
 ## Required Props
 
-### `triggerComponent`
+<ParamField body="triggerComponent" type="React.ComponentType<{ unreadCount: number }>" required>
+  The component that opens and closes the dropdown, usually a bell button. The control renders it with `unreadCount`, the number of unread notifications, which it fetches when it mounts and lowers as notifications are marked read. Clicking anywhere on it toggles the dropdown.
 
-**Type:** `React.ComponentType<{ unreadCount: number }>` — **Required**
+  Define it outside the component that renders the control (or memoize it). A component defined inside another one is a new component on every render, so React would recreate the trigger each time.
+</ParamField>
 
-A React component that triggers the dropdown. Receives `unreadCount` as a prop so you can display a badge.
+<ParamField body="onNotificationClick" type="(notification: AppNotification.PotentiallyPopulatedUnifiedAppNotification) => void" required>
+  Called when the user clicks a notification row. If the notification is unread, the control marks it read first, without waiting for the server; if that fails, the row shows as unread again. The dropdown stays open: close it by navigating away, or edit `handleNotificationClick` in `notification-control.tsx`.
 
-<Tabs>
-  <Tab title="Simple">
-    ```tsx
-    const SimpleBell = ({ unreadCount }: { unreadCount: number }) => (
-      <button>
-        🔔 {unreadCount > 0 && `(${unreadCount})`}
-      </button>
-    );
-    ```
-  </Tab>
-
-  <Tab title="With Badge">
-    ```tsx
-    import { Bell } from 'lucide-react';
-
-    const BellWithBadge = ({ unreadCount }: { unreadCount: number }) => (
-      <div className="relative">
-        <Bell className="w-6 h-6" />
-        {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center">
-            {unreadCount > 9 ? '9+' : unreadCount}
-          </span>
-        )}
-      </div>
-    );
-    ```
-  </Tab>
-
-  <Tab title="With Animation">
-    ```tsx
-    import { motion } from 'framer-motion';
-    import { Bell } from 'lucide-react';
-
-    const AnimatedBell = ({ unreadCount }: { unreadCount: number }) => (
-      <motion.button whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.95 }}>
-        <Bell className="w-6 h-6" />
-        {unreadCount > 0 && (
-          <motion.span
-            initial={{ scale: 0 }}
-            animate={{ scale: 1 }}
-            className="badge"
-          >
-            {unreadCount}
-          </motion.span>
-        )}
-      </motion.button>
-    );
-    ```
-  </Tab>
-</Tabs>
-
-```tsx
-<NotificationControl
-  triggerComponent={BellWithBadge}
-  onNotificationClick={handleClick}
-/>
-```
-
-### `onNotificationClick`
-
-**Type:** `(notification: UnifiedAppNotification) => void` — **Required**
-
-Callback fired when a notification is clicked. The notification is automatically marked as read.
-
-```tsx
-<NotificationControl
-  triggerComponent={BellIcon}
-  onNotificationClick={(notification) => {
-    switch (notification.type) {
-      case 'comment-reply':
-        navigate(`/posts/${notification.metadata.entityId}`);
-        break;
-      case 'new-follow':
-        navigate(`/profile/${notification.metadata.followerId}`);
-        break;
-      default:
-        navigate('/notifications');
-    }
-  }}
-/>
-```
-
-**Notification object structure:**
-
-```tsx
-interface UnifiedAppNotification {
-  id: string;
-  userId: string;
-  isRead: boolean;
-  createdAt: string;
-  type: "system" | "entity-comment" | "comment-reply" | "entity-mention" |
-        "comment-mention" | "entity-upvote" | "comment-upvote" |
-        "entity-reaction" | "comment-reaction" |
-        "entity-reaction-milestone-specific" | "entity-reaction-milestone-total" |
-        "comment-reaction-milestone-specific" | "comment-reaction-milestone-total" |
-        "new-follow" | "connection-accepted" | "connection-request" |
-        "space-membership-approved" | "space-member-added" | "event-invite" | "event-updated" |
-        "event-cancelled" | "reputation-grant";
-  title: string;
-  content: string | null;
-  metadata: {
-    entityId?: string;
-    commentId?: string;
-    initiatorAvatar?: string;
-    buttonData?: { text: string; url: string };
-  };
-}
-```
+  The notification is an [app notification](/v8/data-models/app-notification) with the `title` and `content` the row showed. Switch on `type` to read its `metadata`, which TypeScript then narrows to that type's fields: `entityId`, `entityShortId` and `commentId` for comment and entity types, `initiatorId` for follows and connections, `spaceId` and `spaceSlug` for space types, `eventId` for events. Clicking the button of a `system` notification opens its URL in a new tab and doesn't call this. See [Rendering Each Type](/v8/sdk/app-notifications/notification-templates#rendering-each-type) for a link for every type.
+</ParamField>
 
 ## Optional Props
 
-### `notificationTemplates`
+<ParamField body="notificationTemplates" type="AppNotification.NotificationTemplates">
+  The title and text shown for each notification type, in place of the built-in English text. Each key is a type in camelCase (`commentReply` for `comment-reply`) with an optional `title` and `content`: text with `$variable` placeholders, or a function that receives the variables. A type or field you leave out keeps its built-in text. See [Notification Templates](/v8/sdk/app-notifications/notification-templates) for the keys, the variables and the built-in text.
 
-**Type:** `AppNotification.NotificationTemplates` — **Default:** all types shown
+  It changes only the text. Every notification type is still shown; to hide some, filter `notifications` in `notification-list.tsx`.
 
-Filter which notification types to display in the dropdown.
+  The prop is typed as the full `AppNotification.NotificationTemplates`, which requires every key. To pass only some types, change the prop's type in `notification-control.tsx` to `Partial<AppNotification.NotificationTemplates>`, which the hook underneath accepts. Define the object outside your component so it isn't rebuilt on every render.
+</ParamField>
 
-```tsx
-<NotificationControl
-  triggerComponent={BellIcon}
-  onNotificationClick={handleClick}
-  notificationTemplates={{
-    'comment-reply': true,
-    'entity-mention': true,
-    'new-follow': true,
-    'system': false,  // Hide system notifications
-  }}
-/>
-```
+<ParamField body="onViewAllNotifications" type="() => void">
+  Shows a **View all notifications** button at the bottom of the dropdown and calls this when it is clicked, typically to open your notifications page. Without it there is no button. The button shows only when at least one notification is loaded and nothing is loading.
+</ParamField>
 
-### `onViewAllNotifications`
+<ParamField body="theme" type='"auto" | "light" | "dark"' default="auto">
+  The dropdown's colors, in the inline styles variant only. `"auto"` follows the operating system's dark mode setting, read each time the control renders; it doesn't re-render by itself when the setting changes. Pass `"light"` or `"dark"` to follow your app's own theme.
 
-**Type:** `() => void` — **Default:** `undefined`
+  The Tailwind variant has no `theme` prop. It follows Tailwind's `dark` class on an element above the control, which needs `darkMode: 'class'` in `tailwind.config.js` (Tailwind CSS 3), or `@custom-variant dark (&:where(.dark, .dark *));` in your CSS (Tailwind CSS 4).
+</ParamField>
 
-Callback for a "View all notifications" button shown in the dropdown footer. When not provided, the footer button is hidden.
+## Usage Examples
+
+### Minimal
 
 ```tsx
-<NotificationControl
-  triggerComponent={BellIcon}
-  onNotificationClick={handleClick}
-  onViewAllNotifications={() => navigate('/notifications')}
-/>
-```
+import { useUser, AppNotification } from "@sublay/react-js";
+import { NotificationControl } from "./components/notifications-control";
 
-### `theme`
+type ShownNotification = AppNotification.PotentiallyPopulatedUnifiedAppNotification;
 
-**Type:** `"auto" | "light" | "dark"` — **Default:** `"auto"`
+function BellTrigger({ unreadCount }: { unreadCount: number }) {
+  return <button type="button">🔔 {unreadCount > 0 ? unreadCount : ""}</button>;
+}
 
-**Only for the inline styles variant.** Controls the dropdown color theme.
-
-<Tabs>
-  <Tab title="auto">
-    Uses `prefers-color-scheme` media query to detect system theme.
-
-    ```tsx
-    <NotificationControl theme="auto" {...props} />
-    ```
-  </Tab>
-
-  <Tab title="light / dark">
-    Forces a specific theme — useful when synced to your app's theme state.
-
-    ```tsx
-    <NotificationControl
-      theme={isDark ? 'dark' : 'light'}
-      {...props}
-    />
-    ```
-  </Tab>
-</Tabs>
-
-<Note>
-The **Tailwind variant** ignores this prop. Use Tailwind's dark mode system instead (add `dark` class to a parent element).
-</Note>
-
-## Complete Example
-
-```tsx
-import NotificationControl from './components/notifications-control';
-import { Bell } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
-import { useState } from 'react';
-
-function Header() {
-  const navigate = useNavigate();
-  const [isDark, setIsDark] = useState(false);
-
-  const BellIcon = ({ unreadCount }: { unreadCount: number }) => (
-    <button className="relative p-2 hover:bg-gray-100 rounded-full">
-      <Bell className="w-6 h-6" />
-      {unreadCount > 0 && (
-        <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center">
-          {unreadCount > 9 ? '9+' : unreadCount}
-        </span>
-      )}
-    </button>
-  );
+export function Header() {
+  const { user } = useUser();
+  if (!user) return null;
 
   return (
-    <nav>
-      <NotificationControl
-        triggerComponent={BellIcon}
-        onNotificationClick={(notification) => {
-          if (notification.type === 'comment-reply') {
-            navigate(`/posts/${notification.metadata.entityId}`);
-          } else if (notification.type === 'new-follow') {
-            navigate(`/users/${notification.metadata.followerId}`);
-          }
-        }}
-        notificationTemplates={{
-          'comment-reply': true,
-          'entity-mention': true,
-          'new-follow': true,
-          'entity-upvote': true,
-        }}
-        onViewAllNotifications={() => navigate('/notifications')}
-        theme={isDark ? 'dark' : 'light'}
-      />
-    </nav>
+    <NotificationControl
+      triggerComponent={BellTrigger}
+      onNotificationClick={(notification: ShownNotification) => console.log(notification.id)}
+    />
   );
 }
 ```
 
-## Utility Functions
+### Opening What a Notification Is About
+
+`navigate` stands for your router's navigation function; the paths are your app's own routes.
 
 ```tsx
-// From utils/notification-utils.ts
+import { useUser, AppNotification } from "@sublay/react-js";
+import { NotificationControl } from "./components/notifications-control";
 
-formatRelativeTime(date: string | Date): string
-// Returns: "Just now", "5m ago", "2h ago", "3d ago"
+type ShownNotification = AppNotification.PotentiallyPopulatedUnifiedAppNotification;
 
-truncateText(text: string, maxLength?: number): string
-// Returns: "Long text here..." (with ellipsis)
+function BellTrigger({ unreadCount }: { unreadCount: number }) {
+  return (
+    <button type="button" aria-label={`Notifications, ${unreadCount} unread`}>
+      🔔{unreadCount > 0 && <span> {unreadCount > 9 ? "9+" : unreadCount}</span>}
+    </button>
+  );
+}
+
+function hrefFor(n: ShownNotification): string | null {
+  switch (n.type) {
+    case "entity-comment":
+    case "comment-reply":
+    case "comment-mention":
+      return `/e/${n.metadata.entityShortId}?comment=${n.metadata.commentId}`;
+    case "entity-mention":
+    case "entity-reaction":
+      return `/e/${n.metadata.entityShortId}`;
+    case "new-follow":
+    case "connection-request":
+    case "connection-accepted":
+      return `/u/${n.metadata.initiatorId}`;
+    default:
+      return null;
+  }
+}
+
+export function Header({ navigate }: { navigate: (href: string) => void }) {
+  const { user } = useUser();
+  if (!user) return null;
+
+  return (
+    <NotificationControl
+      triggerComponent={BellTrigger}
+      onNotificationClick={(n: ShownNotification) => {
+        const href = hrefFor(n);
+        if (href) navigate(href);
+      }}
+      onViewAllNotifications={() => navigate("/notifications")}
+    />
+  );
+}
 ```
+
+### With Your Own Text
+
+This passes only some templates, so it assumes the prop's type was changed to `Partial<AppNotification.NotificationTemplates>` as described under [`notificationTemplates`](#param-notification-templates).
+
+```tsx
+import { useUser, AppNotification } from "@sublay/react-js";
+import { NotificationControl } from "./components/notifications-control";
+
+type ShownNotification = AppNotification.PotentiallyPopulatedUnifiedAppNotification;
+
+const templates: Partial<AppNotification.NotificationTemplates> = {
+  entityComment: { title: "$initiatorName commented on your article" },
+  commentReply: { title: "$initiatorName replied to you", content: "$commentContent" },
+  newFollow: { title: "$initiatorName followed you" },
+};
+
+function BellTrigger({ unreadCount }: { unreadCount: number }) {
+  return <button type="button">🔔 {unreadCount}</button>;
+}
+
+export function Header() {
+  const { user } = useUser();
+  if (!user) return null;
+
+  return (
+    <NotificationControl
+      triggerComponent={BellTrigger}
+      notificationTemplates={templates}
+      onNotificationClick={(n: ShownNotification) => console.log(n.title)}
+    />
+  );
+}
+```
+
+On a `comment-reply` notification the reply's text is in `$commentContent`; `$replyContent` is empty.
+
+### With Dark Mode
+
+<Tabs>
+  <Tab title="Inline Styles">
+    ```tsx
+    import { useUser, AppNotification } from "@sublay/react-js";
+    import { NotificationControl } from "./components/notifications-control";
+
+    type ShownNotification = AppNotification.PotentiallyPopulatedUnifiedAppNotification;
+
+    function BellTrigger({ unreadCount }: { unreadCount: number }) {
+      return <button type="button">🔔 {unreadCount}</button>;
+    }
+
+    export function Header({ isDark }: { isDark: boolean }) {
+      const { user } = useUser();
+      if (!user) return null;
+
+      return (
+        <NotificationControl
+          triggerComponent={BellTrigger}
+          onNotificationClick={(n: ShownNotification) => console.log(n.id)}
+          theme={isDark ? "dark" : "light"}
+        />
+      );
+    }
+    ```
+  </Tab>
+
+  <Tab title="Tailwind">
+    ```tsx
+    import { useUser, AppNotification } from "@sublay/react-js";
+    import { NotificationControl } from "./components/notifications-control";
+
+    type ShownNotification = AppNotification.PotentiallyPopulatedUnifiedAppNotification;
+
+    function BellTrigger({ unreadCount }: { unreadCount: number }) {
+      return <button type="button">🔔 {unreadCount}</button>;
+    }
+
+    export function Header({ isDark }: { isDark: boolean }) {
+      const { user } = useUser();
+
+      return (
+        <header className={isDark ? "dark" : ""}>
+          {user && (
+            <NotificationControl
+              triggerComponent={BellTrigger}
+              onNotificationClick={(n: ShownNotification) => console.log(n.id)}
+            />
+          )}
+        </header>
+      );
+    }
+    ```
+  </Tab>
+</Tabs>
 
 ## See Also
 
-- [Customization](/v8/components/components/notifications/customization): Customize colors, layout, and behavior
-- [Integration Examples](/v8/components/components/notifications/integration-examples): See real-world examples
-- [Installation](/v8/components/components/notifications/installation): Installation guide
-- [Overview](/v8/components/components/notifications/overview): Back to overview
+- [Notification Control Overview](/v8/components/components/notifications/overview)
+- [Installing the Notification Control](/v8/components/components/notifications/installation)
+- [Customizing the Notification Control](/v8/components/components/notifications/customization)
+- [Notification Control Examples](/v8/components/components/notifications/integration-examples)
+- [Notification Templates](/v8/sdk/app-notifications/notification-templates)
+- [App Notification](/v8/data-models/app-notification), the record behind each row

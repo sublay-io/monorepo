@@ -1,265 +1,154 @@
 ---
-title: "Customization Guide"
-description: "Customize notification control appearance and behavior"
+title: "Customizing the Notification Control"
+description: "Which file of the notification control to edit to change its colors, size, rows, text and behavior"
 icon: "paintbrush"
 ---
 
-Since you own the source code, you can customize everything: colors, layout, icons, behavior, and more.
+`add` copies the control's source into your project, so you change it by editing its files. This page says where each part lives. The paths are inside `src/components/notifications-control/` (your components folder from `sublay.json`). Running `add` again replaces these files, your edits included, so commit them first.
 
-## Changing Colors
+## Where to Change What
 
-### Styled Variant (Inline Styles)
+| What | File |
+|------|------|
+| The dropdown: its width, position, header, **Mark all read** and **View all notifications** | `components/notification-control.tsx` |
+| How many notifications load at a time (`limit: 10`) | `components/notification-control.tsx` |
+| The list, its height, the loading skeletons, the empty and error states, **Load more** | `components/notification-list.tsx` |
+| One row: avatar, title, text, time, unread dot, the `system` button | `components/notification-item.tsx` |
+| The icon and color for each notification type | `components/notification-icon.tsx` |
+| Relative time ("5m ago") and where text is cut | `utils/notification-utils.ts` |
+| The title and text of each notification type | The [`notificationTemplates`](/v8/components/components/notifications/props-api#param-notification-templates) prop, no file to edit |
 
-Open `notification-control.tsx` and find the `colors` object:
+The control's own text ("Notifications", "Mark all read", "No notifications yet", "Load more notifications") is written in these files in English; edit it where it appears.
 
-```tsx
-const colors = {
-  background: isDarkTheme ? "oklch(0.205 0 0)" : "#ffffff",
-  border: isDarkTheme ? "oklch(1 0 0 / 10%)" : "#e5e7eb",
-  text: isDarkTheme ? "oklch(0.985 0 0)" : "#0f172a",
-  textMuted: isDarkTheme ? "oklch(0.708 0 0)" : "#64748b",
-  separator: isDarkTheme ? "oklch(1 0 0 / 10%)" : "#f1f5f9",
-};
-```
+## Colors
 
-Change to your brand colors:
+<Tabs>
+  <Tab title="Inline Styles">
+    Each file picks its colors from the `isDarkTheme` value the control works out from [`theme`](/v8/components/components/notifications/props-api#param-theme):
 
-```tsx
-const colors = {
-  background: isDarkTheme ? "#1a1a2e" : "#f8f9fa",
-  border: isDarkTheme ? "#3a3a5c" : "#dee2e6",
-  text: isDarkTheme ? "#eaeaea" : "#212529",
-  textMuted: isDarkTheme ? "#a0a0c0" : "#6c757d",
-  separator: isDarkTheme ? "#2a2a4c" : "#e9ecef",
-};
-```
+    - `notification-control.tsx`: the `colors` object (dropdown background, border, header text, separators).
+    - `notification-list.tsx` and `notification-item.tsx`: `getColors` (row backgrounds, unread background, text, skeletons).
+    - `notification-icon.tsx`: `getIconConfig`, one entry per type with a `light` and `dark` color and background.
 
-### Tailwind Variant
+    ```tsx
+    // notification-control.tsx
+    const colors = {
+      background: isDarkTheme ? "#1a1a2e" : "#f8f9fa",
+      border: isDarkTheme ? "#3a3a5c" : "#dee2e6",
+      text: isDarkTheme ? "#eaeaea" : "#212529",
+      textMuted: isDarkTheme ? "#a0a0c0" : "#6c757d",
+      separator: isDarkTheme ? "#2a2a4c" : "#e9ecef",
+    };
+    ```
+  </Tab>
 
-Change classes directly in files:
+  <Tab title="Tailwind">
+    Change the classes in place. Each has a `dark:` partner for dark mode. In `notification-icon.tsx`, every type has a `colorClass` and a `bgClass`:
 
-```tsx
-// Before
-<div className="bg-white dark:bg-gray-900">
-// After
-<div className="bg-slate-50 dark:bg-slate-950">
-```
+    ```tsx
+    "comment-reply": {
+      Icon: MessageSquare,
+      colorClass: "text-purple-600 dark:text-purple-400",
+      bgClass: "bg-purple-100 dark:bg-purple-500/15",
+    },
+    ```
+  </Tab>
+</Tabs>
 
-## Modifying Layout
+## Size and Position
 
-### Change Dropdown Width
+- **Width**: 400px, or the window's width less 32px on screens up to 768px wide. It is set twice in `notification-control.tsx`: in the dropdown's `width` and in `calculateDropdownPosition`, which uses it to keep the dropdown inside the window. Change both.
+- **Height**: the list scrolls after 400px, set in `notification-list.tsx`.
+- **Position**: `calculateDropdownPosition` in `notification-control.tsx` aligns the dropdown's right edge with the trigger's, switches to its left edge when that would leave the window, and uses fixed positioning on small screens. The dropdown's `z-index` is 60.
 
-In `notification-control.tsx`:
-
-```tsx
-width: "500px",  // Default is ~400px
-```
-
-### Change Max Height
-
-```tsx
-<div style={{ maxHeight: "600px" }}>  {/* Default is 500px */}
-```
-
-### Add Custom Header
-
-```tsx
-{/* Add above notification list */}
-<div style={{ padding: "12px", borderBottom: `1px solid ${colors.separator}` }}>
-  <h3>Notifications</h3>
-</div>
-```
-
-## Customizing Notification Items
-
-### Change Avatar Size
+## Rows
 
 In `notification-item.tsx`:
 
-```tsx
-<div className="w-10 h-10">  {/* Default is w-8 h-8 */}
-  <img src={avatar} />
-</div>
-```
+- The text under the title is cut at 80 characters (`truncateText(notification.content || "", 80)`).
+- The avatar is the `initiatorAvatar` in the notification's `metadata`. Without one, the row shows a letter in a circle; the installed file always shows "I" there, so pass the user's name instead of the `"initiatorName"` text to show their initial:
 
-### Remove Unread Indicator
+  ```tsx
+  <NotificationAvatar
+    src={
+      notification.type === "system"
+        ? null
+        : (notification.metadata as any).initiatorAvatar ?? null
+    }
+    name={(notification.metadata as any).initiatorName || "?"}
+    isDarkTheme={isDarkTheme}
+  />
+  ```
 
-```tsx
-{/* Delete or comment out: */}
-{!notification.isRead && <div className="unread-dot" />}
-```
+  Some types have no `initiatorAvatar`, such as space and reputation notifications; see [Rendering Each Type](/v8/sdk/app-notifications/notification-templates#rendering-each-type) for the image of each type.
+- Remove the unread dot by deleting the block under `{/* Unread indicator dot */}`.
 
-### Add Timestamp
+## Time Format
 
-```tsx
-<span className="text-xs text-gray-500">
-  {new Date(notification.createdAt).toLocaleDateString()}
-</span>
-```
-
-## Changing Icons
-
-### Change Icon Colors
-
-In `notification-icon.tsx`, modify `getIconConfig`:
-
-```tsx
-"comment-reply": {
-  Icon: MessageSquare,
-  colorClass: "text-purple-600 dark:text-purple-400",  // Changed from blue
-  bgClass: "bg-purple-100 dark:bg-purple-500/15",
-},
-```
-
-### Use Different Icons
-
-Replace lucide-react icons:
-
-```tsx
-import { CustomIcon } from '@/components/icons';
-
-"comment-reply": {
-  Icon: CustomIcon,
-  colorClass: "text-blue-600",
-  bgClass: "bg-blue-100",
-},
-```
-
-## Customizing Time Format
-
-Open `utils/notification-utils.ts`:
+`formatRelativeTime` in `utils/notification-utils.ts` turns `createdAt` into "Just now", "5m ago", "2h ago", "3d ago", "1w ago", "2mo ago" or "1y ago". Replace its body to use another format, for example the date itself:
 
 ```tsx
 export function formatRelativeTime(dateInput: string | Date): string {
-  const diffInSeconds = Math.floor((Date.now() - new Date(dateInput).getTime()) / 1000);
-
-  // Show exact time for very recent notifications
-  if (diffInSeconds < 60) {
-    return new Date(dateInput).toLocaleTimeString();  // "2:34 PM"
-  }
-
-  if (diffInSeconds < 3600) {
-    return `${Math.floor(diffInSeconds / 60)} minutes ago`;
-  }
-
-  // ... rest of function
+  const date = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 ```
 
-## Adding Features
+## Animations
 
-### Add Sound on New Notification
+The rows slide in with `framer-motion`, one after another, in `notification-list.tsx` (`delay: index * 0.05`) and `notification-item.tsx`, and so does the empty state. The dropdown itself opens and closes without animation. To remove the motion, replace the `motion.div` elements with `div` and drop their `initial`, `animate` and `transition` props.
+
+## Behavior
+
+### Confirm Before Marking All Read
+
+**Mark all read** calls `markAllNotificationsAsRead` directly. To ask first, and to keep a failed request from becoming an unhandled rejection, replace its `onClick` in `notification-control.tsx`:
 
 ```tsx
-useEffect(() => {
-  if (unreadCount > previousUnreadCount) {
-    const audio = new Audio('/notification-sound.mp3');
-    audio.play();
+onClick={() => {
+  if (window.confirm("Mark all notifications as read?")) {
+    markAllNotificationsAsRead().catch(() => {});
   }
-}, [unreadCount]);
+}}
 ```
 
-### Show Count in Page Title
+If the request fails, the notifications show as unread again.
+
+### Close the Dropdown on Click
+
+The dropdown stays open after a notification is clicked. To close it, add `setIsOpen(false)` to `handleNotificationClick` in `notification-control.tsx`.
+
+### Show Only Some Types
+
+Every notification type is listed. To leave some out, filter the list in `notification-list.tsx`, for example `notifications.filter((n) => n.type !== "system")`, in the place where it maps them to rows. The unread count still includes the hidden ones.
+
+## Using the Count Elsewhere
+
+The control reads the same list and count as [`useAppNotifications`](/v8/hooks/app-notifications/use-app-notifications), so anything else on the page can show them. This puts the count in the browser tab's title:
 
 ```tsx
-useEffect(() => {
-  document.title = unreadCount > 0 ? `(${unreadCount}) My App` : 'My App';
-}, [unreadCount]);
+import { useEffect } from "react";
+import { useAppNotifications } from "@sublay/react-js";
+
+export function UnreadTitle({ appName }: { appName: string }) {
+  // Same page size as the control, which shares this list.
+  const { unreadAppNotificationsCount } = useAppNotifications({ limit: 10 });
+
+  useEffect(() => {
+    document.title =
+      unreadAppNotificationsCount > 0 ? `(${unreadAppNotificationsCount}) ${appName}` : appName;
+  }, [unreadAppNotificationsCount, appName]);
+
+  return null;
+}
 ```
 
-## Dropdown Positioning
-
-### Force Fixed Position
-
-In `notification-control.tsx`:
-
-```tsx
-position: "fixed" as const,
-top: "60px",   // Below your header
-right: "20px",
-```
-
-### Align to Left
-
-```tsx
-left: "0px",
-right: "auto",
-```
-
-## Animation Customization
-
-The component uses framer-motion. Modify animations in `notification-control.tsx`:
-
-```tsx
-<motion.div
-  initial={{ opacity: 0, y: -10 }}
-  animate={{ opacity: 1, y: 0 }}
-  exit={{ opacity: 0, y: -10 }}
-  transition={{ duration: 0.3 }}   // Adjust duration
->
-```
-
-Slide in from right instead:
-
-```tsx
-initial={{ opacity: 0, x: 100 }}
-animate={{ opacity: 1, x: 0 }}
-exit={{ opacity: 0, x: 100 }}
-```
-
-## Empty State
-
-Open `notification-list.tsx`:
-
-```tsx
-{notifications.length === 0 && (
-  <div className="empty-state">
-    <Bell size={48} />
-    <p>You're all caught up! 🎉</p>
-  </div>
-)}
-```
-
-## Common Customizations
-
-<AccordionGroup>
-  <Accordion title="Change badge color" icon="palette">
-    In your trigger component:
-
-    ```tsx
-    <span className="bg-purple-500">  {/* was bg-red-500 */}
-      {unreadCount}
-    </span>
-    ```
-  </Accordion>
-
-  <Accordion title="Add notification categories" icon="folder">
-    In `notification-control.tsx`, add tabs or filters:
-
-    ```tsx
-    const [filter, setFilter] = useState('all');
-
-    <div className="tabs">
-      <button onClick={() => setFilter('all')}>All</button>
-      <button onClick={() => setFilter('mentions')}>Mentions</button>
-    </div>
-    ```
-  </Accordion>
-
-  <Accordion title="Add confirmation before mark all read" icon="check">
-    ```tsx
-    const handleMarkAllRead = () => {
-      if (window.confirm('Mark all as read?')) {
-        // existing logic
-      }
-    };
-    ```
-  </Accordion>
-</AccordionGroup>
+Each mounted `useAppNotifications` loads the first page and the count again when it mounts, and the count changes only when they load or a notification is marked read: there are no live updates, so a sound "on a new notification" can't be built on it alone.
 
 ## See Also
 
-- [Integration Examples](/v8/components/components/notifications/integration-examples): See real-world examples
-- [Props & API](/v8/components/components/notifications/props-api): Component props reference
-- [Installation](/v8/components/components/notifications/installation): Installation guide
-- [Overview](/v8/components/components/notifications/overview): Back to overview
+- [Notification Control Overview](/v8/components/components/notifications/overview)
+- [Notification Control Props](/v8/components/components/notifications/props-api)
+- [Notification Control Examples](/v8/components/components/notifications/integration-examples)
+- [Notification Templates](/v8/sdk/app-notifications/notification-templates)
+- [`useAppNotifications`](/v8/hooks/app-notifications/use-app-notifications)

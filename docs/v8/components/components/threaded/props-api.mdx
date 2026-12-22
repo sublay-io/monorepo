@@ -1,20 +1,17 @@
 ---
-title: "Props & API"
-description: "Threaded comments components, props and configuration"
+title: "Threaded Comments Props"
+description: "Every prop of the threaded comment components, with its type, default and behavior"
 icon: "sliders"
 ---
 
-Threaded comments follow a **minimal props philosophy**. They work with a single prop that identifies the entity and offer optional props for specific needs.
-
-- **React (Web)** — one component, `ThreadedCommentSection`.
-- **React Native and Expo** — three components that your screen places: `ThreadedComments`, `ThreadedCommentSection` and `ThreadedCommentInput`. See [React Native and Expo Components](#react-native-and-expo-components).
+On React, threaded comments are one component, `ThreadedCommentSection`. On React Native and Expo they are three that your screen places: `ThreadedComments`, `ThreadedCommentSection` and `ThreadedCommentInput`. Either way they need one prop, which identifies the entity the comments belong to; every other prop is optional. The props are the same in both styling variants, except that the Tailwind variant on React has no `theme`.
 
 ## Component Import
 
 <Tabs>
   <Tab title="React (Web)">
     ```tsx
-    import { ThreadedCommentSection } from './components/comments-threaded';
+    import { ThreadedCommentSection } from "./components/comments-threaded";
     ```
   </Tab>
   <Tab title="React Native / Expo">
@@ -23,10 +20,12 @@ Threaded comments follow a **minimal props philosophy**. They work with a single
       ThreadedComments,
       ThreadedCommentSection,
       ThreadedCommentInput,
-    } from './components/comments-threaded';
+    } from "./components/comments-threaded";
     ```
   </Tab>
 </Tabs>
+
+The path is relative to the components folder in your `sublay.json` (`src/components` by default). The components must render inside a `SublayProvider`; see [Using the Component](/v8/components/components/threaded/installation#using-the-component).
 
 ## Props Interface
 
@@ -34,7 +33,7 @@ Threaded comments follow a **minimal props philosophy**. They work with a single
   <Tab title="React (Web)">
     ```tsx
     interface ThreadedCommentSectionProps {
-      // Entity identification (provide ONE of these)
+      // Which entity the comments belong to: pass one of these
       entity?: Entity | undefined | null;
       entityId?: string | undefined | null;
       foreignId?: string | undefined | null;
@@ -43,10 +42,9 @@ Threaded comments follow a **minimal props philosophy**. They work with a single
       // With foreignId: create the entity if it doesn't exist yet
       createIfNotFound?: boolean;
 
-      // Optional features
       isVisible?: boolean;
       highlightedCommentId?: string | undefined | null;
-      theme?: 'light' | 'dark';   // Only for the inline styles variant
+      theme?: "light" | "dark"; // Not in the Tailwind variant
       children?: React.ReactNode;
     }
     ```
@@ -55,370 +53,65 @@ Threaded comments follow a **minimal props philosophy**. They work with a single
     ```tsx
     // Wraps the screen
     interface ThreadedCommentsProps {
-      // Entity identification (provide ONE of these)
       entity?: Entity | undefined | null;
       entityId?: string | undefined | null;
       foreignId?: string | undefined | null;
       shortId?: string | undefined | null;
-
-      // With foreignId: create the entity if it doesn't exist yet
       createIfNotFound?: boolean;
-
-      // Optional features
       highlightedCommentId?: string | undefined | null;
-      theme?: 'light' | 'dark';
-      children?: React.ReactNode;  // Your screen
+      theme?: "light" | "dark";
+      children?: React.ReactNode; // Your screen
     }
 
     // Sort by and the comments
     interface ThreadedCommentSectionProps {
-      children?: React.ReactNode;  // Replaces the "no comments yet" view
+      children?: React.ReactNode; // Replaces the "No comments yet" view
     }
 
     // The comment box
     interface ThreadedCommentInputProps {
-      containerClassName?: string;            // Tailwind variant
-      containerStyle?: StyleProp<ViewStyle>;  // Inline styles variant
+      containerClassName?: string;           // Tailwind variant
+      containerStyle?: StyleProp<ViewStyle>; // Inline styles variant
     }
     ```
   </Tab>
 </Tabs>
 
+`Entity` is exported by `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo`.
+
 | Prop | React (Web) | React Native / Expo |
 |------|-------------|---------------------|
-| `entity`, `entityId`, `foreignId`, `shortId` | `ThreadedCommentSection` | `ThreadedComments` |
-| `createIfNotFound` | `ThreadedCommentSection` | `ThreadedComments` |
-| `highlightedCommentId` | `ThreadedCommentSection` | `ThreadedComments` |
+| `entity`, `entityId`, `foreignId`, `shortId`, `createIfNotFound`, `highlightedCommentId` | `ThreadedCommentSection` | `ThreadedComments` |
 | `theme` | `ThreadedCommentSection`, inline styles variant only | `ThreadedComments`, both variants |
-| `children` | `ThreadedCommentSection`: replaces the "no comments yet" view | `ThreadedComments`: your screen. `ThreadedCommentSection`: replaces the "no comments yet" view |
-| `isVisible` | `ThreadedCommentSection` | — (don't render `ThreadedCommentInput` instead) |
-| `containerClassName` / `containerStyle` | — | `ThreadedCommentInput` |
+| `children` | `ThreadedCommentSection`: replaces the "No comments yet" view | `ThreadedComments`: your screen. `ThreadedCommentSection`: replaces the "No comments yet" view |
+| `isVisible` | `ThreadedCommentSection` | None: leave out `ThreadedCommentInput` instead |
+| `containerClassName` / `containerStyle` | None | `ThreadedCommentInput` |
 
-The examples below use the web component. On React Native and Expo, pass the same props to `ThreadedComments`.
+### React Native and Expo Components
 
-## Entity Identification
-
-**Provide one of these** to identify which entity the comments belong to:
-
-### `entity`
-
-**Type:** `Entity | undefined | null`
-
-A complete Entity object.
+Your screen places the three components. They are all exported from the component's `index.ts`.
 
 ```tsx
-<ThreadedCommentSection
-  entity={{
-    id: "0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30",
-    projectId: "proj_456",
-    title: "My first entity",
-    // ... other entity fields
-  }}
-/>
-```
-
-**Use when:** You already have the full entity object from `useFetchEntity` or similar hooks.
-
-### `entityId`
-
-**Type:** `string | undefined | null`
-
-The Sublay entity's own `id` (a UUID), as returned by the SDK and the API.
-
-```tsx
-<ThreadedCommentSection entityId="0b9d5a3e-6c1f-4f7a-9d2e-8a4c1b7e5f30" />
-```
-
-**Use when:** You have the entity's Sublay ID but not the entity object.
-
-### `foreignId`
-
-**Type:** `string | undefined | null`
-
-Your external/custom ID for the entity. The component finds the Sublay entity that has this `foreignId`. It creates one only when [`createIfNotFound`](#createifnotfound) is also set.
-
-```tsx
-<ThreadedCommentSection foreignId="blog-post-789" />
-```
-
-**Use when:** You identify the entity by an ID from your own system.
-
-### `shortId`
-
-**Type:** `string | undefined | null`
-
-A short, human-readable identifier (if you've set one on the entity).
-
-```tsx
-<ThreadedCommentSection shortId="my-first-post" />
-```
-
-**Use when:** You have the entity's short ID, for example from a URL.
-
-<Note>
-**You only need ONE of these props.** Use whichever fits your data model best.
-</Note>
-
-### `createIfNotFound`
-
-**Type:** `boolean` — **Default:** `false`
-
-Used with `foreignId`. When set, the entity is created the first time the section is shown if no entity with that `foreignId` exists yet.
-
-```tsx
-<ThreadedCommentSection foreignId="blog-post-789" createIfNotFound />
-```
-
-Without it, the section only finds an existing entity. When there is none, it shows its ["Couldn't load comments" state](/v8/components/components/threaded/features#error-states) instead of the comments.
-
-The created entity has no author, so the project's **Who can create entities without an author** setting decides who may create it. The default, **Everyone**, lets any visitor's section create it. Under **Signed-in users only** a visitor with no session can't, and under **No one from the client** only a service key can (create the entity from your backend first). A refused section shows the same "Couldn't load comments" state. See [Fetch Entity by Foreign ID](/v8/api-reference/entities/fetch-entity-by-foreign-id).
-
-It has no effect with `entity`, `entityId` or `shortId`.
-
-The other examples on this page identify the entity by `entityId`.
-
-## Optional Props
-
-### `isVisible`
-
-**Type:** `boolean` — **Default:** `true`
-
-**React (Web) only.** Whether the comment box is shown. When `false`, the section shows Sort by and the comments, without the box.
-
-```tsx
-<ThreadedCommentSection
-  entityId={entity.id}
-  isVisible={canComment}
-/>
-```
-
-On React Native and Expo, the comment box is its own component: to hide it, don't render [`ThreadedCommentInput`](#threadedcommentinput).
-
-### `highlightedCommentId`
-
-**Type:** `string | undefined | null`
-
-ID of a specific comment to highlight when the section loads. The section opens focused on that comment's thread — its parent (if it has one) with the highlighted comment marked under it, and their replies — with a **View all comments** button that switches to the full comment section. If the comment doesn't exist, the full comment section shows. See [Highlighted Comments](/v8/components/components/threaded/features#highlighted-comments).
-
-```tsx
-<ThreadedCommentSection
-  entityId={entity.id}
-  highlightedCommentId="comment_456"
-/>
-```
-
-**Use cases:** Deep-linking from notifications, jumping to a comment via URL param.
-
-### `theme`
-
-**Type:** `'light' | 'dark'` — **Default:** `'light'`
-
-Sets the color theme for the entire comment section. On React (Web) it is **only for the inline styles variant**. On React Native and Expo both variants use it; it goes on `ThreadedComments`.
-
-```tsx
-<ThreadedCommentSection
-  entityId={entity.id}
-  theme={isDark ? 'dark' : 'light'}
-/>
-```
-
-<Tabs>
-  <Tab title="Inline Styles Variant">
-    Uses the `theme` prop to conditionally render dark or light colors:
-
-    ```tsx
-    style={{ backgroundColor: theme === 'dark' ? '#1F2937' : '#FFFFFF' }}
-    ```
-  </Tab>
-
-  <Tab title="Tailwind Variant">
-    On React (Web), the section has no `theme` prop. It uses Tailwind's dark mode system instead — add a `dark` class to a parent element:
-
-    ```tsx
-    <html className={isDark ? 'dark' : ''}>
-      <ThreadedCommentSection entityId={entity.id} />
-    </html>
-    ```
-
-    Requires Tailwind's dark mode to follow the `dark` class: `darkMode: 'class'` in `tailwind.config.js` (Tailwind CSS 3), or `@custom-variant dark (&:where(.dark, .dark *));` in your CSS (Tailwind CSS 4). On React Native and Expo, the Tailwind variant takes `theme` like the inline styles variant.
-  </Tab>
-</Tabs>
-
-### `children`
-
-**Type:** `React.ReactNode`
-
-Content shown in place of the "no comments yet" view, when the entity has no comments. On React Native and Expo, this is the `children` of `ThreadedCommentSection`; the `children` of `ThreadedComments` is your screen.
-
-```tsx
-<ThreadedCommentSection entityId={entity.id}>
-  <div className="text-center text-gray-500 my-4">
-    Be the first to comment!
-  </div>
-</ThreadedCommentSection>
-```
-
-## React Native and Expo Components
-
-On React Native and Expo, threaded comments are three components, installed together by `npx @sublay/cli add comments-threaded --ref v8` and all exported from the component's `index.ts`. Your screen places them:
-
-```tsx
-import { KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, Text } from "react-native";
+import { useUser } from "@sublay/react-native";
 import {
   ThreadedComments,
   ThreadedCommentSection,
   ThreadedCommentInput,
-} from './components/comments-threaded';
+} from "./components/comments-threaded";
 
-function EntityScreen({ entity }) {
+export function EntityScreen({ entityId, isDark }: { entityId: string; isDark: boolean }) {
+  const { user } = useUser();
+
   return (
-    <ThreadedComments entityId={entity.id} theme="dark">
+    <ThreadedComments entityId={entityId} theme={isDark ? "dark" : "light"}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView keyboardShouldPersistTaps="handled">
-          <YourEntity />
+          <Text>{/* your entity */}</Text>
           <ThreadedCommentSection />
-        </ScrollView>
-        <ThreadedCommentInput />
-      </KeyboardAvoidingView>
-    </ThreadedComments>
-  );
-}
-```
-
-The entity above the section scrolls away with the comments, and the comment box stays pinned below the scroll view. Keyboard handling is up to your screen: use `KeyboardAvoidingView` as above, or the keyboard library your app already uses. Give the scroll view `keyboardShouldPersistTaps="handled"`, so tapping Reply, a vote or **Sort by** while the keyboard is open works on the first tap instead of only closing the keyboard.
-
-### `ThreadedComments`
-
-Wraps the screen. It takes the entity props, [`createIfNotFound`](#createifnotfound), [`highlightedCommentId`](#highlightedcommentid), [`theme`](#theme), and `children`: your screen, which holds `ThreadedCommentSection` and `ThreadedCommentInput`.
-
-It holds the state the other two share, and it renders the sheets — Sort by, the comment menu, the menu for your own comment, and the report form — over the view it wraps. That view is an invisible `flex: 1` view, so wrap the whole screen to have the sheets cover the screen. The navigation header your navigator draws stays outside it.
-
-### `ThreadedCommentSection`
-
-The **Sort by** button and the comments. It has no scrolling of its own: put it inside your screen's `ScrollView`, so content above it (the entity) scrolls away with the comments.
-
-| Prop | Type | Description |
-|------|------|-------------|
-| `children` | `React.ReactNode` | Replaces the "no comments yet" view |
-
-It throws an error when it is rendered outside `ThreadedComments`.
-
-### `ThreadedCommentInput`
-
-The comment box, with the **"Replying to"** bar above it. Place it anywhere inside `ThreadedComments`, typically pinned below the `ScrollView`. Tapping Reply on a comment focuses it. It never focuses itself when the screen opens.
-
-| Prop | Variant | Type | Description |
-|------|---------|------|-------------|
-| `containerClassName` | Tailwind | `string` | Classes for the view around the box |
-| `containerStyle` | Inline styles | `StyleProp<ViewStyle>` | Style for the view around the box |
-
-By default, the view around the box has a top border, on the section's background color. Passing either prop replaces that default.
-
-```tsx
-<ThreadedCommentInput containerClassName="border-t border-gray-200 bg-white pb-4" />
-```
-
-To hide the comment box, don't render `ThreadedCommentInput`. It throws an error when it is rendered outside `ThreadedComments`.
-
-## Complete Examples
-
-### Minimal Usage
-
-```tsx
-<ThreadedCommentSection entityId={entity.id} />
-```
-
-For a record in your own database, use [`foreignId`](#foreignid) with [`createIfNotFound`](#createifnotfound) instead:
-
-```tsx
-<ThreadedCommentSection foreignId={article.id} createIfNotFound />
-```
-
-### With Dark Mode (Inline Styles)
-
-```tsx
-function EntityPage({ entity }) {
-  const [isDark, setIsDark] = useState(false);
-
-  return (
-    <>
-      <button onClick={() => setIsDark(!isDark)}>Toggle Theme</button>
-      <ThreadedCommentSection
-        entityId={entity.id}
-        theme={isDark ? 'dark' : 'light'}
-      />
-    </>
-  );
-}
-```
-
-### With Highlighted Comment
-
-```tsx
-import { useSearchParams } from 'react-router-dom';
-
-function EntityPage({ entity }) {
-  const [searchParams] = useSearchParams();
-
-  return (
-    <ThreadedCommentSection
-      entityId={entity.id}
-      highlightedCommentId={searchParams.get('commentId')}
-    />
-  );
-}
-
-// URL: /blog/my-post?commentId=comment_abc123
-// → opens focused on comment_abc123's thread, with "View all comments" above it
-```
-
-### Full Example (Web)
-
-```tsx
-function EntityPage({ entity }) {
-  const [searchParams] = useSearchParams();
-  const [isDark, setIsDark] = useState(false);
-  const { user } = useUser();
-
-  return (
-    <ThreadedCommentSection
-      entity={entity}
-      isVisible={!!user}
-      highlightedCommentId={searchParams.get('commentId')}
-      theme={isDark ? 'dark' : 'light'}
-    >
-      <div className="text-center text-sm text-gray-500 my-2">
-        No comments yet. Be respectful in the discussion.
-      </div>
-    </ThreadedCommentSection>
-  );
-}
-```
-
-### Full Example (React Native / Expo)
-
-```tsx
-function EntityScreen({ entityId, commentId, isDark }) {
-  const { user } = useUser();
-
-  return (
-    <ThreadedComments
-      entityId={entityId}
-      highlightedCommentId={commentId}
-      theme={isDark ? 'dark' : 'light'}
-    >
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView keyboardShouldPersistTaps="handled">
-          <YourEntity />
-          <ThreadedCommentSection>
-            <Text>No comments yet. Be respectful in the discussion.</Text>
-          </ThreadedCommentSection>
         </ScrollView>
         {user ? <ThreadedCommentInput /> : null}
       </KeyboardAvoidingView>
@@ -427,9 +120,185 @@ function EntityScreen({ entityId, commentId, isDark }) {
 }
 ```
 
+On Expo, import `useUser` from `@sublay/expo`.
+
+The entity above the section scrolls away with the comments, and the comment box stays pinned below the scroll view. Keyboard handling is up to your screen: use `KeyboardAvoidingView` as above, or the keyboard library your app already uses. Give the scroll view `keyboardShouldPersistTaps="handled"`, so tapping Reply, a vote or **Sort by** while the keyboard is open works on the first tap instead of only closing the keyboard.
+
+- **`ThreadedComments`** takes the entity props, `createIfNotFound`, `highlightedCommentId`, `theme`, and `children`: your screen, which holds the other two. It holds the state they share and renders the sheets (Sort by, the comment menu, the menu for your own comment, and the report form) over the view it wraps. That view is an invisible `flex: 1` view, so wrap the whole screen to have the sheets cover it. The navigation header your navigator draws stays outside it.
+- **`ThreadedCommentSection`** is the **Sort by** button and the comments, with no scrolling of its own: put it inside your screen's `ScrollView`. Its `children` replace the "No comments yet" view.
+- **`ThreadedCommentInput`** is the comment box, with the **"Replying to"** bar above it. Place it anywhere inside `ThreadedComments`, typically pinned below the `ScrollView`. Tapping Reply on a comment focuses it; it never focuses itself when the screen opens. By default the view around the box has a top border on the section's background color; `containerClassName` (Tailwind) or `containerStyle` (inline styles) replaces that default.
+
+`ThreadedCommentSection` and `ThreadedCommentInput` throw an error when they are rendered outside `ThreadedComments`.
+
+## Required Props
+
+Pass exactly one of these four. Inside an [`EntityProvider`](/v8/sdk/entities/provider-and-hook) you can leave all four out: the section uses the provider's entity.
+
+While the one you pass is `null` or `undefined`, for example because it is still loading, the section shows its loading skeletons.
+
+<ParamField body="entityId" type="string | null">
+  The Sublay entity's own `id` (a UUID), as returned by the SDK and the API. The section fetches the entity.
+</ParamField>
+
+<ParamField body="entity" type="Entity | null">
+  A complete [Entity](/v8/data-models/entity) object, when you already have one, for example from a list or from `useFetchEntity`. The section doesn't fetch it again.
+</ParamField>
+
+<ParamField body="foreignId" type="string | null">
+  Your own ID for the record the entity stands for. The section finds the Sublay entity that has this `foreignId`. It creates one only when `createIfNotFound` is also set.
+</ParamField>
+
+<ParamField body="shortId" type="string | null">
+  The entity's short ID, which Sublay generates for every entity, as used in short sharing URLs.
+</ParamField>
+
+## Optional Props
+
+<ParamField body="createIfNotFound" type="boolean" default={false}>
+  Used with `foreignId`; it has no effect with the other three. When set, the entity is created the first time the section is shown if no entity with that `foreignId` exists yet. Without it, the section only finds an existing entity, and when there is none it shows its ["Couldn't load comments" state](/v8/components/components/threaded/features#error-states).
+
+  The created entity has no author, so the project's **Who can create entities without an author** setting decides who may create it:
+
+  - **Everyone** (the default): any visitor's section creates it.
+  - **Signed-in users only**: a visitor with no session can't.
+  - **No one from the client**: only a service key can, so create the entity from your backend first.
+
+  A refused section shows the same "Couldn't load comments" state. See [Fetch Entity by Foreign ID](/v8/api-reference/entities/fetch-entity-by-foreign-id).
+</ParamField>
+
+<ParamField body="isVisible" type="boolean" default={true}>
+  React only. Whether the comment box at the top of the section is shown. `false` hides only that box: **Sort by** and the comments stay.
+
+  It doesn't make the section read-only: the vote buttons, **Reply**, which opens a reply box under the comment, and the menu with **Report** and **Delete** stay. For a read-only section, remove those controls in `single-comment.tsx` too. On React Native and Expo, leave out `ThreadedCommentInput` to hide the box.
+</ParamField>
+
+<ParamField body="highlightedCommentId" type="string | null">
+  ID of a comment to open the section on, for example from a link in a notification. Once it loads, the section shows only that comment's thread: its parent, if it has one, with the highlighted comment marked under it, and their replies, under a **View all comments** button that switches to the full section. If the comment doesn't exist, the full section shows. See [Highlighted Comments](/v8/components/components/threaded/features#highlighted-comments).
+</ParamField>
+
+<ParamField body="theme" type='"light" | "dark"' default="light">
+  The component's colors: in both variants on React Native and Expo, and in the inline styles variant on React. The Tailwind variant on React doesn't have this prop and follows Tailwind's `dark` class instead; see [With Dark Mode](#with-dark-mode).
+</ParamField>
+
+<ParamField body="children" type="React.ReactNode">
+  Shown in place of the "No comments yet" state, while the entity has no comments. It isn't shown while comments load, when loading fails, or once there are comments. On React Native and Expo this is the `children` of `ThreadedCommentSection`; the `children` of `ThreadedComments` is your screen.
+</ParamField>
+
+<ParamField body="containerClassName" type="string">
+  React Native and Expo, Tailwind variant, on `ThreadedCommentInput`. Classes for the view around the comment box, in place of its default top border and background.
+</ParamField>
+
+<ParamField body="containerStyle" type="StyleProp<ViewStyle>">
+  React Native and Expo, inline styles variant, on `ThreadedCommentInput`. Style for the view around the comment box, in place of its default top border and background.
+</ParamField>
+
+## Usage Examples
+
+The examples use the web component. On React Native and Expo, pass the same props to `ThreadedComments`, as in [React Native and Expo Components](#react-native-and-expo-components).
+
+### Minimal
+
+```tsx
+import { ThreadedCommentSection } from "./components/comments-threaded";
+
+export function EntityPage({ entityId }: { entityId: string }) {
+  return <ThreadedCommentSection entityId={entityId} />;
+}
+```
+
+### For a Record in Your Own Database
+
+```tsx
+import { ThreadedCommentSection } from "./components/comments-threaded";
+
+export function ArticlePage({ article }: { article: { id: string; body: string } }) {
+  return (
+    <>
+      <p>{article.body}</p>
+      <ThreadedCommentSection foreignId={article.id} createIfNotFound />
+    </>
+  );
+}
+```
+
+### With Dark Mode
+
+<Tabs>
+  <Tab title="Inline Styles, React Native and Expo">
+    Pass `theme`. On React Native and Expo the Tailwind variant takes it too.
+
+    ```tsx
+    import { ThreadedCommentSection } from "./components/comments-threaded";
+
+    export function EntityPage({ entityId, isDark }: { entityId: string; isDark: boolean }) {
+      return <ThreadedCommentSection entityId={entityId} theme={isDark ? "dark" : "light"} />;
+    }
+    ```
+  </Tab>
+
+  <Tab title="Tailwind on React">
+    Put the `dark` class on an element above the section:
+
+    ```tsx
+    import { ThreadedCommentSection } from "./components/comments-threaded";
+
+    export function EntityPage({ entityId, isDark }: { entityId: string; isDark: boolean }) {
+      return (
+        <div className={isDark ? "dark" : ""}>
+          <ThreadedCommentSection entityId={entityId} />
+        </div>
+      );
+    }
+    ```
+
+    Tailwind's dark mode must follow the `dark` class: `darkMode: 'class'` in `tailwind.config.js` (Tailwind CSS 3), or `@custom-variant dark (&:where(.dark, .dark *));` in your CSS (Tailwind CSS 4).
+  </Tab>
+</Tabs>
+
+### With a Highlighted Comment
+
+The comment's id comes from the link, here a `comment` query parameter (`/e/abc?comment=<comment id>`):
+
+```tsx
+import { useSearchParams } from "react-router-dom";
+import { ThreadedCommentSection } from "./components/comments-threaded";
+
+export function EntityPage({ entityId }: { entityId: string }) {
+  const [searchParams] = useSearchParams();
+
+  return (
+    <ThreadedCommentSection
+      entityId={entityId}
+      highlightedCommentId={searchParams.get("comment")}
+    />
+  );
+}
+```
+
+### Signed-In Users Only Get the Comment Box
+
+```tsx
+import { useUser } from "@sublay/react-js";
+import { ThreadedCommentSection } from "./components/comments-threaded";
+
+export function EntityPage({ entityId }: { entityId: string }) {
+  const { user } = useUser();
+
+  return (
+    <ThreadedCommentSection entityId={entityId} isVisible={!!user}>
+      <p>No comments yet. Be the first to reply.</p>
+    </ThreadedCommentSection>
+  );
+}
+```
+
+Signed-out users still see **Reply** and the vote buttons. A vote, or posting a reply from the reply box, calls `loginRequiredCallback` in `hooks/use-threaded-comments.tsx`, which shows an alert until you replace it.
+
 ## See Also
 
-- [File Structure](/v8/components/components/threaded/file-structure): Understand component organization
-- [Features](/v8/components/components/threaded/features): Explore all features
-- [Customization](/v8/components/customization/overview): Customize the component
-- [Installation](/v8/components/components/threaded/installation): Installation guide
+- [Threaded Comments Overview](/v8/components/components/threaded/overview)
+- [Installing Threaded Comments](/v8/components/components/threaded/installation)
+- [Threaded Comments Features](/v8/components/components/threaded/features)
+- [Threaded Comments File Structure](/v8/components/components/threaded/file-structure)
+- [Customization](/v8/components/customization/overview)
+- [Comment Section guide](/v8/sdk/comments/comment-section), the provider the component is built on

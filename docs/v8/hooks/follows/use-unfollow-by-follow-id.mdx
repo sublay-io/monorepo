@@ -27,15 +27,18 @@ import { SublayError, useUnfollowByFollowId, type FollowRow } from "@sublay/reac
 export function FollowingRow({ row, onRemoved }: { row: FollowRow; onRemoved: (followId: string) => void }) {
   const unfollowByFollowId = useUnfollowByFollowId();
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const handleUnfollow = async () => {
     setBusy(true);
+    setFailed(false);
     try {
       await unfollowByFollowId({ followId: row.id });
       onRemoved(row.id);
     } catch (err) {
       // Already gone: an unfollow elsewhere, a block, or a deleted user.
       if (err instanceof SublayError && err.code === "follow/not-found") onRemoved(row.id);
+      else setFailed(true);
     } finally {
       setBusy(false);
     }
@@ -45,6 +48,7 @@ export function FollowingRow({ row, onRemoved }: { row: FollowRow; onRemoved: (f
     <li>
       {row.user.name ?? row.user.username}
       <button onClick={handleUnfollow} disabled={busy}>Unfollow</button>
+      {failed && <span> Couldn't unfollow. Try again.</span>}
     </li>
   );
 }

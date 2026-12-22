@@ -20,12 +20,16 @@ The user must be signed in. Suspended users may unfollow. Nobody is notified. Th
 
 ```tsx
 import { useState } from "react";
-import { SublayError, useUnfollowUserByUserId } from "@sublay/react-js";
+import { SublayError, useUnfollowUserByUserId, useUser } from "@sublay/react-js";
 
 export function UnfollowButton({ userId, onDone }: { userId: string; onDone: () => void }) {
+  const { user } = useUser();
   const unfollowUserByUserId = useUnfollowUserByUserId();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+
+  // Signed out, or your own profile: there is nothing to unfollow.
+  if (!user || user.id === userId) return null;
 
   const handleUnfollow = async () => {
     setBusy(true);

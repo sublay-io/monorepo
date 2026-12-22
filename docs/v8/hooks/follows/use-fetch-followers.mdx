@@ -152,7 +152,7 @@ The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). The
 
 ## Follows You
 
-There is no "does this user follow me" call for a signed-in user: [`useFetchFollowStatus`](/v8/hooks/follows/use-fetch-follow-status) answers the other direction. Search your own followers for the other user's username and check for their ID. The search matches part of a username, so page through until the ID turns up or the pages run out. A user without a username can't be found this way; your server can ask with a service key instead ([`users.fetchFollowStatus`](/v8/node-sdk/users#fetchfollowstatus) with `actingUserId` set to the other user).
+There is no "does this user follow me" call for a signed-in user: [`useFetchFollowStatus`](/v8/hooks/follows/use-fetch-follow-status) answers the other direction. Search your own followers for the other user's username (or their name when they have no username) and check for their ID. The search matches part of a name, so other users can match too: page through until the ID turns up or the pages run out. A user with neither a username nor a name, or with a backslash in the name, can't be searched for; your server can ask with a service key instead ([`users.fetchFollowStatus`](/v8/node-sdk/users#fetchfollowstatus) with `actingUserId` set to the other user).
 
 ```tsx
 import { useEffect, useState } from "react";
@@ -165,16 +165,25 @@ export function FollowsYouBadge({ other }: { other: UserSummary }) {
 
   useEffect(() => {
     setFollowsYou(false);
-    const username = other.username;
-    if (!user || user.id === other.id || !username) return;
+    if (!user || user.id === other.id) return;
+    // Search by username, or by name when there is none. A backslash changes
+    // what the server matches, so a name with one can't be searched.
+    const search = other.username
+      ? { query: other.username, searchFields: "username" as const }
+      : other.name && !other.name.includes("\\")
+        ? { query: other.name, searchFields: "name" as const }
+        : null;
+    if (!search) return; // nothing to search by: ask from your server instead
     let cancelled = false;
 
     const check = async () => {
-      for (let page = 1; ; page++) {
-        const res = await fetchFollowers({ query: username, searchFields: "username", page, limit: 100 });
+      // The search matches part of a name, so page until the ID turns up.
+      for (let page = 1; !cancelled; page++) {
+        const res = await fetchFollowers({ ...search, page, limit: 100 });
         if (res.data.some((row) => row.user.id === other.id)) return true;
         if (!res.pagination.hasMore) return false;
       }
+      return false;
     };
 
     check()
@@ -187,7 +196,7 @@ export function FollowsYouBadge({ other }: { other: UserSummary }) {
     return () => {
       cancelled = true;
     };
-  }, [user?.id, other.id, other.username, fetchFollowers]);
+  }, [user?.id, other.id, other.username, other.name, fetchFollowers]);
 
   return followsYou ? <span>Follows you</span> : null;
 }

@@ -12,28 +12,57 @@ icon: "plug"
 
 ## Overview
 
-`useCheckUsernameAvailability` returns a function that checks whether a given username is available in the project. Use this to validate a username in real time before calling `updateUser`.
+`useCheckUsernameAvailability` returns a function that asks whether a user in the project already holds a username. It sends no token and works signed in or out. Use it for live feedback while a user picks a username, then save with [`useUser`](/v8/hooks/user/use-user)'s `updateUser`.
+
+It checks only whether the name is taken, so:
+
+- **Check the format yourself.** A name that breaks the username rules (3 to 30 characters, only letters, numbers, `_` and `-`) can come back `true`, and saving it then fails with `user/invalid-body`.
+- **Send the name trimmed**, as it will be saved: the check doesn't trim it.
+- **The user's own current username comes back `false`.** Compare with it first.
+- **It reserves nothing.** Someone can take the name before you save; the save then rejects with `user/username-taken`.
+
+Letter case doesn't matter: `Ada` is taken when `ada` is.
 
 ## Usage Example
 
 ```tsx
-import { useCheckUsernameAvailability } from "@sublay/react-js";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useCheckUsernameAvailability, useUser } from "@sublay/react-js";
 
-function UsernameInput() {
+const USERNAME_RULE = /^[\p{L}0-9_-]{3,30}$/u;
+
+export function UsernameField() {
+  const { user } = useUser();
   const checkAvailability = useCheckUsernameAvailability();
-  const [available, setAvailable] = useState<boolean | null>(null);
+  const [username, setUsername] = useState<string>("");
+  const [note, setNote] = useState<string | null>(null);
 
-  const handleChange = async (username: string) => {
-    if (username.length < 3) return;
-    setAvailable(await checkAvailability({ username }));
-  };
+  const typed = username.trim();
+  const isOwn = typed.toLowerCase() === (user?.username ?? null);
+
+  useEffect(() => {
+    setNote(null);
+    if (typed === "" || isOwn) return;
+    if (!USERNAME_RULE.test(typed)) {
+      setNote("Use 3 to 30 letters, numbers, _ or -.");
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      checkAvailability({ username: typed })
+        .then((available) => !cancelled && setNote(available ? "Available" : "Already taken"))
+        .catch(() => !cancelled && setNote("Couldn't check the name right now."));
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [typed, isOwn, checkAvailability]);
 
   return (
     <div>
-      <input onChange={(e) => handleChange(e.target.value)} />
-      {available === true && <span>Available</span>}
-      {available === false && <span>Taken</span>}
+      <input value={username} onChange={(e) => setUsername(e.target.value)} />
+      {note && <span>{note}</span>}
     </div>
   );
 }
@@ -44,9 +73,15 @@ function UsernameInput() {
 The hook returns a function. That function accepts:
 
 <ParamField body="username" type="string" required>
-  The username to check.
+  The username to check, without `@`. An empty value throws a `SublayError` before anything is sent.
 </ParamField>
 
 ## Returns
 
-Returns a `boolean`: `true` if the username is available, `false` if it is already taken.
+The function resolves to a `boolean`: `true` when no user holds the name, `false` when one does. It rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the request fails.
+
+## See Also
+
+- [Check Username Availability](/v8/api-reference/users/check-username-availability)
+- [`useUser`](/v8/hooks/user/use-user)
+- [Update User](/v8/api-reference/users/update-user)

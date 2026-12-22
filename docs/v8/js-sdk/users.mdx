@@ -3,7 +3,7 @@ title: "Users"
 description: "Fetch and update user profiles, check usernames, and act on a specific user's follow and connection graph"
 ---
 
-The `users` module reads and updates user profiles and lets the logged-in user act on the social graph of an **arbitrary target user**, addressed by `userId`.
+The `users` module reads user profiles, checks usernames, updates the signed-in user's own profile, reads a user's comments, and lets the logged-in user act on the social graph of an **arbitrary target user**, addressed by `userId`.
 
 In the follow and connection helpers below, `userId` is always the **target** — the user being followed, the other party in a connection, or the user whose followers you're reading. The **actor** is always the logged-in token holder. To act on your own graph (your own followers, the users you follow, your own connections and pending requests), use the [`follows`](/v8/js-sdk/follows) and [`connections`](/v8/js-sdk/connections) modules instead.
 
@@ -11,12 +11,12 @@ In the follow and connection helpers below, `userId` is always the **target** �
 
 ### fetchUser
 
-Fetches a user by their internal Sublay user ID.
+Fetches a user's public profile by their Sublay user ID. A user who has blocked the signed-in user reads as not found.
 
 **Endpoint:** [`GET /users/:userId`](/v8/api-reference/users/fetch-user)
 
 ```typescript
-const user = await sublay.users.fetchUser({ userId: "usr_abc123" });
+const user = await sublay.users.fetchUser({ userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8" });
 ```
 
 <ParamField body="userId" type="string" required>
@@ -36,11 +36,13 @@ const user = await sublay.users.fetchUser({ userId: "usr_abc123" });
 
 **Returns:** `Promise<User>`
 
+**Errors:** `404 user/not-found` when there is no such user, or they have blocked the signed-in user.
+
 ---
 
 ### fetchUserByForeignId
 
-Fetches a user by your application's own user identifier.
+Fetches a user's public profile by your application's own user identifier. It only reads: creating a user by foreign ID takes a service key, from your backend.
 
 **Endpoint:** [`GET /users/by-foreign-id`](/v8/api-reference/users/fetch-user-by-foreign-id)
 
@@ -51,7 +53,7 @@ const user = await sublay.users.fetchUserByForeignId({
 ```
 
 <ParamField body="foreignId" type="string" required>
-  Your application's user identifier.
+  Your application's user identifier, matched exactly as sent. A blank one, or one over 255 characters, is refused with `400 user/invalid-query`.
 </ParamField>
 
 <ParamField body="include" type="UserIncludeParam">
@@ -67,11 +69,13 @@ const user = await sublay.users.fetchUserByForeignId({
 
 **Returns:** `Promise<User>`
 
+**Errors:** `404 user/not-found` when no user has this foreign ID, or they have blocked the signed-in user.
+
 ---
 
 ### fetchUserByUsername
 
-Fetches a user by their username.
+Fetches a user's public profile by their username.
 
 **Endpoint:** [`GET /users/by-username`](/v8/api-reference/users/fetch-user-by-username)
 
@@ -80,7 +84,7 @@ const user = await sublay.users.fetchUserByUsername({ username: "alice" });
 ```
 
 <ParamField body="username" type="string" required>
-  The user's unique username.
+  The username: 3 to 30 letters (any language), digits, `_` or `-`, trimmed. Matched exactly first, then in lowercase, so `"Alice"` finds `alice`.
 </ParamField>
 
 <ParamField body="include" type="UserIncludeParam">
@@ -96,11 +100,13 @@ const user = await sublay.users.fetchUserByUsername({ username: "alice" });
 
 **Returns:** `Promise<User>`
 
+**Errors:** `400 user/invalid-query` for a username that breaks the rules above; `404 user/not-found` when no user has it, or they have blocked the signed-in user.
+
 ---
 
 ### fetchUserSuggestions
 
-Returns users whose name or username matches a partial query string. Useful for mention autocomplete.
+Returns up to 5 users whose username contains `query`, in any case, for autocomplete: usernames that start with it first, then the rest in alphabetical order. Names aren't searched, and there is no paging. Users with a block either way with the signed-in user are left out; the signed-in user and suspended users are not. `%` and `_` in the query match any text and any one character.
 
 **Endpoint:** [`GET /users/suggestions`](/v8/api-reference/users/fetch-user-suggestions)
 
@@ -109,7 +115,7 @@ const { data: users } = await sublay.users.fetchUserSuggestions({ query: "ali" }
 ```
 
 <ParamField body="query" type="string" required>
-  Partial name or username to search for.
+  The text to look for in usernames, at least 1 character.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
@@ -125,11 +131,13 @@ const { data: users } = await sublay.users.fetchUserSuggestions({ query: "ali" }
 
 **Returns:** `Promise<{ data: UserSummary[] }>`: [user summaries](/v8/data-models/user#user-summary)
 
+**Errors:** `400 user/invalid-query` for an empty `query`.
+
 ---
 
 ### checkUsernameAvailability
 
-Checks whether a username is available.
+Checks whether a username is free: `available` is `false` when a user holds it in any case, the signed-in user included. The username is checked as sent: it isn't trimmed or checked against the username rules, so check those yourself. It reserves nothing: the update can still fail with `409 user/username-taken`.
 
 **Endpoint:** [`GET /users/check-username`](/v8/api-reference/users/check-username-availability)
 
@@ -140,22 +148,24 @@ const { available } = await sublay.users.checkUsernameAvailability({
 ```
 
 <ParamField body="username" type="string" required>
-  The username to check.
+  The username to check, at least 1 character.
 </ParamField>
 
 **Returns:** `Promise<{ available: boolean }>`
+
+**Errors:** `400 user/invalid-query` for an empty `username`.
 
 ---
 
 ### updateUser
 
-Updates a user's profile, optionally uploading a new avatar and/or banner image. A user token may only update its own profile.
+Updates the signed-in user's profile, and can upload a new avatar or banner. At least one field, image or `removeFileIds` entry is needed. A suspended user can still update their profile.
 
 **Endpoint:** [`PATCH /users/:userId`](/v8/api-reference/users/update-user)
 
 ```typescript
 const updatedUser = await sublay.users.updateUser({
-  userId: "usr_abc123",
+  userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
   name: "Alice Updated",
   bio: "New bio",
   location: { latitude: 37.7749, longitude: -122.4194 },
@@ -163,7 +173,7 @@ const updatedUser = await sublay.users.updateUser({
 ```
 
 <ParamField body="userId" type="string" required>
-  The Sublay user ID to update. A user token may only update itself.
+  The signed-in user's ID. Any other user is refused with `403 user/forbidden`.
 </ParamField>
 
 <ParamField body="name" type="string | null">
@@ -171,7 +181,7 @@ const updatedUser = await sublay.users.updateUser({
 </ParamField>
 
 <ParamField body="username" type="string | null">
-  New username. Must be available: a username another user already holds throws a `409` (`user/username-taken`, with `param: "username"`). `null` or an empty string clears it.
+  New username: 3 to 30 letters (any language), digits, `_` or `-` after trimming, stored in lowercase. Must be available: a username another user already holds, in any case, throws a `409` (`user/username-taken`, with `param: "username"`). `null` or an empty string clears it.
 
   <Warning>
     An empty value clears the username, and another user can then take it. Leave the field out if you don't mean to change it.
@@ -187,19 +197,19 @@ const updatedUser = await sublay.users.updateUser({
 </ParamField>
 
 <ParamField body="birthdate" type="string | Date | null">
-  The user's birthdate: a `Date`, an ISO date such as `"1990-05-17"` (stored as midnight UTC), or a UTC timestamp string such as `"1990-05-17T00:00:00.000Z"`. `null` or an empty string clears it.
+  The user's birthdate: a `Date`, an ISO date such as `"1990-05-17"` (stored as midnight UTC), or a UTC timestamp string such as `"1990-05-17T00:00:00.000Z"`. A time with an offset, or a date that doesn't exist, is refused with `400 user/invalid-body`. `null` or an empty string clears it.
 </ParamField>
 
 <ParamField body="location" type="object | null">
-  Geographic location `{ latitude: number; longitude: number }`. `null` clears it.
+  Geographic location `{ latitude: number; longitude: number }`: latitude from -90 to 90, longitude from -180 to 180. `null` clears it.
 </ParamField>
 
 <ParamField body="metadata" type="object">
-  Updated public metadata (`Record<string, any>`).
+  Updated public metadata (`Record<string, any>`), which anyone can read on the profile. Replaces the stored object; send the whole object. `null` is refused; send `{}` to empty it.
 </ParamField>
 
 <ParamField body="secureMetadata" type="object">
-  Updated secure metadata (`Record<string, any>`). No API response returns it, to this user or anyone else; your backend receives it in webhooks. The user can write it themselves, so don't store anything your app needs to trust here.
+  Updated secure metadata (`Record<string, any>`). No API response returns it, to this user or anyone else; your backend receives it in webhooks. The user can write it themselves, so don't store anything your app needs to trust here. Replaces the stored object; `null` is refused.
 </ParamField>
 
 <ParamField body="avatarFile" type="object">
@@ -231,15 +241,19 @@ const updatedUser = await sublay.users.updateUser({
 ```typescript
 // Uploading an avatar from an <input type="file"> element
 const input = document.querySelector<HTMLInputElement>("#avatar-input");
-const file = input.files[0];
+const file = input?.files?.[0];
 
-const updatedUser = await sublay.users.updateUser({
-  userId: "usr_abc123",
-  avatarFile: { file },
-});
+if (file) {
+  const updatedUser = await sublay.users.updateUser({
+    userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
+    avatarFile: { file },
+  });
+}
 ```
 
 **Returns:** `Promise<AuthUser>`
+
+**Errors:** `400 user/invalid-body` for a field that breaks its rules or nothing to change; `400 user/webhook-validation-failed` when the project's validation webhook refuses it; `403 user/forbidden` for another user's profile; `409 user/username-taken`; `422 user/invalid-image` and `400 user/unsupported-file-type` for an image that cannot be used; `413 user/file-too-large`; `429 project/quota-reached` when file storage is full.
 
 ---
 
@@ -251,13 +265,13 @@ Returns a user's comments — top-level comments and replies alike, across entit
 
 ```typescript
 const { data, pagination } = await sublay.users.fetchCommentsByUserId({
-  userId: "usr_abc123",
+  userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
   limit: 20,
   include: ["entity"],
 });
 
 const next = await sublay.users.fetchCommentsByUserId({
-  userId: "usr_abc123",
+  userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
   limit: 20,
   include: ["entity"],
   cursor: pagination.nextCursor,
@@ -297,7 +311,7 @@ const next = await sublay.users.fetchCommentsByUserId({
 </ParamField>
 
 <ParamField body="sortByReaction" type="ReactionType">
-  With `sortBy: "top"` only. Server default `"upvote"`. Ignored and not sent with any other sort.
+  The reaction `"top"` counts: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. With `sortBy: "top"` only. Server default `"upvote"`. Ignored and not sent with any other sort.
 </ParamField>
 
 <ParamField body="include" type="CommentIncludeParam">

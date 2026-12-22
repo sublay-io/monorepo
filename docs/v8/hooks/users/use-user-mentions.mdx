@@ -12,62 +12,94 @@ icon: "cube"
 
 ## Overview
 
-`useUserMentions` manages the full `@mention` flow inside a text input. It monitors the cursor position and content, detects when the user is typing an `@mention`, debounces a search call, and returns suggestions to display. When the user selects a suggestion, it inserts the username into the content and tracks the mention.
+`useUserMentions` adds `@username` mentions to a text input. It watches the text and the cursor, looks users up while the user types after `@`, puts the chosen username into the text, and collects the `mentions` to send with the content.
 
-This hook is intended to be used alongside a controlled text input where you manage the content and cursor position.
+The lookup is [`useFetchUserSuggestions`](/v8/hooks/users/use-fetch-user-suggestions): up to 5 users whose username contains what was typed, with their `avatarFile`, leaving out users with a block between them and the signed-in user. It works signed in or signed out, though sending the content may need a signed-in user. It shares its typing rules with [`useSpaceMentions`](/v8/hooks/spaces/use-space-mentions); to offer both `@` and `#` in one input, call both hooks and send the two `mentions` lists together.
+
+A user mention in a new [comment](/v8/hooks/comments/use-create-comment) or [entity](/v8/hooks/entities/use-create-entity) notifies the mentioned user, once, when they can read it (`comment-mention`, `entity-mention`); adding one by editing notifies nobody, and so does a mention in a [chat message](/v8/hooks/chat/messages/use-send-message). The text stays as typed when a mentioned account is later deleted; only the mention's `id` and `foreignId` become `null`.
+
+`mentions` is kept per hook instance and isn't cleared when the signed-in account changes: give the input a `key` per account, as below.
 
 ## Usage Example
 
 ```tsx
-import { useUserMentions } from "@sublay/react-js";
-import { useState, useRef } from "react";
+import { useRef, useState } from "react";
+import { useCreateComment, useUser, useUserMentions } from "@sublay/react-js";
 
-function CommentInput() {
-  const [content, setContent] = useState("");
-  const [cursorPosition, setCursorPosition] = useState(0);
-  const [isSelectionActive, setIsSelectionActive] = useState(false);
+export function CommentBox({ entityId }: { entityId: string }) {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to comment.</p>;
+  // A fresh input, and a fresh mentions list, per account.
+  return <CommentInput key={user.id} entityId={entityId} />;
+}
+
+function CommentInput({ entityId }: { entityId: string }) {
+  const createComment = useCreateComment();
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [content, setContent] = useState<string>("");
+  const [cursorPosition, setCursorPosition] = useState<number>(0);
+  const [isSelectionActive, setIsSelectionActive] = useState<boolean>(false);
+  const [failed, setFailed] = useState<boolean>(false);
 
-  const {
-    isMentionActive,
-    loading,
-    mentionSuggestions,
-    handleMentionClick,
-    mentions,
-  } = useUserMentions({
-    content,
-    setContent,
-    focus: () => inputRef.current?.focus(),
-    cursorPosition,
-    isSelectionActive,
-  });
+  const { isMentionActive, loading, mentionSuggestions, handleMentionClick, mentions, resetMentions } =
+    useUserMentions({
+      content,
+      setContent,
+      focus: () => inputRef.current?.focus(),
+      cursorPosition,
+      isSelectionActive,
+    });
+
+  const submit = async () => {
+    setFailed(false);
+    try {
+      // Leave out mentions whose text the user has removed.
+      const used = mentions.filter((m) => m.type === "user" && content.includes(`@${m.username}`));
+      await createComment({ entityId, content, mentions: used });
+      setContent("");
+      resetMentions();
+    } catch {
+      setFailed(true);
+    }
+  };
 
   return (
     <div>
       <textarea
         ref={inputRef}
         value={content}
-        onChange={(e) => setContent(e.target.value)}
+        onChange={(e) => {
+          setContent(e.target.value);
+          setCursorPosition(e.target.selectionStart);
+        }}
         onSelect={(e) => {
-          const target = e.target as HTMLTextAreaElement;
-          setCursorPosition(target.selectionStart);
-          setIsSelectionActive(target.selectionStart !== target.selectionEnd);
+          const { selectionStart, selectionEnd } = e.currentTarget;
+          setCursorPosition(selectionStart);
+          setIsSelectionActive(selectionStart !== selectionEnd);
         }}
       />
       {isMentionActive && (
         <ul>
           {loading && <li>Loading...</li>}
-          {mentionSuggestions.map((user) => (
-            <li key={user.id} onClick={() => handleMentionClick(user)}>
-              {user.username}
+          {mentionSuggestions.map((person) => (
+            <li key={person.id}>
+              <button onClick={() => handleMentionClick(person)}>
+                {person.name ?? person.username} @{person.username}
+              </button>
             </li>
           ))}
         </ul>
       )}
+      <button onClick={submit} disabled={!content.trim()}>
+        Comment
+      </button>
+      {failed && <p>Couldn't post your comment. Try again.</p>}
     </div>
   );
 }
 ```
+
+`mentions` goes the same way to [`useCreateEntity`](/v8/hooks/entities/use-create-entity), [`useUpdateEntity`](/v8/hooks/entities/use-update-entity) and [`useSendMessage`](/v8/hooks/chat/messages/use-send-message). Each takes at most 50.
 
 ## Parameters
 
@@ -84,53 +116,53 @@ function CommentInput() {
 </ParamField>
 
 <ParamField body="cursorPosition" type="number" required>
-  The current cursor position (character index) within the content.
+  Where the cursor is in `content`, as a character index. Keep it up to date, on typing as well as on selection: the hook looks for a mention in the word just before it.
 </ParamField>
 
 <ParamField body="isSelectionActive" type="boolean" required>
   Whether the user has text selected. Mention detection is suppressed while a selection is active.
 </ParamField>
 
-<ParamField body="trigger" type="string">
-  The character that activates mention mode. Defaults to `"@"`.
+<ParamField body="trigger" type="string" default="@">
+  The character that starts a mention.
 </ParamField>
 
-<ParamField body="minChars" type="number">
-  Minimum characters after the trigger before fetching suggestions. Defaults to `3`.
+<ParamField body="minChars" type="number" default={3}>
+  How many characters must follow the trigger before users are looked up.
 </ParamField>
 
-<ParamField body="debounceDelay" type="number">
-  Milliseconds to wait after the user stops typing before fetching suggestions. Defaults to `1000`.
+<ParamField body="debounceDelay" type="number" default={1000}>
+  How long to wait after the last keystroke before looking users up, in milliseconds.
 </ParamField>
 
-<ParamField body="validPattern" type="string">
-  Regex pattern (as a string) that the text after the trigger must match. Defaults to `"[\\w\\-\\u0080-\\uFFFF]+"`: ASCII letters, digits, underscores and hyphens, plus any character outside ASCII, so a name in any language matches. That covers everything a username can contain. The pattern is used without the `u` flag.
+<ParamField body="validPattern" type="string" default="[\\w\\-\\u0080-\\uFFFF]+">
+  What the text after the trigger may hold, as the source of a regular expression, used without the `u` flag. The default takes ASCII letters, digits, underscores and hyphens, and every character outside ASCII, which covers any username.
 </ParamField>
 
 ## Returns
 
 <ResponseField name="isMentionActive" type="boolean">
-  `true` when the cursor is inside a valid mention trigger sequence.
+  Whether to show the suggestions: the user is typing a mention, and its users are being looked up or were found. It turns `false` when nothing matches.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` while user suggestions are being fetched.
+  `true` while users are being looked up, the wait of `debounceDelay` included.
 </ResponseField>
 
 <ResponseField name="mentionSuggestions" type="UserSummary[]">
-  The list of matching users to display as suggestions.
+  Up to 5 matching [user summaries](/v8/data-models/user#user-summary), with `avatarFile`. A lookup that fails is logged and not reported: the earlier suggestions stay.
 </ResponseField>
 
 <ResponseField name="handleMentionClick" type="(user: UserSummary) => void">
-  Call this when the user selects a suggestion. Replaces the trigger text in `content` with the user's username, adds the user to `mentions`, and closes the suggestion list. The suggestions then stay closed until the text or the cursor position changes.
+  Call it when the user picks a suggestion. Puts `@username` and a space in place of what they typed, adds the user to `mentions` and focuses the input. It replaces the first `@` plus the typed text in `content` that is followed by a space or the end, so if the same partial mention appears earlier in the text, that one is replaced. The suggestions then stay closed until the text or the cursor changes.
 </ResponseField>
 
 <ResponseField name="mentions" type="Mention[]">
-  Accumulated list of confirmed mentions in the current content. Each entry has `id`, `foreignId`, `username`, and `type: "user"`.
+  The users picked so far, each once, as `{ type: "user", id, foreignId, username }` ([Mention](/v8/data-models/comment#mention)). Removing a mention from the text doesn't remove it here: filter before sending, as the example does.
 </ResponseField>
 
 <ResponseField name="addMention" type="(user: UserSummary) => void">
-  Manually adds a user to the `mentions` list. Used internally by `handleMentionClick`.
+  Adds a user to `mentions` without touching the text. Throws a [`SublayError`](/v8/hooks/overview#sublayerror) for a user with no username.
 </ResponseField>
 
 <ResponseField name="setMentions" type="(mentions: Mention[]) => void">
@@ -138,5 +170,13 @@ function CommentInput() {
 </ResponseField>
 
 <ResponseField name="resetMentions" type="() => void">
-  Clears the `mentions` list and resets all mention state. Call this after the content is submitted.
+  Empties `mentions` and closes the suggestions. Call it after the content is sent.
 </ResponseField>
+
+## See Also
+
+- [Use space mentions](/v8/hooks/spaces/use-space-mentions)
+- [Fetch user suggestions](/v8/hooks/users/use-fetch-user-suggestions)
+- [Create comment](/v8/hooks/comments/use-create-comment)
+- [Create entity](/v8/hooks/entities/use-create-entity)
+- [Mention](/v8/data-models/comment#mention)

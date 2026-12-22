@@ -3,26 +3,22 @@ title: "Users"
 description: "Fetch, update and delete user profiles, check usernames, and query follow and connection graphs"
 ---
 
-The `users` module provides server-side access to user profiles, social graph data (follows and connections), and username availability. All operations use your project API key and do not require a user access token. Reads that depend on who is looking (profiles, suggestions, follower, following and connection lists and counts, comment history) take an optional [`actingUserId`](/v8/node-sdk/overview#acting-on-behalf-of-a-user) to read as that user; without it they return the anonymous view. `updateUser` acts as the user being updated, so it requires `actingUserId` set to that user; `deleteUser` acts as your app and takes no `actingUserId`.
+The `users` module reads, creates, updates and deletes user profiles, checks usernames, and reads a user's comments, follows, connections and blocks. Every call uses your service key; none needs a user's access token. Profiles need no bundle. Reads that depend on who is looking (profiles, suggestions, follower, following and connection lists and counts, comment history) take an optional [`actingUserId`](/v8/node-sdk/overview#acting-on-behalf-of-a-user) to read as that user; without it they return the anonymous view. `updateUser` acts as the user being updated, so it requires `actingUserId` set to that user; `deleteUser` acts as your app and takes no `actingUserId`.
 
 ---
 
 ### fetchUser
 
-Fetches a user profile by their internal Sublay user ID.
+Fetches a user's public profile by their Sublay user ID. A user who has blocked `actingUserId` reads as not found.
 
 **Endpoint:** [`GET /users/:userId`](/v8/api-reference/users/fetch-user)
 
 ```typescript
-const user = await sublay.users.fetchUser({ userId: "usr_abc123" });
+const user = await sublay.users.fetchUser({ userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8" });
 ```
 
 <ParamField body="userId" type="string" required>
   The Sublay user ID.
-</ParamField>
-
-<ParamField body="actingUserId" type="string">
-  Read as this user: the result is exactly what their own access token would get, so a profile whose owner blocked them comes back as `404`. Omit for the anonymous view.
 </ParamField>
 
 <ParamField body="include" type="UserIncludeParam">
@@ -36,7 +32,13 @@ const user = await sublay.users.fetchUser({ userId: "usr_abc123" });
   - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
 </ParamField>
 
+<ParamField body="actingUserId" type="string">
+  Read as this user: the result is exactly what their own access token would get, so a profile whose owner blocked them comes back as `404`. Omit for the anonymous view.
+</ParamField>
+
 **Returns:** `Promise<User>`
+
+**Errors:** `404 user/not-found` when there is no such user, or they have blocked `actingUserId`; `404 user/user-not-found` when `actingUserId` matches no user.
 
 ---
 
@@ -53,11 +55,7 @@ const user = await sublay.users.fetchUserByForeignId({
 ```
 
 <ParamField body="foreignId" type="string" required>
-  Your application's user identifier, matched exactly as sent. A blank or whitespace-only one is refused with `400 user/invalid-query`.
-</ParamField>
-
-<ParamField body="actingUserId" type="string">
-  Read as this user: the result is exactly what their own access token would get, so a profile whose owner blocked them comes back as `404`. Omit for the anonymous view.
+  Your application's user identifier, matched exactly as sent. A blank or whitespace-only one, or one over 255 characters, is refused with `400 user/invalid-query`.
 </ParamField>
 
 <ParamField body="include" type="UserIncludeParam">
@@ -71,13 +69,19 @@ const user = await sublay.users.fetchUserByForeignId({
   - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
 </ParamField>
 
+<ParamField body="actingUserId" type="string">
+  Read as this user: the result is exactly what their own access token would get, so a profile whose owner blocked them comes back as `404`. Omit for the anonymous view.
+</ParamField>
+
 **Returns:** `Promise<User>`
+
+**Errors:** `404 user/not-found` when no user has this foreign ID, or they have blocked `actingUserId`.
 
 ---
 
 ### fetchOrCreateUserByForeignId
 
-Returns the user with your application's identifier, or creates them with the given profile when there is none. An existing user comes back unchanged: the profile fields are used only to create. The request sends everything in the body, so the profile never appears in a URL. Props type: `FetchOrCreateUserByForeignIdProps`. See [`POST /users/by-foreign-id`](/v8/api-reference/users/fetch-or-create-user-by-foreign-id).
+Returns the user with your application's identifier, or creates them with the given profile when there is none: the way to give each of your users a Sublay user. An existing user comes back unchanged: the profile fields are used only to create. A created user has the `visitor` role and no email or password, so they can't sign in with Sublay's own sign-in; no webhook or notification is sent, and they don't count toward the project's records limit. The request sends everything in the body, so the profile never appears in a URL. Props type: `FetchOrCreateUserByForeignIdProps`.
 
 **Endpoint:** [`POST /users/by-foreign-id`](/v8/api-reference/users/fetch-or-create-user-by-foreign-id)
 
@@ -88,6 +92,41 @@ const { user, created } = await sublay.users.fetchOrCreateUserByForeignId({
   username: "bob",
   metadata: { plan: "pro" },
 });
+```
+
+A common place for it is your own sign-in: when a user signs in to your app, make sure they have a Sublay user, then sign a token for them. A username can already be taken; this example then creates the user without one, and they can pick one later.
+
+```typescript
+import { SublayClient } from "@sublay/node";
+import axios from "axios";
+
+const sublay = await SublayClient.init({
+  projectId: process.env.SUBLAY_PROJECT_ID!,
+  apiKey: process.env.SUBLAY_SERVICE_KEY!,
+});
+
+interface AppUser {
+  id: string; // your own user id
+  displayName: string;
+  handle: string;
+}
+
+export async function ensureSublayUser(appUser: AppUser) {
+  const profile = { foreignId: appUser.id, name: appUser.displayName };
+  try {
+    const { user } = await sublay.users.fetchOrCreateUserByForeignId({
+      ...profile,
+      username: appUser.handle,
+    });
+    return user;
+  } catch (err) {
+    if (axios.isAxiosError(err) && err.response?.data?.code === "user/username-taken") {
+      const { user } = await sublay.users.fetchOrCreateUserByForeignId(profile);
+      return user;
+    }
+    throw err;
+  }
+}
 ```
 
 <ParamField body="foreignId" type="string" required>
@@ -111,19 +150,15 @@ const { user, created } = await sublay.users.fetchOrCreateUserByForeignId({
 </ParamField>
 
 <ParamField body="metadata" type="object">
-  Public metadata, a JSON object — used only when creating a new user. The whole request body can be at most 2 MB.
+  Public metadata, a JSON object, used only when creating a new user. `null` is refused. The whole request body can be at most 2 MB.
 </ParamField>
 
 <ParamField body="secureMetadata" type="object">
-  Secure metadata, a JSON object, used only when creating a new user. No API response returns it to any user. Users can also write their own, so don't treat it as trusted.
+  Secure metadata, a JSON object, used only when creating a new user. `null` is refused. No API response returns it to any user; your webhooks receive it. Users can also write their own, so don't treat it as trusted.
 </ParamField>
 
 <ParamField body="include" type="UserIncludeParam">
   Associations to populate, as a single value or an array. The only value is `"files"`, which populates `avatarFile` and `bannerFile`.
-</ParamField>
-
-<ParamField body="actingUserId" type="string">
-  Read as this user: a user who has blocked them comes back as `404`, and nothing is created. It never changes who creates: a user this call creates is always created by the app.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
@@ -133,7 +168,13 @@ const { user, created } = await sublay.users.fetchOrCreateUserByForeignId({
   - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
 </ParamField>
 
+<ParamField body="actingUserId" type="string">
+  Read as this user: a user who has blocked them comes back as `404`, and nothing is created. It never changes who creates: a user this call creates is always created by the app.
+</ParamField>
+
 **Returns:** `Promise<FetchOrCreateUserByForeignIdResult>`: `{ user: User; created: boolean }`. `created` is `true` when this call created the user (HTTP `201`) and `false` when the user already existed (HTTP `200`, also when another call created them concurrently).
+
+**Errors:** `400 user/invalid-body` for a field that breaks its rules; `409 user/username-taken` when the username is held by another user (`param: "username"`); `404 user/not-found` when the user exists and has blocked `actingUserId`.
 
 ---
 
@@ -148,11 +189,7 @@ const user = await sublay.users.fetchUserByUsername({ username: "alice" });
 ```
 
 <ParamField body="username" type="string" required>
-  The user's unique username.
-</ParamField>
-
-<ParamField body="actingUserId" type="string">
-  Read as this user: the result is exactly what their own access token would get, so a profile whose owner blocked them comes back as `404`. Omit for the anonymous view.
+  The username: 3 to 30 letters (any language), digits, `_` or `-`, trimmed. Matched exactly first, then in lowercase, so `"Alice"` finds `alice`.
 </ParamField>
 
 <ParamField body="include" type="UserIncludeParam">
@@ -166,20 +203,26 @@ const user = await sublay.users.fetchUserByUsername({ username: "alice" });
   - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
 </ParamField>
 
+<ParamField body="actingUserId" type="string">
+  Read as this user: the result is exactly what their own access token would get, so a profile whose owner blocked them comes back as `404`. Omit for the anonymous view.
+</ParamField>
+
 **Returns:** `Promise<User>`
+
+**Errors:** `400 user/invalid-query` for a username that breaks the rules above; `404 user/not-found` when no user has it, or they have blocked `actingUserId`.
 
 ---
 
 ### updateUser
 
-Updates a user's profile fields. The update acts as that user: `actingUserId` must be the same user as `userId`, and the request behaves exactly as their own access token would (`403 user/forbidden` if the two differ).
+Updates a user's profile. The update acts as that user: `actingUserId` must be the same user as `userId`, and the request behaves exactly as their own access token would (`403 user/forbidden` if the two differ). At least one field, image or `removeFileIds` entry is needed. A suspended user can still be updated. Your `user.updated` validation webhook can refuse the change, and `user.updated.complete` is sent after it.
 
 **Endpoint:** [`PATCH /users/:userId`](/v8/api-reference/users/update-user)
 
 ```typescript
 const updatedUser = await sublay.users.updateUser({
-  userId: "usr_abc123",
-  actingUserId: "usr_abc123",
+  userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
+  actingUserId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
   name: "Alice Updated",
   bio: "New bio",
   avatar: "https://cdn.example.com/avatar.jpg",
@@ -191,16 +234,12 @@ const updatedUser = await sublay.users.updateUser({
   The Sublay user ID to update.
 </ParamField>
 
-<ParamField body="actingUserId" type="string" required>
-  The user the request acts as. Must be the same user as `userId`.
-</ParamField>
-
 <ParamField body="name" type="string | null">
   New display name. Trimmed; up to 255 characters. `null` or an empty string clears it. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 </ParamField>
 
 <ParamField body="username" type="string | null">
-  New username. Must be available: a username another user already holds throws a `409` (`user/username-taken`, with `param: "username"`). `null` or an empty string clears it.
+  New username: 3 to 30 letters (any language), digits, `_` or `-` after trimming, stored in lowercase. Must be available: a username another user already holds, in any case, throws a `409` (`user/username-taken`, with `param: "username"`). `null` or an empty string clears it.
 
   <Warning>
     An empty value clears the username, and another user can then take it. Leave the field out if you don't mean to change it.
@@ -216,11 +255,11 @@ const updatedUser = await sublay.users.updateUser({
 </ParamField>
 
 <ParamField body="metadata" type="object">
-  Updated public metadata. Replaces the stored object; send the whole object, including keys you aren't changing.
+  Updated public metadata. Replaces the stored object; send the whole object, including keys you aren't changing. `null` is refused; send `{}` to empty it.
 </ParamField>
 
 <ParamField body="secureMetadata" type="object">
-  Updated secure metadata. No API response returns it to any user. Users can also write their own, so don't treat it as trusted. Replaces the stored object, like `metadata`.
+  Updated secure metadata. No API response returns it to any user; your webhooks receive it. Users can also write their own, so don't treat it as trusted. Replaces the stored object, like `metadata`; `null` is refused.
 </ParamField>
 
 <ParamField body="birthdate" type="string | Date | null">
@@ -228,7 +267,7 @@ const updatedUser = await sublay.users.updateUser({
 </ParamField>
 
 <ParamField body="location" type="object | null">
-  Geographic location `{ latitude: number; longitude: number }`. `null` clears it.
+  Geographic location `{ latitude: number; longitude: number }`: latitude from -90 to 90, longitude from -180 to 180. `null` clears it.
 </ParamField>
 
 <ParamField body="avatarFile" type="{ file: Uint8Array | Blob; filename?: string; mimeType?: string }">
@@ -249,25 +288,42 @@ const updatedUser = await sublay.users.updateUser({
   At most 100.
 </ParamField>
 
+<ParamField body="actingUserId" type="string" required>
+  The user the request acts as. Must be the same user as `userId`.
+</ParamField>
+
 ```typescript
+import { readFile } from "node:fs/promises";
+
 // Replace the avatar and remove the banner in one request
-if (user.bannerFileId) {
-  await sublay.users.updateUser({
-    userId: user.id,
-    actingUserId: user.id,
-    avatarFile: { file: bytes, filename: "avatar.webp", mimeType: "image/webp" },
-    removeFileIds: [user.bannerFileId],
-  });
-}
+const userId = "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8";
+const user = await sublay.users.fetchUser({ userId });
+const bytes = new Uint8Array(await readFile("./avatar.webp"));
+
+await sublay.users.updateUser({
+  userId,
+  actingUserId: userId,
+  avatarFile: { file: bytes, filename: "avatar.webp", mimeType: "image/webp" },
+  removeFileIds: user.bannerFileId ? [user.bannerFileId] : undefined,
+});
 ```
 
 **Returns:** `Promise<AuthUser>` — the updated user as they see themselves (see [AuthUser](/v8/data-models/user#authuser)).
+
+**Errors:** `400 user/invalid-body` for a field that breaks its rules or nothing to change; `400 user/webhook-validation-failed` when your validation webhook refuses it; `403 user/forbidden` when `actingUserId` is not `userId`; `404 user/not-found`; `409 user/username-taken`; `422 user/invalid-image` and `400 user/unsupported-file-type` for an image that cannot be used; `429 project/quota-reached` when file storage is full.
 
 ---
 
 ### deleteUser
 
-Permanently deletes a user and cascades cleanup across all of their related data — reactions, files, follows, connections, notifications, collections and the user's own report filings are removed (a report others also filed stays open, one reporter fewer), and their drafts are deleted with everything attached to them. Their published entities and comments stay, with no author and stripped of everything they wrote, metadata included (and an entity's keywords and location); their entities and comments are marked deleted, so the entities read as [deleted entities](/v8/data-models/entity#deleted-entities) (left out of lists, returned as deleted when fetched directly). Those entities have no author and can't be edited or deleted, whatever the project's deletion mode: `entities.updateEntity` answers `404 entity/not-found` with or without `actingUserId`, and `entities.deleteEntity` without `actingUserId` answers `404 entity/delete-failed` (naming a user gets the usual refusal for an entity with no author). Only deleting their space, or the dashboard's **Database** editor, erases them. Their chat messages stay in their conversations as deleted, the same as if the user had deleted each one: content, GIF, mentions and metadata cleared, and `userDeletedAt` set. Mentions of the user in other entities, comments and chat messages keep their text, but their `id` and `foreignId` become `null`. Spaces the user owns pass to someone else: each space tree goes to its top-level space's longest-serving active admin, or, with none, its longest-serving active moderator, who is made an admin; with nobody to take it, the spaces are left with no owner (see [Owner](/v8/data-models/space#owner)). This mirrors the full-cascade delete performed from the dashboard. Open reports on the user's content are closed (`status: "auto-closed"`, `actionTaken: "Its author's account was deleted."`) and kept as history.
+Permanently deletes a user, as your app: the same deletion as a user deleting their own account. It runs in one transaction. In short:
+
+- **Deleted:** the account (profile, avatar and banner, sessions, linked sign-in identities, push devices, notification settings, suspensions, reputation and the grants they received), their reactions (counts go down), follows, connections and blocks in both directions, collections, in-app notifications, their own report filings (a report others also filed stays open, one reporter fewer), their memberships in spaces, chat conversations and workspaces, their event RSVPs and invitations, and their drafts with everything attached.
+- **Kept without them:** published entities, marked deleted (`userDeletedAt`) with no author and everything they wrote stripped, metadata, keywords and location included, so they read as [deleted entities](/v8/data-models/entity#deleted-entities); comments as deleted placeholders; chat messages cleared the way a user deleting their own message clears it; reputation grants they sent, without note, metadata or sender; mentions of them, whose `id` and `foreignId` become `null`. Those entities have no author and can't be edited or deleted, whatever the project's deletion mode: `entities.updateEntity` answers `404 entity/not-found` with or without `actingUserId`, and `entities.deleteEntity` without `actingUserId` answers `404 entity/delete-failed`. Only deleting their space, or the dashboard's **Database** editor, erases them.
+- **Passed on:** spaces they own go to the top-level space's longest-serving active admin, or, with none, its longest-serving active moderator, who is made an admin; with nobody to take it, the spaces are left with no owner (see [Owner](/v8/data-models/space#owner)). Workspaces they own go to the nearest owner above or the most senior member, and one with no other members is deleted. An active event whose only host they were is cancelled.
+- Open reports on their content are closed (`status: "auto-closed"`, `actionTaken: "Its author's account was deleted."`) and kept as history.
+
+Nobody is notified and no `user.*` webhook is sent. An access token already issued to the user stays valid until it expires. [Delete User](/v8/api-reference/users/delete-user#what-is-deleted) has the full lists.
 
 <Warning>
   This is a hard, irreversible delete — the user and their related data cannot be recovered.
@@ -276,7 +332,7 @@ Permanently deletes a user and cascades cleanup across all of their related data
 **Endpoint:** [`DELETE /users/:userId`](/v8/api-reference/users/delete-user)
 
 ```typescript
-await sublay.users.deleteUser({ userId: "usr_abc123" });
+await sublay.users.deleteUser({ userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8" });
 ```
 
 <ParamField body="userId" type="string" required>
@@ -285,11 +341,13 @@ await sublay.users.deleteUser({ userId: "usr_abc123" });
 
 **Returns:** `Promise<void>`
 
+**Errors:** `404 user/not-found` when there is no such user, and `404 user/delete-failed` when another call deleted them first.
+
 ---
 
 ### fetchUserSuggestions
 
-Returns users whose name or username matches a partial query string. Useful for mention autocomplete on the server.
+Returns up to 5 users whose username contains `query`, in any case: usernames that start with it first, then the rest in alphabetical order. Names aren't searched, and there is no paging. Users with a block either way with `actingUserId` are left out; `actingUserId` themselves and suspended users are not. `%` and `_` in the query match any text and any one character.
 
 **Endpoint:** [`GET /users/suggestions`](/v8/api-reference/users/fetch-user-suggestions)
 
@@ -298,11 +356,7 @@ const { data: users } = await sublay.users.fetchUserSuggestions({ query: "ali" }
 ```
 
 <ParamField body="query" type="string" required>
-  Partial name or username to search for.
-</ParamField>
-
-<ParamField body="actingUserId" type="string">
-  Read as this user: the result is exactly what their own access token would get, so users block-edged with them are left out. Omit for the anonymous view.
+  The text to look for in usernames, at least 1 character.
 </ParamField>
 
 <ParamField body="spaceReputation" type='{ spaceId: string; includeDescendants?: boolean }'>
@@ -316,13 +370,19 @@ const { data: users } = await sublay.users.fetchUserSuggestions({ query: "ali" }
   A single value or an array; the only value is `"files"`, which adds each user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed). Without it there is no `avatarFile` key.
 </ParamField>
 
+<ParamField body="actingUserId" type="string">
+  Read as this user: the result is exactly what their own access token would get, so users block-edged with them are left out. Omit for the anonymous view.
+</ParamField>
+
 **Returns:** `Promise<{ data: UserSummary[] }>`: [user summaries](/v8/data-models/user#user-summary)
+
+**Errors:** `400 user/invalid-query` for an empty `query`.
 
 ---
 
 ### checkUsernameAvailability
 
-Checks whether a username is available for registration.
+Checks whether a username is free: `available` is `false` when a user holds it in any case. The username is checked as sent: it isn't trimmed or checked against the username rules, so a name that can never be set can read as available. It reserves nothing.
 
 **Endpoint:** [`GET /users/check-username`](/v8/api-reference/users/check-username-availability)
 
@@ -333,10 +393,12 @@ const { available } = await sublay.users.checkUsernameAvailability({
 ```
 
 <ParamField body="username" type="string" required>
-  The username to check.
+  The username to check, at least 1 character.
 </ParamField>
 
 **Returns:** `Promise<{ available: boolean }>`
+
+**Errors:** `400 user/invalid-query` for an empty `username`.
 
 ---
 
@@ -345,20 +407,20 @@ const { available } = await sublay.users.checkUsernameAvailability({
 Returns a user's comments — top-level comments and replies alike, across entities — cursor-paginated. See [Fetch Comments by User](/v8/api-reference/users/fetch-comments-by-user-id).
 
 <Note>
-  Pass `actingUserId` to read the history as that user: their own moderator-removed comments are included in full, the block rules and `blockedFilter` apply from their perspective (comments on an entity whose author blocked them are left out, except [their own](/v8/api-reference/users/fetch-comments-by-user-id#your-own-comments-on-an-unavailable-entity)), the `isAuthorBlocked` / `isUnavailable` flags are set, `userReaction` is populated, and the [moderation details](/v8/data-models/comment#moderation-fields) are what that user may see. Without it the read is anonymous: deleted and moderator-removed comments are left out, no block rule applies, `isAuthorBlocked` and `isUnavailable` are always `false`, `userReaction` isn't populated, and no moderation details are included.
+  Pass `actingUserId` to read the history as that user: their own moderator-removed comments are included in full, the block rules and `blockedFilter` apply from their perspective (comments on an entity whose author blocked them are left out, except [their own](/v8/api-reference/users/fetch-comments-by-user-id#your-own-comments-on-an-unavailable-entity)), the `isAuthorBlocked` / `isUnavailable` flags are set, `userReaction` is populated, and the [moderation details](/v8/data-models/comment#moderation-fields) are what that user may see. Without it the read is anonymous: deleted and moderator-removed comments are left out, no block rule applies, `isAuthorBlocked` and `isUnavailable` are always `false`, `userReaction` is always `null`, and no moderation details are included.
 </Note>
 
 **Endpoint:** [`GET /users/:userId/comments`](/v8/api-reference/users/fetch-comments-by-user-id)
 
 ```typescript
 const { data, pagination } = await sublay.users.fetchCommentsByUserId({
-  userId: "usr_abc123",
+  userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
   limit: 20,
   include: ["entity"],
 });
 
 const next = await sublay.users.fetchCommentsByUserId({
-  userId: "usr_abc123",
+  userId: "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
   limit: 20,
   include: ["entity"],
   cursor: pagination.nextCursor,
@@ -367,10 +429,6 @@ const next = await sublay.users.fetchCommentsByUserId({
 
 <ParamField body="userId" type="string" required>
   The Sublay user ID whose comments to fetch.
-</ParamField>
-
-<ParamField body="actingUserId" type="string">
-  The user to read the history as: the result is exactly what their own access token would get. Omit for the anonymous view.
 </ParamField>
 
 <ParamField body="entityId" type="string">
@@ -402,7 +460,7 @@ const next = await sublay.users.fetchCommentsByUserId({
 </ParamField>
 
 <ParamField body="sortByReaction" type="ReactionType">
-  With `sortBy: "top"` only. Server default `"upvote"`. Ignored and not sent with any other sort.
+  The reaction `"top"` counts: `"upvote"`, `"downvote"`, `"like"`, `"love"`, `"wow"`, `"sad"`, `"angry"` or `"funny"`. With `sortBy: "top"` only. Server default `"upvote"`. Ignored and not sent with any other sort.
 </ParamField>
 
 <ParamField body="include" type="CommentIncludeParam">
@@ -414,6 +472,10 @@ const next = await sublay.users.fetchCommentsByUserId({
 
   - `spaceId`: a space ID, `"context"` for the space the request is about (in a list, each result's own space), or `"none"` for the reputation earned outside any space.
   - `includeDescendants`: `true` adds up the space and all the spaces below it that the viewer can read. Only used with a space ID.
+</ParamField>
+
+<ParamField body="actingUserId" type="string">
+  The user to read the history as: the result is exactly what their own access token would get. Omit for the anonymous view.
 </ParamField>
 
 **Returns:** `Promise<CursorPaginatedResponse<Comment>>` — `{ data, pagination: { nextCursor, hasMore } }`

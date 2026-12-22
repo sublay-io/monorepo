@@ -10,7 +10,9 @@ description: "Update a user's profile fields, including avatar and banner images
 | **Bundle** | None |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Updates one or more profile fields for the specified user. A user edits only their own profile. A service key edits a user by acting as that user: it must send `actingUserId` naming the user in the path, and the request then behaves exactly as that user's own token would.
+Updates one or more profile fields for the specified user. A user edits only their own profile. A service key edits a user by acting as that user: it must send `actingUserId` naming the user in the path, and the request then behaves exactly as that user's own token would. A [suspended](/v8/sdk/moderation/suspensions) user can still edit their profile.
+
+A request must change something: at least one field below, or an uploaded image. `actingUserId` and `pathParts` alone don't count (`400 user/invalid-body`). Your `user.updated` [validation webhook](/v8/webhooks), when set, can refuse the change before anything is saved; after it is saved, `user.updated.complete` is sent. When `name`, `username` or `bio` changes on a paid plan, the user's [AI search](/v8/semantic-search-ai) profile entry is rebuilt afterwards.
 
 Uploads a new avatar or banner with `multipart/form-data`: the image is processed into the variants the project's [upload settings](/v8/sdk/storage/upload-settings#image-areas) set for avatars or banners, and the file it replaces is deleted once the update is saved. `removeFileIds` removes the avatar or banner without a replacement.
 
@@ -27,10 +29,6 @@ Uploads a new avatar or banner with `multipart/form-data`: the image is processe
 
 ## Body Parameters
 
-<ParamField body="actingUserId" type="string">
-  Service key only, and required with one: the user this request acts as. It must be the user in the path (`:userId`). Not an update field. A user token always acts as its own user and must not send it (`400 user/acting-user-not-allowed`). With `multipart/form-data`, send it as a form field.
-</ParamField>
-
 All other fields are optional. Only the fields provided are updated. On `name`, `username`, `avatar`, `bio`, `birthdate` and `location`, `null` or an empty string clears the field; see [No value in fields you set](/v8/authentication#no-value-in-fields-you-set).
 
 <ParamField body="name" type="string | null">
@@ -38,9 +36,7 @@ All other fields are optional. Only the fields provided are updated. On `name`, 
 </ParamField>
 
 <ParamField body="username" type="string | null">
-  New username. Automatically lowercased and sanitized. Returns
-  `409 user/username-taken` (with `param: "username"`) if another user already
-  holds it. `null` or an empty string clears it.
+  New username, unique in the project. Trimmed, then checked: 3 to 30 characters, only letters (of any language), numbers, underscores (`_`) and hyphens (`-`); anything else is refused with `400 user/invalid-body`, `param: "username"`. Stored lowercase, so `Ada` saves as `ada`. A name another user holds, in any letter case, returns `409 user/username-taken`. `null` or an empty string clears it.
 
   <Warning>
     An empty value clears the username, and another user can then take it. Leave the field out if you don't mean to change it.
@@ -72,12 +68,11 @@ All other fields are optional. Only the fields provided are updated. On `name`, 
 </ParamField>
 
 <ParamField body="metadata" type="object">
-  Public custom key-value data, up to 64 KB as JSON. Replaces the existing value.
+  Public custom data, a JSON object up to 64 KB as JSON. Replaces the stored object whole, so send every key you want to keep. With `multipart/form-data`, send it as JSON text. `null` is refused (`400 user/invalid-body`); send `{}` to empty it.
 </ParamField>
 
 <ParamField body="secureMetadata" type="object">
-  Custom key-value data. No API response returns it, to this user or anyone else; your backend receives it in webhooks. The user can write it themselves, so don't store anything your app needs to trust here. Up to 64 KB as JSON. Replaces the
-  existing value.
+  Custom data no API response returns, to this user or anyone else; your backend receives it in webhooks. The user can write it themselves, so don't store anything your app needs to trust here. A JSON object up to 64 KB as JSON; replaces the stored object whole, and `null` is refused, as on `metadata`.
 </ParamField>
 
 <ParamField body="avatarFile" type="file">
@@ -96,13 +91,17 @@ All other fields are optional. Only the fields provided are updated. On `name`, 
   Files to remove from the user: their `avatarFileId` and/or `bannerFileId`, nothing else. Removing one clears that image (the pointer becomes `null` and the file is deleted). Works alone or with uploads in the same request; uploading a new avatar while listing the old one is a plain replace. On a multipart request, send it as a JSON string (`'["<fileId>"]'`). Any other id refuses the whole request with `400 user/invalid-remove-file-ids`. At most 100 items: more refuses the request with `400 user/invalid-body`.
 </ParamField>
 
+<ParamField body="actingUserId" type="string">
+  Service key only, and required with one: the user this request acts as. It must be the user in the path (`:userId`). Not an update field. A user token always acts as its own user and must not send it (`400 user/acting-user-not-allowed`). With `multipart/form-data`, send it as a form field.
+</ParamField>
+
 ## Authentication
 
-Requires a user access token whose user matches `:userId`, or a service key that sends `actingUserId` set to `:userId`.
+Requires a user access token whose user matches `:userId`, or a service key that sends `actingUserId` set to `:userId`. The token is checked before any uploaded file is read, so a request without valid credentials gets the plain-text `401` or `403` rather than a body or acting-user error.
 
 ## Response
 
-On success, returns HTTP `200` with the updated user's authenticated profile:
+Returns HTTP `200` with the user's own account record, an [AuthUser](/v8/data-models/user#authuser) (not the public `User`: it has `email` and suspensions, and no `birthdate`, `location` or file ids). A file the update replaced or removed is deleted once the update is saved.
 
 <ResponseField name="id" type="string">
   Unique user ID (UUID).
@@ -140,107 +139,73 @@ On success, returns HTTP `200` with the updated user's authenticated profile:
   Public custom key-value data. `{}` when there is none.
 </ResponseField>
 
-<ResponseField name="reputation" type="number | null">
+<ResponseField name="reputation" type="number">
   Reputation score.
 </ResponseField>
 
-<ResponseField name="isVerified" type="boolean | null">
+<ResponseField name="isVerified" type="boolean">
   Whether the user's email has been verified.
 </ResponseField>
 
-<ResponseField name="isActive" type="boolean | null">
+<ResponseField name="isActive" type="boolean">
   Whether the user account is active.
 </ResponseField>
 
-<ResponseField name="lastActive" type="string | null">
+<ResponseField name="lastActive" type="string">
   ISO timestamp of the user's last activity.
 </ResponseField>
 
 <ResponseField name="suspensions" type="array">
-  Active suspensions on the account.
+  The user's [suspensions](/v8/data-models/user#suspension) in force. `[]` when there are none or the `moderation` bundle isn't installed.
 </ResponseField>
 
 <ResponseField name="avatarFile" type="object | null">
-  Processed avatar image with variants.
+  The avatar [File](/v8/data-models/file) with its variants, always present: `null` when there is none or the `files-images` bundle isn't installed.
 </ResponseField>
 
 <ResponseField name="bannerFile" type="object | null">
-  Processed banner image with variants.
+  The banner file, as `avatarFile`.
 </ResponseField>
 
 <ResponseField name="authMethods" type="string[]">
-  Active auth methods (e.g., `["password", "google"]`).
+  How the user can sign in: `"password"` when they have one, plus each linked OAuth provider (e.g., `["password", "google"]`).
 </ResponseField>
 
 <ResponseField name="createdAt" type="string">
   ISO timestamp of account creation.
 </ResponseField>
 
-<Note>
-  When `name`, `username`, or `bio` changes, the user's semantic search
-  embedding is automatically updated asynchronously.
-</Note>
-
 ## Error Responses
 
 <AccordionGroup>
-  <Accordion title="Not signed in — 401 / 403">
-    Returned with no JSON body: `401` when no `Authorization` header is sent, `403` when the access token is invalid or expired. Checked before any uploaded file is read, so a request with no credentials gets `401` rather than a body or acting-user error. A valid token for a different user gets `403 user/forbidden` instead (Signed In as Another User, below).
+  <Accordion title="Invalid Params — 400">
+    ```json
+    {
+      "error": "Invalid user id: expected a UUID.",
+      "code": "user/invalid-params",
+      "param": "userId"
+    }
+    ```
   </Accordion>
-  <Accordion title="Signed In as Another User — 403">
-    A valid user token, signed in as a user other than `:userId`, tried to update that user. Returned with a JSON body, unlike the invalid-token `403` above.
+  <Accordion title="Invalid Body — 400">
+    A field breaks its rules: a `name` or `bio` over its length, a `username` that breaks the username rules, an `avatar` that isn't a web link, a `birthdate` in another format, a `location` out of range, a `metadata` or `secureMetadata` that isn't an object or is over 64 KB, or `removeFileIds` that isn't an array of ids or holds more than 100. The `error` names the field and `param` holds it.
 
     ```json
     {
-      "error": "Not authorized to update this user.",
-      "code": "user/forbidden"
+      "error": "username: Username must be at least 3 characters.",
+      "code": "user/invalid-body",
+      "param": "username"
     }
     ```
   </Accordion>
-  <Accordion title="User Not Found — 404">
-    The user in the path no longer exists, for example a user token that outlived its user.
+  <Accordion title="Nothing to Update — 400">
+    The request has no field to change and no image: only `actingUserId` and `pathParts`, or nothing.
 
     ```json
     {
-      "error": "User not found.",
-      "code": "user/not-found"
+      "error": "At least one field or image must be provided for update.",
+      "code": "user/invalid-body"
     }
-    ```
-  </Accordion>
-  <Accordion title="File Too Large — 413">
-    The image is over 50 MB. `param` names its field: `avatarFile` or `bannerFile`.
-    ```json
-    { "error": "`avatarFile` is over the 50 MB per-file limit.", "code": "user/file-too-large", "param": "avatarFile" }
-    ```
-  </Accordion>
-  <Accordion title="Invalid Image — 422">
-    ```json
-    {
-      "error": "Avatar file is not a valid image.",
-      "code": "user/invalid-image",
-      "param": "avatarFile"
-    }
-    ```
-    The file can't be read as an image. Also returned for the banner, with `"Banner file is not a valid image."` and `param: "bannerFile"`.
-    An image over 10000 px on a side gets the same code. `error` gives its size:
-    ```json
-    { "error": "Avatar file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "user/invalid-image", "param": "avatarFile" }
-    ```
-    For `bannerFile`:
-    ```json
-    { "error": "Banner file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "user/invalid-image", "param": "bannerFile" }
-    ```
-  </Accordion>
-  <Accordion title="Upload Options Sent — 400">
-    The request sent `avatarFile.options` or `bannerFile.options`. Uploads take no options: how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not the file itself was sent, and nothing is stored. `param` names the field.
-    ```json
-    { "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.", "code": "user/unsupported-param", "param": "avatarFile.options" }
-    ```
-  </Accordion>
-  <Accordion title="Client Folders Off — 400">
-    The request stores a file and sent `pathParts`, but the project's settings turn client sub-folders off for the `users` kind. Nothing is stored.
-    ```json
-    { "error": "Custom sub-folders are turned off for users uploads in this project's settings.", "code": "user/client-folders-off", "param": "pathParts" }
     ```
   </Accordion>
   <Accordion title="Invalid Folders — 400">
@@ -257,32 +222,39 @@ On success, returns HTTP `200` with the updated user's authenticated profile:
     { "error": "Together with this project's base folder for users uploads, pathParts can take at most 500 bytes, joined by '/'.", "code": "user/invalid-body", "param": "pathParts" }
     ```
   </Accordion>
-  <Accordion title="Username Taken — 409">
-    Another user already holds the `username` sent. Nothing is changed, and any file uploaded with the request is removed.
-
+  <Accordion title="Client Folders Off — 400">
+    The request stores a file and sent `pathParts`, but the project's settings turn client sub-folders off for the `users` kind. Nothing is stored.
     ```json
-    {
-      "error": "A user with this username already exists in this project.",
-      "code": "user/username-taken",
-      "param": "username"
-    }
+    { "error": "Custom sub-folders are turned off for users uploads in this project's settings.", "code": "user/client-folders-off", "param": "pathParts" }
     ```
   </Accordion>
+  <Accordion title="Upload Options Sent — 400">
+    The request sent `avatarFile.options` or `bannerFile.options`. Uploads take no options: how images are processed is set per project ([Upload settings](/v8/sdk/storage/upload-settings)). Refused whether or not the file itself was sent, and nothing is stored. `param` names the field.
+    ```json
+    { "error": "Image processing is set per project in the dashboard; v8 uploads don't take options. To choose a sub-folder, send `pathParts` (if client sub-folders are on for this kind). If your SDK sent this, update to the latest v8 SDK.", "code": "user/unsupported-param", "param": "avatarFile.options" }
+    ```
+  </Accordion>
+  <Accordion title="Upload Refused — 400">
+    A file was refused as the body was read: `user/unsupported-file-type` or `user/unexpected-file-field` (a file in another field, or a second file in `avatarFile` or `bannerFile`), with `param` naming the field when there is one. A body that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 user/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why); see [Accepted files](/v8/data-models/file#accepted-files).
+
+    ```json
+    { "error": "…", "code": "user/unsupported-file-type", "param": "avatarFile" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid File Ids — 400">
+    `removeFileIds` names a file that isn't this user's current avatar or banner. `invalidIds` lists those ids. Checked before anything is uploaded, so nothing is stored or removed.
+    ```json
+    { "error": "`removeFileIds` may name only this user's own avatar and banner files (their `avatarFileId` and `bannerFileId`).", "code": "user/invalid-remove-file-ids", "param": "removeFileIds", "invalidIds": ["9b2f…"] }
+    ```
+    A `removeFileIds` that isn't an array of file ids gets `400 user/invalid-body` instead.
+  </Accordion>
   <Accordion title="Rejected by Validation Webhook — 400">
+    Returned when your `user.updated` [validation webhook](/v8/webhooks) rejects the update. `error` carries the `message` your webhook returned (`User validation failed.` when it returned none). Nothing is changed or stored.
+
     ```json
     {
       "error": "User validation failed.",
       "code": "user/webhook-validation-failed"
-    }
-    ```
-    Returned when your `user.updated` [validation webhook](/v8/webhooks) rejects the update. `error` carries the `message` your webhook returned (`User validation failed.` when it returned none). Nothing is changed.
-  </Accordion>
-  <Accordion title="Invalid Params — 400">
-    ```json
-    {
-      "error": "Invalid user id: expected a UUID.",
-      "code": "user/invalid-params",
-      "param": "userId"
     }
     ```
   </Accordion>
@@ -291,16 +263,6 @@ On success, returns HTTP `200` with the updated user's authenticated profile:
 
     ```json
     { "error": "A service key must send actingUserId: the user this request acts as.", "code": "user/missing-user-id" }
-    ```
-  </Accordion>
-  <Accordion title="Not the User in the Path — 403">
-    A service key sent an `actingUserId` other than `:userId`.
-
-    ```json
-    {
-      "error": "actingUserId must be the user in the path: a service key updates a user by acting as that user.",
-      "code": "user/forbidden"
-    }
     ```
   </Accordion>
   <Accordion title="Acting User Not Allowed — 400">
@@ -313,6 +275,42 @@ On success, returns HTTP `200` with the updated user's authenticated profile:
     }
     ```
   </Accordion>
+  <Accordion title="Signed In as Another User — 403">
+    A valid user token, signed in as a user other than `:userId`, tried to update that user.
+
+    ```json
+    {
+      "error": "Not authorized to update this user.",
+      "code": "user/forbidden"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Not the User in the Path — 403">
+    A service key sent an `actingUserId` other than `:userId`.
+
+    ```json
+    {
+      "error": "actingUserId must be the user in the path: a service key updates a user by acting as that user.",
+      "code": "user/forbidden"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Bundle Not Installed — 403">
+    Returned when an avatar or banner is uploaded, or `removeFileIds` is sent, on a project without the `files-images` bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
+    ```json
+    { "error": "Avatar and banner uploads require the files-images bundle, which is not installed for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
+    ```
+  </Accordion>
+  <Accordion title="User Not Found — 404">
+    The user in the path no longer exists, for example a user token that outlived its user, or a user deleted while the update was running.
+
+    ```json
+    {
+      "error": "User not found.",
+      "code": "user/not-found"
+    }
+    ```
+  </Accordion>
   <Accordion title="Acting User Not Found — 404">
     Returned when a service key names an `actingUserId` that isn't a user in this project, so also when it names a `:userId` that doesn't exist.
 
@@ -320,26 +318,61 @@ On success, returns HTTP `200` with the updated user's authenticated profile:
     { "error": "No user with this actingUserId exists in this project.", "code": "user/user-not-found" }
     ```
   </Accordion>
-  <Accordion title="Invalid File Ids — 400">
-    `removeFileIds` names a file that isn't this user's current avatar or banner. `invalidIds` lists those ids. Checked before anything is uploaded, so nothing is stored or removed.
+  <Accordion title="Username Taken — 409">
+    Another user already holds the `username` sent. Nothing is changed, and any file uploaded with the request is removed.
+
     ```json
-    { "error": "`removeFileIds` may name only this user's own avatar and banner files (their `avatarFileId` and `bannerFileId`).", "code": "user/invalid-remove-file-ids", "param": "removeFileIds", "invalidIds": ["9b2f…"] }
-    ```
-    A `removeFileIds` that isn't an array of file ids gets `400 user/invalid-body` instead.
-  </Accordion>
-  <Accordion title="Bundle Not Installed — 403">
-    Returned when an avatar or banner is uploaded on a project without the files-images bundle. `missingTables` lists the tables that aren't installed and `bundleId` the bundle to install. While the bundle is still being installed, the response is `503 database/tables-provisioning` instead. See [Bundles](/v8/bundles).
-    ```json
-    { "error": "Avatar and banner uploads require the files-images bundle, which is not installed for this project.", "code": "database/tables-not-available", "missingTables": ["Files", "Images"], "bundleId": "files-images", "dashboardUrl": "https://…/<projectId>/database" }
+    {
+      "error": "A user with this username already exists in this project.",
+      "code": "user/username-taken",
+      "param": "username"
+    }
     ```
   </Accordion>
-  <Accordion title="Upload Refused — 400 / 413">
-    A file was refused as the body was read: `user/unsupported-file-type` or `user/unexpected-file-field` (a file in another field, or a second file in `avatarFile` or `bannerFile`), with `param` naming the field when there is one. A body over 250 MB gets `413 request/body-too-large`; one that can't be read at all gets `request/invalid-multipart` or `request/field-too-large`. See [Upload errors](/v8/api-reference/getting-started#upload-errors). An image field's file sent with a type other than JPEG, PNG, WebP, AVIF or TIFF gets `400 user/unsupported-file-type` with a message naming the formats (or, for a GIF or HEIC, saying why), and one whose contents aren't one of those formats gets `422 user/invalid-image`. See [Accepted files](/v8/data-models/file#accepted-files). A file over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `users` kind gets `413 user/file-too-large`, naming the limit.
+  <Accordion title="File Too Large — 413">
+    The image is over 50 MB, or over the project's own [size limit](/v8/sdk/storage/upload-settings#size-limits) for the `users` kind (the message names the limit). `param` names its field: `avatarFile` or `bannerFile`.
+    ```json
+    { "error": "`avatarFile` is over the 50 MB per-file limit.", "code": "user/file-too-large", "param": "avatarFile" }
+    ```
+  </Accordion>
+  <Accordion title="Body Too Large — 413">
+    The whole multipart body is over 250 MB. See [Upload errors](/v8/api-reference/getting-started#upload-errors).
+    ```json
+    { "error": "…", "code": "request/body-too-large" }
+    ```
+  </Accordion>
+  <Accordion title="Invalid Image — 422">
+    The file can't be read as an image, or its contents aren't JPEG, PNG, WebP, AVIF or TIFF.
+    ```json
+    {
+      "error": "Avatar file is not a valid image.",
+      "code": "user/invalid-image",
+      "param": "avatarFile"
+    }
+    ```
+    Also returned for the banner, with `"Banner file is not a valid image."` and `param: "bannerFile"`. An image over 10000 px on a side gets the same code, and `error` gives its size:
+    ```json
+    { "error": "Avatar file is 12000 x 800 px; an image can be at most 10000 px on each side.", "code": "user/invalid-image", "param": "avatarFile" }
+    ```
+  </Accordion>
+  <Accordion title="Storage Quota Reached — 429">
+    The uploaded images would take the project past its plan's file-storage limit. Nothing is changed or stored.
+
+    ```json
+    {
+      "error": "Quota reached for storageFileBytes. Current: 1073000000, Action size: 2400000, Limit: 1073741824.",
+      "code": "project/quota-reached",
+      "details": { "current": 1073000000, "actionSize": 2400000, "limit": 1073741824, "metric": "storageFileBytes" }
+    }
+    ```
   </Accordion>
 </AccordionGroup>
 
 ## See Also
 
-- [`useUserActions` hook](/v8/hooks/user/use-user-actions) — `updateUser`
+- [`useUser` hook](/v8/hooks/user/use-user) — `updateUser`
+- [Node SDK: `updateUser`](/v8/node-sdk/users#updateuser)
+- [JS SDK: `updateUser`](/v8/js-sdk/users#updateuser)
+- [Check Username Availability](/v8/api-reference/users/check-username-availability)
 - [Storage: Upload Image](/v8/api-reference/storage/upload-image)
 - [User data model](/v8/data-models/user)

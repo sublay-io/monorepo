@@ -12,32 +12,39 @@ icon: "cube"
 
 ## Overview
 
-`useUserActions` is a low-level hook that provides direct access to the Redux actions and API mutations for the current user. In most cases you should use [`useUser`](/v8/hooks/user/use-user) instead, which wraps `useUserActions` and provides a higher-level interface.
+`useUserActions` is the lower-level layer under [`useUser`](/v8/hooks/user/use-user): the same `updateUser` request, with the user's id and the snapshot to restore passed in by you, plus setters for the locally held user. Use [`useUser`](/v8/hooks/user/use-user) instead in almost every case: it fills in the id and snapshot and also gives you the user and its state.
 
-Use `useUserActions` directly when you need to manually set or clear user state — for example, in a custom authentication flow.
+The setters change only what `useUser` holds locally. They don't sign anyone in or out and send nothing to the server, and the next sign-in, token refresh or account switch replaces what they set. To sign out, use `signOut` from [`useAuth`](/v8/hooks/auth/use-auth).
 
 ## Usage Example
 
 ```tsx
-import { useUserActions } from "@sublay/react-js";
+import { useState } from "react";
+import { useUser, useUserActions } from "@sublay/react-js";
 
-function CustomAuth() {
-  const { setUser, clearUser } = useUserActions();
+export function BioEditor() {
+  const { user } = useUser();
+  const { updateUser } = useUserActions();
+  const [bio, setBio] = useState<string>("");
+  const [failed, setFailed] = useState<boolean>(false);
 
-  const handleExternalLogin = async (token: string) => {
-    const userData = await myAuthService.login(token);
-    setUser(userData); // Sync the authenticated user into Sublay state
-  };
+  if (!user) return <p>Sign in to edit your bio.</p>;
 
-  const handleLogout = () => {
-    clearUser();
+  const save = async () => {
+    setFailed(false);
+    try {
+      await updateUser({ userId: user.id, currentUser: user, bio });
+    } catch {
+      setFailed(true);
+    }
   };
 
   return (
-    <>
-      <button onClick={() => handleExternalLogin("token")}>Login</button>
-      <button onClick={handleLogout}>Logout</button>
-    </>
+    <div>
+      <textarea value={bio} onChange={(e) => setBio(e.target.value)} maxLength={300} />
+      <button onClick={save}>Save bio</button>
+      {failed && <p>Couldn't save your bio. Try again.</p>}
+    </div>
   );
 }
 ```
@@ -45,15 +52,15 @@ function CustomAuth() {
 ## Returns
 
 <ResponseField name="setUser" type="(user: AuthUser | null) => void">
-  Manually sets the current user in Redux state. Validates that the user object has an `id` before setting — partial or empty objects are silently ignored.
+  Sets the user `useUser` holds locally and clears its `error`. A user without an `id` is ignored (with a console warning). `null` empties it, but while someone is signed in `useUser` then falls back to the signed-in account's record.
 </ResponseField>
 
 <ResponseField name="clearUser" type="() => void">
-  Clears the current user from Redux state and resets any error.
+  Empties the locally held user and its `error`. While someone is signed in, `useUser` falls back to the signed-in account's record, so this doesn't sign them out.
 </ResponseField>
 
 <ResponseField name="updateUser" type="(params: { userId: string; currentUser?: AuthUser | null } & UpdateUserParams) => Promise<AuthUser>">
-  Calls the update user API for the project of the nearest `SublayProvider` and manages loading and error state. The changes go next to `userId`, e.g. `updateUser({ userId, name, currentUser })`. An `update` key in the input throws a `SublayError` before anything is sent. An update with `avatarFile` or `bannerFile` is sent as `multipart/form-data`, any other as JSON. Applies optimistic updates for non-file fields (location and birthdate excepted). `null` clears an optional field, with or without a file: with a file, the SDK sends a cleared field as an empty value, with the same result. Reverts to `currentUser` if the request fails.
+  Sends [Update User](/v8/api-reference/users/update-user) for the project of the nearest `SublayProvider`, sets `useUser`'s `updating` while it runs, and resolves to the updated `AuthUser`, which also replaces the locally held user. Throws a `SublayError` without `userId`. On failure it stores the error in `useUser`'s `error` and rejects with it. The changes go next to `userId`, e.g. `updateUser({ userId, name, currentUser })`. An `update` key in the input throws a `SublayError` before anything is sent. An update with `avatarFile` or `bannerFile` is sent as `multipart/form-data`, any other as JSON. Applies optimistic updates for non-file fields (location and birthdate excepted). `null` clears an optional field, with or without a file: with a file, the SDK sends a cleared field as an empty value, with the same result. Reverts to `currentUser` if the request fails.
 
   <Expandable title="params">
     <ResponseField name="userId" type="string" required>
@@ -62,16 +69,18 @@ function CustomAuth() {
     <ResponseField name="currentUser" type="AuthUser | null">
       The current user snapshot used to revert state on failure. Not sent to the server.
     </ResponseField>
-    <ResponseField name="...UpdateUserParams">
+    <ResponseField name="...UpdateUserParams" type="UpdateUserParams">
       The fields to change, including `avatarFile`, `bannerFile` and `removeFileIds`. See [`useUser`](/v8/hooks/user/use-user) for the full `UpdateUserParams` reference.
     </ResponseField>
   </Expandable>
 </ResponseField>
 
 <ResponseField name="clearError" type="() => void">
-  Clears any error stored in the user slice.
+  Clears `useUser`'s `error`.
 </ResponseField>
 
-<Note>
-  Prefer [`useUser`](/v8/hooks/user/use-user) for typical profile management. `useUserActions` is intended for cases where you need direct control over user state, such as custom authentication integrations.
-</Note>
+## See Also
+
+- [`useUser`](/v8/hooks/user/use-user)
+- [Update User](/v8/api-reference/users/update-user)
+- [`useAuth`](/v8/hooks/auth/use-auth)

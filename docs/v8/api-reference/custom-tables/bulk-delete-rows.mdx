@@ -10,34 +10,32 @@ description: "Delete many custom-table rows by ID list, filter predicate, or bot
 | **Bundle** | None |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Deletes multiple rows in one request and reports how many were removed.
+Deletes many rows of a custom table in one request and says how many were deleted. The table's `modifyAccess` setting decides who may call ([access control](/v8/custom-tables#access-control)); the service key always may. With `modifyAccess: owner`, only the caller's own rows are deleted and counted in `deletedCount`. Deleting rows sends no webhook and no notification.
 
-Targets are selected by an ID list, a filter predicate, or both — **at least one is required**, so an empty body cannot wipe a table by accident.
+Targets are selected by an id list, filters, or both. **At least one is required**, so an empty body can't wipe a table by accident. With both, a row must be in the list **and** match the filters. The delete is one statement: every matching row is deleted, or none is.
 
-It is a `POST` because the targets travel in the request body: up to 100 IDs and 50 filters can exceed URL length limits in a query string, and a `DELETE` takes no body. It sits next to [Bulk Insert Rows](/v8/api-reference/custom-tables/bulk-insert-rows) (`POST /db/:tableName/bulk`). To delete one row, use [Delete Row](/v8/api-reference/custom-tables/delete-row).
+On a **paranoid** table the rows are soft-deleted (their `deletedAt` is set) and rows already soft-deleted are skipped and not counted. With `force: true`, matching rows are deleted permanently, soft-deleted ones included, and only the service key may send it, except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table. On a non-paranoid table every delete is permanent.
 
-<Note>
-  Needs the table's `modifyAccess` ([access control](/v8/custom-tables#access-control)). With `modifyAccess: owner`, only the caller's own rows are deleted and counted in `deletedCount`. `force: true` needs the service key, except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table.
-</Note>
+It is a `POST` because the targets travel in the request body: up to 100 ids and 50 filters can exceed URL length limits in a query string, and a `DELETE` takes no body. To delete one row, use [Delete Row](/v8/api-reference/custom-tables/delete-row).
 
 ## Path Parameters
 
 <ParamField path="tableName" type="string" required>
-  Logical name of the custom table — pass `orders`, not `custom_orders`.
+  The table's name, exactly as it was created (names are case-sensitive). A name that isn't one of your custom tables answers `404 database/table-not-found`.
 </ParamField>
 
 ## Body Parameters
 
 <ParamField body="rowIds" type="string[]">
-  Between 1 and 100 row IDs (UUIDs) to delete.
+  Between 1 and 100 row ids (UUIDs) to delete. Ids that match no row are ignored. An empty array is refused, even alongside `filters`.
 </ParamField>
 
 <ParamField body="filters" type="object[]">
   Up to 50 filter clauses, AND-combined, in the same `{ column, operator, value }` form as [Fetch Rows](/v8/api-reference/custom-tables/fetch-many-rows) — but as a real JSON array here, not a JSON-encoded string. A column that does not exist fails with `database/invalid-filter-column`; a value that doesn't fit its column's type fails with `database/invalid-filter` ([Filtering rows](/v8/custom-tables#filtering-rows)). Nothing is deleted when a filter is refused.
 </ParamField>
 
-<ParamField body="force" type="boolean">
-  `true` hard-deletes even on a paranoid table, and needs the service key (except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table). Defaults to `false`.
+<ParamField body="force" type="boolean" default={false}>
+  `true` hard-deletes even on a paranoid table, and needs the service key (except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table). Must be a JSON boolean, not the string `"true"`.
 </ParamField>
 
 ```json
@@ -47,9 +45,19 @@ It is a `POST` because the targets travel in the request body: up to 100 IDs and
 }
 ```
 
-<Note>
-  Supplying both `rowIds` and `filters` narrows the target set — a row must match the filters **and** be in the ID list.
-</Note>
+## Access
+
+| Caller | `modifyAccess: owner` | `service` |
+|---|---|---|
+| Service key | Allowed | Allowed |
+| Signed-in user | Their own rows only, without `force` | `403 database/access-denied` |
+| No token | Plain-text `401`, no `code` | `403 database/access-denied` |
+
+- `force: true` from anyone but the service key gets `403 database/access-denied`, whatever the setting.
+- A token that doesn't verify (expired, or for another project) gets a plain-text `403` with no `code`, on every table. The JS SDK refreshes the session and retries on this answer; the React hooks refresh a token shortly before it expires. See [Missing or bad token](/v8/api-reference/getting-started#missing-or-bad-token).
+- On a [legacy-open](/v8/custom-tables#legacy-open-tables) table, every caller may delete any row, with `force` too.
+- A suspended user gets `403 user/suspended`.
+- [What callers get back](/v8/custom-tables#what-callers-get-back) explains each answer.
 
 ## Response
 
@@ -58,14 +66,24 @@ It is a `POST` because the targets travel in the request body: up to 100 IDs and
 </ResponseField>
 
 <ResponseField name="soft" type="boolean">
-  Whether the rows were soft-deleted or removed permanently.
+  `true` when the rows were soft-deleted (a paranoid table, without `force`), `false` when they were removed permanently. Set even when `deletedCount` is `0`.
 </ResponseField>
+
+```json
+{ "deletedCount": 12, "soft": true }
+```
 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Parameters — 400">
+    `tableName` isn't a valid name.
+    ```json
+    { "error": "tableName: Must match ^[a-zA-Z_][a-zA-Z0-9_]{0,62}$.", "code": "database/invalid-params", "param": "tableName" }
+    ```
+  </Accordion>
   <Accordion title="Invalid Body — 400">
-    No delete target was given — neither `rowIds` nor `filters` was supplied, or `filters` alone was an empty array — or `rowIds` was sent as an empty array (refused even alongside `filters`), or one exceeded its cap (100 IDs, 50 filters), a row ID isn't a UUID, or a filter has the wrong shape (an unknown operator, a value of the wrong shape for its operator, an `in` list that is empty or longer than 100). `param` names the failing field, when there is one.
+    No delete target was given — neither `rowIds` nor `filters` was supplied, or `filters` alone was an empty array — or `rowIds` was sent as an empty array (refused even alongside `filters`), or one exceeded its cap (100 IDs, 50 filters), a row id isn't a UUID, `force` isn't a boolean, or a filter has the wrong shape (an unknown operator, a value of the wrong shape for its operator, an `in` list that is empty or longer than 100). `param` names the failing field, when there is one.
     ```json
     { "error": "Provide rowIds and/or filters to delete.", "code": "database/invalid-body" }
     ```
@@ -97,14 +115,8 @@ It is a `POST` because the targets travel in the request body: up to 100 IDs and
     }
     ```
   </Accordion>
-  <Accordion title="Unauthorized — 401">
-    The setting needs a signed-in user (`owner` or `signedIn`) and the request has no token. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
-  </Accordion>
-  <Accordion title="Forbidden — 403">
-    The request's token doesn't verify (it expired, or belongs to another project). The SDKs refresh the session and retry on this answer. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
-  </Accordion>
   <Accordion title="Access Denied — 403">
-    A valid caller that `modifyAccess` doesn't allow — for example a signed-in user on `modifyAccess: service` — or `force: true` from anyone but the service key.
+    A valid caller that `modifyAccess` doesn't allow, such as a signed-in user on `modifyAccess: service`. `force: true` from anyone but the service key gets the message `"Only the service key can permanently delete rows."`.
     ```json
     { "error": "Changing or deleting rows of this table needs the service key.", "code": "database/access-denied" }
     ```
@@ -125,6 +137,12 @@ It is a `POST` because the targets travel in the request body: up to 100 IDs and
     { "error": "Table \"orders\" not found.", "code": "database/table-not-found" }
     ```
   </Accordion>
+  <Accordion title="Foreign Key Violation — 409">
+    A permanent delete of a row that another table points to with a foreign key added directly in the database. Nothing is deleted. Sublay's own table routes never create foreign keys.
+    ```json
+    { "error": "Row is referenced by table \"order_items\" via constraint \"order_items_orderId_fkey\".", "code": "database/foreign-key-violation", "constraintName": "order_items_orderId_fkey", "referencingTable": "order_items" }
+    ```
+  </Accordion>
   <Accordion title="Table Busy — 409">
     A change to the table's settings or columns held it for more than 5 seconds. Nothing was written; retry.
     ```json
@@ -137,3 +155,12 @@ It is a `POST` because the targets travel in the request body: up to 100 IDs and
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [Node SDK: `bulkDelete`](/v8/node-sdk/tables#bulkdelete)
+- [JS SDK: `bulkDelete`](/v8/js-sdk/tables#bulkdelete)
+- [Delete Row](/v8/api-reference/custom-tables/delete-row)
+- [Restore Row](/v8/api-reference/custom-tables/restore-row)
+- [Filtering rows](/v8/custom-tables#filtering-rows)
+- [Custom Tables](/v8/custom-tables)

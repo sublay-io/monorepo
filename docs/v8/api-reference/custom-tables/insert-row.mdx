@@ -10,20 +10,14 @@ description: "Insert a single row into a custom table"
 | **Bundle** | None |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Inserts one row and returns it.
+Inserts one row into a custom table and returns it. The table's `insertAccess` setting decides who may call ([access control](/v8/custom-tables#access-control)); the service key always may. The row counts toward the project's stored records. Inserting a row sends no webhook and no notification.
 
-<Note>
-  Needs the table's `insertAccess` ([access control](/v8/custom-tables#access-control)). On a table with [owned rows](/v8/custom-tables#owned-rows), Sublay writes the row's author (`userId`): the signed-in user's id, `null` for a caller with no token, or the `userId` the service key sends. Only the service key may send `userId`.
-</Note>
-
-<Note>
-  `tableName` is the **logical** name — pass `orders`, not `custom_orders`.
-</Note>
+On a table with [owned rows](/v8/custom-tables#owned-rows), Sublay writes the row's author (`userId`): the signed-in user's id, `null` for a caller with no token, or the `userId` the service key sends (`null` when it sends none). Only the service key may send `userId`.
 
 ## Path Parameters
 
 <ParamField path="tableName" type="string" required>
-  Logical name of the custom table.
+  The table's name, exactly as it was created (names are case-sensitive). Letters, digits and underscores, not starting with a digit. A name that isn't one of your custom tables answers `404 database/table-not-found`.
 </ParamField>
 
 ## Body Parameters
@@ -39,12 +33,25 @@ The body is a free-form column map — one key per column you are setting. At le
 </Note>
 
 <Warning>
-  **Every key is checked.** Writing `id`, `createdAt`, `updatedAt` or `deletedAt` fails with `database/managed-column`. A key that matches no column on the table fails with `database/unknown-column`, so a typo in a column name never loses data silently. Each value must fit its column's type, and every column that is not nullable and has no default must be sent. See [Column types](/v8/custom-tables#column-types) for the accepted values and the forms rows read back in.
+  **Every key is checked.** Writing `id`, `createdAt`, `updatedAt` or `deletedAt` fails with `database/managed-column`. A key that matches no column on the table fails with `database/unknown-column`, so a typo in a column name never loses data silently. Each value must fit its column's type (a `json` column takes any JSON value), and every column that is not nullable and has no default must be sent. `null` is accepted only on a nullable column. The first problem found is answered and nothing is written. See [Column types](/v8/custom-tables#column-types) for the accepted values and the forms rows read back in.
 </Warning>
+
+## Access
+
+| Caller | `insertAccess: public` | `signedIn` | `service` |
+|---|---|---|---|
+| Service key | Allowed | Allowed | Allowed |
+| Signed-in user | Allowed | Allowed | `403 database/access-denied` |
+| No token | Allowed | Plain-text `401`, no `code` | `403 database/access-denied` |
+
+- A token that doesn't verify (expired, or for another project) gets a plain-text `403` with no `code`, on every table. The JS SDK refreshes the session and retries on this answer; the React hooks refresh a token shortly before it expires. See [Missing or bad token](/v8/api-reference/getting-started#missing-or-bad-token).
+- On a [legacy-open](/v8/custom-tables#legacy-open-tables) table, every caller may insert.
+- A suspended user gets `403 user/suspended`.
+- [What callers get back](/v8/custom-tables#what-callers-get-back) explains each answer.
 
 ## Response
 
-Returns `201 Created`. The body is the inserted row itself, a column map including its generated managed columns. Values come back in their type's read-back form, such as `integer` as a number and `decimal` as a string; see [Column types](/v8/custom-tables#column-types).
+Returns `201 Created`. The body is the inserted row itself, a column map including its generated managed columns: `id`, `createdAt` and `updatedAt` on a table with timestamps, `deletedAt` (`null`) on a paranoid table, and `userId` on a table with owned rows. Columns you left out hold their default or `null`. Values come back in their type's read-back form, such as `integer` as a number and `decimal` as a string; see [Column types](/v8/custom-tables#column-types).
 
 When the table's `readAccess` doesn't let the caller read the new row, the body is only its id, `{ "id": "…" }`: writes never show more than reads. For example, a visitor inserting into a contact-form table with `insertAccess: public` and `readAccess: service` gets back only the id.
 
@@ -62,6 +69,12 @@ When the table's `readAccess` doesn't let the caller read the new row, the body 
 ## Error Responses
 
 <AccordionGroup>
+  <Accordion title="Invalid Parameters — 400">
+    `tableName` isn't a valid name.
+    ```json
+    { "error": "tableName: Must match ^[a-zA-Z_][a-zA-Z0-9_]{0,62}$.", "code": "database/invalid-params", "param": "tableName" }
+    ```
+  </Accordion>
   <Accordion title="Invalid Body — 400">
     Returned when the body is empty or not an object.
     ```json
@@ -97,14 +110,8 @@ When the table's `readAccess` doesn't let the caller read the new row, the body 
     { "error": "title is required.", "code": "database/missing-value", "param": "title" }
     ```
   </Accordion>
-  <Accordion title="Unauthorized — 401">
-    The setting needs a signed-in user (`owner` or `signedIn`) and the request has no token. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
-  </Accordion>
-  <Accordion title="Forbidden — 403">
-    The request's token doesn't verify (it expired, or belongs to another project). The SDKs refresh the session and retry on this answer. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
-  </Accordion>
   <Accordion title="Access Denied — 403">
-    A valid caller that `insertAccess` doesn't allow — for example a caller with no token on `insertAccess: service`.
+    A valid caller that `insertAccess` doesn't allow: a signed-in user or a caller with no token on `insertAccess: service`.
     ```json
     { "error": "Inserting rows into this table needs the service key.", "code": "database/access-denied" }
     ```
@@ -126,7 +133,7 @@ When the table's `readAccess` doesn't let the caller read the new row, the body 
     ```
   </Accordion>
   <Accordion title="Foreign Key Violation — 409">
-    A value references a row that does not exist.
+    Only on a table given a foreign key directly in the database: a value references a row that does not exist. Sublay's own table routes never create foreign keys.
     ```json
     { "error": "Row is referenced by another table.", "code": "database/foreign-key-violation", "constraintName": "...", "referencingTable": null }
     ```
@@ -153,3 +160,12 @@ When the table's `readAccess` doesn't let the caller read the new row, the body 
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useTable`](/v8/hooks/tables/use-table) (`createRow`)
+- [Node SDK: `create`](/v8/node-sdk/tables#create)
+- [JS SDK: `create`](/v8/js-sdk/tables#create)
+- [Bulk Insert Rows](/v8/api-reference/custom-tables/bulk-insert-rows)
+- [Update Row](/v8/api-reference/custom-tables/update-row)
+- [Custom Tables](/v8/custom-tables)

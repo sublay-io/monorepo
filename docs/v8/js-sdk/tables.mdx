@@ -3,256 +3,284 @@ title: "Tables"
 description: "Read and write custom-table rows from any browser or JS runtime with the client.table(name) accessor"
 ---
 
-Custom tables let your project provision its own database tables alongside Sublay's built-in models. The `client.table(name)` accessor gives you row-level access to a custom table from any JavaScript environment. For an overview of the feature — the `custom_` naming model, managed columns, and soft-delete — see [Custom Tables](/v8/custom-tables).
+The `client.table(name)` accessor reads and writes the rows of one custom table from any JavaScript environment. Custom tables need no bundle. For the feature itself (table names, managed columns, column types, soft delete and access settings), see [Custom Tables](/v8/custom-tables).
 
 <Note>
-  The JS SDK is **row-only**. Creating tables and columns (DDL) is service-key
-  work, and the browser SDK holds no service key — so there is no
-  table-management surface here. Manage schema from the
-  [`@sublay/node`](/v8/node-sdk/tables-management) SDK or the
-  [dashboard](/v8/custom-tables#the-dashboard-data-editor).
+  The JS SDK is **row-only**. Creating tables, adding columns and changing access settings need the service key, which the browser SDK never holds. Do them with the [`@sublay/node`](/v8/node-sdk/tables-management) SDK or in the [dashboard](/v8/custom-tables#the-dashboard-data-editor).
 </Note>
 
-`client.table(name)` is a **callable accessor** — it closes over the table name and returns the row-operation object. Type the rows with a generic:
+`client.table(name)` takes the table's name exactly as it was created (names are case-sensitive) and returns an object with the row functions below. Pass a type for the rows to type what comes back:
 
 ```typescript
-interface EventRow {
+import { SublayClient } from "@sublay/js";
+
+type EventRow = {
   id: string;
   name: string;
   capacity: number;
   createdAt: string;
-}
+};
 
-const events = sublay.table<EventRow>("Events");
+const sublay = await SublayClient.init({ projectId: "your-project-id" });
+
+const events = sublay.table<EventRow>("events");
 const { data } = await events.find({ limit: 20 });
+console.log(data.map((e) => e.name));
 ```
 
-The `name` you pass is the **logical** table name — Sublay applies the `custom_` prefix for you. As with the rest of the JS SDK, these operations act as the **user behind the token** — you never send `actingUserId`.
-
 Type each column by the form its values read back in: an `integer` column is a `number` (a string of digits for values beyond 2^53 − 1), a `decimal` column is a `string`, and `date`, `timestamp` and `uuid` columns are strings. Values you write are checked against the column's type, and a key that matches no column is refused with `400 database/unknown-column`. See [Column types](/v8/custom-tables#column-types).
+
+## Who Can Do What
+
+These calls act as the signed-in user, or as a caller with no token when no one is signed in, so each table's [access settings](/v8/custom-tables#access-control) decide what they may do. A table created through the v8 API, the Node SDK or the dashboard is locked to the service key until you choose its settings: set its `readAccess`, `insertAccess` and `modifyAccess` for what your client needs.
+
+- A setting that needs a user, called with no one signed in, fails with `401` (no `code`).
+- A caller the setting doesn't allow fails with `403 database/access-denied`.
+- Permanent deletes (`force`), `restore` and `includeDeleted` need the service key, so they fail with `403 database/access-denied` here, except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table.
+- With `owner`, only the user's own rows are returned, updated or deleted; someone else's row is a `404`.
+- On a table with [owned rows](/v8/custom-tables#owned-rows), Sublay sets each new row's `userId` to the signed-in user (`null` with no one signed in). Don't send `userId`: that fails with `400 database/managed-column`.
+- When the user can't read a row they wrote (for example `insertAccess: "public"` with `readAccess: "service"`), `create` and `update` resolve to `{ id }` only, and `bulkCreate` to `{ id }` for each row, although the types say they are whole rows.
+- A suspended user's writes fail with `403 user/suspended`.
+
+Every function rejects with the HTTP client's error, with the code at `error.response.data.code` (see the [JS SDK overview](/v8/js-sdk/overview)). An expired session's `403` with no `code` is refreshed and retried once for you. Any function can also fail with `404 database/table-not-found` when no custom table has that name, and every write with `409 database/table-busy` when a change to the table's settings or columns holds it for more than 5 seconds (nothing is written; retry).
 
 ---
 
 ### find
 
-Fetches a filtered, sorted, paginated page of rows. Returns the shared `{ data, pagination }` envelope.
+Fetches one page of rows, filtered and sorted, under the table's `readAccess`. Soft-deleted rows are left out. Each call counts its response size toward the project's [data egress](/v8/custom-tables#usage-and-quotas).
 
 **Endpoint:** [`GET /db/:tableName`](/v8/api-reference/custom-tables/fetch-many-rows)
 
 ```typescript
-const { data, pagination } = await sublay.table<EventRow>("Events").find({
-  page: 1,
-  limit: 20,
-  sortBy: "createdAt",
-  sortDir: "desc",
-  filters: [{ column: "capacity", operator: "gte", value: 100 }],
-});
+import { SublayClient } from "@sublay/js";
+
+type EventRow = { id: string; name: string; capacity: number; createdAt: string };
+
+const sublay = await SublayClient.init({ projectId: "your-project-id" });
+const events = sublay.table<EventRow>("events");
+
+// Large events, soonest-created first, 20 at a time.
+let page = 1;
+let hasMore = true;
+const loaded: EventRow[] = [];
+
+async function loadNextPage() {
+  if (!hasMore) return;
+  hasMore = false; // no second request for the same page while this one runs
+  try {
+    const result = await events.find({
+      page,
+      limit: 20,
+      sortBy: "createdAt",
+      sortDir: "asc",
+      filters: [
+        { column: "capacity", operator: "gte", value: 100 },
+        { column: "name", operator: "contains", value: "summit" },
+      ],
+    });
+    loaded.push(...result.data);
+    page += 1;
+    hasMore = result.pagination.hasMore;
+  } catch (error: any) {
+    hasMore = true; // let the user try this page again
+    console.error("Couldn't load events:", error.response?.data?.code ?? error.message);
+  }
+}
+
+await loadNextPage();
 ```
 
-<ParamField body="page" type="number">
-  Page number (1-indexed).
+<ParamField body="page" type="number" default={1}>
+  Page number (1-indexed): a whole number, `1` or more.
 </ParamField>
 
-<ParamField body="limit" type="number">
-  Rows per page: a whole number from `1` to `100`. Defaults to `20`. A larger value is rejected with `400 database/invalid-query`, never lowered to `100`.
+<ParamField body="limit" type="number" default={20}>
+  Rows per page: a whole number from `1` to `100`. A larger value is rejected with `400 database/invalid-query`, never lowered to `100`.
 </ParamField>
 
 <ParamField body="sortBy" type="string">
-  Column to sort by. Defaults to `createdAt` on a table with timestamps,
-  otherwise `id`. Rows with the same value are ordered by `id`, so pages
-  neither repeat nor skip a row.
+  Column to sort by, managed columns included. It must exist on the table (`400 database/invalid-sort-column`). Defaults to `createdAt` on a table with timestamps, otherwise `id`. Rows with the same value are ordered by `id`, so pages neither repeat nor skip a row.
 </ParamField>
 
 <ParamField body="sortDir" type='"asc" | "desc"'>
-  Sort direction, with or without `sortBy`. Defaults to `"desc"`, except
-  `"asc"` when neither is set on a table without timestamps.
+  Sort direction, with or without `sortBy`. Defaults to `"desc"`, except `"asc"` when neither is set on a table without timestamps.
 </ParamField>
 
 <ParamField body="filters" type="DbFilter[]">
-  An array of `{ column, operator, value }` clauses, **AND-combined**. Operators:
-  `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `contains`, `like`, `isNull`.
+  Up to 50 `{ column, operator, value }` clauses, **AND-combined**. Operators: `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `contains`, `like`, `isNull`. Each value must fit its column's type (`400 database/invalid-filter`); see [Filtering rows](/v8/custom-tables#filtering-rows).
 </ParamField>
 
-<ParamField body="includeDeleted" type="boolean">
-  On a paranoid table, set `true` to include soft-deleted rows. Defaults to
-  `false`.
+<ParamField body="includeDeleted" type="boolean" default={false}>
+  On a paranoid table, `true` includes soft-deleted rows. Needs the service key, so it fails with `403 database/access-denied` here, except on a legacy-open table.
 </ParamField>
 
-**Returns:** `Promise<PaginatedResponse<T>>`
+**Returns:** `Promise<PaginatedResponse<T>>`: `{ data, pagination }`, where `pagination` is `{ page, pageSize, totalPages, totalItems, hasMore }`. With `readAccess: owner`, only the user's own rows, and `pagination` counts only those.
+
+**Errors:** `403 database/access-denied`; `400 database/invalid-query`, `database/invalid-filter`, `database/invalid-filter-column`, `database/invalid-sort-column`.
 
 ---
 
 ### findOne
 
-Fetches a single row by its `id`. Throws (axios `404`) if the row doesn't exist or has been soft-deleted.
+Fetches one row by its `id`, under the table's `readAccess`. Counts toward data egress like `find`.
 
 **Endpoint:** [`GET /db/:tableName/:rowId`](/v8/api-reference/custom-tables/fetch-row)
 
 ```typescript
-const event = await sublay.table<EventRow>("Events").findOne("a1b2c3d4-...");
+const event = await sublay.table("events").findOne("5b0e7c2a-9f1d-4c3e-8a6b-2d4f6e8a0c1e");
 ```
 
 <ParamField body="rowId" type="string" required>
-  The row's `id` (UUID).
+  The row's `id` (UUID). Anything else is refused with `400 database/invalid-params`.
 </ParamField>
 
-**Returns:** `Promise<T>`
+**Returns:** `Promise<T>`, the row.
+
+**Errors:** `404 database/row-not-found` (no such row, soft-deleted, or with `owner` someone else's); `403 database/access-denied`.
 
 ---
 
 ### create
 
-Inserts a single row. Managed columns (`id`, `createdAt`, `updatedAt`, `deletedAt`) are rejected from the body.
+Inserts one row, under the table's `insertAccess`, and resolves to it with its generated managed columns. Every key must be a column, every value must fit its column's type, and every column that is not nullable and has no default must be sent.
 
 **Endpoint:** [`POST /db/:tableName`](/v8/api-reference/custom-tables/insert-row)
 
 ```typescript
-const event = await sublay.table<EventRow>("Events").create({
+const event = await sublay.table("events").create({
   name: "Launch Summit",
   capacity: 250,
 });
 ```
 
 <ParamField body="data" type="Partial<T>" required>
-  The column values for the new row.
+  The column values for the new row: at least one key. `id`, `createdAt`, `updatedAt` and `deletedAt` are set by the server and refused (`400 database/managed-column`).
 </ParamField>
 
-**Returns:** `Promise<T>`
+**Returns:** `Promise<T>`, the inserted row, or `{ id }` when the user can't read it.
+
+**Errors:** `400 database/unknown-column`, `database/invalid-value`, `database/missing-value`, `database/managed-column` (each with `param` naming the column); `403 database/access-denied`; `429 project/quota-reached` at the stored-records limit.
 
 ---
 
 ### bulkCreate
 
-Inserts many rows in one call. Capped at **100 rows** per request.
+Inserts up to 100 rows in one call, all or nothing: if any row is refused, none is written. The rows follow the same rules as `create`, and `param` in an error names the failing one as `rows.<index>.<column>`.
 
 **Endpoint:** [`POST /db/:tableName/bulk`](/v8/api-reference/custom-tables/bulk-insert-rows)
 
 ```typescript
-const { data: rows } = await sublay.table<EventRow>("Events").bulkCreate([
+const { data: rows } = await sublay.table("events").bulkCreate([
   { name: "Workshop A", capacity: 40 },
   { name: "Workshop B", capacity: 40 },
 ]);
 ```
 
 <ParamField body="rows" type="Partial<T>[]" required>
-  The rows to insert (max 100).
+  Between 1 and 100 rows, each a column map. A row can't be empty (`400 database/no-writable-columns`).
 </ParamField>
 
-**Returns:** `Promise<{ data: T[] }>` — the inserted rows.
+**Returns:** `Promise<{ data: T[] }>`: the inserted rows, in the order sent (`{ id }` for each when the user can't read them).
+
+**Errors:** as `create`, with `param` as `rows.<index>.<column>`; `400 database/invalid-body` for an empty list or more than 100 rows.
 
 ---
 
 ### update
 
-Updates a row by `id`. On a table with timestamps, `updatedAt` is bumped automatically. Managed columns are rejected from the body.
+Changes only the columns you send, under the table's `modifyAccess`, and resolves to the whole updated row. On a table with timestamps, `updatedAt` is set to the time of the update.
 
 **Endpoint:** [`PATCH /db/:tableName/:rowId`](/v8/api-reference/custom-tables/update-row)
 
 ```typescript
-const event = await sublay.table<EventRow>("Events").update("a1b2c3d4-...", {
+const event = await sublay.table("events").update("5b0e7c2a-9f1d-4c3e-8a6b-2d4f6e8a0c1e", {
   capacity: 300,
 });
 ```
 
 <ParamField body="rowId" type="string" required>
-  The row's `id`.
+  The row's `id` (UUID).
 </ParamField>
 
 <ParamField body="data" type="Partial<T>" required>
-  The column values to change.
+  The column values to change: at least one key. Checked like `create`; a column that is not nullable can't be set to `null` (`400 database/missing-value`).
 </ParamField>
 
-**Returns:** `Promise<T>`
+**Returns:** `Promise<T>`, the updated row, or `{ id }` when the user can't read it.
+
+**Errors:** `404 database/row-not-found` (no such row, soft-deleted, or with `owner` someone else's); `403 database/access-denied`; `400 database/unknown-column`, `database/invalid-value`, `database/missing-value`, `database/managed-column`.
 
 ---
 
 ### delete
 
-Deletes a row by `id`. On a **paranoid** table this is a soft delete; pass `force: true` to hard-delete. On a non-paranoid table it is always a hard delete.
+Deletes a row by `id`, under the table's `modifyAccess`. On a **paranoid** table this is a soft delete: reads leave the row out, and only your server can bring it back. On a non-paranoid table it is permanent. `force: true` deletes permanently and needs the service key.
 
 **Endpoint:** [`DELETE /db/:tableName/:rowId`](/v8/api-reference/custom-tables/delete-row)
 
 ```typescript
-await sublay.table("Events").delete("a1b2c3d4-...");
-await sublay.table("Events").delete("a1b2c3d4-...", { force: true });
+await sublay.table("events").delete("5b0e7c2a-9f1d-4c3e-8a6b-2d4f6e8a0c1e");
 ```
 
 <ParamField body="rowId" type="string" required>
-  The row's `id`.
+  The row's `id` (UUID).
 </ParamField>
 
-<ParamField body="opts.force" type="boolean">
-  When `true`, hard-deletes a paranoid row instead of soft-deleting it.
+<ParamField body="opts.force" type="boolean" default={false}>
+  `true` deletes the row permanently, even on a paranoid table. Fails with `403 database/access-denied` except on a legacy-open table.
 </ParamField>
 
 **Returns:** `Promise<void>`
+
+**Errors:** `404 database/row-not-found` (no such row, already soft-deleted, or with `owner` someone else's); `403 database/access-denied`.
 
 ---
 
 ### bulkDelete
 
-Deletes many rows by an id list and/or a `filters` predicate (at least one required). Paranoid-aware and capped. It sends [`POST /db/:tableName/bulk-delete`](/v8/api-reference/custom-tables/bulk-delete-rows), with every field in the request body.
+Deletes the rows matching an id list, filters, or both (at least one is required; with both, a row must match both), under the table's `modifyAccess`. With `owner`, only the user's own rows are deleted and counted. It is one statement: every matching row is deleted, or none is. On a paranoid table rows are soft-deleted, and rows already soft-deleted are skipped.
 
 **Endpoint:** [`POST /db/:tableName/bulk-delete`](/v8/api-reference/custom-tables/bulk-delete-rows)
 
 ```typescript
-await sublay.table("Events").bulkDelete({
+const { deletedCount } = await sublay.table("events").bulkDelete({
   filters: [{ column: "capacity", operator: "lt", value: 10 }],
 });
 ```
 
 <ParamField body="rowIds" type="string[]">
-  Rows to delete by `id`.
+  Between 1 and 100 row ids (UUIDs). Ids that match no row are ignored. An empty array is refused.
 </ParamField>
 
 <ParamField body="filters" type="DbFilter[]">
-  A predicate selecting rows to delete.
+  Up to 50 clauses, the same shape as `find`'s `filters`.
 </ParamField>
 
-<ParamField body="force" type="boolean">
-  When `true`, hard-deletes matched paranoid rows.
+<ParamField body="force" type="boolean" default={false}>
+  `true` deletes the matching rows permanently, even on a paranoid table. Fails with `403 database/access-denied` except on a legacy-open table.
 </ParamField>
 
-**Returns:** `Promise<{ deletedCount: number; soft: boolean }>`
+**Returns:** `Promise<{ deletedCount: number; soft: boolean }>`: how many rows were deleted (`0` is not an error), and whether they were soft-deleted.
+
+**Errors:** `403 database/access-denied`; `400 database/invalid-body`, `database/invalid-filter`, `database/invalid-filter-column`.
 
 ---
 
 ### restore
 
-Clears `deletedAt` on a soft-deleted row. Only valid on a **paranoid** table.
+Clears `deletedAt` on a soft-deleted row of a **paranoid** table. Needs the service key, so from the JS SDK it works only on a [legacy-open](/v8/custom-tables#legacy-open-tables) table; restore rows from your server with the Node SDK's [`restore`](/v8/node-sdk/tables#restore).
 
 **Endpoint:** [`POST /db/:tableName/:rowId/restore`](/v8/api-reference/custom-tables/restore-row)
 
 ```typescript
-const event = await sublay.table<EventRow>("Events").restore("a1b2c3d4-...");
+const event = await sublay.table("events").restore("5b0e7c2a-9f1d-4c3e-8a6b-2d4f6e8a0c1e");
 ```
 
 <ParamField body="rowId" type="string" required>
-  The soft-deleted row's `id`.
+  The row's `id` (UUID).
 </ParamField>
 
-**Returns:** `Promise<T>`
+**Returns:** `Promise<T>`, the restored row with `deletedAt: null`.
 
----
-
-<Info>
-  These calls act as the signed-in user, or as a caller with no token when no one
-  is signed in, so each table's [access settings](/v8/custom-tables#access-control)
-  decide what they may do. A table created through the API is locked to the
-  service key by default: set its `readAccess`, `insertAccess` and `modifyAccess`
-  for what your client needs.
-
-  - A setting that needs a user, called with no one signed in, fails with `401`.
-  - A caller the setting doesn't allow fails with `403 database/access-denied`.
-  - Hard deletes (`force`), `restore` and `includeDeleted` need the service key,
-    so they fail with `403 database/access-denied` here, except on a
-    [legacy-open](/v8/custom-tables#legacy-open-tables) table.
-  - With `owner`, only the user's own rows are returned, updated or deleted;
-    someone else's row is a `404`.
-  - On a table with [owned rows](/v8/custom-tables#owned-rows), Sublay sets each
-    new row's `userId` to the signed-in user. Don't send `userId`: that fails
-    with `400 database/managed-column`.
-  - When the user can't read a row they wrote (for example `insertAccess:
-    "public"` with `readAccess: "service"`), `create` and `update` return
-    `{ id }` only, and `bulkCreate` returns `{ id }` for each row.
-</Info>
+**Errors:** `403 database/access-denied`; `400 database/not-paranoid`; `404 database/row-not-found`.

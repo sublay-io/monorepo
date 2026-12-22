@@ -10,27 +10,40 @@ description: "Bring back a soft-deleted row on a paranoid table"
 | **Bundle** | None |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Clears a row's `deletedAt`, returning it to normal reads.
+Clears a soft-deleted row's `deletedAt`, so reads return it again. **Only the service key** may call it, except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table, where any caller may; the table's `modifyAccess` setting doesn't change that ([access control](/v8/custom-tables#access-control)). `updatedAt` is not changed.
 
-Only works on a **paranoid** table — one created with `paranoid: true`, where deletes are soft by default. Restoring on a non-paranoid table fails with `database/not-paranoid`, since a delete there removed the row permanently and there is nothing to bring back.
-
-<Note>
-  **Service key only**, except on a [legacy-open](/v8/custom-tables#legacy-open-tables) table, where anyone can restore. See [access control](/v8/custom-tables#access-control).
-</Note>
+It works only on a **paranoid** table, one created with `paranoid: true`. On any other table it fails with `400 database/not-paranoid`: a delete there removed the row permanently, so there is nothing to bring back. A row deleted with `force` is gone too, and answers `404 database/row-not-found`.
 
 ## Path Parameters
 
 <ParamField path="tableName" type="string" required>
-  Logical name of the custom table — pass `orders`, not `custom_orders`.
+  The table's name, exactly as it was created (names are case-sensitive). A name that isn't one of your custom tables answers `404 database/table-not-found`.
 </ParamField>
 
 <ParamField path="rowId" type="string" required>
   UUID of the soft-deleted row to restore.
 </ParamField>
 
+## Access
+
+- The service key may always restore.
+- On a table that isn't legacy open, any other caller, signed in or not, gets `403 database/access-denied`.
+- A token that doesn't verify (expired, or for another project) gets a plain-text `403` with no `code`, on every table. The JS SDK refreshes the session and retries on this answer; the React hooks refresh a token shortly before it expires. See [Missing or bad token](/v8/api-reference/getting-started#missing-or-bad-token).
+- A suspended user gets `403 user/suspended`.
+
 ## Response
 
-Returns HTTP `200`. The body is the restored row itself, as a column map with `deletedAt` cleared. Restoring a row that isn't soft-deleted changes nothing and returns it the same way.
+Returns HTTP `200`. The body is the whole restored row, as a column map with `deletedAt` set to `null`. Restoring a row that isn't soft-deleted changes nothing and returns it the same way.
+
+```json
+{
+  "id": "5b0e7c2a-9f1d-4c3e-8a6b-2d4f6e8a0c1e",
+  "status": "open",
+  "createdAt": "2026-11-10T09:00:00.000Z",
+  "updatedAt": "2026-11-10T09:00:00.000Z",
+  "deletedAt": null
+}
+```
 
 ## Error Responses
 
@@ -46,9 +59,6 @@ Returns HTTP `200`. The body is the restored row itself, as a column map with `d
     ```json
     { "error": "This table does not support soft-delete / restore.", "code": "database/not-paranoid" }
     ```
-  </Accordion>
-  <Accordion title="Forbidden — 403">
-    The request's token doesn't verify (it expired, or belongs to another project). The SDKs refresh the session and retry on this answer. The answer has no body `code`. [More on these answers](/v8/custom-tables#what-callers-get-back).
   </Accordion>
   <Accordion title="Access Denied — 403">
     Anyone but the service key, on a table that isn't legacy open.
@@ -73,6 +83,7 @@ Returns HTTP `200`. The body is the restored row itself, as a column map with `d
     ```
   </Accordion>
   <Accordion title="Row Not Found — 404">
+    No row has this id, soft-deleted or not.
     ```json
     { "error": "Row not found in table \"orders\".", "code": "database/row-not-found" }
     ```
@@ -89,3 +100,12 @@ Returns HTTP `200`. The body is the restored row itself, as a column map with `d
     ```
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [Node SDK: `restore`](/v8/node-sdk/tables#restore)
+- [JS SDK: `restore`](/v8/js-sdk/tables#restore)
+- [`useTable`](/v8/hooks/tables/use-table) (`restoreRow`)
+- [Delete Row](/v8/api-reference/custom-tables/delete-row)
+- [Bulk Delete Rows](/v8/api-reference/custom-tables/bulk-delete-rows)
+- [Custom Tables](/v8/custom-tables)

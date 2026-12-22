@@ -12,49 +12,98 @@ icon: "table"
 
 ## Overview
 
-`useTableRow` is the React/React Native hook for one custom-table row, backed by RTK Query against `GET /db/:tableName/:rowId`.
+`useTableRow` reads one row of a custom table by its id, for a detail view or an editor. To list rows, or to insert, update, delete or restore one, use [`useTable`](/v8/hooks/tables/use-table): this hook only reads.
 
-[`useTable`](/v8/hooks/tables/use-table) is list-shaped — it owns a page of rows plus the view state behind it. A detail view wants one row by ID and none of that, and filtering a fetched page client-side only finds the row when it happens to be on the current page. This hook is that read.
+The hook acts as the signed-in user, or as a caller with no token when no one is signed in, so the table's `readAccess` setting decides what it may read ([access control](/v8/custom-tables#access-control)). With `readAccess: owner`, someone else's row is a `404`, like a soft-deleted row, so `row` is `null`.
 
-Row writes stay on `useTable`. They invalidate the row's cache tag, so an edit made there refreshes this hook without the two being wired together.
-
-See [Custom Tables — Overview](/v8/sdk/tables/overview) for a guide, and [Custom Tables](/v8/custom-tables) for the feature concept.
+**When it loads.** When it mounts with a `rowId`, and again when `tableName` or `rowId` changes, when you call `refetch`, and after `updateRow`, `deleteRow` or `restoreRow` on the same row id through any `useTable`. An edit there refreshes this hook without the two being wired together. Inserts don't reload it. When the signed-in account changes, the row is dropped and loaded again as the new account. Each load counts toward the project's [data egress](/v8/custom-tables#usage-and-quotas).
 
 ## Usage Example
 
-```tsx
-import { useTableRow } from "@sublay/react-js";
+An editor for one note's title, on a table with owned rows, `readAccess: owner` and `modifyAccess: owner`. The local edit is kept apart from the loaded row, so a reload never overwrites what the user is typing, and the row is shown again once the edit is saved.
 
-// A `type`, not an `interface`: `TableRow` carries an index signature for the
-// table's own columns, and an interface gets no implicit one — so an interface
-// here fails the `T extends TableRow` constraint.
-type EventRow = {
+```tsx
+import { useState } from "react";
+import { useTable, useTableRow, useUser, isSublayError } from "@sublay/react-js";
+
+// A `type`, not an `interface`: `TableRow` has an index signature for the
+// table's own columns, which an interface doesn't satisfy.
+type Note = {
   id: string;
-  name: string;
-  capacity: number;
+  title: string;
+  userId: string | null;
+  updatedAt: string;
 };
 
-function EventDetail({ eventId }: { eventId: string | null }) {
-  const { row, loading, error, refetch } = useTableRow<EventRow>("Events", eventId);
+export function NotePage({ noteId }: { noteId: string | null }) {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to see this note.</p>;
+  // A new key per account and note, so an unsaved edit never moves to another one.
+  return <NoteEditor key={`${user.id}:${noteId}`} noteId={noteId} />;
+}
 
-  if (loading) return <Spinner />;
-  // Check `row` before `error`: a transient failure keeps the last loaded row
-  // here, and re-rendering it under a banner beats blanking the page.
-  if (!row) return error ? <NotFound /> : null;
+function NoteEditor({ noteId }: { noteId: string | null }) {
+  const { row, loading, error, refetch } = useTableRow<Note>("notes", noteId);
+  const { updateRow } = useTable<Note>("notes");
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  if (!noteId) return null;
+  if (loading) return <p>Loading…</p>;
+  if (!row) {
+    // A 404 clears `row`: the note doesn't exist, was deleted, or isn't this user's.
+    if (error?.status === 404) return <p>This note doesn't exist or was deleted.</p>;
+    return (
+      <p>
+        Couldn't load the note. <button onClick={refetch}>Retry</button>
+      </p>
+    );
+  }
+
+  async function save(rowId: string, title: string) {
+    setSaving(true);
+    setMessage(null);
+    try {
+      await updateRow({ rowId, data: { title } });
+      setDraft(null); // show the saved row again
+    } catch (err) {
+      setMessage(
+        isSublayError(err) && err.code === "database/missing-value"
+          ? "A title is required."
+          : "Couldn't save. Try again.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const title = draft ?? row.title;
 
   return (
-    <>
-      {error && <StaleBanner onRetry={refetch} />}
-      <h1>{row.name}</h1>
-    </>
+    <div>
+      {/* A failed reload keeps the last loaded row: show it with a notice. */}
+      {error && (
+        <p>
+          This may be out of date. <button onClick={refetch}>Reload</button>
+        </p>
+      )}
+      <input value={title} onChange={(e) => setDraft(e.target.value)} />
+      <button onClick={() => save(row.id, title.trim())} disabled={saving || draft === null}>
+        Save
+      </button>
+      {message && <p>{message}</p>}
+    </div>
   );
 }
 ```
 
+Mounting `useTable` for its `updateRow` also loads the first page of the table's rows.
+
 ## Parameters
 
 <ParamField body="tableName" type="string" required>
-  The **logical** custom-table name (without the `custom_` prefix).
+  The table's name, exactly as it was created (names are case-sensitive).
 </ParamField>
 
 <ParamField body="rowId" type="string | null | undefined" required>
@@ -64,7 +113,7 @@ function EventDetail({ eventId }: { eventId: string | null }) {
 ## Returns
 
 <ResponseField name="row" type="T | null">
-  The row, or `null` before the first load, while a different `rowId` is loading, while the request is skipped, or once the server has said the row is gone (`404`).
+  The row, with its managed columns and values in their read-back form ([Column types](/v8/custom-tables#column-types)), or `null` before the first load, while a different `rowId` is loading, while the request is skipped, or once the server has said the row is gone (`404`).
 
   A **transient** failure — a `500`, or the network being down — keeps the last loaded row here alongside `error`, so a detail view degrades to stale-content-plus-banner rather than to a blank page. Read `error` to tell the two apart.
 </ResponseField>
@@ -78,13 +127,29 @@ function EventDetail({ eventId }: { eventId: string | null }) {
 <ResponseField name="error" type="SublayError | null">
   The query error, or `null`. A [`SublayError`](/v8/hooks/overview#sublayerror).
 
-  A `404` (`database/row-not-found`, or `database/table-not-found` if the table itself was dropped) sets this **and** clears `row` — the record is unreachable, so there is nothing valid to show. Any other failure sets this while leaving `row` intact.
+  A `404` (`database/row-not-found`, or `database/table-not-found` if the table itself was dropped) sets this **and** clears `row`: the record is unreachable, so there is nothing valid to show. Any other failure sets this while leaving `row` intact. The hook doesn't retry a refused read: an expired session gives a `403` with no `code`, and `refetch` tries again.
 </ResponseField>
 
 <ResponseField name="refetch" type="() => void">
   Re-runs the query. A no-op while the request is skipped, so a retry control mounted before `rowId` resolves is safe to wire directly.
 </ResponseField>
 
-<Info>
-  The read follows the table's `readAccess` ([access control](/v8/custom-tables#access-control)). With `readAccess: owner`, someone else's row is a `404` (`database/row-not-found`), so `row` is `null`. A caller the setting doesn't allow gets `403 database/access-denied` in `error`.
-</Info>
+## Error Codes
+
+| Code | Meaning |
+|---|---|
+| `database/row-not-found` (`404`) | No row has this id, it is soft-deleted, or with `readAccess: owner` it is someone else's. `row` is `null`. |
+| `database/table-not-found` (`404`) | No custom table has this name. Names are case-sensitive. `row` is `null`. |
+| `database/access-denied` (`403`) | The table's `readAccess` doesn't let this user read rows. |
+| *(none)*, status `401` | The table needs a signed-in user and no one is signed in. |
+| `database/invalid-params` (`400`) | `rowId` isn't a UUID. |
+| `database/table-busy` (`409`) | The table's columns were being changed for over 5 seconds; `refetch` to retry. |
+
+See [Fetch Row](/v8/api-reference/custom-tables/fetch-row#error-responses) for the full list.
+
+## See Also
+
+- [`useTable`](/v8/hooks/tables/use-table)
+- [Custom Tables: React and React Native](/v8/sdk/tables/overview)
+- [Fetch Row](/v8/api-reference/custom-tables/fetch-row)
+- [Custom Tables](/v8/custom-tables)

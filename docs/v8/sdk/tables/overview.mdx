@@ -12,12 +12,12 @@ Custom tables let your project provision its own database tables alongside Subla
   use [`@sublay/js`](/v8/js-sdk/tables).
 </Note>
 
-## The Hook
+## The Hooks
 
-`useTable(name)` returns the table's rows plus loading state, query controls (page, sort, filters, soft-delete visibility), and row CRUD actions. The query knobs are held in the Redux store keyed by table name, so multiple components reading the same table share one view.
+`useTable(name)` returns a page of the table's rows plus loading state, view controls (page, sort, filters, soft-delete visibility), and functions to insert, update, delete and restore rows. The view is held in the Redux store keyed by table name, so every component reading the same table shares one view. `useTableRow(name, rowId)` reads one row for a detail view; it only reads, so its writes go through `useTable`.
 
 ```tsx
-import { useTable } from "@sublay/react-js";
+import { useTable, useUser } from "@sublay/react-js";
 
 type EventRow = {
   id: string;
@@ -26,19 +26,32 @@ type EventRow = {
   createdAt: string;
 };
 
-function EventsTable() {
-  const { rows, loading, setSort, setFilters, createRow } =
-    useTable<EventRow>("Events");
+export function EventsPage() {
+  const { user } = useUser();
+  // Sign-in is needed only when the table's settings ask for a user.
+  if (!user) return <p>Sign in to see events.</p>;
+  return <EventsTable />;
+}
 
-  if (loading) return <Spinner />;
+function EventsTable() {
+  const { rows, loading, error, setSort, createRow } = useTable<EventRow>("Events");
+
+  if (loading) return <p>Loading…</p>;
+  if (error) return <p>Couldn't load events.</p>;
 
   return (
     <>
       <button onClick={() => setSort({ sortBy: "capacity", sortDir: "desc" })}>Sort by capacity</button>
       {rows.map((e) => (
-        <div key={e.id}>{e.name} — {e.capacity}</div>
+        <div key={e.id}>
+          {e.name} — {e.capacity}
+        </div>
       ))}
-      <button onClick={() => createRow({ data: { name: "New event", capacity: 50 } })}>
+      <button
+        onClick={() =>
+          createRow({ data: { name: "New event", capacity: 50 } }).catch(() => alert("Couldn't add the event."))
+        }
+      >
         Add
       </button>
     </>
@@ -50,20 +63,24 @@ The `name` you pass is the table's name exactly as it was created; names are cas
 
 Type each column by the form its values read back in: an `integer` column is a `number` (a string of digits for values beyond 2^53 − 1), a `decimal` column is a `string`, and `date`, `timestamp` and `uuid` columns are strings. Values you write are checked against the column's type, and a key that matches no column is refused with `400 database/unknown-column`. See [Column types](/v8/custom-tables#column-types).
 
-## Reads, Filters, and Soft Delete
+## Reads, Writes and Soft Delete
 
-Rows come back already paginated, sorted, and filtered according to the table's stored view. Adjust the view with `setPage`, `setSort`, `setFilters`, and `setIncludeDeleted`. Filters are `{ column, operator, value }` clauses (AND-combined) using the operators `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `contains`, `like`, `isNull`.
+Rows come back paginated, sorted and filtered by the table's stored view. Change it with `setPage`, `setSort`, `setFilters` and `setIncludeDeleted`. Filters are `{ column, operator, value }` clauses (AND-combined) using the operators `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `contains`, `like`, `isNull`; see [Filtering rows](/v8/custom-tables#filtering-rows).
 
-On a **paranoid** table, soft-deleted rows are hidden by default; call `setIncludeDeleted(true)` to surface them, and `restoreRow({ rowId })` to bring one back. Both need the service key unless the table is [legacy open](/v8/custom-tables#legacy-open-tables), so from a client they work only there. `deleteRow({ rowId })` soft-deletes on a paranoid table (pass `force: true` to hard-delete) and hard-deletes otherwise.
+Writes don't change `rows` locally. After each one the table's pages load again from the server, and an update, delete or restore also reloads any `useTableRow` showing that row. When the signed-in account changes, both hooks drop what they loaded and load again as the new account. Every read counts toward the project's [data egress](/v8/custom-tables#usage-and-quotas).
+
+`deleteRow({ rowId })` soft-deletes on a **paranoid** table, where the row disappears from `rows` but stays stored, and deletes permanently otherwise. Seeing soft-deleted rows (`setIncludeDeleted(true)`), restoring one (`restoreRow`) and permanent deletes (`force: true`) need the service key unless the table is [legacy open](/v8/custom-tables#legacy-open-tables), so from a client they work only there. Do them from your server with the [Node SDK](/v8/node-sdk/tables).
+
+When the user can't read a row they just wrote (for example `insertAccess: signedIn` with `readAccess: service`), `createRow` and `updateRow` resolve to `{ id }` only, although their type says it's the whole row.
 
 ## Hooks
 
-<CardGroup cols={1}>
-  <Card title="useTableRow" href="/v8/hooks/tables/use-table-row">
-    One row by ID, for a detail view.
-  </Card>
+<CardGroup cols={2}>
   <Card title="useTable" href="/v8/hooks/tables/use-table">
-    Full reference — props, return values, and the CRUD actions.
+    A page of rows, the view controls and the row writes.
+  </Card>
+  <Card title="useTableRow" href="/v8/hooks/tables/use-table-row">
+    One row by id, for a detail view.
   </Card>
 </CardGroup>
 
@@ -73,7 +90,7 @@ The React SDK can't create tables, add or drop columns, or change access setting
 
 ## Who Can Use a Table
 
-The hooks act as the signed-in user, or as a caller with no token when no one is signed in, so each table's [access settings](/v8/custom-tables#access-control) decide what they may do. A table created through the API, the Node SDK or the dashboard is locked to the service key until you choose otherwise: set its `readAccess`, `insertAccess` and `modifyAccess` for what your app needs. Setting changes apply to the next request.
+The hooks act as the signed-in user, or as a caller with no token when no one is signed in, so each table's [access settings](/v8/custom-tables#access-control) decide what they may do. A table created through the v8 API, the Node SDK or the dashboard is locked to the service key until you choose otherwise: set its `readAccess`, `insertAccess` and `modifyAccess` for what your app needs. Setting changes apply to the next request.
 
 - A setting that needs a user (`owner`, `signedIn`), used with no one signed in, fails with `401`; a caller the setting doesn't allow fails with `403 database/access-denied`.
 - A [legacy-open](/v8/custom-tables#legacy-open-tables) table allows every row operation to any caller until you choose its settings.

@@ -6,7 +6,7 @@ description: "Sign users up, sign them in, manage tokens, and handle password re
 The `auth` module calls the built-in sign-in endpoints from your server: create a user with a password, sign one in, refresh or end a session, exchange your own signed JWT, and the password-reset and email-verification steps that need no session. It needs no bundle.
 
 <Note>
-  These endpoints take no sign-in: the email and password, refresh token or signed JWT is the credential, and the service key the client sends doesn't change what they do. The tokens they return belong to the user; the Node SDK doesn't store or use them. To act for a user from your server, name them in `actingUserId` on other calls instead.
+  These endpoints take no sign-in, except `sendVerificationEmail`, which acts as the user named in `actingUserId`. For the others, what the call carries (the email and password, a refresh token, a signed JWT, a reset token or an emailed code) is the credential, and the service key the client sends doesn't change what they do. The tokens they return belong to the user; the Node SDK doesn't store or use them. To act for a user from your server, name them in `actingUserId` on other calls instead.
 </Note>
 
 Changing or setting a password, self-service account deletion, and linking or listing OAuth identities need the user's own access token: a service key is refused (`403 auth/user-token-required` or `oauth/user-token-required`), so this SDK has no functions for them. Call them from your client with the user's session. To delete an account from your server, use [`users.deleteUser`](/v8/node-sdk/users#deleteuser).
@@ -278,7 +278,7 @@ async function completeReset(resetLink: string, newPassword: string) {
 
 **Returns:** `Promise<void>`
 
-**Errors:** `400 auth/invalid-reset-token` (wrong, used, replaced or more than 1 hour old), `400 auth/invalid-body` (a password under 6 characters, with `param: "newPassword"`).
+**Errors:** `400 auth/invalid-reset-token` (wrong, used, replaced or more than 1 hour old), `400 auth/invalid-body` (a password under 6 characters, with `param: "newPassword"`), `429 request/rate-limited` (5 requests per 15 minutes per IP; from a server, every user's request counts against your server's IP).
 
 ---
 
@@ -310,7 +310,7 @@ async function confirmSignUpCode(code: string, verificationId: string) {
 
 **Returns:** `Promise<void>`
 
-**Errors:** `400 auth/invalid-or-expired-token` (wrong, expired or used; for a sign-up code also an unknown `verificationId` or a code out of tries), `429 request/rate-limited` (10 tries per 15 minutes per IP).
+**Errors:** `400 auth/invalid-or-expired-token` (wrong, expired or used; for a sign-up code also an unknown `verificationId` or a code out of tries), `429 request/rate-limited` (10 tries per 15 minutes per IP; from a server, every user's try counts against your server's IP).
 
 ---
 
@@ -359,4 +359,4 @@ await sublay.auth.sendVerificationEmail({
 
 **Returns:** `Promise<void>`
 
-**Errors:** `400 auth/not-password-user` (no email or no password), `400 auth/redirect-url-not-allowed`, `400 auth/missing-user-id`, `404 auth/user-not-found` (no such user), `429 request/rate-limited` (3 requests per 15 minutes per IP), `502 auth/email-send-failed` (nothing was sent; call again).
+**Errors:** `400 auth/not-password-user` (no email or no password), `400 auth/redirect-url-not-allowed`, `400 auth/missing-user-id`, `404 auth/user-not-found` (no such user), `429 request/rate-limited` (3 requests per 15 minutes per IP; from a server, every user's request counts against your server's IP), `502 auth/email-send-failed` (nothing was sent; call again).

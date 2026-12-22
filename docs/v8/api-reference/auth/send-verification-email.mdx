@@ -14,7 +14,7 @@ Emails a user a way to confirm their email address: a code they type into your a
 
 Only accounts with an email and a password can confirm their email this way; others get `400 auth/not-password-user`. A user who is already verified gets `204` at once and no email.
 
-Confirming sets the user's `isVerified` to `true`. When the project requires email verification before sign-in, that lets the user sign in and refresh their session. It also protects the account: while its email is unconfirmed, a provider or external sign-in that proves the same email takes the account over, ending its password, its other sign-ins and every session (see [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends)); once it's confirmed, that no longer happens.
+Confirming sets the user's `isVerified` to `true`. When the project requires email verification before sign-in, that lets the user sign in and refresh their session. It also protects the account: while its email is unconfirmed, a provider or external sign-in that proves the same email takes the account over, ending its password, its other sign-ins and every session (see [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends)); once it's confirmed, that no longer happens. A confirmed email is also needed to [create a root workspace](/v8/api-reference/workspaces/create-workspace), to receive a workspace's ownership, and to accept or decline a workspace invite.
 
 This endpoint is for a user who is signed in, or for your server. When the project requires email verification before sign-in, an unconfirmed user with a password can't sign in; they get their confirmation email from [Sign Up](/v8/api-reference/auth/sign-up) and from a refused [Sign In](/v8/api-reference/auth/sign-in) instead, and that link or code lasts **24 hours**.
 
@@ -140,6 +140,15 @@ All parameters are optional.
     }
     ```
   </Accordion>
+  <Accordion title="Server Error — 500">
+    ```json
+    {
+      "error": "Internal server error.",
+      "code": "auth/server-error"
+    }
+    ```
+  </Accordion>
+
   <Accordion title="Email Send Failed — 502">
     The email provider couldn't send the email, so nothing was delivered. Calling again sends a new email.
 

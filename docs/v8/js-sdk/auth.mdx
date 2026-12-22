@@ -367,7 +367,7 @@ async function completeReset(resetLink: string, newPassword: string) {
 
 **Returns:** `Promise<void>`
 
-**Errors:** `400 auth/invalid-reset-token` (wrong, used, replaced or more than 1 hour old), `400 auth/invalid-body` (a password under 6 characters, with `param: "newPassword"`).
+**Errors:** `400 auth/invalid-reset-token` (wrong, used, replaced or more than 1 hour old), `400 auth/invalid-body` (a password under 6 characters, with `param: "newPassword"`), `429 request/rate-limited` (5 requests per 15 minutes per IP).
 
 ---
 
@@ -408,7 +408,7 @@ await sublay.auth.changePassword({
 
 ### setPassword
 
-Adds a password to the signed-in user's account when it has **none yet**: one created through an OAuth provider or your own login. Unlike `changePassword`, there is no current password to check. Afterwards an account with an email can also sign in with it and this password, and the user can unlink their last OAuth identity. An account that already has a password is refused with `auth/already-password-authenticated`; use `changePassword`.
+Adds a password to the signed-in user's account when it has **none yet**: one created through an OAuth provider or your own login. Unlike `changePassword`, there is no current password to check. Afterwards an account with an email can also sign in with it and this password, and the user can unlink their last OAuth identity. When the project requires email verification before sign-in and the email isn't confirmed, its sign-ins and this session's next refresh are then refused (`403 auth/email-not-verified`) until it is; see [Set Password](/v8/api-reference/auth/set-password). An account that already has a password is refused with `auth/already-password-authenticated`; use `changePassword`.
 
 The session must still be live: once it has ended (see [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends)), the call is refused with `401 auth/session-ended` even while the access token still works. It ends no session, and Sublay emails the account a short notice that a password was added.
 

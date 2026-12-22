@@ -110,10 +110,10 @@ Without a refresh token it is `200` with `{ "user": null, "accessToken": null }`
     <ResponseField name="avatar" type="string | null">Avatar URL.</ResponseField>
     <ResponseField name="bio" type="string | null">Bio text.</ResponseField>
     <ResponseField name="metadata" type="object">Public custom data. `{}` when there is none.</ResponseField>
-    <ResponseField name="reputation" type="number | null">Reputation score.</ResponseField>
-    <ResponseField name="isVerified" type="boolean | null">Whether the user is verified.</ResponseField>
-    <ResponseField name="isActive" type="boolean | null">Whether the account is active.</ResponseField>
-    <ResponseField name="lastActive" type="string | null">ISO timestamp of last activity.</ResponseField>
+    <ResponseField name="reputation" type="number">Reputation score.</ResponseField>
+    <ResponseField name="isVerified" type="boolean">Whether the user's email address has been verified.</ResponseField>
+    <ResponseField name="isActive" type="boolean">Whether the account is active.</ResponseField>
+    <ResponseField name="lastActive" type="string">ISO timestamp of last activity.</ResponseField>
     <ResponseField name="suspensions" type="array">Active suspensions on the account.</ResponseField>
     <ResponseField name="avatarFile" type="object | null">Processed avatar file with variants.</ResponseField>
     <ResponseField name="bannerFile" type="object | null">Processed banner file with variants.</ResponseField>
@@ -177,7 +177,7 @@ Without a refresh token it is `200` with `{ "user": null, "accessToken": null }`
       "code": "auth/user-not-found"
     }
     ```
-    The user was deleted while this refresh was in progress. (A refresh after the deletion gets `403 auth/refresh-token-mismatch`, since deleting a user ends their sessions.) Treat it as the end of the session. The React and React Native SDKs read it as a refused credential: the account is marked `needsReauth`, and at app launch the app lands signed out (see [Multi-Account](/v8/sdk/authentication/multi-account)).
+    The user was deleted while this refresh was in progress. (A refresh after the deletion gets `403 auth/refresh-token-mismatch`, since deleting a user ends their sessions.) Treat it as the end of the session. When the React and React Native SDKs refresh at app launch or when switching to the account, they read it as a refused credential: the account is marked `needsReauth` and the app lands signed out (see [Multi-Account](/v8/sdk/authentication/multi-account)). A refresh that fails while the app is running changes nothing locally (see [Automatic Refresh](/v8/sdk/authentication/overview#automatic-refresh)).
   </Accordion>
 </AccordionGroup>
 

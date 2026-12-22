@@ -35,7 +35,7 @@ Each sign-in (by password, OAuth or your own login) starts a **session**: one ac
   A 30-second grace period allows two requests that race to refresh the same token (e.g., two browser tabs loading simultaneously) to both succeed. The first request rotates the token; a second request arriving within that window receives the successor token instead of a reuse error.
 </Note>
 
-A session also ends on sign-out, after 30 days without a refresh, and for other sessions when the user changes or resets their password or is deleted; suspension doesn't end it. An access token keeps working until it expires even after its session ends, except on the few requests that check the session is live. See [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends).
+A session also ends on sign-out and after 30 days without a refresh. A password change ends the user's other sessions; a password reset, or deleting the user, ends all of them. A suspension ends none. An access token keeps working until it expires even after its session ends, except on the few requests that check the session is live. See [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends).
 
 The React, React Native and Expo SDKs store the tokens and refresh them automatically ([Authentication overview](/v8/sdk/authentication/overview)). When using the API directly, your code must exchange the refresh token for a new access token before each expiry.
 
@@ -63,7 +63,7 @@ Use this model when your application already has its own user management system 
 
 <Steps>
   <Step title="Generate a JWT key pair in the dashboard">
-    Under **Settings → Secrets → JWT Keys**, Sublay generates an RSA key pair for your project. The **public key** is stored in Sublay. The **private key** is shown to you once, as base64 text of a PEM key — store it securely as a server-side environment variable and decode it before signing. If it is lost or compromised, rotate the keys in the dashboard.
+    Under **Settings → Secrets → JWT Keys**, Sublay generates an RSA key pair for your project. The **public key** is stored in Sublay. The **private key** is shown to you once, as base64 text of a PEM key — store it securely as a server-side environment variable and decode it before signing. If it is lost or compromised, rotate the keys in the dashboard. Tokens signed with the previous private key are still accepted until the next rotation, so after a leak rotate twice.
   </Step>
   <Step title="Sign a JWT on your server when a user logs in">
     When your application detects a logged-in user, make a request to your own backend. Your backend signs a JWT with your private key, using `RS256`, and returns it to the client.
@@ -98,7 +98,7 @@ Use this model when your application already has its own user management system 
 
     Sublay verifies the JWT against the project's stored public key. If valid, it looks up the user by the `sub` claim, then by a `foreignId` equal to `sub`, then by `userData.email`. If none is found, the user is created from the `userData` fields. If the user already exists, the profile fields the token carries are updated if they changed.
 
-    Matching by email links your login to an account that already has that email (one that signed up with a password, say) and sets its `foreignId` to `sub`. If that account never verified its email, its password, linked providers and sessions are removed, and its profile takes the token's `userData` as a whole. See [Verify External User](/v8/api-reference/auth/verify-external-user#which-user-it-signs-in).
+    Matching by email links your login to an account that already has that email (one that signed up with a password, say), sets its `foreignId` to `sub`, and replaces its profile with the token's `userData` as a whole: fields the token leaves out are cleared. If that account never verified its email, its password, linked providers and sessions are also removed. See [Verify External User](/v8/api-reference/auth/verify-external-user#which-user-it-signs-in).
 
     On success, Sublay returns its own access token + refresh token pair tied to this user.
   </Step>
@@ -106,7 +106,7 @@ Use this model when your application already has its own user management system 
 
 ### Profile Sync
 
-Every time a valid external JWT is presented, Sublay compares the `userData` fields against the stored user record and updates any fields that have changed. Your user profiles in Sublay stay in sync with your external system automatically — no separate update call needed. A field the token leaves out, or sends empty, keeps its stored value: to clear one, use [Update User](/v8/api-reference/users/update-user). `metadata` and `secureMetadata`, when sent, replace the stored object whole.
+Every time a valid external JWT is presented, Sublay compares the `userData` fields against the stored user record and updates any fields that have changed. Your user profiles in Sublay stay in sync with your external system automatically — no separate update call needed. A field the token leaves out, or sends empty, keeps its stored value: to clear one, use [Update User](/v8/api-reference/users/update-user). The exception is the first sign-in that links an existing account by email, which replaces its profile with the token's `userData` as a whole (see above). `metadata` and `secureMetadata`, when sent, replace the stored object whole.
 
 ### Security
 

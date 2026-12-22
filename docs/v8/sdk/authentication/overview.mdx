@@ -57,7 +57,7 @@ Several requests that need a refresh at once share one.
 
 When a refresh fails:
 
-- **At start-up**, if the server refuses the refresh token (the session ended), the app starts signed out, and that account is marked as needing sign-in on [`useAccounts`](/v8/hooks/auth/use-accounts). If the server can't be reached, the app also starts signed out, and the account stays stored for the next start.
+- **At start-up**, if the server refuses the refresh token (the session ended), the app starts signed out, and that account is marked as needing sign-in on [`useAccounts`](/v8/hooks/auth/use-accounts). If the server can't be reached, the app starts with no access token but the account stays selected: the SDK tries again at the next start, or sooner, when an SDK request that needs sign-in gets a bare `401`.
 - **While the app is running**, nothing is signed out: `accessToken` and the user stay set, and requests that need sign-in keep failing until the app restarts. This happens when the session was ended elsewhere, for example by a password change on another device. Such failures carry the refresh's error code, such as `auth/refresh-token-mismatch` or `auth/token-reuse-detected`, or are a bare `403` with no code; when you see one, call `signOut()` to clear the dead session and show your sign-in screen.
 
 ## Core Hook

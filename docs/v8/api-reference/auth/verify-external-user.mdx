@@ -23,7 +23,7 @@ Signs in a user of your own auth system. Your server signs a JWT that names the 
 
 ## The Signed Token
 
-- **Key.** Create the key pair in the dashboard under **Settings → Secrets → JWT Keys**. Sublay keeps the public key and shows the private key once, as base64 text of a PEM key: decode it before signing (`Buffer.from(key, "base64").toString("utf8")` in Node). Keep it on your server. **Rotate Keys** creates a new pair; Sublay also accepts tokens signed with the previous private key, so your server can switch over without downtime.
+- **Key.** Create the key pair in the dashboard under **Settings → Secrets → JWT Keys**. Sublay keeps the public key and shows the private key once, as base64 text of a PEM key: decode it before signing (`Buffer.from(key, "base64").toString("utf8")` in Node). Keep it on your server. **Rotate Keys** creates a new pair; Sublay also accepts tokens signed with the previous private key until the next rotation, so your server can switch over without downtime. After a key leaks, rotate twice: after one rotation, tokens signed with the leaked key are still accepted.
 - **Algorithm.** `RS256` only. A token signed any other way is refused with `403 auth/invalid-token`.
 - **Claims.** `sub` and `iss` are required, `userData` is optional (below). `exp` and `nbf` are checked when present: give every token a short `exp` (a few minutes), because a token without one never expires. `aud` and other claims are ignored.
 
@@ -54,7 +54,7 @@ The `userJwt` must contain:
 
 A profile field (`email`, `name`, `bio`, `location`, `birthdate`) that isn't the type or format in this table (a number for `name`, `"not-an-email"` for `email`, an out-of-range `latitude`, a `birthdate` like `"1990-13-01"` or a number) refuses the whole sign-in with `400 auth/invalid-body` naming the field, and nothing about the user is created or changed. For these fields `null` or an empty string is no value, never an error. `username` and `avatar` follow their own rules, below, and `metadata` and `secureMetadata` the one that follows.
 
-`metadata` and `secureMetadata` must be JSON objects. A string, number, boolean or array refuses the whole sign-in with `400 auth/invalid-body` naming the field, and nothing about the user is created or changed. Leaving either out, or sending `null`, never breaks it: a new user gets `{}`, and an existing user's is kept or cleared as described at the top of this page.
+`metadata` and `secureMetadata` must be JSON objects. A string, number, boolean or array refuses the whole sign-in with `400 auth/invalid-body` naming the field, and nothing about the user is created or changed. Leaving either out, or sending `null`, never breaks it: a new user gets `{}`, and an existing user's is kept or cleared as described in [Which User It Signs In](#which-user-it-signs-in).
 
 ### The Avatar Rule
 
@@ -112,10 +112,10 @@ Returns `200` with a new session and the user, an [`AuthUser`](/v8/data-models/u
     <ResponseField name="avatar" type="string | null">Avatar URL.</ResponseField>
     <ResponseField name="bio" type="string | null">Bio text.</ResponseField>
     <ResponseField name="metadata" type="object">Public custom data. `{}` when there is none.</ResponseField>
-    <ResponseField name="reputation" type="number | null">Reputation score.</ResponseField>
-    <ResponseField name="isVerified" type="boolean | null">Whether the user is verified.</ResponseField>
-    <ResponseField name="isActive" type="boolean | null">Whether the account is active.</ResponseField>
-    <ResponseField name="lastActive" type="string | null">ISO timestamp of last activity.</ResponseField>
+    <ResponseField name="reputation" type="number">Reputation score.</ResponseField>
+    <ResponseField name="isVerified" type="boolean">Whether the user's email address has been verified.</ResponseField>
+    <ResponseField name="isActive" type="boolean">Whether the account is active.</ResponseField>
+    <ResponseField name="lastActive" type="string">ISO timestamp of last activity.</ResponseField>
     <ResponseField name="suspensions" type="array">Active suspensions on the account.</ResponseField>
     <ResponseField name="avatarFile" type="object | null">Processed avatar file with variants.</ResponseField>
     <ResponseField name="bannerFile" type="object | null">Processed banner file with variants.</ResponseField>

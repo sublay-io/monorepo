@@ -290,7 +290,7 @@ const { user } = await sublay.auth.verifyExternalUser({ userJwt: token });
 
 **Returns:** `Promise<{ success: true; user: AuthUser; accessToken: string; refreshToken: string }>` (see [AuthUser](/v8/data-models/user#authuser))
 
-**Errors:** `400 auth/invalid-body` (a bad claim, with `param`), `403 auth/invalid-token` (bad signature or expired), `403 auth/project-mismatch`, `409 auth/username-taken`.
+**Errors:** `400 auth/invalid-body` (a bad claim, with `param`), `400 auth/webhook-validation-failed`, `403 auth/invalid-token` (bad signature or expired), `403 auth/project-mismatch`, `403 auth/missing-keys`, `409 auth/username-taken`, `409 auth/email-taken`.
 
 ---
 
@@ -316,7 +316,7 @@ The whole argument is optional.
 
 **Returns:** `Promise<{ success: true; accessToken: string; refreshToken: string; user: AuthUser }>`
 
-**Errors:** `401 auth/token-reuse-detected`, `403 auth/refresh-token-mismatch` (the session ended: signed out, a password change or reset, or the user was deleted), `403 auth/refresh-token-malformed` (expired or not a refresh token), `403 auth/email-not-verified`. Treat each as the end of the session: call `signOut()` to clear the stored tokens. A failed refresh leaves them as they were.
+**Errors:** `401 auth/token-reuse-detected`, `403 auth/refresh-token-mismatch` (the session ended: signed out, a password change or reset, or the user was deleted), `403 auth/refresh-token-malformed` (expired or not a refresh token), `403 auth/refresh-token-project-mismatch` (issued for another project), `403 auth/email-not-verified`, `404 auth/user-not-found` (the user was deleted during the refresh). Treat each as the end of the session: call `signOut()` to clear the stored tokens. A failed refresh leaves them as they were.
 
 ---
 

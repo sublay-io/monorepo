@@ -40,11 +40,11 @@ Anyone who holds a signed token can sign in as that user until it expires, so si
 
 ### `userData` Fields
 
-All fields in `userData` are optional. When the user already exists, each field the token carries with a value replaces the stored one if it changed; a field the token leaves out, or sends empty, keeps its stored value. `metadata` and `secureMetadata`, when sent, replace the stored object whole.
+All fields in `userData` are optional. When the user is found by an earlier external sign-in or by `foreignId`, each field the token carries with a value replaces the stored one if it changed; a field the token leaves out, or sends empty, keeps its stored value. `metadata` and `secureMetadata`, when sent, replace the stored object whole.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `email` | `string` | User's email address, up to 255 characters, stored lowercase. The first time a user signs in this way, an existing Sublay user with this email is linked instead of a new one being created (see [Which User It Signs In](/v8/api-reference/auth/verify-external-user#which-user-it-signs-in)) |
+| `email` | `string` | User's email address, up to 255 characters, stored lowercase. The first time a user signs in this way, an existing Sublay user with this email is linked instead of a new one being created. That link replaces the account's profile with the token's `userData` (fields the token leaves out are cleared) and, if the account never verified its email, removes its password, linked providers and sessions (see [Which User It Signs In](/v8/api-reference/auth/verify-external-user#which-user-it-signs-in)) |
 | `name` | `string` | Display name, up to 255 characters |
 | `username` | `string` | Unique username within the project: 3 to 30 characters, only letters, numbers, `_` and `-`. A username that breaks these rules refuses the sign-in (`400`); see [Verify External User](/v8/api-reference/auth/verify-external-user#the-username-rules) |
 | `avatar` | `string` | URL of avatar image, starting with `http://` or `https://`. Any other avatar refuses the sign-in (`400`); see [Verify External User](/v8/api-reference/auth/verify-external-user#the-avatar-rule) |
@@ -189,7 +189,7 @@ If the token is refused (expired, signed with the wrong key, or refused by your 
 
 ### With Your Own Redux Store
 
-[`SublayIntegrationProvider`](/v8/sdk/redux-integration) takes the same `signedToken` prop, but exchanges it only once, when it first initializes. A later change of `signedToken` is ignored, so remount the provider (for example with `key={appUserId}`) when your user changes.
+[`SublayIntegrationProvider`](/v8/sdk/redux-integration) takes the same `signedToken` prop, but exchanges only the value it has when it first initializes, and never again: a token that arrives later, or a new one for another user, is ignored. Remounting the provider doesn't help, because the sign-in state lives in your own Redux store. Render the provider only once the token is ready. To sign in a different user of your app, reload the app, or use `SublayProvider`, which exchanges each new token.
 
 ## The Account Limit
 

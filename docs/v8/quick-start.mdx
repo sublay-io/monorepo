@@ -18,9 +18,9 @@ The examples use React on the web. React Native and Expo work the same way — s
   <Step title="Create a project">
     Sign in to the [Sublay dashboard](https://dash.sublay.io) and create a project. A project is your app's backend: its own users, its own data, isolated from every other project.
 
-    When you create it, choose the bundles this guide uses: **`entities`**, **`comments`**, **`reactions`** and **`moderation`** (the comment section's report button files reports through it). Every project also has **`core`** (users and auth). You can add or remove bundles later from the project's **Database** page — see [Bundles](/v8/bundles).
+    When you create it, choose the bundles this guide uses: **`entities`**, **`comments`**, **`reactions`** (likes, and the votes in the comment section) and **`moderation`** (the comment section's report button files reports through it). Every project also has **`core`** (users and auth). You can add or remove bundles later from the project's **Database** page — see [Bundles](/v8/bundles).
 
-    Copy the project's ID. You pass it to the SDK in step 3.
+    Copy the project's ID from the dashboard's sidebar. You pass it to the SDK in step 3.
   </Step>
 
   <Step title="Install the SDK">
@@ -38,7 +38,7 @@ The examples use React on the web. React Native and Expo work the same way — s
       ```
     </CodeGroup>
 
-    `@sublay/react-js` gives you hooks for every Sublay feature. It handles tokens, requests and local state for you.
+    `@sublay/react-js` gives you hooks for every Sublay feature. It handles tokens, requests and local state for you. Keep the `@beta` tag: without it you get the previous major version, which these docs don't describe.
   </Step>
 
   <Step title="Wrap your app in SublayProvider">
@@ -59,6 +59,8 @@ The examples use React on the web. React Native and Expo work the same way — s
     ```
 
     The provider restores a signed-in session on page load and keeps the user's access token fresh.
+
+    On Next.js with the App Router, render `SublayProvider` from a file that starts with `"use client"`, and put `"use client"` at the top of every component that calls a Sublay hook. See [SDK Getting Started](/v8/sdk/getting-started) for an example.
   </Step>
 
   <Step title="Sign users up and in">
@@ -110,13 +112,15 @@ The examples use React on the web. React Native and Expo work the same way — s
     }
     ```
 
-    Sublay doesn't require a username, but the comment section you add in step 7 does, so this form asks for one at sign-up. `useUser` returns the signed-in user anywhere in the app; the list in step 6 and the app in the last step use it.
+    Sublay doesn't require a username, but the comment section you add in step 7 asks for one before a user can comment, so this form asks for one at sign-up. Both functions reject with an error whose `message` is the server's, such as a taken email or username. `useUser` returns the signed-in user anywhere in the app; the list in step 6 and the app in the last step use it.
+
+    If you turn on required email verification in the project's settings, sign-up resolves `{ emailVerificationRequired: true }` and signs nobody in until the user confirms their email. It's off by default; see [Built-in auth](/v8/sdk/authentication/built-in).
 
     More: [Built-in auth](/v8/sdk/authentication/built-in), [`useAuth`](/v8/hooks/auth/use-auth).
   </Step>
 
   <Step title="Let a user create an entity">
-    `useCreateEntity` returns a function that creates an entity. A signed-in user's entity is theirs: Sublay records them as its author.
+    `useCreateEntity` returns a function that creates an entity and resolves to it. A signed-in user's entity is theirs: Sublay records them as its author. The list in the next step shows this form only to signed-in users.
 
     ```tsx NewEntityForm.tsx
     import { useState } from "react";
@@ -153,7 +157,7 @@ The examples use React on the web. React Native and Expo work the same way — s
   </Step>
 
   <Step title="List entities">
-    `useEntityList` loads a paginated list of entities. Each list has a `listId` of your choosing; here the list shows the newest entities first, with each author's profile included.
+    `useEntityList` loads a paginated list of entities. Each list has a `listId` of your choosing; here the list shows the newest entities first, 20 at a time, with each author's profile included. Signing in, signing out or switching accounts empties the list, so the effect loads it again whenever the user changes.
 
     ```tsx Feed.tsx
     import { useEffect } from "react";
@@ -211,7 +215,7 @@ The examples use React on the web. React Native and Expo work the same way — s
     npx @sublay/cli add comments-threaded --ref v8
     ```
 
-    `init` asks for your platform, styling (Tailwind or inline styles) and where to put components (default `src/components`). See [Components](/v8/components/overview) for the other components.
+    `init` asks for your platform, styling (Tailwind or inline styles) and where to put components (default `src/components`). Choose Tailwind only if your app already has Tailwind set up. `--ref v8` installs the v8 version of the component; without it you get one built for the previous major version. If the app is on Next.js's App Router, the installed files don't start with `"use client"`: render the section from a client component. See [Components](/v8/components/overview) for the other components.
 
     The entity page loads one entity by its ID with `EntityProvider`, with its author (`include="user"`), and binds the comment section to the same entity:
 
@@ -245,24 +249,27 @@ The examples use React on the web. React Native and Expo work the same way — s
     }
     ```
 
-    The comment section loads the entity's comments and lets signed-in users post, reply, vote, mention other users, add GIFs (with a [Giphy API key](/v8/components/components/threaded/features#gif-support-optional)), delete their comments and report others'. Sublay stores every comment against the entity, and `commentsCount` on the entity stays current.
+    The comment section loads the entity's comments when it mounts and lets signed-in users post, reply, vote, mention other users, add GIFs (with a [Giphy API key](/v8/components/components/threaded/features#gif-support-optional)), delete their comments and report others'. It doesn't update live: other users' new comments appear the next time it loads. Sublay stores every comment against the entity and keeps the entity's `commentsCount` current, so the list shows the new count the next time it loads.
 
     To build your own comment UI instead, use `CommentSectionProvider` and `useCommentSection` — see [Comments](/v8/sdk/comments/overview).
   </Step>
 
   <Step title="Add a like">
-    `useReactionToggle` adds and removes the signed-in user's reaction on an entity or a comment, updating the count on screen right away:
+    `useReactionToggle` adds and removes the signed-in user's reaction on an entity or a comment, updating the count on screen right away and undoing it if the server refuses. A signed-out visitor sees the count only:
 
     ```tsx LikeButton.tsx
-    import { useReactionToggle, type Entity } from "@sublay/react-js";
+    import { useReactionToggle, useUser, type Entity } from "@sublay/react-js";
 
     export function LikeButton({ entity }: { entity: Entity }) {
+      const { user } = useUser();
       const { currentReaction, reactionCounts, toggleReaction, loading } = useReactionToggle({
         targetType: "entity",
         targetId: entity.id,
         initialReaction: entity.userReaction,
         initialReactionCounts: entity.reactionCounts,
       });
+
+      if (!user) return <span>{reactionCounts.like ?? 0} likes</span>;
 
       return (
         <button onClick={() => toggleReaction({ reactionType: "like" })} disabled={loading}>
@@ -272,7 +279,7 @@ The examples use React on the web. React Native and Expo work the same way — s
     }
     ```
 
-    The reaction types are `upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry` and `funny`. See [Reactions](/v8/sdk/reactions/overview).
+    `toggleReaction` doesn't reject: a refused reaction is undone on screen. The reaction types are `upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry` and `funny`. See [Reactions](/v8/sdk/reactions/overview).
   </Step>
 
   <Step title="Put it together">
@@ -323,7 +330,17 @@ The examples use React on the web. React Native and Expo work the same way — s
 
 ## React Native and Expo
 
-Install `@sublay/react-native@beta` (or `@sublay/expo@beta` on Expo) instead of `@sublay/react-js`, and import from it. `SublayProvider` and every hook in this guide are the same; only your UI components change (`View`, `Text`, `TextInput`, `Pressable`).
+Install `@sublay/react-native@beta` (or `@sublay/expo@beta` on Expo) instead of `@sublay/react-js`, with the native packages it needs, and import from it:
+
+```bash
+# React Native
+npm install @sublay/react-native@beta react-native-keychain@9 @reduxjs/toolkit react-redux
+
+# Expo
+npx expo install @sublay/expo@beta expo-secure-store expo-web-browser expo-linking @reduxjs/toolkit react-redux
+```
+
+`SublayProvider` and every hook in this guide are the same; only your UI components change (`View`, `Text`, `TextInput`, `Pressable`), and the project ID comes from your own config (on Expo, an `EXPO_PUBLIC_` environment variable).
 
 The comment components on React Native and Expo are three pieces your screen places — `ThreadedComments`, `ThreadedCommentSection` and `ThreadedCommentInput` — and they need a gesture handler root. See the [components quick start](/v8/components/installation/quick-start).
 

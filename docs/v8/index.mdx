@@ -16,69 +16,80 @@ Users sign up with Sublay's built-in auth or OAuth, or come from an auth system 
 
 ## What's Included
 
-Every project is assembled from these building blocks:
+Every project has `core` (users and auth) and adds the [bundles](/v8/bundles) it needs:
 
 <CardGroup cols={3}>
-  <Card title="Auth & Identity" icon="key">
-    Built-in email/password auth, OAuth (Google, GitHub, and more), external JWT integration for bringing your own auth system, and multi-account support.
+  <Card title="Auth & Identity" icon="key" href="/v8/authentication">
+    Built-in email and password auth, OAuth (Google, GitHub, Apple and Facebook), sign-in from an auth system you already run through a signed JWT, and several accounts on one device. Part of `core`.
   </Card>
-  <Card title="Entities" icon="file-lines">
-    The central content unit — whatever your users create: posts, articles, listings, questions. An optional bundle (`comments` and `collections` build on it). Comes with votes, reactions, view tracking, file attachments, drafts, and publishing workflows.
+  <Card title="Entities" icon="file-lines" href="/v8/sdk/entities/overview">
+    The central content unit: whatever your users create, such as posts, articles, listings or questions. Drafts and publishing, view counts, keywords, metadata and location. The `comments` and `collections` bundles build on it.
   </Card>
-  <Card title="Comments" icon="comments">
-    Threaded discussions on any entity. Nested replies, votes, emoji reactions, GIF support, @mentions, and moderation built in.
+  <Card title="Comments" icon="comments" href="/v8/sdk/comments/overview">
+    Threaded discussions on any entity: nested replies, @mentions, GIFs and moderation, with votes and reactions through the `reactions` bundle.
   </Card>
-  <Card title="Spaces" icon="layer-group">
-    Hierarchical spaces (teams, cohorts, forums, groups) with membership, role-based permissions, moderation tools, rules, and space-level chat.
+  <Card title="Reactions" icon="face-smile" href="/v8/sdk/reactions/overview">
+    Reactions on entities and comments from a fixed set of eight types (upvote, downvote, like, love, wow, sad, angry, funny), with counts and each user's own reaction.
   </Card>
-  <Card title="Chat" icon="message">
-    Real-time 1:1 and group conversations with message reactions, threaded replies, read state, typing indicators, and moderation.
+  <Card title="Spaces" icon="layer-group" href="/v8/sdk/spaces/overview">
+    Nested spaces (teams, cohorts, forums, groups) with membership, roles, rules, moderation and, with the `chat` bundle, a chat per space.
   </Card>
-  <Card title="Follows & Connections" icon="users">
-    Unidirectional follows and bidirectional connection requests (friend-style). Full follower/following counts, status checks, and bulk queries.
+  <Card title="Workspaces" icon="building" href="/v8/sdk/workspaces/overview">
+    Nested team workspaces with invitations and per-member authority, for the organizations and teams of a SaaS product.
   </Card>
-  <Card title="Collections" icon="bookmark">
-    User-owned bookmarking and folder system for saving entities. Sub-collections, entity management, and saved-state checks.
+  <Card title="Events" icon="calendar" href="/v8/sdk/events/overview">
+    Scheduled events with RSVPs, hosts, invites and a capacity, on their own or in a space.
   </Card>
-  <Card title="App Notifications" icon="bell">
-    In-app notification system for users. Delivered via webhook to your server for push bridging, email relay, or any downstream action.
+  <Card title="Chat" icon="message" href="/v8/sdk/chat/overview">
+    Real-time 1:1 and group conversations with message reactions, threaded replies, read state, typing indicators and moderation.
   </Card>
-  <Card title="Semantic Search & AI" icon="magnifying-glass">
-    Automatic content embedding for entities, comments, messages, users, and spaces. Enables semantic search across all content types and an AI-powered ask endpoint that synthesizes answers from your data.
+  <Card title="Follows & Connections" icon="users" href="/v8/sdk/relationships/overview">
+    One-way follows and two-way connection requests that the other user accepts, with lists, counts and status checks. Blocking comes with `moderation`.
   </Card>
-  <Card title="Storage" icon="hard-drive">
-    File and image uploads with server-side processing. Used for entity attachments, user avatars, banner images, and chat attachments.
+  <Card title="Collections" icon="bookmark" href="/v8/sdk/collections/overview">
+    Each user's saved entities, in nested collections.
   </Card>
-  <Card title="Moderation" icon="shield">
-    Report flows for entities, comments, and chat messages. Space-level moderation actions, ban management, and report resolution tools.
+  <Card title="Notifications" icon="bell" href="/v8/sdk/app-notifications/overview">
+    In-app notifications for your users, a `notification.created` webhook to your server, and native push to iOS, Android and the web through the `push` bundle.
   </Card>
-  <Card title="Reactions" icon="face-smile">
-    Reactions on entities and comments. Eight reaction types out of the box (upvote, downvote, like, love, wow, sad, angry, funny), with counts and per-user state.
+  <Card title="Semantic Search & AI" icon="magnifying-glass" href="/v8/semantic-search-ai">
+    Search entities, comments, chat messages, users and spaces by meaning, an Ask endpoint that answers questions from your content, and interest matching between users. Needs a paid plan.
+  </Card>
+  <Card title="Storage" icon="hard-drive" href="/v8/sdk/storage/overview">
+    File and image uploads for entities, comments, chat messages, events, avatars and banners, with image resizing.
+  </Card>
+  <Card title="Moderation" icon="shield" href="/v8/sdk/moderation/overview">
+    Reports on entities, comments and chat messages, moderation in spaces, bans, user suspensions and blocking.
+  </Card>
+  <Card title="Reputation" icon="star" href="/v8/sdk/reputation/overview">
+    Reputation per space with an overall total on each user, plus grants that users give each other or your app mints.
   </Card>
   <Card title="Custom Tables" icon="table" href="/v8/custom-tables">
-    Tables for the data types only your app has, provisioned in your project next to Sublay's and read and written from the SDKs or the dashboard.
+    Tables for the data types only your app has, created in your project next to Sublay's and read and written from the SDKs or the dashboard.
   </Card>
 </CardGroup>
 
 ## How It Works
 
-Every Sublay project gets a hosted API endpoint. Your application talks to that endpoint — either through the React/React Native SDK (which handles tokens, state, and real-time automatically) or directly via the REST API.
+Every project is served at `https://api.sublay.io/v8/<projectId>/...`. Your app calls it through one of the SDKs or the REST API directly:
 
-All data is scoped to your project. Users, entities, conversations, and spaces exist only within your project's namespace. You can have multiple projects — a staging environment, separate apps, or white-labeled products — each fully isolated.
+- **React, React Native and Expo:** `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo` give you providers and hooks, and keep the user's session, tokens and local state for you.
+- **Any other JavaScript app:** `@sublay/js` calls the API as the signed-in user.
+- **Your own server:** `@sublay/node` calls the API with your project's service key, and can act as any of your users.
 
-<Note>
-  Sublay uses a project-scoped architecture. All API paths include a `projectId`. Your project ID is available in the dashboard.
-</Note>
+All data is scoped to its project. Users, entities, conversations and spaces exist only in the project that holds them, so separate projects (a staging copy, separate apps) share nothing. Your project ID is shown in the dashboard's sidebar.
+
+See [Integration Options](/v8/integration-options) to choose between them.
 
 ## Auth Flexibility
 
-Sublay does not force you into one authentication model. You choose how users are identified:
+You choose how users are identified, and can combine these:
 
-- **Built-in auth** — Sublay manages the full user identity: email/password sign-up, password reset, OAuth providers. No external auth system needed.
-- **External auth** — Your backend issues a signed JWT, and Sublay automatically creates or matches a user from it. Keep your existing auth stack and add Sublay alongside it.
-- **OAuth** — Sign in with Google, GitHub, or other configured providers. Supports linking multiple OAuth identities to a single account.
+- **Built-in auth:** Sublay keeps the whole identity: email and password sign-up, sign-in, email verification and password reset.
+- **External auth:** your backend signs a JWT, and Sublay finds or creates the matching user from it. Keep your existing auth stack and add Sublay next to it.
+- **OAuth:** sign in with Google, GitHub, Apple or Facebook, set up per project. A user can link several of these to one account.
 
-See [Authentication](/v8/authentication) for a full conceptual overview.
+See [Authentication](/v8/authentication) for how a user's identity reaches Sublay.
 
 ## Get Started
 
@@ -87,21 +98,28 @@ See [Authentication](/v8/authentication) for a full conceptual overview.
     A step-by-step React app on Sublay: auth, entities, a list, comments and a like.
   </Card>
   <Card title="SDK Setup" icon="box" href="/v8/sdk/getting-started">
-    Install `@sublay/react-js@beta` or `@sublay/react-native@beta` and get your first feature running in minutes.
+    Install `@sublay/react-js@beta`, `@sublay/react-native@beta` or `@sublay/expo@beta` and wrap your app in `SublayProvider`.
   </Card>
   <Card title="Integration Options" icon="plug" href="/v8/integration-options">
-    Learn about the SDK, raw REST API, and Redux integration options — and choose the right path for your project.
+    The React SDKs, the JavaScript and Node SDKs, the REST API and Redux integration, and which to use when.
   </Card>
   <Card title="Authentication" icon="lock" href="/v8/authentication">
-    Built-in, external, and OAuth auth models explained. Understand how user identity flows through Sublay.
+    Built-in, external and OAuth sign-in, user tokens and the service key.
   </Card>
   <Card title="API Reference" icon="code" href="/v8/api-reference/getting-started">
-    Complete REST API documentation — every endpoint, every field.
+    Every REST endpoint and every field.
   </Card>
   <Card title="Data Models" icon="table" href="/v8/data-models/user">
-    TypeScript interfaces for every object your app works with: users, entities, comments, conversations, and more.
+    The shape of every record your app works with: users, entities, comments, conversations and more.
   </Card>
   <Card title="UI Components" icon="puzzle-piece" href="/v8/components/overview">
-    Pre-built, fully customizable comment sections and notification UI installed directly into your project via CLI.
+    Comment sections for React, React Native and Expo, and a notifications control for React on the web, installed into your project as source code by the CLI.
   </Card>
 </CardGroup>
+
+## See Also
+
+- [Bundles](/v8/bundles): what each bundle adds, and how to add or remove one
+- [Node SDK](/v8/node-sdk/overview): call Sublay from your server
+- [JavaScript SDK](/v8/js-sdk/overview): call Sublay from any JavaScript app
+- [MCP Server](/v8/mcp-server): give your coding agent these docs

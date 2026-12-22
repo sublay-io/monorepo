@@ -17,7 +17,7 @@ icon: "cube"
 **Mount it once, at your app root, and call `register()` from your settings screen.** The two are separate on purpose:
 
 - **Mounting** asks the user nothing. It keeps the device's bindings right when the OS changes the device's token (see [Automatic Token Rotation](#automatic-token-rotation)), and that works only while the hook is mounted. A hook mounted only on a settings screen covers only the time that screen is open.
-- **`register()`** shows the OS or browser permission prompt, so call it when the user chooses to turn notifications on, not on launch. A user who declines usually can't be asked again. Once per device is enough: the SDK remembers the device and keeps it bound.
+- **`register()`** shows the OS or browser permission prompt, so call it when the user chooses to turn notifications on, not on launch. A user who declines usually can't be asked again. There is no need to call it on every launch: the SDK remembers the device and keeps the accounts that turned push on bound. Signing out forgets the account's choice, though: when an account signs in again, or a new account signs in on the device, nothing is bound for it until `register()` runs again or [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle) turns it on. Once permission is granted, `register()` doesn't show the prompt again.
 
 Pass `register` and `unregister` from the root to your settings screen through your own context, as in the example. [Push Notifications in the SDK](/v8/sdk/push-notifications/overview) has the full setup for web, Expo and React Native.
 
@@ -196,7 +196,7 @@ export const myPushAdapter: PushTokenAdapter = {
 
 ## Automatic Token Rotation
 
-A device's token can change (reinstall, restore from backup, a refresh by the OS), and bindings to the old token stop working. While the hook is mounted, the SDK handles it: it unbinds the old token for the signed-in account, remembers the new one, binds the signed-in account to it, and marks every other account with push on as `needsPushRebind`, to be bound when the user next switches to it. Accounts turned off stay off; accounts that never chose are neither marked nor bound. Nothing here asks the user anything.
+A device's token can change (reinstall, restore from backup, a refresh by the OS), and bindings to the old token stop working. While the hook is mounted, the SDK handles it: it unbinds the old token for the signed-in account, remembers the new one, binds the signed-in account to it if push is on for that account, and marks every other account with push on as `needsPushRebind`, to be bound when the user next switches to it. Accounts turned off stay off; accounts that never chose are neither marked nor bound. Nothing here asks the user anything.
 
 How a change is noticed:
 

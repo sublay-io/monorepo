@@ -13,7 +13,7 @@ Before you start:
 ## How It Fits Together
 
 1. Mount [`usePushRegistration`](/v8/hooks/push/use-push-registration) **once, at your app root**, with the adapter for your platform. Mounting asks the user nothing; it keeps the device's binding correct when the OS changes its token.
-2. Call `register()` when the user chooses to turn notifications on. It asks for permission (the OS prompt), reads the device's token or web push subscription, and binds it to the signed-in user. Once per device is enough.
+2. Call `register()` when the user chooses to turn notifications on. It asks for permission (the OS prompt), reads the device's token or web push subscription, and binds it to the signed-in user. It isn't needed on every launch, but signing out forgets the account's choice: an account that signs in again, or signs in on the device for the first time, gets nothing until `register()` runs again (no prompt once permission is granted) or [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle) turns it on.
 3. Sublay sends pushes for in-app notifications and chat messages automatically, and your server can send its own with [`push.send`](/v8/node-sdk/push-notifications#send).
 4. When the user taps a notification, read its `data` and open the screen it names. If several accounts are signed in on the device, switch to the one in `recipientUserId` first.
 
@@ -327,7 +327,7 @@ Three different switches, for three different questions:
   **Don't call `unregister()` when signing out.** Sign-out already removes the binding, in the same request. And because `unregister()` remembers the choice, the account would get no notifications on this device the next time it signs in, with nothing in your UI to explain why. Use it only behind a switch the user controls.
 </Warning>
 
-`register()` also turns push on for every stored account on the device that never made a choice, while accounts the user turned off stay off. Only the signed-in account is bound right away; the others are bound the next time the user switches to them. Accounts that never chose are never bound.
+`register()` also turns push on for every stored account on the device that never made a choice, while accounts the user turned off stay off. Only the signed-in account is bound right away; the others are bound the next time the user switches to them. Accounts that never chose, including an account that signs in after that `register()`, aren't bound until `register()` runs again or the toggle turns them on.
 
 ## Automatic Token Rotation
 

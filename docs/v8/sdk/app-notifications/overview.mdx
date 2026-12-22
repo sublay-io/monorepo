@@ -13,12 +13,12 @@ App notifications are records Sublay stores for a user when something concerns t
 
 1. A user acts: comments, follows, reacts, invites someone to an event, and so on.
 2. Right after that request has answered, Sublay creates a notification for each user it concerns, following the rules under [Who Gets Notified](/v8/data-models/app-notification#who-gets-notified): nobody is notified about their own action, nothing passes a block between the two users, and content in a space notifies only users who can read it.
-3. For each notification created, Sublay also sends the [`notification.created` webhook](/v8/sdk/app-notifications/webhook-integration) when your project subscribes to it, and a [push notification](/v8/push-notifications) to the recipient's registered devices when the `push` bundle is set up.
+3. For each notification created, except `system` ones, Sublay also sends the [`notification.created` webhook](/v8/sdk/app-notifications/webhook-integration) when your project subscribes to it, and a [push notification](/v8/push-notifications) to the recipient's registered devices when the `push` bundle is set up and neither the project's push settings nor the user's [notification preferences](/v8/notification-preferences) turn that type off.
 4. Your app reads the user's notifications with [`useAppNotifications`](/v8/hooks/app-notifications/use-app-notifications) in React, or with the [API](/v8/api-reference/app-notifications/fetch-notifications), the [Node SDK](/v8/node-sdk/app-notifications) or the [JS SDK](/v8/js-sdk/app-notifications), and marks them read.
 
 A notification stores `type`, `action` (what to open) and `metadata` (the ids and names it is about), copied when it is created and never updated. It has no display text: the React hook builds a `title` and `content` from [notification templates](/v8/sdk/app-notifications/notification-templates).
 
-The app learns about new notifications only by fetching: there is no real-time connection for them. The hook fetches when it mounts and on `refetch()`.
+The app learns about new notifications only by fetching: there is no real-time connection for them. The hook fetches when it mounts, when the signed-in user changes, and on `refetch()`.
 
 ## In This Section
 

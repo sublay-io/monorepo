@@ -93,7 +93,7 @@ Types about content that can sit in a space carry the space it is in. For a comm
 
 ### `entity-comment`
 
-Sent to an entity's author when another user posts a top-level comment on it. Replies notify the author of the comment replied to instead (`comment-reply`). An entity with no author, or whose author deleted their account, notifies nobody.
+Sent to an entity's author when another user posts a top-level comment on it. Replies notify the author of the comment replied to instead (`comment-reply`). An entity with no author, or a [deleted entity](/v8/data-models/entity#deleted-entities) (deleted by its author, or with its author's account), notifies nobody.
 
 **Action**: `"open-comment"`
 
@@ -131,7 +131,7 @@ The initiator fields describe the user who replied.
 
 ### `entity-mention`
 
-Sent to each user mentioned in an entity (`mentions` of type `"user"`) when the entity is created, or when it is published from a draft. A draft notifies nobody until it is published, and mentions added by editing notify nobody. Each user is notified once, however often they are mentioned, and the author never.
+Sent to each user mentioned in an entity (`mentions` of type `"user"`) when the entity is created, or when it is published from a draft. A draft notifies nobody until it is published, and mentions added by editing notify nobody. Each user is notified once, however often they are mentioned, and the author never. An entity with no author notifies nobody.
 
 **Action**: `"open-entity"`
 
@@ -180,7 +180,7 @@ The same metadata as `entity-comment`, plus `reactionType`. The comment fields d
 
 ### Reaction Milestones
 
-A milestone is sent when a reaction by another user (added, or changed to another type) brings a count to exactly 5, 10, 25, 50, 100, 250, 500, 1,000, 2,500, 5,000 or 10,000. The `-specific` types count one reaction type and the `-total` types count every reaction, so one reaction can send both. A count that drops below a milestone and reaches it again sends it again. Milestones carry no initiator, so blocks don't stop them, but `lastThreeUsers` leaves out reactors who have a block with the author, in either direction, and shows the next most recent instead.
+A milestone is sent when a reaction by another user (added, or changed to another type) brings a count to exactly 5, 10, 25, 50, 100, 250, 500, 1,000, 2,500, 5,000 or 10,000. The `-specific` types count one reaction type and the `-total` types count every reaction, so one reaction can send both. A count that drops below a milestone and reaches it again sends it again. A type change leaves the total as it was, so changing a reaction's type while the total is exactly on a milestone sends the `-total` milestone again. `lastThreeUsers` is ordered by when each user first reacted, not by their latest change. Milestones carry no initiator, so blocks don't stop them, but `lastThreeUsers` leaves out reactors who have a block with the author, in either direction, and shows the next most recent instead.
 
 ### `entity-reaction-milestone-specific`
 
@@ -324,7 +324,7 @@ The initiator fields describe the user who edited the event. Read the new time a
 
 ### `event-cancelled`
 
-Sent to every user with a `going` or `maybe` RSVP who can still see the event when it is [cancelled](/v8/api-reference/events/cancel-event).
+Sent to every user with a `going` or `maybe` RSVP who can still see the event when it is [cancelled](/v8/api-reference/events/cancel-event). Cancelling an event that is already cancelled sends it again.
 
 **Action**: `"open-event"`
 
